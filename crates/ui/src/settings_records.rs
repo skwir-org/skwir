@@ -605,8 +605,9 @@ impl SettingsView {
             .unwrap_or_default();
         let mut record = Record::new();
         record.insert("id".into(), id.clone().into());
-        // (field, new secret) for the keyring.
+        // (field, new secret) for the keyring; a stored one forgotten.
         let mut secrets: Vec<(String, String)> = Vec::new();
+        let mut forgotten: Vec<String> = Vec::new();
         for field in &spec.constraints.fields {
             let typed = values.get(&field.key);
             let value = match &field.kind {
@@ -622,7 +623,10 @@ impl SettingsView {
                 FieldKind::Pairs => serde_json::from_str(typed)
                     .unwrap_or_else(|_| serde_json::Value::Array(Vec::new())),
                 FieldKind::Secret => {
-                    if !typed.is_empty() {
+                    if typed == skwir_core::form::SECRET_FORGOTTEN {
+                        forgotten.push(field.key.clone());
+                        serde_json::Value::String(String::new())
+                    } else if !typed.is_empty() {
                         secrets.push((field.key.clone(), typed.to_owned()));
                         SECRET_STORED.into()
                     } else if text_of(&old, &field.key) == SECRET_STORED {
@@ -665,7 +669,7 @@ impl SettingsView {
         if new {
             self.records_unfolded.insert(key.to_owned());
         }
-        if secrets.is_empty() {
+        if secrets.is_empty() && forgotten.is_empty() {
             self.drafts.remove(key);
             self.change(key, text, cx);
             return;
@@ -685,7 +689,7 @@ impl SettingsView {
             self.app.lifetime().child(),
             move || {
                 let result = (|| {
-                    use skwir_platform::secrets::{SecretRef, store};
+                    use skwir_platform::secrets::{SecretRef, delete, store};
                     for (field, secret) in &secrets {
                         let at = SecretRef {
                             setting: &owner,
@@ -693,6 +697,13 @@ impl SettingsView {
                             field,
                         };
                         store(at, &label, secret)?;
+                    }
+                    for field in &forgotten {
+                        delete(SecretRef {
+                            setting: &owner,
+                            record: &id,
+                            field,
+                        })?;
                     }
                     anyhow::Ok(())
                 })()

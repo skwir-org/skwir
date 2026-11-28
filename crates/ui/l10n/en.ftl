@@ -2982,8 +2982,14 @@ form_save_there_already = { $name } is there already: saving asks whether to rep
 # Under a field where a file is saved, when what is typed names no folder from the top; ~ is the home folder, as it is typed.
 form_save_whole_path = Type the folder's whole path, from the top or from ~
 
+# A button beside a form's field holding a password or a key Skwir keeps: once the form is answered, it is kept no more.
+form_secret_forget = Forget
+
 # In the empty field of a password or a key Skwir keeps already: typing one replaces it.
 form_secret_kept = Kept: type another to replace it
+
+# What the field of a password or a key says once its Forget was pressed: it is kept no more once the form is answered.
+form_secret_not_set = Not set
 
 # The button at the end of a field that unfolds what it suggests.
 form_suggestions = Suggestions

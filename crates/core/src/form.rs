@@ -42,6 +42,11 @@ pub struct Form {
     pub waiting: Option<Words>,
 }
 
+/// What a kept secret's field answers once its Forget was pressed: the
+/// asker lets go of the secret kept. No text typed is it (a field takes no
+/// NUL).
+pub const SECRET_FORGOTTEN: &str = "\u{0}forgotten";
+
 /// One field of a [`Form`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Field {
@@ -524,9 +529,11 @@ impl Form {
     #[must_use]
     pub fn again(mut self, values: &Values, error: impl Into<Words>) -> Self {
         for field in &mut self.fields {
-            if !field.secret()
-                && let Some(value) = values.0.get(&field.key)
-            {
+            let Some(value) = values.0.get(&field.key) else {
+                continue;
+            };
+            // A secret typed is never shown again; one forgotten stays so.
+            if !field.secret() || value == SECRET_FORGOTTEN {
                 field.value.clone_from(value);
             }
         }

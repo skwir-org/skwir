@@ -46,6 +46,15 @@ use crate::shell::Shell;
 use crate::sizes::sized;
 use crate::theme::Theme;
 
+/// What a kept secret's field says once its Forget was pressed.
+fn form_secret_not_set() -> Words {
+    words!(
+        form_secret_not_set = "Not set",
+        note = "What the field of a password or a key says once its Forget was pressed: it is \
+            kept no more once the form is answered."
+    )
+}
+
 /// What a field is drawn with.
 enum Control {
     /// Text, a number, a secret.
@@ -174,6 +183,11 @@ pub struct FormState {
     /// What each field says it takes, by field: a text field's whose
     /// `reference` says something (ADR-137).
     helps: Vec<Option<FieldHelp>>,
+    /// The Forget of a kept secret that may be left empty, by field: the
+    /// secret is let go of (`form::SECRET_FORGOTTEN`) once pressed.
+    forget: Vec<Option<FocusHandle>>,
+    /// The kept secrets forgotten, by field.
+    forgotten: std::collections::BTreeSet<usize>,
     /// More Options unfolded.
     more: bool,
     more_focus: FocusHandle,
@@ -229,11 +243,16 @@ impl FormState {
         let mut walk = Vec::new();
         if self.form.waiting.is_none() {
             let values = self.values(cx);
-            for (field, control) in self.form.fields.iter().zip(&self.controls) {
+            for (at, (field, control)) in self.form.fields.iter().zip(&self.controls).enumerate() {
                 if !self.shows(field, &values) {
                     continue;
                 }
                 walk.extend(control.stops(cx));
+                if let Some(Some(forget)) = self.forget.get(at)
+                    && !self.forgotten.contains(&at)
+                {
+                    walk.push(forget.clone());
+                }
             }
             if self.folded() > 0 {
                 walk.push(self.more_focus.clone());
@@ -270,12 +289,14 @@ impl FormState {
     /// What the fields hold now.
     fn values(&self, cx: &gpui::App) -> Values {
         let mut values = Values::default();
-        for (field, control) in self.form.fields.iter().zip(&self.controls) {
+        for (at, (field, control)) in self.form.fields.iter().zip(&self.controls).enumerate() {
             let value = match control {
                 Control::Input(input) => {
                     let text = input.read(cx).text();
                     // Spaces can be part of a secret.
-                    if field.secret() {
+                    if field.secret() && text.is_empty() && self.forgotten.contains(&at) {
+                        skwir_core::form::SECRET_FORGOTTEN.to_owned()
+                    } else if field.secret() {
                         text.to_owned()
                     } else {
                         text.trim().to_owned()
@@ -454,6 +475,7 @@ impl Shell {
         let mut subs = Vec::new();
         let mut controls = Vec::new();
         let mut helps = Vec::new();
+        let mut forget = Vec::new();
         let mut first: Option<FocusHandle> = None;
         let waiting = asked.form.waiting.is_some();
         for (at, field) in asked.form.fields.iter().enumerate() {
@@ -497,8 +519,10 @@ impl Shell {
                 Kind::Choice { open, .. } => Control::Choice {
                     value: field.value.clone(),
                     focus: cx.focus_handle(),
+                    // Its example while empty, as a text field's.
                     input: open.then(|| {
-                        self.form_input(field, Words::default(), at, false, &mut subs, window, cx)
+                        let placeholder = field.placeholder.clone();
+                        self.form_input(field, placeholder, at, false, &mut subs, window, cx)
                     }),
                 },
                 Kind::Pick { choices } => {
@@ -566,6 +590,28 @@ impl Shell {
             }
             controls.push(control);
             helps.push(help);
+            forget.push(
+                matches!(field.kind, Kind::Secret { kept: true } if !field.required)
+                    .then(|| cx.focus_handle()),
+            );
+        }
+        // A kept secret forgotten before the form was asked again.
+        let forgotten: std::collections::BTreeSet<usize> = asked
+            .form
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(at, field)| {
+                field.value == skwir_core::form::SECRET_FORGOTTEN
+                    && forget.get(*at).is_some_and(Option::is_some)
+            })
+            .map(|(at, _)| at)
+            .collect();
+        for &at in &forgotten {
+            if let Some(Control::Input(input)) = controls.get(at) {
+                let unset = form_secret_not_set();
+                input.update(cx, |input, cx| input.set_placeholder(unset, cx));
+            }
         }
         let state = FormState {
             id: asked.id,
@@ -573,6 +619,8 @@ impl Shell {
             form: asked.form,
             controls,
             helps,
+            forget,
+            forgotten,
             more: false,
             more_focus: cx.focus_handle(),
             open: None,
@@ -723,6 +771,25 @@ impl Shell {
 
     /// Another empty pair at the end of field `at`, its name taking the
     /// keyboard.
+    /// Forget the kept secret of field `at` once the form is answered: its
+    /// field says it is not set, and holds the keyboard.
+    fn form_forget(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui::Focusable as _;
+        let Some(state) = self.form.as_mut() else {
+            return;
+        };
+        state.forgotten.insert(at);
+        if let Some(Control::Input(input)) = state.controls.get(at) {
+            let unset = form_secret_not_set();
+            input.update(cx, |input, cx| {
+                input.set_text(String::new(), cx);
+                input.set_placeholder(unset, cx);
+            });
+            window.focus(&input.read(cx).focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+
     fn form_pair_add(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         use gpui::Focusable as _;
         let Some(title) = self
@@ -1488,7 +1555,39 @@ fn field_row(
                 ),
                 None => frame,
             };
-            row = row.child(label).child(frame);
+            // A kept secret that may be left empty: its Forget beside it.
+            let forget = state
+                .forget
+                .get(at)
+                .and_then(Option::as_ref)
+                .filter(|_| !state.forgotten.contains(&at));
+            row = row.child(label).child(match forget {
+                Some(forget) => div()
+                    .flex()
+                    .items_center()
+                    .gap(crate::sizes::sized(6.))
+                    .child(div().flex_1().min_w_0().child(frame))
+                    .child(modal::pressed(
+                        controls::button(
+                            SharedString::from(format!("form-forget-{at}")),
+                            words!(
+                                form_secret_forget = "Forget",
+                                note = "A button beside a form's field holding a password or a \
+                                    key Skwir keeps: once the form is answered, it is kept no \
+                                    more."
+                            )
+                            .say(),
+                            None,
+                            ButtonStyle::Danger,
+                            forget,
+                            theme,
+                        ),
+                        move |this, window, cx| this.form_forget(at, window, cx),
+                        cx,
+                    ))
+                    .into_any_element(),
+                None => frame.into_any_element(),
+            });
         }
         Control::Pairs { pairs, add } => {
             row = row
