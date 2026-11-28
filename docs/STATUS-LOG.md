@@ -24854,3 +24854,19 @@ front). Chinese says 动作 for what one runs everywhere (the Keyboard
 page, F1, the address field), 操作 for operations alone. Checked: the
 platform's and the plugin's tests (49), `just words --check` and
 `--release`.
+
+Then, on the user's choice: custom actions have a Settings page of their
+own (beside Keyboard, listed while the plugin is on; a page without
+essentials folds nothing, so both lists show at once), and Open With ›
+Add Custom Action… opens a new action's form there (`custom-actions.add`;
+`ui.settings` takes `add` beside a list's `key`), what it shows for and
+its type filled from the selection. The window check found the menu item
+missing: the plugin's items are put in place whole when the list
+changes, its own was not among them; it is now (a test keeps it). In
+the window: a picture's Open With showed Add Custom Action… under Run
+Command…; it opened Settings on the Custom actions page, a new form
+under the list, Shows for "Files" and Types "image/png". Checked too:
+the plugin's tests (13), the window's settings and commands tests (26),
+the binary's plugins_toggle, settings, keymap_titles, dialogs_offer,
+viewer_offers and outside_ids (26), `just words --check` and
+`--release`.

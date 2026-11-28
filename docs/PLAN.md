@@ -1425,8 +1425,10 @@ Checks in `docs/STATUS-LOG.md` (2026-11-19).
 
 Issue #16. Built on Linux, checked in a window on Xvfb; Windows and
 macOS compiled. The user's own programs in the menus, the palette and
-keys: a plugin of its own (`custom-actions`), a list in General › Custom
-actions (choices and a check among a record's fields, a row's tick), a
+keys: a plugin of its own (`custom-actions`), a list on Settings' Custom
+actions page, which Open With › Add Custom Action… opens with a new one
+for the selection (choices and a check among a record's fields, a row's
+tick), a
 command line in the desktop's `Exec` grammar that no shell reads
 (`skwir_platform::exec::Line`, which applications' entries now go
 through too), one command with a form per action, the context menu's

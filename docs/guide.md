@@ -396,8 +396,9 @@ configuration names is run, and nothing is written to it.
   will run as you type, and `?` or `F1` lists examples. On the folder's
   background, Open Folder With › Run Command… runs it in the folder,
   with no paths. On Linux only, for now.
-- **Custom actions** are commands of your own in the menus: Settings ›
-  General › Custom actions (under More settings), Add action. Each has a
+- **Custom actions** are commands of your own in the menus: Open With ›
+  Add Custom Action… starts one for what is selected, its types filled
+  in; Settings › Custom actions lists them, Add action. Each has a
   name, a command, what it shows for (files, folders, both, or the
   folder shown, on its background), how many, which types (kinds such
   as `image`, types such as `application/pdf` or `image/*`, extensions

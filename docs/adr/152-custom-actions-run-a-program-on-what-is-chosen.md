@@ -49,8 +49,8 @@ macOS compiled (`just check-cross`). What is left is in `docs/PLAN.md`.
    folder. An application's entry is read as the desktop reads it
    (`Line::desktop`: lenient, the files appended where it names none),
    through the same expansion.
-3. **The actions are a list setting, `custom-actions.actions`**, in
-   General › Custom actions: a label, the line, what it applies to (files,
+3. **The actions are a list setting, `custom-actions.actions`**, on
+   Settings' Custom actions page (amended below): a label, the line, what it applies to (files,
    folders, both, the folder's background), how many (any, one, several),
    types (kinds, MIME types, `.ext`, checked by the menus' own matcher,
    `mime::names_types`, so they can add no other token to a `when`), how
@@ -109,3 +109,25 @@ macOS compiled (`just check-cross`). What is left is in `docs/PLAN.md`.
   forms of one command have neither problem.
 - **The system's service menus**: they repeat Skwir's own features (Ark's
   compress, Konsole's terminal) and are often plugins Skwir cannot run.
+
+## Amendments
+
+### 2026-11-28: a page of its own, and a way in from the menus
+
+Folded under General's More settings (its four essentials taken), the
+list was hard to find; the user chose:
+
+- **Settings has a Custom actions page**, beside Keyboard, holding the
+  user's actions and the other file managers': a page by its subject,
+  as Exclusions and Index are, listed while the plugin is on. A page
+  without essentials folds nothing, so both lists show at once.
+- **Open With › Add Custom Action…**, beside Run Command…, opens a new
+  action's form there (`custom-actions.add`), what it shows for and its
+  types filled from the selection: the one type its files share, else
+  the one kind. `ui.settings` takes `add` beside a list's `key`, a new
+  record's fields, for any list.
+
+Also on that day: a start that finds no program says it is not
+installed (`process::spawn`), and an action another file manager keeps
+whose program is not installed is left out, saying why (Thunar's
+example runs Xfce's exo-open).
