@@ -721,7 +721,7 @@ print_settings_short = the printer's settings are not whole
 # A program Skwir ran ended with an error. program: its name; status: how it ended, as the system says it (exit status: 1); said: what it wrote of why.
 process_failed = { $program } failed ({ $status }): { $said }
 
-# program: the name of a program Skwir runs (libreoffice, bwrap).
+# program: the name of a program Skwir runs (libreoffice, bwrap), or its path, as written.
 process_not_installed = { $program } is not installed
 
 # A helper program failed, and it is older than Skwir. error: why it failed; program: the helper's file name.

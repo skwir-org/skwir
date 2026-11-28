@@ -334,13 +334,17 @@ pub fn required(program: &str) -> anyhow::Result<PathBuf> {
     find_program(program)
         .or_else(|| application(program))
         .and_then(|path| skwir_core::os_path::canonical(path).ok())
-        .with_context(|| {
-            skwir_core::words!(
-                process_not_installed = "{ $program } is not installed",
-                program = program,
-                note = "program: the name of a program Skwir runs (libreoffice, bwrap)."
-            )
-        })
+        .with_context(|| not_installed_said(program))
+}
+
+/// That `program` is not installed, said: one something needs, or one a
+/// start found nowhere ([`spawn`]).
+fn not_installed_said(program: &str) -> skwir_core::words::Words {
+    skwir_core::words!(
+        process_not_installed = "{ $program } is not installed",
+        program = program,
+        note = "program: the name of a program Skwir runs (libreoffice, bwrap), or its path, as written."
+    )
 }
 
 /// Where an application that puts no program on any path keeps the one
@@ -846,7 +850,7 @@ fn run_until_exit(
         .stdout(stdout.try_clone()?)
         .stderr(stderr.try_clone()?);
     apart(command);
-    let mut child = ChildGuard::new(command.spawn().with_context(|| started(&program))?);
+    let mut child = ChildGuard::new(start(command, &program)?);
     // The pipe's write end was dropped above and the child holds the read
     // end: it sees the input, then end of file.
     let start = Instant::now();
@@ -1389,6 +1393,39 @@ fn stalled(program: &str, time: Duration) -> skwir_core::words::Words {
 }
 
 /// The context of a program that could not start.
+/// Start `command`. A start refused as not found where nothing of its
+/// program's name is found either (`find_program`) says the program is not
+/// installed, rather than the system's "not found", which Skwir says of a
+/// file that went away; a working folder gone keeps the system's words.
+pub fn spawn(command: &mut Command) -> io::Result<Child> {
+    command
+        .spawn()
+        .map_err(|error| not_installed(command, &error).unwrap_or(error))
+}
+
+/// [`spawn`] for a run whose error says what was not done (`start ffmpeg:
+/// …`), but for a program not installed, which says it whole.
+fn start(command: &mut Command, program: &str) -> anyhow::Result<Child> {
+    command
+        .spawn()
+        .map_err(|error| match not_installed(command, &error) {
+            Some(missing) => anyhow::Error::from(missing),
+            None => anyhow::Error::from(error).context(started(program)),
+        })
+}
+
+/// That `command`'s program is not installed, where `error` is a start
+/// refused as not found and nothing of its name is found.
+fn not_installed(command: &Command, error: &io::Error) -> Option<io::Error> {
+    if error.kind() != io::ErrorKind::NotFound || find_program(command.get_program()).is_some() {
+        return None;
+    }
+    Some(io::Error::new(
+        io::ErrorKind::NotFound,
+        not_installed_said(&command.get_program().to_string_lossy()),
+    ))
+}
+
 fn started(program: &str) -> skwir_core::words::Words {
     skwir_core::words!(
         process_start = "start { $program }",
@@ -1461,7 +1498,7 @@ fn watched(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let mut child = ChildGuard::new(command.spawn().with_context(|| started(&program))?);
+    let mut child = ChildGuard::new(start(command, &program)?);
     let mut out = child
         .child
         .stdout
@@ -1850,7 +1887,7 @@ pub fn spawn_watched(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let child = command.spawn()?;
+    let child = spawn(command)?;
     reaper::watch(child, Box::new(on_exit));
     Ok(())
 }
@@ -2126,6 +2163,35 @@ impl<Reply: serde::de::DeserializeOwned + Send + 'static> Helper<Reply> {
 #[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_not_installed_is_said_so_and_a_folder_gone_is_not() {
+        let missing = "skwir-no-such-program-here";
+        let error = spawn_detached(&mut command(missing)).unwrap_err();
+        let said = error.to_string();
+        assert!(
+            said.contains(missing) && said.ends_with("is not installed"),
+            "{said}"
+        );
+        let error = run_to_exit(
+            &mut command(missing),
+            None,
+            &CancelToken::new(),
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
+        let said = format!("{error:#}");
+        assert!(
+            said.ends_with("is not installed") && !said.starts_with("start "),
+            "{said}"
+        );
+        // The program is there; the folder it would run in is not.
+        let mut in_nowhere = command("sh");
+        in_nowhere.current_dir("/skwir-no-such-folder-here");
+        let said = spawn_detached(&mut in_nowhere).unwrap_err().to_string();
+        assert!(!said.contains("not installed"), "{said}");
+    }
 
     /// What a role of [`a_program_started_holds_none_of_skwir_s_own_handles`]
     /// the test program plays when it starts itself.
