@@ -172,8 +172,10 @@ impl Action {
             ))));
         }
         let mut types = Vec::new();
+        // The commas an input method types count as commas (Chinese's
+        // full-width one and its enumeration comma).
         for word in text("types")
-            .split(',')
+            .split([',', '\u{ff0c}', '\u{3001}'])
             .map(str::trim)
             .filter(|w| !w.is_empty())
         {
@@ -290,7 +292,7 @@ mod tests {
         );
         assert!(action.enabled && action.types.is_empty() && action.submenu.is_none());
         let action = read(&[
-            ("types", " image , .gpx,application/pdf "),
+            ("types", " image , .gpx\u{ff0c}application/pdf "),
             ("submenu", "Tools"),
         ])
         .unwrap();
