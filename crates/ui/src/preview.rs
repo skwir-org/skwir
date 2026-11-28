@@ -7260,7 +7260,9 @@ fn shown_types(
 ) -> skwir_platform::mime::SelectionTypes {
     let named = listed.or_else(|| Some((content?.path.file_name()?.to_owned(), None)));
     match named {
-        Some((name, inode)) => skwir_platform::mime::SelectionTypes::of([(name.as_os_str(), inode)]),
+        Some((name, inode)) => {
+            skwir_platform::mime::SelectionTypes::of([(name.as_os_str(), inode)])
+        }
         None => skwir_platform::mime::SelectionTypes::default(),
     }
 }

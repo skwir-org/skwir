@@ -1834,9 +1834,8 @@ impl SettingSpec {
                             crate::words!(
                                 settings_field_choice = "{ $title } is one of { $choices }",
                                 title = title(),
-                                choices = crate::words::List::or(
-                                    choices.iter().map(|c| c.label.clone())
-                                ),
+                                choices =
+                                    crate::words::List::or(choices.iter().map(|c| c.label.clone())),
                                 note = "A record's field that takes one of a few values: its title, and what it takes."
                             )
                         );

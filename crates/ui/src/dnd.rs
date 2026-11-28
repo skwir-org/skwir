@@ -27,6 +27,7 @@ use skwir_core::registry::MenuItem;
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
+use skwir_platform::mime::SelectionTypes;
 
 use crate::shell::Shell;
 use crate::theme::Theme;
@@ -151,7 +152,7 @@ impl Dropped {
     /// What `when` reads of it: how many, whether all are folders or
     /// files, and their types. Nothing of where it is: a drop's menu is
     /// about what was dropped.
-    fn when(&self) -> (crate::menu::SelectionCtx, skwir_platform::mime::SelectionTypes) {
+    fn when(&self) -> (crate::menu::SelectionCtx, SelectionTypes) {
         let folder =
             |(_, inode): &(std::ffi::OsString, Option<&str>)| *inode == Some("inode/directory");
         let ctx = crate::menu::SelectionCtx {
@@ -160,7 +161,7 @@ impl Dropped {
             all_files: !self.types.iter().any(folder),
             ..crate::menu::SelectionCtx::default()
         };
-        let types = skwir_platform::mime::SelectionTypes::of(
+        let types = SelectionTypes::of(
             self.types
                 .iter()
                 .map(|(name, inode)| (name.as_os_str(), *inode)),
