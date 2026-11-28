@@ -502,21 +502,18 @@ pub(crate) fn parse_entry(
     })
 }
 
-/// What one run of an application is given.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Takes {
-    /// `%F` or `%U`: every file in one run.
-    Many,
-    /// `%f` or `%u`, or no field code at all: one run per file.
-    One,
-}
-
 impl Application {
-    fn takes(&self) -> Takes {
-        let many = keyfile::exec_words(&self.exec)
-            .iter()
-            .any(|(w, quoted)| !quoted && (w == "%F" || w == "%U"));
-        if many { Takes::Many } else { Takes::One }
+    /// Its command line, read as the desktop reads an entry's.
+    #[must_use]
+    pub fn line(&self) -> crate::exec::Line {
+        crate::exec::Line::desktop(
+            &self.exec,
+            crate::exec::Entry {
+                name: &self.name,
+                icon: self.icon.as_deref(),
+                source: &self.source,
+            },
+        )
     }
 
     /// The command lines that open `files`: one when the application takes
@@ -524,76 +521,9 @@ impl Application {
     /// bytes and all; `%u` and `%U` give `file://` URIs. An `Exec` without
     /// a field code gets the file appended, as the desktop does, so a
     /// program that says nothing about files still receives the one chosen.
+    #[must_use]
     pub fn command_lines(&self, files: &[PathBuf]) -> Vec<Vec<OsString>> {
-        match self.takes() {
-            Takes::Many => vec![self.expand(files)],
-            Takes::One if files.is_empty() => vec![self.expand(&[])],
-            Takes::One => files
-                .iter()
-                .map(|f| self.expand(std::slice::from_ref(f)))
-                .collect(),
-        }
-    }
-
-    fn expand(&self, files: &[PathBuf]) -> Vec<OsString> {
-        let mut argv: Vec<OsString> = Vec::new();
-        let mut used_files = false;
-        for (word, quoted) in keyfile::exec_words(&self.exec) {
-            if quoted {
-                argv.push(word.replace("%%", "%").into());
-                continue;
-            }
-            match word.as_str() {
-                "%F" | "%U" => {
-                    used_files = true;
-                    argv.extend(files.iter().map(|f| file_arg(f, word == "%U")));
-                    continue;
-                }
-                "%i" => {
-                    if let Some(icon) = &self.icon {
-                        argv.push("--icon".into());
-                        argv.push(icon.into());
-                    }
-                    continue;
-                }
-                _ => {}
-            }
-            let mut out = OsString::new();
-            let mut literal = String::new();
-            let mut chars = word.chars();
-            while let Some(c) = chars.next() {
-                if c != '%' {
-                    literal.push(c);
-                    continue;
-                }
-                match chars.next() {
-                    Some(code @ ('f' | 'u')) => {
-                        used_files = true;
-                        out.push(std::mem::take(&mut literal));
-                        if let Some(file) = files.first() {
-                            out.push(file_arg(file, code == 'u'));
-                        }
-                    }
-                    Some('c') => literal.push_str(&self.name),
-                    Some('k') => {
-                        out.push(std::mem::take(&mut literal));
-                        out.push(&self.source);
-                    }
-                    Some('%') => literal.push('%'),
-                    // Deprecated codes, and the ones consumed above when
-                    // not a whole argument, expand to nothing.
-                    _ => {}
-                }
-            }
-            out.push(literal);
-            if !out.is_empty() {
-                argv.push(out);
-            }
-        }
-        if !used_files {
-            argv.extend(files.iter().map(|f| f.as_os_str().to_owned()));
-        }
-        argv
+        self.line().runs(files)
     }
 
     /// Open `files` with this application, detached. A terminal
@@ -645,14 +575,6 @@ impl Application {
                 })?;
         }
         Ok(())
-    }
-}
-
-fn file_arg(path: &Path, uri: bool) -> OsString {
-    if uri {
-        crate::uri::file_uri(path).into()
-    } else {
-        path.as_os_str().to_owned()
     }
 }
 

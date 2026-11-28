@@ -151,7 +151,7 @@ impl Dropped {
     /// What `when` reads of it: how many, whether all are folders or
     /// files, and their types. Nothing of where it is: a drop's menu is
     /// about what was dropped.
-    fn when(&self) -> (crate::menu::SelectionCtx, crate::menu::SelectionTypes) {
+    fn when(&self) -> (crate::menu::SelectionCtx, skwir_platform::mime::SelectionTypes) {
         let folder =
             |(_, inode): &(std::ffi::OsString, Option<&str>)| *inode == Some("inode/directory");
         let ctx = crate::menu::SelectionCtx {
@@ -160,7 +160,7 @@ impl Dropped {
             all_files: !self.types.iter().any(folder),
             ..crate::menu::SelectionCtx::default()
         };
-        let types = crate::menu::SelectionTypes::of(
+        let types = skwir_platform::mime::SelectionTypes::of(
             self.types
                 .iter()
                 .map(|(name, inode)| (name.as_os_str(), *inode)),

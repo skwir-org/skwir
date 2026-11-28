@@ -1,6 +1,6 @@
 //! Open with the default application; open a terminal.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 use skwir_core::words;
@@ -84,6 +84,21 @@ pub fn open_terminal_watched<S: AsRef<OsStr>>(
 ) -> anyhow::Result<()> {
     let mut command = imp::terminal_with(dir, argv)?;
     crate::process::spawn_watched(&mut command, on_exit).map_err(|e| launch_failed(&command, e))
+}
+
+/// `argv` as a terminal runs it to stay open once it ends, on an
+/// interactive `$SHELL`, so that what it wrote can be read: wrapped in
+/// `/bin/sh` whatever the user's shell speaks. For a system with a POSIX
+/// shell (where [`open_terminal_watched`] runs a command).
+pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+    let mut wrapped: Vec<OsString> = vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        "\"$@\"; exec \"${SHELL:-/bin/sh}\"".into(),
+        "skwir".into(),
+    ];
+    wrapped.extend(argv);
+    wrapped
 }
 
 /// Open a terminal emulator in `dir`, detached.

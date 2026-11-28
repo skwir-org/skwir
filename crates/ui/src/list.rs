@@ -1167,11 +1167,11 @@ impl Shell {
     /// What the selected entries are, by name (a link's target's), for a
     /// menu's `kind:` and `has:` tokens. Walks the selection: when a menu
     /// opens, never per frame.
-    pub fn selection_types(&self) -> crate::menu::SelectionTypes {
+    pub fn selection_types(&self) -> skwir_platform::mime::SelectionTypes {
         let entries: Vec<(std::ffi::OsString, Option<&'static str>)> = {
             let ws = self.app.workspace.read();
             let Some(pane) = ws.pane(self.pane) else {
-                return crate::menu::SelectionTypes::default();
+                return skwir_platform::mime::SelectionTypes::default();
             };
             pane.selection
                 .iter()
@@ -1179,7 +1179,7 @@ impl Shell {
                 .map(|e| (e.type_name().to_owned(), e.inode_type()))
                 .collect()
         };
-        crate::menu::SelectionTypes::of(
+        skwir_platform::mime::SelectionTypes::of(
             entries
                 .iter()
                 .map(|(name, inode)| (name.as_os_str(), *inode)),

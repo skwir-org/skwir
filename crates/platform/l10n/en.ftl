@@ -156,6 +156,33 @@ document_worker_stopped = document worker stopped during startup
 # Why a page of a PDF or another document is not shown: the program that reads it took too long.
 document_worker_timed_out = document worker timed out
 
+# An error in a command line someone typed (a custom action's): %F or %U inside a longer word. code: the field code, as written.
+exec_code_alone = `{ $code }` stands for several files, so it is an argument of its own
+
+# An error in a command line someone typed (a custom action's). code: a field code that names files, as written.
+exec_code_in_quotes = `{ $code }` is not replaced inside quotes: take it out of them
+
+# An error in a command line someone typed (a custom action's): nothing was written.
+exec_empty = the line is empty: it starts with the program to run
+
+# An error in a command line someone typed (a custom action's): a % alone, outside quotes. %% is how it is written: keep it.
+exec_lone_percent = a percent sign is written %%
+
+# An error in a command line someone typed (a custom action's). %f, %u, %F and %U are field codes: keep them as written.
+exec_one_code = a line names its files once, with one of %f, %u, %F or %U
+
+# An error in a command line someone typed (a custom action's).
+exec_open_quote = a quote is opened and never closed
+
+# An error in a command line someone typed (a custom action's): its first word is a field code or empty, not a program.
+exec_program_first = the line starts with the program to run
+
+# An error in a command line someone typed (a custom action's). character: the character, as written; sh -c "…" sh %F is a command line to keep as written.
+exec_shell_character = `{ $character }` means something to a shell, and no shell reads this line: quote it, or run the line as sh -c "…" sh %F
+
+# An error in a command line someone typed (a custom action's). code: what was written; %f, %u, %F, %U and %% are field codes: keep them as written.
+exec_unknown_code = `{ $code }` is no field code here: %f, %u, %F and %U name the files, and %% is a percent sign
+
 # A label in Properties: a photo's aperture (f/2.8).
 exif_aperture = Aperture
 

@@ -6440,9 +6440,9 @@ impl Shell {
 
     /// What the entry the preview shows is, for a menu's `kind:` and
     /// `has:` ([`shown_types`]), its entry as its pane lists it.
-    fn preview_types(&self) -> crate::menu::SelectionTypes {
+    fn preview_types(&self) -> skwir_platform::mime::SelectionTypes {
         let Some(key) = self.preview.key.as_ref() else {
-            return crate::menu::SelectionTypes::default();
+            return skwir_platform::mime::SelectionTypes::default();
         };
         // The file standing for the folder, by its name: what More is about.
         if let Some(file) = self.preview.stand_in() {
@@ -6498,7 +6498,7 @@ impl Shell {
         let types = if asks {
             self.preview_types()
         } else {
-            crate::menu::SelectionTypes::default()
+            skwir_platform::mime::SelectionTypes::default()
         };
         let token = |token: &str| {
             types
@@ -7257,11 +7257,11 @@ impl Shell {
 fn shown_types(
     listed: Option<(std::ffi::OsString, Option<&'static str>)>,
     content: Option<&EntryRef>,
-) -> crate::menu::SelectionTypes {
+) -> skwir_platform::mime::SelectionTypes {
     let named = listed.or_else(|| Some((content?.path.file_name()?.to_owned(), None)));
     match named {
-        Some((name, inode)) => crate::menu::SelectionTypes::of([(name.as_os_str(), inode)]),
-        None => crate::menu::SelectionTypes::default(),
+        Some((name, inode)) => skwir_platform::mime::SelectionTypes::of([(name.as_os_str(), inode)]),
+        None => skwir_platform::mime::SelectionTypes::default(),
     }
 }
 
@@ -9782,7 +9782,7 @@ mod tests {
         });
         let listed = |entry: &Entry| Some((entry.type_name().to_owned(), entry.inode_type()));
         let pdf = "kind:application/pdf";
-        let holds = |types: &crate::menu::SelectionTypes| types.token(pdf) == Some(true);
+        let holds = |types: &skwir_platform::mime::SelectionTypes| types.token(pdf) == Some(true);
         assert!(holds(&super::shown_types(listed(&link), None)));
         let pipe = Entry::new(id, "a.pdf", EntryKind::Fifo);
         assert!(!holds(&super::shown_types(listed(&pipe), None)));

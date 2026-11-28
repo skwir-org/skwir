@@ -5,8 +5,6 @@ use crate::sides::Sides;
 use crate::sizes::TextSizes;
 use crate::sizes::sized;
 use crate::theme::Chosen;
-use std::collections::HashMap;
-use std::ffi::OsStr;
 
 use gpui::{
     AnyElement, Context, FocusHandle, MouseButton, Pixels, Point, ScrollHandle, Window, div,
@@ -15,7 +13,7 @@ use gpui::{
 use skwir_core::registry::{Check, ChoiceLook, MenuItem, MenuSource};
 use skwir_core::words;
 use skwir_core::words::Words;
-use skwir_platform::mime::{self, Kind, Mime};
+use skwir_platform::mime::SelectionTypes;
 
 use crate::elements::popover::PopoverAnchor;
 use crate::modal::FocusReturn;
@@ -134,122 +132,6 @@ fn token_holds(token: &str, ctx: SelectionCtx, types: &SelectionTypes) -> bool {
 /// worth working out only then.
 pub fn asks_types(when: Option<&str>) -> bool {
     when.is_some_and(|when| when.contains("kind:") || when.contains("has:"))
-}
-
-/// What the selected entries are, as their names say (`mime::by_names`),
-/// for the `kind:` and `has:` tokens. Made when a menu opens, never per
-/// frame: typing names costs.
-#[derive(Clone, Debug, Default)]
-pub struct SelectionTypes {
-    /// Each distinct type of the selection once.
-    types: Vec<EntryType>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct EntryType {
-    dir: bool,
-    /// The type and those it descends from, nearest first; empty when the
-    /// name says nothing.
-    lineage: Vec<Mime>,
-    /// The last extension in lower case: `gpx`.
-    extension: String,
-}
-
-impl SelectionTypes {
-    /// The types of entries, each given by the name that says its type
-    /// (`Entry::type_name`) and the type it has whatever its name
-    /// (`Entry::inode_type`: a folder, a pipe, a device), which wins.
-    pub fn of<'a>(entries: impl IntoIterator<Item = (&'a OsStr, Option<&'a str>)>) -> Self {
-        let (inodes, files): (Vec<_>, Vec<_>) =
-            entries.into_iter().partition(|(_, inode)| inode.is_some());
-        let mut types = Vec::new();
-        for inode in inodes.into_iter().filter_map(|(_, inode)| inode) {
-            let ty = EntryType {
-                dir: inode == "inode/directory",
-                lineage: vec![Mime(inode.to_owned())],
-                extension: String::new(),
-            };
-            if !types.contains(&ty) {
-                types.push(ty);
-            }
-        }
-        let names: Vec<&OsStr> = files.iter().map(|(name, _)| *name).collect();
-        let mut lineages: HashMap<Mime, Vec<Mime>> = HashMap::new();
-        for (name, mime) in names.iter().zip(mime::by_names(names.iter().copied())) {
-            let extension = std::path::Path::new(name)
-                .extension()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_ascii_lowercase();
-            let lineage = mime.map_or_else(Vec::new, |m| {
-                lineages.entry(m).or_insert_with_key(mime::lineage).clone()
-            });
-            let ty = EntryType {
-                dir: false,
-                lineage,
-                extension,
-            };
-            if !types.contains(&ty) {
-                types.push(ty);
-            }
-        }
-        SelectionTypes { types }
-    }
-
-    /// Whether a `kind:` or `has:` token holds of these types; `None` for
-    /// a token about something else.
-    pub fn token(&self, token: &str) -> Option<bool> {
-        match token.split_once(':') {
-            Some(("kind", what)) => Some(self.every(what)),
-            Some(("has", what)) => Some(self.some(what)),
-            _ => None,
-        }
-    }
-
-    /// `kind:`: every selected entry is `what`, or one of its types when
-    /// it lists several (`application/pdf,image/png`).
-    fn every(&self, what: &str) -> bool {
-        !self.types.is_empty()
-            && self
-                .types
-                .iter()
-                .all(|t| what.split(',').any(|one| t.is(one)))
-    }
-
-    /// `has:`: one selected entry at least is `what`, or one of its types.
-    fn some(&self, what: &str) -> bool {
-        self.types
-            .iter()
-            .any(|t| what.split(',').any(|one| t.is(one)))
-    }
-}
-
-impl EntryType {
-    /// Of `what`: an extension (`.gpx`), a MIME type or `image/*`, or a
-    /// kind's word (`image`, `pictures`).
-    fn is(&self, what: &str) -> bool {
-        if let Some(extension) = what.strip_prefix('.') {
-            return !self.dir && self.extension.eq_ignore_ascii_case(extension);
-        }
-        if let Some((top, sub)) = what.split_once('/') {
-            if sub == "*" {
-                return self.lineage.iter().any(|m| m.top_level() == top);
-            }
-            // By any of its names, whichever the database calls canonical
-            // (a disc image is `application/x-cd-image` in one, an alias
-            // of `application/vnd.efi.iso` in another).
-            let named = mime::unalias(&Mime(what.to_ascii_lowercase()));
-            return self.lineage.iter().any(|m| {
-                m.as_str().eq_ignore_ascii_case(what)
-                    || m.as_str().eq_ignore_ascii_case(named.as_str())
-            });
-        }
-        match Kind::from_name(what) {
-            Some(Kind::Folder) => self.dir,
-            Some(kind) => !self.dir && self.lineage.first().is_some_and(|m| mime::is_kind(m, kind)),
-            None => false,
-        }
-    }
 }
 
 pub struct MenuState {

@@ -232,14 +232,7 @@ impl<'a> Line<'a> {
     /// can be read. The wrapper is always `/bin/sh`, whatever the program
     /// speaks.
     fn argv(&self, paths: &[PathBuf]) -> Vec<OsString> {
-        let mut argv: Vec<OsString> = vec![
-            "/bin/sh".into(),
-            "-c".into(),
-            "\"$@\"; exec \"${SHELL:-/bin/sh}\"".into(),
-            "skwir".into(),
-            self.program.into(),
-            "-c".into(),
-        ];
+        let mut argv: Vec<OsString> = vec![self.program.into(), "-c".into()];
         let command = self.command;
         match (self.family, self.after) {
             (Family::Posix, true) => argv.push(format!("{command} \"$@\"").into()),
@@ -251,7 +244,7 @@ impl<'a> Line<'a> {
             argv.push("skwir".into());
         }
         argv.extend(paths.iter().map(|p| p.as_os_str().to_owned()));
-        argv
+        skwir_platform::open::then_your_shell(argv)
     }
 
     /// What runs, said: the command with the paths it is given, whole and

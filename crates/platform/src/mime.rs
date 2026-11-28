@@ -1112,6 +1112,9 @@ mod database {
     }
 }
 
+mod selection;
+pub use selection::{SelectionTypes, names_types};
+
 // The system's own registry, asked before the database (ADR-037).
 #[cfg(target_os = "macos")]
 mod uttype;

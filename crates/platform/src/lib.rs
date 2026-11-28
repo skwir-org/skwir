@@ -51,6 +51,7 @@ pub mod desktop_style;
 mod devices;
 pub mod diagram;
 pub mod document;
+pub mod exec;
 pub mod exif;
 pub mod facts;
 pub mod file;
