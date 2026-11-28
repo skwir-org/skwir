@@ -24842,3 +24842,15 @@ Note for window checks with `env -i`: pass the dev shell's
 `LD_LIBRARY_PATH` (the Vulkan loader: without it no surface) and
 `XDG_DATA_DIRS` (the type database: without it no type is known and a
 `kind:` never holds).
+
+Later the same day, from the user's own Thunar settings: Thunar's example
+action, Open Terminal Here, runs Xfce's `exo-open`, which was not
+installed; it was offered, and said "did not run: it is not there any
+more", the words of a file gone. Now a start that finds no program says
+"exo-open is not installed" (`process::spawn`, every start), and an
+action another file manager keeps whose program is not installed is
+left out, Settings saying why (read again when the window comes to the
+front). Chinese says 动作 for what one runs everywhere (the Keyboard
+page, F1, the address field), 操作 for operations alone. Checked: the
+platform's and the plugin's tests (49), `just words --check` and
+`--release`.

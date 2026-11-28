@@ -1450,10 +1450,7 @@ closes an item removes its line; work that leaves one adds it here.
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - what a command runs, said under its field as it is typed (ADR-137's
   describe, which list forms do not have yet);
-- the French, Italian and Chinese words are drafts; in Chinese the
-  Keyboard page's and the address field's actions say 操作, as the
-  operations do, while custom actions say 动作: one word is to be chosen
-  for what one runs;
+- the French, Italian and Chinese words are drafts;
 - a terminal held open on Windows (its console closes with the
   program) and on macOS (none runs a command yet);
 - a long run whose output is copied cannot be cancelled from the window
