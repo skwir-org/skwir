@@ -396,6 +396,25 @@ configuration names is run, and nothing is written to it.
   will run as you type, and `?` or `F1` lists examples. On the folder's
   background, Open Folder With › Run Command… runs it in the folder,
   with no paths. On Linux only, for now.
+- **Custom actions** are commands of your own in the menus: Settings ›
+  General › Custom actions (under More settings), Add action. Each has a
+  name, a command, what it shows for (files, folders, both, or the
+  folder shown, on its background), how many, which types (kinds such
+  as `image`, types such as `application/pdf` or `image/*`, extensions
+  such as `.gpx`, after commas), how it runs (in the background, in a
+  terminal on Linux, or with what it writes copied), where in the menu
+  and in which submenu. The command is a program and its arguments, as
+  a desktop file writes them: `%F` gives every chosen path, `%f` runs it
+  once for each, `%u` and `%U` give them as addresses, `%%` is a percent
+  sign (`code %F`, `gimp %f`). No shell reads it, so a name, whatever it
+  holds, is one argument and never a command; to run a shell, write
+  `sh -c "…" sh %F`. The row's tick turns one off. Each is in the
+  palette too, as Run “its name”, and takes a key on the Keyboard page;
+  an agent is asked first. The actions Dolphin, Nemo, Thunar and
+  Nautilus keep for you are offered too, listed under yours by file
+  manager, each with its tick, or why it is left out (a shell's syntax,
+  a code of its own, a condition). What an action does is the program's:
+  Undo does not take it back.
 - **Edit as text.** `Ctrl+E` opens the folder's names in your editor
   (`$VISUAL` or `$EDITOR`). What you rename, move or delete there comes
   back as a plan.

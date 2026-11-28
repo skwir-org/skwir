@@ -1421,12 +1421,47 @@ a click still following a link. One layer under what is shown does it
 (`elements::pan`), with the handles the arrows and the scrollbars move.
 Checks in `docs/STATUS-LOG.md` (2026-11-19).
 
+## Custom actions (ADR-152, 2026-11-28)
+
+Issue #16. Built on Linux, checked in a window on Xvfb; Windows and
+macOS compiled. The user's own programs in the menus, the palette and
+keys: a plugin of its own (`custom-actions`), a list in General › Custom
+actions (choices and a check among a record's fields, a row's tick), a
+command line in the desktop's `Exec` grammar that no shell reads
+(`skwir_platform::exec::Line`, which applications' entries now go
+through too), one command with a form per action, the context menu's
+and the preview's items, three ways to run (in the background, in a
+terminal on Linux, the output copied), and the actions Dolphin, Nemo,
+Thunar and Nautilus keep in the user's folders. Running work is now an
+"operation", so that "action" means one thing. An agent's question
+names the form it runs. Deviations from the plan: the setting keys and
+commands are `custom-actions.*` (a key's owner is its first part); the
+line under the command field saying what it runs as typed was left for
+later (a refusal shows on Save). Checks in `docs/STATUS-LOG.md`
+(2026-11-28).
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
 `docs/STATUS-LOG.md`, each as recorded on the date it gives. Later work
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
+
+**Custom actions** (ADR-152, built 2026-11-28). Left:
+- what a command runs, said under its field as it is typed (ADR-137's
+  describe, which list forms do not have yet);
+- the French, Italian and Chinese words are drafts;
+- a terminal held open on Windows (its console closes with the
+  program) and on macOS (none runs a command yet);
+- a long run whose output is copied cannot be cancelled from the window
+  (it ends at 30 s);
+- an action of the user's in core's submenus (Open With);
+- other file managers' actions: their names in the reader's language
+  (`Name[fr]`), Nautilus's variables (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`
+  and its kin, not set), Thunar's `%f` (one run per file in Skwir, the
+  first file alone in Thunar), Nemo's and Thunar's own codes (left out),
+  and their list in Settings looked at in a window;
+- terminal mode and the preview's menu looked at in a window.
 
 **A file's preview from a terminal** (ADR-151, built 2026-11-25:
 `skwir view`, `skw`; amended 2026-11-26: a Skwir running shows the files

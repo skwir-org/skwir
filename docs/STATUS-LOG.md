@@ -24778,3 +24778,67 @@ with their keys.
   Tantivy, SQLite FTS5; others ruled out), the system's indexes as
   hints. Its measurements ran on a loaded machine: measure again before
   recording any.
+
+## 2026-11-28: Custom actions (issue #16, ADR-152)
+
+Planned with the user (their choices: the name Custom actions, running
+work renamed "operations", a section of its own on General, a first
+version with the output copied, the preview's menu and other file
+managers' actions), then built.
+
+- **Words.** "Action" meant what one runs and the work Activity shows;
+  the second is now an operation (about 40 messages, French and Italian
+  drafts; Chinese already said 操作 for it). General's section is headed
+  Activity (`settings_section_activity`). Chinese still says 操作 for the
+  Keyboard page's actions too, as before: left as it was.
+- **The Exec line** (`skwir_platform::exec::Line`): one expansion for
+  applications' entries (lenient, as before) and typed lines (strict,
+  each refusal saying what to write). The menus' type matcher moved to
+  `skwir_platform::mime::SelectionTypes`, with `names_types`; the
+  terminal's "then your shell" wrapper to `open::then_your_shell`.
+- **A record's choice and check** (`RecordField::choice`, `toggle`,
+  `ticks_row`): a row of buttons that wraps, a check, a row's tick saved
+  at once. The window check found the first version standing every
+  choice in its column's room (`adaptive::Fit` is as tall as its tallest
+  version): the buttons now wrap in the flex.
+- **The plugin** (`custom-actions`): the list, one command with a form
+  per action, the context menu's and preview's items replaced whole,
+  the three ways to run, the checks a key or the palette needs, and the
+  actions Dolphin, Nemo, Thunar and Nautilus keep, read from the user's
+  folders, listed in Settings with why one is left out.
+- **An agent's question** names the form its arguments run.
+
+Checked:
+- Tests: the Exec line and apps (17), the plugin (12: menus and forms
+  made and withdrawn, refusals through `settings.apply`, a stand-in
+  program given `it's a b.txt`, `$(touch made).txt`, a newline and `;`
+  whole with nothing made, the folder's background, output copied and
+  joined, a failure's status and errors, each file manager's format,
+  ticks and switches, a key's binding, the agent's gate), core's
+  settings (40, one new for the field kinds), the control plugin (18),
+  the shell plugin (7), the window's menu tests, and the binary's
+  plugins_toggle, settings, keymap_titles, dialogs_offer, viewer_offers
+  and outside_ids (26). `just words --check`. `just check-cross`
+  (Windows and macOS), after a fix leaving Unix-only test helpers out
+  of Windows.
+- In a window on Xvfb (the debug build, its own XDG folders, bus and
+  runtime folder; four actions in its settings file): a picture's menu
+  showed the files' action and a Recorders submenu in the tools' group,
+  two text files' menu showed none of the pictures'; Record names got
+  `--all`, each name whole and the folder as its working folder; Copy
+  names put both names on the clipboard ("Copied the output of “Copy
+  names”"); Record here on the background got the folder twice (`%f`
+  and the folder it runs in). Settings › General › Custom actions
+  (under More settings): the rows with their ticks (one turned off,
+  saved as `enabled = false` at once), a record's form with its choices
+  and check, a group chosen and saved, `| cat` refused with its reason
+  under the form; the palette listed Run “Record names”, Run “Record
+  images” from “Recorders”, Run “Record here”, not the one turned off.
+- Not checked: terminal mode and the preview's menu in a window, other
+  file managers' list in Settings in a window, the tests under Wine,
+  `just a11y-check`, `just release-check`. Nothing measured.
+
+Note for window checks with `env -i`: pass the dev shell's
+`LD_LIBRARY_PATH` (the Vulkan loader: without it no surface) and
+`XDG_DATA_DIRS` (the type database: without it no type is known and a
+`kind:` never holds).

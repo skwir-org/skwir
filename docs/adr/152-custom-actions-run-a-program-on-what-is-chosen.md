@@ -5,7 +5,8 @@ actions of the user's own in the right-click menu; the user chose the name
 Custom actions, "operations" for the work Activity shows, a section of
 their own on the General page, and a first version holding the output
 copied, the preview's menu and the actions other file managers hold).
-Being built: see `docs/PLAN.md`.
+Built on Linux the same day, checked in a window on Xvfb; Windows and
+macOS compiled (`just check-cross`). What is left is in `docs/PLAN.md`.
 
 ## Context
 
