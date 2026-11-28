@@ -1909,7 +1909,7 @@ fn record_form(
                         let shown = c
                             .menu_group
                             .and_then(|order| examples.get(&order.div_euclid(100)));
-                        Choice::new(c.value.clone(), with_examples(&c.label, shown))
+                        Choice::new(c.value.clone(), c.label.clone()).aside(examples_said(shown))
                     })
                     .collect();
                 let value = if text.is_empty() {
@@ -1948,9 +1948,6 @@ fn record_form(
         if field.required {
             built = built.required();
         }
-        if !field.section.is_empty() {
-            built = built.section(field.section.clone());
-        }
         for (key, values) in &field.when {
             let values: Vec<&str> = values.iter().map(String::as_str).collect();
             built = built.when(key.clone(), &values);
@@ -1960,25 +1957,23 @@ fn record_form(
     form
 }
 
-/// A choice standing for a group of the menu, said with the group's first
-/// rows: "Opening (Open, Open With, …)". The ellipsis is a row of its own,
-/// as a row's title may end with one (Edit as Text…).
-fn with_examples(label: &Words, examples: Option<&Vec<Words>>) -> Words {
+/// What a choice standing for a group of the menu says after its name,
+/// muted: the group's first rows, "(Open, Open With, …)". The ellipsis is
+/// a row of its own, as a row's title may end with one (Edit as Text…).
+fn examples_said(examples: Option<&Vec<Words>>) -> Words {
     match examples.map(Vec::as_slice) {
         Some([first]) => words!(
-            records_choice_example = "{ $choice } ({ $first }, …)",
-            choice = label.clone(),
+            records_choice_rows_one = "({ $first }, …)",
             first = first.clone(),
-            note = "A choice of a group of a file's menu, with the menu's first item in that group, so the reader knows which group it is: Opening (Open, …). The ellipsis says more items are there."
+            note = "Said after a choice of a group of a file's menu (Opening), muted: the menu's first item in that group, so the reader knows which group it is. The ellipsis says more items are there."
         ),
         Some([first, second, ..]) => words!(
-            records_choice_examples = "{ $choice } ({ $first }, { $second }, …)",
-            choice = label.clone(),
+            records_choice_rows = "({ $first }, { $second }, …)",
             first = first.clone(),
             second = second.clone(),
-            note = "A choice of a group of a file's menu, with the menu's first two items in that group, so the reader knows which group it is: Opening (Open, Open With, …). The ellipsis says more items are there."
+            note = "Said after a choice of a group of a file's menu (Opening), muted: the menu's first two items in that group (Open, Open With), so the reader knows which group it is. The ellipsis says more items are there."
         ),
-        _ => label.clone(),
+        _ => Words::default(),
     }
 }
 

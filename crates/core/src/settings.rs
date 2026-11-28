@@ -370,10 +370,6 @@ pub struct RecordField {
     /// values, each (what a terminal does once its program ends, while the
     /// action runs in one).
     pub when: Vec<(String, Vec<String>)>,
-    /// The heading of the section of the form it starts (what an action
-    /// runs, what it is for, where it shows); empty where it starts none.
-    #[serde(skip_serializing_if = "Words::is_empty")]
-    pub section: Words,
 }
 
 /// What makes a record's field's [`Reference`](crate::reference::Reference)
@@ -443,8 +439,9 @@ pub struct FieldChoice {
     /// scripts (ADR-139, 7).
     pub label: Words,
     /// The group of the context menu it stands for (ADR-099), by an order
-    /// in it: the form says the choice with the group's first items, read
-    /// from the menu as it opens, so the reader knows which group it is.
+    /// in it: the form says the group's first items after the choice,
+    /// muted, read from the menus as it opens, so the reader knows which
+    /// group it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_group: Option<i32>,
 }
@@ -463,7 +460,6 @@ impl RecordField {
             reference: None,
             suggests: false,
             when: Vec::new(),
-            section: Words::default(),
         }
     }
 
@@ -494,14 +490,6 @@ impl RecordField {
     #[must_use]
     pub fn suggesting(mut self) -> Self {
         self.suggests = true;
-        self
-    }
-
-    /// Starts a section of its form headed `heading` (see
-    /// [`RecordField::section`]).
-    #[must_use]
-    pub fn starts_section(mut self, heading: impl Into<Words>) -> Self {
-        self.section = heading.into();
         self
     }
 

@@ -169,6 +169,8 @@ fn pairs_value<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Strin
 pub(crate) struct Item {
     id: usize,
     title: String,
+    /// After the title, muted (`Choice::aside`).
+    aside: String,
     detail: String,
     /// The heading it is listed under: rows meet under one by its words
     /// as data, never as said.
@@ -445,7 +447,13 @@ fn choices(field: &Field) -> &[Choice] {
 fn matching(choices: &[Choice], typed: &str) -> Vec<usize> {
     // Matched as the window says them.
     modal::fuzzy(choices, typed, |c| {
-        format!("{} {} {}", c.shown().say(), c.value, c.detail.say())
+        format!(
+            "{} {} {} {}",
+            c.shown().say(),
+            c.aside.say(),
+            c.value,
+            c.detail.say()
+        )
     })
 }
 
@@ -1309,22 +1317,11 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
                 .child(div().flex_1().min_w_0().child(waiting.say())),
         );
     }
-    // A section's heading stands above its first field shown, and not at
-    // all where none of its fields is.
-    let mut heading: Option<(usize, &Words)> = None;
-    let mut first = true;
     for (at, (field, control)) in form.fields.iter().zip(&state.controls).enumerate() {
         if form.waiting.is_some() && !matches!(field.kind, Kind::Link) {
             continue;
         }
-        if !field.section.is_empty() {
-            heading = Some((at, &field.section));
-        }
         if state.shows(field, &values) {
-            if let Some((started, said)) = heading.take() {
-                body = body.child(section_heading(shell, started, said, first, &theme));
-            }
-            first = false;
             body = body.child(field_row(
                 shell, state, at, field, control, &values, &theme, window, cx,
             ));
@@ -1500,32 +1497,6 @@ fn inner_chevron(
 
 /// Field `at`: its label, its control, what it is.
 #[allow(clippy::too_many_arguments)] // one field of one form, where it is drawn
-/// The heading of a section of the form, as Settings heads its own: a
-/// group's heading, in Small, further from what is above it.
-fn section_heading(
-    shell: &Shell,
-    at: usize,
-    said: &Words,
-    first: bool,
-    theme: &Theme,
-) -> gpui::Stateful<gpui::Div> {
-    let heading = div()
-        .id(("form-section", at))
-        .when(!first, gpui::Styled::pt_3)
-        .text_small()
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(theme.text_muted)
-        .child(said.say());
-    if shell.a11y {
-        heading
-            .role(gpui::Role::Heading)
-            .aria_level(2)
-            .aria_label(said.say())
-    } else {
-        heading
-    }
-}
-
 fn field_row(
     shell: &Shell,
     state: &FormState,
@@ -1693,10 +1664,9 @@ fn field_row(
             input,
         } => {
             let open = state.open == Some(at);
-            let shown = choices(field)
-                .iter()
-                .find(|c| c.value == *value)
-                .map_or_else(|| value.clone(), |c| c.shown().say());
+            let chosen = choices(field).iter().find(|c| c.value == *value);
+            let shown = chosen.map_or_else(|| value.clone(), |c| c.shown().say());
+            let aside = chosen.map(|c| c.aside.say()).unwrap_or_default();
             let picker = match input {
                 Some(input) => {
                     let focused = input.read(cx).is_focused(window);
@@ -1719,8 +1689,9 @@ fn field_row(
                         .into_any_element()
                 }
                 None => modal::pressed(
-                    controls::dropdown(
+                    controls::dropdown_aside(
                         SharedString::from(format!("form-choice-{at}")),
+                        None,
                         if shown.is_empty() {
                             words!(
                                 form_choose = "Choose…",
@@ -1730,6 +1701,7 @@ fn field_row(
                         } else {
                             shown
                         },
+                        aside.into(),
                         focus,
                         theme,
                     )
@@ -2253,6 +2225,7 @@ fn choice_list(
         .map(|(id, choice)| Item {
             id,
             title: choice.shown().say(),
+            aside: choice.aside.say(),
             detail: choice.detail.say(),
             section: choice.section.clone(),
         })
@@ -2361,7 +2334,23 @@ fn list_of(
             .cursor_pointer()
             .when(highlighted, |d| d.chosen(theme))
             .when(!highlighted, |d| d.hover(|s| s.bg(theme.hover)))
-            .child(div().text_body().child(choice.title.clone()))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x_1()
+                    .text_body()
+                    .child(choice.title.clone())
+                    // Muted after its title; the chosen row's ground draws
+                    // it in its ink.
+                    .when(!choice.aside.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_color(theme.text_muted)
+                                .child(choice.aside.clone()),
+                        )
+                    }),
+            )
             .when(!choice.detail.is_empty(), |d| {
                 d.child(
                     div()

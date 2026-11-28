@@ -5984,11 +5984,11 @@ reader_unit_pages = Pages
 # The button of a form adding a record to a list in the settings.
 records_add_accept = Add
 
-# A choice of a group of a file's menu, with the menu's first item in that group, so the reader knows which group it is: Opening (Open, …). The ellipsis says more items are there.
-records_choice_example = { $choice } ({ $first }, …)
+# Said after a choice of a group of a file's menu (Opening), muted: the menu's first two items in that group (Open, Open With), so the reader knows which group it is. The ellipsis says more items are there.
+records_choice_rows = ({ $first }, { $second }, …)
 
-# A choice of a group of a file's menu, with the menu's first two items in that group, so the reader knows which group it is: Opening (Open, Open With, …). The ellipsis says more items are there.
-records_choice_examples = { $choice } ({ $first }, { $second }, …)
+# Said after a choice of a group of a file's menu (Opening), muted: the menu's first item in that group, so the reader knows which group it is. The ellipsis says more items are there.
+records_choice_rows_one = ({ $first }, …)
 
 # How many records a long list in the settings holds, beside its filter.
 records_count = { $count }

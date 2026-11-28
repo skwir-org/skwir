@@ -436,18 +436,52 @@ pub fn dropdown_with(
     focus: &FocusHandle,
     theme: &Theme,
 ) -> Stateful<Div> {
+    dropdown_aside(id, picture, label, SharedString::default(), focus, theme)
+}
+
+/// A dropdown whose label is followed by `aside`, muted and cut where room
+/// is short (a form's choice's `aside`: a menu group's first rows); empty
+/// for none.
+pub fn dropdown_aside(
+    id: impl Into<SharedString>,
+    picture: Option<AnyElement>,
+    label: impl Into<SharedString>,
+    aside: SharedString,
+    focus: &FocusHandle,
+    theme: &Theme,
+) -> Stateful<Div> {
     let (accent, hover) = (theme.accent, theme.hover);
     let label = label.into();
+    let said = !aside.is_empty();
     let shown = div()
         .flex()
         .items_center()
         .gap_2()
+        .min_w_0()
         .children(picture)
-        .child(label.clone());
+        .child(
+            div()
+                .flex()
+                .gap_1()
+                .min_w_0()
+                .child(label.clone())
+                // As a form's list says it after its choice's title.
+                .when(said, |d| {
+                    d.child(crate::elements::clip::clipped(
+                        div()
+                            .id("aside")
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.text_muted),
+                        aside.clone(),
+                    ))
+                }),
+        );
     div()
         .id(id.into())
         .role(gpui::Role::ComboBox)
         .aria_value(label.clone())
+        .when(said, |d| d.aria_description(aside.clone()))
         .track_focus(focus)
         .relative()
         .flex_none()

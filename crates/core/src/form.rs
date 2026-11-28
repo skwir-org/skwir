@@ -77,9 +77,6 @@ pub struct Field {
     /// What a text field takes (ADR-137): its `?` and F1 list it, and it
     /// offers to go on with what is typed where it says so.
     pub reference: Option<crate::reference::Reference>,
-    /// The heading of the section it starts, drawn above it (or above the
-    /// section's first field shown); empty where it starts none.
-    pub section: Words,
 }
 
 /// When a field is shown (see [`Field::when`]): while the field `key`
@@ -198,6 +195,10 @@ pub struct Choice {
     pub title: Words,
     /// A line under it, muted; empty for none.
     pub detail: Words,
+    /// Said after its title on the same line, muted, where it is listed
+    /// and chosen in a dropdown (a menu group's first rows, "(Open, Open
+    /// With, …)"); empty for none.
+    pub aside: Words,
     /// The heading it is listed under, consecutive choices of one sharing
     /// it; empty for none.
     pub section: Words,
@@ -265,6 +266,13 @@ impl Choice {
     #[must_use]
     pub fn detail(mut self, detail: impl Into<Words>) -> Self {
         self.detail = detail.into();
+        self
+    }
+
+    /// Said after its title, muted (see [`Choice::aside`]).
+    #[must_use]
+    pub fn aside(mut self, aside: impl Into<Words>) -> Self {
+        self.aside = aside.into();
         self
     }
 
@@ -350,13 +358,6 @@ impl Field {
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Words>) -> Self {
         self.placeholder = placeholder.into();
-        self
-    }
-
-    /// Starts a section headed `heading` (see [`Field::section`]).
-    #[must_use]
-    pub fn section(mut self, heading: impl Into<Words>) -> Self {
-        self.section = heading.into();
         self
     }
 

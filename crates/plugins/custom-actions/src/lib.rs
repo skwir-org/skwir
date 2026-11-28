@@ -692,17 +692,13 @@ fn setting(state: &Arc<State>) -> SettingSpec {
         RecordField::text(
             "label",
             words!(custom_actions_field_label = "Name", note = "A custom action's name, as its menu shows it."),
-            words!(custom_actions_field_label_description = "What its menu says."),
+            Words::default(),
             words!(
                 custom_actions_field_label_placeholder = "Open in my editor",
                 note = "An example of a custom action's name."
             ),
         )
-        .required()
-        .starts_section(words!(
-            custom_actions_section_runs = "What it runs",
-            note = "A heading of the form of a custom action: its name, its command and how it runs."
-        )),
+        .required(),
         RecordField::text(
             "line",
             words!(custom_actions_field_line = "Command", note = "The command line a custom action runs."),
@@ -720,10 +716,7 @@ fn setting(state: &Arc<State>) -> SettingSpec {
         RecordField::choice(
             "runs",
             words!(custom_actions_field_runs = "Runs", note = "How a custom action runs."),
-            words!(
-                custom_actions_field_runs_description = "Copy its output waits for the program's end and puts what it wrote on the clipboard.",
-                note = "What a custom action's way to run Copy its output does; the name is the choice's (custom_actions_runs_output)."
-            ),
+            Words::default(),
             "background",
             runs,
         ),
@@ -733,10 +726,7 @@ fn setting(state: &Arc<State>) -> SettingSpec {
                 custom_actions_field_ends = "When it ends",
                 note = "What the terminal a custom action runs in does once the program ends."
             ),
-            words!(
-                custom_actions_field_ends_description = "Close it when a program has no more to say (an editor quit), keep it open to read what it wrote.",
-                note = "What the choice of a custom action's terminal, once the program ends, is for."
-            ),
+            Words::default(),
             "close",
             vec![
                 (
@@ -759,10 +749,7 @@ fn setting(state: &Arc<State>) -> SettingSpec {
         RecordField::choice(
             "applies",
             words!(custom_actions_field_applies = "Shows for", note = "What a custom action is shown for in the menus."),
-            words!(
-                custom_actions_field_applies_description = "Chosen files, chosen folders, or the folder shown, from a right-click on its background.",
-                note = "What the choice of what a custom action is shown for means."
-            ),
+            Words::default(),
             "both",
             vec![
                 ("files", words!(custom_actions_applies_files = "Files")),
@@ -776,11 +763,7 @@ fn setting(state: &Arc<State>) -> SettingSpec {
                     ),
                 ),
             ],
-        )
-        .starts_section(words!(
-            custom_actions_section_for = "What it is for",
-            note = "A heading of the form of a custom action: what it is shown for, how many and which types."
-        )),
+        ),
         RecordField::choice(
             "count",
             words!(custom_actions_field_count = "How many", note = "How many chosen items a custom action is shown for."),
@@ -832,11 +815,7 @@ fn setting(state: &Arc<State>) -> SettingSpec {
                 ("describe", words!(custom_actions_group_describe = "Describing", note = "A group of a file's menu: tags, ratings, comments.")),
             ],
         )
-        .of_menu_groups(|value| action::Group::of(value).map(action::Group::order))
-        .starts_section(words!(
-            custom_actions_section_where = "Where it shows",
-            note = "A heading of the form of a custom action: its group of the menu and its submenu."
-        )),
+        .of_menu_groups(|value| action::Group::of(value).map(action::Group::order)),
         RecordField::text(
             "submenu",
             words!(custom_actions_field_submenu = "Submenu", note = "The submenu a custom action is in, named by the user."),
