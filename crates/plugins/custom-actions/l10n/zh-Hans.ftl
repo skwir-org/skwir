@@ -55,7 +55,13 @@ custom_actions_failed = { $action }未能运行：{ $error }
 custom_actions_field_applies = 显示于
 
 # draft
+custom_actions_field_applies_description = 所选文件、所选文件夹，或在其空白处右键单击时所显示的文件夹。
+
+# draft
 custom_actions_field_count = 项目数量
+
+# draft
+custom_actions_field_count_description = 无论选中多少个项目都显示，仅在选中一个时显示，或仅在同时选中多个时显示。
 
 # draft
 custom_actions_field_enabled = 在菜单中显示
@@ -68,6 +74,9 @@ custom_actions_field_ends_description = 程序已无更多输出时（如退出�
 
 # draft
 custom_actions_field_group = 菜单分组
+
+# draft
+custom_actions_field_group_description = 它在菜单中所处的部分，位于所列的菜单项之间。
 
 # draft
 custom_actions_field_label = 名称
@@ -89,6 +98,9 @@ custom_actions_field_line_placeholder = editor %F
 
 # draft
 custom_actions_field_runs = 运行方式
+
+# draft
+custom_actions_field_runs_description = “复制其输出”会等待程序结束，并将程序写出的内容放到剪贴板上。
 
 # draft
 custom_actions_field_submenu = 子菜单
@@ -302,6 +314,15 @@ custom_actions_runs_output = 复制其输出
 
 # draft
 custom_actions_runs_terminal = 在终端中
+
+# draft
+custom_actions_section_for = 适用对象
+
+# draft
+custom_actions_section_runs = 运行内容
+
+# draft
+custom_actions_section_where = 显示位置
 
 # draft
 custom_actions_setting = 您的动作

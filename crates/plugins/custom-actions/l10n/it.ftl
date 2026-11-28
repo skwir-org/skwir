@@ -55,7 +55,13 @@ custom_actions_failed = Esecuzione di { $action } non riuscita: { $error }
 custom_actions_field_applies = Compare per
 
 # draft
+custom_actions_field_applies_description = I file scelti, le cartelle scelte, o la cartella mostrata, con un clic destro sul suo sfondo.
+
+# draft
 custom_actions_field_count = Numero di elementi
+
+# draft
+custom_actions_field_count_description = Mostrata qualunque sia il numero di elementi scelti, per uno solo, o per più elementi insieme.
 
 # draft
 custom_actions_field_enabled = Mostrata nei menu
@@ -68,6 +74,9 @@ custom_actions_field_ends_description = Chiudilo quando un programma non ha più
 
 # draft
 custom_actions_field_group = Gruppo del menu
+
+# draft
+custom_actions_field_group_description = La parte del menu in cui si trova, tra le voci indicate.
 
 # draft
 custom_actions_field_label = Nome
@@ -89,6 +98,9 @@ custom_actions_field_line_placeholder = editor %F
 
 # draft
 custom_actions_field_runs = Esecuzione
+
+# draft
+custom_actions_field_runs_description = Copia il suo output attende la fine del programma e mette ciò che ha scritto negli appunti.
 
 # draft
 custom_actions_field_submenu = Sottomenu
@@ -302,6 +314,15 @@ custom_actions_runs_output = Copia il suo output
 
 # draft
 custom_actions_runs_terminal = In un terminale
+
+# draft
+custom_actions_section_for = A cosa si applica
+
+# draft
+custom_actions_section_runs = Cosa esegue
+
+# draft
+custom_actions_section_where = Dove compare
 
 # draft
 custom_actions_setting = Le tue azioni

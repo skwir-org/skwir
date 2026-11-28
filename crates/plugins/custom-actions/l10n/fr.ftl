@@ -55,7 +55,13 @@ custom_actions_failed = Échec de { $action } : { $error }
 custom_actions_field_applies = S’affiche pour
 
 # draft
+custom_actions_field_applies_description = Les fichiers choisis, les dossiers choisis, ou le dossier affiché, par un clic droit sur son fond.
+
+# draft
 custom_actions_field_count = Nombre d’éléments
+
+# draft
+custom_actions_field_count_description = Affichée quel que soit le nombre d’éléments choisis, pour un seul, ou pour plusieurs à la fois.
 
 # draft
 custom_actions_field_enabled = Affichée dans les menus
@@ -68,6 +74,9 @@ custom_actions_field_ends_description = Le fermer quand un programme n’a plus 
 
 # draft
 custom_actions_field_group = Groupe du menu
+
+# draft
+custom_actions_field_group_description = La partie du menu où elle se trouve, parmi les éléments nommés.
 
 # draft
 custom_actions_field_label = Nom
@@ -89,6 +98,9 @@ custom_actions_field_line_placeholder = editor %F
 
 # draft
 custom_actions_field_runs = Exécution
+
+# draft
+custom_actions_field_runs_description = Copier sa sortie attend la fin du programme et met ce qu’il a écrit dans le presse-papiers.
 
 # draft
 custom_actions_field_submenu = Sous-menu
@@ -302,6 +314,15 @@ custom_actions_runs_output = Copier sa sortie
 
 # draft
 custom_actions_runs_terminal = Dans un terminal
+
+# draft
+custom_actions_section_for = Ce à quoi elle s’applique
+
+# draft
+custom_actions_section_runs = Ce qu’elle exécute
+
+# draft
+custom_actions_section_where = Où elle s’affiche
 
 # draft
 custom_actions_setting = Vos actions

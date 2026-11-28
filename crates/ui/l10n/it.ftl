@@ -6732,6 +6732,12 @@ reader_unit_pages = Pagine
 records_add_accept = Aggiungi
 
 # draft
+records_choice_example = { $choice } ({ $first }, …)
+
+# draft
+records_choice_examples = { $choice } ({ $first }, { $second }, …)
+
+# draft
 records_count = { $count }
 
 # draft
