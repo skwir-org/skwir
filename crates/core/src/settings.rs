@@ -366,6 +366,10 @@ pub struct RecordField {
     /// A text field suggests the values the list's other records hold (a
     /// submenu's name), any text still taken.
     pub suggests: bool,
+    /// Shown in the form only while the fields named hold one of their
+    /// values, each (what a terminal does once its program ends, while the
+    /// action runs in one).
+    pub when: Vec<(String, Vec<String>)>,
 }
 
 /// What makes a record's field's [`Reference`](crate::reference::Reference)
@@ -449,7 +453,19 @@ impl RecordField {
             required: false,
             reference: None,
             suggests: false,
+            when: Vec::new(),
         }
+    }
+
+    /// Shown in its form only while the field `key` holds one of `values`
+    /// (see [`RecordField::when`]).
+    #[must_use]
+    pub fn shown_when(mut self, key: &str, values: &[&str]) -> Self {
+        self.when.push((
+            key.to_owned(),
+            values.iter().map(|&value| value.to_owned()).collect(),
+        ));
+        self
     }
 
     /// A text field's reference, made by `make` as its form opens (see

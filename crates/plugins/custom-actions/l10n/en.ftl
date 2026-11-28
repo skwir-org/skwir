@@ -34,6 +34,12 @@ custom_actions_ended = it ended with status { $status }
 # Why a custom action failed: the program it ran ended badly. status: its exit status, a number; errors: what the program wrote, in its own words.
 custom_actions_ended_saying = it ended with status { $status }: { $errors }
 
+# A custom action's terminal closes once its program ends.
+custom_actions_ends_close = Close the terminal
+
+# A custom action's terminal stays open on the user's shell once its program ends.
+custom_actions_ends_keep = Keep it open
+
 # A custom action could not be started, or ended with an error. action: its name, as the user wrote it; error: why.
 custom_actions_failed = { $action } did not run: { $error }
 
@@ -45,6 +51,12 @@ custom_actions_field_count = How many
 
 # Whether a custom action is on: in the menus, the palette and the keys' lists; the tick before it in its list.
 custom_actions_field_enabled = Shown in the menus
+
+# What the terminal a custom action runs in does once the program ends.
+custom_actions_field_ends = When it ends
+
+# What the choice of a custom action's terminal, once the program ends, is for.
+custom_actions_field_ends_description = Close it when a program has no more to say (an editor quit), keep it open to read what it wrote.
 
 # Which group of the menu a custom action stands in.
 custom_actions_field_group = Menu group
@@ -220,7 +232,7 @@ custom_actions_line_writing = Writing
 
 custom_actions_list = List the custom actions
 
-custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), menu `group`, `submenu` and whether it is `enabled`
+custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` and whether it is `enabled`
 
 # An error in a custom action's command, which is for files or folders. %F and %f are field codes: keep them as written.
 custom_actions_names_no_files = the command names no files: add %F for all of them, or %f to run it once for each

@@ -1928,6 +1928,10 @@ fn record_form(
         if field.required {
             built = built.required();
         }
+        for (key, values) in &field.when {
+            let values: Vec<&str> = values.iter().map(String::as_str).collect();
+            built = built.when(key.clone(), &values);
+        }
         form = form.field(built);
     }
     form

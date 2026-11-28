@@ -72,6 +72,9 @@ pub mod values {
     pub const COUNT: [&str; 3] = ["any", "one", "several"];
     pub const RUNS: [&str; 3] = ["background", "terminal", "output"];
     pub const GROUP: [&str; 6] = ["open", "keep", "change", "make", "tools", "describe"];
+    /// What a terminal does once the program ends: closes, or stays open
+    /// on the user's shell.
+    pub const ENDS: [&str; 2] = ["close", "keep"];
 }
 
 /// One custom action.
@@ -87,6 +90,10 @@ pub struct Action {
     /// Words that name types (`mime::names_types`), any of which will do.
     pub types: Vec<String>,
     pub runs: Runs,
+    /// In a terminal: it stays open on the user's shell once the program
+    /// ends, for what it wrote to be read; else it closes with it, as an
+    /// application's terminal does (`Terminal=true`).
+    pub keeps_terminal: bool,
     pub group: Group,
     pub submenu: Option<String>,
     pub enabled: bool,
@@ -156,6 +163,7 @@ impl Action {
             Group::Tools,
             Group::Describe,
         ][choice("group", &values::GROUP, "open")?];
+        let keeps_terminal = choice("ends", &values::ENDS, "close")? == 1;
         let written = text("line");
         let line = Line::typed(written).map_err(wrong)?;
         if applies != Applies::Here && !line.names_files() {
@@ -200,6 +208,7 @@ impl Action {
             count,
             types,
             runs,
+            keeps_terminal,
             group,
             submenu,
             enabled: record

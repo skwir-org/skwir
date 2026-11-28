@@ -202,6 +202,8 @@ fn made(
                 count,
                 types,
                 runs,
+                // As a terminal application's does (`Terminal=true`).
+                keeps_terminal: false,
                 group: Group::Open,
                 submenu,
                 enabled: true,

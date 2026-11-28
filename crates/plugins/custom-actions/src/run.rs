@@ -255,7 +255,13 @@ fn carry_out(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<O
         }
         Runs::Terminal => {
             for argv in runs {
-                let argv = skwir_platform::open::then_your_shell(argv);
+                // Kept open on the user's shell for what it wrote, else
+                // closed with the program (Vim quit, the terminal goes).
+                let argv = if asked.action.keeps_terminal {
+                    skwir_platform::open::then_your_shell(argv)
+                } else {
+                    argv
+                };
                 skwir_platform::open::open_terminal_watched(&asked.dir, &argv, |_| {})?;
             }
             Ok(None)

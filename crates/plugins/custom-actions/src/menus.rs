@@ -146,6 +146,7 @@ mod tests {
             count,
             types: types.iter().map(|t| (*t).to_owned()).collect(),
             runs: Runs::Background,
+            keeps_terminal: false,
             group: Group::Make,
             submenu: None,
             enabled: true,

@@ -372,7 +372,7 @@ impl Plugin for CustomActionsPlugin {
                 LIST,
                 words!(custom_actions_list = "List the custom actions"),
                 words!(
-                    custom_actions_list_description = "The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), menu `group`, `submenu` and whether it is `enabled`"
+                    custom_actions_list_description = "The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` and whether it is `enabled`"
                 ),
                 move |_, app| Ok(Outcome::Value(listed(&state.all(app)))),
             )
@@ -652,6 +652,7 @@ fn listed(actions: &[Action]) -> serde_json::Value {
                     "count": count,
                     "types": a.types,
                     "runs": runs,
+                    "ends": if a.keeps_terminal { "keep" } else { "close" },
                     "group": group,
                     "submenu": a.submenu,
                     "enabled": a.enabled,
@@ -765,6 +766,35 @@ fn setting(state: &Arc<State>) -> SettingSpec {
             "background",
             runs,
         ),
+        RecordField::choice(
+            "ends",
+            words!(
+                custom_actions_field_ends = "When it ends",
+                note = "What the terminal a custom action runs in does once the program ends."
+            ),
+            words!(
+                custom_actions_field_ends_description = "Close it when a program has no more to say (an editor quit), keep it open to read what it wrote.",
+                note = "What the choice of a custom action's terminal, once the program ends, is for."
+            ),
+            "close",
+            vec![
+                (
+                    "close",
+                    words!(
+                        custom_actions_ends_close = "Close the terminal",
+                        note = "A custom action's terminal closes once its program ends."
+                    ),
+                ),
+                (
+                    "keep",
+                    words!(
+                        custom_actions_ends_keep = "Keep it open",
+                        note = "A custom action's terminal stays open on the user's shell once its program ends."
+                    ),
+                ),
+            ],
+        )
+        .shown_when("runs", &["terminal"]),
         RecordField::choice(
             "group",
             words!(

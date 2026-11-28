@@ -456,3 +456,60 @@ fn open_with_offers_to_add_an_action_whatever_the_list_holds() {
     );
     assert_eq!(offered(&app), [Some("open_with".into())]);
 }
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn a_terminal_closes_with_its_program_unless_kept_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("it's a b.txt");
+    std::fs::write(&file, b"x").unwrap();
+    let record_path = tmp.path().join("argv.txt");
+    let terminal = recorder(tmp.path(), &record_path);
+    // One test per process under nextest; setting the environment is sound here.
+    #[allow(unsafe_code)]
+    unsafe {
+        std::env::set_var("TERMINAL", &terminal);
+    }
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            record("t1", "Edit", "vim %F", &[("runs", "terminal")]),
+            record(
+                "t2",
+                "Look",
+                "less %F",
+                &[("runs", "terminal"), ("ends", "keep")],
+            ),
+        ],
+    );
+    let ran = |action: &str| {
+        let _ = std::fs::remove_file(&record_path);
+        app.dispatch(&Invocation::with_args(
+            RUN,
+            &serde_json::json!({ "action": action, "entries": [&file] }),
+        ))
+        .unwrap();
+        wait_for(&record_path)
+    };
+    let closes = ran("t1");
+    assert_eq!(
+        closes[..3],
+        [
+            "-e".to_owned(),
+            "vim".into(),
+            file.to_string_lossy().into_owned()
+        ],
+        "the program alone: the terminal closes with it"
+    );
+    let keeps = ran("t2");
+    assert_eq!(
+        keeps[..2],
+        ["-e".to_owned(), "/bin/sh".into()],
+        "kept open on the user's shell"
+    );
+    assert!(keeps.iter().any(|arg| arg == "less"));
+}
