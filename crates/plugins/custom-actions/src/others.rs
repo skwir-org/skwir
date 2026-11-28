@@ -164,7 +164,21 @@ fn made(
     let (applies, count, types) = shown;
     let action = Line::typed(exec)
         .map_err(Words::of_error)
-        .and_then(|_| {
+        .and_then(|line| {
+            // An action left from a file manager or a tool since removed
+            // (Thunar's example runs Xfce's exo-open): offered, it would
+            // only fail. Read again when the window comes to the front,
+            // so installing the program brings it back.
+            match line.program() {
+                Some(program) if skwir_core::os_path::find_program(&program).is_none() => {
+                    return Err(words!(
+                        custom_actions_found_missing = "it runs { $program }, which is not installed",
+                        program = Name(program.to_string_lossy().into_owned()),
+                        note = "Why an action another file manager keeps is left out: the program its command starts is not found. program: its name, as written there."
+                    ));
+                }
+                _ => {}
+            }
             if let Some(word) = types.iter().find(|t| !skwir_platform::mime::names_types(t)) {
                 return Err(words!(
                     custom_actions_found_type = "it is for { $word }, which Skwir does not read as a type",
@@ -728,17 +742,17 @@ mod tests {
         let menus = dirs.data.join("kio/servicemenus");
         write(
             &menus.join("convert.desktop"),
-            "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=magick %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n",
+            "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n",
             true,
         );
         write(
             &menus.join("plain.desktop"),
-            "[Desktop Entry]\nMimeType=all/all;\nActions=a;\n[Desktop Action a]\nName=Unmarked\nExec=tool %U\n",
+            "[Desktop Entry]\nMimeType=all/all;\nActions=a;\n[Desktop Action a]\nName=Unmarked\nExec=true %U\n",
             false,
         );
         write(
             &menus.join("running.desktop"),
-            "[Desktop Entry]\nMimeType=inode/directory;\nX-KDE-ShowIfRunning=org.kde.konsole\nActions=a;\n[Desktop Action a]\nName=When running\nExec=tool %F\n",
+            "[Desktop Entry]\nMimeType=inode/directory;\nX-KDE-ShowIfRunning=org.kde.konsole\nActions=a;\n[Desktop Action a]\nName=When running\nExec=true %F\n",
             true,
         );
         let actions = dirs.data.join("nemo/actions");
@@ -757,6 +771,7 @@ mod tests {
             "[Nemo Action]\nName=Beside\nExec=<here.sh %F>\nSelection=s\nExtensions=dir;\n",
             false,
         );
+        write(&actions.join("here.sh"), "#!/bin/sh\n", true);
         write(
             &actions.join("off.nemo_action"),
             "[Nemo Action]\nActive=false\nName=Off\nExec=tool %F\n",
@@ -764,7 +779,7 @@ mod tests {
         );
         write(
             &dirs.config.join("Thunar/uca.xml"),
-            "<?xml version=\"1.0\"?>\n<actions>\n<action><name>Edit in GIMP</name><unique-id>1-1</unique-id><command>gimp %F</command><patterns>*</patterns><image-files/><directories/></action>\n<action><name>Here</name><unique-id>2-2</unique-id><command>tool %d</command><patterns>*</patterns><other-files/></action>\n<action><name>Texts</name><unique-id>3-3</unique-id><command>wc %f</command><patterns>*.txt;*.md</patterns><text-files/><range>1-1</range></action>\n</actions>\n",
+            "<?xml version=\"1.0\"?>\n<actions>\n<action><name>Edit in GIMP</name><unique-id>1-1</unique-id><command>true %F</command><patterns>*</patterns><image-files/><directories/></action>\n<action><name>Here</name><unique-id>2-2</unique-id><command>true %d</command><patterns>*</patterns><other-files/></action>\n<action><name>Texts</name><unique-id>3-3</unique-id><command>wc %f</command><patterns>*.txt;*.md</patterns><text-files/><range>1-1</range></action>\n<action><name>Open Terminal Here</name><unique-id>4-4</unique-id><command>skwir-no-such-exo-open --working-directory %f --launch TerminalEmulator</command><patterns>*</patterns><directories/></action>\n</actions>\n",
             false,
         );
         let scripts = dirs.data.join("nautilus/scripts");
@@ -787,12 +802,18 @@ mod tests {
                 "Edit in GIMP",
                 "Here",
                 "Texts",
+                "Open Terminal Here",
                 "Shout",
                 "Weigh"
             ],
             "Nemo's action turned off is not listed; a file no script is none"
         );
         let get = |label: &str| found.iter().find(|(l, _)| l == label).unwrap().1.clone();
+        let gone = get("Open Terminal Here").unwrap_err();
+        assert!(
+            gone.contains("skwir-no-such-exo-open") && gone.ends_with("which is not installed"),
+            "a program not installed is not offered: {gone}"
+        );
 
         let small = get("Make smaller").unwrap();
         assert_eq!(small.id, "dolphin:convert#small");
@@ -807,7 +828,7 @@ mod tests {
         assert_eq!(
             runs(&small, &["/p/a b.png", "/p/c.png"]),
             [[
-                "magick",
+                "true",
                 "/p/a b.png",
                 "/p/c.png",
                 "-resize",

@@ -179,6 +179,12 @@ impl Line {
         })
     }
 
+    /// The program it starts, as written: its first word.
+    #[must_use]
+    pub fn program(&self) -> Option<OsString> {
+        self.expand(&[]).into_iter().next()
+    }
+
     /// Whether it names the files, with `%f`, `%u`, `%F` or `%U`.
     #[must_use]
     pub fn names_files(&self) -> bool {

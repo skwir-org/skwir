@@ -139,6 +139,9 @@ custom_actions_found_list = Elenca le azioni degli altri gestori di file
 custom_actions_found_list_description = Le azioni che Dolphin, Nemo, Thunar e Nautilus conservano per te, come le elenca Impostazioni: per gestore di file, ognuna con la sua spunta, o il motivo per cui è esclusa
 
 # draft
+custom_actions_found_missing = avvia { $program }, che non è installato
+
+# draft
 custom_actions_found_not_executable = Dolphin esegue un tuo menu di servizio solo dopo che è stato contrassegnato come eseguibile
 
 # draft

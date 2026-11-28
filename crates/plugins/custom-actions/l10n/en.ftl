@@ -124,6 +124,9 @@ custom_actions_found_list = List other file managers' actions
 
 custom_actions_found_list_description = The actions Dolphin, Nemo, Thunar and Nautilus keep for you, as Settings lists them: by file manager, each with its tick, or why it is left out
 
+# Why an action another file manager keeps is left out: the program its command starts is not found. program: its name, as written there.
+custom_actions_found_missing = it runs { $program }, which is not installed
+
 # Why the actions of a Dolphin service menu (a file) are left out: the file is not executable. Dolphin is a program's name.
 custom_actions_found_not_executable = Dolphin runs a service menu of yours only once it is marked executable
 

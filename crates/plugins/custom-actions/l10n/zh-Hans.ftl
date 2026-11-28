@@ -139,6 +139,9 @@ custom_actions_found_list = 列出其他文件管理器的动作
 custom_actions_found_list_description = Dolphin、Nemo、Thunar 和 Nautilus 为您保存的动作，与设置中的列表相同：按文件管理器分组，每个动作附带其勾选状态，或未采用的原因
 
 # draft
+custom_actions_found_missing = 它运行的 { $program } 未安装
+
+# draft
 custom_actions_found_not_executable = Dolphin 只有在您的服务菜单被标记为可执行后才会运行它
 
 # draft
