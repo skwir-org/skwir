@@ -997,6 +997,65 @@ fn records_are_checked_field_by_field_and_never_hold_a_secret() {
 }
 
 #[test]
+fn a_record_s_choice_and_toggle_take_their_values_and_a_newer_one_from_a_file() {
+    use skwir_core::settings::{RecordField, SettingSpec};
+    let spec = SettingSpec::records(
+        "sample.actions",
+        Words::as_written("Actions"),
+        "",
+        Words::as_written("Add action"),
+        vec![
+            RecordField::choice(
+                "runs",
+                Words::as_written("Runs"),
+                Words::as_written(""),
+                "background",
+                vec![
+                    ("background", Words::as_written("In the background")),
+                    ("output", Words::as_written("Copy its output")),
+                ],
+            ),
+            RecordField::toggle(
+                "enabled",
+                Words::as_written("On"),
+                Words::as_written(""),
+                true,
+            )
+            .ticks_row(),
+        ],
+    );
+    let value = spec
+        .parse(r#"[{"id":"a","runs":"output","enabled":"false"},{"id":"b","enabled":true}]"#)
+        .unwrap();
+    let records = value.as_array().unwrap();
+    assert_eq!(records[0]["runs"].as_str(), Some("output"));
+    assert_eq!(
+        records[0]["enabled"].as_bool(),
+        Some(false),
+        "the dialog's text"
+    );
+    assert_eq!(records[1]["enabled"].as_bool(), Some(true));
+    assert!(
+        records[1].get("runs").is_none(),
+        "left out, its default is read"
+    );
+    // The editor text round-trips as JSON.
+    assert_eq!(
+        spec.parse(&SettingSpec::format_value(&value)).unwrap(),
+        value
+    );
+    let refused = |text: &str| spec.parse(text).unwrap_err().to_string();
+    assert!(refused(r#"[{"id":"a","runs":"teleport"}]"#).contains("Runs is one of"));
+    assert!(refused(r#"[{"id":"a","enabled":"maybe"}]"#).contains("on or off"));
+    // A file's value no choice is, a newer Skwir's, is kept for its owner
+    // to leave the record out.
+    let table: toml::Table = r#"actions = [{ id = "a", runs = "teleport", enabled = false }]"#
+        .parse()
+        .unwrap();
+    spec.check(&table["actions"]).unwrap();
+}
+
+#[test]
 fn a_list_skwir_starts_filled_is_changed_by_its_names_never_by_its_ids() {
     use skwir_core::settings::{RecordField, SettingSpec};
     let named = |name: &str| toml::Table::from_iter([("name".to_owned(), name.into())]);

@@ -2292,6 +2292,9 @@ settings_expected_records = expected a list of records: { $error }
 
 settings_expected_whole_number = expected a whole number
 
+# A record's field that takes one of a few values: its title, and what it takes.
+settings_field_choice = { $title } is one of { $choices }
+
 settings_field_name_value_pairs = { $title } is a list of name and value pairs
 
 # A record's field left empty: its title.
@@ -2307,6 +2310,9 @@ settings_field_range = { $title }: enter a whole number from { $min } to { $max 
 settings_field_secret = { $title } is kept in the keyring, not in the settings
 
 settings_field_text = { $title } is text
+
+# A record's field that is on or off (true or false), given something else: its title.
+settings_field_toggle = { $title } is on or off
 
 settings_field_value_needs_name = { $title }: a value needs a name
 

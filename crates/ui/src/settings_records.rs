@@ -375,6 +375,16 @@ pub(crate) enum FieldInput {
         /// The keyring has a value, and it is to be kept unless replaced.
         stored: bool,
     },
+    /// The value chosen of a [`FieldKind::Choice`].
+    Choice(String),
+    /// A [`FieldKind::Toggle`] on or off.
+    Toggle(bool),
+}
+
+/// What a choice or a toggle of the form holds, drawn by itself.
+enum Picked {
+    Choice(String),
+    Toggle(bool),
 }
 
 /// The record being edited.
@@ -546,6 +556,17 @@ impl SettingsView {
                         stored,
                     }
                 }
+                FieldKind::Choice { default, .. } => FieldInput::Choice(
+                    Some(text_of(&record, &field.key))
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or_else(|| default.clone()),
+                ),
+                FieldKind::Toggle { default, .. } => FieldInput::Toggle(
+                    record
+                        .get(&field.key)
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(*default),
+                ),
             };
             inputs.push((field, input));
         }
@@ -653,6 +674,68 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Choose `value` for the choice of field `index`.
+    pub(crate) fn choose_in_draft(
+        &mut self,
+        key: &str,
+        index: usize,
+        value: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(draft) = self.drafts.get_mut(key)
+            && let Some((_, FieldInput::Choice(chosen))) = draft.fields.get_mut(index)
+        {
+            *chosen = value;
+            draft.error = None;
+        }
+        cx.notify();
+    }
+
+    /// Turn the toggle of field `index` on or off.
+    pub(crate) fn flip_in_draft(&mut self, key: &str, index: usize, cx: &mut Context<Self>) {
+        if let Some(draft) = self.drafts.get_mut(key)
+            && let Some((_, FieldInput::Toggle(on))) = draft.fields.get_mut(index)
+        {
+            *on = !*on;
+            draft.error = None;
+        }
+        cx.notify();
+    }
+
+    /// Turn record `id`'s tick (the toggle `field` ticks its row with) on
+    /// or off, and keep the list: as Save would, refused whole when it
+    /// does not hold.
+    pub(crate) fn flip_tick(&mut self, key: &str, id: &str, field: &str, cx: &mut Context<Self>) {
+        let Some(row) = self.row(key) else {
+            return;
+        };
+        let (spec, mut list) = (row.spec.clone(), records(&row.value));
+        let default = spec.constraints.fields.iter().find_map(|f| match f.kind {
+            FieldKind::Toggle { default, .. } if f.key == field => Some(default),
+            _ => None,
+        });
+        let Some(record) = list
+            .iter_mut()
+            .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))
+        else {
+            return;
+        };
+        let on = record
+            .get(field)
+            .and_then(serde_json::Value::as_bool)
+            .or(default)
+            .unwrap_or(false);
+        record.insert(field.to_owned(), serde_json::Value::Bool(!on));
+        let text = serde_json::to_string(&list).unwrap_or_default();
+        let stored = self.app.settings.get::<toml::Value>(key);
+        match spec.parse_over(&text, stored.as_ref()) {
+            Ok(_) => self.change(key, text, cx),
+            Err(error) => self
+                .app
+                .notify(skwir_core::app::NotifyLevel::Error, Words::of_error(error)),
+        }
+    }
+
     pub(crate) fn cancel_record(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.drafts.get(key).is_some_and(|d| !d.busy) {
             self.drafts.remove(key);
@@ -704,6 +787,8 @@ impl SettingsView {
                         serde_json::Value::String(String::new())
                     }
                 }
+                FieldInput::Choice(value) => serde_json::Value::String(value.clone()),
+                FieldInput::Toggle(on) => serde_json::Value::Bool(*on),
             };
             record.insert(field.key.clone(), value);
         }
@@ -1312,6 +1397,55 @@ impl SettingsView {
             key: key.to_owned(),
             index,
         };
+        // The record's tick, where a toggle of its fields is one: turned
+        // on its row, the list kept at once.
+        let tick = spec
+            .constraints
+            .fields
+            .iter()
+            .find_map(|field| match field.kind {
+                FieldKind::Toggle {
+                    default,
+                    ticks_row: true,
+                } => Some((
+                    field.key.clone(),
+                    record
+                        .get(&field.key)
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(default),
+                )),
+                _ => None,
+            });
+        let tick = tick.map(|(field, on)| {
+            let focus = self.handle(&format!("tick:{key}:{id}"), cx);
+            self.stop(&focus, Some(item), None);
+            self.record_stops
+                .push((focus.clone(), key.to_owned(), id.to_owned()));
+            let (tick_key, tick_id) = (key.to_owned(), id.to_owned());
+            let accent = theme.accent;
+            div()
+                .id(gpui::SharedString::from(format!("record-tick-{key}-{id}")))
+                .role(gpui::Role::CheckBox)
+                .aria_label(title.clone())
+                .when(!detail.is_empty(), |d| d.aria_description(detail.clone()))
+                .aria_toggled(if on {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                })
+                .track_focus(&focus)
+                .flex_none()
+                .p(px(2.))
+                .rounded_sm()
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .focus(move |s| s.border_color(accent))
+                .cursor_pointer()
+                .child(controls::check_box(on, theme))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.flip_tick(&tick_key, &tick_id, &field, cx);
+                }))
+        });
         let label = title.clone();
         let handle = div()
             .id(gpui::SharedString::from(format!("record-grip-{key}-{id}")))
@@ -1325,6 +1459,7 @@ impl SettingsView {
             .relative()
             .key_context("SettingRecord")
             .child(handle)
+            .children(tick)
             .child(
                 div()
                     .flex_1()
@@ -1823,6 +1958,118 @@ impl SettingsView {
         }))
     }
 
+    /// A record's choice, as buttons where they fit beside each other,
+    /// else one under the other; Space and Enter on it take the next.
+    #[allow(clippy::too_many_arguments)] // a field of the form and its place in it
+    fn draft_choice(
+        &mut self,
+        key: &str,
+        index: usize,
+        field: &RecordField,
+        chosen: &str,
+        item: usize,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let FieldKind::Choice { choices, .. } = &field.kind else {
+            return div().into_any_element();
+        };
+        let focus = self.handle(&format!("draft-choice:{key}:{index}"), cx);
+        self.stop(&focus, Some(item), None);
+        let current = choices.iter().position(|c| c.value == chosen);
+        let values: Vec<String> = choices.iter().map(|c| c.value.clone()).collect();
+        let accent = theme.accent;
+        let mut variants = Vec::with_capacity(2);
+        for column in [false, true] {
+            let frame = if column {
+                div()
+                    .id(gpui::SharedString::from(format!(
+                        "draft-choice-{key}-{index}-column"
+                    )))
+                    .role(gpui::Role::RadioGroup)
+                    .track_focus(&focus)
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(sized(2.))
+                    .p(sized(2.))
+                    .rounded_md()
+                    .bg(theme.bg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .focus(move |s| s.border_color(accent))
+            } else {
+                controls::segmented(format!("draft-choice-{key}-{index}"), &focus, theme)
+            };
+            let (cycle, cycle_key) = (values.clone(), key.to_owned());
+            let mut frame = frame.aria_label(field.title.say()).on_click(cx.listener(
+                move |this, event: &gpui::ClickEvent, _, cx| {
+                    if matches!(event, gpui::ClickEvent::Keyboard(_)) && !cycle.is_empty() {
+                        let next = current.map_or(0, |at| (at + 1) % cycle.len());
+                        this.choose_in_draft(&cycle_key, index, cycle[next].clone(), cx);
+                    }
+                },
+            ));
+            for (at, choice) in choices.iter().enumerate() {
+                let (key, value, focus) = (key.to_owned(), choice.value.clone(), focus.clone());
+                let segment = controls::segment(
+                    format!(
+                        "draft-choice-{key}-{index}-{}-{}",
+                        u8::from(column),
+                        choice.value
+                    ),
+                    choice.label.say(),
+                    current == Some(at),
+                    theme,
+                )
+                .when(column, |s| s.h(sized(controls::HEIGHT - 6.)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    window.focus(&focus, cx);
+                    this.choose_in_draft(&key, index, value.clone(), cx);
+                }));
+                frame = frame.child(segment);
+            }
+            variants.push(frame.into_any_element());
+        }
+        div()
+            .flex()
+            .child(crate::elements::adaptive::Fit {
+                variants,
+                cuts: false,
+                start: true,
+            })
+            .into_any_element()
+    }
+
+    /// A record's toggle: a check that says its field's title.
+    #[allow(clippy::too_many_arguments)] // a field of the form and its place in it
+    fn draft_toggle(
+        &mut self,
+        key: &str,
+        index: usize,
+        field: &RecordField,
+        on: bool,
+        item: usize,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let focus = self.handle(&format!("draft-toggle:{key}:{index}"), cx);
+        self.stop(&focus, Some(item), None);
+        let (key, refocus) = (key.to_owned(), focus.clone());
+        controls::check(
+            format!("draft-toggle-{key}-{index}"),
+            field.title.say(),
+            on,
+            &focus,
+            theme,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            window.focus(&refocus, cx);
+            this.flip_in_draft(&key, index, cx);
+        }))
+        .into_any_element()
+    }
+
     fn record_form(
         &mut self,
         key: &str,
@@ -1841,11 +2088,12 @@ impl SettingsView {
             RecordField,
             Vec<(Entity<TextInput>, Option<Entity<TextInput>>)>,
             Option<bool>,
+            Option<Picked>,
         )> = draft
             .fields
             .iter()
             .map(|(field, input)| match input {
-                FieldInput::Text(input) => (field.clone(), vec![(input.clone(), None)], None),
+                FieldInput::Text(input) => (field.clone(), vec![(input.clone(), None)], None, None),
                 FieldInput::Pairs(pairs) => (
                     field.clone(),
                     pairs
@@ -1853,15 +2101,55 @@ impl SettingsView {
                         .map(|p| (p.name.clone(), Some(p.value.clone())))
                         .collect(),
                     None,
+                    None,
                 ),
-                FieldInput::Secret { input, stored } => {
-                    (field.clone(), vec![(input.clone(), None)], Some(*stored))
+                FieldInput::Secret { input, stored } => (
+                    field.clone(),
+                    vec![(input.clone(), None)],
+                    Some(*stored),
+                    None,
+                ),
+                FieldInput::Choice(value) => (
+                    field.clone(),
+                    Vec::new(),
+                    None,
+                    Some(Picked::Choice(value.clone())),
+                ),
+                FieldInput::Toggle(on) => {
+                    (field.clone(), Vec::new(), None, Some(Picked::Toggle(*on)))
                 }
             })
             .collect();
         let mut form = div().flex_1().min_w_0().flex().flex_col().gap(sized(12.));
-        for (index, (field, inputs, secret)) in fields.into_iter().enumerate() {
-            let mut body = div().flex().flex_col().gap(sized(6.));
+        for (index, (field, inputs, secret, picked)) in fields.into_iter().enumerate() {
+            // A check says its field's title itself; a choice is headed by
+            // it, as a text is.
+            let control = match picked {
+                Some(Picked::Toggle(on)) => {
+                    let check = self.draft_toggle(key, index, &field, on, item, theme, cx);
+                    form = form.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(sized(4.))
+                            .child(div().flex().child(check))
+                            .when(!field.description.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .text_body()
+                                        .text_color(theme.text_muted)
+                                        .child(field.description.say()),
+                                )
+                            }),
+                    );
+                    continue;
+                }
+                Some(Picked::Choice(value)) => {
+                    Some(self.draft_choice(key, index, &field, &value, item, theme, cx))
+                }
+                None => None,
+            };
+            let mut body = div().flex().flex_col().gap(sized(6.)).children(control);
             let pairs = field.kind == FieldKind::Pairs;
             for (pair, (first, second)) in inputs.into_iter().enumerate() {
                 let focused = first.focus_handle(cx).is_focused(window);

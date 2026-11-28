@@ -376,6 +376,32 @@ pub enum FieldKind {
     /// is found by the setting's key, the record's id and the field's key
     /// (`skwir_platform::secrets`).
     Secret,
+    /// One of `choices`, stored as its value: what a record left without
+    /// one has is `default`. A file's value none of them is (a newer
+    /// Skwir's) is kept as it is, for its owner to leave the record out;
+    /// typed or applied, it is refused.
+    Choice {
+        choices: Vec<FieldChoice>,
+        default: String,
+    },
+    /// On or off, stored as a boolean; `default` for a record without it.
+    Toggle {
+        default: bool,
+        /// The record's tick, drawn on its row in the list, where it is
+        /// turned on or off without opening the record (a custom action
+        /// on or off); one field of a record's at most.
+        ticks_row: bool,
+    },
+}
+
+/// One value a [`FieldKind::Choice`] field takes.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct FieldChoice {
+    /// As stored.
+    pub value: String,
+    /// What says it, said where it is drawn; in English to agents and
+    /// scripts (ADR-139, 7).
+    pub label: Words,
 }
 
 /// What a [`FieldKind::Secret`] field holds when the keyring has its value.
@@ -428,6 +454,61 @@ impl RecordField {
 
     pub fn secret(key: &str, title: impl Into<Words>, description: impl Into<Words>) -> Self {
         Self::new(key, title.into(), description.into(), FieldKind::Secret)
+    }
+
+    /// `choices` are `(stored value, words)` pairs (`words!`), `default`
+    /// one of their values.
+    pub fn choice(
+        key: &str,
+        title: impl Into<Words>,
+        description: impl Into<Words>,
+        default: &str,
+        choices: Vec<(&str, Words)>,
+    ) -> Self {
+        debug_assert!(choices.iter().any(|(value, _)| *value == default));
+        Self::new(
+            key,
+            title.into(),
+            description.into(),
+            FieldKind::Choice {
+                choices: choices
+                    .into_iter()
+                    .map(|(value, label)| FieldChoice {
+                        value: value.to_owned(),
+                        label,
+                    })
+                    .collect(),
+                default: default.to_owned(),
+            },
+        )
+    }
+
+    /// On or off, `default` for a record without it.
+    pub fn toggle(
+        key: &str,
+        title: impl Into<Words>,
+        description: impl Into<Words>,
+        default: bool,
+    ) -> Self {
+        Self::new(
+            key,
+            title.into(),
+            description.into(),
+            FieldKind::Toggle {
+                default,
+                ticks_row: false,
+            },
+        )
+    }
+
+    /// A toggle that is its record's tick on the list's row (see
+    /// [`FieldKind::Toggle`]); nothing for another kind.
+    #[must_use]
+    pub fn ticks_row(mut self) -> Self {
+        if let FieldKind::Toggle { ticks_row, .. } = &mut self.kind {
+            *ticks_row = true;
+        }
+        self
     }
 
     #[must_use]
@@ -1737,6 +1818,38 @@ impl SettingSpec {
                             )
                         );
                         toml::Value::String(SECRET_STORED.into())
+                    }
+                    FieldKind::Choice { choices, .. } => {
+                        let chosen = value.as_str().map(str::trim).unwrap_or_default();
+                        anyhow::ensure!(
+                            choices.iter().any(|c| c.value == chosen)
+                                || (matches!(beside, Beside::File) && !chosen.is_empty()),
+                            crate::words!(
+                                settings_field_choice = "{ $title } is one of { $choices }",
+                                title = title(),
+                                choices = crate::words::List::or(
+                                    choices.iter().map(|c| c.label.clone())
+                                ),
+                                note = "A record's field that takes one of a few values: its title, and what it takes."
+                            )
+                        );
+                        toml::Value::String(chosen.to_owned())
+                    }
+                    FieldKind::Toggle { .. } => {
+                        // The dialog gives its fields as text.
+                        let on = value.as_bool().or_else(|| match value.as_str()?.trim() {
+                            "true" => Some(true),
+                            "false" => Some(false),
+                            _ => None,
+                        });
+                        let Some(on) = on else {
+                            anyhow::bail!(crate::words!(
+                                settings_field_toggle = "{ $title } is on or off",
+                                title = title(),
+                                note = "A record's field that is on or off (true or false), given something else: its title."
+                            ));
+                        };
+                        toml::Value::Boolean(on)
                     }
                 };
                 table.insert(field.key.clone(), converted);
