@@ -3488,6 +3488,24 @@ form_more_options = Altre opzioni ({ $count })
 form_nothing_matches = Nessuna corrispondenza
 
 # draft
+form_pair_add = Aggiungi
+
+# draft
+form_pair_name = Nome
+
+# draft
+form_pair_name_of = { $field }: nome
+
+# draft
+form_pair_remove = Rimuovi
+
+# draft
+form_pair_value = Valore
+
+# draft
+form_pair_value_of = { $field }: valore
+
+# draft
 form_required = { $field } *
 
 # draft
@@ -6705,7 +6723,7 @@ reader_searching = Ricerca in corso…
 reader_unit_pages = Pagine
 
 # draft
-records_cancel = Annulla
+records_add_accept = Aggiungi
 
 # draft
 records_count = { $count }
@@ -6714,7 +6732,7 @@ records_count = { $count }
 records_edit = Modifica
 
 # draft
-records_field_optional = { $field } (facoltativo)
+records_edit_title = Modifica { $record }
 
 # draft
 records_filter = Filtro
@@ -6727,9 +6745,6 @@ records_found_of = { $found } di { $count }
 
 # draft
 records_group_count = { $count }
-
-# draft
-records_keyring_asking = Richiesta al portachiavi…
 
 # draft
 records_keyring_failed = Il portachiavi non l’ha conservato: { $error }
@@ -6750,31 +6765,10 @@ records_none_match = Nessuna corrispondenza per { $filter }
 records_none_yet = Ancora nessuno
 
 # draft
-records_pair_add = Aggiungi
-
-# draft
-records_pair_name = Nome
-
-# draft
-records_pair_remove = Rimuovi
-
-# draft
-records_pair_value = Valore
-
-# draft
 records_remove = Rimuovi
 
 # draft
 records_save = Salva
-
-# draft
-records_secret_forget = Dimentica
-
-# draft
-records_secret_kept = Conservato nel portachiavi: digita per sostituire
-
-# draft
-records_secret_not_set = Non impostato
 
 # draft
 records_show_all = Mostra tutti i { $count }

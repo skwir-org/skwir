@@ -3478,6 +3478,24 @@ form_more_options = Plus d’options ({ $count })
 form_nothing_matches = Aucune correspondance
 
 # draft
+form_pair_add = Ajouter
+
+# draft
+form_pair_name = Nom
+
+# draft
+form_pair_name_of = { $field } : nom
+
+# draft
+form_pair_remove = Retirer
+
+# draft
+form_pair_value = Valeur
+
+# draft
+form_pair_value_of = { $field } : valeur
+
+# draft
 form_required = { $field } *
 
 # draft
@@ -6698,7 +6716,7 @@ reader_searching = Recherche…
 reader_unit_pages = Pages
 
 # draft
-records_cancel = Annuler
+records_add_accept = Ajouter
 
 # draft
 records_count = { $count }
@@ -6707,7 +6725,7 @@ records_count = { $count }
 records_edit = Modifier
 
 # draft
-records_field_optional = { $field } (facultatif)
+records_edit_title = Modifier { $record }
 
 # draft
 records_filter = Filtrer
@@ -6720,9 +6738,6 @@ records_found_of = { $found } sur { $count }
 
 # draft
 records_group_count = { $count }
-
-# draft
-records_keyring_asking = Interrogation du trousseau…
 
 # draft
 records_keyring_failed = Le trousseau ne l’a pas gardé : { $error }
@@ -6743,31 +6758,10 @@ records_none_match = Rien ne correspond à { $filter }
 records_none_yet = Rien pour l’instant
 
 # draft
-records_pair_add = Ajouter
-
-# draft
-records_pair_name = Nom
-
-# draft
-records_pair_remove = Retirer
-
-# draft
-records_pair_value = Valeur
-
-# draft
 records_remove = Retirer
 
 # draft
 records_save = Enregistrer
-
-# draft
-records_secret_forget = Oublier
-
-# draft
-records_secret_kept = Gardé dans le trousseau : tapez pour le remplacer
-
-# draft
-records_secret_not_set = Non défini
 
 # draft
 records_show_all = Afficher les { $count }

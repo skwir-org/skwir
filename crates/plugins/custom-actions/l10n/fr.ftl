@@ -52,10 +52,10 @@ custom_actions_field_applies = S’affiche pour
 custom_actions_field_count = Nombre d’éléments
 
 # draft
-custom_actions_field_enabled = Activée
+custom_actions_field_enabled = Affichée dans les menus
 
 # draft
-custom_actions_field_group = Groupe dans le menu
+custom_actions_field_group = Groupe du menu
 
 # draft
 custom_actions_field_label = Nom
@@ -193,6 +193,54 @@ custom_actions_group_tools = Vues et outils
 custom_actions_hidden_data = Les actions des autres gestionnaires de fichiers qui sont désactivées, par identifiant
 
 # draft
+custom_actions_line_example_compare = Comparer les fichiers choisis
+
+# draft
+custom_actions_line_example_editor = Ouvrir ce qui est choisi dans une seule fenêtre d’éditeur
+
+# draft
+custom_actions_line_example_shell = Exécuter un shell : ce qu’il lit entre guillemets, les chemins après sh
+
+# draft
+custom_actions_line_examples = Exemples
+
+# draft
+custom_actions_line_files = Les fichiers choisis
+
+# draft
+custom_actions_line_files_note = Un seul d’entre eux au plus, hors des guillemets. Une commande pour des fichiers les nomme : rien n’est ajouté là où elle ne le fait pas. Sur le fond d’un dossier, %f est le dossier.
+
+# draft
+custom_actions_line_many = Tous les chemins choisis, en une seule exécution
+
+# draft
+custom_actions_line_many_uris = Tous les fichiers choisis sous forme d’adresses (file://…), en une seule exécution
+
+# draft
+custom_actions_line_one = Un chemin : la commande s’exécute une fois pour chacun
+
+# draft
+custom_actions_line_one_uri = Une adresse : la commande s’exécute une fois pour chacune
+
+# draft
+custom_actions_line_percent = Un signe de pourcentage
+
+# draft
+custom_actions_line_quoted = Un seul argument, espaces compris ; à l’intérieur, \ garde ", `, $ et \ tels quels
+
+# draft
+custom_actions_line_reference = Commande
+
+# draft
+custom_actions_line_shell = Aucun shell ne lit la commande : | > < ; & $ * ? ~ # ( ) et ` sont refusés hors des guillemets. Pour exécuter un shell, écrivez sh -c "…" sh %F.
+
+# draft
+custom_actions_line_single = Un seul argument, chaque caractère tel quel
+
+# draft
+custom_actions_line_writing = Écriture
+
+# draft
 custom_actions_list = Lister les actions personnalisées
 
 # draft
@@ -260,6 +308,30 @@ custom_actions_terminal_once = dans un terminal, une action reçoit tous ses fic
 
 # draft
 custom_actions_twice = deux actions s’appellent { $action } dans un même menu : renommez l’une d’elles
+
+# draft
+custom_actions_types_any = N’importe quel type d’image : seule la partie avant /
+
+# draft
+custom_actions_types_extension = La dernière extension d’un nom, quel que soit son type
+
+# draft
+custom_actions_types_kinds = Genres
+
+# draft
+custom_actions_types_known = Types que connaît le bureau
+
+# draft
+custom_actions_types_note = Séparés par des virgules, n’importe lequel convient ; chaque fichier choisi doit être de l’un d’eux.
+
+# draft
+custom_actions_types_one = Un type, et ceux qu’il englobe (text/plain englobe le code)
+
+# draft
+custom_actions_types_reference = Types
+
+# draft
+custom_actions_types_types = Types et extensions
 
 # draft
 custom_actions_wrong = { $action } : { $error }

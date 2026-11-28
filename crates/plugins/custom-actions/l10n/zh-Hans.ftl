@@ -52,7 +52,7 @@ custom_actions_field_applies = 显示于
 custom_actions_field_count = 项目数量
 
 # draft
-custom_actions_field_enabled = 启用
+custom_actions_field_enabled = 在菜单中显示
 
 # draft
 custom_actions_field_group = 菜单分组
@@ -193,6 +193,54 @@ custom_actions_group_tools = 视图与工具
 custom_actions_hidden_data = 其他文件管理器中已停用的动作，按 ID 列出
 
 # draft
+custom_actions_line_example_compare = 比较所选文件
+
+# draft
+custom_actions_line_example_editor = 在同一个编辑器窗口中打开所选内容
+
+# draft
+custom_actions_line_example_shell = 运行 shell：它要读取的内容放在引号中，路径放在 sh 之后
+
+# draft
+custom_actions_line_examples = 示例
+
+# draft
+custom_actions_line_files = 所选文件
+
+# draft
+custom_actions_line_files_note = 最多使用其中一个，且须在引号之外。用于文件的命令须写明文件：未写明时不会自动添加。在文件夹空白处，%f 即该文件夹。
+
+# draft
+custom_actions_line_many = 所有所选路径，一次运行
+
+# draft
+custom_actions_line_many_uris = 所有所选文件，以地址形式（file://…），一次运行
+
+# draft
+custom_actions_line_one = 一个路径：命令为每个路径各运行一次
+
+# draft
+custom_actions_line_one_uri = 一个地址：命令为每个地址各运行一次
+
+# draft
+custom_actions_line_percent = 百分号
+
+# draft
+custom_actions_line_quoted = 一个参数，空格也包含在内；引号内，\ 让 "、`、$ 和 \ 保持原样
+
+# draft
+custom_actions_line_reference = 命令
+
+# draft
+custom_actions_line_shell = 命令不经任何 shell 解析：引号之外不接受 | > < ; & $ * ? ~ # ( ) 和 `。要运行 shell，请写 sh -c "…" sh %F。
+
+# draft
+custom_actions_line_single = 一个参数，每个字符都保持原样
+
+# draft
+custom_actions_line_writing = 写法
+
+# draft
 custom_actions_list = 列出自定义动作
 
 # draft
@@ -260,6 +308,30 @@ custom_actions_terminal_once = 在终端中，动作会一次性获得所有文�
 
 # draft
 custom_actions_twice = 同一菜单中有两个动作都叫{ $action }：请为其中一个改名
+
+# draft
+custom_actions_types_any = 任意图片类型：只写 / 之前的部分
+
+# draft
+custom_actions_types_extension = 名称的最后一个扩展名，无论其类型为何
+
+# draft
+custom_actions_types_kinds = 种类
+
+# draft
+custom_actions_types_known = 桌面已知的类型
+
+# draft
+custom_actions_types_note = 以逗号分隔，满足其中任意一个即可；每个所选文件都须属于其中之一。
+
+# draft
+custom_actions_types_one = 一个类型及其涵盖的类型（text/plain 涵盖代码）
+
+# draft
+custom_actions_types_reference = 类型
+
+# draft
+custom_actions_types_types = 类型和扩展名
 
 # draft
 custom_actions_wrong = { $action }：{ $error }

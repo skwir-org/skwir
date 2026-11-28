@@ -3324,6 +3324,24 @@ form_more_options = 更多选项（{ $count }）
 form_nothing_matches = 没有匹配项
 
 # draft
+form_pair_add = 添加
+
+# draft
+form_pair_name = 名称
+
+# draft
+form_pair_name_of = { $field }：名称
+
+# draft
+form_pair_remove = 移除
+
+# draft
+form_pair_value = 值
+
+# draft
+form_pair_value_of = { $field }：值
+
+# draft
 form_required = { $field } *
 
 # draft
@@ -6443,7 +6461,7 @@ reader_searching = 正在搜索…
 reader_unit_pages = 页面
 
 # draft
-records_cancel = 取消
+records_add_accept = 添加
 
 # draft
 records_count = { $count }
@@ -6452,7 +6470,7 @@ records_count = { $count }
 records_edit = 编辑
 
 # draft
-records_field_optional = { $field }（可选）
+records_edit_title = 编辑{ $record }
 
 # draft
 records_filter = 筛选
@@ -6465,9 +6483,6 @@ records_found_of = { $found } / { $count }
 
 # draft
 records_group_count = { $count }
-
-# draft
-records_keyring_asking = 正在请求密钥环…
 
 # draft
 records_keyring_failed = 密钥环未保存它：{ $error }
@@ -6488,31 +6503,10 @@ records_none_match = 没有与{ $filter }匹配的项
 records_none_yet = 暂无
 
 # draft
-records_pair_add = 添加
-
-# draft
-records_pair_name = 名称
-
-# draft
-records_pair_remove = 移除
-
-# draft
-records_pair_value = 值
-
-# draft
 records_remove = 移除
 
 # draft
 records_save = 保存
-
-# draft
-records_secret_forget = 清除
-
-# draft
-records_secret_kept = 已保存在密钥环中：输入内容以替换
-
-# draft
-records_secret_not_set = 未设置
 
 # draft
 records_show_all = 显示全部 { $count } 项
