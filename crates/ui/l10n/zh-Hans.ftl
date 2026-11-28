@@ -6470,10 +6470,10 @@ reader_unit_pages = 页面
 records_add_accept = 添加
 
 # draft
-records_choice_example = { $choice }（{ $first }、…）
+records_choice_rows_one = （{ $first }、…）
 
 # draft
-records_choice_examples = { $choice }（{ $first }、{ $second }、…）
+records_choice_rows = （{ $first }、{ $second }、…）
 
 # draft
 records_count = { $count }

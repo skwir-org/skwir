@@ -6725,10 +6725,10 @@ reader_unit_pages = Pages
 records_add_accept = Ajouter
 
 # draft
-records_choice_example = { $choice } ({ $first }, …)
+records_choice_rows_one = ({ $first }, …)
 
 # draft
-records_choice_examples = { $choice } ({ $first }, { $second }, …)
+records_choice_rows = ({ $first }, { $second }, …)
 
 # draft
 records_count = { $count }
