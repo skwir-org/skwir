@@ -99,7 +99,8 @@ pub struct CustomActionsPlugin {
     state: Arc<State>,
 }
 
-#[cfg(test)]
+// Where other file managers' actions are read, in their test.
+#[cfg(all(test, unix, not(target_os = "macos")))]
 impl CustomActionsPlugin {
     /// One that reads other file managers' actions in `dirs`.
     fn reading(dirs: others::Dirs) -> Self {

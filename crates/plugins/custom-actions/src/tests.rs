@@ -1,8 +1,12 @@
 use super::*;
 use skwir_core::app::AppConfig;
 use skwir_core::command::Invocation;
+// What the tests on Unix alone use: scripts standing in for programs.
+#[cfg(unix)]
 use skwir_core::location::Location;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 fn record(id: &str, label: &str, line: &str, more: &[(&str, &str)]) -> toml::Value {

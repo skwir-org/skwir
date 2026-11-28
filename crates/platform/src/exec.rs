@@ -447,6 +447,8 @@ fn typed_arg(word: &Word, codes: &mut usize) -> anyhow::Result<Arg> {
 mod tests {
     use super::*;
 
+    // Unix's paths, as the tests that use it.
+    #[cfg(unix)]
     fn entry() -> Entry<'static> {
         Entry {
             name: "X",
@@ -455,12 +457,16 @@ mod tests {
         }
     }
 
+    // Unix's paths, as the tests that use it.
+    #[cfg(unix)]
     fn strings(runs: Vec<Vec<OsString>>) -> Vec<Vec<String>> {
         runs.into_iter()
             .map(|argv| argv.into_iter().map(|a| a.into_string().unwrap()).collect())
             .collect()
     }
 
+    // Unix's paths, as the tests that use it.
+    #[cfg(unix)]
     fn typed(text: &str, files: &[&str]) -> Vec<Vec<String>> {
         let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
         strings(Line::typed(text).unwrap().runs(&files))
