@@ -1958,8 +1958,9 @@ impl SettingsView {
         }))
     }
 
-    /// A record's choice, as buttons where they fit beside each other,
-    /// else one under the other; Space and Enter on it take the next.
+    /// A record's choice: its buttons in a row, which wraps where the form
+    /// is too narrow for them all (laid out by the flex, never measured);
+    /// Space and Enter on it take the next.
     #[allow(clippy::too_many_arguments)] // a field of the form and its place in it
     fn draft_choice(
         &mut self,
@@ -1977,68 +1978,52 @@ impl SettingsView {
         let focus = self.handle(&format!("draft-choice:{key}:{index}"), cx);
         self.stop(&focus, Some(item), None);
         let current = choices.iter().position(|c| c.value == chosen);
-        let values: Vec<String> = choices.iter().map(|c| c.value.clone()).collect();
+        let cycle: Vec<String> = choices.iter().map(|c| c.value.clone()).collect();
+        let cycle_key = key.to_owned();
         let accent = theme.accent;
-        let mut variants = Vec::with_capacity(2);
-        for column in [false, true] {
-            let frame = if column {
-                div()
-                    .id(gpui::SharedString::from(format!(
-                        "draft-choice-{key}-{index}-column"
-                    )))
-                    .role(gpui::Role::RadioGroup)
-                    .track_focus(&focus)
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(sized(2.))
-                    .p(sized(2.))
-                    .rounded_md()
-                    .bg(theme.bg)
-                    .border_1()
-                    .border_color(theme.border)
-                    .focus(move |s| s.border_color(accent))
-            } else {
-                controls::segmented(format!("draft-choice-{key}-{index}"), &focus, theme)
-            };
-            let (cycle, cycle_key) = (values.clone(), key.to_owned());
-            let mut frame = frame.aria_label(field.title.say()).on_click(cx.listener(
-                move |this, event: &gpui::ClickEvent, _, cx| {
-                    if matches!(event, gpui::ClickEvent::Keyboard(_)) && !cycle.is_empty() {
-                        let next = current.map_or(0, |at| (at + 1) % cycle.len());
-                        this.choose_in_draft(&cycle_key, index, cycle[next].clone(), cx);
-                    }
-                },
-            ));
-            for (at, choice) in choices.iter().enumerate() {
-                let (key, value, focus) = (key.to_owned(), choice.value.clone(), focus.clone());
-                let segment = controls::segment(
-                    format!(
-                        "draft-choice-{key}-{index}-{}-{}",
-                        u8::from(column),
-                        choice.value
-                    ),
+        let mut frame = div()
+            .id(gpui::SharedString::from(format!(
+                "draft-choice-{key}-{index}"
+            )))
+            .role(gpui::Role::RadioGroup)
+            .aria_label(field.title.say())
+            .track_focus(&focus)
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(sized(2.))
+            .p(sized(2.))
+            .rounded_md()
+            .bg(theme.bg)
+            .border_1()
+            .border_color(theme.border)
+            .focus(move |s| s.border_color(accent))
+            // Space and Enter reach the focused frame as a keyboard click;
+            // the pointer's clicks belong to the buttons.
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) && !cycle.is_empty() {
+                    let next = current.map_or(0, |at| (at + 1) % cycle.len());
+                    this.choose_in_draft(&cycle_key, index, cycle[next].clone(), cx);
+                }
+            }));
+        for (at, choice) in choices.iter().enumerate() {
+            let (key, value, focus) = (key.to_owned(), choice.value.clone(), focus.clone());
+            frame = frame.child(
+                controls::segment(
+                    format!("draft-choice-{key}-{index}-{}", choice.value),
                     choice.label.say(),
                     current == Some(at),
                     theme,
                 )
-                .when(column, |s| s.h(sized(controls::HEIGHT - 6.)))
+                .h(sized(controls::HEIGHT - 6.))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     window.focus(&focus, cx);
                     this.choose_in_draft(&key, index, value.clone(), cx);
-                }));
-                frame = frame.child(segment);
-            }
-            variants.push(frame.into_any_element());
+                })),
+            );
         }
-        div()
-            .flex()
-            .child(crate::elements::adaptive::Fit {
-                variants,
-                cuts: false,
-                start: true,
-            })
-            .into_any_element()
+        div().flex().child(frame).into_any_element()
     }
 
     /// A record's toggle: a check that says its field's title.
@@ -2247,7 +2232,8 @@ impl SettingsView {
                     .gap(sized(4.))
                     .child(
                         div().text_body().child(
-                            if field.required {
+                            // A choice always holds one of its values.
+                            if field.required || matches!(field.kind, FieldKind::Choice { .. }) {
                                 field.title.clone()
                             } else {
                                 words!(
