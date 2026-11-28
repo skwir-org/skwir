@@ -270,6 +270,12 @@ activity_what_how = { $what } · { $how }
 # The strip's words: what runs (Copy 3 items to Docs, 2 operations), how far the queue started (2 of 5), how it goes (42% · about 3 min left).
 activity_what_queue_how = { $what } · { $queue } · { $how }
 
+# What the strip says while what runs cannot tell how far it went (a program a custom action runs), after other words.
+activity_working = working…
+
+# What the strip says while what runs cannot tell how far it went (a program a custom action runs).
+activity_working_opening = Working…
+
 # A sort's direction, alphabetical.
 address_a_to_z = A to Z
 
