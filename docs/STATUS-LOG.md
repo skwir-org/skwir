@@ -24922,3 +24922,60 @@ once, a choice by its name, what a file's, a folder's or the
 background's menu leaves out, the list's own rows); in the window on
 Xvfb, the sections, every group's examples, Menu group's and Submenu's
 lists whole over the form's foot, the keys and Enter choosing.
+
+## 2026-11-28: where Skwir's weight is (issue #15, ADR-153)
+
+Issue #15 asked for a lite file manager; the user asked whether Skwir
+could be a small core with features loaded on demand, in packages of
+their own (plugins as WebAssembly, `skwir-network`, `skwir-media`…).
+Measured on 2026-11-27, on 0.7.2's builds:
+
+- **The packages:** Arch's `skwir` 75 MiB to download, 197.6 MiB
+  installed (`.PKGINFO`'s size): `skwir` 122.3 MiB (37.0 MiB at zstd -19),
+  the helpers built from Skwir's own code module 16.7, tree-sitter 16.6,
+  print 12.8, model 9.1, kmtp 3.7, git 2.9 MiB (17.8 MiB at zstd -19 for
+  the first five), PDFium 6.6; the helpers linking the system's libraries
+  under 1 MiB each. The portable tarball (`skwir-bin`) 568.2 MiB
+  installed, 223 MiB to download: its libraries 207.3 MiB, `bin` 167.1
+  (`skwir` unstripped 163.3), `lib/skwir` 155.2, licences 33.4.
+- **The binary by crate:** `nm -S` on the `dist` binary, each symbol given
+  to the first crate its demangled name names (a generic counts for the
+  first crate it is made for, so this is approximate), set against
+  `cargo metadata` and `cargo tree` resolved for core, platform, ui and
+  alloc alone. Of ~108 MiB of symbols, 86 are a crate's: 73.4 MiB the
+  window, core and platform with what they bring (skwir_core 8.9,
+  skwir_ui 8.7, zbus and zvariant 8.3, the picture decoders and
+  `fast_image_resize` about 8, gpui, wgpu and naga about 6.4, serde,
+  serde_json, toml and schemars about 6); 12.7 MiB the plugins' crates and
+  what only they bring (the most remote 1.5, control 1.2 with rmcp, query
+  1.0, tags 0.8; HTTP and TLS through `updates` and `map-tiles` alone).
+- **Idle memory with the plugins off** (a script of its own in the
+  manner of `tools/measure/idle-pss.py`: a copy of the `dist` binary, an
+  Xvfb display from :90, lavapipe, a fake home, scratch XDG and runtime
+  folders, no session bus; a warm-up start each, then three alternated
+  starts of 15 s): every plugin off but ops-basic, open-with, places and
+  trash (39 of the 43 on by default) against the defaults, medians: own
+  share 123.1 against 128.9 MiB (−5.9: anonymous −3.5, the binary's pages
+  −2.3), threads 135 against 140, first frame 105.8 against 107.9 ms
+  (noise), idle CPU 0.2 to 0.6 % both. The absolute figures are this
+  display's; only the difference counts. With no session bus, the
+  plugins that serve one (media controls, devices) did not serve it in
+  either build.
+
+What it decided, with the user: ADR-153 (plugins in groups, how much of
+Skwir asked once, what later versions add, what a group lacks) and
+ADR-041's amendment (the larger helpers in packages of their own,
+`skwir-full`, `skwir-bin` made of the release's Arch packages); not
+WebAssembly or shared libraries for the plugins built in, nor a binary of
+the essentials alone. Designed, not built.
+
+Then shorter, at the user's asking: the three section headings taken
+out (`form::Field::section` and `RecordField::starts_section` with them:
+nothing else used them), and the descriptions of Name, Runs, When it
+ends and Shows for, which their labels and choices already say. Each
+menu group's rows follow its name muted rather than in its words
+(`form::Choice::aside`, `controls::dropdown_aside`), in the list and in
+the dropdown once chosen; the highlighted row draws them in its ink. The
+catalogs lose the seven messages gone and draft the two that replace the
+groups' (punctuation around the menu's own names). Checked in the window
+on Xvfb: the form, the dropdown closed and open.

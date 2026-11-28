@@ -404,9 +404,8 @@ configuration names is run, and nothing is written to it.
   as `image`, types such as `application/pdf` or `image/*`, extensions
   such as `.gpx`, after commas), how it runs (in the background, in a
   terminal on Linux, or with what it writes copied), where in the menu
-  and in which submenu. The form asks it in three parts: what it runs,
-  what it is for, where it shows; each menu group is named by its first
-  items, "Opening (Open, Open With, …)". In a terminal, When it ends
+  and in which submenu; each menu group is followed by its first items,
+  "Opening (Open, Open With, …)". In a terminal, When it ends
   closes the terminal
   with the program (`vim %F`: quit Vim, the terminal goes) or keeps it
   open on your shell, to read what it wrote. The command is a program and its arguments, as

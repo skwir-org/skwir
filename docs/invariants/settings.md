@@ -363,14 +363,13 @@ The key is the owner's; the page is the subject's (ADR-072).
   applied is refused), on and off as a switch (`RecordField::toggle`). A
   text field may say what it takes (`RecordField::reference_with`: its
   `?` and F1, offers as it is typed, ADR-137) or suggest the values the
-  list's other records hold (`suggesting`: a submenu's name). A field may
-  start a section of the form (`starts_section`: what an action runs,
-  what it is for, where it shows). A choice whose values are groups of
-  the context menu (`of_menu_groups`, ADR-099) names each with the
-  group's first two rows, read from the menus as the form opens (a
-  file's, then a folder's, then the background's;
-  `menu::group_examples`, the asking owner's own rows left out): never
-  a list of names written beside it. One toggle
+  list's other records hold (`suggesting`: a submenu's name). A choice
+  whose values are groups of the context menu (`of_menu_groups`,
+  ADR-099) says after each, muted, the group's first two rows, read from
+  the menus as the form opens (a file's, then a folder's, then the
+  background's; `menu::group_examples`, the asking owner's own rows left
+  out): never a list of names written beside it. A field says what it is
+  only where its label and choices do not (a Name, a Runs, no). One toggle
   of a list the user builds may be its record's tick on the row
   (`ticks_row`, a custom action on or off): turned there, saved at once,
   refused whole as Save would, and absent from the form. A list its owner keeps elsewhere is

@@ -1742,10 +1742,11 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   buttons, a dropdown where they do not fit (`adaptive::Fit`, as the
   dialog's choices); names and values (`form::Kind::Pairs`) are pairs
   added and removed one at a time. Every list of the settings edits its
-  records in it (`docs/invariants/settings.md`). A field may start a
-  section (`form::Field::section`), headed as Settings heads its own
-  (Small, muted, a heading to a screen reader) above the section's
-  first field shown, and not at all while none is. A list of choices
+  records in it (`docs/invariants/settings.md`). A choice may say
+  something after its title, muted (`form::Choice::aside`: a menu
+  group's first rows), in its list and in its dropdown once chosen
+  (`controls::dropdown_aside`, cut where room is short, a screen reader
+  hearing it as the dropdown's description). A list of choices
   unfolded (a dropdown, a field's suggestions) hangs under its control
   as wide as it, over what follows, above it where the window's foot
   leaves too little room (`PopoverAnchor::popup_under_as_wide`): never
