@@ -44,12 +44,12 @@ struct Asked {
 /// a script), here, its output the answer.
 pub fn run(
     app: &App,
+    actions: Vec<Action>,
     id: &str,
     pane: Option<PaneId>,
     entries: Vec<EntryArg>,
     lifetime: CancelToken,
 ) -> anyhow::Result<Outcome> {
-    let actions = crate::actions(app);
     let Some(action) = actions.into_iter().find(|a| a.id == id) else {
         anyhow::bail!(words!(
             custom_actions_no_such =

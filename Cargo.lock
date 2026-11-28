@@ -9905,6 +9905,7 @@ version = "0.7.2"
 dependencies = [
  "anyhow",
  "parking_lot 0.12.5",
+ "roxmltree 0.21.2",
  "schemars",
  "serde",
  "serde_json",

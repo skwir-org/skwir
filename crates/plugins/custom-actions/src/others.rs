@@ -1,0 +1,875 @@
+//! The actions other file managers keep, read where the user keeps them
+//! (ADR-152, 7): Dolphin's service menus, Nemo's actions, Thunar's custom
+//! actions and Nautilus's scripts, each read into the same [`Action`].
+//! The system's own are left alone: they mostly repeat what Skwir does
+//! (Ark's compress, Konsole's terminal) and are often plugins compiled for
+//! their file manager. What one asks that Skwir cannot honour (a shell's
+//! syntax, a code of its own, a condition) leaves it out, saying why.
+
+use crate::action::{Action, Applies, Count, Group, Runs};
+use skwir_core::words;
+use skwir_core::words::{Name, Words};
+use skwir_platform::exec::{Entry, Line};
+use skwir_platform::keyfile;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// The most a file of actions may weigh: they are a few lines.
+const FILE_LIMIT: u64 = 1 << 20;
+
+/// A file manager whose actions are read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Manager {
+    Dolphin,
+    Nemo,
+    Thunar,
+    Nautilus,
+}
+
+impl Manager {
+    pub const ALL: [Manager; 4] = [
+        Manager::Dolphin,
+        Manager::Nemo,
+        Manager::Thunar,
+        Manager::Nautilus,
+    ];
+
+    /// As stored and as the ids of its actions begin.
+    pub fn id(self) -> &'static str {
+        match self {
+            Manager::Dolphin => "dolphin",
+            Manager::Nemo => "nemo",
+            Manager::Thunar => "thunar",
+            Manager::Nautilus => "nautilus",
+        }
+    }
+
+    /// Its name, a program's: no one's to translate.
+    pub fn name(self) -> Words {
+        Words::as_written(match self {
+            Manager::Dolphin => "Dolphin",
+            Manager::Nemo => "Nemo",
+            Manager::Thunar => "Thunar",
+            Manager::Nautilus => "Nautilus",
+        })
+    }
+
+    pub fn of_id(id: &str) -> Option<Manager> {
+        Manager::ALL.into_iter().find(|m| m.id() == id)
+    }
+}
+
+/// An action another file manager keeps: what it is in Skwir, or why it
+/// is left out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub manager: Manager,
+    pub label: String,
+    /// Its line as written there.
+    pub written: String,
+    pub action: Result<Action, Words>,
+}
+
+impl Found {
+    /// What forms and keys name it by: its file manager's, and its own
+    /// there.
+    pub fn id(&self) -> String {
+        match &self.action {
+            Ok(action) => action.id.clone(),
+            Err(_) => format!("{}:{}", self.manager.id(), self.label),
+        }
+    }
+}
+
+/// Where the user's own are.
+#[derive(Clone, Debug)]
+pub struct Dirs {
+    pub data: PathBuf,
+    pub config: PathBuf,
+}
+
+impl Dirs {
+    pub fn user() -> Option<Dirs> {
+        Some(Dirs {
+            data: skwir_core::xdg::data_home()?,
+            config: skwir_core::xdg::config_home()?,
+        })
+    }
+}
+
+/// Every action the user's file managers keep, in each one's order.
+/// Reads files: on a worker.
+pub fn read(dirs: &Dirs) -> Vec<Found> {
+    let mut found = Vec::new();
+    for dir in [
+        dirs.data.join("kio/servicemenus"),
+        dirs.data.join("kservices5/ServiceMenus"),
+    ] {
+        for path in files_in(&dir, "desktop") {
+            found.extend(dolphin(&path));
+        }
+    }
+    for path in files_in(&dirs.data.join("nemo/actions"), "nemo_action") {
+        found.extend(nemo(&path));
+    }
+    found.extend(thunar(&dirs.config.join("Thunar/uca.xml")));
+    found.extend(nautilus(&dirs.data.join("nautilus/scripts")));
+    found
+}
+
+/// The files of `dir` ending in `.extension`, by name.
+fn files_in(dir: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == extension))
+        .collect();
+    files.sort();
+    files
+}
+
+fn text_of(path: &Path) -> Option<String> {
+    skwir_core::fs::file::read_regular_text(path, FILE_LIMIT).ok()
+}
+
+/// A key file's groups, each its keys and values, unescaped.
+fn groups(text: &str) -> HashMap<String, HashMap<String, String>> {
+    let mut groups: HashMap<String, HashMap<String, String>> = HashMap::new();
+    for (group, key, value) in keyfile::entries(text) {
+        groups
+            .entry(group.to_owned())
+            .or_default()
+            .insert(key.to_owned(), keyfile::unescape(value));
+    }
+    groups
+}
+
+/// The action a line from another file manager runs, as the desktop reads
+/// an entry's (`Line::desktop`: the files appended where it names none),
+/// once it holds nothing Skwir would not run as written there (a shell's
+/// syntax, a code of its own: `Line::typed`'s refusals).
+#[allow(clippy::too_many_arguments)] // what an action is, from what its file says
+fn made(
+    manager: Manager,
+    id: String,
+    label: &str,
+    exec: &str,
+    source: &Path,
+    shown: (Applies, Count, Vec<String>),
+    runs: Runs,
+    submenu: Option<String>,
+) -> Found {
+    let (applies, count, types) = shown;
+    let action = Line::typed(exec)
+        .map_err(Words::of_error)
+        .and_then(|_| {
+            if let Some(word) = types.iter().find(|t| !skwir_platform::mime::names_types(t)) {
+                return Err(words!(
+                    custom_actions_found_type = "it is for { $word }, which Skwir does not read as a type",
+                    word = Name(word.clone()),
+                    note = "Why an action another file manager keeps is left out: a type it is for, as written there."
+                ));
+            }
+            Ok(Action {
+                id,
+                label: label.to_owned(),
+                written: exec.to_owned(),
+                line: Line::desktop(
+                    exec,
+                    Entry {
+                        name: label,
+                        icon: None,
+                        source,
+                    },
+                ),
+                applies,
+                count,
+                types,
+                runs,
+                group: Group::Open,
+                submenu,
+                enabled: true,
+            })
+        });
+    Found {
+        manager,
+        label: label.to_owned(),
+        written: exec.to_owned(),
+        action,
+    }
+}
+
+fn left_out(manager: Manager, label: &str, written: &str, why: Words) -> Found {
+    Found {
+        manager,
+        label: label.to_owned(),
+        written: written.to_owned(),
+        action: Err(why),
+    }
+}
+
+/// What a list of MIME types (Dolphin's, Nemo's) shows an action for:
+/// `all/all` everything, `all/allfiles` and `application/octet-stream`
+/// every file, `inode/directory` folders, others those types.
+fn by_types(mimes: &[String]) -> (Applies, Vec<String>) {
+    let all = mimes.iter().any(|m| m == "all/all");
+    let files = mimes
+        .iter()
+        .any(|m| m == "all/allfiles" || m == "application/octet-stream");
+    let folders = mimes.iter().any(|m| m == "inode/directory");
+    let types: Vec<String> = mimes
+        .iter()
+        .filter(|m| {
+            !matches!(
+                m.as_str(),
+                "all/all" | "all/allfiles" | "application/octet-stream" | "inode/directory"
+            )
+        })
+        .cloned()
+        .collect();
+    match (all, files, folders, types.is_empty()) {
+        (true, ..) | (false, true, true, _) => (Applies::Both, Vec::new()),
+        (false, true, false, _) => (Applies::Files, Vec::new()),
+        (false, false, true, true) => (Applies::Folders, Vec::new()),
+        (false, false, true, false) => {
+            let mut types = types;
+            types.push("folder".into());
+            (Applies::Both, types)
+        }
+        (false, false, false, _) => (Applies::Files, types),
+    }
+}
+
+/// A Dolphin service menu: a desktop file of actions.
+fn dolphin(path: &Path) -> Vec<Found> {
+    let manager = Manager::Dolphin;
+    let Some(text) = text_of(path) else {
+        return Vec::new();
+    };
+    let groups = groups(&text);
+    let Some(entry) = groups.get("Desktop Entry") else {
+        return Vec::new();
+    };
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let actions: Vec<String> = entry
+        .get("Actions")
+        .map(|v| keyfile::list(v))
+        .unwrap_or_default();
+    let label_of = |name: &str| {
+        groups
+            .get(&format!("Desktop Action {name}"))
+            .and_then(|a| a.get("Name"))
+            .cloned()
+            .unwrap_or_else(|| name.to_owned())
+    };
+    // What would leave every action of the file out.
+    let why = if !executable(path) {
+        Some(words!(
+            custom_actions_found_not_executable =
+                "Dolphin runs a service menu of yours only once it is marked executable",
+            note = "Why the actions of a Dolphin service menu (a file) are left out: the file is not executable. Dolphin is a program's name."
+        ))
+    } else if [
+        "X-KDE-ShowIfRunning",
+        "X-KDE-ShowIfDBusCall",
+        "ExcludeServiceTypes",
+    ]
+    .iter()
+    .any(|key| entry.contains_key(*key))
+    {
+        Some(condition())
+    } else if entry
+        .get("X-KDE-Protocols")
+        .or_else(|| entry.get("X-KDE-Protocol"))
+        .is_some_and(|p| !keyfile::list(p).iter().any(|p| p == "file"))
+    {
+        Some(words!(
+            custom_actions_found_not_files = "it is for places other than files on this computer",
+            note = "Why an action another file manager keeps is left out: it is only for remote protocols (ftp, smb…)."
+        ))
+    } else {
+        None
+    };
+    let count = match (
+        entry.get("X-KDE-RequiredNumberOfUrls").map(String::as_str),
+        entry
+            .get("X-KDE-MinNumberOfUrls")
+            .and_then(|n| n.trim().parse::<u32>().ok()),
+        entry
+            .get("X-KDE-MaxNumberOfUrls")
+            .and_then(|n| n.trim().parse::<u32>().ok()),
+    ) {
+        (Some(n), ..) if n.trim() == "1" => Ok(Count::One),
+        (None, _, Some(1)) => Ok(Count::One),
+        (None, Some(min), None) if min >= 2 => Ok(Count::Several),
+        (None, Some(min), _) if min <= 1 => Ok(Count::Any),
+        (None, None, None) => Ok(Count::Any),
+        _ => Err(()),
+    };
+    let mimes = entry
+        .get("MimeType")
+        .map(|v| keyfile::list(v))
+        .unwrap_or_default();
+    let submenu = entry
+        .get("X-KDE-Submenu")
+        .filter(|s| !s.trim().is_empty())
+        .cloned();
+    actions
+        .iter()
+        .map(|name| {
+            let label = label_of(name);
+            let exec = groups
+                .get(&format!("Desktop Action {name}"))
+                .and_then(|a| a.get("Exec"))
+                .cloned()
+                .unwrap_or_default();
+            if let Some(why) = &why {
+                return left_out(manager, &label, &exec, why.clone());
+            }
+            let Ok(count) = count else {
+                return left_out(manager, &label, &exec, count_unknown());
+            };
+            let (applies, types) = by_types(&mimes);
+            made(
+                manager,
+                format!("dolphin:{stem}#{name}"),
+                &label,
+                &exec,
+                path,
+                (applies, count, types),
+                Runs::Background,
+                submenu.clone(),
+            )
+        })
+        .collect()
+}
+
+fn condition() -> Words {
+    words!(
+        custom_actions_found_condition = "it is shown on a condition Skwir does not know",
+        note = "Why an action another file manager keeps is left out: it asks for a program running, a D-Bus answer, or something else Skwir cannot tell."
+    )
+}
+
+/// Why an action is left out whose command holds a code of its file
+/// manager's own.
+fn own_code(code: String, manager: Manager) -> Words {
+    words!(
+        custom_actions_found_code = "its command uses { $code }, which is { $manager }'s own",
+        code = Name(code),
+        manager = manager.name(),
+        note = "Why an action another file manager keeps is left out: its command holds a code of that file manager (%P, %N…). code: as written; manager: the file manager's name."
+    )
+}
+
+fn count_unknown() -> Words {
+    words!(
+        custom_actions_found_count = "it is for a number of items Skwir does not ask for",
+        note = "Why an action another file manager keeps is left out: it asks for, say, exactly three items."
+    )
+}
+
+#[cfg(unix)]
+fn executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn executable(_: &Path) -> bool {
+    true
+}
+
+/// A Nemo action: a key file of one action.
+fn nemo(path: &Path) -> Option<Found> {
+    let manager = Manager::Nemo;
+    let groups = groups(&text_of(path)?);
+    let action = groups.get("Nemo Action")?;
+    if action
+        .get("Active")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"))
+    {
+        return None;
+    }
+    let label = action.get("Name").cloned().unwrap_or_default();
+    let mut exec = action.get("Exec").cloned().unwrap_or_default();
+    // `<script %F>`: a script beside the action.
+    if let Some(inner) = exec.strip_prefix('<').and_then(|e| e.strip_suffix('>')) {
+        let folder = path.parent().unwrap_or(Path::new("/"));
+        exec = format!(
+            "\"{}\"/{}",
+            quoted(&folder.to_string_lossy()),
+            inner.trim_start()
+        );
+    }
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    // Nemo's codes beside the files' (%P its folder, %f a name) say other
+    // things than the desktop's.
+    if let Some(code) = codes(&exec)
+        .into_iter()
+        .find(|c| !matches!(c.as_str(), "%F" | "%U" | "%%"))
+    {
+        return Some(left_out(manager, &label, &exec, own_code(code, manager)));
+    }
+    if action
+        .get("Conditions")
+        .is_some_and(|c| !keyfile::list(c).is_empty())
+    {
+        return Some(left_out(manager, &label, &exec, condition()));
+    }
+    let count = match action
+        .get("Selection")
+        .map(|s| s.trim().to_ascii_lowercase())
+    {
+        None => Ok(Count::Any),
+        Some(s) => match s.as_str() {
+            "s" | "1" => Ok(Count::One),
+            "m" => Ok(Count::Several),
+            // None: the folder's background, whose action takes no count.
+            "any" | "notnone" | "none" | "" => Ok(Count::Any),
+            _ => Err(()),
+        },
+    };
+    let Ok(count) = count else {
+        return Some(left_out(manager, &label, &exec, count_unknown()));
+    };
+    let here = action
+        .get("Selection")
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("none"));
+    let extensions: Vec<String> = action
+        .get("Extensions")
+        .map(|v| keyfile::list(v))
+        .unwrap_or_default();
+    let mimes: Vec<String> = action
+        .get("Mimetypes")
+        .map(|v| keyfile::list(v))
+        .unwrap_or_default();
+    let (applies, types) = if here {
+        (Applies::Here, Vec::new())
+    } else if extensions.iter().any(|e| e.eq_ignore_ascii_case("dir")) {
+        (Applies::Folders, Vec::new())
+    } else if extensions.iter().any(|e| e.eq_ignore_ascii_case("nodirs")) {
+        (Applies::Files, Vec::new())
+    } else if extensions.iter().any(|e| e.eq_ignore_ascii_case("any"))
+        || (extensions.is_empty() && mimes.is_empty())
+    {
+        (Applies::Both, Vec::new())
+    } else if !mimes.is_empty() {
+        by_types(&mimes)
+    } else {
+        (
+            Applies::Files,
+            extensions
+                .iter()
+                .map(|e| format!(".{}", e.trim_start_matches('.')))
+                .collect(),
+        )
+    };
+    let runs = if action.get("Terminal").is_some_and(|v| keyfile::is_true(v)) {
+        Runs::Terminal
+    } else {
+        Runs::Background
+    };
+    Some(made(
+        manager,
+        format!("nemo:{stem}"),
+        &label,
+        &exec,
+        path,
+        (applies, count, types),
+        runs,
+        None,
+    ))
+}
+
+/// `text` quoted for inside an `Exec`'s double quotes.
+fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The `%` codes of a line, as written (`%F`, `%P`), `%%` among them.
+fn codes(line: &str) -> Vec<String> {
+    let mut codes = Vec::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '%' {
+            match chars.next() {
+                Some(next) => codes.push(format!("%{next}")),
+                None => codes.push("%".into()),
+            }
+        }
+    }
+    codes
+}
+
+/// Thunar's custom actions: one XML file of them.
+fn thunar(path: &Path) -> Vec<Found> {
+    let manager = Manager::Thunar;
+    let Some(text) = text_of(path) else {
+        return Vec::new();
+    };
+    let Ok(document) = roxmltree::Document::parse(&text) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for action in document
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name("action"))
+    {
+        let child = |tag: &str| {
+            action
+                .children()
+                .find(|n| n.has_tag_name(tag))
+                .map(|n| n.text().unwrap_or_default().trim().to_owned())
+        };
+        let has = |tag: &str| action.children().any(|n| n.has_tag_name(tag));
+        let label = child("name").unwrap_or_default();
+        let exec = child("command").unwrap_or_default();
+        let id = child("unique-id").unwrap_or_else(|| label.clone());
+        if let Some(code) = codes(&exec)
+            .into_iter()
+            .find(|c| !matches!(c.as_str(), "%f" | "%F" | "%u" | "%U" | "%%"))
+        {
+            found.push(left_out(manager, &label, &exec, own_code(code, manager)));
+            continue;
+        }
+        let count = match child("range").as_deref().map(str::trim) {
+            None | Some("" | "*" | "1-*" | "0-*") => Ok(Count::Any),
+            Some("1" | "1-1") => Ok(Count::One),
+            Some("2-*") => Ok(Count::Several),
+            Some(_) => Err(()),
+        };
+        let Ok(count) = count else {
+            found.push(left_out(manager, &label, &exec, count_unknown()));
+            continue;
+        };
+        let folders = has("directories");
+        let kinds: Vec<String> = [
+            ("audio-files", "audio"),
+            ("image-files", "image"),
+            ("text-files", "text"),
+            ("video-files", "video"),
+        ]
+        .into_iter()
+        .filter(|(tag, _)| has(tag))
+        .map(|(_, kind)| kind.to_owned())
+        .collect();
+        let other = has("other-files");
+        let patterns: Vec<String> = child("patterns")
+            .map(|p| {
+                p.split(';')
+                    .map(|p| p.trim().to_owned())
+                    .filter(|p| !p.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let any_name = patterns.is_empty() || patterns.iter().any(|p| p == "*");
+        let extensions: Option<Vec<String>> = if any_name {
+            Some(Vec::new())
+        } else {
+            patterns
+                .iter()
+                .map(|p| {
+                    p.strip_prefix("*.")
+                        .filter(|e| !e.contains(['*', '?', '[']))
+                        .map(|e| format!(".{e}"))
+                })
+                .collect()
+        };
+        let Some(extensions) = extensions else {
+            found.push(left_out(
+                manager,
+                &label,
+                &exec,
+                words!(
+                    custom_actions_found_pattern = "it is for names Skwir does not read as types",
+                    note = "Why an action another file manager keeps is left out: the names it is for are patterns other than an extension (*.jpg)."
+                ),
+            ));
+            continue;
+        };
+        let files = other || !kinds.is_empty();
+        let mut types = if !extensions.is_empty() {
+            extensions
+        } else if other {
+            Vec::new()
+        } else {
+            kinds
+        };
+        let applies = match (folders, files) {
+            (true, true) => {
+                if !types.is_empty() {
+                    types.push("folder".into());
+                }
+                Applies::Both
+            }
+            (true, false) => Applies::Folders,
+            (false, _) => Applies::Files,
+        };
+        found.push(made(
+            manager,
+            format!("thunar:{id}"),
+            &label,
+            &exec,
+            path,
+            (applies, count, types),
+            Runs::Background,
+            child("submenu").filter(|s| !s.is_empty()),
+        ));
+    }
+    found
+}
+
+/// Nautilus's scripts: the programs of a folder, those of a folder in it
+/// in a submenu of its name. Each is given the chosen paths.
+fn nautilus(dir: &Path) -> Vec<Found> {
+    let mut found = Vec::new();
+    let add = |path: &Path, submenu: Option<String>, found: &mut Vec<Found>| {
+        if !path.is_file() || !executable(path) {
+            return;
+        }
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let relative = path
+            .strip_prefix(dir)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .into_owned();
+        let exec = format!("\"{}\" %F", quoted(&path.to_string_lossy()));
+        found.push(made(
+            Manager::Nautilus,
+            format!("nautilus:{relative}"),
+            &label,
+            &exec,
+            path,
+            (Applies::Both, Count::Any, Vec::new()),
+            Runs::Background,
+            submenu,
+        ));
+    };
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            let mut inner: Vec<PathBuf> = std::fs::read_dir(&path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .collect();
+            inner.sort();
+            for script in inner {
+                add(&script, name.clone(), &mut found);
+            }
+        } else {
+            add(&path, None, &mut found);
+        }
+    }
+    found
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn write(path: &Path, text: &str, executable: bool) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        let mode = if executable { 0o755 } else { 0o644 };
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn found(dirs: &Dirs) -> Vec<(String, Result<Action, String>)> {
+        read(dirs)
+            .into_iter()
+            .map(|f| (f.label.clone(), f.action.map_err(|why| why.english())))
+            .collect()
+    }
+
+    fn runs(action: &Action, files: &[&str]) -> Vec<Vec<String>> {
+        let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+        action
+            .line
+            .runs(&files)
+            .into_iter()
+            .map(|argv| argv.into_iter().map(|a| a.into_string().unwrap()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn every_file_manager_s_actions_are_read_into_one_kind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = Dirs {
+            data: tmp.path().join("data"),
+            config: tmp.path().join("config"),
+        };
+        let menus = dirs.data.join("kio/servicemenus");
+        write(
+            &menus.join("convert.desktop"),
+            "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=magick %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n",
+            true,
+        );
+        write(
+            &menus.join("plain.desktop"),
+            "[Desktop Entry]\nMimeType=all/all;\nActions=a;\n[Desktop Action a]\nName=Unmarked\nExec=tool %U\n",
+            false,
+        );
+        write(
+            &menus.join("running.desktop"),
+            "[Desktop Entry]\nMimeType=inode/directory;\nX-KDE-ShowIfRunning=org.kde.konsole\nActions=a;\n[Desktop Action a]\nName=When running\nExec=tool %F\n",
+            true,
+        );
+        let actions = dirs.data.join("nemo/actions");
+        write(
+            &actions.join("count.nemo_action"),
+            "[Nemo Action]\nName=Count lines\nExec=wc -l %F\nSelection=m\nExtensions=txt;md;\n",
+            false,
+        );
+        write(
+            &actions.join("parent.nemo_action"),
+            "[Nemo Action]\nName=In parent\nExec=tool %P\nSelection=any\nExtensions=any;\n",
+            false,
+        );
+        write(
+            &actions.join("script.nemo_action"),
+            "[Nemo Action]\nName=Beside\nExec=<here.sh %F>\nSelection=s\nExtensions=dir;\n",
+            false,
+        );
+        write(
+            &actions.join("off.nemo_action"),
+            "[Nemo Action]\nActive=false\nName=Off\nExec=tool %F\n",
+            false,
+        );
+        write(
+            &dirs.config.join("Thunar/uca.xml"),
+            "<?xml version=\"1.0\"?>\n<actions>\n<action><name>Edit in GIMP</name><unique-id>1-1</unique-id><command>gimp %F</command><patterns>*</patterns><image-files/><directories/></action>\n<action><name>Here</name><unique-id>2-2</unique-id><command>tool %d</command><patterns>*</patterns><other-files/></action>\n<action><name>Texts</name><unique-id>3-3</unique-id><command>wc %f</command><patterns>*.txt;*.md</patterns><text-files/><range>1-1</range></action>\n</actions>\n",
+            false,
+        );
+        let scripts = dirs.data.join("nautilus/scripts");
+        write(&scripts.join("Shout"), "#!/bin/sh\n", true);
+        write(&scripts.join("Tools/Weigh"), "#!/bin/sh\n", true);
+        write(&scripts.join("notes.txt"), "not a script", false);
+
+        let found = found(&dirs);
+        let labels: Vec<&str> = found.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Make smaller",
+                "Print",
+                "Unmarked",
+                "When running",
+                "Count lines",
+                "In parent",
+                "Beside",
+                "Edit in GIMP",
+                "Here",
+                "Texts",
+                "Shout",
+                "Weigh"
+            ],
+            "Nemo's action turned off is not listed; a file no script is none"
+        );
+        let get = |label: &str| found.iter().find(|(l, _)| l == label).unwrap().1.clone();
+
+        let small = get("Make smaller").unwrap();
+        assert_eq!(small.id, "dolphin:convert#small");
+        assert_eq!(
+            (small.applies, small.types.clone()),
+            (
+                Applies::Files,
+                vec!["image/png".into(), "image/jpeg".into()]
+            )
+        );
+        assert_eq!(small.submenu.as_deref(), Some("Convert"));
+        assert_eq!(
+            runs(&small, &["/p/a b.png", "/p/c.png"]),
+            [[
+                "magick",
+                "/p/a b.png",
+                "/p/c.png",
+                "-resize",
+                "50%",
+                "small.png"
+            ]]
+        );
+        assert!(
+            get("Print")
+                .unwrap_err()
+                .contains("means something to a shell")
+        );
+        assert!(get("Unmarked").unwrap_err().contains("marked executable"));
+        assert!(get("When running").unwrap_err().contains("condition"));
+
+        let count = get("Count lines").unwrap();
+        assert_eq!(
+            (count.applies, count.count, count.types.clone()),
+            (
+                Applies::Files,
+                Count::Several,
+                vec![".txt".into(), ".md".into()]
+            )
+        );
+        assert!(get("In parent").unwrap_err().contains("%P"));
+        let beside = get("Beside").unwrap();
+        assert_eq!(
+            (beside.applies, beside.count),
+            (Applies::Folders, Count::One)
+        );
+        assert_eq!(
+            runs(&beside, &["/p/d"])[0][0],
+            actions.join("here.sh").to_string_lossy(),
+            "a script beside the action"
+        );
+
+        let gimp = get("Edit in GIMP").unwrap();
+        assert_eq!(gimp.id, "thunar:1-1");
+        assert_eq!(
+            (gimp.applies, gimp.types.clone()),
+            (Applies::Both, vec!["image".into(), "folder".into()])
+        );
+        assert!(get("Here").unwrap_err().contains("%d"));
+        let texts = get("Texts").unwrap();
+        assert_eq!(
+            (texts.applies, texts.count, texts.types.clone()),
+            (
+                Applies::Files,
+                Count::One,
+                vec![".txt".into(), ".md".into()]
+            )
+        );
+
+        let weigh = get("Weigh").unwrap();
+        assert_eq!(weigh.submenu.as_deref(), Some("Tools"));
+        assert_eq!(weigh.id, "nautilus:Tools/Weigh");
+        assert_eq!(
+            runs(&weigh, &["/p/x"]),
+            [[
+                scripts.join("Tools/Weigh").to_string_lossy().into_owned(),
+                "/p/x".to_owned()
+            ]]
+        );
+    }
+}

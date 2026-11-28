@@ -17,8 +17,7 @@ fn record(id: &str, label: &str, line: &str, more: &[(&str, &str)]) -> toml::Val
 }
 
 fn with_actions(app: &App, plugin: &CustomActionsPlugin, actions: Vec<toml::Value>) {
-    app.settings
-        .set(ACTIONS_KEY, toml::Value::Array(actions));
+    app.settings.set(ACTIONS_KEY, toml::Value::Array(actions));
     plugin.on_settings_changed(app, &[ACTIONS_KEY.to_owned()]);
 }
 
@@ -55,7 +54,12 @@ fn the_list_is_in_the_menus_and_the_palette_and_goes_with_the_plugin() {
         vec![
             record("a1", "Open in Code", "code %F", &[]),
             record("b2", "Shrink", "shrink %F", &[("enabled", "x")]),
-            record("c3", "Sum", "sha256sum %F", &[("count", "several"), ("submenu", "Check")]),
+            record(
+                "c3",
+                "Sum",
+                "sha256sum %F",
+                &[("count", "several"), ("submenu", "Check")],
+            ),
         ],
     );
     // "x" is no boolean: the record is on, as its default says.
@@ -71,15 +75,26 @@ fn the_list_is_in_the_menus_and_the_palette_and_goes_with_the_plugin() {
     );
     assert_eq!(
         forms(&app),
-        ["Run “Open in Code”", "Run “Shrink”", "Run “Sum” from “Check”"]
+        [
+            "Run “Open in Code”",
+            "Run “Shrink”",
+            "Run “Sum” from “Check”"
+        ]
     );
     let mut off = record("b2", "Shrink", "shrink %F", &[]);
     off.as_table_mut()
         .unwrap()
         .insert("enabled".into(), toml::Value::Boolean(false));
     with_actions(&app, &plugin, vec![off]);
-    assert!(ours(&app).is_empty() && forms(&app).is_empty(), "an action off is nowhere");
-    with_actions(&app, &plugin, vec![record("a1", "Open in Code", "code %F", &[])]);
+    assert!(
+        ours(&app).is_empty() && forms(&app).is_empty(),
+        "an action off is nowhere"
+    );
+    with_actions(
+        &app,
+        &plugin,
+        vec![record("a1", "Open in Code", "code %F", &[])],
+    );
     assert!(app.plugins.set_enabled(ID, false, &app));
     assert!(ours(&app).is_empty() && app.commands.get(RUN).is_none());
     assert!(app.plugins.set_enabled(ID, true, &app));
@@ -91,7 +106,8 @@ fn the_list_is_in_the_menus_and_the_palette_and_goes_with_the_plugin() {
 fn a_list_that_cannot_run_as_written_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
-    app.plugins.add(Arc::new(CustomActionsPlugin::default()), &app);
+    app.plugins
+        .add(Arc::new(CustomActionsPlugin::default()), &app);
     let apply = |actions: Vec<toml::Value>| {
         let text = serde_json::to_string(&toml::Value::Array(actions)).unwrap();
         app.dispatch(&Invocation::with_args(
@@ -100,12 +116,27 @@ fn a_list_that_cannot_run_as_written_is_refused() {
         ))
     };
     let error = apply(vec![record("a1", "Print", "lpr %F | cat", &[])]).unwrap_err();
-    assert!(format!("{error:#}").contains("means something to a shell"), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("means something to a shell"),
+        "{error:#}"
+    );
     let error = apply(vec![record("a1", "Edit", "editor", &[])]).unwrap_err();
     assert!(format!("{error:#}").contains("names no files"), "{error:#}");
-    let error = apply(vec![record("a1", "Edit", "editor %F", &[("types", "image dir")])]).unwrap_err();
+    let error = apply(vec![record(
+        "a1",
+        "Edit",
+        "editor %F",
+        &[("types", "image dir")],
+    )])
+    .unwrap_err();
     assert!(format!("{error:#}").contains("names no type"), "{error:#}");
-    apply(vec![record("a1", "Edit", "editor %F", &[("types", "image, .gpx")])]).unwrap();
+    apply(vec![record(
+        "a1",
+        "Edit",
+        "editor %F",
+        &[("types", "image, .gpx")],
+    )])
+    .unwrap();
 }
 
 /// A program that writes its arguments and the folder it ran in, one a
@@ -130,7 +161,10 @@ fn recorder(dir: &Path, record: &Path) -> PathBuf {
 fn wait_for(record: &Path) -> Vec<String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while !record.exists() {
-        assert!(std::time::Instant::now() < deadline, "the program never ran");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the program never ran"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     std::fs::read_to_string(record)
@@ -146,7 +180,12 @@ fn an_action_gives_each_name_whole_and_says_what_it_cannot_take() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("d");
     std::fs::create_dir(&dir).unwrap();
-    let names = ["it's a b.txt", "$(touch made).txt", "two\nlines.txt", "; rm -rf x"];
+    let names = [
+        "it's a b.txt",
+        "$(touch made).txt",
+        "two\nlines.txt",
+        "; rm -rf x",
+    ];
     for name in names {
         std::fs::write(dir.join(name), b"x").unwrap();
     }
@@ -162,8 +201,18 @@ fn an_action_gives_each_name_whole_and_says_what_it_cannot_take() {
         &plugin,
         vec![
             record("a1", "Record", &line, &[("applies", "files")]),
-            record("b2", "Folder", &format!("'{}' %f", program.display()), &[("applies", "here")]),
-            record("c3", "Texts", &line, &[("types", ".txt"), ("applies", "both")]),
+            record(
+                "b2",
+                "Folder",
+                &format!("'{}' %f", program.display()),
+                &[("applies", "here")],
+            ),
+            record(
+                "c3",
+                "Texts",
+                &line,
+                &[("types", ".txt"), ("applies", "both")],
+            ),
         ],
     );
     let pane = app.workspace.read().active_id();
@@ -189,14 +238,20 @@ fn an_action_gives_each_name_whole_and_says_what_it_cannot_take() {
 
     std::fs::remove_file(&record_path).unwrap();
     run("b2", &[]).unwrap();
-    assert_eq!(wait_for(&record_path), [dir.to_string_lossy(), dir.to_string_lossy()]);
+    assert_eq!(
+        wait_for(&record_path),
+        [dir.to_string_lossy(), dir.to_string_lossy()]
+    );
 
     let error = run("a1", &[dir.join("sub")]).unwrap_err();
     assert_eq!(format!("{error:#}"), "“Record” is for files");
     let error = run("c3", &[dir.join("sub")]).unwrap_err();
     assert!(format!("{error:#}").contains("is for “.txt”"), "{error:#}");
     let error = run("zz", &entries).unwrap_err();
-    assert!(format!("{error:#}").contains("no custom action"), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("no custom action"),
+        "{error:#}"
+    );
 }
 
 #[cfg(unix)]
@@ -213,7 +268,12 @@ fn an_action_s_output_is_copied_and_its_failure_said() {
         &plugin,
         vec![
             record("a1", "Name", "basename %f", &[("runs", "output")]),
-            record("b2", "Fails", "sh -c \"echo nope >&2; exit 3\" sh %F", &[("runs", "output")]),
+            record(
+                "b2",
+                "Fails",
+                "sh -c \"echo nope >&2; exit 3\" sh %F",
+                &[("runs", "output")],
+            ),
         ],
     );
     let run = |action: &str| {
@@ -225,8 +285,106 @@ fn an_action_s_output_is_copied_and_its_failure_said() {
     let Outcome::Clipboard { text, said } = run("a1").unwrap() else {
         panic!("no output copied");
     };
-    assert_eq!(text, "a b.txt\na b.txt\n", "one run for each, their output joined");
+    assert_eq!(
+        text, "a b.txt\na b.txt\n",
+        "one run for each, their output joined"
+    );
     assert_eq!(said.english(), "the output of “Name”");
     let error = run("b2").unwrap_err();
     assert_eq!(format!("{error:#}"), "it ended with status 3: nope");
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn other_file_managers_actions_are_offered_until_turned_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let actions = tmp.path().join("data/nemo/actions");
+    std::fs::create_dir_all(&actions).unwrap();
+    std::fs::write(
+        actions.join("count.nemo_action"),
+        "[Nemo Action]\nName=Count lines\nExec=wc -l %F\n",
+    )
+    .unwrap();
+    std::fs::write(
+        actions.join("parent.nemo_action"),
+        "[Nemo Action]\nName=In parent\nExec=tool %P\n",
+    )
+    .unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::reading(others::Dirs {
+        data: tmp.path().join("data"),
+        config: tmp.path().join("config"),
+    }));
+    app.plugins.add(plugin.clone(), &app);
+    // Read on a worker once registered.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while forms(&app).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "nothing was read");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        forms(&app),
+        ["Run “Count lines”"],
+        "what is left out is not offered"
+    );
+    let listed = plugin.state.found_list(&app);
+    let records = listed["records"].as_array().unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["tick"]["on"], true);
+    assert!(
+        records[1].get("tick").is_none(),
+        "nothing turns on what cannot run"
+    );
+    assert_eq!(listed["groups"][0]["id"], "nemo");
+
+    let wait = |key: &str, id: &str, there: bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while app
+            .settings
+            .get::<Vec<String>>(key)
+            .unwrap_or_default()
+            .iter()
+            .any(|kept| kept == id)
+            != there
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{key} never kept {id}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // What publishes once it is kept.
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    app.dispatch(&Invocation::with_args(
+        FOUND_TICK,
+        &serde_json::json!({ "id": "nemo:count", "on": false }),
+    ))
+    .unwrap();
+    wait(HIDDEN_KEY, "nemo:count", true);
+    assert!(forms(&app).is_empty());
+    app.dispatch(&Invocation::with_args(
+        FOUND_TICK,
+        &serde_json::json!({ "id": "nemo:count", "on": true }),
+    ))
+    .unwrap();
+    wait(HIDDEN_KEY, "nemo:count", false);
+    assert_eq!(forms(&app), ["Run “Count lines”"]);
+    app.dispatch(&Invocation::with_args(
+        FOUND_FOLLOW,
+        &serde_json::json!({ "manager": "nemo", "on": false }),
+    ))
+    .unwrap();
+    wait(OFF_KEY, "nemo", true);
+    assert!(
+        forms(&app).is_empty(),
+        "a file manager not followed offers nothing"
+    );
+    assert!(
+        app.dispatch(&Invocation::with_args(
+            FOUND_FOLLOW,
+            &serde_json::json!({ "manager": "finder", "on": true }),
+        ))
+        .is_err()
+    );
 }

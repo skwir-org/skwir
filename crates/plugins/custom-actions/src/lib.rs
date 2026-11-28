@@ -15,15 +15,17 @@
 
 mod action;
 mod menus;
+mod others;
 mod run;
 
 use action::{Action, TERMINAL_RUNS};
+use others::{Found, Manager};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{NoArgs, Outcome, Topic};
 use skwir_core::op::EntryArg;
 use skwir_core::plugin::Plugin;
-use skwir_core::settings::{RecordField, SettingSpec};
+use skwir_core::settings::{RecordField, RecordSource, SettingSpec};
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
@@ -34,10 +36,32 @@ pub const ID: &str = "custom-actions";
 pub(crate) const RUN: &str = "custom-actions.run";
 const LIST: &str = "custom-actions.list";
 const ACTIONS_KEY: &str = "custom-actions.actions";
+/// The actions other file managers keep, listed (kept by them).
+const FOUND_KEY: &str = "custom-actions.found";
+/// Those of them turned off, by id (data).
+const HIDDEN_KEY: &str = "custom-actions.hidden";
+/// The file managers whose actions are not read, by id (data).
+const OFF_KEY: &str = "custom-actions.managers_off";
+const FOUND_LIST: &str = "custom-actions.found_list";
+const FOUND_TICK: &str = "custom-actions.found_tick";
+const FOUND_FOLLOW: &str = "custom-actions.found_follow";
+
+/// Whether other file managers' actions are read here: their folders are
+/// the freedesktop's, which macOS and Windows have none of.
+const READS_OTHERS: bool = !cfg!(any(target_os = "macos", windows));
 
 /// The actions the settings hold, those that read.
 pub(crate) fn actions(app: &App) -> Vec<Action> {
     action::read_all(app.settings.get::<toml::Value>(ACTIONS_KEY).as_ref())
+}
+
+/// A list of ids a data setting holds.
+fn ids(app: &App, key: &str) -> std::collections::HashSet<String> {
+    app.settings
+        .get::<Vec<String>>(key)
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -53,11 +77,206 @@ struct RunArgs {
     pane: Option<PaneId>,
 }
 
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct TickArgs {
+    /// An action another file manager keeps, by its id.
+    id: String,
+    /// Whether it is on.
+    on: bool,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct FollowArgs {
+    /// A file manager: dolphin, nemo, thunar or nautilus.
+    manager: String,
+    /// Whether its actions are read.
+    on: bool,
+}
+
 /// The custom actions plugin.
 #[derive(Debug, Default)]
 pub struct CustomActionsPlugin {
+    state: Arc<State>,
+}
+
+#[cfg(test)]
+impl CustomActionsPlugin {
+    /// One that reads other file managers' actions in `dirs`.
+    fn reading(dirs: others::Dirs) -> Self {
+        CustomActionsPlugin {
+            state: Arc::new(State {
+                dirs: Some(dirs),
+                ..State::default()
+            }),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct State {
     /// What its runs are cancelled with, once it is turned off.
-    lifetime: Arc<parking_lot::Mutex<Option<CancelToken>>>,
+    lifetime: parking_lot::Mutex<Option<CancelToken>>,
+    /// What other file managers keep, as last read.
+    found: parking_lot::RwLock<Vec<Found>>,
+    /// The list of them in Settings, asked again when it moves.
+    source: RecordSource,
+    /// Where they are read: the user's folders, but in a test.
+    dirs: Option<others::Dirs>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            lifetime: parking_lot::Mutex::default(),
+            found: parking_lot::RwLock::default(),
+            source: RecordSource::new(FOUND_LIST, "", "", ""),
+            dirs: None,
+        }
+    }
+}
+
+impl State {
+    /// Every action that may run: the user's, then the other file
+    /// managers' that read, are on and whose file manager is followed.
+    fn all(&self, app: &App) -> Vec<Action> {
+        let mut all = actions(app);
+        let (hidden, off) = (ids(app, HIDDEN_KEY), ids(app, OFF_KEY));
+        all.extend(
+            self.found
+                .read()
+                .iter()
+                .filter(|f| !off.contains(f.manager.id()))
+                .filter_map(|f| f.action.as_ref().ok())
+                .filter(|a| !hidden.contains(&a.id))
+                .cloned(),
+        );
+        all
+    }
+
+    /// The menus' items and the command's forms, made from what may run
+    /// as it stands, in place of those before.
+    fn publish(&self, app: &App) {
+        let actions = self.all(app);
+        app.registry.menus.replace_owner(ID, menus::items(&actions));
+        app.commands.set_forms(ID, RUN, menus::forms(&actions));
+    }
+
+    /// Read what other file managers keep, on a worker, and publish it
+    /// where it changed.
+    fn read_others(self: &Arc<Self>, app: &App) {
+        if !READS_OTHERS {
+            return;
+        }
+        let Some(lifetime) = self.lifetime.lock().clone() else {
+            return;
+        };
+        let (state, weak) = (Arc::clone(self), app.weak());
+        app.scheduler.spawn(
+            skwir_core::scheduler::Priority::Background,
+            "custom-actions.read_others",
+            lifetime,
+            move || {
+                let Some(dirs) = state.dirs.clone().or_else(others::Dirs::user) else {
+                    return;
+                };
+                let found = others::read(&dirs);
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
+                {
+                    let mut kept = state.found.write();
+                    if *kept == found {
+                        return;
+                    }
+                    *kept = found;
+                }
+                state.publish(&app);
+                state.source.changed();
+            },
+        );
+    }
+
+    /// Turn `id` in the data setting `key` on (out of it) or off (in it),
+    /// kept on a worker, then publish.
+    fn keep(self: &Arc<Self>, app: &App, key: &'static str, id: String, on: bool) {
+        let (state, weak) = (Arc::clone(self), app.weak());
+        app.scheduler.spawn(
+            skwir_core::scheduler::Priority::Visible,
+            "custom-actions.keep",
+            app.lifetime().child(),
+            move || {
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
+                let mut list: Vec<String> =
+                    app.settings.get::<Vec<String>>(key).unwrap_or_default();
+                list.retain(|kept| *kept != id);
+                if !on {
+                    list.push(id);
+                }
+                app.settings.set(
+                    key,
+                    toml::Value::Array(list.into_iter().map(toml::Value::String).collect()),
+                );
+                if let Err(error) = app.settings.save() {
+                    app.notify(skwir_core::app::NotifyLevel::Error, Words::of_error(error));
+                }
+                state.publish(&app);
+                state.source.changed();
+            },
+        );
+    }
+
+    /// What the Settings list of other file managers' actions shows:
+    /// each by file manager, with its tick, or why it is left out.
+    fn found_list(&self, app: &App) -> serde_json::Value {
+        let (hidden, off) = (ids(app, HIDDEN_KEY), ids(app, OFF_KEY));
+        let found = self.found.read();
+        let records: Vec<serde_json::Value> = found
+            .iter()
+            .map(|f| {
+                let mut record = serde_json::json!({
+                    "id": f.id(),
+                    "label": Words::name_alone(f.label.clone()).to_data(),
+                    "line": match &f.action {
+                        Ok(_) => Words::as_written(f.written.clone()),
+                        Err(why) => words!(
+                            custom_actions_found_left_out = "Left out: { $why }",
+                            why = why.clone(),
+                            note = "Under an action another file manager keeps, in Settings: why Skwir does not offer it."
+                        ),
+                    }
+                    .to_data(),
+                    "group": f.manager.id(),
+                    "fixed": true,
+                });
+                if f.action.is_ok() {
+                    record["tick"] = serde_json::json!({
+                        "on": !hidden.contains(&f.id()),
+                        "command": FOUND_TICK,
+                        "args": { "id": f.id() },
+                    });
+                }
+                record
+            })
+            .collect();
+        let groups: Vec<serde_json::Value> = Manager::ALL
+            .into_iter()
+            .filter(|m| found.iter().any(|f| f.manager == *m))
+            .map(|m| {
+                serde_json::json!({
+                    "id": m.id(),
+                    "title": m.name().to_data(),
+                    "switch": {
+                        "on": !off.contains(m.id()),
+                        "command": FOUND_FOLLOW,
+                        "args": { "manager": m.id() },
+                    },
+                })
+            })
+            .collect();
+        serde_json::json!({ "records": records, "groups": groups })
+    }
 }
 
 impl Plugin for CustomActionsPlugin {
@@ -82,11 +301,16 @@ impl Plugin for CustomActionsPlugin {
     }
     fn register(&self, app: &App) {
         app.settings.declare(setting());
+        if READS_OTHERS {
+            declare_others(app, &self.state.source);
+        }
         let lifetime = self
+            .state
             .lifetime
             .lock()
             .get_or_insert_with(|| app.lifetime().child())
             .clone();
+        let state = Arc::clone(&self.state);
         let _ = app
             .commands
             .register::<RunArgs, _>(
@@ -97,11 +321,14 @@ impl Plugin for CustomActionsPlugin {
                 words!(
                     custom_actions_run_description = "Run the custom action `action` (its id, as `custom-actions.list` gives it) on `entries`, else the pane's selection, or on the folder shown for an action of a folder's background"
                 ),
-                move |a, app| run::run(app, &a.action, a.pane, a.entries, lifetime.child()),
+                move |a, app| {
+                    run::run(app, state.all(app), &a.action, a.pane, a.entries, lifetime.child())
+                },
             )
             .not_in_dialogs()
             .not_in_viewer()
             .opens_elsewhere();
+        let state = Arc::clone(&self.state);
         app.commands
             .register::<NoArgs, _>(
                 ID,
@@ -109,31 +336,142 @@ impl Plugin for CustomActionsPlugin {
                 LIST,
                 words!(custom_actions_list = "List the custom actions"),
                 words!(
-                    custom_actions_list_description = "The custom actions, in their order: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), menu `group`, `submenu` and whether it is `enabled`"
+                    custom_actions_list_description = "The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), menu `group`, `submenu` and whether it is `enabled`"
                 ),
-                |_, app| Ok(Outcome::Value(listed(&actions(app)))),
+                move |_, app| Ok(Outcome::Value(listed(&state.all(app)))),
             )
             .data();
-        publish(app);
+        if READS_OTHERS {
+            let state = Arc::clone(&self.state);
+            app.commands
+                .register::<NoArgs, _>(
+                    ID,
+                    Topic::Files,
+                    FOUND_LIST,
+                    words!(custom_actions_found_list = "List other file managers' actions"),
+                    words!(
+                        custom_actions_found_list_description = "The actions Dolphin, Nemo, Thunar and Nautilus keep for you, as Settings lists them: by file manager, each with its tick, or why it is left out"
+                    ),
+                    move |_, app| Ok(Outcome::Value(state.found_list(app))),
+                )
+                .data();
+            let state = Arc::clone(&self.state);
+            app.commands
+                .register::<TickArgs, _>(
+                    ID,
+                    Topic::Files,
+                    FOUND_TICK,
+                    words!(custom_actions_found_tick = "Turn another file manager's action on or off"),
+                    words!(
+                        custom_actions_found_tick_description = "Offer the action `id` another file manager keeps in Skwir's menus, or not, as `on` says"
+                    ),
+                    move |a, app| {
+                        state.keep(app, HIDDEN_KEY, a.id, a.on);
+                        Ok(Outcome::Done)
+                    },
+                )
+                .keeps();
+            let state = Arc::clone(&self.state);
+            app.commands
+                .register::<FollowArgs, _>(
+                    ID,
+                    Topic::Files,
+                    FOUND_FOLLOW,
+                    words!(custom_actions_found_follow = "Read another file manager's actions, or not"),
+                    words!(
+                        custom_actions_found_follow_description = "Offer the actions the file manager `manager` (dolphin, nemo, thunar or nautilus) keeps, or not, as `on` says"
+                    ),
+                    move |a, app| {
+                        let Some(manager) = Manager::of_id(&a.manager) else {
+                            anyhow::bail!(words!(
+                                custom_actions_no_manager = "{ $manager } is no file manager whose actions Skwir reads: dolphin, nemo, thunar or nautilus",
+                                manager = skwir_core::words::Name(a.manager.clone()),
+                                note = "An error of the command following another file manager's actions: manager is what was asked, as written; dolphin, nemo, thunar and nautilus are the values it takes, as written."
+                            ));
+                        };
+                        state.keep(app, OFF_KEY, manager.id().to_owned(), a.on);
+                        Ok(Outcome::Done)
+                    },
+                )
+                .keeps();
+        }
+        self.state.publish(app);
+        self.state.read_others(app);
     }
     fn on_settings_changed(&self, app: &App, keys: &[String]) {
-        if keys.iter().any(|key| key == ACTIONS_KEY) {
-            publish(app);
+        if keys
+            .iter()
+            .any(|key| [ACTIONS_KEY, HIDDEN_KEY, OFF_KEY].contains(&key.as_str()))
+        {
+            self.state.publish(app);
+            self.state.source.changed();
         }
     }
+    fn on_looked_at(&self, app: &App) {
+        self.state.read_others(app);
+    }
     fn on_disable(&self, _app: &App) {
-        if let Some(lifetime) = self.lifetime.lock().take() {
+        if let Some(lifetime) = self.state.lifetime.lock().take() {
             lifetime.cancel();
         }
     }
 }
 
-/// The menus' items and the command's forms, made from the list as it
-/// stands, in place of those before.
-fn publish(app: &App) {
-    let actions = actions(app);
-    app.registry.menus.replace_owner(ID, menus::items(&actions));
-    app.commands.set_forms(ID, RUN, menus::forms(&actions));
+/// What lists other file managers' actions in Settings, and what keeps
+/// which are off.
+fn declare_others(app: &App, source: &RecordSource) {
+    app.settings.declare(SettingSpec::data(
+        HIDDEN_KEY,
+        words!(
+            custom_actions_hidden_data = "The actions other file managers keep that are turned off, by id",
+            note = "Read by agents: the data holding which of the actions Dolphin, Nemo, Thunar or Nautilus keep are not offered."
+        ),
+        toml::Value::Array(Vec::new()),
+    ));
+    app.settings.declare(SettingSpec::data(
+        OFF_KEY,
+        words!(
+            custom_actions_off_data = "The file managers whose actions are not read: dolphin, nemo, thunar, nautilus",
+            note = "Read by agents: the data holding which file managers' actions are not offered; the names are values, as written."
+        ),
+        toml::Value::Array(Vec::new()),
+    ));
+    app.settings.declare(
+        SettingSpec::records(
+            FOUND_KEY,
+            words!(
+                custom_actions_found_setting = "From other file managers",
+                note = "The list, in Settings, of the actions Dolphin, Nemo, Thunar and Nautilus keep, which Skwir offers too."
+            ),
+            (
+                words!(
+                    custom_actions_found_description = "The actions Dolphin, Nemo, Thunar and Nautilus keep for you, run as yours are."
+                ),
+                words!(
+                    custom_actions_found_description_more = "Only yours are read, where each file manager keeps them; one that asks what Skwir cannot do is listed with why.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            Words::default(),
+            vec![
+                RecordField::text(
+                    "label",
+                    words!(custom_actions_field_label = "Name", note = "A custom action's name, as its menu shows it."),
+                    Words::default(),
+                    Words::default(),
+                ),
+                RecordField::text(
+                    "line",
+                    words!(custom_actions_field_line = "Command", note = "The command line a custom action runs."),
+                    Words::default(),
+                    Words::default(),
+                ),
+            ],
+        )
+        .page(skwir_core::settings::page::GENERAL)
+        .section(skwir_core::settings::section::CUSTOM_ACTIONS)
+        .records_kept_by(source.clone()),
+    );
 }
 
 /// The actions as data, for agents and scripts.

@@ -99,6 +99,50 @@ custom_actions_form = Run { $action }
 # A way to run a custom action, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as the user wrote them.
 custom_actions_form_in = Run { $action } from { $submenu }
 
+# Why an action another file manager keeps is left out: its command holds a code of that file manager (%P, %N…). code: as written; manager: the file manager's name.
+custom_actions_found_code = its command uses { $code }, which is { $manager }'s own
+
+# Why an action another file manager keeps is left out: it asks for a program running, a D-Bus answer, or something else Skwir cannot tell.
+custom_actions_found_condition = it is shown on a condition Skwir does not know
+
+# Why an action another file manager keeps is left out: it asks for, say, exactly three items.
+custom_actions_found_count = it is for a number of items Skwir does not ask for
+
+custom_actions_found_description = The actions Dolphin, Nemo, Thunar and Nautilus keep for you, run as yours are.
+
+# What a setting's description says after its first sentence, in its tooltip.
+custom_actions_found_description_more = Only yours are read, where each file manager keeps them; one that asks what Skwir cannot do is listed with why.
+
+custom_actions_found_follow = Read another file manager's actions, or not
+
+custom_actions_found_follow_description = Offer the actions the file manager `manager` (dolphin, nemo, thunar or nautilus) keeps, or not, as `on` says
+
+# Under an action another file manager keeps, in Settings: why Skwir does not offer it.
+custom_actions_found_left_out = Left out: { $why }
+
+custom_actions_found_list = List other file managers' actions
+
+custom_actions_found_list_description = The actions Dolphin, Nemo, Thunar and Nautilus keep for you, as Settings lists them: by file manager, each with its tick, or why it is left out
+
+# Why the actions of a Dolphin service menu (a file) are left out: the file is not executable. Dolphin is a program's name.
+custom_actions_found_not_executable = Dolphin runs a service menu of yours only once it is marked executable
+
+# Why an action another file manager keeps is left out: it is only for remote protocols (ftp, smb…).
+custom_actions_found_not_files = it is for places other than files on this computer
+
+# Why an action another file manager keeps is left out: the names it is for are patterns other than an extension (*.jpg).
+custom_actions_found_pattern = it is for names Skwir does not read as types
+
+# The list, in Settings, of the actions Dolphin, Nemo, Thunar and Nautilus keep, which Skwir offers too.
+custom_actions_found_setting = From other file managers
+
+custom_actions_found_tick = Turn another file manager's action on or off
+
+custom_actions_found_tick_description = Offer the action `id` another file manager keeps in Skwir's menus, or not, as `on` says
+
+# Why an action another file manager keeps is left out: a type it is for, as written there.
+custom_actions_found_type = it is for { $word }, which Skwir does not read as a type
+
 # A group of a file's menu: rename, move.
 custom_actions_group_change = Changing
 
@@ -117,9 +161,12 @@ custom_actions_group_open = Opening
 # A group of a file's menu: the views and tools it opens.
 custom_actions_group_tools = Views and tools
 
+# Read by agents: the data holding which of the actions Dolphin, Nemo, Thunar or Nautilus keep are not offered.
+custom_actions_hidden_data = The actions other file managers keep that are turned off, by id
+
 custom_actions_list = List the custom actions
 
-custom_actions_list_description = The custom actions, in their order: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), menu `group`, `submenu` and whether it is `enabled`
+custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), menu `group`, `submenu` and whether it is `enabled`
 
 # An error in a custom action's command, which is for files or folders. %F and %f are field codes: keep them as written.
 custom_actions_names_no_files = the command names no files: add %F for all of them, or %f to run it once for each
@@ -130,6 +177,9 @@ custom_actions_needs_id = every action needs an id: give it one with id = "…"
 # An error in the list of custom actions: one has no name.
 custom_actions_needs_label = every action needs a name
 
+# An error of the command following another file manager's actions: manager is what was asked, as written; dolphin, nemo, thunar and nautilus are the values it takes, as written.
+custom_actions_no_manager = { $manager } is no file manager whose actions Skwir reads: dolphin, nemo, thunar or nautilus
+
 # A key or a script ran a custom action that is no longer in the list. id: what names it, as written.
 custom_actions_no_such = no custom action has the id { $id }: it may have been removed
 
@@ -138,6 +188,9 @@ custom_actions_not_a_type = { $word } names no type: write a kind (image), a typ
 
 # A key or a script ran a custom action the user turned off in its list.
 custom_actions_off = { $action } is turned off
+
+# Read by agents: the data holding which file managers' actions are not offered; the names are values, as written.
+custom_actions_off_data = The file managers whose actions are not read: dolphin, nemo, thunar, nautilus
 
 custom_actions_plugin_description = Your own programs, run on what is chosen from its menu, the palette or a key
 
