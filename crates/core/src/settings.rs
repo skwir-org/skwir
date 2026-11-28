@@ -142,6 +142,13 @@ pub mod section {
             note = "A heading of a section of the settings."
         )
     });
+    /// The user's own programs in the menus (ADR-152).
+    pub const CUSTOM_ACTIONS: Section = Section::new("custom_actions", || {
+        crate::words!(
+            settings_section_custom_actions = "Custom actions",
+            note = "A heading of a section of the settings: the user's own programs, run from the menus."
+        )
+    });
     // Folders and views.
     pub const SORTING: Section = Section::new("sorting", || {
         crate::words!(

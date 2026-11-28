@@ -40,6 +40,7 @@ skwir-plugin-thumbnails.workspace = true
 skwir-plugin-timeline.workspace = true
 skwir-plugin-usage.workspace = true
 skwir-plugin-shell.workspace = true
+skwir-plugin-custom-actions.workspace = true
 skwir-plugin-tags.workspace = true
 skwir-plugin-xmp.workspace = true
 skwir-plugin-tagspaces.workspace = true

@@ -99,6 +99,7 @@ skwir-plugin-xmp = { path = "crates/plugins/xmp" }
 skwir-plugin-tagspaces = { path = "crates/plugins/tagspaces" }
 skwir-plugin-name-tags = { path = "crates/plugins/name-tags" }
 skwir-plugin-shell = { path = "crates/plugins/shell" }
+skwir-plugin-custom-actions = { path = "crates/plugins/custom-actions" }
 skwir-plugin-usage = { path = "crates/plugins/usage" }
 skwir-plugin-timeline = { path = "crates/plugins/timeline" }
 skwir-plugin-media = { path = "crates/plugins/media" }

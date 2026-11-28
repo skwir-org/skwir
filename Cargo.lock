@@ -9385,6 +9385,7 @@ dependencies = [
  "skwir-plugin-circuits",
  "skwir-plugin-comics",
  "skwir-plugin-control",
+ "skwir-plugin-custom-actions",
  "skwir-plugin-djvu",
  "skwir-plugin-documents",
  "skwir-plugin-edit-as-buffer",
@@ -9894,6 +9895,22 @@ dependencies = [
  "skwir-core",
  "tempfile",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "skwir-plugin-custom-actions"
+version = "0.7.2"
+dependencies = [
+ "anyhow",
+ "parking_lot 0.12.5",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
 ]

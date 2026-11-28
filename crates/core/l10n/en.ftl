@@ -2458,6 +2458,9 @@ settings_section_code = Code
 # A heading of a section of the settings.
 settings_section_commands = Commands
 
+# A heading of a section of the settings: the user's own programs, run from the menus.
+settings_section_custom_actions = Custom actions
+
 # A heading of a section of the settings.
 settings_section_documents = Documents
 

@@ -3156,6 +3156,7 @@ static BUILTIN: [Builtin; 14] = [
             section::ADDRESS,
             section::DRAG_AND_DROP,
             section::ACTIVITY,
+            section::CUSTOM_ACTIONS,
         ],
     },
     Builtin {

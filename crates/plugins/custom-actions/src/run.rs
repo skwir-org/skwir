@@ -1,0 +1,382 @@
+//! Running an action: what it is given and where, taken when it is asked,
+//! then run off the window's thread in the lane of where it runs.
+
+use crate::action::{Action, Applies, Count, Runs};
+use skwir_core::app::{App, NotifyLevel};
+use skwir_core::cancel::CancelToken;
+use skwir_core::command::{Invocation, Outcome};
+use skwir_core::op::EntryArg;
+use skwir_core::words;
+use skwir_core::words::{List, Name, Words};
+use skwir_core::workspace::PaneId;
+use skwir_platform::process::{self, Turns};
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How long an action whose output is copied may run, all its runs.
+const OUTPUT_TIME: Duration = Duration::from_secs(30);
+/// How much it may write, all its runs.
+const OUTPUT_SIZE: u64 = 1 << 20;
+
+/// The programs an action started in the background, `%f`'s one a file,
+/// running at once at most: a selection of thousands starts them in turns.
+static TURNS: Turns = Turns::new(16);
+
+/// What an action is run on, taken when it is asked.
+struct Asked {
+    action: Action,
+    /// Where it runs.
+    dir: PathBuf,
+    files: Vec<PathBuf>,
+    /// The types of those the pane lists, as their names say, and what it
+    /// has whatever its name (a folder).
+    typed: Vec<(OsString, Option<&'static str>)>,
+    /// Those it does not list (named by a script or an agent), typed where
+    /// it runs, as they lead.
+    unlisted: Vec<PathBuf>,
+}
+
+/// Run the action `id` on `entries`, else the pane's selection (the
+/// folder it shows, for an action of the folder's background). From the
+/// window, it runs on a worker and says what failed; elsewhere (an agent,
+/// a script), here, its output the answer.
+pub fn run(
+    app: &App,
+    id: &str,
+    pane: Option<PaneId>,
+    entries: Vec<EntryArg>,
+    lifetime: CancelToken,
+) -> anyhow::Result<Outcome> {
+    let actions = crate::actions(app);
+    let Some(action) = actions.into_iter().find(|a| a.id == id) else {
+        anyhow::bail!(words!(
+            custom_actions_no_such =
+                "no custom action has the id { $id }: it may have been removed",
+            id = Name(id.to_owned()),
+            note = "A key or a script ran a custom action that is no longer in the list. id: what names it, as written."
+        ));
+    };
+    anyhow::ensure!(
+        action.enabled,
+        words!(
+            custom_actions_off = "{ $action } is turned off",
+            action = action.named(),
+            note = "A key or a script ran a custom action the user turned off in its list."
+        )
+    );
+    if !action.runs_here() {
+        return Err(skwir_core::system::not_yet_words(words!(
+            custom_actions_terminal_not_yet =
+                "Running an action in a terminal is not available on { $system } yet",
+            system = skwir_core::system::named(),
+            note = "system: Linux, macOS or Windows."
+        ))
+        .into());
+    }
+    let asked = gather(app, action, app.pane_or_active(pane), entries)?;
+    if !skwir_core::scheduler::on_window_thread() {
+        return Ok(match carry_out(app, &asked, &lifetime)? {
+            Some(text) => Outcome::Clipboard {
+                said: copied(&asked.action),
+                text,
+            },
+            None => Outcome::Done,
+        });
+    }
+    let weak = app.weak();
+    let lane = skwir_core::fs::reach::lane(&asked.dir);
+    let cancel = lifetime.clone();
+    app.scheduler.spawn_in(
+        lane,
+        skwir_core::scheduler::Priority::Visible,
+        crate::RUN,
+        lifetime,
+        move || {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            match carry_out(&app, &asked, &cancel) {
+                Ok(Some(text)) => app.request_front(Invocation::with_args(
+                    "ui.copy_text",
+                    &serde_json::json!({ "text": text, "what": copied(&asked.action).to_data() }),
+                )),
+                Ok(None) => {}
+                Err(error) if cancel.is_cancelled() => drop(error),
+                Err(error) => app.notify(NotifyLevel::Error, failed(&asked.action, error)),
+            }
+        },
+    );
+    Ok(Outcome::Done)
+}
+
+/// "Copied the output of …", what is put on the clipboard.
+fn copied(action: &Action) -> Words {
+    words!(
+        custom_actions_copied = "the output of { $action }",
+        action = action.named(),
+        note = "What was put on the clipboard, placed in the window's “Copied …”: what a custom action wrote. action: its name, as the user wrote it."
+    )
+}
+
+fn failed(action: &Action, error: anyhow::Error) -> Words {
+    words!(
+        custom_actions_failed = "{ $action } did not run: { $error }",
+        action = action.named(),
+        error = error,
+        note = "A custom action could not be started, or ended with an error. action: its name, as the user wrote it; error: why."
+    )
+}
+
+/// What `action` is run on and where, from what the window shows.
+fn gather(
+    app: &App,
+    action: Action,
+    pane: PaneId,
+    entries: Vec<EntryArg>,
+) -> anyhow::Result<Asked> {
+    if action.applies == Applies::Here {
+        let folder = match entries.into_iter().next() {
+            Some(entry) => entry.into_ref()?.path,
+            None => app.pane_dir(pane)?,
+        };
+        return Ok(Asked {
+            action,
+            dir: folder.clone(),
+            files: vec![folder],
+            typed: Vec::new(),
+            unlisted: Vec::new(),
+        });
+    }
+    let refs = app.targets(Some(pane), entries)?;
+    let (mut typed, mut unlisted) = (Vec::new(), Vec::new());
+    {
+        let ws = app.workspace.read();
+        let listed = ws.pane(pane);
+        for r in &refs {
+            match listed.and_then(|p| p.entry_at(r.id, &r.path)) {
+                Some(entry) => typed.push((entry.type_name().to_owned(), entry.inode_type())),
+                None => unlisted.push(r.path.clone()),
+            }
+        }
+    }
+    let dir = match skwir_core::app::common_parent(refs.iter().map(|r| r.path.as_path())) {
+        Some(dir) => dir,
+        None => app.work_dir(pane)?,
+    };
+    Ok(Asked {
+        action,
+        dir,
+        files: refs.into_iter().map(|r| r.path).collect(),
+        typed,
+        unlisted,
+    })
+}
+
+/// Whether what it is given is what it applies to: a menu asked before it
+/// showed the action, a key or the palette did not.
+fn holds(asked: &Asked) -> anyhow::Result<()> {
+    let action = &asked.action;
+    if action.applies == Applies::Here {
+        return Ok(());
+    }
+    let mut typed = asked.typed.clone();
+    for path in &asked.unlisted {
+        typed.push(type_of(path));
+    }
+    let n = asked.files.len();
+    let dirs = typed
+        .iter()
+        .filter(|(_, inode)| *inode == Some("inode/directory"))
+        .count();
+    let said = match (action.applies, action.count) {
+        (Applies::Files, _) if dirs > 0 => Some(words!(
+            custom_actions_for_files = "{ $action } is for files",
+            action = action.named(),
+            note = "A custom action for files was asked for a folder (by a key or the palette)."
+        )),
+        (Applies::Folders, _) if dirs < n => Some(words!(
+            custom_actions_for_folders = "{ $action } is for folders",
+            action = action.named(),
+            note = "A custom action for folders was asked for a file (by a key or the palette)."
+        )),
+        (_, Count::One) if n != 1 => Some(words!(
+            custom_actions_for_one = "{ $action } is for one item at a time",
+            action = action.named(),
+            note = "A custom action for one item was asked for several (by a key or the palette)."
+        )),
+        (_, Count::Several) if n < 2 => Some(words!(
+            custom_actions_for_several = "{ $action } is for several items at once",
+            action = action.named(),
+            note = "A custom action for several items was asked for one (by a key or the palette)."
+        )),
+        _ => None,
+    };
+    if let Some(said) = said {
+        anyhow::bail!(said);
+    }
+    if !action.types.is_empty() {
+        let selection = skwir_platform::mime::SelectionTypes::of(
+            typed.iter().map(|(name, inode)| (name.as_os_str(), *inode)),
+        );
+        anyhow::ensure!(
+            selection.every(&action.types.join(",")),
+            words!(
+                custom_actions_for_types = "{ $action } is for { $types }",
+                action = action.named(),
+                types = List::or(action.types.iter().map(|t| Name(t.clone()))),
+                note = "A custom action for some types was asked for others (by a key or the palette). types: the kinds, types or extensions it is for, as the user wrote them."
+            )
+        );
+    }
+    Ok(())
+}
+
+/// What an entry no pane lists is, as it leads: read, on a worker.
+fn type_of(path: &Path) -> (OsString, Option<&'static str>) {
+    let name = |p: &Path| p.file_name().map(OsStr::to_os_string).unwrap_or_default();
+    match skwir_core::fs::content_path(path) {
+        Some(content) if content.is_dir() => (name(&content), Some("inode/directory")),
+        Some(content) => (name(&content), None),
+        // A pipe, a device or a link that leads nowhere: of no file type.
+        None => (name(path), Some("inode/x-special")),
+    }
+}
+
+/// Run what was asked, where it runs; what it wrote when it is copied.
+fn carry_out(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<Option<String>> {
+    holds(asked)?;
+    let runs = asked.action.line.runs(&asked.files);
+    match asked.action.runs {
+        Runs::Background => {
+            start_in_turns(app, asked, runs, cancel);
+            Ok(None)
+        }
+        Runs::Terminal => {
+            for argv in runs {
+                let argv = skwir_platform::open::then_your_shell(argv);
+                skwir_platform::open::open_terminal_watched(&asked.dir, &argv, |_| {})?;
+            }
+            Ok(None)
+        }
+        Runs::Output => output(asked, runs, cancel).map(Some),
+    }
+}
+
+/// Start each run in the background, at most so many at once: the others
+/// start as those end, on the thread that saw them end.
+fn start_in_turns(app: &App, asked: &Asked, runs: Vec<Vec<OsString>>, cancel: &CancelToken) {
+    let queue = Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::from(
+        runs,
+    )));
+    let start = Start {
+        app: app.weak(),
+        action: asked.action.clone(),
+        dir: asked.dir.clone(),
+        queue,
+        cancel: cancel.clone(),
+    };
+    start.next();
+}
+
+/// What starts an action's runs in turns.
+#[derive(Clone)]
+struct Start {
+    app: std::sync::Weak<App>,
+    action: Action,
+    dir: PathBuf,
+    queue: Arc<parking_lot::Mutex<std::collections::VecDeque<Vec<OsString>>>>,
+    cancel: CancelToken,
+}
+
+impl Start {
+    fn next(self) {
+        loop {
+            if self.cancel.is_cancelled() || self.queue.lock().is_empty() {
+                return;
+            }
+            let Some(turn) = TURNS.try_take() else {
+                let again = self.clone();
+                TURNS.when_free(Box::new(move || again.next()));
+                return;
+            };
+            let Some(run) = self.queue.lock().pop_front() else {
+                return;
+            };
+            let Some((program, args)) = run.split_first() else {
+                return;
+            };
+            let mut command = process::command(program);
+            command
+                .args(args)
+                .current_dir(&self.dir)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            let (app, action) = (self.app.clone(), self.action.clone());
+            let ended = move |status: std::io::Result<std::process::ExitStatus>| {
+                drop(turn);
+                if let (Ok(status), Some(app)) = (status, app.upgrade())
+                    && !status.success()
+                {
+                    app.notify(NotifyLevel::Error, failed(&action, ended_with(status, "")));
+                }
+            };
+            if let Err(error) = process::spawn_watched(&mut command, ended) {
+                if let Some(app) = self.app.upgrade() {
+                    app.notify(NotifyLevel::Error, failed(&self.action, error.into()));
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// A run that ended badly: its status, and what it wrote to its errors.
+fn ended_with(status: std::process::ExitStatus, errors: &str) -> anyhow::Error {
+    let status = status
+        .code()
+        .map_or_else(|| status.to_string(), |code| code.to_string());
+    let errors = errors.trim();
+    if errors.is_empty() {
+        anyhow::anyhow!(words!(
+            custom_actions_ended = "it ended with status { $status }",
+            status = status,
+            note = "Why a custom action failed: the program it ran ended badly. status: its exit status, a number."
+        ))
+    } else {
+        anyhow::anyhow!(words!(
+            custom_actions_ended_saying = "it ended with status { $status }: { $errors }",
+            status = status,
+            errors = Words::as_written(errors.to_owned()),
+            note = "Why a custom action failed: the program it ran ended badly. status: its exit status, a number; errors: what the program wrote, in its own words."
+        ))
+    }
+}
+
+/// Run each to its end in turn, within [`OUTPUT_TIME`] and [`OUTPUT_SIZE`]
+/// in all, and give what they wrote, joined.
+fn output(asked: &Asked, runs: Vec<Vec<OsString>>, cancel: &CancelToken) -> anyhow::Result<String> {
+    let until = Instant::now() + OUTPUT_TIME;
+    let mut written: Vec<u8> = Vec::new();
+    for argv in runs {
+        let Some((program, args)) = argv.split_first() else {
+            continue;
+        };
+        let mut command = process::command(program);
+        command.args(args).current_dir(&asked.dir);
+        let left = until.saturating_duration_since(Instant::now());
+        let room = OUTPUT_SIZE.saturating_sub(written.len() as u64);
+        #[cfg(unix)]
+        let finished =
+            process::run_capped_without_terminal(&mut command, None, cancel, left, room)?;
+        #[cfg(not(unix))]
+        let finished = process::run_capped(&mut command, None, cancel, left, room)?;
+        if !finished.status.success() {
+            return Err(ended_with(finished.status, &finished.stderr));
+        }
+        written.extend_from_slice(&finished.stdout);
+    }
+    Ok(String::from_utf8_lossy(&written).into_owned())
+}
