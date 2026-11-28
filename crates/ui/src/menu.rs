@@ -1,7 +1,7 @@
 //! Context menu from the registry's `context` menu contributions, filtered by
 //! `when` tokens evaluated against the selection.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::sides::Sides;
 use crate::sizes::TextSizes;
@@ -667,7 +667,45 @@ pub(crate) fn merge(
         items.extend(answer);
     }
     items.sort_by_key(|m| m.order);
+    joined(items)
+}
+
+/// `items`, those that join a submenu by its id alone
+/// (`Submenu::joining`) said by the words an item naming it has, and
+/// standing in the menu itself where none does (its owner turned off).
+fn joined(mut items: Vec<MenuItem>) -> Vec<MenuItem> {
+    let named: HashMap<String, Words> = items
+        .iter()
+        .filter_map(|item| item.submenu.as_ref())
+        .filter(|submenu| !submenu.title.is_empty())
+        .map(|submenu| (submenu.id.to_string(), submenu.title.clone()))
+        .collect();
+    for item in &mut items {
+        if let Some(submenu) = item.submenu.as_mut().filter(|s| s.title.is_empty()) {
+            match named.get(&*submenu.id) {
+                Some(title) => submenu.title = title.clone(),
+                None => item.submenu = None,
+            }
+        }
+    }
     items
+}
+
+/// The submenus of the context menu, each once, by its first row's order:
+/// what a list's field naming a submenu suggests beside its own
+/// (`RecordField::submenus`). Those of `owner`, the list's, are left out:
+/// its own records name them.
+pub fn submenus(items: &[MenuItem], owner: &str) -> Vec<(String, Words)> {
+    let mut ours: Vec<&MenuItem> = items.iter().filter(|item| item.menu == "context").collect();
+    ours.sort_by_key(|item| item.order);
+    let mut seen = HashSet::new();
+    ours.into_iter()
+        .filter_map(|item| item.submenu.as_ref())
+        .filter(|submenu| !submenu.title.is_empty())
+        .filter(|submenu| skwir_core::settings::owner_of(&submenu.id) != owner)
+        .filter(|submenu| seen.insert(submenu.id.to_string()))
+        .map(|submenu| (submenu.id.to_string(), submenu.title.clone()))
+        .collect()
 }
 
 impl Shell {
@@ -2490,6 +2528,49 @@ mod tests {
         assert!(!holds("has:image", &[]));
         assert!(!holds("kind:bogus", &photos));
     }
+    /// An item joining a submenu by its id alone is said by the words an
+    /// item naming it has, and stands in the menu itself where none does;
+    /// the menu's submenus are listed once each, but the asking list's.
+    #[test]
+    fn a_submenu_joined_takes_the_menu_s_words_or_stands_alone() {
+        use skwir_core::registry::Submenu;
+        let at = |title: &str, order: i32, command: &str| {
+            MenuItem::new(
+                "context",
+                Words::as_written(title.to_owned()),
+                "",
+                order,
+                Invocation::new(command),
+            )
+        };
+        let open_with = Submenu::new("open_with", Words::as_written("Open With".to_owned()));
+        let items = vec![
+            at("Editor", 5, "open_with").submenu(open_with.clone()),
+            at("Mine", 60, "custom_actions.run").submenu(Submenu::joining("open_with")),
+            at("Gone", 61, "custom_actions.run").submenu(Submenu::joining("nowhere")),
+            at("Other", 8, "open_with.choose").submenu(open_with),
+            at("Yours", 70, "custom_actions.run").submenu(Submenu::new(
+                "custom_actions.0001",
+                Words::as_written("Media".to_owned()),
+            )),
+        ];
+        let merged = super::merge(items.clone(), Vec::new());
+        let of = |title: &str| {
+            merged
+                .iter()
+                .find(|item| item.title.say() == title)
+                .and_then(|item| item.submenu.as_ref())
+                .map(|submenu| (submenu.id.to_string(), submenu.title.say()))
+        };
+        assert_eq!(of("Mine"), Some(("open_with".into(), "Open With".into())));
+        assert_eq!(of("Gone"), None, "in the menu itself");
+        let listed: Vec<String> = super::submenus(&items, "custom_actions")
+            .into_iter()
+            .map(|(id, title)| format!("{id} {}", title.say()))
+            .collect();
+        assert_eq!(listed, ["open_with Open With"]);
+    }
+
     /// A group of the menu is named by its first rows in a folder's menus
     /// (a file's, a folder's, its background's): a submenu once, by its
     /// title, a choice by its name; neither what those menus leave out nor

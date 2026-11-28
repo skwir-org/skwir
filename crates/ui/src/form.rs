@@ -69,6 +69,10 @@ enum Control {
         value: String,
         focus: FocusHandle,
         input: Option<Entity<TextInput>>,
+        /// What the field shows for `value`, chosen or given, where its
+        /// choice's words are not the value (Open With for `@open_with`):
+        /// the field answers `value` while it holds that text, untouched.
+        shows: Option<String>,
     },
     /// A pick from a long list: the filter, the choices it leaves, and
     /// the one highlighted, which is its value.
@@ -309,8 +313,18 @@ impl FormState {
                 }
                 Control::Toggle { on, .. } => on.to_string(),
                 Control::Choice {
-                    input: Some(input), ..
-                } => input.read(cx).text().trim().to_owned(),
+                    input: Some(input),
+                    value,
+                    shows,
+                    ..
+                } => {
+                    let text = input.read(cx).text().trim();
+                    if shows.as_deref() == Some(text) {
+                        value.clone()
+                    } else {
+                        text.to_owned()
+                    }
+                }
                 Control::Choice { value, .. } | Control::Row { value, .. } => value.clone(),
                 Control::Save { input, settled, .. } => {
                     FormState::save_value(input.read(cx).text(), settled)
@@ -396,11 +410,16 @@ impl FormState {
         let field = self.form.fields.get(at)?;
         match self.controls.get(at)? {
             Control::Pick { shown, .. } => Some(shown.clone()),
-            Control::Choice { input, value, .. } => {
+            Control::Choice {
+                input,
+                value,
+                shows,
+                ..
+            } => {
                 let typed = input
                     .as_ref()
                     .map(|input| input.read(cx).text().to_owned())
-                    .filter(|typed| typed != value)
+                    .filter(|typed| typed != value && Some(typed) != shows.as_ref())
                     .unwrap_or_default();
                 Some(matching(choices(field), &typed))
             }
@@ -527,15 +546,35 @@ impl Shell {
                     on: field.value == "true",
                     focus: cx.focus_handle(),
                 },
-                Kind::Choice { open, .. } => Control::Choice {
-                    value: field.value.clone(),
-                    focus: cx.focus_handle(),
-                    // Its example while empty, as a text field's.
-                    input: open.then(|| {
-                        let placeholder = field.placeholder.clone();
-                        self.form_input(field, placeholder, at, false, &mut subs, window, cx)
-                    }),
-                },
+                Kind::Choice { open, .. } => {
+                    // Shown by its choice's words, which may not be it.
+                    let shows = choices(field)
+                        .iter()
+                        .find(|choice| choice.value == field.value)
+                        .map(|choice| choice.shown().say());
+                    Control::Choice {
+                        value: field.value.clone(),
+                        focus: cx.focus_handle(),
+                        // Its example while empty, as a text field's.
+                        input: open.then(|| {
+                            let placeholder = field.placeholder.clone();
+                            let mut as_shown = field.clone();
+                            if let Some(said) = &shows {
+                                as_shown.value.clone_from(said);
+                            }
+                            self.form_input(
+                                &as_shown,
+                                placeholder,
+                                at,
+                                false,
+                                &mut subs,
+                                window,
+                                cx,
+                            )
+                        }),
+                        shows: shows.filter(|_| *open),
+                    }
+                }
                 Kind::Pick { choices } => {
                     let filter = words!(
                         form_type_to_filter = "Type to filter",
@@ -997,10 +1036,14 @@ impl Shell {
                 value,
                 input,
                 focus,
+                shows,
             }) => {
                 value.clone_from(&choice.value);
                 if let Some(input) = input {
-                    input.update(cx, |i, cx| i.set_text(choice.value, cx));
+                    // Its words, which may not be its value (Open With).
+                    let said = choice.shown().say();
+                    *shows = Some(said.clone());
+                    input.update(cx, |i, cx| i.set_text(said, cx));
                 } else {
                     window.focus(focus, cx);
                 }
@@ -1662,6 +1705,7 @@ fn field_row(
             value,
             focus,
             input,
+            ..
         } => {
             let open = state.open == Some(at);
             let chosen = choices(field).iter().find(|c| c.value == *value);

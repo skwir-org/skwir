@@ -673,6 +673,18 @@ impl Submenu {
             title: title.into(),
         }
     }
+
+    /// The submenu `id` others fill and name, joined by an item that has
+    /// no words for it (an action of the user's put in Open With): the
+    /// menu says it as an item naming it does, and where none of the
+    /// menu's items does (its owner turned off), the item stands in the
+    /// menu itself.
+    pub fn joining(id: impl Into<Cow<'static, str>>) -> Self {
+        Submenu {
+            id: id.into(),
+            title: Words::default(),
+        }
+    }
 }
 
 /// A section of the sidebar ([`Place::group`]): what the places of several

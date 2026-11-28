@@ -50,10 +50,15 @@ pub fn when_shown(action: &Action) -> Option<String> {
     })
 }
 
-/// The submenu an action named, by its name: two actions naming one meet
-/// there (the user's words, one owner's).
+/// The submenu an action named: one of the menu's by its id (`@open_with`,
+/// joined: the menu says it, `Submenu::joining`), else the user's, by its
+/// name, two actions naming one meeting there (the user's words, one
+/// owner's).
 fn submenu(name: &str) -> Submenu {
     use std::hash::{Hash, Hasher};
+    if let Some(id) = skwir_core::settings::submenu_of(name) {
+        return Submenu::joining(id.to_owned());
+    }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     name.hash(&mut hasher);
     Submenu::new(
@@ -112,7 +117,12 @@ pub fn forms(actions: &[Action]) -> Vec<Form> {
         .filter(|a| a.enabled && a.runs_here())
         .map(|action| {
             let args = serde_json::json!({ "action": action.id });
-            let title = match &action.submenu {
+            // One of the menu's has no words here: the action alone says it.
+            let title = match action
+                .submenu
+                .as_ref()
+                .filter(|name| skwir_core::settings::submenu_of(name).is_none())
+            {
                 Some(name) => words!(
                     custom_actions_form_in = "Run { $action } from { $submenu }",
                     action = action.named(),
@@ -220,5 +230,14 @@ mod tests {
             "two actions naming one submenu meet there"
         );
         assert_eq!(forms(&[grouped]).len(), 1);
+
+        // One the menu has, joined by its id, said by the menu.
+        let mut joining = action(Applies::Files, Count::Any, &[]);
+        joining.submenu = Some("@open_with".into());
+        let made = super::items(std::slice::from_ref(&joining));
+        let joined = made[0].submenu.as_ref().unwrap();
+        assert_eq!(&*joined.id, "open_with");
+        assert!(joined.title.is_empty());
+        assert_eq!(forms(&[joining])[0].title.english(), "Run “Resize”");
     }
 }

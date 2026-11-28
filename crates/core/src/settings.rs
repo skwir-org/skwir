@@ -366,6 +366,10 @@ pub struct RecordField {
     /// A text field suggests the values the list's other records hold (a
     /// submenu's name), any text still taken.
     pub suggests: bool,
+    /// A text field naming a submenu: it suggests the context menu's
+    /// submenus too (Open With, Compress), each kept by its id
+    /// ([`submenu_kept`]) and said by the menu's words for it.
+    pub submenus: bool,
     /// Shown in the form only while the fields named hold one of their
     /// values, each (what a terminal does once its program ends, while the
     /// action runs in one).
@@ -449,6 +453,19 @@ pub struct FieldChoice {
 /// What a [`FieldKind::Secret`] field holds when the keyring has its value.
 pub const SECRET_STORED: &str = "keyring";
 
+/// How a record keeps a submenu of the context menu others fill (Open
+/// With), by its id: `@open_with`, told apart from a name the user wrote
+/// (see [`RecordField::submenus`]).
+pub fn submenu_kept(id: &str) -> String {
+    format!("@{id}")
+}
+
+/// The id of the context menu's submenu `value` keeps, if it keeps one
+/// (see [`submenu_kept`]).
+pub fn submenu_of(value: &str) -> Option<&str> {
+    value.strip_prefix('@').filter(|id| !id.is_empty())
+}
+
 impl RecordField {
     fn new(key: &str, title: Words, description: Words, kind: FieldKind) -> Self {
         RecordField {
@@ -459,6 +476,7 @@ impl RecordField {
             required: false,
             reference: None,
             suggests: false,
+            submenus: false,
             when: Vec::new(),
         }
     }
@@ -490,6 +508,15 @@ impl RecordField {
     #[must_use]
     pub fn suggesting(mut self) -> Self {
         self.suggests = true;
+        self
+    }
+
+    /// A text field naming a submenu, which suggests the list's own and
+    /// the context menu's (see [`RecordField::submenus`]).
+    #[must_use]
+    pub fn suggesting_submenus(mut self) -> Self {
+        self.suggests = true;
+        self.submenus = true;
         self
     }
 

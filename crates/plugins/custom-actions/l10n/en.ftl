@@ -85,7 +85,8 @@ custom_actions_field_runs = Runs
 # The submenu a custom action is in, named by the user.
 custom_actions_field_submenu = Submenu
 
-custom_actions_field_submenu_description = Actions naming the same one are in it.
+# What a custom action's submenu is: one the user names, shared by the actions naming it, or one the menu already has (Open With).
+custom_actions_field_submenu_description = One of yours, where actions naming it meet, or one the menu has.
 
 # What the field of a custom action's submenu shows while empty: it is in none.
 custom_actions_field_submenu_placeholder = None
@@ -233,7 +234,7 @@ custom_actions_line_writing = Writing
 
 custom_actions_list = List the custom actions
 
-custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` and whether it is `enabled`
+custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, operation, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` (a name of yours, or `@` and the id of one the menu has: `@open_with`) and whether it is `enabled`
 
 # An error in a custom action's command, which is for files or folders. %F and %f are field codes: keep them as written.
 custom_actions_names_no_files = the command names no files: add %F for all of them, or %f to run it once for each

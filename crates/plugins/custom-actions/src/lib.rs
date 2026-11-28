@@ -372,7 +372,7 @@ impl Plugin for CustomActionsPlugin {
                 LIST,
                 words!(custom_actions_list = "List the custom actions"),
                 words!(
-                    custom_actions_list_description = "The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` and whether it is `enabled`"
+                    custom_actions_list_description = "The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, operation, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` (a name of yours, or `@` and the id of one the menu has: `@open_with`) and whether it is `enabled`"
                 ),
                 move |_, app| Ok(Outcome::Value(listed(&state.all(app)))),
             )
@@ -833,13 +833,16 @@ fn setting(state: &Arc<State>) -> SettingSpec {
         RecordField::text(
             "submenu",
             words!(custom_actions_field_submenu = "Submenu", note = "The submenu a custom action is in, named by the user."),
-            words!(custom_actions_field_submenu_description = "Actions naming the same one are in it."),
+            words!(
+                custom_actions_field_submenu_description = "One of yours, where actions naming it meet, or one the menu has.",
+                note = "What a custom action's submenu is: one the user names, shared by the actions naming it, or one the menu already has (Open With)."
+            ),
             words!(
                 custom_actions_field_submenu_placeholder = "None",
                 note = "What the field of a custom action's submenu shows while empty: it is in none."
             ),
         )
-        .suggesting(),
+        .suggesting_submenus(),
         RecordField::toggle(
             "enabled",
             words!(custom_actions_field_enabled = "Shown in the menus", note = "Whether a custom action is on: in the menus, the palette and the keys' lists; the tick before it in its list."),

@@ -470,18 +470,25 @@ impl SettingsView {
             record.insert(field.clone(), value.clone());
         }
         let new = id.is_none();
-        let examples = if spec.constraints.fields.iter().any(|field| {
-            matches!(&field.kind, FieldKind::Choice { choices, .. }
-                if choices.iter().any(|choice| choice.menu_group.is_some()))
+        // What the context menu has that the form names: its groups'
+        // first rows, its submenus.
+        let fields = &spec.constraints.fields;
+        let (examples, submenus) = if fields.iter().any(|field| {
+            field.submenus
+                || matches!(&field.kind, FieldKind::Choice { choices, .. }
+                    if choices.iter().any(|choice| choice.menu_group.is_some()))
         }) {
-            crate::menu::group_examples(
-                &self.app.registry.menus.all(),
-                skwir_core::settings::owner_of(&spec.key),
+            let items = self.app.registry.menus.all();
+            let owner = skwir_core::settings::owner_of(&spec.key);
+            (
+                crate::menu::group_examples(&items, owner),
+                crate::menu::submenus(&items, owner),
             )
         } else {
-            std::collections::BTreeMap::new()
+            (std::collections::BTreeMap::new(), Vec::new())
         };
-        let form = record_form(&spec, &list, &record, new, &examples);
+        let menus = Menus { examples, submenus };
+        let form = record_form(&spec, &list, &record, new, &menus);
         let id = id.map_or_else(new_id, str::to_owned);
         self.ask_record_form(key, id, new, form);
     }
@@ -1807,15 +1814,25 @@ impl SettingsView {
 /// as a switch, a text field its `?` (ADR-137) or the values the list's
 /// other records hold; the row's tick is the row's, not the form's. `new`:
 /// a record to add.
-/// The form of `record` of the list `spec`, `new` or edited; `examples`
-/// the first rows of each group of the context menu, by its hundreds
-/// (`menu::group_examples`), which a choice standing for a group names.
+/// What the context menu has that a list's form names.
+#[derive(Default)]
+struct Menus {
+    /// The first rows of each group, by its hundreds
+    /// (`menu::group_examples`), which a choice standing for a group says.
+    examples: std::collections::BTreeMap<i32, Vec<Words>>,
+    /// Its submenus, by id (`menu::submenus`), which a field naming a
+    /// submenu suggests.
+    submenus: Vec<(String, Words)>,
+}
+
+/// The form of `record` of the list `spec`, `new` or edited, with what the
+/// context menu has (`menus`).
 fn record_form(
     spec: &skwir_core::settings::SettingSpec,
     list: &[Record],
     record: &Record,
     new: bool,
-    examples: &std::collections::BTreeMap<i32, Vec<Words>>,
+    menus: &Menus,
 ) -> skwir_core::form::Form {
     use skwir_core::form::{Choice, Field, Form, Kind};
     let named = spec
@@ -1870,12 +1887,22 @@ fn record_form(
                     .collect();
                 held.sort();
                 held.dedup();
+                let mut choices: Vec<Choice> = held
+                    .into_iter()
+                    .filter(|held| {
+                        !field.submenus || skwir_core::settings::submenu_of(held).is_none()
+                    })
+                    .map(|held| Choice::new(held.clone(), Words::as_written(held)))
+                    .collect();
+                // The menu's, kept by their ids, said by its words.
+                if field.submenus {
+                    choices.extend(menus.submenus.iter().map(|(id, title)| {
+                        Choice::new(skwir_core::settings::submenu_kept(id), title.clone())
+                    }));
+                }
                 (
                     Kind::Choice {
-                        choices: held
-                            .into_iter()
-                            .map(|held| Choice::new(held.clone(), Words::as_written(held)))
-                            .collect(),
+                        choices,
                         open: true,
                     },
                     text,
@@ -1908,7 +1935,7 @@ fn record_form(
                     .map(|c| {
                         let shown = c
                             .menu_group
-                            .and_then(|order| examples.get(&order.div_euclid(100)));
+                            .and_then(|order| menus.examples.get(&order.div_euclid(100)));
                         Choice::new(c.value.clone(), c.label.clone()).aside(examples_said(shown))
                     })
                     .collect();
