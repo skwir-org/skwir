@@ -3275,7 +3275,13 @@ impl Shell {
     /// instead of acting unseen. One rule for keys and for what is asked
     /// from elsewhere, which waits for the dialog to close.
     fn takes_now(&self, name: &str) -> bool {
-        if self.settings.is_some() {
+        // What is asked above Settings (a list's record, a password,
+        // ADR-086) has the keyboard: its own keys run (Tab walks it).
+        let above_settings = self.form.is_some()
+            || self.prompt.is_some()
+            || self.confirm.is_some()
+            || self.choose.is_some();
+        if self.settings.is_some() && !above_settings {
             // A menu the dialog opened (a Exclusions page row's) is walked by
             // the menu's keys, above it.
             name.starts_with("ui.settings")
