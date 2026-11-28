@@ -24870,3 +24870,22 @@ the plugin's tests (13), the window's settings and commands tests (26),
 the binary's plugins_toggle, settings, keymap_titles, dialogs_offer,
 viewer_offers and outside_ids (26), `just words --check` and
 `--release`.
+
+Then the user's review (all settings consistent, remembered): every
+list edits a record in the one form over Settings (`App::ask_form`), the
+form drawn in the list gone; a form's controls the dialog's (buttons
+that fall back to a dropdown, switches, pairs); a `?` in any form's text
+field (ADR-137), the command's grammar and the types (kinds, patterns,
+extensions, then the desktop's types offered as typed after a comma:
+`Reference::separated`, `Group::offered_only`, `mime::known`); Submenu
+suggests the names held; an action's tick is its row's, not its form's.
+The window check found Tab dead in a form over Settings (the window ran
+Settings' commands alone): what is asked above Settings takes its own
+keys (1cada6fc). In the window: an action edited (`?` listing the
+command's codes, "image, vi" offering `video` then `video/3gp`…, Tab
+taking it; Submenu's suggestions; saved, the tick kept), an action with
+a pipe refused with its reason, values kept; a tile server's form, its
+headers as pairs and its key a secret. Not looked at: the shortcuts as
+records in the form. Checked too: core's, the platform's, the window's
+and the plugin's tests of what changed, the binary's cross-plugin tests,
+`just words --check` and `--release`, `just lint`, `just check-cross`.

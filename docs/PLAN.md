@@ -1463,7 +1463,10 @@ closes an item removes its line; work that leaves one adds it here.
   and its kin, not set), Thunar's `%f` (one run per file in Skwir, the
   first file alone in Thunar), Nemo's and Thunar's own codes (left out),
   and their list in Settings looked at in a window;
-- terminal mode and the preview's menu looked at in a window.
+- terminal mode and the preview's menu looked at in a window;
+- the shortcuts' list edited as records (Keyboard's "Edit as records")
+  looked at in the one form, and a list's secret no longer "forgotten"
+  from its form (removing the record removes it).
 
 **A file's preview from a terminal** (ADR-151, built 2026-11-25:
 `skwir view`, `skw`; amended 2026-11-26: a Skwir running shows the files

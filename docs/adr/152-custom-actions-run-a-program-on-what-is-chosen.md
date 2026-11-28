@@ -131,3 +131,29 @@ Also on that day: a start that finds no program says it is not
 installed (`process::spawn`), and an action another file manager keeps
 whose program is not installed is left out, saying why (Thunar's
 example runs Xfce's exo-open).
+
+### 2026-11-28 (evening): one form for every list, and what fields take
+
+On the user's review, "all settings consistent throughout" (their
+choices, asked):
+
+- **Every list of the settings edits a record in one form,** over the
+  dialog, the form Network's servers are added in (`App::ask_form`):
+  map tile servers, folder preview names, custom actions alike; the
+  form drawn in the list is gone. A few choices are buttons, a dropdown
+  where they do not fit; more, a dropdown; on and off, a switch; names
+  and values, pairs (`form::Kind::Pairs`). An answer the list refuses is
+  asked again saying why.
+- **An action's tick is its row's alone,** absent from its form; "On" is
+  "Shown in the menus" where it is said.
+- **What a field takes** (ADR-137) is listed by a `?` inside it and F1,
+  in any form (`form::Field::reference`): the command's codes, quoting
+  and examples (`%` offers the codes); the types' kinds, patterns and
+  extensions, the types the desktop knows (`mime::known`, read on a
+  worker) offered as a part after a comma is typed
+  (`Reference::separated`, `Group::offered_only`).
+- **Submenu suggests** the names the other actions hold, any new one
+  taken (`RecordField::suggesting`).
+- What is asked above Settings (a form, a password) takes its own keys:
+  Tab walked nothing there.
+
