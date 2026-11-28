@@ -46,8 +46,14 @@ custom_actions_failed = { $action } did not run: { $error }
 # What a custom action is shown for in the menus.
 custom_actions_field_applies = Shows for
 
+# What the choice of what a custom action is shown for means.
+custom_actions_field_applies_description = Chosen files, chosen folders, or the folder shown, from a right-click on its background.
+
 # How many chosen items a custom action is shown for.
 custom_actions_field_count = How many
+
+# What the choice of how many chosen items a custom action is shown for means.
+custom_actions_field_count_description = Shown whatever the number of chosen items, for one alone, or for several at once.
 
 # Whether a custom action is on: in the menus, the palette and the keys' lists; the tick before it in its list.
 custom_actions_field_enabled = Shown in the menus
@@ -60,6 +66,9 @@ custom_actions_field_ends_description = Close it when a program has no more to s
 
 # Which group of the menu a custom action stands in.
 custom_actions_field_group = Menu group
+
+# What the choice of a custom action's group of the menu means: each choice names the menu's first items in it.
+custom_actions_field_group_description = The part of the menu it stands in, among the items named.
 
 # A custom action's name, as its menu shows it.
 custom_actions_field_label = Name
@@ -80,6 +89,9 @@ custom_actions_field_line_placeholder = editor %F
 
 # How a custom action runs.
 custom_actions_field_runs = Runs
+
+# What a custom action's way to run Copy its output does; the name is the choice's (custom_actions_runs_output).
+custom_actions_field_runs_description = Copy its output waits for the program's end and puts what it wrote on the clipboard.
 
 # The submenu a custom action is in, named by the user.
 custom_actions_field_submenu = Submenu
@@ -272,8 +284,17 @@ custom_actions_runs_background = In the background
 # A custom action's way to run: to its end, what it writes put on the clipboard.
 custom_actions_runs_output = Copy its output
 
-# A custom action's way to run: in a terminal, left open once it ends.
+# A custom action's way to run: in a terminal.
 custom_actions_runs_terminal = In a terminal
+
+# A heading of the form of a custom action: what it is shown for, how many and which types.
+custom_actions_section_for = What it is for
+
+# A heading of the form of a custom action: its name, its command and how it runs.
+custom_actions_section_runs = What it runs
+
+# A heading of the form of a custom action: its group of the menu and its submenu.
+custom_actions_section_where = Where it shows
 
 # The list of custom actions in the settings.
 custom_actions_setting = Your actions

@@ -48,6 +48,24 @@ pub enum Group {
 }
 
 impl Group {
+    /// Every group, as [`values::GROUP`] names them.
+    pub const ALL: [Group; 6] = [
+        Group::Open,
+        Group::Keep,
+        Group::Change,
+        Group::Make,
+        Group::Tools,
+        Group::Describe,
+    ];
+
+    /// The group stored as `value`.
+    pub fn of(value: &str) -> Option<Group> {
+        values::GROUP
+            .iter()
+            .position(|&group| group == value)
+            .map(|at| Group::ALL[at])
+    }
+
     /// Its order in a menu: one for every action of the group, so that the
     /// list's order is the menu's (the menu sorts stably), in the middle
     /// of its hundreds and below what changes destroy (280 to 299).
@@ -155,14 +173,7 @@ impl Action {
             [Count::Any, Count::One, Count::Several][choice("count", &values::COUNT, "any")?];
         let runs = [Runs::Background, Runs::Terminal, Runs::Output]
             [choice("runs", &values::RUNS, "background")?];
-        let group = [
-            Group::Open,
-            Group::Keep,
-            Group::Change,
-            Group::Make,
-            Group::Tools,
-            Group::Describe,
-        ][choice("group", &values::GROUP, "open")?];
+        let group = Group::ALL[choice("group", &values::GROUP, "open")?];
         let keeps_terminal = choice("ends", &values::ENDS, "close")? == 1;
         let written = text("line");
         let line = Line::typed(written).map_err(wrong)?;

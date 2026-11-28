@@ -677,7 +677,7 @@ fn setting(state: &Arc<State>) -> SettingSpec {
             "terminal",
             words!(
                 custom_actions_runs_terminal = "In a terminal",
-                note = "A custom action's way to run: in a terminal, left open once it ends."
+                note = "A custom action's way to run: in a terminal."
             ),
         ));
     }
@@ -698,7 +698,11 @@ fn setting(state: &Arc<State>) -> SettingSpec {
                 note = "An example of a custom action's name."
             ),
         )
-        .required(),
+        .required()
+        .starts_section(words!(
+            custom_actions_section_runs = "What it runs",
+            note = "A heading of the form of a custom action: its name, its command and how it runs."
+        )),
         RecordField::text(
             "line",
             words!(custom_actions_field_line = "Command", note = "The command line a custom action runs."),
@@ -714,55 +718,12 @@ fn setting(state: &Arc<State>) -> SettingSpec {
         .required()
         .reference_with(|| Some(references::line())),
         RecordField::choice(
-            "applies",
-            words!(custom_actions_field_applies = "Shows for", note = "What a custom action is shown for in the menus."),
-            Words::default(),
-            "both",
-            vec![
-                ("files", words!(custom_actions_applies_files = "Files")),
-                ("folders", words!(custom_actions_applies_folders = "Folders")),
-                ("both", words!(custom_actions_applies_both = "Files and folders")),
-                (
-                    "here",
-                    words!(
-                        custom_actions_applies_here = "The folder shown",
-                        note = "A custom action shown on a folder's background, for the folder itself."
-                    ),
-                ),
-            ],
-        ),
-        RecordField::choice(
-            "count",
-            words!(custom_actions_field_count = "How many", note = "How many chosen items a custom action is shown for."),
-            Words::default(),
-            "any",
-            vec![
-                ("any", words!(custom_actions_count_any = "Any number")),
-                ("one", words!(custom_actions_count_one = "One")),
-                ("several", words!(custom_actions_count_several = "Several")),
-            ],
-        ),
-        RecordField::text(
-            "types",
-            words!(custom_actions_field_types = "Types", note = "The types of files a custom action is shown for."),
-            words!(
-                custom_actions_field_types_description = "Kinds, types or extensions, after commas; empty for any."
-            ),
-            words!(
-                custom_actions_field_types_placeholder = "image, .gpx, application/pdf",
-                note = "An example of types: a kind (image), an extension and a MIME type, kept as written."
-            ),
-        )
-        // The types the desktop knows once read; the kinds meanwhile.
-        .reference_with(move || {
-            Some(references::types(
-                known.known.get().map_or(&[][..], Vec::as_slice),
-            ))
-        }),
-        RecordField::choice(
             "runs",
             words!(custom_actions_field_runs = "Runs", note = "How a custom action runs."),
-            Words::default(),
+            words!(
+                custom_actions_field_runs_description = "Copy its output waits for the program's end and puts what it wrote on the clipboard.",
+                note = "What a custom action's way to run Copy its output does; the name is the choice's (custom_actions_runs_output)."
+            ),
             "background",
             runs,
         ),
@@ -796,12 +757,71 @@ fn setting(state: &Arc<State>) -> SettingSpec {
         )
         .shown_when("runs", &["terminal"]),
         RecordField::choice(
+            "applies",
+            words!(custom_actions_field_applies = "Shows for", note = "What a custom action is shown for in the menus."),
+            words!(
+                custom_actions_field_applies_description = "Chosen files, chosen folders, or the folder shown, from a right-click on its background.",
+                note = "What the choice of what a custom action is shown for means."
+            ),
+            "both",
+            vec![
+                ("files", words!(custom_actions_applies_files = "Files")),
+                ("folders", words!(custom_actions_applies_folders = "Folders")),
+                ("both", words!(custom_actions_applies_both = "Files and folders")),
+                (
+                    "here",
+                    words!(
+                        custom_actions_applies_here = "The folder shown",
+                        note = "A custom action shown on a folder's background, for the folder itself."
+                    ),
+                ),
+            ],
+        )
+        .starts_section(words!(
+            custom_actions_section_for = "What it is for",
+            note = "A heading of the form of a custom action: what it is shown for, how many and which types."
+        )),
+        RecordField::choice(
+            "count",
+            words!(custom_actions_field_count = "How many", note = "How many chosen items a custom action is shown for."),
+            words!(
+                custom_actions_field_count_description = "Shown whatever the number of chosen items, for one alone, or for several at once.",
+                note = "What the choice of how many chosen items a custom action is shown for means."
+            ),
+            "any",
+            vec![
+                ("any", words!(custom_actions_count_any = "Any number")),
+                ("one", words!(custom_actions_count_one = "One")),
+                ("several", words!(custom_actions_count_several = "Several")),
+            ],
+        ),
+        RecordField::text(
+            "types",
+            words!(custom_actions_field_types = "Types", note = "The types of files a custom action is shown for."),
+            words!(
+                custom_actions_field_types_description = "Kinds, types or extensions, after commas; empty for any."
+            ),
+            words!(
+                custom_actions_field_types_placeholder = "image, .gpx, application/pdf",
+                note = "An example of types: a kind (image), an extension and a MIME type, kept as written."
+            ),
+        )
+        // The types the desktop knows once read; the kinds meanwhile.
+        .reference_with(move || {
+            Some(references::types(
+                known.known.get().map_or(&[][..], Vec::as_slice),
+            ))
+        }),
+        RecordField::choice(
             "group",
             words!(
                 custom_actions_field_group = "Menu group",
                 note = "Which group of the menu a custom action stands in."
             ),
-            Words::default(),
+            words!(
+                custom_actions_field_group_description = "The part of the menu it stands in, among the items named.",
+                note = "What the choice of a custom action's group of the menu means: each choice names the menu's first items in it."
+            ),
             "open",
             vec![
                 ("open", words!(custom_actions_group_open = "Opening", note = "A group of a file's menu: what opens it.")),
@@ -811,7 +831,12 @@ fn setting(state: &Arc<State>) -> SettingSpec {
                 ("tools", words!(custom_actions_group_tools = "Views and tools", note = "A group of a file's menu: the views and tools it opens.")),
                 ("describe", words!(custom_actions_group_describe = "Describing", note = "A group of a file's menu: tags, ratings, comments.")),
             ],
-        ),
+        )
+        .of_menu_groups(|value| action::Group::of(value).map(action::Group::order))
+        .starts_section(words!(
+            custom_actions_section_where = "Where it shows",
+            note = "A heading of the form of a custom action: its group of the menu and its submenu."
+        )),
         RecordField::text(
             "submenu",
             words!(custom_actions_field_submenu = "Submenu", note = "The submenu a custom action is in, named by the user."),
