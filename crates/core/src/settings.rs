@@ -370,6 +370,11 @@ pub struct RecordField {
     /// submenus too (Open With, Compress), each kept by its id
     /// ([`submenu_kept`]) and said by the menu's words for it.
     pub submenus: bool,
+    /// The data command that says what a text field's text comes to, under
+    /// it as it is typed (`form::Field::describe`): a command line, what it
+    /// runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub describe: Option<String>,
     /// Shown in the form only while the fields named hold one of their
     /// values, each (what a terminal does once its program ends, while the
     /// action runs in one).
@@ -477,6 +482,7 @@ impl RecordField {
             reference: None,
             suggests: false,
             submenus: false,
+            describe: None,
             when: Vec::new(),
         }
     }
@@ -508,6 +514,14 @@ impl RecordField {
     #[must_use]
     pub fn suggesting(mut self) -> Self {
         self.suggests = true;
+        self
+    }
+
+    /// A text field whose text the data command `command` says what it
+    /// comes to, under it as it is typed (see [`RecordField::describe`]).
+    #[must_use]
+    pub fn described_by(mut self, command: &str) -> Self {
+        self.describe = Some(command.to_owned());
         self
     }
 

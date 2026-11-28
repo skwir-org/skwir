@@ -170,6 +170,18 @@ fn pairs_value<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Strin
 
 /// A row of a list as drawn: a choice's, a folder's; `id` known by its
 /// element, whichever row it stands at.
+/// What a field's text was said to come to (`Field::describe`): the text
+/// and what it comes to, or why it cannot be.
+type Said = (String, Result<String, String>);
+
+/// A field saying what its text comes to as it is typed.
+#[derive(Default)]
+struct Described {
+    asked: Latest<Said>,
+    /// The latest said: drawn until a newer one comes.
+    said: Option<Said>,
+}
+
 pub(crate) struct Item {
     id: usize,
     title: String,
@@ -194,6 +206,9 @@ pub struct FormState {
     forget: Vec<Option<FocusHandle>>,
     /// The kept secrets forgotten, by field.
     forgotten: std::collections::BTreeSet<usize>,
+    /// What a text field's text was said to come to (`Field::describe`),
+    /// by field: asked at each key, the latest said drawn under it.
+    described: Vec<Option<Described>>,
     /// More Options unfolded.
     more: bool,
     more_focus: FocusHandle,
@@ -645,6 +660,12 @@ impl Shell {
                     .then(|| cx.focus_handle()),
             );
         }
+        let described: Vec<Option<Described>> = asked
+            .form
+            .fields
+            .iter()
+            .map(|field| field.describe.is_some().then(Described::default))
+            .collect();
         // A kept secret forgotten before the form was asked again.
         let forgotten: std::collections::BTreeSet<usize> = asked
             .form
@@ -667,6 +688,7 @@ impl Shell {
             id: asked.id,
             refusal: asked.form.error.clone(),
             form: asked.form,
+            described,
             controls,
             helps,
             forget,
@@ -697,10 +719,88 @@ impl Shell {
                 state.accept_focus.clone()
             }
         });
+        let described: Vec<usize> = (0..state.described.len())
+            .filter(|&at| state.described[at].is_some())
+            .collect();
         self.form = Some(state);
         self.save_open(cx);
+        // What the text given comes to, said before anything is typed.
+        for at in described {
+            self.form_describe(at, cx);
+        }
         window.focus(&focus, cx);
         cx.notify();
+    }
+
+    /// Ask what field `at`'s text comes to (`Field::describe`), on a
+    /// worker: a data command alone, as it runs at each key before anyone
+    /// answers (ADR-137, 5). Taken by `sync_form_described`.
+    fn form_describe(&mut self, at: usize, cx: &mut Context<Self>) {
+        let app = std::sync::Arc::clone(&self.app);
+        // Said in this window alone.
+        let wake = self.waker();
+        let Some(form) = self.form.as_mut() else {
+            return;
+        };
+        let Some(field) = form.form.fields.get(at) else {
+            return;
+        };
+        let Some(command) = field.describe.clone() else {
+            return;
+        };
+        if !app.commands.get(&command).is_some_and(|spec| spec.data) {
+            return;
+        }
+        let values = form.values(cx);
+        let text = values.get(&field.key).trim().to_owned();
+        let Some(described) = form.described.get_mut(at).and_then(Option::as_mut) else {
+            return;
+        };
+        let worker = std::sync::Arc::clone(&app);
+        described.asked.ask_waking(
+            &app,
+            skwir_core::scheduler::Lane::SHARED,
+            app.lifetime(),
+            skwir_core::scheduler::Priority::Visible,
+            "form-describe",
+            wake,
+            move |_| {
+                let invocation = skwir_core::command::Invocation::with_args(
+                    command.as_str(),
+                    &serde_json::json!({ "text": text, "values": values.0 }),
+                );
+                let said = match worker.dispatch(&invocation) {
+                    // Words as their data (`Words::to_data`).
+                    Ok(skwir_core::command::Outcome::Value(v)) => Ok(v
+                        .get("says")
+                        .and_then(|says| serde_json::from_value::<Words>(says.clone()).ok())
+                        .as_ref()
+                        .map(Words::say)
+                        .unwrap_or_default()),
+                    Ok(_) => Ok(String::new()),
+                    Err(e) => Err(Words::of_error(e).say()),
+                };
+                (text, said)
+            },
+        );
+    }
+
+    /// Take what the form's fields' texts were said to come to, as the
+    /// core wakes the window.
+    pub(crate) fn sync_form_described(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.form.as_mut() else {
+            return;
+        };
+        let mut took = false;
+        for described in form.described.iter_mut().flatten() {
+            if let Some(said) = described.asked.take() {
+                described.said = Some(said);
+                took = true;
+            }
+        }
+        if took {
+            cx.notify();
+        }
     }
 
     /// The text field of `field`, the `at`th, holding its value: Enter
@@ -911,6 +1011,7 @@ impl Shell {
     /// What was typed in field `at` changed: its list is filtered again
     /// (a file to write's folder read, to complete).
     fn form_typed(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.form_describe(at, cx);
         let Some(form) = self.form.as_mut() else {
             return;
         };
@@ -1570,8 +1671,17 @@ fn field_row(
         .flatten();
     // A path no file can be saved at marks its field, as its note says.
     let blocked = note.as_ref().is_some_and(|note| note.blocks);
-    let help = match note {
-        Some(note) => Some(
+    // What its text comes to (`Field::describe`), in place of its help
+    // while it holds any: the latest said, until a newer one comes.
+    let text = values.get(&field.key).trim();
+    let said = state
+        .described
+        .get(at)
+        .and_then(Option::as_ref)
+        .and_then(|described| described.said.as_ref())
+        .filter(|_| !text.is_empty());
+    let help = match (note, said) {
+        (Some(note), _) => Some(
             div()
                 .text_small()
                 // Red as the field's frame where it holds the answer back,
@@ -1583,13 +1693,34 @@ fn field_row(
                 } else {
                     theme.text_muted
                 })
-                .child(note.text.say()),
+                .child(note.text.say())
+                .into_any_element(),
         ),
-        None => (!field.help.is_empty()).then(|| {
+        (None, Some((of, said))) => {
+            let (says, color) = match said {
+                Ok(says) => (says.clone(), theme.text_muted),
+                Err(why) => (why.clone(), theme.error),
+            };
+            // Heard as it is said of the text typed (a polite status).
+            let heard = shell.a11y && of == text;
+            Some(
+                div()
+                    .id(("form-said", at))
+                    .role(gpui::Role::Status)
+                    .aria_live(gpui::Live::Polite)
+                    .when(heard, |d| d.aria_label(says.clone()))
+                    .text_small()
+                    .text_color(color)
+                    .child(says)
+                    .into_any_element(),
+            )
+        }
+        (None, None) => (!field.help.is_empty()).then(|| {
             div()
                 .text_small()
                 .text_color(theme.text_muted)
                 .child(field.help.say())
+                .into_any_element()
         }),
     };
     let mut row = div().flex().flex_col().gap_1();

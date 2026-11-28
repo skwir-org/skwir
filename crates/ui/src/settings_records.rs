@@ -1975,6 +1975,9 @@ fn record_form(
         if field.required {
             built = built.required();
         }
+        if let Some(command) = &field.describe {
+            built = built.described_by(command.clone());
+        }
         for (key, values) in &field.when {
             let values: Vec<&str> = values.iter().map(String::as_str).collect();
             built = built.when(key.clone(), &values);

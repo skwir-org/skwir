@@ -4927,6 +4927,7 @@ impl Shell {
         crate::settings::flush_remembered(self, cx);
         // What a question's text comes to, once said (ADR-137).
         self.sync_prompt_describe(window, cx);
+        self.sync_form_described(cx);
         // The preview follows what is drawn: the tab left, while it is.
         let drawn = self.drawn_pane();
         self.with_pane(drawn, |this| {

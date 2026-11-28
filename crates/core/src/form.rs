@@ -77,6 +77,13 @@ pub struct Field {
     /// What a text field takes (ADR-137): its `?` and F1 list it, and it
     /// offers to go on with what is typed where it says so.
     pub reference: Option<crate::reference::Reference>,
+    /// What says what a text field's text comes to as it is typed
+    /// (ADR-137, 5, in a form): a data command run on a worker at each
+    /// key, given the text as `text` and what the form's fields hold as
+    /// `values`; its `says` drawn under the field in place of its help, an
+    /// error there in the error's color. It holds no answer back: the
+    /// asker checks what is answered as ever.
+    pub describe: Option<String>,
 }
 
 /// When a field is shown (see [`Field::when`]): while the field `key`
@@ -358,6 +365,14 @@ impl Field {
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Words>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// What its text comes to, said under it as it is typed by the data
+    /// command `command` (see [`Field::describe`]).
+    #[must_use]
+    pub fn described_by(mut self, command: impl Into<String>) -> Self {
+        self.describe = Some(command.into());
         self
     }
 
