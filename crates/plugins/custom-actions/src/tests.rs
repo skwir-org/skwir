@@ -388,3 +388,42 @@ fn other_file_managers_actions_are_offered_until_turned_off() {
         .is_err()
     );
 }
+
+#[test]
+fn a_key_and_an_agent_reach_an_action_by_its_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    with_actions(
+        &app,
+        &plugin,
+        vec![record("a1", "Open in Code", "code %F", &[])],
+    );
+    // A key bound to the action, as the Keyboard page binds its form.
+    let bindings = app.settings.spec(skwir_core::keymap::BINDINGS_KEY).unwrap();
+    let bound = |args: &str| {
+        let text = serde_json::json!([
+            { "id": "k1", "keys": "ctrl-alt-o", "command": RUN, "args": args }
+        ])
+        .to_string();
+        bindings.parse(&text)
+    };
+    bound(r#"{"action": "a1"}"#).unwrap();
+    assert!(
+        bound(r#"{"acton": "a1"}"#).is_err(),
+        "an argument it does not take"
+    );
+    // An agent is asked before it runs one; it reads the list unasked.
+    let spec = app.commands.get(RUN).unwrap();
+    assert!(matches!(
+        skwir_core::permissions::for_agent_call(&spec, &serde_json::json!({ "action": "a1" })),
+        skwir_core::permissions::AgentGate::Asks
+    ));
+    let Outcome::Value(listed) = app.dispatch(&Invocation::new(LIST)).unwrap() else {
+        panic!("the list is data");
+    };
+    assert_eq!(listed[0]["id"], "a1");
+    assert_eq!(listed[0]["line"], "code %F");
+    assert_eq!(listed[0]["applies"], "both");
+}
