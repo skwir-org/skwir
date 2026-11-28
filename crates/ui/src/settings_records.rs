@@ -470,7 +470,18 @@ impl SettingsView {
             record.insert(field.clone(), value.clone());
         }
         let new = id.is_none();
-        let form = record_form(&spec, &list, &record, new);
+        let examples = if spec.constraints.fields.iter().any(|field| {
+            matches!(&field.kind, FieldKind::Choice { choices, .. }
+                if choices.iter().any(|choice| choice.menu_group.is_some()))
+        }) {
+            crate::menu::group_examples(
+                &self.app.registry.menus.all(),
+                skwir_core::settings::owner_of(&spec.key),
+            )
+        } else {
+            std::collections::BTreeMap::new()
+        };
+        let form = record_form(&spec, &list, &record, new, &examples);
         let id = id.map_or_else(new_id, str::to_owned);
         self.ask_record_form(key, id, new, form);
     }
@@ -1796,11 +1807,15 @@ impl SettingsView {
 /// as a switch, a text field its `?` (ADR-137) or the values the list's
 /// other records hold; the row's tick is the row's, not the form's. `new`:
 /// a record to add.
+/// The form of `record` of the list `spec`, `new` or edited; `examples`
+/// the first rows of each group of the context menu, by its hundreds
+/// (`menu::group_examples`), which a choice standing for a group names.
 fn record_form(
     spec: &skwir_core::settings::SettingSpec,
     list: &[Record],
     record: &Record,
     new: bool,
+    examples: &std::collections::BTreeMap<i32, Vec<Words>>,
 ) -> skwir_core::form::Form {
     use skwir_core::form::{Choice, Field, Form, Kind};
     let named = spec
@@ -1890,7 +1905,12 @@ fn record_form(
             FieldKind::Choice { choices, default } => {
                 let choices: Vec<Choice> = choices
                     .iter()
-                    .map(|c| Choice::new(c.value.clone(), c.label.clone()))
+                    .map(|c| {
+                        let shown = c
+                            .menu_group
+                            .and_then(|order| examples.get(&order.div_euclid(100)));
+                        Choice::new(c.value.clone(), with_examples(&c.label, shown))
+                    })
                     .collect();
                 let value = if text.is_empty() {
                     default.clone()
@@ -1928,6 +1948,9 @@ fn record_form(
         if field.required {
             built = built.required();
         }
+        if !field.section.is_empty() {
+            built = built.section(field.section.clone());
+        }
         for (key, values) in &field.when {
             let values: Vec<&str> = values.iter().map(String::as_str).collect();
             built = built.when(key.clone(), &values);
@@ -1935,6 +1958,28 @@ fn record_form(
         form = form.field(built);
     }
     form
+}
+
+/// A choice standing for a group of the menu, said with the group's first
+/// rows: "Opening (Open, Open With, …)". The ellipsis is a row of its own,
+/// as a row's title may end with one (Edit as Text…).
+fn with_examples(label: &Words, examples: Option<&Vec<Words>>) -> Words {
+    match examples.map(Vec::as_slice) {
+        Some([first]) => words!(
+            records_choice_example = "{ $choice } ({ $first }, …)",
+            choice = label.clone(),
+            first = first.clone(),
+            note = "A choice of a group of a file's menu, with the menu's first item in that group, so the reader knows which group it is: Opening (Open, …). The ellipsis says more items are there."
+        ),
+        Some([first, second, ..]) => words!(
+            records_choice_examples = "{ $choice } ({ $first }, { $second }, …)",
+            choice = label.clone(),
+            first = first.clone(),
+            second = second.clone(),
+            note = "A choice of a group of a file's menu, with the menu's first two items in that group, so the reader knows which group it is: Opening (Open, Open With, …). The ellipsis says more items are there."
+        ),
+        _ => label.clone(),
+    }
 }
 
 #[cfg(test)]

@@ -370,6 +370,10 @@ pub struct RecordField {
     /// values, each (what a terminal does once its program ends, while the
     /// action runs in one).
     pub when: Vec<(String, Vec<String>)>,
+    /// The heading of the section of the form it starts (what an action
+    /// runs, what it is for, where it shows); empty where it starts none.
+    #[serde(skip_serializing_if = "Words::is_empty")]
+    pub section: Words,
 }
 
 /// What makes a record's field's [`Reference`](crate::reference::Reference)
@@ -438,6 +442,11 @@ pub struct FieldChoice {
     /// What says it, said where it is drawn; in English to agents and
     /// scripts (ADR-139, 7).
     pub label: Words,
+    /// The group of the context menu it stands for (ADR-099), by an order
+    /// in it: the form says the choice with the group's first items, read
+    /// from the menu as it opens, so the reader knows which group it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_group: Option<i32>,
 }
 
 /// What a [`FieldKind::Secret`] field holds when the keyring has its value.
@@ -454,6 +463,7 @@ impl RecordField {
             reference: None,
             suggests: false,
             when: Vec::new(),
+            section: Words::default(),
         }
     }
 
@@ -484,6 +494,26 @@ impl RecordField {
     #[must_use]
     pub fn suggesting(mut self) -> Self {
         self.suggests = true;
+        self
+    }
+
+    /// Starts a section of its form headed `heading` (see
+    /// [`RecordField::section`]).
+    #[must_use]
+    pub fn starts_section(mut self, heading: impl Into<Words>) -> Self {
+        self.section = heading.into();
+        self
+    }
+
+    /// A choice whose values stand for groups of the context menu, each
+    /// by an order `order_of` gives (see [`FieldChoice::menu_group`]).
+    #[must_use]
+    pub fn of_menu_groups(mut self, order_of: impl Fn(&str) -> Option<i32>) -> Self {
+        if let FieldKind::Choice { choices, .. } = &mut self.kind {
+            for choice in choices {
+                choice.menu_group = order_of(&choice.value);
+            }
+        }
         self
     }
 
@@ -545,6 +575,7 @@ impl RecordField {
                     .map(|(value, label)| FieldChoice {
                         value: value.to_owned(),
                         label,
+                        menu_group: None,
                     })
                     .collect(),
                 default: default.to_owned(),

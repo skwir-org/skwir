@@ -1,6 +1,8 @@
 //! Context menu from the registry's `context` menu contributions, filtered by
 //! `when` tokens evaluated against the selection.
 
+use std::collections::{BTreeMap, HashSet};
+
 use crate::sides::Sides;
 use crate::sizes::TextSizes;
 use crate::sizes::sized;
@@ -390,6 +392,62 @@ fn drawn_of(items: &[MenuItem], rows: &[Row]) -> Vec<(Row, bool)> {
 
 /// What the row of the submenu `id` says: the words its items give it,
 /// said where it is drawn.
+/// The first rows of each group of the context menu (ADR-099, by its
+/// hundreds), two at most, in the menus of a folder: a file's chosen in
+/// it first, then a folder's, then its background's, each in order. What
+/// a choice standing for
+/// a group says to name it
+/// (`skwir_core::settings::FieldChoice::menu_group`). A submenu is said
+/// once, by its title, and a choice's values by the choice's name. What
+/// runs a command of `owner`'s is left out: the list asking is `owner`'s,
+/// and its own records are no example.
+pub fn group_examples(items: &[MenuItem], owner: &str) -> BTreeMap<i32, Vec<Words>> {
+    let background = SelectionCtx {
+        folder: true,
+        drops: true,
+        creates: true,
+        ..SelectionCtx::default()
+    };
+    let file = SelectionCtx {
+        count: 1,
+        all_files: true,
+        files: 1,
+        ..background
+    };
+    let folder = SelectionCtx {
+        count: 1,
+        all_dirs: true,
+        dirs: 1,
+        ..background
+    };
+    let types = SelectionTypes::default();
+    let mut ours: Vec<&MenuItem> = items
+        .iter()
+        .filter(|item| item.menu == "context")
+        .filter(|item| skwir_core::settings::owner_of(&item.command.name) != owner)
+        .collect();
+    ours.sort_by_key(|item| item.order);
+    let types = &types;
+    let shown = [file, folder, background].into_iter().flat_map(|ctx| {
+        ours.iter()
+            .filter(move |item| when_holds(item.when.as_deref(), ctx, types))
+    });
+    let mut examples: BTreeMap<i32, Vec<Words>> = BTreeMap::new();
+    let mut said = HashSet::new();
+    for item in shown {
+        let (id, title) = match (&item.submenu, &item.choice) {
+            (Some(submenu), _) => (format!("submenu {}", submenu.id), &submenu.title),
+            (None, Some(choice)) => (format!("choice {}", choice.id), &choice.name),
+            (None, None) => (format!("item {}", item.title.say()), &item.title),
+        };
+        let group = examples.entry(item.order.div_euclid(100)).or_default();
+        if group.len() < 2 && said.insert(id) {
+            group.push(title.clone());
+        }
+    }
+    examples
+}
+
 pub fn submenu_title(items: &[MenuItem], id: &str) -> String {
     items
         .iter()
@@ -2432,6 +2490,72 @@ mod tests {
         assert!(!holds("has:image", &[]));
         assert!(!holds("kind:bogus", &photos));
     }
+    /// A group of the menu is named by its first rows in a folder's menus
+    /// (a file's, a folder's, its background's): a submenu once, by its
+    /// title, a choice by its name; neither what those menus leave out nor
+    /// the asking list's own items.
+    #[test]
+    fn a_group_is_named_by_its_first_rows_for_a_file() {
+        use skwir_core::registry::Submenu;
+        let at = |title: &str, order: i32, command: &str| {
+            MenuItem::new(
+                "context",
+                Words::as_written(title.to_owned()),
+                "",
+                order,
+                Invocation::new(command),
+            )
+        };
+        let with = |title: &str| Submenu::new("open_with", Words::as_written(title.to_owned()));
+        let items = vec![
+            at("Open in New Tab", 5, "ui.open_tab").when("dir"),
+            at("Open", 0, "ui.open"),
+            at("Editor", 10, "open_with.run").submenu(with("Open With")),
+            at("Viewer", 11, "open_with.run").submenu(with("Open With")),
+            at("Open Terminal Here", 20, "shell.terminal"),
+            at("Mine", 60, "custom_actions.run"),
+            at("Copy", 100, "ui.copy"),
+            at("Restore", 110, "trash.restore").when("restores"),
+            at("New Folder", 300, "mkdir").when("empty folder"),
+            at("Extract Here", 310, "archives.extract").when("kind:application/zip"),
+            at("Compress", 320, "archives.compress").when("selection"),
+            at("Usage view", 430, "usage.show").when("empty folder"),
+            MenuItem {
+                choice: Some(skwir_core::registry::Choice {
+                    id: "tags.rating".into(),
+                    name: Words::as_written("Rating".to_owned()),
+                    look: skwir_core::registry::ChoiceLook::default(),
+                }),
+                ..at("5 stars", 510, "tags.rate")
+            },
+            MenuItem {
+                choice: Some(skwir_core::registry::Choice {
+                    id: "tags.rating".into(),
+                    name: Words::as_written("Rating".to_owned()),
+                    look: skwir_core::registry::ChoiceLook::default(),
+                }),
+                ..at("4 stars", 511, "tags.rate")
+            },
+            at("Tags", 520, "tags.edit").when("selection"),
+            MenuItem {
+                menu: "main".into(),
+                ..at("Elsewhere", 0, "ui.other")
+            },
+        ];
+        let said = |group: i32| -> Vec<String> {
+            super::group_examples(&items, "custom_actions")
+                .get(&group)
+                .map(|titles| titles.iter().map(Words::say).collect())
+                .unwrap_or_default()
+        };
+        assert_eq!(said(0), ["Open", "Open With"]);
+        assert_eq!(said(1), ["Copy"]);
+        assert_eq!(said(3), ["Compress", "New Folder"]);
+        assert_eq!(said(4), ["Usage view"]);
+        assert_eq!(said(5), ["Rating", "Tags"]);
+        assert!(said(2).is_empty());
+    }
+
     fn item(title: &str, submenu: Option<&str>) -> MenuItem {
         MenuItem {
             menu: "context".into(),
