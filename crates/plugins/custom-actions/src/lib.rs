@@ -36,6 +36,8 @@ pub const ID: &str = "custom-actions";
 /// The command that runs an action.
 pub(crate) const RUN: &str = "custom-actions.run";
 const LIST: &str = "custom-actions.list";
+/// What says what a command line runs, under its field.
+const DESCRIBE: &str = "custom-actions.describe_line";
 const ACTIONS_KEY: &str = "custom-actions.actions";
 /// The actions other file managers keep, listed (kept by them).
 const FOUND_KEY: &str = "custom-actions.found";
@@ -78,6 +80,15 @@ struct RunArgs {
     entries: Vec<EntryArg>,
     #[serde(default)]
     pane: Option<PaneId>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct DescribeArgs {
+    /// The command line, as typed.
+    text: String,
+    /// What the action's other fields hold, by key (`applies`, `runs`).
+    #[serde(default)]
+    values: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -378,6 +389,18 @@ impl Plugin for CustomActionsPlugin {
             )
             .data();
         app.commands
+            .register::<DescribeArgs, _>(
+                ID,
+                Topic::Files,
+                DESCRIBE,
+                words!(custom_actions_describe = "Say what a custom action's command runs"),
+                words!(
+                    custom_actions_describe_description = "What the command line `text` of an action whose other fields hold `values` (`applies`, `runs`) runs, as `says`, or why it cannot run: what its form says under the field as it is typed"
+                ),
+                |a, _| described(&a.text, &a.values),
+            )
+            .data();
+        app.commands
             .register::<AddArgs, _>(
                 ID,
                 Topic::Files,
@@ -667,6 +690,69 @@ fn listed(actions: &[Action]) -> serde_json::Value {
     )
 }
 
+/// What the command line `text` runs, for an action whose other fields
+/// hold `values`: said under its field as it is typed. Its error is the
+/// list's own (`action::command_line`), or that the program is not
+/// installed. Read on a worker: it looks for the program.
+fn described(
+    text: &str,
+    values: &std::collections::BTreeMap<String, String>,
+) -> anyhow::Result<Outcome> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(Outcome::Value(serde_json::json!({})));
+    }
+    let chosen = |key: &str, names: &[&str]| {
+        values
+            .get(key)
+            .and_then(|value| names.iter().position(|name| name == value))
+    };
+    let applies = chosen("applies", &action::values::APPLIES)
+        .map_or(action::Applies::Both, |at| action::Applies::ALL[at]);
+    let runs = chosen("runs", &action::values::RUNS)
+        .map_or(action::Runs::Background, |at| action::Runs::ALL[at]);
+    let line = action::command_line(text, applies, runs)?;
+    let program = line
+        .program()
+        .map(|program| program.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    skwir_platform::process::required(&program)?;
+    // By its name: a path written whole is long under the field.
+    let program = skwir_core::words::Name(std::path::Path::new(&program).file_name().map_or_else(
+        || program.clone(),
+        |name| name.to_string_lossy().into_owned(),
+    ));
+    // A line naming no files is an action of the folder's background.
+    let says = if !line.names_files() {
+        words!(
+            custom_actions_says_alone = "Runs { $program } in the folder shown.",
+            program = program,
+            note = "Said under the command of a custom action of a folder's background, which names no file, as it is typed. program: the program's file name, as written."
+        )
+    } else if applies == action::Applies::Here {
+        words!(
+            custom_actions_says_folder = "Runs { $program }, given the folder shown.",
+            program = program,
+            note = "Said under the command of a custom action of a folder's background as it is typed. program: the program's file name, as written."
+        )
+    } else if line.takes_many() {
+        words!(
+            custom_actions_says_all = "Runs { $program } once, given every chosen item.",
+            program = program,
+            note = "Said under a custom action's command as it is typed: %F gives the program every chosen item at once. program: the program's file name, as written."
+        )
+    } else {
+        words!(
+            custom_actions_says_each = "Runs { $program } once for each chosen item.",
+            program = program,
+            note = "Said under a custom action's command as it is typed: %f runs the program once for each chosen item. program: the program's file name, as written."
+        )
+    };
+    Ok(Outcome::Value(
+        serde_json::json!({ "says": says.to_data() }),
+    ))
+}
+
 /// The list setting, on Settings' Custom actions page.
 fn setting(state: &Arc<State>) -> SettingSpec {
     let known = Arc::clone(state);
@@ -726,7 +812,8 @@ fn setting(state: &Arc<State>) -> SettingSpec {
             ),
         )
         .required()
-        .reference_with(|| Some(references::line())),
+        .reference_with(|| Some(references::line()))
+        .described_by(DESCRIBE),
         RecordField::choice(
             "runs",
             words!(custom_actions_field_runs = "Runs", note = "How a custom action runs."),

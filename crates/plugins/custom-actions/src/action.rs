@@ -16,6 +16,16 @@ pub enum Applies {
     Here,
 }
 
+impl Applies {
+    /// Each, as [`values::APPLIES`] names them.
+    pub const ALL: [Applies; 4] = [
+        Applies::Files,
+        Applies::Folders,
+        Applies::Both,
+        Applies::Here,
+    ];
+}
+
 /// How many chosen entries it is shown for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Count {
@@ -38,6 +48,16 @@ pub enum Runs {
     /// To its end, shown in Operations with Cancel meanwhile: a tool that
     /// works and ends (a conversion), said if it fails.
     Operation,
+}
+
+impl Runs {
+    /// Each, as [`values::RUNS`] names them.
+    pub const ALL: [Runs; 4] = [
+        Runs::Background,
+        Runs::Terminal,
+        Runs::Output,
+        Runs::Operation,
+    ];
 }
 
 /// The menu's group it stands in (ADR-099): open it, copy and keep it,
@@ -132,6 +152,27 @@ pub enum Unread {
     Newer,
 }
 
+/// The command `written` of an action that `applies` and `runs` so, as
+/// the list's check and the line under its field read it alike.
+pub fn command_line(written: &str, applies: Applies, runs: Runs) -> anyhow::Result<Line> {
+    let line = Line::typed(written)?;
+    if applies != Applies::Here && !line.names_files() {
+        anyhow::bail!(words!(
+            custom_actions_names_no_files =
+                "the command names no files: add %F for all of them, or %f to run it once for each",
+            note = "An error in a custom action's command, which is for files or folders. %F and %f are field codes: keep them as written."
+        ));
+    }
+    if runs == Runs::Terminal && line.names_files() && !line.takes_many() {
+        anyhow::bail!(words!(
+            custom_actions_terminal_once =
+                "in a terminal, an action is given its files at once: use %F or %U",
+            note = "An error in a custom action that runs in a terminal and names its files one by one (%f). %F and %U are field codes: keep them as written."
+        ));
+    }
+    Ok(line)
+}
+
 impl Action {
     /// The action a record says.
     pub fn read(record: &toml::Table) -> Result<Action, Unread> {
@@ -170,37 +211,14 @@ impl Action {
             let value = if value.is_empty() { default } else { value };
             values.iter().position(|v| *v == value).ok_or(Unread::Newer)
         };
-        let applies = [
-            Applies::Files,
-            Applies::Folders,
-            Applies::Both,
-            Applies::Here,
-        ][choice("applies", &values::APPLIES, "both")?];
+        let applies = Applies::ALL[choice("applies", &values::APPLIES, "both")?];
         let count =
             [Count::Any, Count::One, Count::Several][choice("count", &values::COUNT, "any")?];
-        let runs = [
-            Runs::Background,
-            Runs::Terminal,
-            Runs::Output,
-            Runs::Operation,
-        ][choice("runs", &values::RUNS, "background")?];
+        let runs = Runs::ALL[choice("runs", &values::RUNS, "background")?];
         let group = Group::ALL[choice("group", &values::GROUP, "open")?];
         let keeps_terminal = choice("ends", &values::ENDS, "close")? == 1;
         let written = text("line");
-        let line = Line::typed(written).map_err(wrong)?;
-        if applies != Applies::Here && !line.names_files() {
-            return Err(wrong(anyhow::anyhow!(words!(
-                custom_actions_names_no_files = "the command names no files: add %F for all of them, or %f to run it once for each",
-                note = "An error in a custom action's command, which is for files or folders. %F and %f are field codes: keep them as written."
-            ))));
-        }
-        if runs == Runs::Terminal && line.names_files() && !line.takes_many() {
-            return Err(wrong(anyhow::anyhow!(words!(
-                custom_actions_terminal_once =
-                    "in a terminal, an action is given its files at once: use %F or %U",
-                note = "An error in a custom action that runs in a terminal and names its files one by one (%f). %F and %U are field codes: keep them as written."
-            ))));
-        }
+        let line = command_line(written, applies, runs).map_err(wrong)?;
         let mut types = Vec::new();
         // The commas an input method types count as commas (Chinese's
         // full-width one and its enumeration comma).

@@ -597,3 +597,49 @@ fn a_terminal_closes_with_its_program_unless_kept_open() {
     );
     assert!(keeps.iter().any(|arg| arg == "less"));
 }
+
+/// What a command line runs is said under its field as it is typed, or
+/// why it cannot run: the list's own refusals, a program not installed.
+#[test]
+fn a_command_line_says_what_it_runs_or_why_it_cannot() {
+    let say = |text: &str, values: &[(&str, &str)]| -> Result<String, String> {
+        let values = values
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        match described(text, &values) {
+            Ok(Outcome::Value(value)) => Ok(value
+                .get("says")
+                .and_then(|says| serde_json::from_value::<Words>(says.clone()).ok())
+                .map(|says| says.english())
+                .unwrap_or_default()),
+            Ok(_) => Ok(String::new()),
+            Err(error) => Err(format!("{error:#}")),
+        }
+    };
+    let program = if cfg!(windows) { "cmd" } else { "sh" };
+    assert_eq!(say("  ", &[]), Ok(String::new()));
+    assert_eq!(
+        say(&format!("{program} %F"), &[]),
+        Ok(format!("Runs “{program}” once, given every chosen item."))
+    );
+    assert_eq!(
+        say(&format!("{program} %f"), &[]),
+        Ok(format!("Runs “{program}” once for each chosen item."))
+    );
+    assert_eq!(
+        say(program, &[("applies", "here")]),
+        Ok(format!("Runs “{program}” in the folder shown."))
+    );
+    assert_eq!(
+        say(&format!("{program} %f"), &[("applies", "here")]),
+        Ok(format!("Runs “{program}”, given the folder shown."))
+    );
+    let refused = say(program, &[]).unwrap_err();
+    assert!(refused.contains("names no files"), "{refused}");
+    let refused = say(&format!("{program} %f"), &[("runs", "terminal")]).unwrap_err();
+    assert!(refused.contains("at once"), "{refused}");
+    let refused = say("skwir-no-such-program-here %F", &[]).unwrap_err();
+    assert!(refused.ends_with("is not installed"), "{refused}");
+    assert!(say("a 'b %F", &[]).is_err());
+}

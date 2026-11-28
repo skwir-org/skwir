@@ -28,6 +28,10 @@ custom_actions_count_one = One
 
 custom_actions_count_several = Several
 
+custom_actions_describe = Say what a custom action's command runs
+
+custom_actions_describe_description = What the command line `text` of an action whose other fields hold `values` (`applies`, `runs`) runs, as `says`, or why it cannot run: what its form says under the field as it is typed
+
 # Why a custom action failed: the program it ran ended badly. status: its exit status, a number.
 custom_actions_ended = it ended with status { $status }
 
@@ -279,6 +283,18 @@ custom_actions_runs_output = Copy its output
 
 # A custom action's way to run: in a terminal.
 custom_actions_runs_terminal = In a terminal
+
+# Said under a custom action's command as it is typed: %F gives the program every chosen item at once. program: the program's file name, as written.
+custom_actions_says_all = Runs { $program } once, given every chosen item.
+
+# Said under the command of a custom action of a folder's background, which names no file, as it is typed. program: the program's file name, as written.
+custom_actions_says_alone = Runs { $program } in the folder shown.
+
+# Said under a custom action's command as it is typed: %f runs the program once for each chosen item. program: the program's file name, as written.
+custom_actions_says_each = Runs { $program } once for each chosen item.
+
+# Said under the command of a custom action of a folder's background as it is typed. program: the program's file name, as written.
+custom_actions_says_folder = Runs { $program }, given the folder shown.
 
 # The list of custom actions in the settings.
 custom_actions_setting = Your actions
