@@ -1028,7 +1028,12 @@ asks the direction.
   preview's file shown, `entries`): one that
   refuses an argument answers nothing, unsaid
   (`crates/skwir/tests/plugins_toggle.rs` gives every source its menu's).
-- Rare items set `submenu`. Give items an `icon`.
+- Rare items set `submenu`. Give items an `icon`. An item may join a
+  submenu others fill by its id alone (`Submenu::joining`: a custom
+  action put in Open With): the menu says it as an item naming it does
+  (`menu::merge`), and where none of the menu's items does (its owner
+  turned off) the item stands in the menu itself, never under a row of
+  no words.
 - **State is said, never written into a title.** An item that is on or
   off sets `MenuItem::checked`; the values of one setting set `choice`
   (`registry::Choice`). A choice is one row where its values allow it
@@ -1319,7 +1324,11 @@ asks the direction.
   undoes (a print being made and sent) holds a task while it runs
   (`App::tasks`, `task::Task`): its card is drawn beside the plans', its
   title, how far it went and Cancel, gone when the task is dropped; a
-  task cancelled from its card says it was not done, as no error.
+  task cancelled from its card says it was not done, as no error. A task
+  that cannot tell how far it went (a custom action's one program) has
+  no share on its card, and while every one running is such a task the
+  strip says it works ("working…", `Summary::untold`), never a 0% that
+  stays.
 - **The History** (`history.rs`, ADR-079, 13): the footer's Undo is
   split in two, its left part taking back the latest at once (as
   Ctrl+Z, off when there is nothing to undo), its chevron, a right click
@@ -1742,7 +1751,12 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   buttons, a dropdown where they do not fit (`adaptive::Fit`, as the
   dialog's choices); names and values (`form::Kind::Pairs`) are pairs
   added and removed one at a time. Every list of the settings edits its
-  records in it (`docs/invariants/settings.md`). A choice may say
+  records in it (`docs/invariants/settings.md`). A text field may say
+  what its text comes to as it is typed (`form::Field::describe`,
+  ADR-137, 5): a data command run on a worker at each key and as the
+  form opens, given the text and the form's values, its words under the
+  field in place of its help, its error in the error's color, a polite
+  status to a screen reader; it holds no answer back. A choice may say
   something after its title, muted (`form::Choice::aside`: a menu
   group's first rows), in its list and in its dropdown once chosen
   (`controls::dropdown_aside`, cut where room is short, a screen reader

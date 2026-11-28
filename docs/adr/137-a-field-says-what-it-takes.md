@@ -166,3 +166,17 @@ one, and every view's field holds the same component (2, 7).
   attribute's words (`set_access.describe`) reach only an agent,
   compiled, not tried; Run Command… on macOS and Windows (not available
   yet).
+
+## Amendment, 2026-11-29: a form's field says what its text comes to
+
+5 held for a question's field alone (`ui.ask`'s `describe`). A form's
+text field may do so too (`form::Field::described_by`; a list's,
+`RecordField::described_by`): a data command run on a worker at each
+key and as the form opens, given the text as `text` and what the form's
+fields hold as `values`, its `says` under the field in place of its
+help, its error there in the error's color, a polite status to a screen
+reader. Unlike a question's, it holds no answer back: a form's asker
+checks what is answered as ever (a list's check), and a field among
+others is no answer alone. A command that is no data command is not
+run. First, a custom action's command: what it runs, or why it cannot.
+

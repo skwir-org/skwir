@@ -185,3 +185,37 @@ the reader's language; the ellipsis is a list item of its own, as a
 row's title may end with one ("Edit as Text…"), and nothing reads or
 trims what a title says. A form's lists of choices hang as popups under
 their control, above it near the window's foot, as the `?` lists do.
+
+### 2026-11-29: operations, Windows' terminal, the menu's submenus, what a line runs
+
+At the user's asking, what was left for later:
+
+- **As an operation**, a fourth way to run, is for a tool that works and
+  ends (a conversion): shown in Activity with Cancel while it runs, as
+  long as it takes (`process::run_until_end`: no time limit, its output
+  let go of, the end of its errors kept), `%f`'s runs one after another
+  with how many ended, a notice saying what the program wrote if it
+  fails. **Copy its output** is shown so too, its 30 s limit gone (its
+  1 MiB stays). **In the background** stays for a program with a window
+  of its own, which no one waits for: listed, an editor would stay in
+  Activity for hours, and Cancel would kill it. A run stopped from
+  Activity says nothing more in the window; an agent or a script is told
+  it was stopped. While what runs cannot tell how far it went, the strip
+  says it works, never 0%.
+- **Windows** runs an action in a terminal too: a console of its own,
+  closed with the program; kept open, PowerShell (`pwsh` where
+  installed) left open, given the call as an encoded command, each
+  argument a literal string, so no command line or shell reads a name
+  (`cmd /k` would). macOS still runs none.
+- **Submenu** suggests the context menu's own submenus beside the
+  user's (Open With, Compress, Tags…), kept by id (`@open_with`) and said
+  by the menu; the action joins it by its id alone
+  (`Submenu::joining`), standing in the menu itself while none of the
+  menu's items names it. Its Menu group still places it among the
+  submenu's rows: Opening, the default, puts it last in Open With.
+- **The command says what it runs** under its field as it is typed
+  ("Runs “gimp” once, given every chosen item"), or why it cannot:
+  the list's own refusals (one function for both,
+  `action::command_line`) and a program not installed. A form's field
+  may now do so (ADR-137, 5, amended).
+

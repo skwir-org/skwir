@@ -402,10 +402,15 @@ configuration names is run, and nothing is written to it.
   name, a command, what it shows for (files, folders, both, or the
   folder shown, on its background), how many, which types (kinds such
   as `image`, types such as `application/pdf` or `image/*`, extensions
-  such as `.gpx`, after commas), how it runs (in the background, in a
-  terminal on Linux, or with what it writes copied), where in the menu
-  and in which submenu; each menu group is followed by its first items,
-  "Opening (Open, Open With, …)". In a terminal, When it ends
+  such as `.gpx`, after commas), how it runs, where in the menu and in
+  which submenu; each menu group is followed by its first items,
+  "Opening (Open, Open With, …)". Under the command, what it runs is said
+  as you type, or why it cannot ("ffmpeg is not installed"). It runs in
+  the background (a program with its own window, an editor), as an
+  operation (shown in Activity until it ends, with Cancel: a conversion),
+  in a terminal (on Linux and Windows), or with what it writes copied
+  (shown in Activity too). Submenu offers your own submenus and the
+  menu's (Open With, Compress…). In a terminal, When it ends
   closes the terminal
   with the program (`vim %F`: quit Vim, the terminal goes) or keeps it
   open on your shell, to read what it wrote. The command is a program and its arguments, as

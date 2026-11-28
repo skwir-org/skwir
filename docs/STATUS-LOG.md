@@ -24979,3 +24979,48 @@ the dropdown once chosen; the highlighted row draws them in its ink. The
 catalogs lose the seven messages gone and draft the two that replace the
 groups' (punctuation around the menu's own names). Checked in the window
 on Xvfb: the form, the dropdown closed and open.
+
+## 2026-11-29: Custom actions, what was left for later
+
+At the user's asking, with their choices: Copy its output and a new way
+to run, As an operation, shown in Activity with Cancel (In the
+background left alone: an editor listed there for hours, Cancel killing
+it); Submenu offering the menu's submenus beside the user's, for any
+submenu the menu has, not Open With alone.
+
+- **Operations.** `process::run_until_end` runs a tool with no time
+  limit, stopped with what it started once cancelled, its output let go
+  of, the last 4 KiB of its errors kept (a test: a program writing
+  2.4 MB to its errors keeps its end and status; one cancelled with a
+  child is stopped at once). An action as an operation holds a task
+  (`App::tasks`) while it runs, `%f`'s runs one after another with how
+  many ended; Copy its output does too, its 30 s limit gone. A run
+  stopped from Activity says nothing more in the window, "was stopped"
+  to an agent. The strip said 0% for a task that cannot tell how far it
+  went; it now says "working…" (`Summary::untold`, a test). Window on
+  Xvfb: an action as an operation shown in Activity ("“Slow work” on
+  “photo one.png”", the strip "· working…"), Cancel stopping its
+  program (none left), no notice.
+- **Windows' terminal.** Runs in a console of its own, closed with the
+  program; kept open, PowerShell `-NoExit -EncodedCommand`, each argument
+  a single-quoted literal, its quotes and typographic quotes doubled (a
+  test of the call and its base64 against Python's). Compiled
+  (`check-cross`), never run: Wine has no PowerShell.
+- **The menu's submenus.** Submenu's suggestions add the context menu's
+  submenus (Open With, Open Folder With, Compress, Find Similar, Tags in
+  the test window), kept as `@id`; an open choice shows a suggestion's
+  words and answers its value while left as chosen. `Submenu::joining`:
+  an item joins by id, said by the menu, in the menu itself where no
+  item names it (tests). Window: Open With chosen for "Record images",
+  kept as `@open_with`, the field saying "Open With"; the action last in
+  Open With's submenu.
+- **What a line runs.** A form's field may say what its text comes to
+  (ADR-137 amended): a data command per key and as the form opens. The
+  custom action's command says it ("Runs “recorder” once, given every
+  chosen item."), or the list's refusal ("a quote is opened and never
+  closed"), or "no-such-tool is not installed", in the error's color
+  (window; a test of each sentence and refusal).
+
+Not done: macOS's terminal; an operation's `%f` runs a pool at once.
+Checks: clippy on the crates touched, their tests, `just check-cross`,
+`just words --check`/`--release` with the drafts.

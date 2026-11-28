@@ -363,7 +363,13 @@ The key is the owner's; the page is the subject's (ADR-072).
   applied is refused), on and off as a switch (`RecordField::toggle`). A
   text field may say what it takes (`RecordField::reference_with`: its
   `?` and F1, offers as it is typed, ADR-137) or suggest the values the
-  list's other records hold (`suggesting`: a submenu's name). A choice
+  list's other records hold (`suggesting`: a submenu's name); one naming
+  a submenu suggests the context menu's too (`suggesting_submenus`: Open
+  With, Compress), said by the menu's words and kept by its id
+  (`settings::submenu_kept`, `@open_with`), the field showing the words
+  and answering the id while left as chosen. A text field may say what
+  its text comes to under it as it is typed (`described_by`, a data
+  command: what a command line runs). A choice
   whose values are groups of the context menu (`of_menu_groups`,
   ADR-099) says after each, muted, the group's first two rows, read from
   the menus as the form opens (a file's, then a folder's, then the

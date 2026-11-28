@@ -1432,15 +1432,18 @@ tick), a
 command line in the desktop's `Exec` grammar that no shell reads
 (`skwir_platform::exec::Line`, which applications' entries now go
 through too), one command with a form per action, the context menu's
-and the preview's items, three ways to run (in the background, in a
-terminal on Linux, the output copied), and the actions Dolphin, Nemo,
-Thunar and Nautilus keep in the user's folders. Running work is now an
-"operation", so that "action" means one thing. An agent's question
-names the form it runs. Deviations from the plan: the setting keys and
-commands are `custom-actions.*` (a key's owner is its first part); the
-line under the command field saying what it runs as typed was left for
-later (a refusal shows on Save). Checks in `docs/STATUS-LOG.md`
-(2026-11-28).
+and the preview's items, four ways to run (in the background, as an
+operation shown in Activity with Cancel, in a terminal on Linux and
+Windows, the output copied, shown so too), a submenu of the user's or
+one the menu has (Open With), the line under the command saying what it
+runs as it is typed, and the actions Dolphin, Nemo, Thunar and Nautilus
+keep in the user's folders. Running work is now an "operation", so that
+"action" means one thing. An agent's question names the form it runs.
+Deviations from the plan: the setting keys and commands are
+`custom-actions.*` (a key's owner is its first part); the line under
+the command, the operations, Windows' terminal and the menu's submenus
+came a day after (2026-11-29). Checks in `docs/STATUS-LOG.md`
+(2026-11-28, 2026-11-29).
 
 ## What is left
 
@@ -1450,14 +1453,12 @@ may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
-- what a command runs, said under its field as it is typed (ADR-137's
-  describe, which list forms do not have yet);
 - the French, Italian and Chinese words are drafts;
-- a terminal held open on Windows (its console closes with the
-  program) and on macOS (none runs a command yet);
-- a long run whose output is copied cannot be cancelled from the window
-  (it ends at 30 s);
-- an action of the user's in core's submenus (Open With);
+- a terminal on macOS (none runs a command yet); Windows' kept open on
+  PowerShell is compiled and its call tested, never run (Wine has no
+  PowerShell);
+- an operation of `%f` runs them one after another: a pool of a few at
+  once would be faster on many files;
 - other file managers' actions: their names in the reader's language
   (`Name[fr]`), Nautilus's variables (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`
   and its kin, not set), Thunar's `%f` (one run per file in Skwir, the
