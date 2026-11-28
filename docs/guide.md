@@ -404,7 +404,9 @@ configuration names is run, and nothing is written to it.
   as `image`, types such as `application/pdf` or `image/*`, extensions
   such as `.gpx`, after commas), how it runs (in the background, in a
   terminal on Linux, or with what it writes copied), where in the menu
-  and in which submenu. The command is a program and its arguments, as
+  and in which submenu. In a terminal, When it ends closes the terminal
+  with the program (`vim %F`: quit Vim, the terminal goes) or keeps it
+  open on your shell, to read what it wrote. The command is a program and its arguments, as
   a desktop file writes them: `%F` gives every chosen path, `%f` runs it
   once for each, `%u` and `%U` give them as addresses, `%%` is a percent
   sign (`code %F`, `gimp %f`). No shell reads it, so a name, whatever it

@@ -24889,3 +24889,18 @@ headers as pairs and its key a secret. Not looked at: the shortcuts as
 records in the form. Checked too: core's, the platform's, the window's
 and the plugin's tests of what changed, the binary's cross-plugin tests,
 `just words --check` and `--release`, `just lint`, `just check-cross`.
+
+Later still, the user's two leftovers and a question: a form's kept,
+optional secret has its Forget again (`form::SECRET_FORGOTTEN`: "Not
+set", kept so when the form is asked again after a refusal; the list
+then deletes it from the keyring as its own form did); the shortcuts'
+list as records ("Edit as records") edits in the one form, checked in
+the window: a shortcut added (`ctrl-alt-o` → `custom-actions.run`,
+`{"action": "r1"}`), its Edit filled in, the key run on a file. And a
+terminal now closes with its program unless kept open (When it ends,
+shown only for an action in a terminal, Close by default, as
+`Terminal=true` does): checked by a test with a stand-in terminal (the
+program alone given, or wrapped to fall back to the shell) and in the
+window (the field appears with In a terminal). Not checked: deleting a
+forgotten secret from a real keyring (the test window has none: a save
+then says the keyring refused).

@@ -157,3 +157,15 @@ choices, asked):
 - What is asked above Settings (a form, a password) takes its own keys:
   Tab walked nothing there.
 
+### 2026-11-28 (night): a terminal closes with its program
+
+An action in a terminal said nothing of what the terminal does once the
+program ends: it stayed open on the user's shell (Run Command…'s way),
+which `vim %F` does not want. **When it ends** (`ends`: close, keep),
+shown while the action runs in a terminal (`RecordField::shown_when`),
+closes it with the program by default, as an application's terminal
+does (`Terminal=true`, Nemo's actions); kept open, it falls back to the
+user's shell to read what was written. A kept secret of a form may be
+forgotten again (`form::SECRET_FORGOTTEN`, its Forget beside it), as the
+list's own form allowed before every list edited in the one form.
+
