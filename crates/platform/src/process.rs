@@ -884,6 +884,79 @@ fn run_until_exit(
     })
 }
 
+/// Run `command` to its end however long it takes, stopped (with what it
+/// started) only once `cancel` is: a tool the user waits for while it
+/// works, shown with a Cancel (a custom action run as an operation, which
+/// may convert files for an hour). It reads nothing, has no terminal (on
+/// Unix, a session of its own), and its output is let go of as it comes:
+/// only the end of what it wrote to standard error is kept, for a
+/// diagnostic, however much it wrote (ffmpeg's progress).
+///
+/// # Errors
+/// Cancelled, or not started.
+pub fn run_until_end(command: &mut Command, cancel: &CancelToken) -> anyhow::Result<Finished> {
+    let program = Path::new(command.get_program())
+        .file_name()
+        .unwrap_or(command.get_program())
+        .to_string_lossy()
+        .into_owned();
+    anyhow::ensure!(!cancel.is_cancelled(), "{program} was cancelled");
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    in_session(command);
+    #[cfg(not(unix))]
+    in_group(command);
+    let mut child = ChildGuard::new(start(command, &program)?);
+    // Read as it comes, so that the program never waits on a full pipe;
+    // the end kept. The pipe ends once the program and its group are.
+    let errors = child.child.stderr.take().map(|mut pipe| {
+        std::thread::Builder::new()
+            .name("skwir-run-errors".into())
+            .spawn(move || {
+                let mut kept: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
+                let mut chunk = [0u8; 4096];
+                while let Ok(read) = pipe.read(&mut chunk) {
+                    if read == 0 {
+                        break;
+                    }
+                    kept.extend(&chunk[..read]);
+                    let over = kept.len().saturating_sub(DIAGNOSTIC as usize);
+                    kept.drain(..over);
+                }
+                Vec::from(kept)
+            })
+    });
+    let exit = ExitSignal::of(&child);
+    loop {
+        if cancel.is_cancelled() {
+            // Stopped with its group; the reader then sees the pipe end.
+            child.kill();
+            drop(child);
+            if let Some(Ok(reader)) = errors {
+                let _ = reader.join();
+            }
+            anyhow::bail!("{program} was cancelled");
+        }
+        if child.exited()? {
+            break;
+        }
+        exit.wait(CHECK_EVERY);
+    }
+    let status = child.finish()?;
+    let diagnostic = match errors {
+        Some(Ok(reader)) => reader.join().unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    Ok(Finished {
+        status,
+        stdout: Vec::new(),
+        stderr: String::from_utf8_lossy(&diagnostic).trim().to_owned(),
+    })
+}
+
 /// [`run_to_exit`] without input, for a program whose failed exit is an
 /// error: its standard output, or its status and standard error.
 pub fn run(
@@ -2191,6 +2264,43 @@ mod tests {
         in_nowhere.current_dir("/skwir-no-such-folder-here");
         let said = spawn_detached(&mut in_nowhere).unwrap_err().to_string();
         assert!(!said.contains("not installed"), "{said}");
+    }
+
+    /// A program run until its end however much it writes to its errors
+    /// (more than any cap would let a helper write): it is never stopped
+    /// for it, and the end of what it wrote is kept; cancelled, it is
+    /// stopped with what it started, at once.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_run_until_its_end_keeps_the_end_of_its_errors() {
+        let mut long = command("sh");
+        long.args([
+            "-c",
+            "i=0; while [ $i -lt 600 ]; do head -c 4096 /dev/zero | tr '\\0' x >&2; \
+             i=$((i+1)); done; echo 'the end' >&2; exit 3",
+        ]);
+        let finished = run_until_end(&mut long, &CancelToken::new()).unwrap();
+        assert_eq!(finished.status.code(), Some(3));
+        assert!(finished.stderr.ends_with("the end"), "{}", finished.stderr);
+        assert!(finished.stderr.len() <= DIAGNOSTIC as usize);
+
+        let cancel = CancelToken::new();
+        let later = cancel.clone();
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            later.cancel();
+        });
+        let mut waits = command("sh");
+        waits.args(["-c", "sleep 30 & sleep 30; wait"]);
+        let begun = Instant::now();
+        let error = run_until_end(&mut waits, &cancel).unwrap_err();
+        stopper.join().unwrap();
+        assert!(error.to_string().contains("cancelled"), "{error}");
+        assert!(
+            begun.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            begun.elapsed()
+        );
     }
 
     /// What a role of [`a_program_started_holds_none_of_skwir_s_own_handles`]
