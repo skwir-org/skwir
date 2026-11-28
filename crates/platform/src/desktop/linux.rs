@@ -73,7 +73,7 @@ fn actions() -> Vec<String> {
         skwir_core::words!(
             desktop_notice_show = "Show",
             note =
-                "A button of the desktop's notice that an action ended: it shows Skwir's window."
+                "A button of the desktop's notice that an operation ended: it shows Skwir's window."
         )
         .say(),
     ]
@@ -91,7 +91,7 @@ fn resident_actions() -> Vec<String> {
         STOP.to_owned(),
         skwir_core::words!(
             desktop_notice_stop = "Stop all",
-            note = "A button of the notice that shows while Skwir works without a window: it stops every action."
+            note = "A button of the notice that shows while Skwir works without a window: it stops every operation."
         )
         .say(),
     ]

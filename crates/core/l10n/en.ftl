@@ -410,20 +410,20 @@ app_apply_plan = Apply plan
 
 app_apply_plan_description = Apply a plan given as data (plan): as any command's, the caller applies it, at once for the user's own gesture, after review for an agent
 
-# An action's name, for scripts and agents: what actions still bring into a folder.
+# An action's name, for scripts and agents: what operations still bring into a folder.
 app_arriving = Arriving in a folder
 
-app_arriving_description = Return what the actions waiting and running bring into a folder (the pane's when none is given) and has not landed (ADR-135): each item's name there, the plan that brings it, its state (waiting, starting, copying with others at the batch's fraction, moving at its own fraction from 0 to 1, landed: in place while its action goes on), whether its action is paused, what it is copied or moved from, and whether it is a folder or a file of what size
+app_arriving_description = Return what the operations waiting and running bring into a folder (the pane's when none is given) and has not landed (ADR-135): each item's name there, the plan that brings it, its state (waiting, starting, copying with others at the batch's fraction, moving at its own fraction from 0 to 1, landed: in place while its operation goes on), whether its operation is paused, what it is copied or moved from, and whether it is a folder or a file of what size
 
 # An action's name: go to the folder or place shown before.
 app_back = Back
 
 app_back_description = Go to the previous location
 
-# An action's name: cancel the copies, moves and other actions that touch a folder (a drive about to be unmounted).
+# An action's name: cancel the copies, moves and other operations that touch a folder (a drive about to be unmounted).
 app_cancel_in = Cancel what runs in a folder
 
-app_cancel_in_description = Cancel the actions running or waiting that touch a folder or what it holds; what they did stays done, and can be undone
+app_cancel_in_description = Cancel the operations running or waiting that touch a folder or what it holds; what they did stays done, and can be undone
 
 # An action's name, for scripts and agents.
 app_commands = List commands
@@ -594,7 +594,7 @@ app_nothing_taken_out = nothing is taken out of here: Move to Trash deletes
 
 app_nothing_to_redo = nothing to redo
 
-# An error: Retry asked where no action was stopped by an error.
+# An error: Retry asked where no operation was stopped by an error.
 app_nothing_to_retry = nothing to retry
 
 app_nothing_to_undo = nothing to undo
@@ -645,18 +645,18 @@ app_rename_one = rename needs exactly one entry
 # An action's title: the file's new name. Begins in lower case: said inside other words too.
 app_rename_title = rename to { $name }
 
-# An action's name: run again what an action stopped by an error had left.
+# An action's name: run again what an operation stopped by an error had left.
 app_retry = Retry
 
 app_retry_description = Run again what a plan stopped by an error had left, the last one stopped unless told which; what it applies is undone with that plan; asked from outside the window, says what it applied
 
-# The question asked when a drive says it has too little room for an action: its title first, in lower case (copy 3 items to Docs).
+# The question asked when a drive says it has too little room for an operation: its title first, in lower case (copy 3 items to Docs).
 app_room_detail = { $title }: a drive, a network share above all, may say it has less room than it has. Copy anyway, or cancel and make room.
 
 # An action's name, for scripts and agents.
-app_running = Running actions
+app_running = Running operations
 
-app_running_description = Return the actions running, in the order they started: each one's title, steps ended, bytes done and in all when known (planned), speed in bytes a second and time left in seconds while they can be told, and the files a server still takes (ADR-113)
+app_running_description = Return the operations running, in the order they started: each one's title, steps ended, bytes done and in all when known (planned), speed in bytes a second and time left in seconds while they can be told, and the files a server still takes (ADR-113)
 
 # An error: Remember this folder's order asked of a search.
 app_search_order = a search's order is not remembered: its terms are what it is
@@ -1246,7 +1246,7 @@ fs_system_no_hidden = { $system } keeps no hidden mark
 # Why tags or notes kept in a file's attributes are not read or written: the system's name. Begins with it.
 fs_system_no_xattrs = { $system } keeps no extended attributes
 
-# Why a file could not be read just now: an action is moving or removing it. Begins in lower case: said after other words.
+# Why a file could not be read just now: an operation is moving or removing it. Begins in lower case: said after other words.
 fs_taken = it is being moved or removed
 
 # Why a file kept beside another (a sidecar, a note) was not read: it is larger than such a file is. Begins in lower case: said after other words.
@@ -1547,7 +1547,7 @@ notes_write_update = Update existing
 # Said after why a move into the trash on another drive stopped: part of the original went, and the trash holds all of it.
 op_all_in_trash = all of it is in the trash
 
-# Why a step of an action does not go on: a file of that name is where it goes.
+# Why a step of an operation does not go on: a file of that name is where it goes.
 op_already_there = { $name } is already there
 
 # Why a copy failed: an extended attribute of the file has a name that is not text.
@@ -1751,7 +1751,7 @@ op_name_nul = a name cannot contain a NUL character
 # Why a name typed for a file is refused: / separates folders.
 op_name_slash = a name cannot contain “/”
 
-# Why a step of an action does not go on: the folder it makes or puts something in is gone.
+# Why a step of an operation does not go on: the folder it makes or puts something in is gone.
 op_no_folder_to_go_in = the folder it goes in is not there
 
 # Why a copy failed: what was listed as a file is something else now (a pipe, a folder).
@@ -1766,13 +1766,13 @@ op_no_longer_empty = { $name } is no longer empty
 # Why a file of a trashed folder is not restored: it left the trash.
 op_no_longer_in_trash = { $name } is no longer in the trash
 
-# Why a step of an action does not go on: the file it acts on is gone.
+# Why a step of an operation does not go on: the file it acts on is gone.
 op_no_longer_there = { $name } is no longer there
 
 # Why a step on the trash does not go on: the file named as what the trash keeps of an item (its .trashinfo) is not one.
 op_no_record = { $name } is not a trash's record of an item
 
-# Why an action does not go on: the drive it writes to has too little free. folder: the folder written into, by its name; needs, free: sizes.
+# Why an operation does not go on: the drive it writes to has too little free. folder: the folder written into, by its name; needs, free: sizes.
 op_no_room = Not enough room in { $folder }: { $needs } needed, { $free } free
 
 # Why the undo of a folder restored into one there does not go on: the trash's record of it names no item of a trash.
@@ -1784,7 +1784,7 @@ op_no_trash_there = { $name } is in a network folder a program mounts, which kee
 # Why the undo of a new file does not go on: something else has its name now.
 op_not_a_file = { $name } is not a file
 
-# Why a step of an action does not go on: what it goes into, or acts on as a folder, is a file.
+# Why a step of an operation does not go on: what it goes into, or acts on as a folder, is a file.
 op_not_a_folder = { $name } is not a folder
 
 # What a step deleting for good could not do: remove a folder with all it holds; why follows.
@@ -1844,7 +1844,7 @@ op_original_stays = { $name } was copied whole to { $folder }, but its original 
 # Why a move across drives ended with its original still there: the copy is whole. path, folder: the original's path and the folder it was moved to.
 op_original_stays_path = { $path } was copied whole to { $folder }, but its original could not all be removed
 
-# Why a step of an action stopped: it failed in a way Skwir did not foresee. Begins in lower case: said after the step's own words.
+# Why a step of an operation stopped: it failed in a way Skwir did not foresee. Begins in lower case: said after the step's own words.
 op_panicked = it failed unexpectedly
 
 # Said after why a copy failed: what it had made could not all be removed. path: where it is; why: why it stayed.
@@ -1910,7 +1910,7 @@ op_swap_windows = Windows cannot swap two names in one step
 # Why a file is not put back from the trash: a file of its name is where it came from now.
 op_there_again = { $name } is there again: rename or move it first
 
-# Why a step of an action does not go on: a step before it in the same action puts a file of that name where it goes.
+# Why a step of an operation does not go on: a step before it in the same operation puts a file of that name where it goes.
 op_there_by_earlier_step = { $name } is already there, by an earlier step
 
 # Why a folder is not made, or put back: a file has its name.
@@ -2435,7 +2435,7 @@ settings_save_did_not_run = settings save did not run
 settings_saving_already = settings are already being saved
 
 # A heading of a section of the settings.
-settings_section_actions = Actions
+settings_section_activity = Activity
 
 # A heading of a section of the settings.
 settings_section_address = Address

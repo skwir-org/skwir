@@ -136,9 +136,9 @@ pub mod section {
             note = "A heading of a section of the settings."
         )
     });
-    pub const ACTIONS: Section = Section::new("actions", || {
+    pub const ACTIVITY: Section = Section::new("activity", || {
         crate::words!(
-            settings_section_actions = "Actions",
+            settings_section_activity = "Activity",
             note = "A heading of a section of the settings."
         )
     });

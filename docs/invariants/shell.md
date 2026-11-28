@@ -1274,7 +1274,7 @@ asks the direction.
   **It opens by itself for a long action** (amended 2026-11-07): once an
   action asked in this window has been under way, waiting or running,
   for `ui.activity_unfold_ms` (1.5 s by default, a slider under the
-  switch `ui.activity_opens` in General's Actions), it opens
+  switch `ui.activity_opens` in General's Activity), it opens
   (`activity::Opened::Spell`), and folds itself once the spell of
   work has nothing more to show, nothing running, waiting or stopped
   (`Shell::sync_unfolded`, `Work::unfolds_in`; the program woken then,

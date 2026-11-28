@@ -454,7 +454,7 @@ app_apply_plan_description = Applica un piano fornito come dati (plan): come per
 app_arriving = In arrivo in una cartella
 
 # draft
-app_arriving_description = Restituisce ciò che le azioni in attesa e in corso portano in una cartella (quella del riquadro, se non ne viene indicata una) e non è ancora arrivato (ADR-135): il nome di ogni elemento, il piano che lo porta, il suo stato (in attesa, in avvio, in copia insieme ad altri alla frazione del gruppo, in spostamento alla propria frazione da 0 a 1, arrivato: a destinazione mentre la sua azione prosegue), se la sua azione è in pausa, da dove viene copiato o spostato, e se è una cartella o un file e di quale dimensione
+app_arriving_description = Restituisce ciò che le operazioni in attesa e in corso portano in una cartella (quella del riquadro, se non ne viene indicata una) e non è ancora arrivato (ADR-135): il nome di ogni elemento, il piano che lo porta, il suo stato (in attesa, in avvio, in copia insieme ad altri alla frazione del gruppo, in spostamento alla propria frazione da 0 a 1, arrivato: a destinazione mentre la sua operazione prosegue), se la sua operazione è in pausa, da dove viene copiato o spostato, e se è una cartella o un file e di quale dimensione
 
 # draft
 app_back = Indietro
@@ -466,7 +466,7 @@ app_back_description = Vai alla posizione precedente
 app_cancel_in = Annulla ciò che è in corso in una cartella
 
 # draft
-app_cancel_in_description = Annulla le azioni in corso o in attesa che riguardano una cartella o ciò che contiene; ciò che hanno fatto resta fatto, e può essere annullato
+app_cancel_in_description = Annulla le operazioni in corso o in attesa che riguardano una cartella o ciò che contiene; ciò che hanno fatto resta fatto, e può essere annullato
 
 # draft
 app_commands = Elenca comandi
@@ -724,10 +724,10 @@ app_retry_description = Esegue di nuovo ciò che un piano interrotto da un error
 app_room_detail = { $title }: un’unità, soprattutto una condivisione di rete, può dire di avere meno spazio di quanto ne abbia. Copia comunque, oppure annulla e libera spazio.
 
 # draft
-app_running = Azioni in corso
+app_running = Operazioni in corso
 
 # draft
-app_running_description = Restituisce le azioni in corso, nell’ordine in cui sono partite: per ognuna il titolo, i passaggi conclusi, i byte fatti e in totale quando noti (pianificati), la velocità in byte al secondo e il tempo rimasto in secondi finché si possono stabilire, e i file che un server sta ancora accettando (ADR-113)
+app_running_description = Restituisce le operazioni in corso, nell’ordine in cui sono partite: per ognuna il titolo, i passaggi conclusi, i byte fatti e in totale quando noti (pianificati), la velocità in byte al secondo e il tempo rimasto in secondi finché si possono stabilire, e i file che un server sta ancora accettando (ADR-113)
 
 # draft
 app_search_order = l’ordinamento di una ricerca non viene ricordato: i suoi termini sono ciò che essa è
@@ -2607,7 +2607,7 @@ settings_save_did_not_run = il salvataggio delle impostazioni non è stato esegu
 settings_saving_already = le impostazioni sono già in fase di salvataggio
 
 # draft
-settings_section_actions = Azioni
+settings_section_activity = Attività
 
 # draft
 settings_section_address = Indirizzo

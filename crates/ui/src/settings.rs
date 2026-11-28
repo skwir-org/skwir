@@ -2229,17 +2229,17 @@ pub fn declare(app: &App) {
             words!(settings_activity_opens = "Open Activity by itself"),
             (
                 words!(
-                    settings_activity_opens_description = "Activity opens above the footer, over the files, with an action's progress, its speed and its buttons, once an action you asked in the window lasts."
+                    settings_activity_opens_description = "Activity opens above the footer, over the files, with an operation's progress, its speed and its buttons, once an operation you asked in the window lasts."
                 ),
                 words!(
-                    settings_activity_opens_description_more = "Its chevron folds it into the footer until what runs has ended; the next long action opens it again. Off, it opens only from the footer's strip, or Ctrl+Shift+J.",
+                    settings_activity_opens_description_more = "Its chevron folds it into the footer until what runs has ended; the next long operation opens it again. Off, it opens only from the footer's strip, or Ctrl+Shift+J.",
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
             ),
             true,
         )
         .page(page::GENERAL)
-        .section(section::ACTIONS),
+        .section(section::ACTIVITY),
     );
     app.settings.declare(
         SettingSpec::integer(
@@ -2247,7 +2247,7 @@ pub fn declare(app: &App) {
             words!(settings_activity_unfold = "Open Activity after"),
             (
                 words!(
-                    settings_activity_unfold_description = "How long an action you asked runs before Activity opens."
+                    settings_activity_unfold_description = "How long an operation you asked runs before Activity opens."
                 ),
                 words!(
                     settings_activity_unfold_description_more = "Until then, and for anything quicker, the footer's strip says how it goes.",
@@ -2262,33 +2262,33 @@ pub fn declare(app: &App) {
         .slider()
         .under(ACTIVITY_OPENS_KEY)
         .page(page::GENERAL)
-        .section(section::ACTIONS),
+        .section(section::ACTIVITY),
     );
     app.settings.declare(
         SettingSpec::toggle(
             NOTIFY_DESKTOP_KEY,
-            words!(settings_notify_desktop = "Tell the desktop when a long action ends"),
+            words!(settings_notify_desktop = "Tell the desktop when a long operation ends"),
             (
                 words!(
-                    settings_notify_desktop_description = "The desktop shows a notification when an action that ran 5 seconds or more ends, or waits for its server, while Skwir's window is in the background."
+                    settings_notify_desktop_description = "The desktop shows a notification when an operation that ran 5 seconds or more ends, or waits for its server, while Skwir's window is in the background."
                 ),
                 words!(
-                    settings_notify_desktop_description_more = "With the window closed, every action that ends is told. A click on it brings the window back with Activity open. Notifications are taken back once you are back in the window.",
+                    settings_notify_desktop_description_more = "With the window closed, every operation that ends is told. A click on it brings the window back with Activity open. Notifications are taken back once you are back in the window.",
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
             ),
             true,
         )
         .page(page::GENERAL)
-        .section(section::ACTIONS),
+        .section(section::ACTIVITY),
     );
     app.settings.declare(
         SettingSpec::toggle(
             KEEP_AWAKE_KEY,
-            words!(settings_keep_awake = "Keep the computer awake while an action runs"),
+            words!(settings_keep_awake = "Keep the computer awake while an operation runs"),
             (
                 words!(
-                    settings_keep_awake_description = "While a copy, a move or another action runs, and is not paused, the computer does not go to sleep by itself."
+                    settings_keep_awake_description = "While a copy, a move or another operation runs, and is not paused, the computer does not go to sleep by itself."
                 ),
                 words!(
                     settings_keep_awake_description_more = "Closing a laptop's lid still puts it to sleep.",
@@ -2298,7 +2298,7 @@ pub fn declare(app: &App) {
             true,
         )
         .page(page::GENERAL)
-        .section(section::ACTIONS),
+        .section(section::ACTIVITY),
     );
     // Narrow folders, as 0.2 named it, is Quick filters (ADR-107), which
     // the window keeps for each pane since (`session::former_quick_filters`).
@@ -3143,7 +3143,7 @@ static BUILTIN: [Builtin; 14] = [
         icon: "sliders",
         intro: || {
             words!(
-                settings_intro_general = "The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop, and while an action runs. Changes apply as you make them.",
+                settings_intro_general = "The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop, and while an operation runs. Changes apply as you make them.",
                 note = "What a page of the settings window says under its title."
             )
         },
@@ -3155,7 +3155,7 @@ static BUILTIN: [Builtin; 14] = [
             section::SPLIT,
             section::ADDRESS,
             section::DRAG_AND_DROP,
-            section::ACTIONS,
+            section::ACTIVITY,
         ],
     },
     Builtin {
@@ -5768,7 +5768,7 @@ mod tests {
                 "Split",
                 "Address",
                 "Drag and drop",
-                "Actions"
+                "Activity"
             ]
         );
         // The core's and the shell's settings of a subject meet.

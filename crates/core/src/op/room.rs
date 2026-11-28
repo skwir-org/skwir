@@ -34,7 +34,7 @@ impl Short {
             folder = Name(name(&self.dest)),
             needs = Size(self.needs),
             free = Size(self.free),
-            note = "Why an action does not go on: the drive it writes to has too little free. folder: the folder written into, by its name; needs, free: sizes."
+            note = "Why an operation does not go on: the drive it writes to has too little free. folder: the folder written into, by its name; needs, free: sizes."
         )
     }
 }

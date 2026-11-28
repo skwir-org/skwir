@@ -62,14 +62,14 @@ work where the keyboard is, by topic.
   selected and what it weighs. The last pane's footer also shows Undo,
   what waits for a paste, the shelf, plans waiting for review, the
   player, and what runs: how far the whole queue has come ("2 of 3 · 47 %
-  · 1 waiting"), each action counting one. An action that lasts more
+  · 1 waiting"), each operation counting one. An operation that lasts more
   than a moment is said there as it starts, on a tint for two seconds:
   getting ready, how far it went, or waiting its turn and for what. Its
-  Pause and Cancel act on what it shows: one action alone, or the whole
+  Pause and Cancel act on what it shows: one operation alone, or the whole
   queue (Pause all, Cancel all) when there are several. One an error
   stopped stays there in red until it is retried or dismissed.
 - **Activity** (a click on what runs, or `Ctrl+Shift+J`) floats above
-  the footer, over the files' lower right, and shows each action's card:
+  the footer, over the files' lower right, and shows each operation's card:
   how much of how much, and under the bar how fast it goes and how long
   it has left (`2.0 MB/s · about 3 min left`), once a few seconds of it
   tell, with Pause and Cancel; Cancel all over the whole queue; what
@@ -79,16 +79,16 @@ work where the keyboard is, by topic.
   and the messages toasts gave (what was done is in the Undo history).
   It stays open when you click elsewhere, and leaves the keyboard where
   it is: `Ctrl+Shift+J` takes the keyboard there, and again folds it;
-  Escape gives the keyboard back and leaves it open. An action you asked
+  Escape gives the keyboard back and leaves it open. An operation you asked
   that lasts (1.5 s, Open Activity after in General's More settings)
   opens it by itself. Opened while something runs, it goes once nothing
   is left to show; opened with nothing under way, it stays until you
   fold it. Its chevron folds it
   into the footer's strip until what runs has ended; the next long
-  action opens it again, unless Open Activity by itself is off. Onto a server that
+  operation opens it again, unless Open Activity by itself is off. Onto a server that
   takes what is copied after (rclone's caches), a copy first says "then
   sent to the server", then the sending's own speed and time left.
-  Cancel stops an action within a second or two, even in the
+  Cancel stops an operation within a second or two, even in the
   middle of a large file from a slow server; meanwhile its card says
   "Stopping…" while it takes back what it left half done.
   `skwir cmd running` says the same of what runs, `skwir cmd arriving`
@@ -98,26 +98,26 @@ work where the keyboard is, by topic.
   before it lands, where it will be in the folder's order and groups:
   dimmed, a tint behind it growing as it comes, and a pill saying how far
   ("42 %", "waiting", "copying", "paused"). Pointing at it says where it
-  comes from and how long is left; a click opens its action in Activity.
+  comes from and how long is left; a click opens its operation in Activity.
   It is never selected, and the keys go past it; once it lands, its real
   row takes its place. A folder merged into one already there shows the
   same tint and pill on its own row; grouped, an item of a kind the
   folder has none of yet comes under a dimmed heading of its own. In
   every view, folders opened in the tree and the board's columns too.
   A file another program is writing (a download, a copy in a terminal)
-  says "writing" beside its growing size. An action's card names the
+  says "writing" beside its growing size. An operation's card names the
   folder it goes to; pointing at its title gives the whole path.
 - **Toasts** say what was done ("Moved “a.txt” to Trash"), one at a
-  time, with Undo; a long action says how much it moved in how long
+  time, with Undo; a long operation says how much it moved in how long
   ("30.0 MB in 17 s").
 - **Closing the window** stops nothing: Skwir finishes what runs without
   it, an icon in the tray (or a notification that stays) showing how far
   it went, then ends by itself; starting Skwir again opens its window on
   what runs. Quit (`Ctrl+Q`) asks while something runs: Finish in the
-  background, Stop and quit, or Keep the window. A long action that ends
+  background, Stop and quit, or Keep the window. A long operation that ends
   while you are in another window is a desktop notification, and the
   computer stays awake while something runs (Settings › General ›
-  Actions).
+  Activity).
 
 ## Moving around
 
@@ -527,7 +527,7 @@ it knows is remote.
 - **Copies** to and from a server go in batches (through rsync over the
   ssh connection, sftp or gio where those are faster, several files at
   once), a large file comes down in several parts at once, and a copy
-  within one server is made on the server. An action a server stopped
+  within one server is made on the server. An operation a server stopped
   is retried from where it stopped (Retry, in its message), and goes on
   by itself once the server answers again.
 - **Eject**, on a server's row, lets go of it, even one that no longer

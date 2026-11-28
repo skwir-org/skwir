@@ -75,61 +75,61 @@ about_version = Version { $version } · { $licence }
 # The button in About opening skwir's website.
 about_website = Website
 
-# How many actions run, beginning the strip's words.
+# How many operations run, beginning the strip's words.
 activity_actions = { $count ->
-        [one] { $count } action
-       *[other] { $count } actions
+        [one] { $count } operation
+       *[other] { $count } operations
     }
 
-# What the strip says of an action that joined: its title, capitalised (Copy 3 items to Docs), then how far it is (42%, getting ready…).
+# What the strip says of an operation that joined: its title, capitalised (Copy 3 items to Docs), then how far it is (42%, getting ready…).
 activity_announced = { $title } · { $doing }
 
-# What a screen reader hears of an action that joined: its title, capitalised (Copy 3 items to Docs).
+# What a screen reader hears of an operation that joined: its title, capitalised (Copy 3 items to Docs).
 activity_announced_heard = { $title } started
 
-# What the strip says of an action that joined and waits its turn: its title, capitalised (Rename to b.txt), then what it waits for (waits for the disk).
+# What the strip says of an operation that joined and waits its turn: its title, capitalised (Rename to b.txt), then what it waits for (waits for the disk).
 activity_announced_waiting = { $what } · { $why }
 
-# What a screen reader hears of an action that joined and waits its turn: its title, capitalised (Rename to b.txt), then what it waits for (waits for the disk).
+# What a screen reader hears of an operation that joined and waits its turn: its title, capitalised (Rename to b.txt), then what it waits for (waits for the disk).
 activity_announced_waiting_heard = { $what } { $why }
 
-# What the strip says of an action that joined and waits its turn, where there is little room: its title, capitalised (Rename to b.txt).
+# What the strip says of an operation that joined and waits its turn, where there is little room: its title, capitalised (Rename to b.txt).
 activity_announced_waits_turn = { $what } · waits its turn
 
 # How far what runs is (42%), then how long it has left (about 3 min left).
 activity_at_left = { $percent } · { $left }
 
-# A button of an action under way or waiting: cancel it.
+# A button of an operation under way or waiting: cancel it.
 activity_cancel = Cancel
 
-# A button over Activity's cards: cancel every action under way or waiting.
+# A button over Activity's cards: cancel every operation under way or waiting.
 activity_cancel_all = Cancel all
 
-# What Cancel all says it cancels: every action under way or waiting.
+# What Cancel all says it cancels: every operation under way or waiting.
 activity_cancel_all_tip = { $count ->
-        [1] Cancel 1 action
-       *[other] Cancel all { $count } actions
+        [1] Cancel 1 operation
+       *[other] Cancel all { $count } operations
     }
 
-# A button over the actions waiting their turn: cancel them all.
+# A button over the operations waiting their turn: cancel them all.
 activity_cancel_waiting = Cancel waiting
 
-# Under the title of an action making its checks, before its first step or byte: how far it is (0 of 5 items).
+# Under the title of an operation making its checks, before its first step or byte: how far it is (0 of 5 items).
 activity_card_getting_ready = Getting ready, { $amount }
 
-# Under the title of an action its server stopped, going on by itself: how far it is (3 of 5 items).
+# Under the title of an operation its server stopped, going on by itself: how far it is (3 of 5 items).
 activity_card_going_on = Going on, { $amount }
 
-# Under the title of an action paused: how far it went (3 of 5 items, 1.1 GB of 4.3 GB).
+# Under the title of an operation paused: how far it went (3 of 5 items, 1.1 GB of 4.3 GB).
 activity_card_paused = Paused at { $amount }
 
 # Under the title of a copy onto a server's folder: what the server still takes (Sending 3 files to the server), then how far it is (3 of 5 items).
 activity_card_sending = { $sending }, { $amount }
 
-# Under the title of an action cancelled, which stops: how far it went (3 of 5 items, 1.1 GB of 4.3 GB).
+# Under the title of an operation cancelled, which stops: how far it went (3 of 5 items, 1.1 GB of 4.3 GB).
 activity_card_stopping = Stopping at { $amount }
 
-# A button of the strip, beside an action an error stopped: stop saying it.
+# A button of the strip, beside an operation an error stopped: stop saying it.
 activity_dismiss = Dismiss
 
 # What a screen reader hears of the list at Activity's foot: what ended this session.
@@ -144,28 +144,28 @@ activity_fold = Fold into the footer
 # The tooltip of the chevron of Activity's heading.
 activity_fold_tip = Fold Activity into the footer
 
-# What an action does before its first step or byte: its checks. Said after other words.
+# What an operation does before its first step or byte: its checks. Said after other words.
 activity_getting_ready = getting ready…
 
-# What an action does before its first step or byte: its checks.
+# What an operation does before its first step or byte: its checks.
 activity_getting_ready_opening = Getting ready…
 
-# How what runs goes (42% · about 3 min left), then how many actions wait their turn.
+# How what runs goes (42% · about 3 min left), then how many operations wait their turn.
 activity_how_waiting = { $how } · { $count ->
         [one] { $count } waiting
        *[other] { $count } waiting
     }
 
-# Where an action goes, as its card says it when pointed at: the paths of the folders it brings something into, joined, the last item perhaps how many others.
+# Where an operation goes, as its card says it when pointed at: the paths of the folders it brings something into, joined, the last item perhaps how many others.
 activity_into = Into { $folders }
 
-# The last item of where an action goes, as its card says it when pointed at, after the paths of the first folders it brings something into: how many others (Into /a, /b, /c and 2 other folders).
+# The last item of where an operation goes, as its card says it when pointed at, after the paths of the first folders it brings something into: how many others (Into /a, /b, /c and 2 other folders).
 activity_into_more = { $count ->
         [one] { $count } other folder
        *[other] { $count } other folders
     }
 
-# Over Activity's cards: how long what runs has left (about 3 min left), then how many actions wait their turn.
+# Over Activity's cards: how long what runs has left (about 3 min left), then how many operations wait their turn.
 activity_left_waiting = { $left } · { $count ->
         [one] { $count } waiting
        *[other] { $count } waiting
@@ -174,100 +174,100 @@ activity_left_waiting = { $left } · { $count ->
 # The name of the panel of what runs, opened above the footer.
 activity_name = Activity
 
-# What the strip says while only an action waits its turn: its title, capitalised (Rename to b.txt), then what it waits for (waits for the disk).
+# What the strip says while only an operation waits its turn: its title, capitalised (Rename to b.txt), then what it waits for (waits for the disk).
 activity_next = { $what } · { $why }
 
 # What Activity says, opened with nothing under way and nothing kept in it.
 activity_nothing_under_way = Nothing under way. What was done is in the Undo history.
 
-# A button of an action under way: pause it.
+# A button of an operation under way: pause it.
 activity_pause = Pause
 
-# A button of the strip: pause every action running.
+# A button of the strip: pause every operation running.
 activity_pause_all = Pause all
 
-# What the strip says while every action running is paused, after other words: how far (42%).
+# What the strip says while every operation running is paused, after other words: how far (42%).
 activity_paused_at = paused at { $percent }
 
-# What the strip says while every action running is paused: how far (42%).
+# What the strip says while every operation running is paused: how far (42%).
 activity_paused_at_opening = Paused at { $percent }
 
-# How far an action is, in percent (42%).
+# How far an operation is, in percent (42%).
 activity_percent = { $percent }%
 
-# How far the queue of actions started: those ended or running of all of them (2 of 5).
+# How far the queue of operations started: those ended or running of all of them (2 of 5).
 activity_queue = { $at } of { $of }
 
-# How far the queue of actions started (2 of 5), then how what runs goes (42% · about 3 min left).
+# How far the queue of operations started (2 of 5), then how what runs goes (42% · about 3 min left).
 activity_queue_how = { $queue } · { $how }
 
-# A button of an action paused: let it go on.
+# A button of an operation paused: let it go on.
 activity_resume = Resume
 
-# A button of the strip: let every action paused go on.
+# A button of the strip: let every operation paused go on.
 activity_resume_all = Resume all
 
-# A button of the strip, beside an action an error stopped: try what failed again.
+# A button of the strip, beside an operation an error stopped: try what failed again.
 activity_retry = Retry
 
-# Over Activity's cards: how far the queue of actions started, those ended or running of all of them (2 of 5), and its share (42%).
+# Over Activity's cards: how far the queue of operations started, those ended or running of all of them (2 of 5), and its share (42%).
 activity_spell_at = { $at } of { $of } · { $percent }
 
-# What a screen reader hears of the bar over Activity's cards: how far the queue of actions started, those ended or running (at) of all (of): 2 of 5 actions. Each count chooses its words: where the noun follows the first number, choose it by at.
+# What a screen reader hears of the bar over Activity's cards: how far the queue of operations started, those ended or running (at) of all (of): 2 of 5 operations. Each count chooses its words: where the noun follows the first number, choose it by at.
 activity_spell_label = { $at ->
         [one] { $at } of { $of ->
-            [one] { $of } action
-           *[other] { $of } actions
+            [one] { $of } operation
+           *[other] { $of } operations
         }
        *[other] { $at } of { $of ->
-            [one] { $of } action
-           *[other] { $of } actions
+            [one] { $of } operation
+           *[other] { $of } operations
         }
     }
 
-# What the strip says of an action an error stopped, where its title does not fit.
+# What the strip says of an operation an error stopped, where its title does not fit.
 activity_stopped = Stopped
 
 # A heading of Activity, over what an error stopped.
 activity_stopped_heading = Stopped
 
-# What the strip says of an action an error stopped: its title, capitalised (Copy 3 items to Docs).
+# What the strip says of an operation an error stopped: its title, capitalised (Copy 3 items to Docs).
 activity_stopped_title = { $title }: stopped
 
-# What the strip says while every action running was cancelled and stops, after other words.
+# What the strip says while every operation running was cancelled and stops, after other words.
 activity_stopping = stopping…
 
-# On the button of an action cancelled, while it stops: nothing more to ask of it.
+# On the button of an operation cancelled, while it stops: nothing more to ask of it.
 activity_stopping_button = Stopping…
 
-# What the strip says while every action running was cancelled and stops.
+# What the strip says while every operation running was cancelled and stops.
 activity_stopping_opening = Stopping…
 
 # What a screen reader hears of the strip in the footer, which opens Activity: what it says (Copy 3 items to Docs · 42%).
 activity_strip_label = Activity: { $said }
 
-# How many actions wait their turn (3 waiting).
+# How many operations wait their turn (3 waiting).
 activity_waiting_count = { $count ->
         [one] { $count } waiting
        *[other] { $count } waiting
     }
 
-# A heading of Activity, over the actions waiting their turn.
+# A heading of Activity, over the operations waiting their turn.
 activity_waiting_heading = Waiting
 
-# What a screen reader hears of Activity's list of the actions waiting their turn.
+# What a screen reader hears of Activity's list of the operations waiting their turn.
 activity_waiting_list = Waiting
 
-# A heading of Activity, over the actions waiting their turn: how many of them end as they start (a single rename), which the strip does not count.
+# A heading of Activity, over the operations waiting their turn: how many of them end as they start (a single rename), which the strip does not count.
 activity_waiting_not_counted = Waiting · { $count ->
         [one] { $count } quick one
        *[other] { $count } quick ones
     } not counted
 
-# The strip's words: what runs (Copy 3 items to Docs, 2 actions), how it goes (42% · about 3 min left).
+# The strip's words: what runs (Copy 3 items to Docs, 2 operations), how it goes (42% · about 3 min left).
 activity_what_how = { $what } · { $how }
 
-# The strip's words: what runs (Copy 3 items to Docs, 2 actions), how far the queue started (2 of 5), how it goes (42% · about 3 min left).
+# The strip's words: what runs (Copy 3 items to Docs, 2 operations), how far the queue started (2 of 5), how it goes (42% · about 3 min left).
 activity_what_queue_how = { $what } · { $queue } · { $how }
 
 # A sort's direction, alphabetical.
@@ -906,19 +906,19 @@ commands_accept_description = Answer yes to the question asked
 # A window command's title: the panel of what runs, waits and ended this session.
 commands_activity = Activity
 
-commands_activity_cancel_all = Cancel all actions
+commands_activity_cancel_all = Cancel all operations
 
-commands_activity_cancel_all_description = Cancel every action under way and every one waiting its turn: what each did stays, undoable, and what it left half done is taken back
+commands_activity_cancel_all_description = Cancel every operation under way and every one waiting its turn: what each did stays, undoable, and what it left half done is taken back
 
-commands_activity_description = Open Activity above its strip in the footer, with the keyboard, or fold it once it has the keyboard: what runs, with Pause and Cancel, what waits, and what ended this session that the Undo history does not hold (what failed, was cancelled or cannot be undone, and answers that are no action's), with Retry or Undo. It stays open until folded, and opens by itself once an action asked in the window lasts (Open Activity after, 1.5 s by default) (ADR-114)
+commands_activity_description = Open Activity above its strip in the footer, with the keyboard, or fold it once it has the keyboard: what runs, with Pause and Cancel, what waits, and what ended this session that the Undo history does not hold (what failed, was cancelled or cannot be undone, and answers that are no operation's), with Retry or Undo. It stays open until folded, and opens by itself once an operation asked in the window lasts (Open Activity after, 1.5 s by default) (ADR-114)
 
 commands_activity_earlier = Show Earlier in Activity
 
 commands_activity_earlier_description = Unfold Earlier at the foot of Activity, or fold it again: what ended this session that the Undo history does not hold
 
-commands_activity_pause_all = Pause all actions
+commands_activity_pause_all = Pause all operations
 
-commands_activity_pause_all_description = Pause every action under way, or resume them all once every one is paused; what waits keeps waiting
+commands_activity_pause_all_description = Pause every operation under way, or resume them all once every one is paused; what waits keeps waiting
 
 # Why an agent's call is refused. command: the command's id (ui.inspect); ui.preview_copy is another's, as written.
 commands_agent_copies = for an agent, { $command } copies through ui.preview_copy, which asks the user first
@@ -2874,40 +2874,40 @@ finishing_about = Finishing
 # What the desktop shows while a question waits and no window is up.
 finishing_about_asks = Open Skwir to answer
 
-# What the desktop shows while what runs is paused and no window is up: the action by its title, capitalised (Copy 3 items to Docs), or how many (2 actions).
+# What the desktop shows while what runs is paused and no window is up: the operation by its title, capitalised (Copy 3 items to Docs), or how many (2 operations).
 finishing_about_paused = { $what }: paused
 
-# What the desktop shows of an action an error stopped while no window is up: its title, capitalised (Copy 3 items to Docs).
+# What the desktop shows of an operation an error stopped while no window is up: its title, capitalised (Copy 3 items to Docs).
 finishing_about_stopped = { $title }: stopped
 
-# What the desktop shows while an action waits its turn and no window is up.
+# What the desktop shows while an operation waits its turn and no window is up.
 finishing_about_waiting = Waiting its turn
 
-# What the desktop shows while an action waits for its server to answer again and no window is up.
+# What the desktop shows while an operation waits for its server to answer again and no window is up.
 finishing_about_waits_for_server = Waiting for its server
 
-# What the desktop shows of what runs while no window is up: how many actions.
+# What the desktop shows of what runs while no window is up: how many operations.
 finishing_actions = { $count ->
-        [one] { $count } action
-       *[other] { $count } actions
+        [one] { $count } operation
+       *[other] { $count } operations
     }
 
 # The title of what the desktop shows while Skwir finishes without its window.
 finishing_title = Finishing
 
 # The title of what the desktop shows while a question waits and no window is up.
-finishing_title_asks = An action needs an answer
+finishing_title_asks = An operation needs an answer
 
-# The title of what the desktop shows while Skwir finishes without its window: how many actions it has left, running or waiting.
+# The title of what the desktop shows while Skwir finishes without its window: how many operations it has left, running or waiting.
 finishing_title_count = Finishing { $count ->
-        [one] { $count } action
-       *[other] { $count } actions
+        [one] { $count } operation
+       *[other] { $count } operations
     }
 
-# The title of what the desktop shows of an action an error stopped while no window is up.
-finishing_title_stopped = An action stopped
+# The title of what the desktop shows of an operation an error stopped while no window is up.
+finishing_title_stopped = An operation stopped
 
-# The title of what the desktop shows while an action waits for its server and no window is up.
+# The title of what the desktop shows while an operation waits for its server and no window is up.
 finishing_title_waits_for_server = Waiting for the server
 
 # A font the system keeps apart and names for itself (macOS's interface font), said inside a sentence and after Automatic: Automatic (the system font).
@@ -2985,22 +2985,22 @@ format_dimensions = { $width } × { $height }
 # Two facts side by side on one line (a block's size, then its share), each its own words; a line of several says the first, then the rest the same way (480 MB · 24% of Photos · changed Today).
 format_facts = { $first } · { $then }
 
-# How long an action has left, under its bar. Begins in lower case.
+# How long an operation has left, under its bar. Begins in lower case.
 format_left_few_seconds = a few seconds left
 
-# How long an action has left, under its bar; h is the hour's symbol. Begins in lower case.
+# How long an operation has left, under its bar; h is the hour's symbol. Begins in lower case.
 format_left_hours = about { $hours } h left
 
-# How long an action has left, under its bar, by tens of minutes; h and min are the hour's and the minute's symbols. Begins in lower case.
+# How long an operation has left, under its bar, by tens of minutes; h and min are the hour's and the minute's symbols. Begins in lower case.
 format_left_hours_minutes = about { $hours } h { $minutes } min left
 
-# How long an action has left, under its bar; min is the minute's symbol. Begins in lower case.
+# How long an operation has left, under its bar; min is the minute's symbol. Begins in lower case.
 format_left_minutes = about { $minutes } min left
 
-# How long an action has left, under its bar. Begins in lower case.
+# How long an operation has left, under its bar. Begins in lower case.
 format_left_more_than_a_day = more than a day left
 
-# How long an action has left, under its bar, by fives of seconds; s is the second's symbol. Begins in lower case.
+# How long an operation has left, under its bar, by fives of seconds; s is the second's symbol. Begins in lower case.
 format_left_seconds = about { $seconds } s left
 
 # A count alone, beside what it counts: a board's column, a quick filter's value.
@@ -3012,19 +3012,19 @@ format_speed = { $size }/s
 # When a file changed, today: time is the time of day (Today 14:02).
 format_today = Today { $time }
 
-# How long an action took; h is the hour's symbol.
+# How long an operation took; h is the hour's symbol.
 format_took_hours = { $hours } h
 
-# How long an action took; h and min are the hour's and the minute's symbols.
+# How long an operation took; h and min are the hour's and the minute's symbols.
 format_took_hours_minutes = { $hours } h { $minutes } min
 
-# How long an action took; min is the minute's symbol.
+# How long an operation took; min is the minute's symbol.
 format_took_minutes = { $minutes } min
 
-# How long an action took; min and s are the minute's and the second's symbols.
+# How long an operation took; min and s are the minute's and the second's symbols.
 format_took_minutes_seconds = { $minutes } min { $seconds } s
 
-# How long an action took; s is the second's symbol.
+# How long an operation took; s is the second's symbol.
 format_took_seconds = { $seconds } s
 
 # When a file changed, in the last week: weekday is the day's name, time the time of day (Tuesday 18:45).
@@ -5272,13 +5272,13 @@ prompt_find = Find
 # In the empty field of the prompt that finds a name in the pane: a capital letter typed makes the case count.
 prompt_find_placeholder = Part of a name (capitals: exact case)
 
-# A button of what Quit asks while actions run: the window goes, Skwir finishes them, then quits.
+# A button of what Quit asks while operations run: the window goes, Skwir finishes them, then quits.
 prompt_finish_in_background = Finish in the background
 
 # The button of the prompt that jumps to a byte offset of a file shown as hex.
 prompt_go = Go
 
-# A button of what Quit asks while actions run: do not quit.
+# A button of what Quit asks while operations run: do not quit.
 prompt_keep_window = Keep the window
 
 # In the empty field of the prompt that jumps to a byte offset of a file shown as hex; 0x is how a hexadecimal number is written.
@@ -5290,7 +5290,7 @@ prompt_ok = OK
 # In the empty field of a question asking for a password.
 prompt_password_placeholder = Password
 
-# The keys of what Quit asks while actions run.
+# The keys of what Quit asks while operations run.
 prompt_quit_keys = Enter to finish in the background
 
 # A switch under a password's field: keep the password in the desktop's keyring.
@@ -5299,7 +5299,7 @@ prompt_remember = Remember in the keyring
 # The button that answers the question before another program saves over a file: save over it.
 prompt_replace = Replace
 
-# A button of what Quit asks while actions run: stop them now, then quit.
+# A button of what Quit asks while operations run: stop them now, then quit.
 prompt_stop_and_quit = Stop and quit
 
 # Under a question's field, when it was answered before what its text comes to was told (a command line's effect): the answer waits for it.
@@ -6160,7 +6160,7 @@ review_clashes_cancelled_link = Cancelled: nothing was linked
 # A move that found names taken asked what becomes of them, and the user cancelled it.
 review_clashes_cancelled_move = Cancelled: nothing was moved
 
-# An action that found names taken asked what becomes of them, and stopped waiting for the answer.
+# An operation that found names taken asked what becomes of them, and stopped waiting for the answer.
 review_clashes_stopped_waiting = It stopped waiting: nothing was done
 
 # A button: connect to the server although Skwir cannot vouch for it.
@@ -6339,14 +6339,14 @@ session_setting = The last window's view, split, preview and timeline
 
 settings_activity_opens = Open Activity by itself
 
-settings_activity_opens_description = Activity opens above the footer, over the files, with an action's progress, its speed and its buttons, once an action you asked in the window lasts.
+settings_activity_opens_description = Activity opens above the footer, over the files, with an operation's progress, its speed and its buttons, once an operation you asked in the window lasts.
 
 # What a setting's description says after its first sentence, in its tooltip.
-settings_activity_opens_description_more = Its chevron folds it into the footer until what runs has ended; the next long action opens it again. Off, it opens only from the footer's strip, or Ctrl+Shift+J.
+settings_activity_opens_description_more = Its chevron folds it into the footer until what runs has ended; the next long operation opens it again. Off, it opens only from the footer's strip, or Ctrl+Shift+J.
 
 settings_activity_unfold = Open Activity after
 
-settings_activity_unfold_description = How long an action you asked runs before Activity opens.
+settings_activity_unfold_description = How long an operation you asked runs before Activity opens.
 
 # What a setting's description says after its first sentence, in its tooltip.
 settings_activity_unfold_description_more = Until then, and for anything quicker, the footer's strip says how it goes.
@@ -6827,7 +6827,7 @@ settings_intro_exclusions = The files and folders Skwir leaves out: of searches,
 settings_intro_exclusions_no_index = The files and folders Skwir leaves out: of searches, tag counts and the timeline below the folder they look in, and of what agents, plugins from outside Skwir and models see. Skwir's own come in categories, each with its switch; tick or untick each, or add yours.
 
 # What a page of the settings window says under its title.
-settings_intro_general = The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop, and while an action runs. Changes apply as you make them.
+settings_intro_general = The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop, and while an operation runs. Changes apply as you make them.
 
 # What a page of the settings window says under its title.
 settings_intro_index = What makes searches fast: an index that answers which files have a name, where it proves it is current, and which folders it keeps current as they change. Where no index answers, a search looks through every folder.
@@ -6859,9 +6859,9 @@ settings_intro_terminal = The terminal panel, and the shell that runs a command 
 # What a page of the settings window says under its title.
 settings_intro_views = How a folder shows its files: their order, how their sizes are counted, the grid, the list's columns, the thumbnails drawn for them, what its preview shows, and what Git says of them.
 
-settings_keep_awake = Keep the computer awake while an action runs
+settings_keep_awake = Keep the computer awake while an operation runs
 
-settings_keep_awake_description = While a copy, a move or another action runs, and is not paused, the computer does not go to sleep by itself.
+settings_keep_awake_description = While a copy, a move or another operation runs, and is not paused, the computer does not go to sleep by itself.
 
 # What a setting's description says after its first sentence, in its tooltip.
 settings_keep_awake_description_more = Closing a laptop's lid still puts it to sleep.
@@ -6943,12 +6943,12 @@ settings_nothing_changed = Every setting has its default value, and every plugin
 # Said when the settings' search finds nothing: typed is what was typed.
 settings_nothing_found = Nothing matches { $typed }.
 
-settings_notify_desktop = Tell the desktop when a long action ends
+settings_notify_desktop = Tell the desktop when a long operation ends
 
-settings_notify_desktop_description = The desktop shows a notification when an action that ran 5 seconds or more ends, or waits for its server, while Skwir's window is in the background.
+settings_notify_desktop_description = The desktop shows a notification when an operation that ran 5 seconds or more ends, or waits for its server, while Skwir's window is in the background.
 
 # What a setting's description says after its first sentence, in its tooltip.
-settings_notify_desktop_description_more = With the window closed, every action that ends is told. A click on it brings the window back with Activity open. Notifications are taken back once you are back in the window.
+settings_notify_desktop_description_more = With the window closed, every operation that ends is told. A click on it brings the window back with Activity open. Notifications are taken back once you are back in the window.
 
 settings_opacity = Background opacity
 
@@ -7346,11 +7346,11 @@ shell_nothing_selected = Select a file or folder first
 # What a screen reader hears of what a pane shows in place of its files: what it says, then more of it (This folder is empty. Drop files here).
 shell_placeholder_said = { $title }. { $detail }
 
-# What Quit asks while an action waits for its server to go on.
-shell_quit_one_waits_for_server = An action waits for its server to answer again, to go on by itself. Skwir can wait for it without its window, then quit. Or stop now: it does not go on, and what it finished stays.
+# What Quit asks while an operation waits for its server to go on.
+shell_quit_one_waits_for_server = An operation waits for its server to answer again, to go on by itself. Skwir can wait for it without its window, then quit. Or stop now: it does not go on, and what it finished stays.
 
-# What Quit asks while an action waits for its server to go on. action: the action, by its title, capitalised (Copy to stick), as a label before what is said of it, never the subject of a verb.
-shell_quit_waits_for_server = { $action }: this action waits for its server to answer again, to go on by itself. Skwir can wait for it without its window, then quit. Or stop now: it does not go on, and what it finished stays.
+# What Quit asks while an operation waits for its server to go on. action: the operation, by its title, capitalised (Copy to stick), as a label before what is said of it, never the subject of a verb.
+shell_quit_waits_for_server = { $action }: this operation waits for its server to answer again, to go on by itself. Skwir can wait for it without its window, then quit. Or stop now: it does not go on, and what it finished stays.
 
 # The button of the dialog renaming a file that renames it.
 shell_rename_accept = Rename
@@ -8096,7 +8096,7 @@ toast_also_undone = part of it was already undone
 # How far the copy of one item is: what it moved of its size (1.1 GB of 4.3 GB).
 toast_bar_bytes = { $done } of { $whole }
 
-# How far an action is: the items it finished of all (0 of 2 items). Each count chooses its words: where the noun follows the first number, choose it by finished.
+# How far an operation is: the items it finished of all (0 of 2 items). Each count chooses its words: where the noun follows the first number, choose it by finished.
 toast_bar_items = { $finished ->
         [one] { $finished } of { $count ->
             [one] { $count } item
@@ -8108,7 +8108,7 @@ toast_bar_items = { $finished ->
         }
     }
 
-# How far an action is: the items it finished of all, then what it moved of all it moves (1 of 3 items · 3.2 GB of 8.6 GB). Each count chooses its words: where the noun follows the first number, choose it by finished.
+# How far an operation is: the items it finished of all, then what it moved of all it moves (1 of 3 items · 3.2 GB of 8.6 GB). Each count chooses its words: where the noun follows the first number, choose it by finished.
 toast_bar_items_bytes = { $finished ->
         [one] { $finished } of { $count ->
             [one] { $count } item
@@ -8120,7 +8120,7 @@ toast_bar_items_bytes = { $finished ->
         }
     } · { $done } of { $whole }
 
-# How far an action is: the items it finished of all, then what it moved (1,286 of 40,000 items · 82.3 kB). Each count chooses its words: where the noun follows the first number, choose it by finished.
+# How far an operation is: the items it finished of all, then what it moved (1,286 of 40,000 items · 82.3 kB). Each count chooses its words: where the noun follows the first number, choose it by finished.
 toast_bar_items_moved = { $finished ->
         [one] { $finished } of { $count ->
             [one] { $count } item
@@ -8225,47 +8225,47 @@ toast_moved_in = { $done } ({ $size } in { $took })
 # title: the action, capitalised (Copy 3 items to Docs), which found nothing to do.
 toast_nothing_to_do = { $title }: nothing to do
 
-# How fast an action goes (23.4 MB/s), and how long it has left (about 3 min left).
+# How fast an operation goes (23.4 MB/s), and how long it has left (about 3 min left).
 toast_pace = { $speed } · { $left }
 
-# How fast an action writes into a server's folder (23.4 MB/s), which then sends it to the server: why no time left is said.
+# How fast an operation writes into a server's folder (23.4 MB/s), which then sends it to the server: why no time left is said.
 toast_pace_then_sent = { $speed } · then sent to the server
 
-# What Quit asks while actions run. what: what runs (Copy to stick is paused.); how: the two ways on (Skwir can finish it…).
+# What Quit asks while operations run. what: what runs (Copy to stick is paused.); how: the two ways on (Skwir can finish it…).
 toast_quit = { $what } { $how }
 
 toast_quit_about_to_begin = A change is about to begin.
 
-# What Quit asks while actions run, after what runs. running: how many actions run, which Skwir finishes or stops; waiting: how many wait their turn after them, which Skwir finishes too.
+# What Quit asks while operations run, after what runs. running: how many operations run, which Skwir finishes or stops; waiting: how many wait their turn after them, which Skwir finishes too.
 toast_quit_how = { $running ->
         [1] { $waiting ->
             [0] Skwir can finish it without its window, then quit. Or stop now: what it finished stays, what it was in the middle of is taken back.
-            [one] Skwir can finish it, and the { $waiting } action waiting after it, without its window, then quit. Or stop now: what it finished stays, what it was in the middle of is taken back.
-           *[other] Skwir can finish it, and the { $waiting } actions waiting after it, without its window, then quit. Or stop now: what it finished stays, what it was in the middle of is taken back.
+            [one] Skwir can finish it, and the { $waiting } operation waiting after it, without its window, then quit. Or stop now: what it finished stays, what it was in the middle of is taken back.
+           *[other] Skwir can finish it, and the { $waiting } operations waiting after it, without its window, then quit. Or stop now: what it finished stays, what it was in the middle of is taken back.
         }
        *[other] { $waiting ->
             [0] Skwir can finish them without its window, then quit. Or stop now: what they finished stays, what they were in the middle of is taken back.
-            [one] Skwir can finish them, and the { $waiting } action waiting after them, without its window, then quit. Or stop now: what they finished stays, what they were in the middle of is taken back.
-           *[other] Skwir can finish them, and the { $waiting } actions waiting after them, without its window, then quit. Or stop now: what they finished stays, what they were in the middle of is taken back.
+            [one] Skwir can finish them, and the { $waiting } operation waiting after them, without its window, then quit. Or stop now: what they finished stays, what they were in the middle of is taken back.
+           *[other] Skwir can finish them, and the { $waiting } operations waiting after them, without its window, then quit. Or stop now: what they finished stays, what they were in the middle of is taken back.
         }
     }
 
-# What Quit asks while an action is paused, first: the action by its title, capitalised (Copy 3 items to Docs).
+# What Quit asks while an operation is paused, first: the operation by its title, capitalised (Copy 3 items to Docs).
 toast_quit_paused = { $title } is paused.
 
-# What Quit asks while actions run, first: the one paused, by its title, capitalised (Copy 3 items to Docs); count: how many others run beside it.
+# What Quit asks while operations run, first: the one paused, by its title, capitalised (Copy 3 items to Docs); count: how many others run beside it.
 toast_quit_paused_beside = { $title } is paused, and { $count ->
-        [one] { $count } other action
-       *[other] { $count } other actions
+        [one] { $count } other operation
+       *[other] { $count } other operations
     } beside it.
 
-# What Quit asks while an action runs, first: the action by its title, capitalised (Copy 3 items to Docs).
+# What Quit asks while an operation runs, first: the operation by its title, capitalised (Copy 3 items to Docs).
 toast_quit_running = { $title } is still running.
 
-# What Quit asks while actions run, first: one of them, by its title, capitalised (Copy 3 items to Docs); count: how many others run beside it.
+# What Quit asks while operations run, first: one of them, by its title, capitalised (Copy 3 items to Docs); count: how many others run beside it.
 toast_quit_running_beside = { $title } is still running, and { $count ->
-        [one] { $count } other action
-       *[other] { $count } other actions
+        [one] { $count } other operation
+       *[other] { $count } other operations
     } beside it.
 
 # A button on what an undo did: do again what it took back.
@@ -8310,13 +8310,13 @@ toast_sending_opening = { $count ->
 # A button on what an action made: show it, selected in its folder.
 toast_show = Show
 
-# What an action waiting its turn waits for: nothing more, it starts.
+# What an operation waiting its turn waits for: nothing more, it starts.
 toast_starts = Starts
 
-# Said after the title of an action waiting its turn (Rename to b.txt · …): it waits for nothing more, it starts.
+# Said after the title of an operation waiting its turn (Rename to b.txt · …): it waits for nothing more, it starts.
 toast_starts_after = starts
 
-# Under the bar of an action that writes into a server's folder, which then sends it to the server: why no time left is said.
+# Under the bar of an operation that writes into a server's folder, which then sends it to the server: why no time left is said.
 toast_then_sent = then sent to the server
 
 # done: what an action did before an error stopped it (Copied 3 items to Docs); error: what stopped it, as the system or the step said it.
@@ -8336,29 +8336,29 @@ toast_undid = Undid: { $title }
 # A button on what an action did: take it back.
 toast_undo = Undo
 
-# action: the action asked before it that touches what it does, by its title (copy to /media/stick).
+# action: the operation asked before it that touches what it does, by its title (copy to /media/stick).
 toast_waits_for = Waits for { $action }
 
-# Said after the title of an action waiting its turn (Rename to b.txt · …). action: the action asked before it that touches what it does, by its title (copy to /media/stick).
+# Said after the title of an operation waiting its turn (Rename to b.txt · …). action: the operation asked before it that touches what it does, by its title (copy to /media/stick).
 toast_waits_for_after = waits for { $action }
 
 toast_waits_for_disk = Waits for the disk
 
-# Said after the title of an action waiting its turn (Rename to b.txt · …).
+# Said after the title of an operation waiting its turn (Rename to b.txt · …).
 toast_waits_for_disk_after = waits for the disk
 
 toast_waits_for_everything = Waits for what was asked before it
 
-# Said after the title of an action waiting its turn (Rename to b.txt · …).
+# Said after the title of an operation waiting its turn (Rename to b.txt · …).
 toast_waits_for_everything_after = waits for what was asked before it
 
-# count: how many actions run at once (4).
+# count: how many operations run at once (4).
 toast_waits_for_room = { $count ->
         [one] Waits for the { $count } running to end
        *[other] Waits for one of the { $count } running to end
     }
 
-# Said after the title of an action waiting its turn (Rename to b.txt · …). count: how many actions run at once (4).
+# Said after the title of an operation waiting its turn (Rename to b.txt · …). count: how many operations run at once (4).
 toast_waits_for_room_after = { $count ->
         [one] waits for the { $count } running to end
        *[other] waits for one of the { $count } running to end
@@ -8366,7 +8366,7 @@ toast_waits_for_room_after = { $count ->
 
 toast_waits_for_server = Waits for the server
 
-# Said after the title of an action waiting its turn (Rename to b.txt · …).
+# Said after the title of an operation waiting its turn (Rename to b.txt · …).
 toast_waits_for_server_after = waits for the server
 
 # A button's tooltip: what it does, then its shortcut (Back · Alt+Left).
@@ -8783,37 +8783,37 @@ window_tag_viewer = File viewer
 work_told_asks = Skwir needs an answer
 
 # The desktop's notice of a question waiting while no window is up to ask it.
-work_told_asks_body = An action waits for your answer: open Skwir to give it.
+work_told_asks_body = An operation waits for your answer: open Skwir to give it.
 
-# The title of the desktop's notice of what ended while no one looked: how many actions finished.
+# The title of the desktop's notice of what ended while no one looked: how many operations finished.
 work_told_finished = { $count ->
         [1] Finished
-       *[other] { $count } actions finished
+       *[other] { $count } operations finished
     }
 
-# The title of the desktop's notice of what ended while no one looked: how many actions finished, how many an error stopped.
+# The title of the desktop's notice of what ended while no one looked: how many operations finished, how many an error stopped.
 work_told_finished_stopped = { $finished ->
-        [one] { $finished } action
-       *[other] { $finished } actions
+        [one] { $finished } operation
+       *[other] { $finished } operations
     } finished, { $stopped ->
         [one] { $stopped } stopped
        *[other] { $stopped } stopped
     }
 
-# The title of the desktop's notice of what ended while no one looked: how many actions an error stopped.
+# The title of the desktop's notice of what ended while no one looked: how many operations an error stopped.
 work_told_stopped = { $count ->
         [1] Stopped
-       *[other] { $count } actions stopped
+       *[other] { $count } operations stopped
     }
 
-# The title of the desktop's notice of an action its server stopped, which goes on by itself once the server answers again.
+# The title of the desktop's notice of an operation its server stopped, which goes on by itself once the server answers again.
 work_told_waits_for_server = Waiting for the server
 
-# What the machine is kept awake for, and the session's end held off for, as the desktop lists it: how many actions run.
+# What the machine is kept awake for, and the session's end held off for, as the desktop lists it: how many operations run.
 work_why_actions = { $count ->
-        [one] { $count } action under way
-       *[other] { $count } actions under way
+        [one] { $count } operation under way
+       *[other] { $count } operations under way
     }
 
 # What the machine is kept awake for, and the session's end held off for, as the desktop lists it.
-work_why_under_way = Actions under way
+work_why_under_way = Operations under way

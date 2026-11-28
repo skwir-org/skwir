@@ -77,8 +77,8 @@ about_website = Site web
 
 # draft
 activity_actions = { $count ->
-        [one] { $count } action
-       *[other] { $count } actions
+        [one] { $count } opération
+       *[other] { $count } opérations
     }
 
 # draft
@@ -107,9 +107,9 @@ activity_cancel_all = Tout annuler
 
 # draft
 activity_cancel_all_tip = { $count ->
-        [1] Annuler l’action
-        [one] Annuler { $count } action
-       *[other] Annuler les { $count } actions
+        [1] Annuler l’opération
+        [one] Annuler { $count } opération
+       *[other] Annuler les { $count } opérations
     }
 
 # draft
@@ -210,8 +210,8 @@ activity_spell_at = { $at } sur { $of } · { $percent }
 
 # draft
 activity_spell_label = { $at ->
-        [one] { $at } action sur { $of }
-       *[other] { $at } actions sur { $of }
+        [one] { $at } opération sur { $of }
+       *[other] { $at } opérations sur { $of }
     }
 
 # draft
@@ -962,13 +962,13 @@ commands_accept_description = Répondre oui à la question posée
 commands_activity = Activité
 
 # draft
-commands_activity_cancel_all = Annuler toutes les actions
+commands_activity_cancel_all = Annuler toutes les opérations
 
 # draft
-commands_activity_cancel_all_description = Annuler chaque action en cours et chacune de celles qui attendent leur tour : ce que chacune a fait reste en place, annulable, et ce qu’elle a laissé à moitié fait est défait
+commands_activity_cancel_all_description = Annuler chaque opération en cours et chacune de celles qui attendent leur tour : ce que chacune a fait reste en place, annulable, et ce qu’elle a laissé à moitié fait est défait
 
 # draft
-commands_activity_description = Ouvrir Activité au-dessus de son bandeau dans la barre d’état, en lui donnant le clavier, ou la replier une fois qu’elle a le clavier : ce qui s’exécute, avec Suspendre et Annuler, ce qui attend, et ce qui s’est terminé pendant cette session sans que l’historique des annulations le garde (ce qui a échoué, a été annulé ou ne peut pas être annulé, et les réponses qui ne viennent d’aucune action), avec Réessayer ou Annuler. Elle reste ouverte jusqu’à ce que vous la repliiez, et s’ouvre d’elle-même dès qu’une action demandée dans la fenêtre dure (Ouvrir Activité après, 1,5 s par défaut) (ADR-114)
+commands_activity_description = Ouvrir Activité au-dessus de son bandeau dans la barre d’état, en lui donnant le clavier, ou la replier une fois qu’elle a le clavier : ce qui s’exécute, avec Suspendre et Annuler, ce qui attend, et ce qui s’est terminé pendant cette session sans que l’historique des annulations le garde (ce qui a échoué, a été annulé ou ne peut pas être annulé, et les réponses qui ne viennent d’aucune opération), avec Réessayer ou Annuler. Elle reste ouverte jusqu’à ce que vous la repliiez, et s’ouvre d’elle-même dès qu’une opération demandée dans la fenêtre dure (Ouvrir Activité après, 1,5 s par défaut) (ADR-114)
 
 # draft
 commands_activity_earlier = Afficher Plus tôt dans Activité
@@ -977,10 +977,10 @@ commands_activity_earlier = Afficher Plus tôt dans Activité
 commands_activity_earlier_description = Déplier Plus tôt au bas d’Activité, ou le replier : ce qui s’est terminé pendant cette session et que l’historique des annulations ne garde pas
 
 # draft
-commands_activity_pause_all = Suspendre toutes les actions
+commands_activity_pause_all = Suspendre toutes les opérations
 
 # draft
-commands_activity_pause_all_description = Suspendre chaque action en cours, ou les reprendre toutes une fois qu’elles sont toutes suspendues ; ce qui attend continue d’attendre
+commands_activity_pause_all_description = Suspendre chaque opération en cours, ou les reprendre toutes une fois qu’elles sont toutes suspendues ; ce qui attend continue d’attendre
 
 # draft
 commands_agent_copies = pour un agent, { $command } copie par ui.preview_copy, qui demande d’abord à l’utilisateur
@@ -3425,24 +3425,24 @@ finishing_about_waits_for_server = En attente de son serveur
 
 # draft
 finishing_actions = { $count ->
-        [one] { $count } action
-       *[other] { $count } actions
+        [one] { $count } opération
+       *[other] { $count } opérations
     }
 
 # draft
 finishing_title = Fin du travail en cours
 
 # draft
-finishing_title_asks = Une action attend une réponse
+finishing_title_asks = Une opération attend une réponse
 
 # draft
 finishing_title_count = { $count ->
-        [one] { $count } action à terminer
-       *[other] { $count } actions à terminer
+        [one] { $count } opération à terminer
+       *[other] { $count } opérations à terminer
     }
 
 # draft
-finishing_title_stopped = Une action s’est arrêtée
+finishing_title_stopped = Une opération s’est arrêtée
 
 # draft
 finishing_title_waits_for_server = En attente du serveur
@@ -7085,16 +7085,16 @@ session_setting = La vue, la vue divisée, l’aperçu et la chronologie de la d
 settings_activity_opens = Ouvrir Activité automatiquement
 
 # draft
-settings_activity_opens_description = Activité s’ouvre au-dessus de la barre d’état, par-dessus les fichiers, avec la progression d’une action, sa vitesse et ses boutons, dès qu’une action que vous avez demandée dans la fenêtre se prolonge.
+settings_activity_opens_description = Activité s’ouvre au-dessus de la barre d’état, par-dessus les fichiers, avec la progression d’une opération, sa vitesse et ses boutons, dès qu’une opération que vous avez demandée dans la fenêtre se prolonge.
 
 # draft
-settings_activity_opens_description_more = Son chevron la replie dans la barre d’état jusqu’à ce que ce qui est en cours soit terminé ; la prochaine action longue la rouvre. Désactivé, elle ne s’ouvre que depuis le bandeau de la barre d’état, ou avec Ctrl+Maj+J.
+settings_activity_opens_description_more = Son chevron la replie dans la barre d’état jusqu’à ce que ce qui est en cours soit terminé ; la prochaine opération longue la rouvre. Désactivé, elle ne s’ouvre que depuis le bandeau de la barre d’état, ou avec Ctrl+Maj+J.
 
 # draft
 settings_activity_unfold = Ouvrir Activité après
 
 # draft
-settings_activity_unfold_description = Le temps que dure une action que vous avez demandée avant qu’Activité s’ouvre.
+settings_activity_unfold_description = Le temps que dure une opération que vous avez demandée avant qu’Activité s’ouvre.
 
 # draft
 settings_activity_unfold_description_more = Jusque-là, et pour tout ce qui va plus vite, le bandeau de la barre d’état indique où elle en est.
@@ -7617,7 +7617,7 @@ settings_intro_exclusions = Les fichiers et dossiers que Skwir laisse de côté�
 settings_intro_exclusions_no_index = Les fichiers et dossiers que Skwir laisse de côté : dans les recherches, le décompte des étiquettes et la chronologie, sous le dossier où ils cherchent, et dans ce que voient les agents, les modules externes à Skwir et les modèles d’IA. Les exclusions de Skwir sont rangées par catégories, chacune avec son interrupteur ; cochez ou décochez chacune, ou ajoutez les vôtres.
 
 # draft
-settings_intro_general = La langue que parle Skwir, ce qu’il fait au démarrage et des dossiers qu’ouvrent d’autres programmes, des onglets, de la vue divisée et de l’adresse, de ce que vous glissez-déposez, et pendant qu’une action s’exécute. Les modifications s’appliquent dès que vous les faites.
+settings_intro_general = La langue que parle Skwir, ce qu’il fait au démarrage et des dossiers qu’ouvrent d’autres programmes, des onglets, de la vue divisée et de l’adresse, de ce que vous glissez-déposez, et pendant qu’une opération s’exécute. Les modifications s’appliquent dès que vous les faites.
 
 # draft
 settings_intro_index = Ce qui rend les recherches rapides : un index qui indique quels fichiers portent un nom donné, là où il prouve qu’il est à jour, et quels dossiers il tient à jour à mesure qu’ils changent. Là où aucun index ne répond, une recherche parcourt chaque dossier.
@@ -7650,10 +7650,10 @@ settings_intro_terminal = Le volet du terminal, et le shell qui exécute une com
 settings_intro_views = Comment un dossier montre ses fichiers : leur ordre, la façon dont leur taille est comptée, la grille, les colonnes de la liste, les vignettes dessinées pour eux, ce que montre son aperçu, et ce que Git en dit.
 
 # draft
-settings_keep_awake = Empêcher la mise en veille pendant une action
+settings_keep_awake = Empêcher la mise en veille pendant une opération
 
 # draft
-settings_keep_awake_description = Tant qu’une copie, un déplacement ou une autre action s’exécute sans être suspendu, l’ordinateur ne se met pas en veille de lui-même.
+settings_keep_awake_description = Tant qu’une copie, un déplacement ou une autre opération s’exécute sans être suspendu, l’ordinateur ne se met pas en veille de lui-même.
 
 # draft
 settings_keep_awake_description_more = Fermer l’écran d’un ordinateur portable le met tout de même en veille.
@@ -7743,13 +7743,13 @@ settings_nothing_changed = Chaque paramètre a sa valeur par défaut, et chaque 
 settings_nothing_found = Rien ne correspond à { $typed }.
 
 # draft
-settings_notify_desktop = Prévenir le bureau quand une longue action se termine
+settings_notify_desktop = Prévenir le bureau quand une longue opération se termine
 
 # draft
-settings_notify_desktop_description = Le bureau affiche une notification quand une action qui a duré 5 secondes ou plus se termine, ou attend son serveur, alors que la fenêtre de Skwir est en arrière-plan.
+settings_notify_desktop_description = Le bureau affiche une notification quand une opération qui a duré 5 secondes ou plus se termine, ou attend son serveur, alors que la fenêtre de Skwir est en arrière-plan.
 
 # draft
-settings_notify_desktop_description_more = Fenêtre fermée, chaque action qui se termine est signalée. Un clic sur la notification fait revenir la fenêtre, Activité ouverte. Les notifications sont retirées dès que vous revenez dans la fenêtre.
+settings_notify_desktop_description_more = Fenêtre fermée, chaque opération qui se termine est signalée. Un clic sur la notification fait revenir la fenêtre, Activité ouverte. Les notifications sont retirées dès que vous revenez dans la fenêtre.
 
 # draft
 settings_opacity = Opacité de l’arrière-plan
@@ -8183,10 +8183,10 @@ shell_nothing_selected = Sélectionnez d’abord un fichier ou un dossier
 shell_placeholder_said = { $title }. { $detail }
 
 # draft
-shell_quit_one_waits_for_server = Une action attend que son serveur réponde de nouveau pour reprendre d’elle-même. Skwir peut l’attendre sans sa fenêtre, puis quitter. Vous pouvez aussi l’arrêter maintenant : elle ne reprendra pas, et ce qu’elle a déjà fait reste en place.
+shell_quit_one_waits_for_server = Une opération attend que son serveur réponde de nouveau pour reprendre d’elle-même. Skwir peut l’attendre sans sa fenêtre, puis quitter. Vous pouvez aussi l’arrêter maintenant : elle ne reprendra pas, et ce qu’elle a déjà fait reste en place.
 
 # draft
-shell_quit_waits_for_server = { $action } : cette action attend que son serveur réponde de nouveau pour reprendre d’elle-même. Skwir peut l’attendre sans sa fenêtre, puis quitter. Vous pouvez aussi l’arrêter maintenant : elle ne reprendra pas, et ce qu’elle a déjà fait reste en place.
+shell_quit_waits_for_server = { $action } : cette opération attend que son serveur réponde de nouveau pour reprendre d’elle-même. Skwir peut l’attendre sans sa fenêtre, puis quitter. Vous pouvez aussi l’arrêter maintenant : elle ne reprendra pas, et ce qu’elle a déjà fait reste en place.
 
 # draft
 shell_rename_accept = Renommer
@@ -9094,19 +9094,19 @@ toast_quit_about_to_begin = Une modification va commencer.
 # draft
 toast_quit_how = { $running ->
         [1] { $waiting ->
-            [0] Skwir peut terminer l’action sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
-            [one] Skwir peut terminer l’action, et celle qui attend après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
-           *[other] Skwir peut terminer l’action, et les { $waiting } actions qui attendent après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
+            [0] Skwir peut terminer l’opération sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
+            [one] Skwir peut terminer l’opération, et celle qui attend après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
+           *[other] Skwir peut terminer l’opération, et les { $waiting } opérations qui attendent après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
         }
         [one] { $waiting ->
-            [0] Skwir peut terminer l’action sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
-            [one] Skwir peut terminer l’action, et celle qui attend après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
-           *[other] Skwir peut terminer l’action, et les { $waiting } actions qui attendent après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
+            [0] Skwir peut terminer l’opération sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
+            [one] Skwir peut terminer l’opération, et celle qui attend après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
+           *[other] Skwir peut terminer l’opération, et les { $waiting } opérations qui attendent après elle, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elle a terminé reste, ce qu’elle était en train de faire est annulé.
         }
        *[other] { $waiting ->
-            [0] Skwir peut terminer ces actions sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elles ont terminé reste, ce qu’elles étaient en train de faire est annulé.
-            [one] Skwir peut terminer ces actions, et celle qui attend après elles, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elles ont terminé reste, ce qu’elles étaient en train de faire est annulé.
-           *[other] Skwir peut terminer ces actions, et les { $waiting } qui attendent après elles, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elles ont terminé reste, ce qu’elles étaient en train de faire est annulé.
+            [0] Skwir peut terminer ces opérations sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elles ont terminé reste, ce qu’elles étaient en train de faire est annulé.
+            [one] Skwir peut terminer ces opérations, et celle qui attend après elles, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elles ont terminé reste, ce qu’elles étaient en train de faire est annulé.
+           *[other] Skwir peut terminer ces opérations, et les { $waiting } qui attendent après elles, sans sa fenêtre, puis quitter. Ou tout arrêter maintenant : ce qu’elles ont terminé reste, ce qu’elles étaient en train de faire est annulé.
         }
     }
 
@@ -9115,8 +9115,8 @@ toast_quit_paused = { $title } : en pause.
 
 # draft
 toast_quit_paused_beside = { $title } : en pause, et { $count ->
-        [one] { $count } autre action en cours.
-       *[other] { $count } autres actions en cours.
+        [one] { $count } autre opération en cours.
+       *[other] { $count } autres opérations en cours.
     }
 
 # draft
@@ -9124,8 +9124,8 @@ toast_quit_running = { $title } : toujours en cours.
 
 # draft
 toast_quit_running_beside = { $title } : toujours en cours, ainsi que { $count ->
-        [one] { $count } autre action.
-       *[other] { $count } autres actions.
+        [one] { $count } autre opération.
+       *[other] { $count } autres opérations.
     }
 
 # draft
@@ -9646,19 +9646,19 @@ window_tag_viewer = Visionneuse de fichiers
 work_told_asks = Skwir attend une réponse
 
 # draft
-work_told_asks_body = Une action attend votre réponse : ouvrez Skwir pour la donner.
+work_told_asks_body = Une opération attend votre réponse : ouvrez Skwir pour la donner.
 
 # draft
 work_told_finished = { $count ->
         [1] Terminé
-        [one] { $count } action terminée
-       *[other] { $count } actions terminées
+        [one] { $count } opération terminée
+       *[other] { $count } opérations terminées
     }
 
 # draft
 work_told_finished_stopped = { $finished ->
-        [one] { $finished } action terminée
-       *[other] { $finished } actions terminées
+        [one] { $finished } opération terminée
+       *[other] { $finished } opérations terminées
     }, { $stopped ->
         [one] { $stopped } arrêtée
        *[other] { $stopped } arrêtées
@@ -9667,8 +9667,8 @@ work_told_finished_stopped = { $finished ->
 # draft
 work_told_stopped = { $count ->
         [1] Arrêté
-        [one] { $count } action arrêtée
-       *[other] { $count } actions arrêtées
+        [one] { $count } opération arrêtée
+       *[other] { $count } opérations arrêtées
     }
 
 # draft
@@ -9676,9 +9676,9 @@ work_told_waits_for_server = En attente du serveur
 
 # draft
 work_why_actions = { $count ->
-        [one] { $count } action en cours
-       *[other] { $count } actions en cours
+        [one] { $count } opération en cours
+       *[other] { $count } opérations en cours
     }
 
 # draft
-work_why_under_way = Actions en cours
+work_why_under_way = Opérations en cours

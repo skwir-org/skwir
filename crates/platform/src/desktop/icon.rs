@@ -192,7 +192,7 @@ mod tests {
 
     fn presence(fraction: Option<f32>, standing: Standing) -> Presence {
         Presence {
-            title: "Finishing 1 action".into(),
+            title: "Finishing 1 operation".into(),
             said: "Copy 3 items to Backup · 42 %".into(),
             about: "Copy 3 items to Backup".into(),
             fraction,

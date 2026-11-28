@@ -1204,7 +1204,7 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
         Confirmed::Quit => (
             words!(
                 prompt_finish_in_background = "Finish in the background",
-                note = "A button of what Quit asks while actions run: the window goes, Skwir \
+                note = "A button of what Quit asks while operations run: the window goes, Skwir \
                         finishes them, then quits."
             ),
             None,
@@ -1225,11 +1225,11 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
         Confirmed::Quit => (
             words!(
                 prompt_keep_window = "Keep the window",
-                note = "A button of what Quit asks while actions run: do not quit."
+                note = "A button of what Quit asks while operations run: do not quit."
             ),
             Some(words!(
                 prompt_stop_and_quit = "Stop and quit",
-                note = "A button of what Quit asks while actions run: stop them now, then quit."
+                note = "A button of what Quit asks while operations run: stop them now, then quit."
             )),
         ),
     };
@@ -1254,7 +1254,7 @@ pub fn render_confirm(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
                 Confirmed::Apply(_) | Confirmed::Replace(_) => confirm_keys(),
                 Confirmed::Quit => words!(
                     prompt_quit_keys = "Enter to finish in the background",
-                    note = "The keys of what Quit asks while actions run."
+                    note = "The keys of what Quit asks while operations run."
                 ),
             }
             .say(),

@@ -219,18 +219,18 @@ pub fn time_left_words(left: std::time::Duration) -> skwir_core::words::Words {
     match secs {
         0..10 => words!(
             format_left_few_seconds = "a few seconds left",
-            note = "How long an action has left, under its bar. Begins in lower case."
+            note = "How long an operation has left, under its bar. Begins in lower case."
         ),
         10..60 => words!(
             format_left_seconds = "about { $seconds }\u{a0}s left",
             seconds = ((secs + 2) / 5 * 5).clamp(10, 55),
-            note = "How long an action has left, under its bar, by fives of seconds; s is the \
+            note = "How long an operation has left, under its bar, by fives of seconds; s is the \
                     second's symbol. Begins in lower case."
         ),
         60..3_570 => words!(
             format_left_minutes = "about { $minutes }\u{a0}min left",
             minutes = (secs + 30) / 60,
-            note = "How long an action has left, under its bar; min is the minute's symbol. \
+            note = "How long an operation has left, under its bar; min is the minute's symbol. \
                     Begins in lower case."
         ),
         3_570..86_400 => {
@@ -239,7 +239,7 @@ pub fn time_left_words(left: std::time::Duration) -> skwir_core::words::Words {
                 (hours, 0) => words!(
                     format_left_hours = "about { $hours }\u{a0}h left",
                     hours = hours,
-                    note = "How long an action has left, under its bar; h is the hour's symbol. \
+                    note = "How long an operation has left, under its bar; h is the hour's symbol. \
                             Begins in lower case."
                 ),
                 (hours, minutes) => words!(
@@ -247,7 +247,7 @@ pub fn time_left_words(left: std::time::Duration) -> skwir_core::words::Words {
                         "about { $hours }\u{a0}h { $minutes }\u{a0}min left",
                     hours = hours,
                     minutes = minutes,
-                    note = "How long an action has left, under its bar, by tens of minutes; h \
+                    note = "How long an operation has left, under its bar, by tens of minutes; h \
                             and min are the hour's and the minute's symbols. Begins in lower \
                             case."
                 ),
@@ -255,7 +255,7 @@ pub fn time_left_words(left: std::time::Duration) -> skwir_core::words::Words {
         }
         _ => words!(
             format_left_more_than_a_day = "more than a day left",
-            note = "How long an action has left, under its bar. Begins in lower case."
+            note = "How long an operation has left, under its bar. Begins in lower case."
         ),
     }
 }
@@ -269,30 +269,30 @@ pub fn took_words(took: std::time::Duration) -> skwir_core::words::Words {
         (0, 0, s) => words!(
             format_took_seconds = "{ $seconds }\u{a0}s",
             seconds = s,
-            note = "How long an action took; s is the second's symbol."
+            note = "How long an operation took; s is the second's symbol."
         ),
         (0, m, 0) => words!(
             format_took_minutes = "{ $minutes }\u{a0}min",
             minutes = m,
-            note = "How long an action took; min is the minute's symbol."
+            note = "How long an operation took; min is the minute's symbol."
         ),
         (0, m, s) => words!(
             format_took_minutes_seconds = "{ $minutes }\u{a0}min { $seconds }\u{a0}s",
             minutes = m,
             seconds = s,
-            note = "How long an action took; min and s are the minute's and the second's \
+            note = "How long an operation took; min and s are the minute's and the second's \
                     symbols."
         ),
         (h, 0, _) => words!(
             format_took_hours = "{ $hours }\u{a0}h",
             hours = h,
-            note = "How long an action took; h is the hour's symbol."
+            note = "How long an operation took; h is the hour's symbol."
         ),
         (h, m, _) => words!(
             format_took_hours_minutes = "{ $hours }\u{a0}h { $minutes }\u{a0}min",
             hours = h,
             minutes = m,
-            note = "How long an action took; h and min are the hour's and the minute's symbols."
+            note = "How long an operation took; h and min are the hour's and the minute's symbols."
         ),
     }
 }

@@ -600,7 +600,7 @@ fn notice(title: &str, body: &str, kind: Kind) -> Notice {
 
 fn presence(standing: Standing, pause: Option<bool>) -> Presence {
     Presence {
-        title: "Finishing 2 actions".into(),
+        title: "Finishing 2 operations".into(),
         said: "Copy 3 items to Back & up · 42% · about 3 min left".into(),
         about: "Copy 3 items to Back & up".into(),
         fraction: Some(0.42),
@@ -966,7 +966,7 @@ fn the_presence_is_an_item_in_the_tray() {
         ))
         .unwrap();
     assert_eq!((empty.as_str(), icons.len()), ("", 0));
-    assert_eq!(title, "Finishing 2 actions");
+    assert_eq!(title, "Finishing 2 operations");
     assert_eq!(
         said, "Copy 3 items to Back &amp; up · 42% · about 3 min left",
         "read as markup"
@@ -1241,7 +1241,7 @@ fn without_a_tray_the_presence_is_a_notice_that_stays() {
         assert_eq!(seen.notified.len(), 1);
         let shown = &seen.notified[0];
         assert_eq!(shown.replaces, 0);
-        assert_eq!(shown.summary, "Finishing 2 actions");
+        assert_eq!(shown.summary, "Finishing 2 operations");
         assert_eq!(shown.body, "Copy 3 items to Back &amp; up");
         assert_eq!(shown.actions, ["default", "Open Skwir", "stop", "Stop all"]);
         assert!(bool::try_from(shown.hint("resident").unwrap()).unwrap());

@@ -2284,12 +2284,12 @@ fn presence(work: &Work, under: &Under, asks: bool) -> Presence {
         ([], []) => Words::default(),
         _ => skwir_core::words!(
             finishing_actions = "{ $count ->
-                [one] { $count } action
-               *[other] { $count } actions
+                [one] { $count } operation
+               *[other] { $count } operations
             }",
             count = under.count(),
             note = "What the desktop shows of what runs while no window is up: how many \
-                    actions."
+                    operations."
         ),
     };
     let stopped = work.stopped.as_ref().map(|s| s.title.heading());
@@ -2308,7 +2308,7 @@ fn presence(work: &Work, under: &Under, asks: bool) -> Presence {
                 Standing::Running,
                 skwir_core::words!(
                     finishing_about_waiting = "Waiting its turn",
-                    note = "What the desktop shows while an action waits its turn and no \
+                    note = "What the desktop shows while an operation waits its turn and no \
                             window is up."
                 ),
             )
@@ -2319,8 +2319,8 @@ fn presence(work: &Work, under: &Under, asks: bool) -> Presence {
                     finishing_about_paused = "{ $what }: paused",
                     what = what,
                     note = "What the desktop shows while what runs is paused and no window \
-                            is up: the action by its title, capitalised (Copy 3 items to \
-                            Docs), or how many (2 actions)."
+                            is up: the operation by its title, capitalised (Copy 3 items to \
+                            Docs), or how many (2 operations)."
                 ),
             )
         } else {
@@ -2331,7 +2331,7 @@ fn presence(work: &Work, under: &Under, asks: bool) -> Presence {
             Standing::Waiting,
             skwir_core::words!(
                 finishing_about_waits_for_server = "Waiting for its server",
-                note = "What the desktop shows while an action waits for its server to answer \
+                note = "What the desktop shows while an operation waits for its server to answer \
                         again and no window is up."
             ),
         )
@@ -2341,7 +2341,7 @@ fn presence(work: &Work, under: &Under, asks: bool) -> Presence {
             skwir_core::words!(
                 finishing_about_stopped = "{ $title }: stopped",
                 title = stopped,
-                note = "What the desktop shows of an action an error stopped while no window \
+                note = "What the desktop shows of an operation an error stopped while no window \
                         is up: its title, capitalised (Copy 3 items to Docs)."
             ),
         )
@@ -2358,26 +2358,26 @@ fn presence(work: &Work, under: &Under, asks: bool) -> Presence {
         // What is left of the spell to finish: what runs and what waits.
         (Some(summary), _) => skwir_core::words!(
             finishing_title_count = "Finishing { $count ->
-                [one] { $count } action
-               *[other] { $count } actions
+                [one] { $count } operation
+               *[other] { $count } operations
             }",
             count = summary.of - summary.ended,
             note = "The title of what the desktop shows while Skwir finishes without its \
-                    window: how many actions it has left, running or waiting."
+                    window: how many operations it has left, running or waiting."
         ),
         (None, Standing::Asks) => skwir_core::words!(
-            finishing_title_asks = "An action needs an answer",
+            finishing_title_asks = "An operation needs an answer",
             note = "The title of what the desktop shows while a question waits and no window \
                     is up."
         ),
         (None, Standing::Waiting) => skwir_core::words!(
             finishing_title_waits_for_server = "Waiting for the server",
-            note = "The title of what the desktop shows while an action waits for its server \
+            note = "The title of what the desktop shows while an operation waits for its server \
                     and no window is up."
         ),
         (None, Standing::Stopped) => skwir_core::words!(
-            finishing_title_stopped = "An action stopped",
-            note = "The title of what the desktop shows of an action an error stopped while no \
+            finishing_title_stopped = "An operation stopped",
+            note = "The title of what the desktop shows of an operation an error stopped while no \
                     window is up."
         ),
         _ => skwir_core::words!(
@@ -3400,7 +3400,7 @@ mod tests {
             next: None,
         };
         let shown = presence(&work, &one, false);
-        assert_eq!(shown.title, "Finishing 1 action");
+        assert_eq!(shown.title, "Finishing 1 operation");
         assert_eq!(shown.about, "Copy 3 items to Backup");
         assert_eq!(
             shown.said,
@@ -3421,8 +3421,8 @@ mod tests {
             next: None,
         };
         let shown = presence(&work, &paused, false);
-        assert_eq!(shown.title, "Finishing 2 actions");
-        assert_eq!(shown.about, "2 actions: paused");
+        assert_eq!(shown.title, "Finishing 2 operations");
+        assert_eq!(shown.about, "2 operations: paused");
         assert_eq!(shown.standing, Standing::Paused);
         assert_eq!(shown.pause, Some(false), "Go on");
     }
@@ -3441,7 +3441,7 @@ mod tests {
             next: None,
         };
         let shown = presence(&work, &first, false);
-        assert_eq!(shown.title, "Finishing 2 actions");
+        assert_eq!(shown.title, "Finishing 2 operations");
         assert_eq!(shown.about, "Waiting its turn");
         assert_eq!(shown.said, "2 waiting");
         assert_eq!(shown.standing, Standing::Running);
@@ -3455,7 +3455,7 @@ mod tests {
             ..first
         };
         let shown = presence(&work, &between, false);
-        assert_eq!(shown.title, "Finishing 1 action");
+        assert_eq!(shown.title, "Finishing 1 operation");
         assert_eq!(shown.said, "1 of 2 · 50% · 1 waiting");
         assert!((shown.fraction.unwrap() - 0.5).abs() < 1e-6);
         assert_eq!(shown.pause, None);
@@ -3480,14 +3480,14 @@ mod tests {
         ));
         let shown = presence(&work, &nothing, false);
         assert_eq!(shown.standing, Standing::Stopped);
-        assert_eq!(shown.title, "An action stopped");
+        assert_eq!(shown.title, "An operation stopped");
         assert_eq!(shown.about, "Copy 3 items to Backup: stopped");
         assert_eq!(shown.fraction, None);
         assert_eq!(shown.pause, None, "nothing to pause");
 
         let shown = presence(&work, &nothing, true);
         assert_eq!(shown.standing, Standing::Asks);
-        assert_eq!(shown.title, "An action needs an answer");
+        assert_eq!(shown.title, "An operation needs an answer");
         assert_eq!(shown.about, "Open Skwir to answer");
     }
 }

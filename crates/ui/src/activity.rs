@@ -430,7 +430,7 @@ pub(crate) fn announced(
             activity_announced = "{ $title } · { $doing }",
             title = title.clone(),
             doing = doing,
-            note = "What the strip says of an action that joined: its title, capitalised (Copy \
+            note = "What the strip says of an operation that joined: its title, capitalised (Copy \
                     3 items to Docs), then how far it is (42%, getting ready…)."
         );
         return Some(Announced {
@@ -439,7 +439,7 @@ pub(crate) fn announced(
             heard: words!(
                 activity_announced_heard = "{ $title } started",
                 title = title,
-                note = "What a screen reader hears of an action that joined: its title, \
+                note = "What a screen reader hears of an operation that joined: its title, \
                         capitalised (Copy 3 items to Docs)."
             ),
         });
@@ -451,20 +451,20 @@ pub(crate) fn announced(
             activity_announced_waiting = "{ $what } · { $why }",
             what = what.clone(),
             why = why.clone(),
-            note = "What the strip says of an action that joined and waits its turn: its title, \
+            note = "What the strip says of an operation that joined and waits its turn: its title, \
                     capitalised (Rename to b.txt), then what it waits for (waits for the disk)."
         ),
         short: words!(
             activity_announced_waits_turn = "{ $what } · waits its turn",
             what = what.clone(),
-            note = "What the strip says of an action that joined and waits its turn, where \
+            note = "What the strip says of an operation that joined and waits its turn, where \
                     there is little room: its title, capitalised (Rename to b.txt)."
         ),
         heard: words!(
             activity_announced_waiting_heard = "{ $what } { $why }",
             what = what,
             why = why,
-            note = "What a screen reader hears of an action that joined and waits its turn: \
+            note = "What a screen reader hears of an operation that joined and waits its turn: \
                     its title, capitalised (Rename to b.txt), then what it waits for (waits for \
                     the disk)."
         ),
@@ -478,7 +478,7 @@ pub(crate) fn percent_words(fraction: f32) -> Words {
     words!(
         activity_percent = "{ $percent }%",
         percent = percent,
-        note = "How far an action is, in percent (42%)."
+        note = "How far an operation is, in percent (42%)."
     )
 }
 
@@ -491,7 +491,7 @@ fn waiting_count(count: usize) -> Words {
            *[other] { $count } waiting
         }",
         count = count,
-        note = "How many actions wait their turn (3 waiting)."
+        note = "How many operations wait their turn (3 waiting)."
     )
 }
 
@@ -504,13 +504,13 @@ fn how(summary: &Summary, sending_files: Option<usize>, opening: bool) -> Words 
         return if opening {
             words!(
                 activity_stopping_opening = "Stopping…",
-                note = "What the strip says while every action running was cancelled and \
+                note = "What the strip says while every operation running was cancelled and \
                         stops."
             )
         } else {
             words!(
                 activity_stopping = "stopping…",
-                note = "What the strip says while every action running was cancelled and \
+                note = "What the strip says while every operation running was cancelled and \
                         stops, after other words."
             )
         };
@@ -523,12 +523,12 @@ fn how(summary: &Summary, sending_files: Option<usize>, opening: bool) -> Words 
         Some(if opening {
             words!(
                 activity_getting_ready_opening = "Getting ready…",
-                note = "What an action does before its first step or byte: its checks."
+                note = "What an operation does before its first step or byte: its checks."
             )
         } else {
             words!(
                 activity_getting_ready = "getting ready…",
-                note = "What an action does before its first step or byte: its checks. Said \
+                note = "What an operation does before its first step or byte: its checks. Said \
                         after other words."
             )
         })
@@ -537,14 +537,14 @@ fn how(summary: &Summary, sending_files: Option<usize>, opening: bool) -> Words 
             words!(
                 activity_paused_at_opening = "Paused at { $percent }",
                 percent = at,
-                note = "What the strip says while every action running is paused: how far \
+                note = "What the strip says while every operation running is paused: how far \
                         (42%)."
             )
         } else {
             words!(
                 activity_paused_at = "paused at { $percent }",
                 percent = at,
-                note = "What the strip says while every action running is paused, after other \
+                note = "What the strip says while every operation running is paused, after other \
                         words: how far (42%)."
             )
         })
@@ -571,7 +571,7 @@ fn how(summary: &Summary, sending_files: Option<usize>, opening: bool) -> Words 
             }",
             how = said,
             count = waiting,
-            note = "How what runs goes (42% · about 3 min left), then how many actions wait \
+            note = "How what runs goes (42% · about 3 min left), then how many operations wait \
                     their turn."
         ),
         (None, waiting) => waiting_count(waiting),
@@ -601,18 +601,18 @@ pub(crate) fn words(under: &Under, summary: &Summary) -> [Words; 3] {
                 activity_next = "{ $what } · { $why }",
                 what = what.clone(),
                 why = why.clone(),
-                note = "What the strip says while only an action waits its turn: its title, \
+                note = "What the strip says while only an operation waits its turn: its title, \
                         capitalised (Rename to b.txt), then what it waits for (waits for the \
                         disk)."
             )
         }),
         _ => Some(words!(
             activity_actions = "{ $count ->
-                [one] { $count } action
-               *[other] { $count } actions
+                [one] { $count } operation
+               *[other] { $count } operations
             }",
             count = under.count(),
-            note = "How many actions run, beginning the strip's words."
+            note = "How many operations run, beginning the strip's words."
         )),
     };
     let least = if summary.stopping || (summary.shares.is_empty() && summary.ended == 0) {
@@ -626,7 +626,7 @@ pub(crate) fn words(under: &Under, summary: &Summary) -> [Words; 3] {
             activity_queue = "{ $at } of { $of }",
             at = summary.at,
             of = summary.of,
-            note = "How far the queue of actions started: those ended or running of all of \
+            note = "How far the queue of operations started: those ended or running of all of \
                     them (2 of 5)."
         )
     });
@@ -635,7 +635,7 @@ pub(crate) fn words(under: &Under, summary: &Summary) -> [Words; 3] {
             activity_queue_how = "{ $queue } · { $how }",
             queue = queue,
             how = how_after.clone(),
-            note = "How far the queue of actions started (2 of 5), then how what runs goes \
+            note = "How far the queue of operations started (2 of 5), then how what runs goes \
                     (42% · about 3 min left)."
         )
     };
@@ -645,14 +645,14 @@ pub(crate) fn words(under: &Under, summary: &Summary) -> [Words; 3] {
             what = what,
             queue = queue,
             how = how_after.clone(),
-            note = "The strip's words: what runs (Copy 3 items to Docs, 2 actions), how far the \
+            note = "The strip's words: what runs (Copy 3 items to Docs, 2 operations), how far the \
                     queue started (2 of 5), how it goes (42% · about 3 min left)."
         ),
         (Some(what), None) => words!(
             activity_what_how = "{ $what } · { $how }",
             what = what,
             how = how_after.clone(),
-            note = "The strip's words: what runs (Copy 3 items to Docs, 2 actions), how it goes \
+            note = "The strip's words: what runs (Copy 3 items to Docs, 2 operations), how it goes \
                     (42% · about 3 min left)."
         ),
         (None, Some(queue)) => queue_how(queue),
@@ -1039,7 +1039,7 @@ fn spell_header(
             at = summary.at,
             of = summary.of,
             percent = percent_words(summary.fraction),
-            note = "Over Activity's cards: how far the queue of actions started, those ended \
+            note = "Over Activity's cards: how far the queue of operations started, those ended \
                     or running of all of them (2 of 5), and its share (42%)."
         )
     } else {
@@ -1055,7 +1055,7 @@ fn spell_header(
             left = format::time_left_words(left),
             count = waiting,
             note = "Over Activity's cards: how long what runs has left (about 3 min left), \
-                    then how many actions wait their turn."
+                    then how many operations wait their turn."
         )),
         (Some(left), None) => Some(format::time_left_words(left)),
         (None, Some(waiting)) => Some(waiting_count(waiting)),
@@ -1085,19 +1085,19 @@ fn spell_header(
                 words!(
                     activity_spell_label = "{ $at ->
                         [one] { $at } of { $of ->
-                            [one] { $of } action
-                           *[other] { $of } actions
+                            [one] { $of } operation
+                           *[other] { $of } operations
                         }
                        *[other] { $at } of { $of ->
-                            [one] { $of } action
-                           *[other] { $of } actions
+                            [one] { $of } operation
+                           *[other] { $of } operations
                         }
                     }",
                     at = summary.at,
                     of = summary.of,
                     note = "What a screen reader hears of the bar over Activity's cards: how \
-                            far the queue of actions started, those ended or running (at) of \
-                            all (of): 2 of 5 actions. Each count chooses its words: where the \
+                            far the queue of operations started, those ended or running (at) of \
+                            all (of): 2 of 5 operations. Each count chooses its words: where the \
                             noun follows the first number, choose it by at."
                 )
                 .say(),
@@ -1160,7 +1160,7 @@ fn cancel_all_button(
         "activity-cancel-all",
         words!(
             activity_cancel_all = "Cancel all",
-            note = "A button over Activity's cards: cancel every action under way or waiting."
+            note = "A button over Activity's cards: cancel every operation under way or waiting."
         )
         .say(),
         None,
@@ -1186,11 +1186,11 @@ fn cancel_all_button(
 fn cancel_all_said(count: usize) -> String {
     words!(
         activity_cancel_all_tip = "{ $count ->
-            [1] Cancel 1 action
-           *[other] Cancel all { $count } actions
+            [1] Cancel 1 operation
+           *[other] Cancel all { $count } operations
         }",
         count = count,
-        note = "What Cancel all says it cancels: every action under way or waiting."
+        note = "What Cancel all says it cancels: every operation under way or waiting."
     )
     .say()
 }
@@ -1199,7 +1199,7 @@ fn cancel_all_said(count: usize) -> String {
 fn pause_said() -> String {
     words!(
         activity_pause = "Pause",
-        note = "A button of an action under way: pause it."
+        note = "A button of an operation under way: pause it."
     )
     .say()
 }
@@ -1208,7 +1208,7 @@ fn pause_said() -> String {
 fn resume_said() -> String {
     words!(
         activity_resume = "Resume",
-        note = "A button of an action paused: let it go on."
+        note = "A button of an operation paused: let it go on."
     )
     .say()
 }
@@ -1217,7 +1217,7 @@ fn resume_said() -> String {
 fn cancel_said() -> String {
     words!(
         activity_cancel = "Cancel",
-        note = "A button of an action under way or waiting: cancel it."
+        note = "A button of an operation under way or waiting: cancel it."
     )
     .say()
 }
@@ -1226,7 +1226,7 @@ fn cancel_said() -> String {
 fn stopping_said() -> String {
     words!(
         activity_stopping_button = "Stopping…",
-        note = "On the button of an action cancelled, while it stops: nothing more to ask of \
+        note = "On the button of an operation cancelled, while it stops: nothing more to ask of \
                 it."
     )
     .say()
@@ -1433,13 +1433,13 @@ fn strip_buttons(
                         if paused {
                             words!(
                                 activity_resume_all = "Resume all",
-                                note = "A button of the strip: let every action paused go on."
+                                note = "A button of the strip: let every operation paused go on."
                             )
                             .say()
                         } else {
                             words!(
                                 activity_pause_all = "Pause all",
-                                note = "A button of the strip: pause every action running."
+                                note = "A button of the strip: pause every operation running."
                             )
                             .say()
                         },
@@ -1481,7 +1481,7 @@ fn strip_buttons(
                         "activity-strip-retry",
                         words!(
                             activity_retry = "Retry",
-                            note = "A button of the strip, beside an action an error stopped: \
+                            note = "A button of the strip, beside an operation an error stopped: \
                                     try what failed again."
                         )
                         .say(),
@@ -1508,7 +1508,7 @@ fn strip_buttons(
                     "close",
                     words!(
                         activity_dismiss = "Dismiss",
-                        note = "A button of the strip, beside an action an error stopped: \
+                        note = "A button of the strip, beside an operation an error stopped: \
                                 stop saying it."
                     )
                     .say(),
@@ -1570,7 +1570,7 @@ pub fn strip(
                 let title = stopped.title.heading();
                 let alone = words!(
                     activity_stopped = "Stopped",
-                    note = "What the strip says of an action an error stopped, where its title \
+                    note = "What the strip says of an operation an error stopped, where its title \
                             does not fit."
                 );
                 (
@@ -1578,7 +1578,7 @@ pub fn strip(
                         words!(
                             activity_stopped_title = "{ $title }: stopped",
                             title = title,
-                            note = "What the strip says of an action an error stopped: its \
+                            note = "What the strip says of an operation an error stopped: its \
                                     title, capitalised (Copy 3 items to Docs)."
                         ),
                         alone.clone(),
@@ -1999,7 +1999,7 @@ fn body(
                         words!(
                             activity_waiting_list = "Waiting",
                             note = "What a screen reader hears of Activity's list of the \
-                                    actions waiting their turn."
+                                    operations waiting their turn."
                         )
                         .say(),
                     )
@@ -2179,7 +2179,7 @@ fn waiting_said(quick: usize) -> String {
     match quick {
         0 => words!(
             activity_waiting_heading = "Waiting",
-            note = "A heading of Activity, over the actions waiting their turn."
+            note = "A heading of Activity, over the operations waiting their turn."
         ),
         quick => words!(
             activity_waiting_not_counted = "Waiting · { $count ->
@@ -2187,7 +2187,7 @@ fn waiting_said(quick: usize) -> String {
                *[other] { $count } quick ones
             } not counted",
             count = quick,
-            note = "A heading of Activity, over the actions waiting their turn: how many of \
+            note = "A heading of Activity, over the operations waiting their turn: how many of \
                     them end as they start (a single rename), which the strip does not count."
         ),
     }
@@ -2233,7 +2233,7 @@ fn waiting_heading(
             "activity-waiting-cancel-all",
             words!(
                 activity_cancel_waiting = "Cancel waiting",
-                note = "A button over the actions waiting their turn: cancel them all."
+                note = "A button over the operations waiting their turn: cancel them all."
             )
             .say(),
             None,
@@ -2520,7 +2520,7 @@ fn into_said(folders: &[std::path::PathBuf]) -> Option<SharedString> {
                    *[other] { $count } other folders
                 }",
                 count = others,
-                note = "The last item of where an action goes, as its card says it when pointed at, after the paths of the first folders it brings something into: how many others (Into /a, /b, /c and 2 other folders)."
+                note = "The last item of where an operation goes, as its card says it when pointed at, after the paths of the first folders it brings something into: how many others (Into /a, /b, /c and 2 other folders)."
             )
             .into(),
         );
@@ -2529,7 +2529,7 @@ fn into_said(folders: &[std::path::PathBuf]) -> Option<SharedString> {
         words!(
             activity_into = "Into { $folders }",
             folders = words::List::and(named),
-            note = "Where an action goes, as its card says it when pointed at: the paths \
+            note = "Where an operation goes, as its card says it when pointed at: the paths \
                     of the folders it brings something into, joined, the last item perhaps how many others."
         )
         .say()
@@ -2564,20 +2564,20 @@ fn progress_card(
         _ if stopping => words!(
             activity_card_stopping = "Stopping at { $amount }",
             amount = amount,
-            note = "Under the title of an action cancelled, which stops: how far it went \
+            note = "Under the title of an operation cancelled, which stops: how far it went \
                     (3 of 5 items, 1.1 GB of 4.3 GB)."
         ),
         (true, ..) => words!(
             activity_card_paused = "Paused at { $amount }",
             amount = amount,
-            note = "Under the title of an action paused: how far it went (3 of 5 items, 1.1 GB \
+            note = "Under the title of an operation paused: how far it went (3 of 5 items, 1.1 GB \
                     of 4.3 GB)."
         ),
         // Its checks, before its first step or byte (ADR-114, amended).
         _ if getting_ready(running, transfer) => words!(
             activity_card_getting_ready = "Getting ready, { $amount }",
             amount = amount,
-            note = "Under the title of an action making its checks, before its first step or \
+            note = "Under the title of an operation making its checks, before its first step or \
                     byte: how far it is (0 of 5 items)."
         ),
         // Copied onto a mount that sends to its server after: what the
@@ -2592,7 +2592,7 @@ fn progress_card(
         (false, true, None) => words!(
             activity_card_going_on = "Going on, { $amount }",
             amount = amount,
-            note = "Under the title of an action its server stopped, going on by itself: how \
+            note = "Under the title of an operation its server stopped, going on by itself: how \
                     far it is (3 of 5 items)."
         ),
         (false, false, None) => amount,
@@ -2999,7 +2999,7 @@ mod tests {
             offers(&under(vec![stopping(1)], vec![task(7, true)], 0)),
             Offers::Nothing
         );
-        assert_eq!(cancel_all_said(4), "Cancel all 4 actions");
+        assert_eq!(cancel_all_said(4), "Cancel all 4 operations");
     }
 
     /// Never silent (ADR-114, amended 2026-11-03): an action before its
@@ -3318,7 +3318,7 @@ mod tests {
         };
         let s = summary(&two).unwrap();
         assert!(
-            strip_said(&two, &s)[0].starts_with("2 actions · 2 of 2 · "),
+            strip_said(&two, &s)[0].starts_with("2 operations · 2 of 2 · "),
             "{:?}",
             strip_said(&two, &s)
         );

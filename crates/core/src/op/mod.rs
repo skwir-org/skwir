@@ -116,7 +116,7 @@ pub(crate) fn guarded<T>(step: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Re
         tracing::error!("a step panicked: {what}");
         Err(crate::words!(
             op_panicked = "it failed unexpectedly",
-            note = "Why a step of an action stopped: it failed in a way Skwir did not foresee. Begins in lower case: said after the step's own words."
+            note = "Why a step of an operation stopped: it failed in a way Skwir did not foresee. Begins in lower case: said after the step's own words."
         )
         .into())
     })

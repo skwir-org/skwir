@@ -140,7 +140,7 @@ pub enum Standing {
 /// What shows that Skwir is still at work while it has no window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Presence {
-    /// "Finishing 2 actions".
+    /// "Finishing 2 operations".
     pub title: String,
     /// The footer strip's words, which change often: "Copy 3 items to
     /// Backup · 42 % · about 3 min left".
@@ -746,8 +746,7 @@ fn tray_open() -> skwir_core::words::Words {
 fn tray_pause() -> skwir_core::words::Words {
     skwir_core::words!(
         desktop_tray_pause = "Pause all",
-        note =
-            "An entry of the menu of Skwir's icon in the tray: it pauses every action under way."
+        note = "An entry of the menu of Skwir's icon in the tray: it pauses every operation under way."
     )
 }
 
@@ -756,7 +755,7 @@ fn tray_pause() -> skwir_core::words::Words {
 fn tray_go_on() -> skwir_core::words::Words {
     skwir_core::words!(
         desktop_tray_go_on = "Go on",
-        note = "An entry of the menu of Skwir's icon in the tray, in place of Pause all: every paused action goes on."
+        note = "An entry of the menu of Skwir's icon in the tray, in place of Pause all: every paused operation goes on."
     )
 }
 
@@ -765,7 +764,7 @@ fn tray_go_on() -> skwir_core::words::Words {
 fn tray_stop() -> skwir_core::words::Words {
     skwir_core::words!(
         desktop_tray_stop = "Stop all and quit",
-        note = "An entry of the menu of Skwir's icon in the tray: it stops every action, and Skwir ends."
+        note = "An entry of the menu of Skwir's icon in the tray: it stops every operation, and Skwir ends."
     )
 }
 
@@ -895,12 +894,12 @@ mod tests {
         notices.want(1, notice("Finished"));
         assert_eq!(notices.take(start).map(|(key, _)| key), Some(1), "at once");
         for key in 2..=20 {
-            notices.want(key, notice(&format!("{key} actions finished")));
+            notices.want(key, notice(&format!("{key} operations finished")));
         }
         assert_eq!(notices.due(), Some(start + NOTICE_PACE));
         assert!(notices.take(start + NOTICE_PACE / 2).is_none(), "paced");
         let (key, last) = notices.take(start + NOTICE_PACE).unwrap();
-        assert_eq!((key, last.title.as_str()), (20, "20 actions finished"));
+        assert_eq!((key, last.title.as_str()), (20, "20 operations finished"));
         assert_eq!(notices.due(), None, "nothing waits");
     }
 
@@ -914,7 +913,7 @@ mod tests {
         notices.want(1, notice("Finished"));
         notices.take(start);
         assert_eq!(notices.withdraw(Some(1)), TakeBack::Key(1), "none waits");
-        notices.want(2, notice("2 actions finished"));
+        notices.want(2, notice("2 operations finished"));
         assert_eq!(
             notices.withdraw(Some(1)),
             TakeBack::Nothing,
@@ -1011,8 +1010,8 @@ mod tests {
     #[test]
     fn a_tip_is_cut_to_fit_whole_characters() {
         let text = |units: &[u16]| String::from_utf16(&units[..units.len() - 1]).unwrap();
-        let short = tip("Finishing 2 actions", "42%", 128);
-        assert_eq!(text(&short), "Finishing 2 actions\n42%");
+        let short = tip("Finishing 2 operations", "42%", 128);
+        assert_eq!(text(&short), "Finishing 2 operations\n42%");
         assert_eq!(short.last(), Some(&0));
         assert_eq!(text(&tip("Finishing", "", 128)), "Finishing");
 
@@ -1153,7 +1152,7 @@ mod tests {
         assert_eq!(ends(), LRESULT(1), "let go: it may");
 
         let presence = Presence {
-            title: "Finishing 2 actions".into(),
+            title: "Finishing 2 operations".into(),
             said: "Copy 3 items to Backup · 42%".into(),
             about: "Copy 3 items to Backup".into(),
             fraction: Some(0.42),

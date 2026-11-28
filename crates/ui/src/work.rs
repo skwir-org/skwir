@@ -806,25 +806,25 @@ impl Work {
             (finished, 0) => words!(
                 work_told_finished = "{ $count ->
                     [1] Finished
-                   *[other] { $count } actions finished
+                   *[other] { $count } operations finished
                 }",
                 count = finished,
                 note = "The title of the desktop's notice of what ended while no one looked: \
-                        how many actions finished."
+                        how many operations finished."
             ),
             (0, stopped) => words!(
                 work_told_stopped = "{ $count ->
                     [1] Stopped
-                   *[other] { $count } actions stopped
+                   *[other] { $count } operations stopped
                 }",
                 count = stopped,
                 note = "The title of the desktop's notice of what ended while no one looked: \
-                        how many actions an error stopped."
+                        how many operations an error stopped."
             ),
             (finished, stopped) => words!(
                 work_told_finished_stopped = "{ $finished ->
-                    [one] { $finished } action
-                   *[other] { $finished } actions
+                    [one] { $finished } operation
+                   *[other] { $finished } operations
                 } finished, { $stopped ->
                     [one] { $stopped } stopped
                    *[other] { $stopped } stopped
@@ -832,7 +832,7 @@ impl Work {
                 finished = finished,
                 stopped = stopped,
                 note = "The title of the desktop's notice of what ended while no one looked: \
-                        how many actions finished, how many an error stopped."
+                        how many operations finished, how many an error stopped."
             ),
         }
         .say();
@@ -871,7 +871,7 @@ impl Work {
             Notice {
                 title: words!(
                     work_told_waits_for_server = "Waiting for the server",
-                    note = "The title of the desktop's notice of an action its server stopped, \
+                    note = "The title of the desktop's notice of an operation its server stopped, \
                             which goes on by itself once the server answers again."
                 )
                 .say(),
@@ -904,7 +904,7 @@ impl Work {
                     .say(),
                     body: words!(
                         work_told_asks_body =
-                            "An action waits for your answer: open Skwir to give it.",
+                            "An operation waits for your answer: open Skwir to give it.",
                         note = "The desktop's notice of a question waiting while no window is \
                                 up to ask it."
                     )
@@ -987,19 +987,19 @@ pub(crate) fn why(under: &Under) -> String {
         // A task's title begins a sentence already (`task::Running`).
         ([], [task]) => task.title.say(),
         ([], []) => words!(
-            work_why_under_way = "Actions under way",
+            work_why_under_way = "Operations under way",
             note = "What the machine is kept awake for, and the session's end held off for, \
                     as the desktop lists it."
         )
         .say(),
         _ => words!(
             work_why_actions = "{ $count ->
-                [one] { $count } action under way
-               *[other] { $count } actions under way
+                [one] { $count } operation under way
+               *[other] { $count } operations under way
             }",
             count = under.count(),
             note = "What the machine is kept awake for, and the session's end held off for, \
-                    as the desktop lists it: how many actions run."
+                    as the desktop lists it: how many operations run."
         )
         .say(),
     }

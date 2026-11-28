@@ -2981,7 +2981,7 @@ pub fn declare_all(app: &App) {
                 "A window command's title: the panel of what runs, waits and ended this session."
         ),
         words!(
-            commands_activity_description = "Open Activity above its strip in the footer, with the keyboard, or fold it once it has the keyboard: what runs, with Pause and Cancel, what waits, and what ended this session that the Undo history does not hold (what failed, was cancelled or cannot be undone, and answers that are no action's), with Retry or Undo. It stays open until folded, and opens by itself once an action asked in the window lasts (Open Activity after, 1.5\u{a0}s by default) (ADR-114)"
+            commands_activity_description = "Open Activity above its strip in the footer, with the keyboard, or fold it once it has the keyboard: what runs, with Pause and Cancel, what waits, and what ended this session that the Undo history does not hold (what failed, was cancelled or cannot be undone, and answers that are no operation's), with Retry or Undo. It stays open until folded, and opens by itself once an operation asked in the window lasts (Open Activity after, 1.5\u{a0}s by default) (ADR-114)"
         ),
     );
     none(
@@ -2995,9 +2995,9 @@ pub fn declare_all(app: &App) {
     none(
         Topic::Files,
         "ui.activity_cancel_all",
-        words!(commands_activity_cancel_all = "Cancel all actions"),
+        words!(commands_activity_cancel_all = "Cancel all operations"),
         words!(
-            commands_activity_cancel_all_description = "Cancel every action under way and every one waiting its turn: what each did stays, undoable, and what it left half done is taken back"
+            commands_activity_cancel_all_description = "Cancel every operation under way and every one waiting its turn: what each did stays, undoable, and what it left half done is taken back"
         ),
     );
     none(
@@ -3015,9 +3015,9 @@ pub fn declare_all(app: &App) {
     none(
         Topic::Files,
         "ui.activity_pause_all",
-        words!(commands_activity_pause_all = "Pause all actions"),
+        words!(commands_activity_pause_all = "Pause all operations"),
         words!(
-            commands_activity_pause_all_description = "Pause every action under way, or resume them all once every one is paused; what waits keeps waiting"
+            commands_activity_pause_all_description = "Pause every operation under way, or resume them all once every one is paused; what waits keeps waiting"
         ),
     );
     declare::<Toggle>(

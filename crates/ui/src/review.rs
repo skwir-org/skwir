@@ -343,7 +343,7 @@ impl Shell {
                     self.set_status(
                         words!(
                             review_clashes_stopped_waiting = "It stopped waiting: nothing was done",
-                            note = "An action that found names taken asked what becomes of \
+                            note = "An operation that found names taken asked what becomes of \
                                     them, and stopped waiting for the answer."
                         ),
                         false,

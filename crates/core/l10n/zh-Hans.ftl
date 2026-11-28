@@ -2574,7 +2574,7 @@ settings_save_did_not_run = 设置保存未运行
 settings_saving_already = 设置已在保存中
 
 # draft
-settings_section_actions = 操作
+settings_section_activity = 活动
 
 # draft
 settings_section_address = 地址

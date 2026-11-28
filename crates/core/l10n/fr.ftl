@@ -458,7 +458,7 @@ app_apply_plan_description = Appliquer un plan donné sous forme de données (pl
 app_arriving = Arrivées dans un dossier
 
 # draft
-app_arriving_description = Renvoyer ce que les actions en attente et en cours apportent dans un dossier (celui du panneau quand aucun n’est donné) et qui n’y est pas encore arrivé (ADR-135) : le nom de chaque élément là-bas, le plan qui l’apporte, son état (waiting en attente, starting au démarrage, copying copié avec d’autres à la fraction du lot, moving déplacé à sa propre fraction de 0 à 1, landed en place pendant que son action se poursuit), si son action est en pause, d’où il est copié ou déplacé, et s’il est un dossier ou un fichier, de quelle taille
+app_arriving_description = Renvoyer ce que les opérations en attente et en cours apportent dans un dossier (celui du panneau quand aucun n’est donné) et qui n’y est pas encore arrivé (ADR-135) : le nom de chaque élément là-bas, le plan qui l’apporte, son état (waiting en attente, starting au démarrage, copying copié avec d’autres à la fraction du lot, moving déplacé à sa propre fraction de 0 à 1, landed en place pendant que son opération se poursuit), si son opération est en pause, d’où il est copié ou déplacé, et s’il est un dossier ou un fichier, de quelle taille
 
 # draft
 app_back = Précédent
@@ -470,7 +470,7 @@ app_back_description = Aller à l’emplacement précédent
 app_cancel_in = Annuler ce qui s’exécute dans un dossier
 
 # draft
-app_cancel_in_description = Annuler les actions en cours ou en attente qui touchent un dossier ou ce qu’il contient ; ce qu’elles ont fait reste fait, et peut être défait
+app_cancel_in_description = Annuler les opérations en cours ou en attente qui touchent un dossier ou ce qu’il contient ; ce qu’elles ont fait reste fait, et peut être défait
 
 # draft
 app_commands = Lister les commandes
@@ -728,10 +728,10 @@ app_retry_description = Exécuter à nouveau ce qu’un plan arrêté par une er
 app_room_detail = { $title } : un disque, un partage réseau surtout, peut annoncer moins de place qu’il n’en a. Copiez quand même, ou annulez et faites de la place.
 
 # draft
-app_running = Actions en cours
+app_running = Opérations en cours
 
 # draft
-app_running_description = Renvoyer les actions en cours, dans l’ordre où elles ont commencé : pour chacune son titre, les étapes terminées, les octets traités et le total quand il est connu (planned), la vitesse en octets par seconde et le temps restant en secondes tant qu’on peut les dire, et les fichiers qu’un serveur prend encore (ADR-113)
+app_running_description = Renvoyer les opérations en cours, dans l’ordre où elles ont commencé : pour chacune son titre, les étapes terminées, les octets traités et le total quand il est connu (planned), la vitesse en octets par seconde et le temps restant en secondes tant qu’on peut les dire, et les fichiers qu’un serveur prend encore (ADR-113)
 
 # draft
 app_search_order = l’ordre d’une recherche n’est pas mémorisé : ses termes sont ce qu’elle est
@@ -2624,7 +2624,7 @@ settings_save_did_not_run = l’enregistrement des paramètres n’a pas eu lieu
 settings_saving_already = les paramètres sont déjà en cours d’enregistrement
 
 # draft
-settings_section_actions = Actions
+settings_section_activity = Activité
 
 # draft
 settings_section_address = Adresse

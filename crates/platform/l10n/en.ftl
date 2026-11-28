@@ -93,13 +93,13 @@ archive_quarantine_unread = the archive's quarantine could not be read
 # ssh is the program that connects to servers (a name).
 askpass_unsupported = asking for a password through ssh is not available on this system yet
 
-# The badge on Skwir's tile in the Dock: how far the actions under way are, in percent (42%).
+# The badge on Skwir's tile in the Dock: how far the operations under way are, in percent (42%).
 desktop_dock_percent = { $percent }%
 
-# A button of the desktop's notice that an action ended: it shows Skwir's window.
+# A button of the desktop's notice that an operation ended: it shows Skwir's window.
 desktop_notice_show = Show
 
-# A button of the notice that shows while Skwir works without a window: it stops every action.
+# A button of the notice that shows while Skwir works without a window: it stops every operation.
 desktop_notice_stop = Stop all
 
 # A button of the notice, or an entry of the tray's menu, that shows while Skwir works without a window: it opens a window.
@@ -108,16 +108,16 @@ desktop_open = Open Skwir
 # Where the desktop's fonts were read: the desktop portal (xdg-desktop-portal), placed where a desktop's or a toolkit's name goes (sizes read from the portal).
 desktop_style_portal = the portal
 
-# An entry of the menu of Skwir's icon in the tray, in place of Pause all: every paused action goes on.
+# An entry of the menu of Skwir's icon in the tray, in place of Pause all: every paused operation goes on.
 desktop_tray_go_on = Go on
 
 # An entry of the menu of Skwir's icon in the tray, while it works without a window: it opens a window.
 desktop_tray_open = Open Skwir
 
-# An entry of the menu of Skwir's icon in the tray: it pauses every action under way.
+# An entry of the menu of Skwir's icon in the tray: it pauses every operation under way.
 desktop_tray_pause = Pause all
 
-# An entry of the menu of Skwir's icon in the tray: it stops every action, and Skwir ends.
+# An entry of the menu of Skwir's icon in the tray: it stops every operation, and Skwir ends.
 desktop_tray_stop = Stop all and quit
 
 # said: what the diagram helper wrote of why (often the diagram's mistake), as it wrote it.

@@ -50,7 +50,7 @@ fn already_there(path: &Path) -> Words {
     words!(
         op_already_there = "{ $name } is already there",
         name = name_of(path),
-        note = "Why a step of an action does not go on: a file of that name is where it goes."
+        note = "Why a step of an operation does not go on: a file of that name is where it goes."
     )
 }
 
@@ -59,7 +59,7 @@ fn not_a_folder(path: &Path) -> Words {
     words!(
         op_not_a_folder = "{ $name } is not a folder",
         name = name_of(path),
-        note = "Why a step of an action does not go on: what it goes into, or acts on as a folder, is a file."
+        note = "Why a step of an operation does not go on: what it goes into, or acts on as a folder, is a file."
     )
 }
 
@@ -165,7 +165,7 @@ fn there_not_a_folder(path: &Path) -> Words {
 fn no_folder_to_go_in() -> Words {
     words!(
         op_no_folder_to_go_in = "the folder it goes in is not there",
-        note = "Why a step of an action does not go on: the folder it makes or puts something in is gone."
+        note = "Why a step of an operation does not go on: the folder it makes or puts something in is gone."
     )
 }
 
@@ -174,7 +174,7 @@ fn no_longer_there(path: &Path) -> Words {
     words!(
         op_no_longer_there = "{ $name } is no longer there",
         name = name_of(path),
-        note = "Why a step of an action does not go on: the file it acts on is gone."
+        note = "Why a step of an operation does not go on: the file it acts on is gone."
     )
 }
 
@@ -228,7 +228,7 @@ fn there_by_earlier_step(path: &Path) -> Words {
     words!(
         op_there_by_earlier_step = "{ $name } is already there, by an earlier step",
         name = name_of(path),
-        note = "Why a step of an action does not go on: a step before it in the same action puts a file of that name where it goes."
+        note = "Why a step of an operation does not go on: a step before it in the same operation puts a file of that name where it goes."
     )
 }
 

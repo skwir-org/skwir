@@ -218,7 +218,7 @@ impl std::fmt::Display for Taken {
         std::fmt::Display::fmt(
             &crate::words!(
                 fs_taken = "it is being moved or removed",
-                note = "Why a file could not be read just now: an action is moving or removing it. Begins in lower case: said after other words."
+                note = "Why a file could not be read just now: an operation is moving or removing it. Begins in lower case: said after other words."
             ),
             f,
         )

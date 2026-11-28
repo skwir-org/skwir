@@ -776,7 +776,7 @@ pub(crate) fn amount(items: usize, t: &Transfer) -> Words {
             count = items,
             done = Size(t.done),
             whole = Size(planned.max(t.done)),
-            note = "How far an action is: the items it finished of all, then what it moved of \
+            note = "How far an operation is: the items it finished of all, then what it moved of \
                     all it moves (1 of 3 items · 3.2 GB of 8.6 GB). Each count chooses its \
                     words: where the noun follows the first number, choose it by finished."
         );
@@ -797,7 +797,7 @@ pub(crate) fn amount(items: usize, t: &Transfer) -> Words {
             finished = t.finished,
             count = items,
             done = Size(t.done),
-            note = "How far an action is: the items it finished of all, then what it moved \
+            note = "How far an operation is: the items it finished of all, then what it moved \
                     (1,286 of 40,000 items · 82.3 kB). Each count chooses its words: where the \
                     noun follows the first number, choose it by finished."
         )
@@ -815,7 +815,7 @@ pub(crate) fn amount(items: usize, t: &Transfer) -> Words {
             }",
             finished = t.finished,
             count = items,
-            note = "How far an action is: the items it finished of all (0 of 2 items). Each \
+            note = "How far an operation is: the items it finished of all (0 of 2 items). Each \
                     count chooses its words: where the noun follows the first number, choose \
                     it by finished."
         )
@@ -865,34 +865,34 @@ pub fn quit_question(running: Option<(&Words, bool)>, others: usize, waiting: us
         (Some((title, true)), 0) => words!(
             toast_quit_paused = "{ $title } is paused.",
             title = title.heading(),
-            note = "What Quit asks while an action is paused, first: the action by its title, \
+            note = "What Quit asks while an operation is paused, first: the operation by its title, \
                     capitalised (Copy 3 items to Docs)."
         ),
         (Some((title, false)), 0) => words!(
             toast_quit_running = "{ $title } is still running.",
             title = title.heading(),
-            note = "What Quit asks while an action runs, first: the action by its title, \
+            note = "What Quit asks while an operation runs, first: the operation by its title, \
                     capitalised (Copy 3 items to Docs)."
         ),
         // Plans that share nothing run at once (ADR-079).
         (Some((title, true)), others) => words!(
             toast_quit_paused_beside = "{ $title } is paused, and { $count ->
-                [one] { $count } other action
-               *[other] { $count } other actions
+                [one] { $count } other operation
+               *[other] { $count } other operations
             } beside it.",
             title = title.heading(),
             count = others,
-            note = "What Quit asks while actions run, first: the one paused, by its title, \
+            note = "What Quit asks while operations run, first: the one paused, by its title, \
                     capitalised (Copy 3 items to Docs); count: how many others run beside it."
         ),
         (Some((title, false)), others) => words!(
             toast_quit_running_beside = "{ $title } is still running, and { $count ->
-                [one] { $count } other action
-               *[other] { $count } other actions
+                [one] { $count } other operation
+               *[other] { $count } other operations
             } beside it.",
             title = title.heading(),
             count = others,
-            note = "What Quit asks while actions run, first: one of them, by its title, \
+            note = "What Quit asks while operations run, first: one of them, by its title, \
                     capitalised (Copy 3 items to Docs); count: how many others run beside it."
         ),
         (None, _) => words!(toast_quit_about_to_begin = "A change is about to begin."),
@@ -904,27 +904,27 @@ pub fn quit_question(running: Option<(&Words, bool)>, others: usize, waiting: us
             [1] { $waiting ->
                 [0] Skwir can finish it without its window, then quit. Or stop now: what it \
                     finished stays, what it was in the middle of is taken back.
-                [one] Skwir can finish it, and the { $waiting } action waiting after it, \
+                [one] Skwir can finish it, and the { $waiting } operation waiting after it, \
                     without its window, then quit. Or stop now: what it finished stays, what \
                     it was in the middle of is taken back.
-               *[other] Skwir can finish it, and the { $waiting } actions waiting after it, \
+               *[other] Skwir can finish it, and the { $waiting } operations waiting after it, \
                     without its window, then quit. Or stop now: what it finished stays, what \
                     it was in the middle of is taken back.
             }
            *[other] { $waiting ->
                 [0] Skwir can finish them without its window, then quit. Or stop now: what \
                     they finished stays, what they were in the middle of is taken back.
-                [one] Skwir can finish them, and the { $waiting } action waiting after them, \
+                [one] Skwir can finish them, and the { $waiting } operation waiting after them, \
                     without its window, then quit. Or stop now: what they finished stays, \
                     what they were in the middle of is taken back.
-               *[other] Skwir can finish them, and the { $waiting } actions waiting after \
+               *[other] Skwir can finish them, and the { $waiting } operations waiting after \
                     them, without its window, then quit. Or stop now: what they finished \
                     stays, what they were in the middle of is taken back.
             }
         }",
         running = finishes,
         waiting = waiting,
-        note = "What Quit asks while actions run, after what runs. running: how many actions \
+        note = "What Quit asks while operations run, after what runs. running: how many operations \
                 run, which Skwir finishes or stops; waiting: how many wait their turn after \
                 them, which Skwir finishes too."
     );
@@ -932,7 +932,7 @@ pub fn quit_question(running: Option<(&Words, bool)>, others: usize, waiting: us
         toast_quit = "{ $what } { $how }",
         what = what,
         how = how,
-        note = "What Quit asks while actions run. what: what runs (Copy to stick is paused.); \
+        note = "What Quit asks while operations run. what: what runs (Copy to stick is paused.); \
                 how: the two ways on (Skwir can finish it…)."
     )
 }
@@ -1641,25 +1641,25 @@ pub(crate) fn waits_for(waits_for: &skwir_core::op::WaitsFor, after: bool) -> Wo
         (WaitsFor::Action(named), false) => words!(
             toast_waits_for = "Waits for { $action }",
             action = named.clone(),
-            note = "action: the action asked before it that touches what it does, by its \
+            note = "action: the operation asked before it that touches what it does, by its \
                     title (copy to /media/stick)."
         ),
         (WaitsFor::Action(named), true) => words!(
             toast_waits_for_after = "waits for { $action }",
             action = named.clone(),
-            note = "Said after the title of an action waiting its turn (Rename to b.txt · …). \
-                    action: the action asked before it that touches what it does, by its title \
+            note = "Said after the title of an operation waiting its turn (Rename to b.txt · …). \
+                    action: the operation asked before it that touches what it does, by its title \
                     (copy to /media/stick)."
         ),
         (WaitsFor::Disk, false) => words!(toast_waits_for_disk = "Waits for the disk"),
         (WaitsFor::Disk, true) => words!(
             toast_waits_for_disk_after = "waits for the disk",
-            note = "Said after the title of an action waiting its turn (Rename to b.txt · …)."
+            note = "Said after the title of an operation waiting its turn (Rename to b.txt · …)."
         ),
         (WaitsFor::Server, false) => words!(toast_waits_for_server = "Waits for the server"),
         (WaitsFor::Server, true) => words!(
             toast_waits_for_server_after = "waits for the server",
-            note = "Said after the title of an action waiting its turn (Rename to b.txt · …)."
+            note = "Said after the title of an operation waiting its turn (Rename to b.txt · …)."
         ),
         (WaitsFor::Room, false) => words!(
             toast_waits_for_room = "{ $count ->
@@ -1667,7 +1667,7 @@ pub(crate) fn waits_for(waits_for: &skwir_core::op::WaitsFor, after: bool) -> Wo
                *[other] Waits for one of the { $count } running to end
             }",
             count = skwir_core::op::ACTIONS_AT_ONCE,
-            note = "count: how many actions run at once (4)."
+            note = "count: how many operations run at once (4)."
         ),
         (WaitsFor::Room, true) => words!(
             toast_waits_for_room_after = "{ $count ->
@@ -1675,23 +1675,23 @@ pub(crate) fn waits_for(waits_for: &skwir_core::op::WaitsFor, after: bool) -> Wo
                *[other] waits for one of the { $count } running to end
             }",
             count = skwir_core::op::ACTIONS_AT_ONCE,
-            note = "Said after the title of an action waiting its turn (Rename to b.txt · …). \
-                    count: how many actions run at once (4)."
+            note = "Said after the title of an operation waiting its turn (Rename to b.txt · …). \
+                    count: how many operations run at once (4)."
         ),
         (WaitsFor::Everything, false) => {
             words!(toast_waits_for_everything = "Waits for what was asked before it")
         }
         (WaitsFor::Everything, true) => words!(
             toast_waits_for_everything_after = "waits for what was asked before it",
-            note = "Said after the title of an action waiting its turn (Rename to b.txt · …)."
+            note = "Said after the title of an operation waiting its turn (Rename to b.txt · …)."
         ),
         (WaitsFor::Starting, false) => words!(
             toast_starts = "Starts",
-            note = "What an action waiting its turn waits for: nothing more, it starts."
+            note = "What an operation waiting its turn waits for: nothing more, it starts."
         ),
         (WaitsFor::Starting, true) => words!(
             toast_starts_after = "starts",
-            note = "Said after the title of an action waiting its turn (Rename to b.txt · …): \
+            note = "Said after the title of an operation waiting its turn (Rename to b.txt · …): \
                     it waits for nothing more, it starts."
         ),
     }
@@ -1739,18 +1739,18 @@ pub fn pace(t: &Transfer) -> Option<String> {
             toast_pace = "{ $speed } · { $left }",
             speed = speed,
             left = left,
-            note = "How fast an action goes (23.4 MB/s), and how long it has left (about 3 \
+            note = "How fast an operation goes (23.4 MB/s), and how long it has left (about 3 \
                     min left)."
         ),
         (Some(speed), None, true) => words!(
             toast_pace_then_sent = "{ $speed } · then sent to the server",
             speed = speed,
-            note = "How fast an action writes into a server's folder (23.4 MB/s), which then \
+            note = "How fast an operation writes into a server's folder (23.4 MB/s), which then \
                     sends it to the server: why no time left is said."
         ),
         (None, None, true) => words!(
             toast_then_sent = "then sent to the server",
-            note = "Under the bar of an action that writes into a server's folder, which \
+            note = "Under the bar of an operation that writes into a server's folder, which \
                     then sends it to the server: why no time left is said."
         ),
     };
@@ -2512,7 +2512,7 @@ mod tests {
     fn quitting_while_a_plan_runs_says_what_finishes_and_what_stops() {
         assert_eq!(
             quit_question(Some(("copy to /media/stick", true)), 0, 2),
-            "Copy to /media/stick is paused. Skwir can finish it, and the 2 actions waiting \
+            "Copy to /media/stick is paused. Skwir can finish it, and the 2 operations waiting \
              after it, without its window, then quit. Or stop now: what it finished stays, \
              what it was in the middle of is taken back."
         );
@@ -2524,8 +2524,8 @@ mod tests {
         );
         assert_eq!(
             quit_question(Some(("copy to /media/stick", false)), 2, 1),
-            "Copy to /media/stick is still running, and 2 other actions beside it. Skwir can \
-             finish them, and the 1 action waiting after them, without its window, then \
+            "Copy to /media/stick is still running, and 2 other operations beside it. Skwir \
+             can finish them, and the 1 operation waiting after them, without its window, then \
              quit. Or stop now: what they finished stays, what they were in the middle of \
              is taken back."
         );

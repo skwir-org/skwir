@@ -147,7 +147,7 @@ impl Backend {
             skwir_core::words!(
                 desktop_dock_percent = "{ $percent }%",
                 percent = shown.permille / 10,
-                note = "The badge on Skwir's tile in the Dock: how far the actions under way are, in percent (42%)."
+                note = "The badge on Skwir's tile in the Dock: how far the operations under way are, in percent (42%)."
             )
             .say()
         });

@@ -771,7 +771,7 @@ impl App {
                         let detail = words!(
                             app_room_detail = "{ $title }: a drive, a network share above all, may say it has less room than it has. Copy anyway, or cancel and make room.",
                             title = title.clone(),
-                            note = "The question asked when a drive says it has too little room for an action: its title first, in lower case (copy 3 items to Docs)."
+                            note = "The question asked when a drive says it has too little room for an operation: its title first, in lower case (copy 3 items to Docs)."
                         );
                         app.ask_as(Asker::Room, short.said(), detail).1
                     }
@@ -4517,7 +4517,7 @@ fn nothing_to_redo() -> Words {
 fn nothing_to_retry() -> Words {
     words!(
         app_nothing_to_retry = "nothing to retry",
-        note = "An error: Retry asked where no action was stopped by an error."
+        note = "An error: Retry asked where no operation was stopped by an error."
     )
 }
 
@@ -6355,10 +6355,10 @@ mod builtin {
             "cancel_in",
             words!(
                 app_cancel_in = "Cancel what runs in a folder",
-                note = "An action's name: cancel the copies, moves and other actions that touch a folder (a drive about to be unmounted)."
+                note = "An action's name: cancel the copies, moves and other operations that touch a folder (a drive about to be unmounted)."
             ),
             words!(
-                app_cancel_in_description = "Cancel the actions running or waiting that touch a folder or what it holds; what they did stays done, and can be undone"
+                app_cancel_in_description = "Cancel the operations running or waiting that touch a folder or what it holds; what they did stays done, and can be undone"
             ),
             |a, app| {
                 app.executor.cancel_under(&a.folder);
@@ -6510,7 +6510,7 @@ mod builtin {
             "retry",
             words!(
                 app_retry = "Retry",
-                note = "An action's name: run again what an action stopped by an error had left."
+                note = "An action's name: run again what an operation stopped by an error had left."
             ),
             words!(
                 app_retry_description = "Run again what a plan stopped by an error had left, the last one stopped unless told which; what it applies is undone with that plan; asked from outside the window, says what it applied"
@@ -6541,11 +6541,11 @@ mod builtin {
             "core", Topic::Files,
             "running",
             words!(
-                app_running = "Running actions",
+                app_running = "Running operations",
                 note = "An action's name, for scripts and agents."
             ),
             words!(
-                app_running_description = "Return the actions running, in the order they started: each one's title, steps ended, bytes done and in all when known (planned), speed in bytes a second and time left in seconds while they can be told, and the files a server still takes (ADR-113)"
+                app_running_description = "Return the operations running, in the order they started: each one's title, steps ended, bytes done and in all when known (planned), speed in bytes a second and time left in seconds while they can be told, and the files a server still takes (ADR-113)"
             ),
             |_, app| Ok(Outcome::Value(serde_json::to_value(app.executor.running())?)),
         )
@@ -6556,10 +6556,10 @@ mod builtin {
             "arriving",
             words!(
                 app_arriving = "Arriving in a folder",
-                note = "An action's name, for scripts and agents: what actions still bring into a folder."
+                note = "An action's name, for scripts and agents: what operations still bring into a folder."
             ),
             words!(
-                app_arriving_description = "Return what the actions waiting and running bring into a folder (the pane's when none is given) and has not landed (ADR-135): each item's name there, the plan that brings it, its state (waiting, starting, copying with others at the batch's fraction, moving at its own fraction from 0 to 1, landed: in place while its action goes on), whether its action is paused, what it is copied or moved from, and whether it is a folder or a file of what size"
+                app_arriving_description = "Return what the operations waiting and running bring into a folder (the pane's when none is given) and has not landed (ADR-135): each item's name there, the plan that brings it, its state (waiting, starting, copying with others at the batch's fraction, moving at its own fraction from 0 to 1, landed: in place while its operation goes on), whether its operation is paused, what it is copied or moved from, and whether it is a folder or a file of what size"
             ),
             |a, app| {
                 let folder = match &a.folder {
