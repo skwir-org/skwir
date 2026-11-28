@@ -1,0 +1,110 @@
+# ADR-152: Custom actions run a program on what is chosen
+
+Status: accepted, 2026-11-28, on the user's answers (issue #16 asked for
+actions of the user's own in the right-click menu; the user chose the name
+Custom actions, "operations" for the work Activity shows, a section of
+their own on the General page, and a first version holding the output
+copied, the preview's menu and the actions other file managers hold).
+Being built: see `docs/PLAN.md`.
+
+## Context
+
+- **Every file manager has them.** Thunar's custom actions (`uca.xml`),
+  Dolphin's service menus (desktop files in `kio/servicemenus`), Nemo's
+  actions (`.nemo_action`), Nautilus's scripts (a folder of programs): a
+  label, a command, what it shows for (files, folders, several, by type),
+  and the chosen paths handed to it.
+- **Skwir had the parts, not the feature.** Open With lists the
+  applications that open a type; Run Command… (the shell plugin) runs a
+  line typed each time in a terminal; a menu item's `when` already says
+  what it shows for (`kind:`, `has:`, `single`, `dir`, `file`); a command
+  with forms gives the palette and keys an entry per item (the tags
+  plugin's pinned tags); the desktop's `Exec` grammar was read for
+  applications (`apps.rs`).
+- **"Action" meant two things.** What one chooses to run (the Keyboard
+  page's "Every action and its keys", the address field's Actions) and
+  the work Activity shows running (Cancel all actions, An action needs an
+  answer). The second is now an **operation**; General's section of
+  Activity's settings is headed Activity.
+
+## Decision
+
+1. **A plugin of its own, `custom-actions`** (title Custom actions),
+   asking for programs, on by default. It depends on no other plugin; Run
+   Command… stays what it is, a line typed for a shell.
+2. **A command line is the desktop's `Exec` grammar, and no shell reads
+   it** (`skwir_platform::exec::Line`). Its words are the program and its
+   arguments; a field code stands for whole arguments: `%F` (and `%U`,
+   URIs) every chosen path in one run, `%f` (and `%u`) one run per file.
+   A name, whatever it holds (quotes, `$(…)`, a newline, bytes that are
+   not UTF-8), reaches the program as one argument and never becomes a
+   command. A typed line is read strictly (`Line::typed`): quotes closed;
+   one file code at most, outside quotes, `%F` and `%U` arguments of their
+   own; no other code (`%i`, `%c`, `%k` and the deprecated ones mean
+   nothing to an action); `%%` a percent sign; what a shell would read
+   (`| > < ; & $ \` * ? ~ # ( )`) quoted, or the line run as
+   `sh -c "…" sh %F`, said in the refusal. An action on files names them;
+   nothing is appended unasked. On a folder's background `%f` is the
+   folder. An application's entry is read as the desktop reads it
+   (`Line::desktop`: lenient, the files appended where it names none),
+   through the same expansion.
+3. **The actions are a list setting, `custom-actions.actions`**, in
+   General › Custom actions: a label, the line, what it applies to (files,
+   folders, both, the folder's background), how many (any, one, several),
+   types (kinds, MIME types, `.ext`, checked by the menus' own matcher,
+   `mime::names_types`, so they can add no other token to a `when`), how
+   it runs (in the background, in a terminal, its output copied), the
+   menu's group (ADR-099's, Open by default), a submenu of the user's
+   naming, on or off (the row's tick). The list's order is the menu's.
+   Every action has an id, which forms and keys name it by: the dialog
+   makes one, a hand-written file gives one.
+4. **One command, a form per action.** `custom-actions.run { action }`
+   acts (an agent asks first, ADR-044), is offered in no other program's
+   dialog and no viewer, and has one form per action on, so the palette,
+   the Keyboard page and a key's binding (`args = {action}`) reach each.
+   A key or the palette asks no `when`: the command checks what the action
+   applies to, how many and which types, and says so when they do not
+   hold. `custom-actions.list` answers the actions as data.
+5. **The menus.** One item per action on, its label as written, where its
+   group puts it, in its submenu if named; replaced whole when the list
+   changes. A file's action for one item is in the preview's menu too.
+   What cannot run on this system (a terminal off Linux) is not shown.
+6. **Running.** The paths and the folder are taken when the action is
+   asked, then run off the window's thread in their lane: the folder the
+   paths share, else the one shown. In the background: started detached,
+   `%f`'s runs in turns, a failure told. In a terminal (Linux): the
+   terminal stays open on the user's shell once it ends; `%f` is refused
+   there. Copying the output: run with a bound in time (30 s) and size (1
+   MiB), `%f`'s runs one after another, their output joined; what failed
+   is told with what it wrote to its errors. Never a plan, never undone:
+   what a program does is its own (as Open With and Run Command…).
+7. **Other file managers' actions are read where they keep them**, the
+   user's own folders alone (the system's mostly repeat what Skwir does
+   and are often compiled plugins): Dolphin's service menus, Nemo's
+   actions, Thunar's custom actions, Nautilus's scripts, each read into
+   the same action; what one asks that Skwir cannot honour leaves it out,
+   saying why. They are listed in Settings by file manager, each with its
+   tick, and read again when the window comes to the front.
+8. **What is said.** Labels and submenus are the user's, shown as
+   written (`Words::name_alone`); a form says the action by name in a
+   message of its own; no label is made from an id.
+
+## Consequences
+
+- The palette, keys, F1, scripts and agents reach every action through
+  one command; an agent's question names the action.
+- Two grammars meet the user: Run Command… speaks the shell, an action
+  speaks `Exec`. The refusal of what a shell would read says how to run a
+  shell.
+- An action is as trusted as the settings file: an agent changing the
+  settings is asked first (ADR-044), as for a key bound to Run Command….
+
+## Rejected
+
+- **A template substituted into a shell string (`code {paths}`)**: a name
+  holding `$(…)` or `;` would run.
+- **One command per action**: commands are withdrawn by owner alone, and
+  a key bound to one registered later waits for another change to wake;
+  forms of one command have neither problem.
+- **The system's service menus**: they repeat Skwir's own features (Ark's
+  compress, Konsole's terminal) and are often plugins Skwir cannot run.
