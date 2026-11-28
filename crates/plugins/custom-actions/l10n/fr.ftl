@@ -43,6 +43,12 @@ custom_actions_ended = le programme s’est terminé avec le code de sortie { $s
 custom_actions_ended_saying = le programme s’est terminé avec le code de sortie { $status } : { $errors }
 
 # draft
+custom_actions_ends_close = Fermer le terminal
+
+# draft
+custom_actions_ends_keep = Le garder ouvert
+
+# draft
 custom_actions_failed = Échec de { $action } : { $error }
 
 # draft
@@ -53,6 +59,12 @@ custom_actions_field_count = Nombre d’éléments
 
 # draft
 custom_actions_field_enabled = Affichée dans les menus
+
+# draft
+custom_actions_field_ends = À la fin
+
+# draft
+custom_actions_field_ends_description = Le fermer quand un programme n’a plus rien à dire (un éditeur quitté), le garder ouvert pour lire ce qu’il a écrit.
 
 # draft
 custom_actions_field_group = Groupe du menu
@@ -244,7 +256,7 @@ custom_actions_line_writing = Écriture
 custom_actions_list = Lister les actions personnalisées
 
 # draft
-custom_actions_list_description = Les actions personnalisées qui peuvent s’exécuter, dans leur ordre, les vôtres d’abord, puis celles que gardent d’autres gestionnaires de fichiers : pour chacune son `id`, son `label`, sa `line` de commande, ce à quoi elle s’applique (`applies` : files, folders, both, here), son `count` (any, one, several), ses `types`, sa façon de s’exécuter (`runs` : background, terminal, output), son `group` de menu, son `submenu` et si elle est activée (`enabled`)
+custom_actions_list_description = Les actions personnalisées qui peuvent s’exécuter, dans leur ordre, les vôtres d’abord, puis celles que gardent d’autres gestionnaires de fichiers : pour chacune son `id`, son `label`, sa `line` de commande, ce à quoi elle s’applique (`applies` : files, folders, both, here), son `count` (any, one, several), ses `types`, sa façon de s’exécuter (`runs` : background, terminal, output), ce que fait son terminal une fois qu’elle se termine (`ends` : close, keep), son `group` de menu, son `submenu` et si elle est activée (`enabled`)
 
 # draft
 custom_actions_names_no_files = la commande ne nomme aucun fichier : ajoutez %F pour tous, ou %f pour la lancer une fois pour chacun

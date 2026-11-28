@@ -3520,7 +3520,13 @@ form_save_there_already = { $name } existe déjà ici : à l’enregistrement, 
 form_save_whole_path = Tapez le chemin complet du dossier, depuis la racine ou depuis ~
 
 # draft
+form_secret_forget = Oublier
+
+# draft
 form_secret_kept = Déjà enregistré : tapez-en un autre pour le remplacer
+
+# draft
+form_secret_not_set = Non défini
 
 # draft
 form_suggestions = Suggestions

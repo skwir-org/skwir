@@ -43,6 +43,12 @@ custom_actions_ended = il programma è terminato con il codice di uscita { $stat
 custom_actions_ended_saying = il programma è terminato con il codice di uscita { $status }: { $errors }
 
 # draft
+custom_actions_ends_close = Chiudi il terminale
+
+# draft
+custom_actions_ends_keep = Tienilo aperto
+
+# draft
 custom_actions_failed = Esecuzione di { $action } non riuscita: { $error }
 
 # draft
@@ -53,6 +59,12 @@ custom_actions_field_count = Numero di elementi
 
 # draft
 custom_actions_field_enabled = Mostrata nei menu
+
+# draft
+custom_actions_field_ends = Al termine
+
+# draft
+custom_actions_field_ends_description = Chiudilo quando un programma non ha più nulla da dire (un editor chiuso), tienilo aperto per leggere ciò che ha scritto.
 
 # draft
 custom_actions_field_group = Gruppo del menu
@@ -244,7 +256,7 @@ custom_actions_line_writing = Scrittura
 custom_actions_list = Elenca le azioni personalizzate
 
 # draft
-custom_actions_list_description = Le azioni personalizzate che possono essere eseguite, nel loro ordine, prima le tue, poi quelle conservate da altri gestori di file: per ognuna `id`, `label`, la `line` di comando, a cosa si applica (`applies`: files, folders, both, here), `count` (any, one, several), `types`, come viene eseguita (`runs`: background, terminal, output), il `group` del menu, il `submenu` e se è attiva (`enabled`)
+custom_actions_list_description = Le azioni personalizzate che possono essere eseguite, nel loro ordine, prima le tue, poi quelle conservate da altri gestori di file: per ognuna `id`, `label`, la `line` di comando, a cosa si applica (`applies`: files, folders, both, here), `count` (any, one, several), `types`, come viene eseguita (`runs`: background, terminal, output), cosa fa il suo terminale quando termina (`ends`: close, keep), il `group` del menu, il `submenu` e se è attiva (`enabled`)
 
 # draft
 custom_actions_names_no_files = il comando non indica alcun file: aggiungi %F per tutti, o %f per eseguirlo una volta per ciascuno

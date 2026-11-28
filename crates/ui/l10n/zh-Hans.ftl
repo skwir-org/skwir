@@ -3366,7 +3366,13 @@ form_save_there_already = { $name }已存在：保存时会询问是否替换
 form_save_whole_path = 请输入文件夹的完整路径，从最顶层或 ~ 开始
 
 # draft
+form_secret_forget = 清除
+
+# draft
 form_secret_kept = 已保存：输入新的内容即可替换
+
+# draft
+form_secret_not_set = 未设置
 
 # draft
 form_suggestions = 建议

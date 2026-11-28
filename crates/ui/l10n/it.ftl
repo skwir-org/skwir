@@ -3530,7 +3530,13 @@ form_save_there_already = { $name } esiste già: salvando verrà chiesto se sost
 form_save_whole_path = Digita il percorso completo della cartella, dalla radice o da ~
 
 # draft
+form_secret_forget = Dimentica
+
+# draft
 form_secret_kept = Conservata: digitane un’altra per sostituirla
+
+# draft
+form_secret_not_set = Non impostato
 
 # draft
 form_suggestions = Suggerimenti

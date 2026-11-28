@@ -43,6 +43,12 @@ custom_actions_ended = 程序已结束，退出状态码为 { $status }
 custom_actions_ended_saying = 程序已结束，退出状态码为 { $status }：{ $errors }
 
 # draft
+custom_actions_ends_close = 关闭终端
+
+# draft
+custom_actions_ends_keep = 保持打开
+
+# draft
 custom_actions_failed = { $action }未能运行：{ $error }
 
 # draft
@@ -53,6 +59,12 @@ custom_actions_field_count = 项目数量
 
 # draft
 custom_actions_field_enabled = 在菜单中显示
+
+# draft
+custom_actions_field_ends = 结束时
+
+# draft
+custom_actions_field_ends_description = 程序已无更多输出时（如退出编辑器）关闭终端，需要阅读其输出时保持打开。
 
 # draft
 custom_actions_field_group = 菜单分组
@@ -244,7 +256,7 @@ custom_actions_line_writing = 写法
 custom_actions_list = 列出自定义动作
 
 # draft
-custom_actions_list_description = 可以运行的自定义动作，按其顺序排列，先是您的，然后是其他文件管理器保存的：每个动作的 `id`、`label`、命令 `line`、适用对象 `applies`（files、folders、both、here）、`count`（any、one、several）、`types`、运行方式 `runs`（background、terminal、output）、菜单分组 `group`、`submenu` 以及是否启用 `enabled`
+custom_actions_list_description = 可以运行的自定义动作，按其顺序排列，先是您的，然后是其他文件管理器保存的：每个动作的 `id`、`label`、命令 `line`、适用对象 `applies`（files、folders、both、here）、`count`（any、one、several）、`types`、运行方式 `runs`（background、terminal、output）、结束后其终端的处理方式 `ends`（close、keep）、菜单分组 `group`、`submenu` 以及是否启用 `enabled`
 
 # draft
 custom_actions_names_no_files = 该命令未指定任何文件：添加 %F 传入全部文件，或添加 %f 为每个文件各运行一次
