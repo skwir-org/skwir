@@ -4,6 +4,15 @@
 custom_actions_add = Aggiungi azione
 
 # draft
+custom_actions_add_command = Aggiungi un’azione personalizzata per la selezione
+
+# draft
+custom_actions_add_command_description = Apri nelle Impostazioni il modulo di una nuova azione personalizzata, con ciò per cui compare e i suoi tipi compilati da `entries`, altrimenti dalla selezione del pannello
+
+# draft
+custom_actions_add_menu = Aggiungi azione personalizzata…
+
+# draft
 custom_actions_applies_both = File e cartelle
 
 # draft

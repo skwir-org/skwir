@@ -6820,6 +6820,9 @@ settings_intro_appearance = How Skwir looks.
 # What a page of the settings window says under its title.
 settings_intro_changed = Every setting that differs from its default and every plugin turned on or off from how Skwir comes, each with its way back.
 
+# What a page of the settings window says under its title. Open With › Add Custom Action… is a menu's submenu and item, as the menu names them.
+settings_intro_custom_actions = Your own programs, run on what is chosen from its menu, the palette or a key, and the actions other file managers keep for you. Open With › Add Custom Action… starts one for what is selected.
+
 # What a page of the settings window says under its title.
 settings_intro_exclusions = The files and folders Skwir leaves out: of searches, tag counts and the timeline below the folder they look in, and of what agents, plugins from outside Skwir and models see. Skwir's own come in categories, each with its switch; tick or untick each, or add yours. The indexes Skwir can tell keep your Secrets out too (Index).
 
@@ -7205,6 +7208,9 @@ settings_title_bar_description_more = System: the system's title bar, or one of 
 
 # A page of the settings window, as its list and its header name it.
 settings_title_changed = Changed by you
+
+# A page of the settings window, as its list and its header name it: the user's own programs, run from the menus.
+settings_title_custom_actions = Custom actions
 
 # A page of the settings window, as its list and its header name it.
 settings_title_exclusions = Exclusions

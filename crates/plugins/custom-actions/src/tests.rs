@@ -431,3 +431,28 @@ fn a_key_and_an_agent_reach_an_action_by_its_id() {
     assert_eq!(listed[0]["line"], "code %F");
     assert_eq!(listed[0]["applies"], "both");
 }
+
+#[test]
+fn open_with_offers_to_add_an_action_whatever_the_list_holds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    let offered = |app: &App| {
+        app.registry
+            .menus
+            .all()
+            .iter()
+            .filter(|m| &*m.command.name == ADD)
+            .map(|m| m.submenu.as_ref().map(|s| s.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(offered(&app), [Some("open_with".into())]);
+    // The list's items are put in place whole: it stays.
+    with_actions(
+        &app,
+        &plugin,
+        vec![record("a1", "Open in Code", "code %F", &[])],
+    );
+    assert_eq!(offered(&app), [Some("open_with".into())]);
+}

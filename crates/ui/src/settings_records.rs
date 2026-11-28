@@ -674,6 +674,38 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A new record of `key`, its fields filled as `prefill` says by their
+    /// keys (Open With › Add Custom Action…: the selection's types); a
+    /// draft already open is left as it is.
+    pub(crate) fn add_record_with(
+        &mut self,
+        key: &str,
+        prefill: &serde_json::Map<String, serde_json::Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.drafts.contains_key(key) {
+            return;
+        }
+        self.edit_record(key, None, window, cx);
+        let Some(draft) = self.drafts.get_mut(key) else {
+            return;
+        };
+        for (field, input) in &mut draft.fields {
+            match (input, prefill.get(&field.key)) {
+                (FieldInput::Text(input), Some(serde_json::Value::String(text))) => {
+                    input.update(cx, |input, cx| input.set_text(text.clone(), cx));
+                }
+                (FieldInput::Choice(chosen), Some(serde_json::Value::String(value))) => {
+                    value.clone_into(chosen);
+                }
+                (FieldInput::Toggle(on), Some(serde_json::Value::Bool(value))) => *on = *value,
+                _ => {}
+            }
+        }
+        cx.notify();
+    }
+
     /// Choose `value` for the choice of field `index`.
     pub(crate) fn choose_in_draft(
         &mut self,

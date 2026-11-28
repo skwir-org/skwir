@@ -2648,9 +2648,6 @@ settings_section_code = Code
 settings_section_commands = Commandes
 
 # draft
-settings_section_custom_actions = Actions personnalisées
-
-# draft
 settings_section_documents = Documents
 
 # draft

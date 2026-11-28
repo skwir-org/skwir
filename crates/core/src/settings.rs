@@ -65,6 +65,9 @@ pub mod page {
     /// which folders they keep current, and whether Skwir starts them;
     /// Phase 7's indexes join it.
     pub const INDEX: &str = "index";
+    /// The user's own programs in the menus, and those other file managers
+    /// keep (ADR-152).
+    pub const CUSTOM_ACTIONS: &str = "custom_actions";
     pub const KEYBOARD: &str = "keyboard";
 }
 
@@ -140,13 +143,6 @@ pub mod section {
         crate::words!(
             settings_section_activity = "Activity",
             note = "A heading of a section of the settings."
-        )
-    });
-    /// The user's own programs in the menus (ADR-152).
-    pub const CUSTOM_ACTIONS: Section = Section::new("custom_actions", || {
-        crate::words!(
-            settings_section_custom_actions = "Custom actions",
-            note = "A heading of a section of the settings: the user's own programs, run from the menus."
         )
     });
     // Folders and views.

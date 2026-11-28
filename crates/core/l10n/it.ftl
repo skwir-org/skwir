@@ -2631,9 +2631,6 @@ settings_section_code = Codice
 settings_section_commands = Comandi
 
 # draft
-settings_section_custom_actions = Azioni personalizzate
-
-# draft
 settings_section_documents = Documenti
 
 # draft

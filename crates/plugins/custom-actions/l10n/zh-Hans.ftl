@@ -4,6 +4,15 @@
 custom_actions_add = 添加动作
 
 # draft
+custom_actions_add_command = 为所选内容添加自定义动作
+
+# draft
+custom_actions_add_command_description = 在设置中打开新自定义动作的表单，其显示对象和类型根据 `entries` 填写，未提供时根据窗格中的所选内容填写
+
+# draft
+custom_actions_add_menu = 添加自定义动作…
+
+# draft
 custom_actions_applies_both = 文件和文件夹
 
 # draft

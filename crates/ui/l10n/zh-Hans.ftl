@@ -7332,6 +7332,9 @@ settings_intro_appearance = Skwir 的外观。
 settings_intro_changed = 与默认值不同的每项设置，以及相对于 Skwir 的默认状态被开启或关闭的每个插件，各自附有恢复的方式。
 
 # draft
+settings_intro_custom_actions = 您自己的程序，可从所选内容的菜单、命令面板或快捷键运行，以及其他文件管理器为您保存的动作。“打开方式 › 添加自定义动作…”可为所选内容新建一个。
+
+# draft
 settings_intro_exclusions = Skwir 排除的文件和文件夹：在所查找文件夹之下的搜索、标签计数和时间线不包含它们，智能体、外部插件和模型也看不到它们。Skwir 自带的排除项分为若干类别，各有开关；可逐一勾选或取消勾选，或添加您自己的排除项。Skwir 能够告知的索引也会将您的机密信息排除在外（见“索引”页面）。
 
 # draft
@@ -7755,6 +7758,9 @@ settings_title_bar_description_more = “系统”：使用系统的标题栏，
 
 # draft
 settings_title_changed = 由您更改
+
+# draft
+settings_title_custom_actions = 自定义动作
 
 # draft
 settings_title_exclusions = 排除项

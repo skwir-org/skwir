@@ -7611,6 +7611,9 @@ settings_intro_appearance = L’apparence de Skwir.
 settings_intro_changed = Chaque paramètre qui diffère de sa valeur par défaut et chaque module activé ou désactivé par rapport à Skwir tel qu’il est livré, chacun avec son moyen d’y revenir.
 
 # draft
+settings_intro_custom_actions = Vos propres programmes, exécutés sur ce qui est choisi depuis son menu, la palette ou un raccourci, et les actions que d’autres gestionnaires de fichiers gardent pour vous. Ouvrir avec › Ajouter une action personnalisée… en commence une pour ce qui est sélectionné.
+
+# draft
 settings_intro_exclusions = Les fichiers et dossiers que Skwir laisse de côté : dans les recherches, le décompte des étiquettes et la chronologie, sous le dossier où ils cherchent, et dans ce que voient les agents, les modules externes à Skwir et les modèles d’IA. Les exclusions de Skwir sont rangées par catégories, chacune avec son interrupteur ; cochez ou décochez chacune, ou ajoutez les vôtres. Vos Secrets sont aussi tenus hors des index auxquels Skwir peut les signaler (Index).
 
 # draft
@@ -8037,6 +8040,9 @@ settings_title_bar_description_more = Système : la barre de titre du système,
 
 # draft
 settings_title_changed = Modifiés par vous
+
+# draft
+settings_title_custom_actions = Actions personnalisées
 
 # draft
 settings_title_exclusions = Exclusions

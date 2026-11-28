@@ -4,6 +4,15 @@
 custom_actions_add = Ajouter une action
 
 # draft
+custom_actions_add_command = Ajouter une action personnalisée pour la sélection
+
+# draft
+custom_actions_add_command_description = Ouvrir dans les Paramètres le formulaire d’une nouvelle action personnalisée, ce pour quoi elle s’affiche et ses types remplis d’après `entries`, sinon d’après la sélection du panneau
+
+# draft
+custom_actions_add_menu = Ajouter une action personnalisée…
+
+# draft
 custom_actions_applies_both = Fichiers et dossiers
 
 # draft

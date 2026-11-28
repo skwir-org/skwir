@@ -676,6 +676,10 @@ mod args {
         /// `searches` (by default) or `agents`, its Secrets unfolded.
         #[serde(default)]
         role: Option<String>,
+        /// With `key` a list, a new record's form, its fields filled as
+        /// given by their keys (`{ "types": "image" }`).
+        #[serde(default)]
+        add: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Deserialize, JsonSchema)]

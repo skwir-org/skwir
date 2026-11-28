@@ -45,6 +45,8 @@ const OFF_KEY: &str = "custom-actions.managers_off";
 const FOUND_LIST: &str = "custom-actions.found_list";
 const FOUND_TICK: &str = "custom-actions.found_tick";
 const FOUND_FOLLOW: &str = "custom-actions.found_follow";
+/// Starts a new action for what is selected.
+const ADD: &str = "custom-actions.add";
 
 /// Whether other file managers' actions are read here: their folders are
 /// the freedesktop's, which macOS and Windows have none of.
@@ -71,6 +73,16 @@ struct RunArgs {
     /// What it runs on, by absolute path: the pane's selection when
     /// omitted, or for an action of a folder's background the folder the
     /// pane shows.
+    #[serde(default)]
+    entries: Vec<EntryArg>,
+    #[serde(default)]
+    pane: Option<PaneId>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct AddArgs {
+    /// What the new action is for, by absolute path: the pane's selection
+    /// when omitted.
     #[serde(default)]
     entries: Vec<EntryArg>,
     #[serde(default)]
@@ -158,7 +170,10 @@ impl State {
     /// as it stands, in place of those before.
     fn publish(&self, app: &App) {
         let actions = self.all(app);
-        app.registry.menus.replace_owner(ID, menus::items(&actions));
+        // The plugin's items are put in place whole: its own among them.
+        let mut items = vec![add_item()];
+        items.extend(menus::items(&actions));
+        app.registry.menus.replace_owner(ID, items);
         app.commands.set_forms(ID, RUN, menus::forms(&actions));
     }
 
@@ -342,6 +357,25 @@ impl Plugin for CustomActionsPlugin {
                 move |_, app| Ok(Outcome::Value(listed(&state.all(app)))),
             )
             .data();
+        app.commands
+            .register::<AddArgs, _>(
+                ID,
+                Topic::Files,
+                ADD,
+                words!(custom_actions_add_command = "Add a custom action for the selection"),
+                words!(
+                    custom_actions_add_command_description = "Open a new custom action's form in Settings, what it shows for and its types filled from `entries`, else the pane's selection"
+                ),
+                |a, app| {
+                    let prefill = prefill(app, a.pane, a.entries);
+                    app.request_front(skwir_core::command::Invocation::with_args(
+                        "ui.settings",
+                        &serde_json::json!({ "key": ACTIONS_KEY, "add": prefill }),
+                    ));
+                    Ok(Outcome::Done)
+                },
+            )
+            .shows();
         if READS_OTHERS {
             let state = Arc::clone(&self.state);
             app.commands
@@ -418,6 +452,87 @@ impl Plugin for CustomActionsPlugin {
     }
 }
 
+/// Open With › Add Custom Action…, beside Run Command…: another way to
+/// hand the selection to a program (ADR-099's open group).
+fn add_item() -> skwir_core::registry::MenuItem {
+    skwir_core::registry::MenuItem::new(
+        "context",
+        words!(
+            custom_actions_add_menu = "Add Custom Action…",
+            note = "An item of Open With, a file's submenu: starts a custom action for what is selected, in Settings."
+        ),
+        "plus",
+        9,
+        skwir_core::command::Invocation::new(ADD),
+    )
+    .when("selection !place")
+    .submenu(skwir_core::registry::submenus::open_with())
+}
+
+/// What a new action for what `pane` has selected starts with: what it
+/// shows for, and the one type its files share, else the one kind they
+/// share (as the menus' `kind:` reads them). Nothing for what no pane lists.
+fn prefill(
+    app: &App,
+    pane: Option<PaneId>,
+    entries: Vec<EntryArg>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut fill = serde_json::Map::new();
+    let pane = app.pane_or_active(pane);
+    let Ok(refs) = app.targets(Some(pane), entries) else {
+        return fill;
+    };
+    let typed: Vec<(std::ffi::OsString, Option<&'static str>)> = {
+        let ws = app.workspace.read();
+        let Some(listed) = ws.pane(pane) else {
+            return fill;
+        };
+        refs.iter()
+            .filter_map(|r| listed.entry_at(r.id, &r.path))
+            .map(|e| (e.type_name().to_owned(), e.inode_type()))
+            .collect()
+    };
+    if typed.is_empty() {
+        return fill;
+    }
+    let folders = typed
+        .iter()
+        .filter(|(_, inode)| *inode == Some("inode/directory"))
+        .count();
+    let applies = match folders {
+        0 => "files",
+        n if n == typed.len() => "folders",
+        _ => "both",
+    };
+    fill.insert("applies".into(), applies.into());
+    if folders > 0 || typed.iter().any(|(_, inode)| inode.is_some()) {
+        return fill;
+    }
+    let mimes: Option<Vec<skwir_platform::mime::Mime>> =
+        skwir_platform::mime::by_names(typed.iter().map(|(name, _)| name.as_os_str()))
+            .into_iter()
+            .collect();
+    let Some(mimes) = mimes.filter(|m| !m.is_empty()) else {
+        return fill;
+    };
+    let shared = if mimes.iter().all(|m| *m == mimes[0]) {
+        Some(mimes[0].as_str().to_owned())
+    } else {
+        skwir_platform::mime::kinds(&mimes[0])
+            .into_iter()
+            .find(|kind| {
+                mimes
+                    .iter()
+                    .all(|m| skwir_platform::mime::is_kind(m, *kind))
+            })
+            .map(|kind| kind.name().to_owned())
+    };
+    if let Some(shared) = shared {
+        fill.insert("types".into(), shared.into());
+    }
+    fill
+}
+
 /// What lists other file managers' actions in Settings, and what keeps
 /// which are off.
 fn declare_others(app: &App, source: &RecordSource) {
@@ -469,8 +584,7 @@ fn declare_others(app: &App, source: &RecordSource) {
                 ),
             ],
         )
-        .page(skwir_core::settings::page::GENERAL)
-        .section(skwir_core::settings::section::CUSTOM_ACTIONS)
+        .page(skwir_core::settings::page::CUSTOM_ACTIONS)
         .records_kept_by(source.clone()),
     );
 }
@@ -672,8 +786,7 @@ fn setting() -> SettingSpec {
         words!(custom_actions_add = "Add action", note = "The button that adds a custom action to the list."),
         fields,
     )
-    .page(skwir_core::settings::page::GENERAL)
-    .section(skwir_core::settings::section::CUSTOM_ACTIONS)
+    .page(skwir_core::settings::page::CUSTOM_ACTIONS)
     .validate_with(|value, _| action::check(value))
 }
 

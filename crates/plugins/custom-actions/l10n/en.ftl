@@ -3,6 +3,13 @@
 # The button that adds a custom action to the list.
 custom_actions_add = Add action
 
+custom_actions_add_command = Add a custom action for the selection
+
+custom_actions_add_command_description = Open a new custom action's form in Settings, what it shows for and its types filled from `entries`, else the pane's selection
+
+# An item of Open With, a file's submenu: starts a custom action for what is selected, in Settings.
+custom_actions_add_menu = Add Custom Action…
+
 custom_actions_applies_both = Files and folders
 
 custom_actions_applies_files = Files

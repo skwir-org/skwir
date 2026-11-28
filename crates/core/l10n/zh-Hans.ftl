@@ -2598,9 +2598,6 @@ settings_section_code = 代码
 settings_section_commands = 命令
 
 # draft
-settings_section_custom_actions = 自定义动作
-
-# draft
 settings_section_documents = 文档
 
 # draft

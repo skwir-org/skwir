@@ -3008,6 +3008,9 @@ pub enum Page {
     /// the way to Exclusions.
     Index,
     Plugins,
+    /// The user's own programs in the menus (ADR-152), listed while its
+    /// plugin is on.
+    CustomActions,
     Keyboard,
     Changed,
     Plugin(String),
@@ -3129,7 +3132,7 @@ impl Builtin {
 
 /// The dialog's own pages, by subject, in the sidebar's order; plugins'
 /// follow.
-static BUILTIN: [Builtin; 14] = [
+static BUILTIN: [Builtin; 15] = [
     Builtin {
         page: Page::General,
         name: page::GENERAL,
@@ -3156,7 +3159,6 @@ static BUILTIN: [Builtin; 14] = [
             section::ADDRESS,
             section::DRAG_AND_DROP,
             section::ACTIVITY,
-            section::CUSTOM_ACTIONS,
         ],
     },
     Builtin {
@@ -3401,6 +3403,27 @@ static BUILTIN: [Builtin; 14] = [
             )
         },
         when_used: false,
+        sections: &[],
+    },
+    Builtin {
+        page: Page::CustomActions,
+        name: page::CUSTOM_ACTIONS,
+        owner: None,
+        title: || {
+            words!(
+                settings_title_custom_actions = "Custom actions",
+                note = "A page of the settings window, as its list and its header name it: the user's own programs, run from the menus."
+            )
+        },
+        icon: "command",
+        intro: || {
+            words!(
+                settings_intro_custom_actions = "Your own programs, run on what is chosen from its menu, the palette or a key, and the actions other file managers keep for you. Open With › Add Custom Action… starts one for what is selected.",
+                note = "What a page of the settings window says under its title. Open With › Add Custom Action… is a menu's submenu and item, as the menu names them."
+            )
+        },
+        // Listed while the custom actions' plugin is on.
+        when_used: true,
         sections: &[],
     },
     Builtin {
@@ -5040,6 +5063,10 @@ impl SettingsView {
                 self.scroll_to = Some(key.to_owned());
                 // Shown whether its page is folded or not.
                 self.revealed.insert(key.to_owned());
+                // A new record of a list, its fields as given.
+                if let Some(prefill) = target.get("add").and_then(serde_json::Value::as_object) {
+                    self.add_record_with(key, prefill, window, cx);
+                }
             }
         } else if let Some(name) = text("page") {
             match Page::parse(name) {
@@ -6024,6 +6051,7 @@ mod tests {
             page::PRIVACY,
             page::EXCLUSIONS,
             page::INDEX,
+            page::CUSTOM_ACTIONS,
             page::KEYBOARD,
         ] {
             let spec =
