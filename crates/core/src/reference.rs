@@ -45,6 +45,12 @@ pub struct Reference {
     /// a template, `\\` in a pattern, `$$` in a replacement).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub escapes: Vec<String>,
+    /// What parts of a list are written between (`,` in `image, .gpx`):
+    /// a part begins at the field's start and after each, its spaces
+    /// aside, and what is typed of it is offered to go on with, as a part
+    /// begun by a sign of `starts` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub separators: Vec<String>,
 }
 
 /// What a field offers as it is typed ([`Reference::offered`]): the part
@@ -75,6 +81,10 @@ pub struct Group {
     )]
     #[schemars(with = "Vec<Words>")]
     pub notes: Vec<Words>,
+    /// Its items are offered as the field is typed, never listed whole:
+    /// too many to read through (the types the desktop knows).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offered_only: bool,
 }
 
 /// One thing the field reads. As data ([`ItemData`]), an item puts what
@@ -175,6 +185,7 @@ impl Reference {
             groups: Vec::new(),
             starts: Vec::new(),
             escapes: Vec::new(),
+            separators: Vec::new(),
         }
     }
 
@@ -193,6 +204,14 @@ impl Reference {
         self
     }
 
+    /// A list whose parts are written between `separators`, each offered
+    /// to go on with as it is typed (see [`Reference::separators`]).
+    #[must_use]
+    pub fn separated(mut self, separators: &[&str]) -> Self {
+        self.separators = separators.iter().map(|s| (*s).to_owned()).collect();
+        self
+    }
+
     /// What `text` offers with its caret at `caret`: the part begun by the
     /// last sign of `starts` before the caret that no escape writes, and
     /// the items whose `inserts` go on with what is typed of it (longer
@@ -203,7 +222,9 @@ impl Reference {
     /// the caret: `{n|ame}`), which the caret only passes through.
     pub fn offered(&self, text: &str, caret: usize) -> Option<Offered> {
         let caret = floor_boundary(text, caret);
-        let start = self.part_begun(&text[..caret])?;
+        let start = self
+            .part_begun(&text[..caret])
+            .or_else(|| self.part_listed(&text[..caret]))?;
         let (typed, after) = (&text[start..caret], &text[caret..]);
         let parts = || {
             self.items()
@@ -226,6 +247,26 @@ impl Reference {
             range: start..end,
             items,
         })
+    }
+
+    /// Where the part of a list typed in `before` starts: after the last of
+    /// `separators`, else at the field's start, its spaces aside; `None`
+    /// for what is no list, or no part begun.
+    fn part_listed(&self, before: &str) -> Option<usize> {
+        if self.separators.is_empty() {
+            return None;
+        }
+        let after = self
+            .separators
+            .iter()
+            .filter(|sign| !sign.is_empty())
+            .filter_map(|sign| before.rfind(sign.as_str()).map(|at| at + sign.len()))
+            .max()
+            .unwrap_or(0);
+        let spaces = before[after..].len() - before[after..].trim_start().len();
+        // Nothing typed of it yet offers nothing: a list may know a
+        // thousand.
+        (after + spaces < before.len()).then_some(after + spaces)
     }
 
     /// Where the last part begun in `before` starts: a sign of `starts`
@@ -309,7 +350,16 @@ impl Group {
             title: title.into(),
             items: Vec::new(),
             notes: Vec::new(),
+            offered_only: false,
         }
+    }
+
+    /// Offered as the field is typed, never listed whole (see
+    /// [`Group::offered_only`]).
+    #[must_use]
+    pub fn offered_only(mut self) -> Self {
+        self.offered_only = true;
+        self
     }
 
     #[must_use]
@@ -450,6 +500,38 @@ pub fn regex_pattern() -> Group {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_list_offers_to_go_on_with_the_part_typed() {
+        let list = Reference::new(Words::as_written("Types"))
+            .separated(&[","])
+            .group(
+                Group::new(Words::as_written("Kinds"))
+                    .item(Item::new("image", Words::as_written("Images")))
+                    .item(Item::new("audio", Words::as_written("Audio"))),
+            )
+            .group(
+                Group::new(Words::as_written("Known"))
+                    .offered_only()
+                    .item(Item::new("image/png", Words::as_written("PNG"))),
+            );
+        let offered = |text: &str| {
+            list.offered(text, text.len()).map(|o| {
+                let names: Vec<&str> = o
+                    .items
+                    .iter()
+                    .map(|&(g, i)| list.item(g, i).unwrap().written.as_str())
+                    .collect();
+                (o.range, names.join(" "))
+            })
+        };
+        assert_eq!(offered("im"), Some((0..2, "image image/png".into())));
+        assert_eq!(offered("audio, im"), Some((7..9, "image image/png".into())));
+        assert_eq!(offered("audio,au"), Some((6..8, "audio".into())));
+        assert_eq!(offered("image"), None, "a part already whole");
+        assert_eq!(offered("audio, "), None, "nothing typed of the next");
+    }
+
     use super::*;
 
     /// Every sign the pattern group puts at a caret is one the crate

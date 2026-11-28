@@ -16,6 +16,7 @@
 mod action;
 mod menus;
 mod others;
+mod references;
 mod run;
 
 use action::{Action, TERMINAL_RUNS};
@@ -135,6 +136,9 @@ struct State {
     source: RecordSource,
     /// Where they are read: the user's folders, but in a test.
     dirs: Option<others::Dirs>,
+    /// The types the desktop knows, read on a worker once: what the types
+    /// field offers as it is typed.
+    known: std::sync::OnceLock<Vec<String>>,
 }
 
 impl Default for State {
@@ -144,6 +148,7 @@ impl Default for State {
             found: parking_lot::RwLock::default(),
             source: RecordSource::new(FOUND_LIST, "", "", ""),
             dirs: None,
+            known: std::sync::OnceLock::new(),
         }
     }
 }
@@ -316,7 +321,22 @@ impl Plugin for CustomActionsPlugin {
         skwir_core::permissions::Capabilities::of(&[Capability::Programs])
     }
     fn register(&self, app: &App) {
-        app.settings.declare(setting());
+        app.settings.declare(setting(&self.state));
+        // The types the desktop knows, read where reading waits for no one.
+        let state = Arc::clone(&self.state);
+        app.scheduler.spawn(
+            skwir_core::scheduler::Priority::Background,
+            "custom-actions.known_types",
+            app.lifetime().child(),
+            move || {
+                state.known.get_or_init(|| {
+                    skwir_platform::mime::known()
+                        .into_iter()
+                        .map(|m| m.0)
+                        .collect()
+                });
+            },
+        );
         if READS_OTHERS {
             declare_others(app, &self.state.source);
         }
@@ -641,8 +661,9 @@ fn listed(actions: &[Action]) -> serde_json::Value {
     )
 }
 
-/// The list setting, in General › Custom actions.
-fn setting() -> SettingSpec {
+/// The list setting, on Settings' Custom actions page.
+fn setting(state: &Arc<State>) -> SettingSpec {
+    let known = Arc::clone(state);
     let mut runs = vec![(
         "background",
         words!(
@@ -689,7 +710,8 @@ fn setting() -> SettingSpec {
                 note = "An example of a command line: a program and the field code %F, kept as written (the program's name may be translated)."
             ),
         )
-        .required(),
+        .required()
+        .reference_with(|| Some(references::line())),
         RecordField::choice(
             "applies",
             words!(custom_actions_field_applies = "Shows for", note = "What a custom action is shown for in the menus."),
@@ -729,7 +751,13 @@ fn setting() -> SettingSpec {
                 custom_actions_field_types_placeholder = "image, .gpx, application/pdf",
                 note = "An example of types: a kind (image), an extension and a MIME type, kept as written."
             ),
-        ),
+        )
+        // The types the desktop knows once read; the kinds meanwhile.
+        .reference_with(move || {
+            Some(references::types(
+                known.known.get().map_or(&[][..], Vec::as_slice),
+            ))
+        }),
         RecordField::choice(
             "runs",
             words!(custom_actions_field_runs = "Runs", note = "How a custom action runs."),
@@ -740,7 +768,7 @@ fn setting() -> SettingSpec {
         RecordField::choice(
             "group",
             words!(
-                custom_actions_field_group = "In the menu among",
+                custom_actions_field_group = "Menu group",
                 note = "Which group of the menu a custom action stands in."
             ),
             Words::default(),
@@ -762,10 +790,11 @@ fn setting() -> SettingSpec {
                 custom_actions_field_submenu_placeholder = "None",
                 note = "What the field of a custom action's submenu shows while empty: it is in none."
             ),
-        ),
+        )
+        .suggesting(),
         RecordField::toggle(
             "enabled",
-            words!(custom_actions_field_enabled = "On", note = "Whether a custom action is on: in the menus, the palette and the keys' lists."),
+            words!(custom_actions_field_enabled = "Shown in the menus", note = "Whether a custom action is on: in the menus, the palette and the keys' lists; the tick before it in its list."),
             Words::default(),
             true,
         )

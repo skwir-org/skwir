@@ -30,7 +30,7 @@ use crate::theme::Theme;
 /// Segmented controls hold at most this many choices, and only while their
 /// labels fit beside the row's texts (`elements::adaptive::Fit`); otherwise
 /// a dropdown.
-const SEGMENTED_MAX: usize = 4;
+pub(crate) const SEGMENTED_MAX: usize = 4;
 const TEXT_WIDTH: f32 = 260.;
 /// A text field narrows to this before the row's texts give way.
 const FIELD_MIN: f32 = 160.;

@@ -20,7 +20,7 @@ use crate::sizes::sized;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, Focusable, Window, div, prelude::*, px};
 use skwir_core::settings::{FieldKind, RecordField, SECRET_STORED, SettingKind};
 use skwir_core::words;
 use skwir_core::words::Words;
@@ -362,42 +362,22 @@ fn text_of(record: &Record, key: &str) -> String {
     }
 }
 
-pub(crate) struct Pair {
-    name: Entity<TextInput>,
-    value: Entity<TextInput>,
-}
-
-pub(crate) enum FieldInput {
-    Text(Entity<TextInput>),
-    Pairs(Vec<Pair>),
-    Secret {
-        input: Entity<TextInput>,
-        /// The keyring has a value, and it is to be kept unless replaced.
-        stored: bool,
-    },
-    /// The value chosen of a [`FieldKind::Choice`].
-    Choice(String),
-    /// A [`FieldKind::Toggle`] on or off.
-    Toggle(bool),
-}
-
-/// What a choice or a toggle of the form holds, drawn by itself.
-enum Picked {
-    Choice(String),
-    Toggle(bool),
-}
-
-/// The record being edited.
+/// A record whose form is open over the dialog: its id, whether it is
+/// not in the list yet, and the form's (`App::ask_form`).
 pub(crate) struct Draft {
     id: String,
-    /// Not in the list yet: Cancel drops it.
+    form: u64,
+}
+
+/// What a record's form came back with, from the thread that waited for
+/// it: its answer, `None` for Cancel, and the form, asked again with why
+/// where the list refuses what it holds.
+pub(crate) struct FormDone {
+    key: String,
+    id: String,
     new: bool,
-    fields: Vec<(RecordField, FieldInput)>,
-    /// Why it was not kept, said where it is drawn.
-    error: Option<Words>,
-    /// Waiting for the keyring.
-    busy: bool,
-    subscriptions: Vec<Subscription>,
+    form: skwir_core::form::Form,
+    answer: Option<skwir_core::form::Answer>,
 }
 
 /// What a keyring job came back with: the list to save, or why not.
@@ -439,299 +419,132 @@ pub(crate) fn new_id() -> String {
 }
 
 impl SettingsView {
-    fn draft_input(
-        &mut self,
-        key: &str,
-        text: String,
-        placeholder: Words,
-        masked: bool,
-        subscriptions: &mut Vec<Subscription>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<TextInput> {
-        let input = cx.new(|cx| {
-            let mut input = TextInput::new(placeholder, cx);
-            input.set_masked(masked);
-            input.set_text(text, cx);
-            input
-        });
-        let key = key.to_owned();
-        subscriptions.push(cx.subscribe_in(
-            &input,
-            window,
-            move |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Changed => {
-                    if let Some(draft) = this.drafts.get_mut(&key) {
-                        draft.error = None;
-                    }
-                    cx.notify();
-                }
-                InputEvent::Submit => this.save_record(&key, cx),
-                InputEvent::Cancel => this.cancel_record(&key, window, cx),
-            },
-        ));
-        input
-    }
-
-    /// Edit the record `id` of `key`, or a new one.
+    /// Edit the record `id` of `key`, or a new one: in the form every list
+    /// is edited in, over the dialog (`App::ask_form`).
     pub(crate) fn edit_record(
         &mut self,
         key: &str,
         id: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
     ) {
-        let Some(row) = self.row(key) else {
-            return;
-        };
-        let fields = row.spec.constraints.fields.clone();
-        let record = id
-            .and_then(|id| {
-                records(&row.value)
-                    .into_iter()
-                    .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))
-            })
-            .unwrap_or_default();
-        let mut subscriptions = Vec::new();
-        let mut inputs = Vec::with_capacity(fields.len());
-        for field in fields {
-            let input = match &field.kind {
-                FieldKind::Text { placeholder } => FieldInput::Text(self.draft_input(
-                    key,
-                    text_of(&record, &field.key),
-                    placeholder.clone(),
-                    false,
-                    &mut subscriptions,
-                    window,
-                    cx,
-                )),
-                FieldKind::Integer { .. } => FieldInput::Text(self.draft_input(
-                    key,
-                    text_of(&record, &field.key),
-                    Words::default(),
-                    false,
-                    &mut subscriptions,
-                    window,
-                    cx,
-                )),
-                FieldKind::Pairs => {
-                    let pairs: Vec<(String, String)> = record
-                        .get(&field.key)
-                        .and_then(|v| v.as_array())
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|pair| {
-                            let pair = pair.as_array()?;
-                            Some((
-                                pair.first()?.as_str()?.to_owned(),
-                                pair.get(1)?.as_str()?.to_owned(),
-                            ))
-                        })
-                        .collect();
-                    let mut list = Vec::with_capacity(pairs.len());
-                    for (name, value) in pairs {
-                        list.push(self.pair(key, name, value, &mut subscriptions, window, cx));
-                    }
-                    FieldInput::Pairs(list)
-                }
-                FieldKind::Secret => {
-                    let stored = text_of(&record, &field.key) == SECRET_STORED;
-                    FieldInput::Secret {
-                        input: self.draft_input(
-                            key,
-                            String::new(),
-                            if stored {
-                                words!(
-                                    records_secret_kept = "Kept in the keyring: type to replace",
-                                    note = "The placeholder of a secret's field (a password) whose value the desktop's keyring keeps."
-                                )
-                            } else {
-                                Words::default()
-                            },
-                            true,
-                            &mut subscriptions,
-                            window,
-                            cx,
-                        ),
-                        stored,
-                    }
-                }
-                FieldKind::Choice { default, .. } => FieldInput::Choice(
-                    Some(text_of(&record, &field.key))
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or_else(|| default.clone()),
-                ),
-                FieldKind::Toggle { default, .. } => FieldInput::Toggle(
-                    record
-                        .get(&field.key)
-                        .and_then(serde_json::Value::as_bool)
-                        .unwrap_or(*default),
-                ),
-            };
-            inputs.push((field, input));
-        }
-        // The first field takes the keyboard.
-        if let Some((_, FieldInput::Text(input))) = inputs.first() {
-            window.focus(&input.focus_handle(cx), cx);
-        }
-        self.drafts.insert(
-            key.to_owned(),
-            Draft {
-                id: id.map_or_else(new_id, str::to_owned),
-                new: id.is_none(),
-                fields: inputs,
-                error: None,
-                busy: false,
-                subscriptions,
-            },
-        );
-        cx.notify();
-    }
-
-    fn pair(
-        &mut self,
-        key: &str,
-        name: String,
-        value: String,
-        subscriptions: &mut Vec<Subscription>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Pair {
-        let (name_said, value_said) = (
-            words!(
-                records_pair_name = "Name",
-                note = "The placeholder of the first field of a name and value pair (an HTTP header's name)."
-            ),
-            words!(
-                records_pair_value = "Value",
-                note = "The placeholder of the second field of a name and value pair (an HTTP header's value)."
-            ),
-        );
-        Pair {
-            name: self.draft_input(key, name, name_said, false, subscriptions, window, cx),
-            value: self.draft_input(key, value, value_said, false, subscriptions, window, cx),
-        }
-    }
-
-    /// Another empty pair at the end of field `index`.
-    pub(crate) fn add_pair(
-        &mut self,
-        key: &str,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut subscriptions = Vec::new();
-        let pair = self.pair(
-            key,
-            String::new(),
-            String::new(),
-            &mut subscriptions,
-            window,
-            cx,
-        );
-        let focus = pair.name.focus_handle(cx);
-        let Some(draft) = self.drafts.get_mut(key) else {
-            return;
-        };
-        if let Some((_, FieldInput::Pairs(pairs))) = draft.fields.get_mut(index) {
-            pairs.push(pair);
-            draft.subscriptions.extend(subscriptions);
-            window.focus(&focus, cx);
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn remove_pair(
-        &mut self,
-        key: &str,
-        index: usize,
-        pair: usize,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(Draft { fields, .. }) = self.drafts.get_mut(key)
-            && let Some((_, FieldInput::Pairs(pairs))) = fields.get_mut(index)
-            && pair < pairs.len()
-        {
-            pairs.remove(pair);
-        }
-        cx.notify();
-    }
-
-    /// Forget the secret of field `index`: saving the draft deletes it.
-    pub(crate) fn forget_secret(&mut self, key: &str, index: usize, cx: &mut Context<Self>) {
-        if let Some(Draft { fields, .. }) = self.drafts.get_mut(key)
-            && let Some((_, FieldInput::Secret { stored, input })) = fields.get_mut(index)
-        {
-            *stored = false;
-            let unset = words!(
-                records_secret_not_set = "Not set",
-                note =
-                    "The placeholder of a secret's field (a password) the keyring no longer keeps."
-            );
-            input.update(cx, |input, cx| input.set_placeholder(unset, cx));
-        }
-        cx.notify();
+        self.ask_record(key, id, &serde_json::Map::new());
     }
 
     /// A new record of `key`, its fields filled as `prefill` says by their
     /// keys (Open With › Add Custom Action…: the selection's types); a
-    /// draft already open is left as it is.
+    /// form already open for the list is left as it is.
     pub(crate) fn add_record_with(
         &mut self,
         key: &str,
         prefill: &serde_json::Map<String, serde_json::Value>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+        self.ask_record(key, None, prefill);
+    }
+
+    /// Ask the form of record `id` of `key` (a new one's for `None`, filled
+    /// as `prefill` says).
+    fn ask_record(
+        &mut self,
+        key: &str,
+        id: Option<&str>,
+        prefill: &serde_json::Map<String, serde_json::Value>,
     ) {
         if self.drafts.contains_key(key) {
             return;
         }
-        self.edit_record(key, None, window, cx);
-        let Some(draft) = self.drafts.get_mut(key) else {
+        let Some(row) = self.row(key) else {
             return;
         };
-        for (field, input) in &mut draft.fields {
-            match (input, prefill.get(&field.key)) {
-                (FieldInput::Text(input), Some(serde_json::Value::String(text))) => {
-                    input.update(cx, |input, cx| input.set_text(text.clone(), cx));
+        let (spec, list) = (row.spec.clone(), records(&row.value));
+        let mut record = id
+            .and_then(|id| {
+                list.iter()
+                    .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))
+                    .cloned()
+            })
+            .unwrap_or_default();
+        for (field, value) in prefill {
+            record.insert(field.clone(), value.clone());
+        }
+        let new = id.is_none();
+        let form = record_form(&spec, &list, &record, new);
+        let id = id.map_or_else(new_id, str::to_owned);
+        self.ask_record_form(key, id, new, form);
+    }
+
+    /// Show `form` for record `id` of `key`, and wait for its answer on a
+    /// thread of its own, which hands it to the dialog's next sync.
+    fn ask_record_form(&mut self, key: &str, id: String, new: bool, form: skwir_core::form::Form) {
+        let (asked, answer) = self.app.ask_form(form.clone());
+        self.drafts.insert(
+            key.to_owned(),
+            Draft {
+                id: id.clone(),
+                form: asked,
+            },
+        );
+        let (slot, weak, key) = (
+            Arc::clone(&self.record_forms),
+            self.app.weak(),
+            key.to_owned(),
+        );
+        let waited = std::thread::Builder::new()
+            .name("skwir-record-form".into())
+            .spawn(move || {
+                // Ends unanswered once the window closes or takes it back.
+                let answer = answer.recv().ok().flatten();
+                if let Ok(mut done) = slot.lock() {
+                    done.push(FormDone {
+                        key,
+                        id,
+                        new,
+                        form,
+                        answer,
+                    });
                 }
-                (FieldInput::Choice(chosen), Some(serde_json::Value::String(value))) => {
-                    value.clone_into(chosen);
+                if let Some(app) = weak.upgrade() {
+                    app.wake();
                 }
-                (FieldInput::Toggle(on), Some(serde_json::Value::Bool(value))) => *on = *value,
-                _ => {}
+            });
+        if waited.is_err() {
+            self.app.withdraw_form(asked);
+        }
+    }
+
+    /// Take what records' forms came back with: keep the record, ask again
+    /// saying why not, or let it go.
+    pub(crate) fn drain_record_forms(&mut self, cx: &mut Context<Self>) -> bool {
+        let done: Vec<FormDone> = self
+            .record_forms
+            .lock()
+            .map(|mut done| std::mem::take(&mut *done))
+            .unwrap_or_default();
+        let any = !done.is_empty();
+        for FormDone {
+            key,
+            id,
+            new,
+            form,
+            answer,
+        } in done
+        {
+            // One taken back (its record removed) answers nothing.
+            if self.drafts.get(&key).is_none_or(|draft| draft.id != id) {
+                continue;
+            }
+            match answer {
+                Some(skwir_core::form::Answer::Accepted(values)) => {
+                    self.record_answered(&key, id, new, form, &values, cx);
+                }
+                _ => {
+                    self.drafts.remove(&key);
+                }
             }
         }
-        cx.notify();
-    }
-
-    /// Choose `value` for the choice of field `index`.
-    pub(crate) fn choose_in_draft(
-        &mut self,
-        key: &str,
-        index: usize,
-        value: String,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(draft) = self.drafts.get_mut(key)
-            && let Some((_, FieldInput::Choice(chosen))) = draft.fields.get_mut(index)
-        {
-            *chosen = value;
-            draft.error = None;
-        }
-        cx.notify();
-    }
-
-    /// Turn the toggle of field `index` on or off.
-    pub(crate) fn flip_in_draft(&mut self, key: &str, index: usize, cx: &mut Context<Self>) {
-        if let Some(draft) = self.drafts.get_mut(key)
-            && let Some((_, FieldInput::Toggle(on))) = draft.fields.get_mut(index)
-        {
-            *on = !*on;
-            draft.error = None;
-        }
-        cx.notify();
+        any
     }
 
     /// Turn record `id`'s tick (the toggle `field` ticks its row with) on
@@ -768,71 +581,73 @@ impl SettingsView {
         }
     }
 
-    pub(crate) fn cancel_record(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.drafts.get(key).is_some_and(|d| !d.busy) {
-            self.drafts.remove(key);
-            window.focus(&self.root, cx);
-            cx.notify();
-        }
-    }
-
-    /// Save the draft of `key`: its secret to the keyring first, when it
-    /// has a new one, then the list.
-    pub(crate) fn save_record(&mut self, key: &str, cx: &mut Context<Self>) {
+    /// Keep what the form of record `id` of `key` holds: its secrets to the
+    /// keyring first, when it has new ones, then the list; refused as a
+    /// whole, the form is asked again saying why.
+    fn record_answered(
+        &mut self,
+        key: &str,
+        id: String,
+        new: bool,
+        form: skwir_core::form::Form,
+        values: &skwir_core::form::Values,
+        cx: &mut Context<Self>,
+    ) {
         let Some(row) = self.row(key) else {
+            self.drafts.remove(key);
             return;
         };
         let (spec, mut list) = (row.spec.clone(), records(&row.value));
-        let Some(draft) = self.drafts.get(key).filter(|d| !d.busy) else {
-            return;
-        };
+        let old = list
+            .iter()
+            .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
+            .cloned()
+            .unwrap_or_default();
         let mut record = Record::new();
-        record.insert("id".into(), draft.id.clone().into());
-        // (field, new secret) for the keyring; a stored one forgotten.
+        record.insert("id".into(), id.clone().into());
+        // (field, new secret) for the keyring.
         let mut secrets: Vec<(String, String)> = Vec::new();
-        let mut forgotten: Vec<String> = Vec::new();
-        for (field, input) in &draft.fields {
-            let value = match input {
-                FieldInput::Text(input) => {
-                    serde_json::Value::String(input.read(cx).text().trim().to_owned())
-                }
-                FieldInput::Pairs(pairs) => serde_json::Value::Array(
-                    pairs
-                        .iter()
-                        .map(|pair| {
-                            serde_json::json!([
-                                pair.name.read(cx).text().trim(),
-                                pair.value.read(cx).text().trim()
-                            ])
-                        })
-                        .collect(),
-                ),
-                FieldInput::Secret { input, stored } => {
-                    let typed = input.read(cx).text().to_owned();
+        for field in &spec.constraints.fields {
+            let typed = values.get(&field.key);
+            let value = match &field.kind {
+                // The row's tick is the row's: the form leaves it as it is.
+                FieldKind::Toggle {
+                    ticks_row: true,
+                    default,
+                } => old
+                    .get(&field.key)
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Bool(*default)),
+                FieldKind::Toggle { .. } => serde_json::Value::Bool(values.on(&field.key)),
+                FieldKind::Pairs => serde_json::from_str(typed)
+                    .unwrap_or_else(|_| serde_json::Value::Array(Vec::new())),
+                FieldKind::Secret => {
                     if !typed.is_empty() {
-                        secrets.push((field.key.clone(), typed));
+                        secrets.push((field.key.clone(), typed.to_owned()));
                         SECRET_STORED.into()
-                    } else if *stored {
+                    } else if text_of(&old, &field.key) == SECRET_STORED {
                         SECRET_STORED.into()
                     } else {
-                        forgotten.push(field.key.clone());
                         serde_json::Value::String(String::new())
                     }
                 }
-                FieldInput::Choice(value) => serde_json::Value::String(value.clone()),
-                FieldInput::Toggle(on) => serde_json::Value::Bool(*on),
+                FieldKind::Text { .. } | FieldKind::Integer { .. } | FieldKind::Choice { .. } => {
+                    serde_json::Value::String(typed.trim().to_owned())
+                }
             };
             record.insert(field.key.clone(), value);
         }
-        let name = record
-            .get("name")
-            .and_then(|v| v.as_str())
+        let name = spec
+            .constraints
+            .fields
+            .iter()
+            .find(|f| matches!(f.kind, FieldKind::Text { .. }))
+            .map(|f| text_of(&record, &f.key))
             .filter(|n| !n.is_empty())
-            .unwrap_or(&draft.id)
-            .to_owned();
+            .unwrap_or_else(|| id.clone());
         match list
             .iter_mut()
-            .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(draft.id.as_str()))
+            .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
         {
             Some(existing) => *existing = record,
             None => list.push(record),
@@ -841,29 +656,19 @@ impl SettingsView {
         // Refused as a whole before anything reaches the keyring.
         let stored = self.app.settings.get::<toml::Value>(key);
         if let Err(error) = spec.parse_over(&text, stored.as_ref()) {
-            if let Some(draft) = self.drafts.get_mut(key) {
-                draft.error = Some(Words::of_error(error));
-            }
-            cx.notify();
+            self.drafts.remove(key);
+            self.ask_record_form(key, id, new, form.again(values, Words::of_error(error)));
             return;
         }
         // A record just added is shown where it went, at the end of a list
         // it may have made long enough to fold.
-        if self.drafts.get(key).is_some_and(|draft| draft.new) {
+        if new {
             self.records_unfolded.insert(key.to_owned());
         }
-        if secrets.is_empty() && forgotten.is_empty() {
+        if secrets.is_empty() {
             self.drafts.remove(key);
             self.change(key, text, cx);
             return;
-        }
-        let id = self
-            .drafts
-            .get(key)
-            .map(|d| d.id.clone())
-            .unwrap_or_default();
-        if let Some(draft) = self.drafts.get_mut(key) {
-            draft.busy = true;
         }
         let (slot, weak, owner) = (Arc::clone(&self.keyring), self.app.weak(), key.to_owned());
         // What the keyring's own window shows the user: said as Skwir's.
@@ -880,7 +685,7 @@ impl SettingsView {
             self.app.lifetime().child(),
             move || {
                 let result = (|| {
-                    use skwir_platform::secrets::{SecretRef, delete, store};
+                    use skwir_platform::secrets::{SecretRef, store};
                     for (field, secret) in &secrets {
                         let at = SecretRef {
                             setting: &owner,
@@ -888,13 +693,6 @@ impl SettingsView {
                             field,
                         };
                         store(at, &label, secret)?;
-                    }
-                    for field in &forgotten {
-                        delete(SecretRef {
-                            setting: &owner,
-                            record: &id,
-                            field,
-                        })?;
                     }
                     anyhow::Ok(())
                 })()
@@ -936,7 +734,9 @@ impl SettingsView {
             .filter(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))
             .any(|r| secret_fields.iter().any(|f| text_of(r, f) == SECRET_STORED));
         list.retain(|r| r.get("id").and_then(|v| v.as_str()) != Some(id));
-        if self.drafts.get(key).is_some_and(|d| d.id == id) {
+        // Its form, open, is taken back: it answers nothing.
+        if let Some(draft) = self.drafts.get(key).filter(|d| d.id == id) {
+            self.app.withdraw_form(draft.form);
             self.drafts.remove(key);
         }
         self.change(key, serde_json::to_string(&list).unwrap_or_default(), cx);
@@ -1032,10 +832,8 @@ impl SettingsView {
                     self.change(&key, text, cx);
                 }
                 Err(error) => {
-                    if let Some(draft) = self.drafts.get_mut(&key) {
-                        draft.busy = false;
-                        draft.error = Some(error);
-                    }
+                    self.drafts.remove(&key);
+                    self.app.notify(skwir_core::app::NotifyLevel::Error, error);
                 }
             }
         }
@@ -1065,7 +863,6 @@ impl SettingsView {
         if key == crate::settings::LANGUAGES_KEY {
             crate::settings::check_grammars(&self.app);
         }
-        let editing = self.drafts.get(key).map(|d| (d.id.clone(), d.new));
         let all = self.parsed_records(key, value);
         // A long list: its filter, and its first rows until unfolded.
         let long = all.len() > FOLD;
@@ -1104,9 +901,6 @@ impl SettingsView {
         if folded {
             shown.truncate(FOLD);
         }
-        if editing.as_ref().is_some_and(|(_, new)| *new) {
-            shown.push((found, None));
-        }
         let mut rows = div()
             .flex()
             .flex_col()
@@ -1133,14 +927,7 @@ impl SettingsView {
             let id = record
                 .as_ref()
                 .and_then(|r| r.get("id").and_then(|v| v.as_str()).map(str::to_owned));
-            let edited = match (&editing, &id) {
-                (Some((edited, false)), Some(id)) => edited == id,
-                (Some((_, true)), None) => true,
-                _ => false,
-            };
-            let element = if edited {
-                self.record_form(key, edge, item, theme, window, cx)
-            } else if let (Some(record), Some(id)) = (record, id) {
+            let element = if let (Some(record), Some(id)) = (record, id) {
                 let place = (&id[..], *index, all.len());
                 self.record_row(key, &spec, record, place, edge, item, theme, cx)
             } else {
@@ -1989,375 +1776,150 @@ impl SettingsView {
             }
         }))
     }
+}
 
-    /// A record's choice: its buttons in a row, which wraps where the form
-    /// is too narrow for them all (laid out by the flex, never measured);
-    /// Space and Enter on it take the next.
-    #[allow(clippy::too_many_arguments)] // a field of the form and its place in it
-    fn draft_choice(
-        &mut self,
-        key: &str,
-        index: usize,
-        field: &RecordField,
-        chosen: &str,
-        item: usize,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let FieldKind::Choice { choices, .. } = &field.kind else {
-            return div().into_any_element();
-        };
-        let focus = self.handle(&format!("draft-choice:{key}:{index}"), cx);
-        self.stop(&focus, Some(item), None);
-        let current = choices.iter().position(|c| c.value == chosen);
-        let cycle: Vec<String> = choices.iter().map(|c| c.value.clone()).collect();
-        let cycle_key = key.to_owned();
-        let accent = theme.accent;
-        let mut frame = div()
-            .id(gpui::SharedString::from(format!(
-                "draft-choice-{key}-{index}"
-            )))
-            .role(gpui::Role::RadioGroup)
-            .aria_label(field.title.say())
-            .track_focus(&focus)
-            .min_w_0()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(sized(2.))
-            .p(sized(2.))
-            .rounded_md()
-            .bg(theme.bg)
-            .border_1()
-            .border_color(theme.border)
-            .focus(move |s| s.border_color(accent))
-            // Space and Enter reach the focused frame as a keyboard click;
-            // the pointer's clicks belong to the buttons.
-            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                if matches!(event, gpui::ClickEvent::Keyboard(_)) && !cycle.is_empty() {
-                    let next = current.map_or(0, |at| (at + 1) % cycle.len());
-                    this.choose_in_draft(&cycle_key, index, cycle[next].clone(), cx);
-                }
-            }));
-        for (at, choice) in choices.iter().enumerate() {
-            let (key, value, focus) = (key.to_owned(), choice.value.clone(), focus.clone());
-            frame = frame.child(
-                controls::segment(
-                    format!("draft-choice-{key}-{index}-{}", choice.value),
-                    choice.label.say(),
-                    current == Some(at),
-                    theme,
-                )
-                .h(sized(controls::HEIGHT - 6.))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    window.focus(&focus, cx);
-                    this.choose_in_draft(&key, index, value.clone(), cx);
-                })),
-            );
-        }
-        div().flex().child(frame).into_any_element()
-    }
-
-    /// A record's toggle: a check that says its field's title.
-    #[allow(clippy::too_many_arguments)] // a field of the form and its place in it
-    fn draft_toggle(
-        &mut self,
-        key: &str,
-        index: usize,
-        field: &RecordField,
-        on: bool,
-        item: usize,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let focus = self.handle(&format!("draft-toggle:{key}:{index}"), cx);
-        self.stop(&focus, Some(item), None);
-        let (key, refocus) = (key.to_owned(), focus.clone());
-        controls::check(
-            format!("draft-toggle-{key}-{index}"),
-            field.title.say(),
-            on,
-            &focus,
-            theme,
+/// The form record `record` of a list of `spec` is edited in, over the
+/// dialog, as every list is (and as Network's servers are): each field the
+/// control the dialog gives its kind of value, a few choices as buttons
+/// (a dropdown where they do not fit) and more as a dropdown, on and off
+/// as a switch, a text field its `?` (ADR-137) or the values the list's
+/// other records hold; the row's tick is the row's, not the form's. `new`:
+/// a record to add.
+fn record_form(
+    spec: &skwir_core::settings::SettingSpec,
+    list: &[Record],
+    record: &Record,
+    new: bool,
+) -> skwir_core::form::Form {
+    use skwir_core::form::{Choice, Field, Form, Kind};
+    let named = spec
+        .constraints
+        .fields
+        .iter()
+        .find(|f| matches!(f.kind, FieldKind::Text { .. }))
+        .map(|f| text_of(record, &f.key))
+        .unwrap_or_default();
+    let mut form = if new {
+        Form::new(
+            spec.constraints.record_add.clone(),
+            words!(
+                records_add_accept = "Add",
+                note = "The button of a form adding a record to a list in the settings."
+            ),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            window.focus(&refocus, cx);
-            this.flip_in_draft(&key, index, cx);
-        }))
-        .into_any_element()
-    }
-
-    fn record_form(
-        &mut self,
-        key: &str,
-        edge: crate::settings_view::Edge,
-        item: usize,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(draft) = self.drafts.get(key) else {
-            return div().into_any_element();
+    } else {
+        Form::new(
+            words!(
+                records_edit_title = "Edit { $record }",
+                record = skwir_core::words::Named(Words::name_alone(named)),
+                note = "The title of the form editing a record of a list in the settings: record is its name, as the user wrote it."
+            ),
+            words!(
+                records_save = "Save",
+                note =
+                    "The button of the form editing a record of a list in the settings: keep it."
+            ),
+        )
+    };
+    for field in &spec.constraints.fields {
+        let text = text_of(record, &field.key);
+        let (kind, value) = match &field.kind {
+            FieldKind::Toggle {
+                ticks_row: true, ..
+            } => continue,
+            FieldKind::Toggle { default, .. } => (
+                Kind::Toggle,
+                record
+                    .get(&field.key)
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(*default)
+                    .to_string(),
+            ),
+            FieldKind::Text { .. } if field.suggests => {
+                // What the list's other records hold, each once.
+                let mut held: Vec<String> = list
+                    .iter()
+                    .map(|r| text_of(r, &field.key))
+                    .filter(|held| !held.trim().is_empty())
+                    .collect();
+                held.sort();
+                held.dedup();
+                (
+                    Kind::Choice {
+                        choices: held
+                            .into_iter()
+                            .map(|held| Choice::new(held.clone(), Words::as_written(held)))
+                            .collect(),
+                        open: true,
+                    },
+                    text,
+                )
+            }
+            FieldKind::Text { .. } => (Kind::Text, text),
+            FieldKind::Integer { min, max } => (
+                Kind::Integer {
+                    min: *min,
+                    max: *max,
+                },
+                text,
+            ),
+            FieldKind::Pairs => (
+                Kind::Pairs,
+                record
+                    .get(&field.key)
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+            ),
+            FieldKind::Secret => (
+                Kind::Secret {
+                    kept: text == SECRET_STORED,
+                },
+                String::new(),
+            ),
+            FieldKind::Choice { choices, default } => {
+                let choices: Vec<Choice> = choices
+                    .iter()
+                    .map(|c| Choice::new(c.value.clone(), c.label.clone()))
+                    .collect();
+                let value = if text.is_empty() {
+                    default.clone()
+                } else {
+                    text
+                };
+                // As the dialog's own choices: buttons for a few, a
+                // dropdown for more.
+                if choices.len() <= crate::settings_view::SEGMENTED_MAX {
+                    (Kind::Row { choices }, value)
+                } else {
+                    (
+                        Kind::Choice {
+                            choices,
+                            open: false,
+                        },
+                        value,
+                    )
+                }
+            }
         };
-        let (error, busy) = (draft.error.clone(), draft.busy);
-        // Detached from the draft: building the controls borrows `self`.
-        let fields: Vec<(
-            RecordField,
-            Vec<(Entity<TextInput>, Option<Entity<TextInput>>)>,
-            Option<bool>,
-            Option<Picked>,
-        )> = draft
-            .fields
-            .iter()
-            .map(|(field, input)| match input {
-                FieldInput::Text(input) => (field.clone(), vec![(input.clone(), None)], None, None),
-                FieldInput::Pairs(pairs) => (
-                    field.clone(),
-                    pairs
-                        .iter()
-                        .map(|p| (p.name.clone(), Some(p.value.clone())))
-                        .collect(),
-                    None,
-                    None,
-                ),
-                FieldInput::Secret { input, stored } => (
-                    field.clone(),
-                    vec![(input.clone(), None)],
-                    Some(*stored),
-                    None,
-                ),
-                FieldInput::Choice(value) => (
-                    field.clone(),
-                    Vec::new(),
-                    None,
-                    Some(Picked::Choice(value.clone())),
-                ),
-                FieldInput::Toggle(on) => {
-                    (field.clone(), Vec::new(), None, Some(Picked::Toggle(*on)))
-                }
-            })
-            .collect();
-        let mut form = div().flex_1().min_w_0().flex().flex_col().gap(sized(12.));
-        for (index, (field, inputs, secret, picked)) in fields.into_iter().enumerate() {
-            // A check says its field's title itself; a choice is headed by
-            // it, as a text is.
-            let control = match picked {
-                Some(Picked::Toggle(on)) => {
-                    let check = self.draft_toggle(key, index, &field, on, item, theme, cx);
-                    form = form.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(sized(4.))
-                            .child(div().flex().child(check))
-                            .when(!field.description.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .text_body()
-                                        .text_color(theme.text_muted)
-                                        .child(field.description.say()),
-                                )
-                            }),
-                    );
-                    continue;
-                }
-                Some(Picked::Choice(value)) => {
-                    Some(self.draft_choice(key, index, &field, &value, item, theme, cx))
-                }
-                None => None,
-            };
-            let mut body = div().flex().flex_col().gap(sized(6.)).children(control);
-            let pairs = field.kind == FieldKind::Pairs;
-            for (pair, (first, second)) in inputs.into_iter().enumerate() {
-                let focused = first.focus_handle(cx).is_focused(window);
-                self.stop(&first.focus_handle(cx), Some(item), None);
-                let mut line = div()
-                    .flex()
-                    .items_center()
-                    .gap(sized(6.))
-                    .child(controls::field(
-                        &first,
-                        pairs.then_some(180.),
-                        focused,
-                        false,
-                        None,
-                        theme,
-                    ));
-                if let Some(second) = second {
-                    let focused = second.focus_handle(cx).is_focused(window);
-                    self.stop(&second.focus_handle(cx), Some(item), None);
-                    let focus = self.handle(&format!("pair-remove:{key}:{index}:{pair}"), cx);
-                    let remove_key = key.to_owned();
-                    line = line
-                        .child(controls::field(&second, None, focused, false, None, theme))
-                        .child(
-                            controls::icon_button(
-                                format!("pair-remove-{key}-{index}-{pair}"),
-                                "close",
-                                words!(
-                                    records_pair_remove = "Remove",
-                                    note = "The label of a button that takes a name and value pair (an HTTP header) out of a record."
-                                )
-                                .say(),
-                                &focus,
-                                theme,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.remove_pair(&remove_key, index, pair, cx);
-                                },
-                            )),
-                        );
-                }
-                if secret == Some(true) {
-                    let focus = self.handle(&format!("forget:{key}:{index}"), cx);
-                    self.stop(&focus, Some(item), None);
-                    let forget_key = key.to_owned();
-                    line = line.child(
-                        controls::button(
-                            format!("forget-{key}-{index}"),
-                            words!(
-                                records_secret_forget = "Forget",
-                                note = "A button beside a secret's field (a password): the keyring forgets it once the record is saved."
-                            )
-                            .say(),
-                            None,
-                            ButtonStyle::Danger,
-                            &focus,
-                            theme,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.forget_secret(&forget_key, index, cx);
-                        })),
-                    );
-                }
-                body = body.child(line);
+        let mut built = Field::new(field.key.clone(), field.title.clone(), kind)
+            .help(field.description.clone())
+            .value(value);
+        if let FieldKind::Text { placeholder } = &field.kind {
+            built = built.placeholder(placeholder.clone());
+            if let Some(reference) = field
+                .reference
+                .as_ref()
+                .and_then(skwir_core::settings::FieldReference::get)
+            {
+                built = built.reference(reference);
             }
-            if pairs {
-                let focus = self.handle(&format!("pair-add:{key}:{index}"), cx);
-                self.stop(&focus, Some(item), None);
-                let add_key = key.to_owned();
-                body = body.child(
-                    div().flex().child(
-                        controls::button(
-                            format!("pair-add-{key}-{index}"),
-                            words!(
-                                records_pair_add = "Add",
-                                note = "A button that adds a name and value pair (an HTTP header) to a record."
-                            )
-                            .say(),
-                            Some("plus"),
-                            ButtonStyle::Plain,
-                            &focus,
-                            theme,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| this.add_pair(&add_key, index, window, cx),
-                        )),
-                    ),
-                );
-            }
-            form = form.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(sized(4.))
-                    .child(
-                        div().text_body().child(
-                            // A choice always holds one of its values.
-                            if field.required || matches!(field.kind, FieldKind::Choice { .. }) {
-                                field.title.clone()
-                            } else {
-                                words!(
-                                    records_field_optional = "{ $field } (optional)",
-                                    field = field.title.clone(),
-                                    note = "A record's field the user may leave empty: field is its name (Headers)."
-                                )
-                            }
-                            .say(),
-                        ),
-                    )
-                    .child(body)
-                    .when(!field.description.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_body()
-                                .text_color(theme.text_muted)
-                                .child(field.description.say()),
-                        )
-                    }),
-            );
         }
-        let (cancel_focus, save_focus) = (
-            self.handle(&format!("draft-cancel:{key}"), cx),
-            self.handle(&format!("draft-save:{key}"), cx),
-        );
-        self.stop(&cancel_focus, Some(item), None);
-        self.stop(&save_focus, Some(item), None);
-        let (cancel_key, save_key) = (key.to_owned(), key.to_owned());
-        let footer = div()
-            .flex()
-            .items_center()
-            .gap(sized(8.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_body()
-                    .text_color(if error.is_some() {
-                        theme.error
-                    } else {
-                        theme.text_muted
-                    })
-                    .child(match error {
-                        Some(error) => error.say(),
-                        None if busy => words!(
-                            records_keyring_asking = "Asking the keyring…",
-                            note = "Said while a record holding a secret (a password) waits for the desktop's keyring."
-                        )
-                        .say(),
-                        None => String::new(),
-                    }),
-            )
-            .child(
-                controls::button(
-                    format!("draft-cancel-{key}"),
-                    words!(
-                        records_cancel = "Cancel",
-                        note = "A button of a record's form in the settings: close it, nothing kept."
-                    )
-                    .say(),
-                    None,
-                    ButtonStyle::Plain,
-                    &cancel_focus,
-                    theme,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.cancel_record(&cancel_key, window, cx);
-                })),
-            )
-            .child(
-                controls::button(
-                    format!("draft-save-{key}"),
-                    words!(
-                        records_save = "Save",
-                        note = "A button of a record's form in the settings: keep it."
-                    )
-                    .say(),
-                    None,
-                    ButtonStyle::Plain,
-                    &save_focus,
-                    theme,
-                )
-                .when(busy, |b| b.opacity(0.5))
-                .on_click(cx.listener(move |this, _, _, cx| this.save_record(&save_key, cx))),
-            );
-        inset_row(theme, edge.first)
-            .items_start()
-            .py_3()
-            .child(form.child(footer))
-            .into_any_element()
+        if field.required {
+            built = built.required();
+        }
+        form = form.field(built);
     }
+    form
 }
 
 #[cfg(test)]

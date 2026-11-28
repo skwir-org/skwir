@@ -3896,6 +3896,9 @@ pub struct SettingsView {
     kept: Vec<Subscription>,
     /// What keyring jobs came back with, for `sync`.
     pub(crate) keyring: Arc<Mutex<Vec<crate::settings_records::KeyringDone>>>,
+    /// What records' forms came back with, from the threads waiting for
+    /// them (`settings_records::FormDone`).
+    pub(crate) record_forms: Arc<Mutex<Vec<crate::settings_records::FormDone>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -4052,6 +4055,7 @@ impl SettingsView {
             parsed_records: std::cell::RefCell::default(),
             kept: Vec::new(),
             keyring: Arc::default(),
+            record_forms: Arc::default(),
             root: cx.focus_handle(),
             a11y: false,
             nav: cx.focus_handle(),
@@ -4420,6 +4424,7 @@ impl SettingsView {
             changed = true;
         }
         changed |= self.drain_keyring(cx);
+        changed |= self.drain_record_forms(cx);
         self.flush(cx);
         if changed {
             cx.notify();

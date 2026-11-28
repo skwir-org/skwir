@@ -512,6 +512,15 @@ pub fn kinds(mime: &Mime) -> Vec<Kind> {
         .collect()
 }
 
+/// Every type the desktop's database knows, by its name, sorted: what a
+/// field taking types offers as it is typed. Reads the database's files
+/// once: call from a worker the first time.
+pub fn known() -> Vec<Mime> {
+    let mut known: Vec<Mime> = database::named().iter().cloned().map(Mime).collect();
+    known.sort_by(|a, b| a.0.cmp(&b.0));
+    known
+}
+
 /// Whether `mime` is of `kind`. Cached per type: no I/O once the database
 /// is loaded.
 pub fn is_kind(mime: &Mime, kind: Kind) -> bool {
@@ -940,36 +949,40 @@ mod database {
     /// files name (a glob, a parent, an alias, an icon), without case.
     /// Read once.
     pub fn knows(m: &Mime) -> bool {
+        named().contains(&m.as_str().to_ascii_lowercase())
+    }
+
+    /// Every type the database's files name (a glob, a parent, an alias,
+    /// an icon), in lower case. Read once.
+    pub fn named() -> &'static HashSet<String> {
         static NAMED: OnceLock<HashSet<String>> = OnceLock::new();
-        NAMED
-            .get_or_init(|| {
-                let mut named = HashSet::new();
-                for dir in data_dirs() {
-                    for (file, separator) in [
-                        ("globs2", ':'),
-                        ("subclasses", ' '),
-                        ("aliases", ' '),
-                        ("generic-icons", ':'),
-                    ] {
-                        let Ok(text) = std::fs::read_to_string(dir.join("mime").join(file)) else {
-                            continue;
+        NAMED.get_or_init(|| {
+            let mut named = HashSet::new();
+            for dir in data_dirs() {
+                for (file, separator) in [
+                    ("globs2", ':'),
+                    ("subclasses", ' '),
+                    ("aliases", ' '),
+                    ("generic-icons", ':'),
+                ] {
+                    let Ok(text) = std::fs::read_to_string(dir.join("mime").join(file)) else {
+                        continue;
+                    };
+                    for line in text.lines().filter(|l| !l.starts_with('#')) {
+                        let mut fields = line.split(separator);
+                        // globs2 is `weight:type:glob`; an alias line
+                        // names two types; the others start with one.
+                        let types: Vec<&str> = match file {
+                            "globs2" => fields.nth(1).into_iter().collect(),
+                            "aliases" => fields.collect(),
+                            _ => fields.next().into_iter().collect(),
                         };
-                        for line in text.lines().filter(|l| !l.starts_with('#')) {
-                            let mut fields = line.split(separator);
-                            // globs2 is `weight:type:glob`; an alias line
-                            // names two types; the others start with one.
-                            let types: Vec<&str> = match file {
-                                "globs2" => fields.nth(1).into_iter().collect(),
-                                "aliases" => fields.collect(),
-                                _ => fields.next().into_iter().collect(),
-                            };
-                            named.extend(types.into_iter().map(str::to_ascii_lowercase));
-                        }
+                        named.extend(types.into_iter().map(str::to_ascii_lowercase));
                     }
                 }
-                named
-            })
-            .contains(&m.as_str().to_ascii_lowercase())
+            }
+            named
+        })
     }
 
     /// The declared parents of `m`, not `m` itself. xdg-mime 0.4 keeps its
@@ -1742,6 +1755,15 @@ mod tests {
         assert_eq!(unknown.types, [m("application/x-skwir-test")]);
         assert!(unknown.overruled.is_empty());
         assert!(database::knows(&m("image/png")));
+        let known = super::known();
+        assert!(
+            known.iter().any(|t| t.as_str() == "image/png"),
+            "every type known is listed"
+        );
+        assert!(
+            known.windows(2).all(|w| w[0].0 < w[1].0),
+            "sorted, each once"
+        );
         assert!(
             database::knows(&m("application/x-zip-compressed")),
             "an alias"

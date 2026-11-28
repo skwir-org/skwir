@@ -348,15 +348,25 @@ The key is the owner's; the page is the subject's (ADR-072).
   shown where it went. A record's own choice steps by Left and Right, as a setting's
   does, its popup under its right edge, inside the dialog. A list is
   parsed once for each text it has (`SettingsView::parsed_records`),
-  never per frame or per record. A record's field is text, a whole
-  number, pairs, a secret, a choice (`RecordField::choice`: buttons
-  where they fit beside each other, else one under the other; a file's
-  value no choice is, a newer Skwir's, is kept for its owner to leave
-  the record out, one typed or applied is refused) or on and off
-  (`RecordField::toggle`, drawn as a check that says its title); one
-  toggle of a list the user builds may be its record's tick on the row
-  (`ticks_row`, a custom action on or off), turned there without opening
-  the record and saved at once, refused whole as Save would. A list its owner keeps elsewhere is
+  never per frame or per record.
+- **Every list edits a record in one form,** over the dialog, the form
+  Network's servers are added in (`App::ask_form`,
+  `settings_records::record_form`): Add opens a new one's (its title the
+  owner's `record_add`), Edit the record's ("Edit “name”"); one refused
+  by the list's check is asked again saying why; never a form drawn in
+  the list. Each field is the control the dialog gives its kind of
+  value: text, a whole number, pairs (Add, Remove), a secret (kept in
+  the keyring), a choice (`RecordField::choice`: up to
+  `settings_view::SEGMENTED_MAX` as buttons, a dropdown where they do
+  not fit, more as a dropdown; a file's value no choice is, a newer
+  Skwir's, is kept for its owner to leave the record out, one typed or
+  applied is refused), on and off as a switch (`RecordField::toggle`). A
+  text field may say what it takes (`RecordField::reference_with`: its
+  `?` and F1, offers as it is typed, ADR-137) or suggest the values the
+  list's other records hold (`suggesting`: a submenu's name). One toggle
+  of a list the user builds may be its record's tick on the row
+  (`ticks_row`, a custom action on or off): turned there, saved at once,
+  refused whole as Save would, and absent from the form. A list its owner keeps elsewhere is
   answered from memory (`ui.languages` reads no grammar there; asked off
   the window's thread, by a script or an agent, it checks the combined
   grammars waiting first, ADR-110).

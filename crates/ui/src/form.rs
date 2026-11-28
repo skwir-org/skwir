@@ -13,7 +13,13 @@
 //! is typed: a choice unfolded, else the form's pick. A pick keeps its own
 //! highlight, its value, whatever a choice's list does meanwhile. A file
 //! to write is one line, folder and name, completed as the address field
-//! completes a path (`save`).
+//! completes a path (`save`). A text field that says what it takes (ADR-137,
+//! `Field::reference`) has its `?`, F1 and the list under it
+//! (`reference::with_help`), its Enter and Escape going there first. Names
+//! and values (`Kind::Pairs`) are a line of two fields each, added and
+//! removed one at a time. A row of a few choices is segments where they fit
+//! the form's width, else a dropdown (`elements::adaptive::Fit`), whose list
+//! folds once the row is drawn as segments again.
 
 mod save;
 
@@ -23,8 +29,8 @@ use crate::theme::Chosen;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, SharedString, Subscription, Window, div, prelude::*,
-    relative,
+    AnyElement, Context, Entity, EntityId, FocusHandle, SharedString, Subscription, Window, div,
+    prelude::*, relative,
 };
 use skwir_core::form::{Answer, Asked, Choice, Field, Form, Kind, Mark, Picture, Values};
 use skwir_core::words;
@@ -35,7 +41,9 @@ use crate::input::{InputEvent, TextInput};
 use crate::keymap;
 use crate::latest::Latest;
 use crate::modal::{self, FocusReturn, ListMove, Picker};
+use crate::reference::FieldHelp;
 use crate::shell::Shell;
+use crate::sizes::sized;
 use crate::theme::Theme;
 
 /// What a field is drawn with.
@@ -80,6 +88,71 @@ enum Control {
         settled: String,
         put: String,
     },
+    /// Names and values (`Kind::Pairs`): each pair's line, then the
+    /// button that adds another.
+    Pairs {
+        pairs: Vec<Pair>,
+        add: FocusHandle,
+    },
+}
+
+/// A name and its value (an HTTP request's header): its two fields and
+/// the button that removes it, which hear what is typed there as long as
+/// the pair is there.
+struct Pair {
+    name: Entity<TextInput>,
+    value: Entity<TextInput>,
+    remove: FocusHandle,
+    _subs: [Subscription; 2],
+}
+
+impl Control {
+    /// What Tab stops at in it, in order: a pair's name, value and Remove,
+    /// pair after pair, then Add.
+    fn stops(&self, cx: &gpui::App) -> Vec<FocusHandle> {
+        use gpui::Focusable as _;
+        match self {
+            Control::Input(input)
+            | Control::Pick { input, .. }
+            | Control::Save { input, .. }
+            | Control::Choice {
+                input: Some(input), ..
+            } => vec![input.read(cx).focus_handle(cx)],
+            Control::Toggle { focus, .. }
+            | Control::Choice { focus, .. }
+            | Control::Row { focus, .. }
+            | Control::Link { focus } => vec![focus.clone()],
+            Control::Pairs { pairs, add } => pairs
+                .iter()
+                .flat_map(|pair| {
+                    [
+                        pair.name.read(cx).focus_handle(cx),
+                        pair.value.read(cx).focus_handle(cx),
+                        pair.remove.clone(),
+                    ]
+                })
+                .chain([add.clone()])
+                .collect(),
+        }
+    }
+}
+
+/// The pairs a `Kind::Pairs` field opens with: its value read as their
+/// JSON, `[[name, value], …]`; nothing that reads so (empty, or anything
+/// else), none.
+fn pairs_of(value: &str) -> Vec<(String, String)> {
+    serde_json::from_str(value).unwrap_or_default()
+}
+
+/// What pairs answer: their JSON, `[[name, value], …]`, each trimmed, a
+/// pair with neither left out.
+fn pairs_value<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let pairs: Vec<[&str; 2]> = pairs
+        .into_iter()
+        .map(|(name, value)| [name.trim(), value.trim()])
+        .filter(|[name, value]| !(name.is_empty() && value.is_empty()))
+        .collect();
+    serde_json::to_string(&pairs).unwrap_or_default()
 }
 
 /// A row of a list as drawn: a choice's, a folder's; `id` known by its
@@ -98,6 +171,9 @@ pub struct FormState {
     pub id: u64,
     form: Form,
     controls: Vec<Control>,
+    /// What each field says it takes, by field: a text field's whose
+    /// `reference` says something (ADR-137).
+    helps: Vec<Option<FieldHelp>>,
     /// More Options unfolded.
     more: bool,
     more_focus: FocusHandle,
@@ -150,7 +226,6 @@ impl FormState {
     /// What Tab walks: the fields shown, More Options, Back, Cancel, the
     /// answer (`Shell::walk_dialog`).
     pub(crate) fn walk(&self, cx: &gpui::App) -> Vec<FocusHandle> {
-        use gpui::Focusable as _;
         let mut walk = Vec::new();
         if self.form.waiting.is_none() {
             let values = self.values(cx);
@@ -158,18 +233,7 @@ impl FormState {
                 if !self.shows(field, &values) {
                     continue;
                 }
-                walk.push(match control {
-                    Control::Input(input)
-                    | Control::Pick { input, .. }
-                    | Control::Save { input, .. }
-                    | Control::Choice {
-                        input: Some(input), ..
-                    } => input.read(cx).focus_handle(cx),
-                    Control::Toggle { focus, .. }
-                    | Control::Choice { focus, .. }
-                    | Control::Row { focus, .. }
-                    | Control::Link { focus } => focus.clone(),
-                });
+                walk.extend(control.stops(cx));
             }
             if self.folded() > 0 {
                 walk.push(self.more_focus.clone());
@@ -231,10 +295,60 @@ impl FormState {
                     .map(|choice| choice.value.clone())
                     .unwrap_or_default(),
                 Control::Link { .. } => field.value.clone(),
+                Control::Pairs { pairs, .. } => pairs_value(
+                    pairs
+                        .iter()
+                        .map(|pair| (pair.name.read(cx).text(), pair.value.read(cx).text())),
+                ),
             };
             values.set(field.key.clone(), value);
         }
         values
+    }
+
+    /// The help of its text field whose input is `field`, and the input
+    /// (`reference::Helps`).
+    pub(crate) fn help_of(
+        &mut self,
+        field: EntityId,
+    ) -> Option<(&mut FieldHelp, Entity<TextInput>)> {
+        let at = self.helped(field)?;
+        let Some(Control::Input(input)) = self.controls.get(at) else {
+            return None;
+        };
+        let input = input.clone();
+        Some((self.helps.get_mut(at)?.as_mut()?, input))
+    }
+
+    /// Whether `field` is the input of one of its fields that says what it
+    /// takes.
+    pub(crate) fn helps(&self, field: EntityId) -> bool {
+        self.helped(field).is_some()
+    }
+
+    /// The field whose input is `field`, where it says what it takes.
+    fn helped(&self, field: EntityId) -> Option<usize> {
+        self.controls
+            .iter()
+            .zip(&self.helps)
+            .position(|(control, help)| {
+                help.is_some()
+                    && matches!(control, Control::Input(input) if input.entity_id() == field)
+            })
+    }
+
+    /// The text field a recipe of `field`'s names by `key`: one of this
+    /// form's, `field` being one of its fields that say what they take.
+    pub(crate) fn field_named(&self, field: EntityId, key: &str) -> Option<Entity<TextInput>> {
+        self.helped(field)?;
+        self.form
+            .fields
+            .iter()
+            .zip(&self.controls)
+            .find_map(|(named, control)| match control {
+                Control::Input(input) if named.key == key => Some(input.clone()),
+                _ => None,
+            })
     }
 
     /// The field whose list the arrows and Enter act on: a choice
@@ -264,6 +378,8 @@ impl FormState {
                     .unwrap_or_default();
                 Some(matching(choices(field), &typed))
             }
+            // A row drawn as a dropdown lists all its choices, in order.
+            Control::Row { .. } => Some((0..choices(field).len()).collect()),
             Control::Save { .. } => Some((0..self.save_rows(at, cx).len()).collect()),
             _ => None,
         }
@@ -337,9 +453,19 @@ impl Shell {
         let give_back = FocusReturn::capture(window, cx);
         let mut subs = Vec::new();
         let mut controls = Vec::new();
+        let mut helps = Vec::new();
         let mut first: Option<FocusHandle> = None;
         let waiting = asked.form.waiting.is_some();
         for (at, field) in asked.form.fields.iter().enumerate() {
+            // A text field that says what it takes (ADR-137): its `?`, F1
+            // and the list under it.
+            let help = match (&field.kind, &field.reference) {
+                (Kind::Text, Some(said)) if !said.is_empty() => Some(FieldHelp::new(
+                    field.key.clone(),
+                    Some(Rc::new(said.clone())),
+                )),
+                _ => None,
+            };
             let control = match &field.kind {
                 Kind::Text | Kind::Integer { .. } | Kind::Secret { .. } => {
                     let placeholder = match field.kind {
@@ -350,9 +476,20 @@ impl Shell {
                         ),
                         _ => field.placeholder.clone(),
                     };
-                    let input = self.form_input(field, placeholder, at, &mut subs, window, cx);
+                    let helped = help.is_some();
+                    let input =
+                        self.form_input(field, placeholder, at, helped, &mut subs, window, cx);
                     Control::Input(input)
                 }
+                Kind::Pairs => Control::Pairs {
+                    pairs: pairs_of(&field.value)
+                        .into_iter()
+                        .map(|(name, value)| {
+                            Shell::form_pair(&field.title, at, name, value, window, cx)
+                        })
+                        .collect(),
+                    add: cx.focus_handle(),
+                },
                 Kind::Toggle => Control::Toggle {
                     on: field.value == "true",
                     focus: cx.focus_handle(),
@@ -361,7 +498,7 @@ impl Shell {
                     value: field.value.clone(),
                     focus: cx.focus_handle(),
                     input: open.then(|| {
-                        self.form_input(field, Words::default(), at, &mut subs, window, cx)
+                        self.form_input(field, Words::default(), at, false, &mut subs, window, cx)
                     }),
                 },
                 Kind::Pick { choices } => {
@@ -370,7 +507,7 @@ impl Shell {
                         note = "In the empty field above a list of choices: what is typed \
                                 narrows the list."
                     );
-                    let input = self.form_input(field, filter, at, &mut subs, window, cx);
+                    let input = self.form_input(field, filter, at, false, &mut subs, window, cx);
                     input.update(cx, |i, cx| i.set_text(String::new(), cx));
                     // A pick starts on the choice the asker gave.
                     let mut picker = Picker::default();
@@ -405,6 +542,7 @@ impl Shell {
                         field,
                         field.placeholder.clone(),
                         at,
+                        false,
                         &mut subs,
                         window,
                         cx,
@@ -424,27 +562,17 @@ impl Shell {
                 }
             };
             if first.is_none() && !field.advanced && !waiting {
-                use gpui::Focusable as _;
-                first = Some(match &control {
-                    Control::Input(input)
-                    | Control::Pick { input, .. }
-                    | Control::Save { input, .. }
-                    | Control::Choice {
-                        input: Some(input), ..
-                    } => input.read(cx).focus_handle(cx),
-                    Control::Toggle { focus, .. }
-                    | Control::Choice { focus, .. }
-                    | Control::Row { focus, .. }
-                    | Control::Link { focus } => focus.clone(),
-                });
+                first = control.stops(cx).into_iter().next();
             }
             controls.push(control);
+            helps.push(help);
         }
         let state = FormState {
             id: asked.id,
             refusal: asked.form.error.clone(),
             form: asked.form,
             controls,
+            helps,
             more: false,
             more_focus: cx.focus_handle(),
             open: None,
@@ -477,12 +605,15 @@ impl Shell {
     }
 
     /// The text field of `field`, the `at`th, holding its value: Enter
-    /// answers the form (or picks from its list), Escape cancels it.
+    /// answers the form (or picks from its list), Escape cancels it; first,
+    /// where it says what it takes (`helped`), its list takes them.
+    #[allow(clippy::too_many_arguments)] // one field of the form being opened
     fn form_input(
         &self,
         field: &Field,
         placeholder: Words,
         at: usize,
+        helped: bool,
         subs: &mut Vec<Subscription>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -497,16 +628,166 @@ impl Shell {
             }
             input
         });
-        subs.push(cx.subscribe_in(
-            &input,
+        subs.push(Shell::form_input_events(&input, at, helped, window, cx));
+        input
+    }
+
+    /// What a text field of field `at` hears: Enter answers the form (or
+    /// picks from its list), Escape cancels it, a change filters its list;
+    /// where it says what it takes (`helped`), what it lists takes Enter
+    /// the arrows chose a row for, and Escape, first (ADR-137).
+    fn form_input_events(
+        input: &Entity<TextInput>,
+        at: usize,
+        helped: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(
+            input,
             window,
-            move |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Submit => this.form_enter(Some(at), window, cx),
-                InputEvent::Cancel => this.form_cancel(window, cx),
+            move |this, input, event: &InputEvent, window, cx| match event {
+                InputEvent::Submit => {
+                    if !(helped && crate::reference::on_submit(this, input.entity_id(), window, cx))
+                    {
+                        this.form_enter(Some(at), window, cx);
+                    }
+                }
+                InputEvent::Cancel => {
+                    if !(helped && crate::reference::on_cancel(this, input.entity_id(), window, cx))
+                    {
+                        this.form_cancel(window, cx);
+                    }
+                }
                 InputEvent::Changed => this.form_typed(at, cx),
             },
-        ));
-        input
+        )
+    }
+
+    /// A pair of field `at`, whose title is `title`: its name and its
+    /// value, each a field Enter answers the form from, named to a screen
+    /// reader by the field's title and what it holds.
+    fn form_pair(
+        title: &Words,
+        at: usize,
+        name: String,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Pair {
+        let mut field = |text: String, placeholder: Words, label: Words| {
+            let input = cx.new(|cx| {
+                let mut input = TextInput::new(placeholder, cx);
+                input.set_label(label);
+                input.set_text(text, cx);
+                input
+            });
+            let sub = Shell::form_input_events(&input, at, false, window, cx);
+            (input, sub)
+        };
+        let (name, name_heard) = field(
+            name,
+            words!(
+                form_pair_name = "Name",
+                note = "The placeholder of the first field of a name and value pair in a form \
+                        (an HTTP header's name)."
+            ),
+            words!(
+                form_pair_name_of = "{ $field }: name",
+                field = title.clone(),
+                note = "What a screen reader calls the first field of a name and value pair in \
+                        a form; field: the form's field the pairs are (Headers)."
+            ),
+        );
+        let (value, value_heard) = field(
+            value,
+            words!(
+                form_pair_value = "Value",
+                note = "The placeholder of the second field of a name and value pair in a form \
+                        (an HTTP header's value)."
+            ),
+            words!(
+                form_pair_value_of = "{ $field }: value",
+                field = title.clone(),
+                note = "What a screen reader calls the second field of a name and value pair in \
+                        a form; field: the form's field the pairs are (Headers)."
+            ),
+        );
+        Pair {
+            name,
+            value,
+            remove: cx.focus_handle(),
+            _subs: [name_heard, value_heard],
+        }
+    }
+
+    /// Another empty pair at the end of field `at`, its name taking the
+    /// keyboard.
+    fn form_pair_add(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui::Focusable as _;
+        let Some(title) = self
+            .form
+            .as_ref()
+            .and_then(|f| f.form.fields.get(at))
+            .map(|field| field.title.clone())
+        else {
+            return;
+        };
+        let pair = Shell::form_pair(&title, at, String::new(), String::new(), window, cx);
+        let focus = pair.name.read(cx).focus_handle(cx);
+        if let Some(Control::Pairs { pairs, .. }) =
+            self.form.as_mut().and_then(|f| f.controls.get_mut(at))
+        {
+            pairs.push(pair);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Take pair `index` out of field `at`. The keyboard it held stays in
+    /// the form: on the Remove of the pair now in its place, else of the
+    /// one before, else on Add.
+    fn form_pair_remove(
+        &mut self,
+        at: usize,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(form) = self.form.as_mut() else {
+            return;
+        };
+        let Some(Control::Pairs { pairs, add }) = form.controls.get_mut(at) else {
+            return;
+        };
+        if index >= pairs.len() {
+            return;
+        }
+        let gone = pairs.remove(index);
+        let held = gone.remove.is_focused(window)
+            || gone.name.read(cx).is_focused(window)
+            || gone.value.read(cx).is_focused(window);
+        if held {
+            let next = pairs
+                .get(index)
+                .or_else(|| pairs.get(index.checked_sub(1)?))
+                .map_or_else(|| add.clone(), |pair| pair.remove.clone());
+            window.focus(&next, cx);
+        }
+        form.refusal = None;
+        cx.notify();
+    }
+
+    /// The list of row `at`, drawn as a dropdown, folded: the row is drawn
+    /// as segments again.
+    fn form_fold_row(&mut self, at: usize, cx: &mut Context<Self>) {
+        if let Some(form) = self.form.as_mut()
+            && form.open == Some(at)
+        {
+            form.open = None;
+            form.typed = false;
+            cx.notify();
+        }
     }
 
     /// What was typed in field `at` changed: its list is filtered again
@@ -622,6 +903,17 @@ impl Shell {
                 self.form_answer(false, window, cx);
                 return;
             }
+            // A row drawn as a dropdown: chosen as a click on its segment
+            // chooses (a field it shows takes the keyboard), the keyboard
+            // else back on the row.
+            Some(Control::Row { focus, .. }) => {
+                let focus = focus.clone();
+                form.open = None;
+                form.typed = false;
+                window.focus(&focus, cx);
+                self.form_row_click(at, &choice.value, window, cx);
+                return;
+            }
             Some(Control::Choice {
                 value,
                 input,
@@ -655,7 +947,7 @@ impl Shell {
             form.open = Some(at);
             // Highlighted on the value chosen, where the list shows it.
             let value = match form.controls.get(at) {
-                Some(Control::Choice { value, .. }) => value.clone(),
+                Some(Control::Choice { value, .. } | Control::Row { value, .. }) => value.clone(),
                 _ => String::new(),
             };
             form.picker = Picker::default();
@@ -1182,9 +1474,50 @@ fn field_row(
     match control {
         Control::Input(input) => {
             let focused = input.read(cx).is_focused(window);
+            let frame = controls::field(input, None, focused, false, None, theme);
+            // A field that says what it takes (ADR-137): its `?`, F1 and
+            // the list under it.
+            let frame = match state.helps.get(at).and_then(Option::as_ref) {
+                Some(help) => crate::reference::with_help(
+                    frame,
+                    help,
+                    input,
+                    shell.keys_for("ui.field_reference", &serde_json::Value::Null),
+                    window,
+                    cx,
+                ),
+                None => frame,
+            };
+            row = row.child(label).child(frame);
+        }
+        Control::Pairs { pairs, add } => {
             row = row
                 .child(label)
-                .child(controls::field(input, None, focused, false, None, theme));
+                .children(
+                    pairs
+                        .iter()
+                        .enumerate()
+                        .map(|(index, pair)| pair_line(at, index, pair, theme, window, cx)),
+                )
+                .child(
+                    div().flex().child(modal::pressed(
+                        controls::button(
+                            SharedString::from(format!("form-pair-add-{at}")),
+                            words!(
+                                form_pair_add = "Add",
+                                note = "A button under a form's name and value pairs (an HTTP \
+                                    request's headers) that adds another."
+                            )
+                            .say(),
+                            Some("plus"),
+                            ButtonStyle::Plain,
+                            add,
+                            theme,
+                        ),
+                        move |this, window, cx| this.form_pair_add(at, window, cx),
+                        cx,
+                    )),
+                );
         }
         Control::Toggle { on, focus } => {
             let title = SharedString::from(field.title.say());
@@ -1331,9 +1664,14 @@ fn field_row(
                 .child(choice_list(shell, state, at, field, PICK_ROWS, theme, cx));
         }
         Control::Row { value, focus } => {
+            let open = state.open == Some(at);
             row = row
                 .child(label)
-                .child(choice_row(at, field, value, values, focus, theme, cx));
+                .child(choice_row(at, field, value, values, focus, open, theme, cx));
+            // Its list, while it is drawn as a dropdown.
+            if open {
+                row = row.child(choice_list(shell, state, at, field, CHOICE_ROWS, theme, cx));
+            }
         }
         Control::Link { focus } => {
             let url = field.value.clone();
@@ -1360,18 +1698,68 @@ fn field_row(
     .into_any_element()
 }
 
+/// Pair `index` of field `at`: its name, its value, wider, and the button
+/// that removes it.
+fn pair_line(
+    at: usize,
+    index: usize,
+    pair: &Pair,
+    theme: &Theme,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let field = |input: &Entity<TextInput>, share: f32| {
+        let focused = input.read(cx).is_focused(window);
+        // A name is shorter than its value: the two share the line two to
+        // three, whatever is left to the button.
+        controls::field(input, None, focused, false, None, theme).flex_basis(relative(share))
+    };
+    let (name, value) = (field(&pair.name, 0.4), field(&pair.value, 0.6));
+    div()
+        .flex()
+        .items_center()
+        .gap(sized(6.))
+        .child(name)
+        .child(value)
+        .child(modal::pressed(
+            controls::icon_button(
+                // Known by its pair: one taken out, another stands at its
+                // place.
+                SharedString::from(format!(
+                    "form-pair-remove-{at}-{}",
+                    pair.name.entity_id().as_u64()
+                )),
+                "close",
+                words!(
+                    form_pair_remove = "Remove",
+                    note = "The label of a button that takes a name and value pair (an HTTP \
+                            header) out of a form's field."
+                )
+                .say(),
+                &pair.remove,
+                theme,
+            ),
+            move |this, window, cx| this.form_pair_remove(at, index, window, cx),
+            cx,
+        ))
+        .into_any_element()
+}
+
 /// A row of choices, `value` chosen: cards when one has a picture (the
 /// picture over its title and detail, drawn as the form's fields hold
-/// `values`: `Choice::picture_with`), else segments. The row has the
-/// keyboard as one: Up and Down choose the one before or after, Space the
-/// next; Enter answers the form, as it does from a field; a click
-/// chooses one.
+/// `values`: `Choice::picture_with`), else segments where they fit the
+/// form's width, a dropdown where they do not (`row_dropdown`). The row
+/// has the keyboard as one: Up and Down choose the one before or after,
+/// Space the next; Enter answers the form, as it does from a field; a
+/// click chooses one. `open`: its list, drawn as a dropdown, is unfolded.
+#[allow(clippy::too_many_arguments)] // one field of one form, where it is drawn
 fn choice_row(
     at: usize,
     field: &Field,
     value: &str,
     values: &Values,
     focus: &FocusHandle,
+    open: bool,
     theme: &Theme,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -1409,7 +1797,34 @@ fn choice_row(
                 })),
             );
         }
-        return div().flex().child(frame).into_any_element();
+        // Drawn as segments while its dropdown's list is unfolded (the
+        // form grew wide enough): the list folds, as a dropdown's list
+        // closes once its row is segments again. Known only once drawn,
+        // so folded for the next frame.
+        let fold = open.then(|| {
+            let shell = cx.weak_entity();
+            gpui::canvas(
+                move |_, window, _| {
+                    window.on_next_frame(move |_, cx| {
+                        shell.update(cx, |this, cx| this.form_fold_row(at, cx)).ok();
+                    });
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+        });
+        let segments = div().flex().child(frame).children(fold).into_any_element();
+        // Segments where they fit, else the dropdown, against the start as
+        // the segments stand under their label; both as tall.
+        return crate::elements::adaptive::Fit {
+            variants: vec![
+                segments,
+                row_dropdown(at, field, value, focus, open, theme, cx),
+            ],
+            cuts: false,
+            start: true,
+        }
+        .into_any_element();
     }
     let accent = theme.accent;
     let mut frame = div()
@@ -1476,6 +1891,56 @@ fn choice_row(
         frame = frame.child(card);
     }
     frame.into_any_element()
+}
+
+/// A row of choices drawn as a dropdown, where its segments do not fit
+/// (`choice_row`): its focus the row's, so the keyboard stays as the
+/// width changes. Closed, the arrows step the choice as on the row
+/// (`Shell::form_move`), Space unfolds its list, Enter answers the form;
+/// unfolded, the arrows move the highlight, Space and Enter take it and
+/// Escape folds it. A click unfolds or folds it.
+fn row_dropdown(
+    at: usize,
+    field: &Field,
+    value: &str,
+    focus: &FocusHandle,
+    open: bool,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let shown = choices(field)
+        .iter()
+        .find(|c| c.value == value)
+        .map(|c| c.shown().say())
+        .unwrap_or_default();
+    let focus = focus.clone();
+    controls::dropdown(
+        SharedString::from(format!("form-row-choice-{at}")),
+        shown,
+        &focus,
+        theme,
+    )
+    .aria_label(field.title.say())
+    .aria_expanded(open)
+    .on_click(
+        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+            let open = this.form.as_ref().is_some_and(|f| f.open == Some(at));
+            let gpui::ClickEvent::Keyboard(key) = event else {
+                // The pointer's, or a touch's.
+                window.focus(&focus, cx);
+                this.form_unfold(at, cx);
+                return;
+            };
+            match key.button {
+                gpui::KeyboardButton::Space | gpui::KeyboardButton::Enter if open => {
+                    this.form_choose(None, window, cx);
+                }
+                gpui::KeyboardButton::Space => this.form_unfold(at, cx),
+                gpui::KeyboardButton::Enter => this.form_enter(None, window, cx),
+            }
+        }),
+    )
+    .into_any_element()
 }
 
 /// A choice's picture, drawn as on paper whatever the card's color: its
@@ -1645,7 +2110,7 @@ fn list_of(
             use gpui::Focusable as _;
             input.read(cx).focus_handle(cx)
         }
-        Some(Control::Choice { focus, .. }) => focus.clone(),
+        Some(Control::Choice { focus, .. } | Control::Row { focus, .. }) => focus.clone(),
         _ => state.cancel_focus.clone(),
     };
     let (start, end) = {
@@ -1765,4 +2230,42 @@ fn list_of(
         cx,
     )
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pairs_of, pairs_value};
+
+    /// Pairs open from their JSON, `[[name, value], …]`, anything else
+    /// none; they answer it, each trimmed, a pair with neither left out.
+    #[test]
+    fn pairs_read_and_answer_their_json() {
+        assert_eq!(
+            pairs_of(r#"[["Accept", "text/plain"], ["X-Name", "l'été"]]"#),
+            vec![
+                ("Accept".to_owned(), "text/plain".to_owned()),
+                ("X-Name".to_owned(), "l'été".to_owned()),
+            ]
+        );
+        assert!(pairs_of("").is_empty());
+        assert!(pairs_of("not json").is_empty());
+        assert!(pairs_of(r#"{"Accept": "text/plain"}"#).is_empty());
+        assert!(pairs_of(r#"[["only a name"]]"#).is_empty());
+        assert_eq!(
+            pairs_value([
+                (" Accept ", " text/plain "),
+                ("  ", ""),
+                ("X-Empty", ""),
+                ("", "a value alone"),
+            ]),
+            r#"[["Accept","text/plain"],["X-Empty",""],["","a value alone"]]"#
+        );
+        assert_eq!(pairs_value([]), "[]");
+        // What is answered opens as it was answered.
+        let answered = pairs_value([("A \"quoted\" name", "a\\b")]);
+        assert_eq!(
+            pairs_of(&answered),
+            vec![("A \"quoted\" name".to_owned(), "a\\b".to_owned())]
+        );
+    }
 }

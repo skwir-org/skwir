@@ -358,6 +358,35 @@ pub struct RecordField {
     pub kind: FieldKind,
     /// A record without it is refused.
     pub required: bool,
+    /// What a text field takes (ADR-137): its `?` lists it and it offers
+    /// to go on with what is typed where it says so; made when the form
+    /// opens.
+    #[serde(skip)]
+    pub reference: Option<FieldReference>,
+    /// A text field suggests the values the list's other records hold (a
+    /// submenu's name), any text still taken.
+    pub suggests: bool,
+}
+
+/// What makes a record's field's [`Reference`](crate::reference::Reference)
+/// as its form opens: what it lists may be read once ready (the types the
+/// desktop knows, read on a worker), `None` meanwhile.
+#[derive(Clone)]
+pub struct FieldReference(
+    std::sync::Arc<dyn Fn() -> Option<crate::reference::Reference> + Send + Sync>,
+);
+
+impl FieldReference {
+    /// What it lists now.
+    pub fn get(&self) -> Option<crate::reference::Reference> {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for FieldReference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FieldReference")
+    }
 }
 
 /// What a record's field holds, which picks its control.
@@ -418,7 +447,28 @@ impl RecordField {
             description,
             kind,
             required: false,
+            reference: None,
+            suggests: false,
         }
+    }
+
+    /// A text field's reference, made by `make` as its form opens (see
+    /// [`RecordField::reference`]).
+    #[must_use]
+    pub fn reference_with(
+        mut self,
+        make: impl Fn() -> Option<crate::reference::Reference> + Send + Sync + 'static,
+    ) -> Self {
+        self.reference = Some(FieldReference(std::sync::Arc::new(make)));
+        self
+    }
+
+    /// A text field that suggests what the list's other records hold (see
+    /// [`RecordField::suggests`]).
+    #[must_use]
+    pub fn suggesting(mut self) -> Self {
+        self.suggests = true;
+        self
     }
 
     pub fn text(

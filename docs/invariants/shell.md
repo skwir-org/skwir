@@ -1735,6 +1735,14 @@ one needing a choice dispatches `ui.choose` with its choices or a command
 listing them on a worker (`choose.rs`; `option` adds a flag such as
 "Always use for…"). Never a prompt or picker of its own.
 
+- **A form's controls are the dialog's own** (`form.rs`): a text field
+  that says what it takes (`form::Field::reference`) has its `?` inside
+  it and F1, listing it and offering as it is typed (ADR-137; a group
+  `offered_only` is offered, never listed whole); a few choices are
+  buttons, a dropdown where they do not fit (`adaptive::Fit`, as the
+  dialog's choices); names and values (`form::Kind::Pairs`) are pairs
+  added and removed one at a time. Every list of the settings edits its
+  records in it (`docs/invariants/settings.md`).
 - **A file to write** in a form (`form::Kind::Save`, `form/save.rs`) is
   one line, folder and name, completed as the address field completes a
   path (`complete.rs`: the folder typed read once on a worker in its

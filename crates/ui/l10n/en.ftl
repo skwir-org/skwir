@@ -2940,6 +2940,24 @@ form_more_options = More options ({ $count })
 # In a form's list of choices, when none matches what is typed.
 form_nothing_matches = Nothing matches
 
+# A button under a form's name and value pairs (an HTTP request's headers) that adds another.
+form_pair_add = Add
+
+# The placeholder of the first field of a name and value pair in a form (an HTTP header's name).
+form_pair_name = Name
+
+# What a screen reader calls the first field of a name and value pair in a form; field: the form's field the pairs are (Headers).
+form_pair_name_of = { $field }: name
+
+# The label of a button that takes a name and value pair (an HTTP header) out of a form's field.
+form_pair_remove = Remove
+
+# The placeholder of the second field of a name and value pair in a form (an HTTP header's value).
+form_pair_value = Value
+
+# What a screen reader calls the second field of a name and value pair in a form; field: the form's field the pairs are (Headers).
+form_pair_value_of = { $field }: value
+
 # A form's field that must be filled in, by its label (Name), marked.
 form_required = { $field } *
 
@@ -5957,8 +5975,8 @@ reader_searching = Searching…
 # A choice of how a document's pages are counted: in their order in the file (1, 2, 3), not by the numbers printed on them.
 reader_unit_pages = Pages
 
-# A button of a record's form in the settings: close it, nothing kept.
-records_cancel = Cancel
+# The button of a form adding a record to a list in the settings.
+records_add_accept = Add
 
 # How many records a long list in the settings holds, beside its filter.
 records_count = { $count }
@@ -5966,8 +5984,8 @@ records_count = { $count }
 # A button of a record in a list of the settings (a tile server): change it.
 records_edit = Edit
 
-# A record's field the user may leave empty: field is its name (Headers).
-records_field_optional = { $field } (optional)
+# The title of the form editing a record of a list in the settings: record is its name, as the user wrote it.
+records_edit_title = Edit { $record }
 
 # The placeholder of a long list's filter in the settings.
 records_filter = Filter
@@ -5980,9 +5998,6 @@ records_found_of = { $found } of { $count }
 
 # How many records a group of a list in the settings holds, beside its title.
 records_group_count = { $count }
-
-# Said while a record holding a secret (a password) waits for the desktop's keyring.
-records_keyring_asking = Asking the keyring…
 
 # Why a record holding a secret (a password) was not saved: the desktop's keyring refused it.
 records_keyring_failed = The keyring did not keep it: { $error }
@@ -6002,32 +6017,11 @@ records_none_match = Nothing matches { $filter }
 # A list of records in the settings that the user fills (tile servers) is empty.
 records_none_yet = None yet
 
-# A button that adds a name and value pair (an HTTP header) to a record.
-records_pair_add = Add
-
-# The placeholder of the first field of a name and value pair (an HTTP header's name).
-records_pair_name = Name
-
-# The label of a button that takes a name and value pair (an HTTP header) out of a record.
-records_pair_remove = Remove
-
-# The placeholder of the second field of a name and value pair (an HTTP header's value).
-records_pair_value = Value
-
 # A button of a record in a list of the settings (a tile server): take it out.
 records_remove = Remove
 
-# A button of a record's form in the settings: keep it.
+# The button of the form editing a record of a list in the settings: keep it.
 records_save = Save
-
-# A button beside a secret's field (a password): the keyring forgets it once the record is saved.
-records_secret_forget = Forget
-
-# The placeholder of a secret's field (a password) whose value the desktop's keyring keeps.
-records_secret_kept = Kept in the keyring: type to replace
-
-# The placeholder of a secret's field (a password) the keyring no longer keeps.
-records_secret_not_set = Not set
 
 # Unfolds a long list of records in the settings: count is how many it holds.
 records_show_all = Show all { $count }

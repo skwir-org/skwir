@@ -43,11 +43,11 @@ custom_actions_field_applies = Shows for
 # How many chosen items a custom action is shown for.
 custom_actions_field_count = How many
 
-# Whether a custom action is on: in the menus, the palette and the keys' lists.
-custom_actions_field_enabled = On
+# Whether a custom action is on: in the menus, the palette and the keys' lists; the tick before it in its list.
+custom_actions_field_enabled = Shown in the menus
 
 # Which group of the menu a custom action stands in.
-custom_actions_field_group = In the menu among
+custom_actions_field_group = Menu group
 
 # A custom action's name, as its menu shows it.
 custom_actions_field_label = Name
@@ -174,6 +174,50 @@ custom_actions_group_tools = Views and tools
 # Read by agents: the data holding which of the actions Dolphin, Nemo, Thunar or Nautilus keep are not offered.
 custom_actions_hidden_data = The actions other file managers keep that are turned off, by id
 
+custom_actions_line_example_compare = Compare the chosen files
+
+custom_actions_line_example_editor = Open what is chosen in one editor window
+
+# An example's meaning: a shell command whose words are quoted, given the paths.
+custom_actions_line_example_shell = Run a shell: what it reads in quotes, the paths after sh
+
+# A heading of whole commands given as examples; choosing one writes it in the field.
+custom_actions_line_examples = Examples
+
+# A heading of what a custom action's command takes: the codes that stand for the files chosen.
+custom_actions_line_files = The chosen files
+
+# Under the codes of a custom action's command. %f is a code, kept as written.
+custom_actions_line_files_note = One of them at most, outside quotes. A command for files names them: nothing is added where it does not. On a folder's background, %f is the folder.
+
+custom_actions_line_many = Every chosen path, in one run
+
+# What %U stands for in a custom action's command; file://… is written as is.
+custom_actions_line_many_uris = Every chosen file as an address (file://…), in one run
+
+# What %f stands for in a custom action's command.
+custom_actions_line_one = One path: the command runs once for each
+
+# What %u stands for in a custom action's command.
+custom_actions_line_one_uri = One address: the command runs once for each
+
+custom_actions_line_percent = A percent sign
+
+# What double quotes do in a custom action's command; the signs are kept as written.
+custom_actions_line_quoted = One argument, spaces and all; inside, \ keeps ", `, $ and \ as they are
+
+# The heading of what a custom action's command line takes, listed by its ? button.
+custom_actions_line_reference = Command
+
+# Under how a custom action's command is written; the signs and sh -c "…" sh %F are kept as written.
+custom_actions_line_shell = No shell reads the command: | > < ; & $ * ? ~ # ( ) and ` are refused outside quotes. To run a shell, write sh -c "…" sh %F.
+
+# What single quotes do in a custom action's command.
+custom_actions_line_single = One argument, every character as it is
+
+# A heading of what a custom action's command takes: how its words are written.
+custom_actions_line_writing = Writing
+
 custom_actions_list = List the custom actions
 
 custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, terminal, output), menu `group`, `submenu` and whether it is `enabled`
@@ -235,6 +279,27 @@ custom_actions_terminal_once = in a terminal, an action is given its files at on
 
 # An error in the list of custom actions: two with the same name in the same submenu.
 custom_actions_twice = two actions are called { $action } in one menu: name one otherwise
+
+custom_actions_types_any = Any type of pictures: the part before / alone
+
+custom_actions_types_extension = A name's last extension, whatever its type
+
+# A heading of what a custom action's types take: kinds of files, as the search's kind: has them.
+custom_actions_types_kinds = Kinds
+
+# A heading of the MIME types offered as a custom action's types are typed.
+custom_actions_types_known = Types the desktop knows
+
+# Under the kinds a custom action's types take.
+custom_actions_types_note = After commas, any of them will do; every chosen file is one of them.
+
+custom_actions_types_one = One type, and those it covers (text/plain covers code)
+
+# The heading of what a custom action's types take, listed by its ? button.
+custom_actions_types_reference = Types
+
+# A heading of what a custom action's types take: MIME types and extensions.
+custom_actions_types_types = Types and extensions
 
 # An error in a custom action: action is its name, error what is wrong.
 custom_actions_wrong = { $action }: { $error }

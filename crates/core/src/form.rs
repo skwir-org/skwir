@@ -69,6 +69,9 @@ pub struct Field {
     /// booklet folds, while Booklet is chosen): hidden, it is neither
     /// walked, nor refused, and the asker ignores what it holds.
     pub when: Vec<When>,
+    /// What a text field takes (ADR-137): its `?` and F1 list it, and it
+    /// offers to go on with what is typed where it says so.
+    pub reference: Option<crate::reference::Reference>,
 }
 
 /// When a field is shown (see [`Field::when`]): while the field `key`
@@ -106,6 +109,9 @@ pub enum Kind {
     /// Where the user can go to do what the form waits for (a sign-in's
     /// page): `value` is the address, opened by the window's link.
     Link,
+    /// Names and values (an HTTP request's headers), added and removed
+    /// one pair at a time: `value` is their JSON, `[[name, value], …]`.
+    Pairs,
     /// A file to write, or the folder files are written in: a whole path,
     /// written from `~` where it lies under the home folder
     /// (`os_path::from_home`, held as a field holds it:
@@ -336,6 +342,14 @@ impl Field {
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Words>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// What it takes, listed by its `?` and offered as it is typed (see
+    /// [`Field::reference`]).
+    #[must_use]
+    pub fn reference(mut self, reference: crate::reference::Reference) -> Self {
+        self.reference = Some(reference);
         self
     }
 

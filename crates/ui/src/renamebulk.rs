@@ -217,13 +217,16 @@ impl BulkState {
 }
 
 /// The fields of the shell's dialogs that say what they take (ADR-137):
-/// a question's, the bulk rename's, each known by its input, so a question
-/// open over the bulk rename never answers for its fields, whatever its
-/// field is named.
+/// a question's, a form's, the bulk rename's, each known by its input, so
+/// a question open over the bulk rename never answers for its fields,
+/// whatever its field is named.
 impl crate::reference::Helps for Shell {
     fn help_of(&mut self, field: gpui::EntityId) -> Option<(&mut FieldHelp, Entity<TextInput>)> {
         if self.prompt.as_ref().is_some_and(|p| p.helps(field)) {
             return self.prompt.as_mut().and_then(|p| p.help_of(field));
+        }
+        if self.form.as_ref().is_some_and(|f| f.helps(field)) {
+            return self.form.as_mut().and_then(|f| f.help_of(field));
         }
         let b = self.bulk.as_mut()?;
         let at = b
@@ -238,6 +241,10 @@ impl crate::reference::Helps for Shell {
         // A question has one field.
         if let Some(p) = self.prompt.as_ref().filter(|p| p.helps(field)) {
             return p.names(key).then(|| p.input.clone());
+        }
+        // A form's, its own fields by their keys.
+        if let Some(form) = self.form.as_ref().filter(|f| f.helps(field)) {
+            return form.field_named(field, key);
         }
         let b = self.bulk.as_ref()?;
         if !b.inputs.iter().any(|input| input.entity_id() == field) {

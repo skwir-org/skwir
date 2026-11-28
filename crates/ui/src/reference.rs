@@ -16,8 +16,10 @@
 //!   the caret stays where a row will write; no Tab stop.
 //! - **One list under the field, as the address's card**: everything the
 //!   field takes, under its groups' titles with their notes, once the `?`
-//!   is pressed or F1 (`ui.field_reference`); else, as it is typed, the
-//!   items going on with a part begun by one of the reference's `starts`
+//!   is pressed or F1 (`ui.field_reference`), but a group only offered
+//!   (`Group::offered_only`: too many to read through); else, as it is
+//!   typed, the items going on with a part begun by one of the reference's
+//!   `starts`, or a part of a list typed after its `separators`
 //!   (`Reference::offered`). The keyboard stays in the field, `lists` in
 //!   its key context while the list shows: Up and Down move the
 //!   highlight (`ui.field_complete`); none is lit in everything shown
@@ -161,8 +163,7 @@ impl FieldHelp {
             return None;
         }
         let (rows, part) = if self.asked.as_ref() == Some(now) {
-            let rows: Vec<(usize, usize)> = reference.items().map(|(g, i, _)| (g, i)).collect();
-            (rows, None)
+            (whole_rows(reference), None)
         } else {
             let offered = reference.offered(&now.0, now.1)?;
             (offered.items, Some(offered.range))
@@ -197,7 +198,11 @@ impl FieldHelp {
         }
         let mut children = Vec::new();
         let mut row = 0;
+        // As `whole_rows` lists them: a group only offered is not here.
         for (g, group) in reference.groups.iter().enumerate() {
+            if group.offered_only {
+                continue;
+            }
             children.push(Child::Title(g));
             for _ in &group.items {
                 children.push(Child::Row(row));
@@ -221,6 +226,18 @@ impl FieldHelp {
             self.scroll.scroll_to_item(at);
         }
     }
+}
+
+/// The rows of everything `reference` takes, as the `?` and F1 list it:
+/// every item but those of a group only offered as the field is typed
+/// (`Group::offered_only`: the types the desktop knows, too many to read
+/// through).
+fn whole_rows(reference: &Reference) -> Vec<(usize, usize)> {
+    reference
+        .items()
+        .filter(|&(g, _, _)| !reference.groups[g].offered_only)
+        .map(|(g, i, _)| (g, i))
+        .collect()
 }
 
 /// The `?` inside a field's frame at its end: what it takes, as F1 says
@@ -704,7 +721,7 @@ mod tests {
 
     use skwir_core::reference::{Group, Item, Reference};
 
-    use super::{FieldHelp, stepped};
+    use super::{Child, FieldHelp, stepped};
 
     fn help() -> FieldHelp {
         let mut said = Reference::new(Words::as_written("Template")).group(
@@ -747,6 +764,40 @@ mod tests {
         // Put away: nothing for that text and caret.
         help.away = Some(typed.clone());
         assert!(help.listed_at(&typed).is_none());
+    }
+
+    /// A group only offered (the types the desktop knows) is left out of
+    /// everything the `?` lists, its title too, and offered as a part of
+    /// the list is typed after a comma.
+    #[test]
+    fn a_group_only_offered_is_never_listed_whole() {
+        let said = Reference::new(Words::as_written("Types"))
+            .separated(&[","])
+            .group(
+                Group::new(Words::as_written("Kinds"))
+                    .item(Item::new("image", Words::as_written("Pictures")))
+                    .note(Words::as_written("Any of them")),
+            )
+            .group(
+                Group::new(Words::as_written("Known"))
+                    .offered_only()
+                    .item(Item::new("image/png", Words::as_written("PNG")))
+                    .note(Words::as_written("Never read")),
+            );
+        let mut help = FieldHelp::new("types", Some(Rc::new(said)));
+        let now = (String::new(), 0);
+        help.asked = Some(now.clone());
+        let whole = help.listed_at(&now).unwrap();
+        assert_eq!(whole.rows, vec![(0, 0)]);
+        let children = help.children(&whole);
+        assert!(matches!(
+            children.as_slice(),
+            [Child::Title(0), Child::Row(0), Child::Note(0, 0)]
+        ));
+        let typed = ("audio, im".to_owned(), 9);
+        let offered = help.listed_at(&typed).unwrap();
+        assert_eq!(offered.part, Some(7..9));
+        assert_eq!(offered.rows, vec![(0, 0), (1, 0)]);
     }
 
     /// Down from nothing lit lights the first row, Up the last, and both
