@@ -1316,7 +1316,7 @@ commands_history_menu = 后退：历史记录…
 commands_history_menu_description = 列出可后退或可前进的历史记录
 
 # draft
-commands_inspect = 预览操作
+commands_inspect = 预览动作
 
 # draft
 commands_inspect_description = 在结构化预览中执行操作（`action`：search、copy、outline、source、hex…）
@@ -1331,13 +1331,13 @@ commands_jump_description = 在地址栏中输入，优先提供可前往的位�
 commands_key_about_close = 关闭“关于”
 
 # draft
-commands_key_actions_down = 转到下方的操作
+commands_key_actions_down = 转到下方的动作
 
 # draft
-commands_key_actions_first = 转到第一个操作
+commands_key_actions_first = 转到第一个动作
 
 # draft
-commands_key_actions_last = 转到最后一个操作
+commands_key_actions_last = 转到最后一个动作
 
 # draft
 commands_key_actions_left = 转到左侧的快捷键
@@ -1346,10 +1346,10 @@ commands_key_actions_left = 转到左侧的快捷键
 commands_key_actions_open = 更改快捷键，或添加一个
 
 # draft
-commands_key_actions_page_down = 在操作列表中向下翻一页
+commands_key_actions_page_down = 在动作列表中向下翻一页
 
 # draft
-commands_key_actions_page_up = 在操作列表中向上翻一页
+commands_key_actions_page_up = 在动作列表中向上翻一页
 
 # draft
 commands_key_actions_remove = 移除快捷键
@@ -1358,7 +1358,7 @@ commands_key_actions_remove = 移除快捷键
 commands_key_actions_right = 转到右侧的快捷键
 
 # draft
-commands_key_actions_up = 转到上方的操作
+commands_key_actions_up = 转到上方的动作
 
 # draft
 commands_key_adjust_least = 最小
@@ -2294,7 +2294,7 @@ commands_settings_exclusion_item_description = 排除项页面中某行的菜单
 commands_settings_key = 键盘页面按键
 
 # draft
-commands_settings_key_description = 键盘页面操作列表中的按键：浏览操作及其快捷键，更改、添加或移除快捷键
+commands_settings_key_description = 键盘页面动作列表中的按键：浏览动作及其快捷键，更改、添加或移除快捷键
 
 # draft
 commands_settings_move = 移动条目
@@ -4062,7 +4062,7 @@ keys_chip_conditions = { $conditions }。{ $tip }
 keys_chip_default = 点击以更改或移除。
 
 # draft
-keys_chip_hidden = 不再运行此操作：您的快捷键占用了这些按键。点击以恢复。
+keys_chip_hidden = 不再运行此动作：您的快捷键占用了这些按键。点击以恢复。
 
 # draft
 keys_chip_yours = 由您设置。点击以更改或移除。
@@ -4077,7 +4077,7 @@ keys_edit_as_records = 以条目形式编辑
 keys_esc_is_a_key = 此处 Esc 也会被记录为按键：如需取消，请点击“取消”。
 
 # draft
-keys_filter = 按操作或按键筛选
+keys_filter = 按动作或按键筛选
 
 # draft
 keys_find = 按按键查找
@@ -4098,7 +4098,7 @@ keys_heading_add = 为{ $action }设置新按键 · { $place }
 keys_heading_change = { $action }的 { $keys } · { $place }
 
 # draft
-keys_heading_find = 查找按键对应的操作
+keys_heading_find = 查找按键对应的动作
 
 # draft
 keys_heading_reset = 恢复{ $action }的 Skwir 默认按键 · { $place }
@@ -4146,7 +4146,7 @@ keys_new_shortcut = 新建快捷键…
 keys_new_where = 生效位置
 
 # draft
-keys_no_action_matches = 没有与{ $filter }匹配的操作。
+keys_no_action_matches = 没有与{ $filter }匹配的动作。
 
 # draft
 keys_no_changed_matches = 没有与{ $filter }匹配的已更改按键。
@@ -4158,7 +4158,7 @@ keys_no_shortcut_matches = 没有与{ $filter }匹配的快捷键。
 keys_none_changed = 您尚未更改任何按键。
 
 # draft
-keys_none_has_keys = 没有操作使用这些按键。
+keys_none_has_keys = 没有动作使用这些按键。
 
 # draft
 keys_not_kept = 无法保存这些按键
@@ -4170,7 +4170,7 @@ keys_note_besides = { $keys } 仍会在{ $place }中运行{ $action }。
 keys_note_deeper = 在{ $place }中，{ $keys } 仍会运行{ $action }：位置自身的按键优先。
 
 # draft
-keys_note_deeper_many = { $keys } 在 { $count } 个自行绑定它的位置（{ $some }）中仍运行原来的操作：位置自身的按键优先。
+keys_note_deeper_many = { $keys } 在 { $count } 个自行绑定它的位置（{ $some }）中仍运行原来的动作：位置自身的按键优先。
 
 # draft
 keys_note_deeper_more = { $count ->
@@ -4244,7 +4244,7 @@ keys_save = 保存
 keys_search_commands = 搜索命令
 
 # draft
-keys_show_all = 所有操作
+keys_show_all = 所有动作
 
 # draft
 keys_show_changed = 由您更改
@@ -4253,7 +4253,7 @@ keys_show_changed = 由您更改
 keys_show_changed_count = 由您更改（{ $count }）
 
 # draft
-keys_show_keyed = 有按键的操作
+keys_show_keyed = 有按键的动作
 
 # draft
 keys_then_another = 再加一个键
@@ -7344,7 +7344,7 @@ settings_intro_general = Skwir 使用的语言，以及它在启动时、对其�
 settings_intro_index = 让搜索变快的内容：一个索引，它在能证明自己为最新之处回答哪些文件具有某个名称；以及它随文件夹的变化而保持最新的那些文件夹。没有索引作答之处，搜索会查找每个文件夹。
 
 # draft
-settings_intro_keyboard = 所有操作及其按键，按起作用的位置分组。单击一个按键可更改它，单击 + 可添加按键：在同一位置，您设置的按键会取代 Skwir 在相同按键上的设置。
+settings_intro_keyboard = 所有动作及其按键，按起作用的位置分组。单击一个按键可更改它，单击 + 可添加按键：在同一位置，您设置的按键会取代 Skwir 在相同按键上的设置。
 
 # draft
 settings_intro_media = 图片如何依次显示、音频和视频如何播放、3D 模型如何绘制，以及地图绘制在什么底图上。
@@ -7958,7 +7958,7 @@ shortcuts_continued = { $heading }（续）
 shortcuts_elsewhere = 其他位置
 
 # draft
-shortcuts_filter = 按操作或按键筛选
+shortcuts_filter = 按动作或按键筛选
 
 # draft
 shortcuts_none = 没有与{ $query }匹配的快捷键。

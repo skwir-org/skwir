@@ -2985,7 +2985,7 @@ sort_z_to_a = Z 到 A
 sort_z_to_a_phrase = 从 Z 到 A
 
 # draft
-suggest_actions = 操作
+suggest_actions = 动作
 
 # draft
 suggest_complete = 补全
