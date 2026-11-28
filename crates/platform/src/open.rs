@@ -86,19 +86,94 @@ pub fn open_terminal_watched<S: AsRef<OsStr>>(
     crate::process::spawn_watched(&mut command, on_exit).map_err(|e| launch_failed(&command, e))
 }
 
-/// `argv` as a terminal runs it to stay open once it ends, on an
-/// interactive `$SHELL`, so that what it wrote can be read: wrapped in
-/// `/bin/sh` whatever the user's shell speaks. For a system with a POSIX
-/// shell (where [`open_terminal_watched`] runs a command).
+/// `argv` as a terminal runs it to stay open once it ends, on the user's
+/// shell, so that what it wrote can be read. On Unix, an interactive
+/// `$SHELL` after it, wrapped in `/bin/sh` whatever the user's shell
+/// speaks. On Windows, PowerShell (`pwsh` where installed) left open
+/// (`-NoExit`), given the call as an encoded command, each argument a
+/// literal string: no command line or shell reads a name (`a&calc.txt`,
+/// `%PATH%`), as `cmd /k` would.
 pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
-    let mut wrapped: Vec<OsString> = vec![
-        "/bin/sh".into(),
-        "-c".into(),
-        "\"$@\"; exec \"${SHELL:-/bin/sh}\"".into(),
-        "skwir".into(),
-    ];
-    wrapped.extend(argv);
-    wrapped
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let words: Vec<Vec<u16>> = argv
+            .into_iter()
+            .map(|arg| arg.encode_wide().collect())
+            .collect();
+        let shell = skwir_core::os_path::find_program("pwsh").map_or_else(
+            || OsString::from("powershell.exe"),
+            std::path::PathBuf::into_os_string,
+        );
+        vec![
+            shell,
+            "-NoLogo".into(),
+            "-NoExit".into(),
+            "-EncodedCommand".into(),
+            encoded_command(&powershell_call(&words)).into(),
+        ]
+    }
+    #[cfg(not(windows))]
+    {
+        let mut wrapped: Vec<OsString> = vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            "\"$@\"; exec \"${SHELL:-/bin/sh}\"".into(),
+            "skwir".into(),
+        ];
+        wrapped.extend(argv);
+        wrapped
+    }
+}
+
+/// PowerShell's call of `words` (UTF-16, the program first): `& 'program'
+/// 'argument'`, each a single-quoted string, which PowerShell reads
+/// literally, a quote in it doubled; the typographic ones it takes for
+/// quotes too (‘ ’ ‚ ‛) are doubled alike.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "Windows' alone, tested everywhere")
+)]
+fn powershell_call(words: &[Vec<u16>]) -> Vec<u16> {
+    let is_quote = |unit: u16| matches!(unit, 0x27 | 0x2018 | 0x2019 | 0x201A | 0x201B);
+    let mut call: Vec<u16> = "&".encode_utf16().collect();
+    for word in words {
+        call.push(u16::from(b' '));
+        call.push(0x27);
+        for &unit in word {
+            if is_quote(unit) {
+                call.push(unit);
+            }
+            call.push(unit);
+        }
+        call.push(0x27);
+    }
+    call
+}
+
+/// `-EncodedCommand`'s argument: the script in UTF-16LE, in base64.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "Windows' alone, tested everywhere")
+)]
+fn encoded_command(script: &[u16]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let at = |i: usize| chunk.get(i).copied().map_or(0, u32::from);
+        let triple = (at(0) << 16) | (at(1) << 8) | at(2);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                encoded.push(char::from(
+                    ALPHABET[((triple >> (18 - 6 * i)) & 63) as usize],
+                ));
+            } else {
+                encoded.push('=');
+            }
+        }
+    }
+    encoded
 }
 
 /// Open a terminal emulator in `dir`, detached.
@@ -289,7 +364,29 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_mail_uri, is_web_uri};
+    use super::{encoded_command, is_mail_uri, is_web_uri, powershell_call};
+
+    /// What PowerShell is given to stay open after a program (Windows'
+    /// terminal kept open): each argument a literal string, any quote in
+    /// it doubled, typographic ones too; in UTF-16LE, in base64.
+    #[test]
+    fn powershell_is_given_each_argument_as_a_literal() {
+        let words: Vec<Vec<u16>> = [r"C:\a b.exe", "it's", "‘x’ & %PATH% $(calc)"]
+            .iter()
+            .map(|word| word.encode_utf16().collect())
+            .collect();
+        assert_eq!(
+            String::from_utf16(&powershell_call(&words)).unwrap(),
+            r"& 'C:\a b.exe' 'it''s' '‘‘x’’ & %PATH% $(calc)'"
+        );
+        let dir: Vec<u16> = "dir".encode_utf16().collect();
+        assert_eq!(encoded_command(&dir), "ZABpAHIA");
+        let call = powershell_call(&words[..2]);
+        assert_eq!(
+            encoded_command(&call),
+            "JgAgACcAQwA6AFwAYQAgAGIALgBlAHgAZQAnACAAJwBpAHQAJwAnAHMAJwA="
+        );
+    }
 
     #[test]
     fn only_web_links_reach_the_desktop() {
