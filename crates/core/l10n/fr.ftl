@@ -2464,6 +2464,9 @@ settings_expected_records = liste d’enregistrements attendue : { $error }
 settings_expected_whole_number = nombre entier attendu
 
 # draft
+settings_field_choice = { $title } prend l’une de ces valeurs : { $choices }
+
+# draft
 settings_field_name_value_pairs = { $title } est une liste de paires nom et valeur
 
 # draft
@@ -2483,6 +2486,9 @@ settings_field_secret = { $title } est conservé dans le trousseau, pas dans les
 
 # draft
 settings_field_text = { $title } est un texte
+
+# draft
+settings_field_toggle = { $title } est activé ou désactivé
 
 # draft
 settings_field_value_needs_name = { $title } : une valeur doit avoir un nom
@@ -2640,6 +2646,9 @@ settings_section_code = Code
 
 # draft
 settings_section_commands = Commandes
+
+# draft
+settings_section_custom_actions = Actions personnalisées
 
 # draft
 settings_section_documents = Documents

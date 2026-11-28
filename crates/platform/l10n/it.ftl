@@ -157,6 +157,33 @@ document_worker_stopped = il processo dei documenti si è fermato durante l’av
 document_worker_timed_out = il processo dei documenti ha impiegato troppo tempo
 
 # draft
+exec_code_alone = `{ $code }` indica più file, quindi è un argomento a sé
+
+# draft
+exec_code_in_quotes = `{ $code }` non viene sostituito tra virgolette: toglilo dalle virgolette
+
+# draft
+exec_empty = la riga è vuota: inizia con il programma da eseguire
+
+# draft
+exec_lone_percent = il segno di percentuale si scrive %%
+
+# draft
+exec_one_code = una riga indica i suoi file una sola volta, con uno tra %f, %u, %F o %U
+
+# draft
+exec_open_quote = una virgoletta è aperta e mai chiusa
+
+# draft
+exec_program_first = la riga inizia con il programma da eseguire
+
+# draft
+exec_shell_character = `{ $character }` ha un significato per una shell, e nessuna shell legge questa riga: mettilo tra virgolette, o esegui la riga come sh -c "…" sh %F
+
+# draft
+exec_unknown_code = `{ $code }` qui non è un codice di campo: %f, %u, %F e %U indicano i file, e %% è un segno di percentuale
+
+# draft
 exif_aperture = Apertura
 
 # draft

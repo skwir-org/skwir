@@ -2414,6 +2414,9 @@ settings_expected_records = 应为记录列表：{ $error }
 settings_expected_whole_number = 应为整数
 
 # draft
+settings_field_choice = { $title }应为{ $choices }之一
+
+# draft
 settings_field_name_value_pairs = { $title }应为由名称和值组成的配对列表
 
 # draft
@@ -2433,6 +2436,9 @@ settings_field_secret = { $title }保存在密钥环中，而不是设置中
 
 # draft
 settings_field_text = { $title }应为文本
+
+# draft
+settings_field_toggle = { $title }应为开启或关闭
 
 # draft
 settings_field_value_needs_name = { $title }：值需要有名称
@@ -2590,6 +2596,9 @@ settings_section_code = 代码
 
 # draft
 settings_section_commands = 命令
+
+# draft
+settings_section_custom_actions = 自定义动作
 
 # draft
 settings_section_documents = 文档

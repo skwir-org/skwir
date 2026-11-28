@@ -157,6 +157,33 @@ document_worker_stopped = 文档工作进程在启动时停止
 document_worker_timed_out = 文档工作进程超时
 
 # draft
+exec_code_alone = `{ $code }` 代表多个文件，因此必须单独作为一个参数
+
+# draft
+exec_code_in_quotes = `{ $code }` 在引号内不会被替换：请将其移出引号
+
+# draft
+exec_empty = 该行为空：应以要运行的程序开头
+
+# draft
+exec_lone_percent = 百分号应写作 %%
+
+# draft
+exec_one_code = 一行只能指定一次文件，使用 %f、%u、%F 或 %U 之一
+
+# draft
+exec_open_quote = 有引号未闭合
+
+# draft
+exec_program_first = 该行应以要运行的程序开头
+
+# draft
+exec_shell_character = `{ $character }` 对 shell 有特殊含义，而此行不经 shell 解析：请给它加上引号，或以 sh -c "…" sh %F 的形式运行此行
+
+# draft
+exec_unknown_code = `{ $code }` 在此不是字段代码：%f、%u、%F 和 %U 表示文件，%% 表示百分号
+
+# draft
 exif_aperture = 光圈
 
 # draft

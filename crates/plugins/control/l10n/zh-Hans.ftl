@@ -14,6 +14,9 @@ control_ask_detail_arguments = { $command }：{ $description }
     { $arguments }
 
 # draft
+control_ask_form = 一个智能体请求运行{ $command }：{ $form }
+
+# draft
 control_cannot_listen = 智能体与脚本无法监听：{ $error }
 
 # draft

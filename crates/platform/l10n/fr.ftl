@@ -157,6 +157,33 @@ document_worker_stopped = le programme auxiliaire de documents s’est arrêté 
 document_worker_timed_out = le programme auxiliaire de documents a dépassé le délai imparti
 
 # draft
+exec_code_alone = `{ $code }` représente plusieurs fichiers, il forme donc un argument à lui seul
+
+# draft
+exec_code_in_quotes = `{ $code }` n’est pas remplacé entre guillemets : sortez-le des guillemets
+
+# draft
+exec_empty = la ligne est vide : elle commence par le programme à lancer
+
+# draft
+exec_lone_percent = un signe de pourcentage s’écrit %%
+
+# draft
+exec_one_code = une ligne ne nomme ses fichiers qu’une fois, avec l’un de %f, %u, %F ou %U
+
+# draft
+exec_open_quote = un guillemet est ouvert et jamais fermé
+
+# draft
+exec_program_first = la ligne commence par le programme à lancer
+
+# draft
+exec_shell_character = `{ $character }` a un sens pour un shell, et aucun shell ne lit cette ligne : mettez-le entre guillemets, ou exécutez la ligne avec sh -c "…" sh %F
+
+# draft
+exec_unknown_code = `{ $code }` n’est pas un code de champ ici : %f, %u, %F et %U nomment les fichiers, et %% est un signe de pourcentage
+
+# draft
 exif_aperture = Ouverture
 
 # draft

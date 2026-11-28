@@ -1,0 +1,253 @@
+# French catalog of skwir-plugin-custom-actions, drafted by a model from en.ftl (ADR-139, step G): every message is a draft until reviewed.
+
+# draft
+custom_actions_add = Ajouter une action
+
+# draft
+custom_actions_applies_both = Fichiers et dossiers
+
+# draft
+custom_actions_applies_files = Fichiers
+
+# draft
+custom_actions_applies_folders = Dossiers
+
+# draft
+custom_actions_applies_here = Le dossier affiché
+
+# draft
+custom_actions_copied = la sortie de { $action }
+
+# draft
+custom_actions_count_any = N’importe quel nombre
+
+# draft
+custom_actions_count_one = Un seul
+
+# draft
+custom_actions_count_several = Plusieurs
+
+# draft
+custom_actions_ended = le programme s’est terminé avec le code de sortie { $status }
+
+# draft
+custom_actions_ended_saying = le programme s’est terminé avec le code de sortie { $status } : { $errors }
+
+# draft
+custom_actions_failed = Échec de { $action } : { $error }
+
+# draft
+custom_actions_field_applies = S’affiche pour
+
+# draft
+custom_actions_field_count = Nombre d’éléments
+
+# draft
+custom_actions_field_enabled = Activée
+
+# draft
+custom_actions_field_group = Groupe dans le menu
+
+# draft
+custom_actions_field_label = Nom
+
+# draft
+custom_actions_field_label_description = Ce qu’affiche son menu.
+
+# draft
+custom_actions_field_label_placeholder = Ouvrir dans mon éditeur
+
+# draft
+custom_actions_field_line = Commande
+
+# draft
+custom_actions_field_line_description = Le programme et ses arguments : %F lui donne tous les chemins choisis, %f le lance une fois pour chacun.
+
+# draft
+custom_actions_field_line_placeholder = editor %F
+
+# draft
+custom_actions_field_runs = Exécution
+
+# draft
+custom_actions_field_submenu = Sous-menu
+
+# draft
+custom_actions_field_submenu_description = Les actions qui nomment le même sous-menu y sont réunies.
+
+# draft
+custom_actions_field_submenu_placeholder = Aucun
+
+# draft
+custom_actions_field_types = Types
+
+# draft
+custom_actions_field_types_description = Genres, types ou extensions, séparés par des virgules ; vide pour tous.
+
+# draft
+custom_actions_field_types_placeholder = image, .gpx, application/pdf
+
+# draft
+custom_actions_for_files = { $action } s’applique aux fichiers
+
+# draft
+custom_actions_for_folders = { $action } s’applique aux dossiers
+
+# draft
+custom_actions_for_one = { $action } s’applique à un seul élément à la fois
+
+# draft
+custom_actions_for_several = { $action } s’applique à plusieurs éléments à la fois
+
+# draft
+custom_actions_for_types = { $action } s’applique à { $types }
+
+# draft
+custom_actions_form = Exécuter { $action }
+
+# draft
+custom_actions_form_in = Exécuter { $action } dans { $submenu }
+
+# draft
+custom_actions_found_code = sa commande utilise { $code }, propre à { $manager }
+
+# draft
+custom_actions_found_condition = elle s’affiche selon une condition que Skwir ne connaît pas
+
+# draft
+custom_actions_found_count = elle demande un nombre d’éléments que Skwir ne propose pas
+
+# draft
+custom_actions_found_description = Les actions que Dolphin, Nemo, Thunar et Nautilus gardent pour vous, exécutées comme les vôtres.
+
+# draft
+custom_actions_found_description_more = Seules les vôtres sont lues, là où chaque gestionnaire de fichiers les garde ; celle qui demande ce que Skwir ne sait pas faire est listée avec la raison.
+
+# draft
+custom_actions_found_follow = Lire ou non les actions d’un autre gestionnaire de fichiers
+
+# draft
+custom_actions_found_follow_description = Proposer ou non les actions que garde le gestionnaire de fichiers `manager` (dolphin, nemo, thunar ou nautilus), selon `on`
+
+# draft
+custom_actions_found_left_out = Écartée : { $why }
+
+# draft
+custom_actions_found_list = Lister les actions des autres gestionnaires de fichiers
+
+# draft
+custom_actions_found_list_description = Les actions que Dolphin, Nemo, Thunar et Nautilus gardent pour vous, telles que les Paramètres les listent : par gestionnaire de fichiers, chacune avec sa case, ou la raison pour laquelle elle est écartée
+
+# draft
+custom_actions_found_not_executable = Dolphin n’exécute l’un de vos menus de service qu’une fois qu’il est marqué comme exécutable
+
+# draft
+custom_actions_found_not_files = elle s’applique à d’autres emplacements que les fichiers de cet ordinateur
+
+# draft
+custom_actions_found_pattern = elle s’applique à des noms que Skwir ne lit pas comme des types
+
+# draft
+custom_actions_found_setting = Issues d’autres gestionnaires de fichiers
+
+# draft
+custom_actions_found_tick = Activer ou désactiver une action d’un autre gestionnaire de fichiers
+
+# draft
+custom_actions_found_tick_description = Proposer ou non dans les menus de Skwir l’action `id` que garde un autre gestionnaire de fichiers, selon `on`
+
+# draft
+custom_actions_found_type = elle s’applique à { $word }, que Skwir ne lit pas comme un type
+
+# draft
+custom_actions_group_change = Modification
+
+# draft
+custom_actions_group_describe = Description
+
+# draft
+custom_actions_group_keep = Copie et conservation
+
+# draft
+custom_actions_group_make = Création et recherche
+
+# draft
+custom_actions_group_open = Ouverture
+
+# draft
+custom_actions_group_tools = Vues et outils
+
+# draft
+custom_actions_hidden_data = Les actions des autres gestionnaires de fichiers qui sont désactivées, par identifiant
+
+# draft
+custom_actions_list = Lister les actions personnalisées
+
+# draft
+custom_actions_list_description = Les actions personnalisées qui peuvent s’exécuter, dans leur ordre, les vôtres d’abord, puis celles que gardent d’autres gestionnaires de fichiers : pour chacune son `id`, son `label`, sa `line` de commande, ce à quoi elle s’applique (`applies` : files, folders, both, here), son `count` (any, one, several), ses `types`, sa façon de s’exécuter (`runs` : background, terminal, output), son `group` de menu, son `submenu` et si elle est activée (`enabled`)
+
+# draft
+custom_actions_names_no_files = la commande ne nomme aucun fichier : ajoutez %F pour tous, ou %f pour la lancer une fois pour chacun
+
+# draft
+custom_actions_needs_id = chaque action doit avoir un identifiant : donnez-lui-en un avec id = "…"
+
+# draft
+custom_actions_needs_label = chaque action doit avoir un nom
+
+# draft
+custom_actions_no_manager = { $manager } n’est pas un gestionnaire de fichiers dont Skwir lit les actions : dolphin, nemo, thunar ou nautilus
+
+# draft
+custom_actions_no_such = aucune action personnalisée n’a l’identifiant { $id } : elle a peut-être été supprimée
+
+# draft
+custom_actions_not_a_type = { $word } ne nomme aucun type : écrivez un genre (image), un type (image/png, image/*) ou une extension (.png)
+
+# draft
+custom_actions_off = L’action { $action } est désactivée
+
+# draft
+custom_actions_off_data = Les gestionnaires de fichiers dont les actions ne sont pas lues : dolphin, nemo, thunar, nautilus
+
+# draft
+custom_actions_plugin_description = Vos propres programmes, exécutés sur ce qui est choisi depuis son menu, la palette ou un raccourci
+
+# draft
+custom_actions_plugin_title = Actions personnalisées
+
+# draft
+custom_actions_run = Exécuter une action personnalisée
+
+# draft
+custom_actions_run_description = Exécuter l’action personnalisée `action` (son identifiant, tel que `custom-actions.list` le donne) sur `entries`, sinon sur la sélection du panneau, ou sur le dossier affiché pour une action du fond d’un dossier
+
+# draft
+custom_actions_runs_background = En arrière-plan
+
+# draft
+custom_actions_runs_output = Copier sa sortie
+
+# draft
+custom_actions_runs_terminal = Dans un terminal
+
+# draft
+custom_actions_setting = Vos actions
+
+# draft
+custom_actions_setting_description = Des programmes à exécuter sur ce qui est choisi, depuis son menu, la palette ou un raccourci.
+
+# draft
+custom_actions_setting_description_more = Une commande est un programme et ses arguments, qu’aucun shell ne lit : %F lui donne tous les chemins choisis, %f le lance une fois pour chacun, %u et %U les donnent sous forme d’adresses, %% est un signe de pourcentage. Pour exécuter un shell, écrivez sh -c "…" sh %F.
+
+# draft
+custom_actions_terminal_not_yet = Exécuter une action dans un terminal n’est pas encore disponible sous { $system }
+
+# draft
+custom_actions_terminal_once = dans un terminal, une action reçoit tous ses fichiers d’un coup : utilisez %F ou %U
+
+# draft
+custom_actions_twice = deux actions s’appellent { $action } dans un même menu : renommez l’une d’elles
+
+# draft
+custom_actions_wrong = { $action } : { $error }

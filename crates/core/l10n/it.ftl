@@ -2447,6 +2447,9 @@ settings_expected_records = atteso un elenco di record: { $error }
 settings_expected_whole_number = atteso un numero intero
 
 # draft
+settings_field_choice = { $title } è uno di questi valori: { $choices }
+
+# draft
 settings_field_name_value_pairs = { $title } è un elenco di coppie nome e valore
 
 # draft
@@ -2466,6 +2469,9 @@ settings_field_secret = { $title } è conservato nel portachiavi, non nelle impo
 
 # draft
 settings_field_text = { $title } è testo
+
+# draft
+settings_field_toggle = { $title } è attivo o disattivo
 
 # draft
 settings_field_value_needs_name = { $title }: un valore richiede un nome
@@ -2623,6 +2629,9 @@ settings_section_code = Codice
 
 # draft
 settings_section_commands = Comandi
+
+# draft
+settings_section_custom_actions = Azioni personalizzate
 
 # draft
 settings_section_documents = Documenti

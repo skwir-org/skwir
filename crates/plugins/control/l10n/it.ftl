@@ -14,6 +14,9 @@ control_ask_detail_arguments = { $command }: { $description }
     { $arguments }
 
 # draft
+control_ask_form = Un agente chiede di eseguire { $command }: { $form }
+
+# draft
 control_cannot_listen = Agenti e script non possono mettersi in ascolto: { $error }
 
 # draft
