@@ -169,3 +169,19 @@ user's shell to read what was written. A kept secret of a form may be
 forgotten again (`form::SECRET_FORGOTTEN`, its Forget beside it), as the
 list's own form allowed before every list edited in the one form.
 
+### 2026-11-28 (late): the form in three sections, groups named by their rows
+
+The action's form is three sections, each field under the question it
+answers: **What it runs** (Name, Command, Runs, When it ends), **What it
+is for** (Shows for, How many, Types), **Where it shows** (Menu group,
+Submenu); a field of any form may start one (`form::Field::section`,
+`RecordField::starts_section`). Shows for, How many, Runs and Menu group
+say what they mean. Each menu group is named with its first two rows,
+read from the menus as the form opens ("Opening (Open, Open With, …)",
+`RecordField::of_menu_groups`, `menu::group_examples`), so they follow
+the menus as plugins come and go, in the reader's language; the ellipsis
+is a list item of its own, as a row's title may end with one ("Edit as
+Text…"), and nothing reads or trims what a title says. A form's lists of
+choices hang as popups under their control, above it near the window's
+foot, as the `?` lists do.
+

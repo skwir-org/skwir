@@ -1742,7 +1742,15 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   buttons, a dropdown where they do not fit (`adaptive::Fit`, as the
   dialog's choices); names and values (`form::Kind::Pairs`) are pairs
   added and removed one at a time. Every list of the settings edits its
-  records in it (`docs/invariants/settings.md`).
+  records in it (`docs/invariants/settings.md`). A field may start a
+  section (`form::Field::section`), headed as Settings heads its own
+  (Small, muted, a heading to a screen reader) above the section's
+  first field shown, and not at all while none is. A list of choices
+  unfolded (a dropdown, a field's suggestions) hangs under its control
+  as wide as it, over what follows, above it where the window's foot
+  leaves too little room (`PopoverAnchor::popup_under_as_wide`): never
+  in the form's flow, where a field low in the form had its list cut by
+  the form's foot.
 - **A file to write** in a form (`form::Kind::Save`, `form/save.rs`) is
   one line, folder and name, completed as the address field completes a
   path (`complete.rs`: the folder typed read once on a worker in its

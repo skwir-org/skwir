@@ -24904,3 +24904,21 @@ program alone given, or wrapped to fall back to the shell) and in the
 window (the field appears with In a terminal). Not checked: deleting a
 forgotten secret from a real keyring (the test window has none: a save
 then says the keyring refused).
+
+Later that night, the action's form at the user's asking: three sections
+(What it runs, What it is for, Where it shows; `form::Field::section`
+for any form), descriptions for Shows for, How many, Runs and Menu group,
+and each menu group named by its first two rows, read from the menus as
+the form opens (a file's, then a folder's, then the background's, the
+list's own actions left out): "Opening (Open, Open With, …)",
+"Views and tools (Search here…, Browse tags here, …)". The trailing
+ellipsis is a list item of its own: a title may end with one, and no
+code trims what a title says. In the window, Menu group's dropdown low in
+the form was cut by the form's foot (its list drawn in the form's flow);
+every form's list of choices now hangs as a popup under its control, as
+wide as it, above it where the window's foot leaves too little room, as
+the `?` lists do. Checked: a test of the groups' examples (a submenu
+once, a choice by its name, what a file's, a folder's or the
+background's menu leaves out, the list's own rows); in the window on
+Xvfb, the sections, every group's examples, Menu group's and Submenu's
+lists whole over the form's foot, the keys and Enter choosing.
