@@ -13,6 +13,9 @@ control_ask_detail = { $command }: { $description }
 control_ask_detail_arguments = { $command }: { $description }
     { $arguments }
 
+# A question in the window: may an AI agent run this command (its title), in this one of its ways (Run “Open in my editor”, a custom action; Toggle tag “red”)? The user allows or refuses.
+control_ask_form = An agent asks to run { $command }: { $form }
+
 # A notification once Agents and scripts (a plugin) is turned on: the window cannot listen for them, and why.
 control_cannot_listen = Agents and scripts cannot listen: { $error }
 

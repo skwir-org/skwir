@@ -601,6 +601,27 @@ fn admit(
     }
 }
 
+/// The form of `spec` that `args` run, when they hold all its arguments
+/// (a custom action's id, a pinned tag): what the question names beside
+/// the command, the arguments alone saying nothing to a person.
+fn form_asked<'a>(
+    spec: &'a skwir_core::command::CommandSpec,
+    args: &Value,
+) -> Option<&'a skwir_core::command::Form> {
+    let Value::Object(given) = args else {
+        return None;
+    };
+    spec.forms.iter().find(|form| match &form.args {
+        Value::Object(wanted) => {
+            !wanted.is_empty()
+                && wanted
+                    .iter()
+                    .all(|(key, value)| given.get(key) == Some(value))
+        }
+        _ => false,
+    })
+}
+
 /// Ask the user, in the window, whether the agent may run `invocation`,
 /// and wait for the answer.
 fn allowed(
@@ -630,14 +651,21 @@ fn allowed(
             note = "Under the question whether an agent may run a command: the command's id, what it does, then on the next line the arguments the agent gave it (JSON)."
         )
     };
-    let (id, answer) = app.ask(
-        words!(
+    let question = match form_asked(spec, &invocation.args) {
+        // Which of its ways: the custom action, the pinned tag.
+        Some(form) => words!(
+            control_ask_form = "An agent asks to run { $command }: { $form }",
+            command = skwir_core::words::Named(spec.title.clone()),
+            form = form.title.clone(),
+            note = "A question in the window: may an AI agent run this command (its title), in this one of its ways (Run “Open in my editor”, a custom action; Toggle tag “red”)? The user allows or refuses."
+        ),
+        None => words!(
             control_ask = "An agent asks to run { $command }",
             command = skwir_core::words::Named(spec.title.clone()),
             note = "A question in the window: may an AI agent run this command (its title)? The user allows or refuses."
         ),
-        detail,
-    );
+    };
+    let (id, answer) = app.ask(question, detail);
     let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         match answer.recv_timeout(Duration::from_millis(200)) {
@@ -780,5 +808,47 @@ fn planned(app: &App, plan: Plan, mode: PlanMode, cancelled: &dyn Fn() -> bool) 
             }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_question_names_the_form_the_arguments_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        app.commands.register::<serde_json::Value, _>(
+            "sample",
+            skwir_core::command::Topic::Files,
+            "sample.run",
+            Words::as_written("Run a thing"),
+            Words::as_written(""),
+            |_, _| Ok(skwir_core::command::Outcome::Done),
+        );
+        app.commands.set_forms(
+            "sample",
+            "sample.run",
+            vec![
+                skwir_core::command::Form::new(
+                    serde_json::json!({ "action": "a1" }),
+                    Words::as_written("Run A"),
+                ),
+                skwir_core::command::Form::new(
+                    serde_json::json!({ "action": "b2" }),
+                    Words::as_written("Run B"),
+                ),
+            ],
+        );
+        let spec = app.commands.get("sample.run").unwrap();
+        let named = |args: Value| form_asked(&spec, &args).map(|f| f.title.english());
+        assert_eq!(
+            named(serde_json::json!({ "action": "b2", "entries": ["/x"], "pane": 0 })),
+            Some("Run B".to_owned()),
+            "what the agent adds beside the form's arguments is no other form"
+        );
+        assert_eq!(named(serde_json::json!({ "action": "zz" })), None);
+        assert_eq!(named(serde_json::json!({})), None);
     }
 }
