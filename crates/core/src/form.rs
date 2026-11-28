@@ -77,6 +77,9 @@ pub struct Field {
     /// What a text field takes (ADR-137): its `?` and F1 list it, and it
     /// offers to go on with what is typed where it says so.
     pub reference: Option<crate::reference::Reference>,
+    /// The heading of the section it starts, drawn above it (or above the
+    /// section's first field shown); empty where it starts none.
+    pub section: Words,
 }
 
 /// When a field is shown (see [`Field::when`]): while the field `key`
@@ -347,6 +350,13 @@ impl Field {
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Words>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Starts a section headed `heading` (see [`Field::section`]).
+    #[must_use]
+    pub fn section(mut self, heading: impl Into<Words>) -> Self {
+        self.section = heading.into();
         self
     }
 

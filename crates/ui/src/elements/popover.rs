@@ -117,13 +117,27 @@ impl PopoverAnchor {
     /// a field (`reference::FieldHelp`, ADR-137), which must not cover the
     /// field it is typed in. Drawn at `priority` among deferred draws.
     pub fn popup_under(&self, priority: usize, width: Pixels, panel: AnyElement) -> AnyElement {
+        self.under(priority, Some(width), panel)
+    }
+
+    /// `popup_under`, as wide as the anchor: a form's list of choices
+    /// under its field, over what follows, above it where the window's
+    /// foot leaves too little room.
+    pub fn popup_under_as_wide(&self, priority: usize, panel: AnyElement) -> AnyElement {
+        self.under(priority, None, panel)
+    }
+
+    fn under(&self, priority: usize, width: Option<Pixels>, panel: AnyElement) -> AnyElement {
         let anchor = self.0.clone();
         gpui::deferred(
             canvas(
                 move |_, window, cx| {
                     let bounds = anchor.get()?;
                     let viewport = window.viewport_size();
-                    let width = width.min(viewport.width - MARGIN * 2.).max(px(0.));
+                    let width = width
+                        .unwrap_or(bounds.size.width)
+                        .min(viewport.width - MARGIN * 2.)
+                        .max(px(0.));
                     let room = (viewport.height - MARGIN * 2.).max(px(120.));
                     let mut popup = column()
                         .w(width)

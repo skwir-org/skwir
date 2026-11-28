@@ -209,6 +209,9 @@ pub struct FormState {
     reading: Latest<save::Known>,
     /// Where a Save field's popover is scrolled (`save::popover`).
     list_scroll: gpui::ScrollHandle,
+    /// The control whose list of choices is unfolded, which the list
+    /// hangs under (`popup_under_as_wide`).
+    list_anchor: crate::elements::popover::PopoverAnchor,
     /// A Save field's popover lists the asker's folders, asked for (its
     /// button, Down), rather than what completes its text.
     offered: bool,
@@ -629,6 +632,7 @@ impl Shell {
             read: save::Reads::default(),
             reading: Latest::default(),
             list_scroll: gpui::ScrollHandle::new(),
+            list_anchor: crate::elements::popover::PopoverAnchor::default(),
             offered: false,
             back_focus: cx.focus_handle(),
             cancel_focus: cx.focus_handle(),
@@ -1305,11 +1309,22 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
                 .child(div().flex_1().min_w_0().child(waiting.say())),
         );
     }
+    // A section's heading stands above its first field shown, and not at
+    // all where none of its fields is.
+    let mut heading: Option<(usize, &Words)> = None;
+    let mut first = true;
     for (at, (field, control)) in form.fields.iter().zip(&state.controls).enumerate() {
         if form.waiting.is_some() && !matches!(field.kind, Kind::Link) {
             continue;
         }
+        if !field.section.is_empty() {
+            heading = Some((at, &field.section));
+        }
         if state.shows(field, &values) {
+            if let Some((started, said)) = heading.take() {
+                body = body.child(section_heading(shell, started, said, first, &theme));
+            }
+            first = false;
             body = body.child(field_row(
                 shell, state, at, field, control, &values, &theme, window, cx,
             ));
@@ -1485,6 +1500,32 @@ fn inner_chevron(
 
 /// Field `at`: its label, its control, what it is.
 #[allow(clippy::too_many_arguments)] // one field of one form, where it is drawn
+/// The heading of a section of the form, as Settings heads its own: a
+/// group's heading, in Small, further from what is above it.
+fn section_heading(
+    shell: &Shell,
+    at: usize,
+    said: &Words,
+    first: bool,
+    theme: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let heading = div()
+        .id(("form-section", at))
+        .when(!first, gpui::Styled::pt_3)
+        .text_small()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(theme.text_muted)
+        .child(said.say());
+    if shell.a11y {
+        heading
+            .role(gpui::Role::Heading)
+            .aria_level(2)
+            .aria_label(said.say())
+    } else {
+        heading
+    }
+}
+
 fn field_row(
     shell: &Shell,
     state: &FormState,
@@ -1705,10 +1746,12 @@ fn field_row(
                 )
                 .into_any_element(),
             };
-            row = row.child(label).child(picker);
-            if open {
-                row = row.child(choice_list(shell, state, at, field, CHOICE_ROWS, theme, cx));
-            }
+            row = row.child(label);
+            row = if open {
+                row.child(hung(shell, state, at, field, picker, theme, cx))
+            } else {
+                row.child(picker)
+            };
         }
         Control::Save { input, focus, .. } => {
             let open = state.open == Some(at);
@@ -1764,13 +1807,14 @@ fn field_row(
         }
         Control::Row { value, focus } => {
             let open = state.open == Some(at);
-            row = row
-                .child(label)
-                .child(choice_row(at, field, value, values, focus, open, theme, cx));
+            let control = choice_row(at, field, value, values, focus, open, theme, cx);
+            row = row.child(label);
             // Its list, while it is drawn as a dropdown.
-            if open {
-                row = row.child(choice_list(shell, state, at, field, CHOICE_ROWS, theme, cx));
-            }
+            row = if open {
+                row.child(hung(shell, state, at, field, control, theme, cx))
+            } else {
+                row.child(control)
+            };
         }
         Control::Link { focus } => {
             let url = field.value.clone();
@@ -2158,6 +2202,38 @@ fn drawn(picture: &Picture, theme: &Theme) -> AnyElement {
 /// typed, `rows` at most in sight, the highlighted one marked; a click
 /// chooses.
 #[allow(clippy::too_many_arguments)] // a list of one field of one form
+/// `control` with its list of choices unfolded under it, over what
+/// follows, and above it where the window's foot leaves too little room: a
+/// field low in a form keeps its whole list in sight.
+fn hung(
+    shell: &Shell,
+    state: &FormState,
+    at: usize,
+    field: &Field,
+    control: impl IntoElement,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let list = div()
+        .rounded_md()
+        .shadow_md()
+        .occlude()
+        // A press in it is no press outside it (`form_fold`).
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(choice_list(shell, state, at, field, CHOICE_ROWS, theme, cx));
+    div()
+        .relative()
+        .child(control)
+        .child(state.list_anchor.marker())
+        // Over the form's panel, a modal of priority 3.
+        .child(
+            state
+                .list_anchor
+                .popup_under_as_wide(4, list.into_any_element()),
+        )
+        .into_any_element()
+}
+
 fn choice_list(
     shell: &Shell,
     state: &FormState,
