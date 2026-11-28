@@ -267,8 +267,11 @@ custom_actions_run = Run a custom action
 
 custom_actions_run_description = Run the custom action `action` (its id, as `custom-actions.list` gives it) on `entries`, else the pane's selection, or on the folder shown for an action of a folder's background
 
-# A custom action's way to run: started and left to itself.
+# A custom action's way to run: started and left to itself (a program with a window of its own, an editor).
 custom_actions_runs_background = In the background
+
+# A custom action's way to run: shown in the window's Operations, which can cancel it, until it ends (a conversion). Operations is the window's panel of work under way.
+custom_actions_runs_operation = As an operation
 
 # A custom action's way to run: to its end, what it writes put on the clipboard.
 custom_actions_runs_output = Copy its output
@@ -283,6 +286,9 @@ custom_actions_setting_description = Programs to run on what is chosen, from its
 
 # %F, %f, %u, %U and %% are field codes, and sh -c "…" sh %F a command line: keep them as written.
 custom_actions_setting_description_more = A command is a program and its arguments, which no shell reads: %F gives it every chosen path, %f runs it once for each, %u and %U give them as addresses, %% is a percent sign. To run a shell, write sh -c "…" sh %F.
+
+# A custom action under way was stopped with Cancel in the window's Operations: what an agent or a script that ran it is told. action: its name, as the user wrote it.
+custom_actions_stopped = { $action } was stopped
 
 # system: Linux, macOS or Windows.
 custom_actions_terminal_not_yet = Running an action in a terminal is not available on { $system } yet
@@ -313,6 +319,15 @@ custom_actions_types_reference = Types
 
 # A heading of what a custom action's types take: MIME types and extensions.
 custom_actions_types_types = Types and extensions
+
+# What Operations says of a custom action under way on several items. action: its name, as the user wrote it; count: how many.
+custom_actions_working_many = { $count ->
+        [one] { $action } on { $count } item
+       *[other] { $action } on { $count } items
+    }
+
+# What Operations says of a custom action under way on one item. action: its name, as the user wrote it; name: the file's or folder's.
+custom_actions_working_one = { $action } on { $name }
 
 # An error in a custom action: action is its name, error what is wrong.
 custom_actions_wrong = { $action }: { $error }

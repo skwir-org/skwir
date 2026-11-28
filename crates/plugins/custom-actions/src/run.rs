@@ -13,11 +13,10 @@ use skwir_platform::process::{self, Turns};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-/// How long an action whose output is copied may run, all its runs.
-const OUTPUT_TIME: Duration = Duration::from_secs(30);
-/// How much it may write, all its runs.
+/// How much an action whose output is copied may write, all its runs. It
+/// may run as long as it takes: Operations shows it, with Cancel.
 const OUTPUT_SIZE: u64 = 1 << 20;
 
 /// The programs an action started in the background, `%f`'s one a file,
@@ -76,8 +75,10 @@ pub fn run(
         .into());
     }
     let asked = gather(app, action, app.pane_or_active(pane), entries)?;
+    // What Cancel in Operations stops: this run alone.
+    let stop = lifetime.child();
     if !skwir_core::scheduler::on_window_thread() {
-        return Ok(match carry_out(app, &asked, &lifetime)? {
+        return Ok(match carry_out(app, &asked, &stop)? {
             Some(text) => Outcome::Clipboard {
                 said: copied(&asked.action),
                 text,
@@ -87,7 +88,6 @@ pub fn run(
     }
     let weak = app.weak();
     let lane = skwir_core::fs::reach::lane(&asked.dir);
-    let cancel = lifetime.clone();
     app.scheduler.spawn_in(
         lane,
         skwir_core::scheduler::Priority::Visible,
@@ -97,13 +97,15 @@ pub fn run(
             let Some(app) = weak.upgrade() else {
                 return;
             };
-            match carry_out(&app, &asked, &cancel) {
+            match carry_out(&app, &asked, &stop) {
                 Ok(Some(text)) => app.request_front(Invocation::with_args(
                     "ui.copy_text",
                     &serde_json::json!({ "text": text, "what": copied(&asked.action).to_data() }),
                 )),
                 Ok(None) => {}
-                Err(error) if cancel.is_cancelled() => drop(error),
+                // Stopped from Operations, or the plugin let go of: no
+                // news to the one who stopped it.
+                Err(error) if stop.is_cancelled() => drop(error),
                 Err(error) => app.notify(NotifyLevel::Error, failed(&asked.action, error)),
             }
         },
@@ -266,8 +268,90 @@ fn carry_out(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<O
             }
             Ok(None)
         }
-        Runs::Output => output(asked, runs, cancel).map(Some),
+        Runs::Output => {
+            let task = app.tasks.start(working(asked), cancel.clone());
+            output(asked, runs, &task)
+                .map(Some)
+                .map_err(|error| stopped(asked, &task, error))
+        }
+        Runs::Operation => {
+            let task = app.tasks.start(working(asked), cancel.clone());
+            until_ended(asked, runs, &task)
+                .map(|()| None)
+                .map_err(|error| stopped(asked, &task, error))
+        }
     }
+}
+
+/// `error`, or that the action was stopped where its task was cancelled
+/// (Cancel in Operations): what an agent or a script is told; the window
+/// says nothing more.
+fn stopped(asked: &Asked, task: &skwir_core::task::Task, error: anyhow::Error) -> anyhow::Error {
+    if task.cancel_token().is_cancelled() {
+        anyhow::anyhow!(words!(
+            custom_actions_stopped = "{ $action } was stopped",
+            action = asked.action.named(),
+            note = "A custom action under way was stopped with Cancel in the window's Operations: what an agent or a script that ran it is told. action: its name, as the user wrote it."
+        ))
+    } else {
+        error
+    }
+}
+
+/// What Operations says an action under way does: "Convert to PNG on
+/// “photo.jpg”".
+fn working(asked: &Asked) -> Words {
+    let named = |path: &Path| {
+        Name(
+            path.file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+        )
+    };
+    match asked.files.as_slice() {
+        [one] => words!(
+            custom_actions_working_one = "{ $action } on { $name }",
+            action = asked.action.named(),
+            name = named(one),
+            note = "What Operations says of a custom action under way on one item. action: its name, as the user wrote it; name: the file's or folder's."
+        ),
+        many => words!(
+            custom_actions_working_many = "{ $count ->
+                [one] { $action } on { $count } item
+               *[other] { $action } on { $count } items
+            }",
+            action = asked.action.named(),
+            count = many.len(),
+            note = "What Operations says of a custom action under way on several items. action: its name, as the user wrote it; count: how many."
+        ),
+    }
+}
+
+/// Run each to its end in turn, as long as it takes, until the task is
+/// cancelled: Operations shows how many ended.
+fn until_ended(
+    asked: &Asked,
+    runs: Vec<Vec<OsString>>,
+    task: &skwir_core::task::Task,
+) -> anyhow::Result<()> {
+    let total = runs.len();
+    for (done, argv) in runs.into_iter().enumerate() {
+        let Some((program, args)) = argv.split_first() else {
+            continue;
+        };
+        if total > 1 {
+            #[allow(clippy::cast_precision_loss, reason = "a fraction shown")]
+            task.went(done as f64 / total as f64);
+        }
+        let mut command = process::command(program);
+        command.args(args).current_dir(&asked.dir);
+        let finished = process::run_until_end(&mut command, task.cancel_token())?;
+        if !finished.status.success() {
+            return Err(ended_with(finished.status, &finished.stderr));
+        }
+    }
+    Ok(())
 }
 
 /// Start each run in the background, at most so many at once: the others
@@ -361,18 +445,29 @@ fn ended_with(status: std::process::ExitStatus, errors: &str) -> anyhow::Error {
     }
 }
 
-/// Run each to its end in turn, within [`OUTPUT_TIME`] and [`OUTPUT_SIZE`]
-/// in all, and give what they wrote, joined.
-fn output(asked: &Asked, runs: Vec<Vec<OsString>>, cancel: &CancelToken) -> anyhow::Result<String> {
-    let until = Instant::now() + OUTPUT_TIME;
+/// Run each to its end in turn, within [`OUTPUT_SIZE`] in all, as long as
+/// they take until the task is cancelled, and give what they wrote,
+/// joined.
+fn output(
+    asked: &Asked,
+    runs: Vec<Vec<OsString>>,
+    task: &skwir_core::task::Task,
+) -> anyhow::Result<String> {
+    let cancel = task.cancel_token();
+    // No time limit: Operations shows it, with Cancel.
+    let left = Duration::MAX;
+    let total = runs.len();
     let mut written: Vec<u8> = Vec::new();
-    for argv in runs {
+    for (done, argv) in runs.into_iter().enumerate() {
         let Some((program, args)) = argv.split_first() else {
             continue;
         };
+        if total > 1 {
+            #[allow(clippy::cast_precision_loss, reason = "a fraction shown")]
+            task.went(done as f64 / total as f64);
+        }
         let mut command = process::command(program);
         command.args(args).current_dir(&asked.dir);
-        let left = until.saturating_duration_since(Instant::now());
         let room = OUTPUT_SIZE.saturating_sub(written.len() as u64);
         #[cfg(unix)]
         let finished =

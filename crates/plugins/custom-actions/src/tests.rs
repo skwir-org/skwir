@@ -298,6 +298,90 @@ fn an_action_s_output_is_copied_and_its_failure_said() {
     assert_eq!(format!("{error:#}"), "it ended with status 3: nope");
 }
 
+/// An action run as an operation is shown in Operations while it runs,
+/// as long as it takes, and gone once it ends; Cancel there stops it; a
+/// failure says what the program wrote. Copy its output is shown so too.
+#[cfg(unix)]
+#[test]
+fn an_operation_is_shown_until_it_ends_and_cancel_stops_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("a b.txt");
+    std::fs::write(&file, b"x").unwrap();
+    // Waits until told to go on, as a long conversion would.
+    let waiter = tmp.path().join("waiter");
+    std::fs::write(
+        &waiter,
+        "#!/bin/sh\nwhile [ ! -e \"$1.go\" ]; do sleep 0.02; done\necho done > \"$1.ran\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&waiter, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    let waits = format!("'{}' %f", waiter.display());
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            record("a1", "Wait", &waits, &[("runs", "operation")]),
+            record("b2", "Copied", &waits, &[("runs", "output")]),
+            record(
+                "c3",
+                "Fails",
+                "sh -c \"echo nope >&2; exit 3\" sh %F",
+                &[("runs", "operation")],
+            ),
+        ],
+    );
+    let run = |action: &str| {
+        app.dispatch(&Invocation::with_args(
+            RUN,
+            &serde_json::json!({ "action": action, "entries": [&file] }),
+        ))
+    };
+    let shown = || -> Vec<(u64, String)> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let running: Vec<(u64, String)> = app
+                .tasks
+                .running()
+                .into_iter()
+                .map(|task| (task.id, task.title.english()))
+                .collect();
+            if !running.is_empty() {
+                return running;
+            }
+            assert!(std::time::Instant::now() < deadline, "never shown");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let go = tmp.path().join("a b.txt.go");
+    std::thread::scope(|scope| {
+        let ran = scope.spawn(|| run("a1"));
+        assert_eq!(shown()[0].1, "“Wait” on “a b.txt”");
+        std::fs::write(&go, b"").unwrap();
+        assert!(matches!(ran.join().unwrap(), Ok(Outcome::Done)));
+    });
+    assert!(app.tasks.running().is_empty(), "gone once it ended");
+    assert!(tmp.path().join("a b.txt.ran").exists());
+
+    std::fs::remove_file(&go).unwrap();
+    for action in ["a1", "b2"] {
+        std::thread::scope(|scope| {
+            let ran = scope.spawn(|| run(action));
+            let (id, _) = shown()[0].clone();
+            assert!(app.tasks.cancel(id));
+            let error = ran.join().unwrap().unwrap_err();
+            assert!(format!("{error:#}").ends_with("was stopped"), "{error:#}");
+        });
+        assert!(app.tasks.running().is_empty());
+    }
+
+    let error = run("c3").unwrap_err();
+    assert_eq!(format!("{error:#}"), "it ended with status 3: nope");
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn other_file_managers_actions_are_offered_until_turned_off() {

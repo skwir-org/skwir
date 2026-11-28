@@ -27,12 +27,17 @@ pub enum Count {
 /// How it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runs {
-    /// Started and left to itself.
+    /// Started and left to itself: a program with a window of its own (an
+    /// editor), which no one waits for.
     Background,
-    /// In a terminal, which stays open on the user's shell once it ends.
+    /// In a terminal, closed with the program or kept open on the user's
+    /// shell (`Action::keeps_terminal`).
     Terminal,
-    /// To its end, what it wrote copied.
+    /// To its end, what it wrote copied; shown in Operations meanwhile.
     Output,
+    /// To its end, shown in Operations with Cancel meanwhile: a tool that
+    /// works and ends (a conversion), said if it fails.
+    Operation,
 }
 
 /// The menu's group it stands in (ADR-099): open it, copy and keep it,
@@ -171,8 +176,12 @@ impl Action {
         ][choice("applies", &values::APPLIES, "both")?];
         let count =
             [Count::Any, Count::One, Count::Several][choice("count", &values::COUNT, "any")?];
-        let runs = [Runs::Background, Runs::Terminal, Runs::Output]
-            [choice("runs", &values::RUNS, "background")?];
+        let runs = [
+            Runs::Background,
+            Runs::Terminal,
+            Runs::Output,
+            Runs::Operation,
+        ][choice("runs", &values::RUNS, "background")?];
         let group = Group::ALL[choice("group", &values::GROUP, "open")?];
         let keeps_terminal = choice("ends", &values::ENDS, "close")? == 1;
         let written = text("line");

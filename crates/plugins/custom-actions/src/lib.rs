@@ -629,10 +629,15 @@ fn listed(actions: &[Action]) -> serde_json::Value {
                     .iter()
                     .position(|v| *v == a.count)
                     .map_or("", |at| values::COUNT[at]);
-                let runs = [Runs::Background, Runs::Terminal, Runs::Output]
-                    .iter()
-                    .position(|v| *v == a.runs)
-                    .map_or("", |at| values::RUNS[at]);
+                let runs = [
+                    Runs::Background,
+                    Runs::Terminal,
+                    Runs::Output,
+                    Runs::Operation,
+                ]
+                .iter()
+                .position(|v| *v == a.runs)
+                .map_or("", |at| values::RUNS[at]);
                 let group = [
                     Group::Open,
                     Group::Keep,
@@ -665,13 +670,22 @@ fn listed(actions: &[Action]) -> serde_json::Value {
 /// The list setting, on Settings' Custom actions page.
 fn setting(state: &Arc<State>) -> SettingSpec {
     let known = Arc::clone(state);
-    let mut runs = vec![(
-        "background",
-        words!(
-            custom_actions_runs_background = "In the background",
-            note = "A custom action's way to run: started and left to itself."
+    let mut runs = vec![
+        (
+            "background",
+            words!(
+                custom_actions_runs_background = "In the background",
+                note = "A custom action's way to run: started and left to itself (a program with a window of its own, an editor)."
+            ),
         ),
-    )];
+        (
+            "operation",
+            words!(
+                custom_actions_runs_operation = "As an operation",
+                note = "A custom action's way to run: shown in the window's Operations, which can cancel it, until it ends (a conversion). Operations is the window's panel of work under way."
+            ),
+        ),
+    ];
     if TERMINAL_RUNS {
         runs.push((
             "terminal",
