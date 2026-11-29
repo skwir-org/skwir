@@ -27,11 +27,16 @@ use skwir_core::os_path::find_program;
 /// as it runs: a window flashing at each Git state read, another behind
 /// each helper that serves. What it starts in turn shares that
 /// console, unseen. A program that needs a console (a terminal) asks
-/// for one with `creation_flags`, which replaces this.
+/// for one with `creation_flags`, which replaces this. A name found only
+/// beyond `PATH` (a Mac's Homebrew, which an application started from the
+/// Finder lacks) starts at the path it was found at
+/// (`os_path::found_beyond_path`): what is found installed is what starts.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let program = program.as_ref();
+    let found = skwir_core::os_path::found_beyond_path(program);
     // The one place a program is made.
     #[allow(clippy::disallowed_methods)]
-    let mut command = Command::new(program);
+    let mut command = Command::new(found.as_deref().map_or(program, Path::as_os_str));
     without_console(&mut command);
     command
 }

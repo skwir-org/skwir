@@ -523,13 +523,52 @@ pub fn find_program(program: impl AsRef<OsStr>) -> Option<PathBuf> {
         return names_of(program).into_iter().find(|p| is_executable(p));
     }
     let paths = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&paths)
-        .chain(also_searched())
-        .find_map(|dir| {
-            names_of(&dir.join(program))
-                .into_iter()
-                .find(|candidate| is_executable(candidate))
-        })
+    found_in(program, std::env::split_paths(&paths)).or_else(|| found_in(program, also_searched()))
+}
+
+/// Where a program named by its name alone is found only beyond `PATH`,
+/// in the folders [`find_program`] searches after it (a Mac's Homebrew,
+/// which an application started from the Finder or the Dock lacks): the
+/// path to start it at, as a start searches `PATH` alone. None for a
+/// path, for a name `PATH` finds, and wherever nothing is searched beyond
+/// it (Linux, Windows): what is found installed is what starts
+/// (`skwir_platform::process::command`).
+pub fn found_beyond_path(program: impl AsRef<OsStr>) -> Option<PathBuf> {
+    let beyond = also_searched();
+    if beyond.is_empty() {
+        return None;
+    }
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    beyond_in(
+        Path::new(program.as_ref()),
+        std::env::split_paths(&paths),
+        beyond,
+    )
+}
+
+/// [`found_beyond_path`] with the folders `path` and `beyond`.
+fn beyond_in(
+    program: &Path,
+    path: impl IntoIterator<Item = PathBuf>,
+    beyond: impl IntoIterator<Item = PathBuf>,
+) -> Option<PathBuf> {
+    let bare = !program.as_os_str().is_empty()
+        && program.components().count() == 1
+        && !program.is_absolute()
+        && program.file_name().is_some();
+    if !bare || found_in(program, path).is_some() {
+        return None;
+    }
+    found_in(program, beyond)
+}
+
+/// `program`, a name alone, in the first of `dirs` that holds it.
+fn found_in(program: &Path, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    dirs.into_iter().find_map(|dir| {
+        names_of(&dir.join(program))
+            .into_iter()
+            .find(|candidate| is_executable(candidate))
+    })
 }
 
 /// Where programs are that a desktop session's `PATH` may lack, searched
@@ -640,6 +679,35 @@ mod tests {
         assert!(find_program("").is_none());
         assert!(find_program("/").is_none());
         assert!(find_program("definitely-not-a-skwir-program").is_none());
+    }
+
+    /// A name found only beyond `PATH` (a Mac's Homebrew, for an
+    /// application started from the Finder) is started at the path found;
+    /// a name `PATH` finds, a path and a name found nowhere are left to
+    /// the start's own search.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_found_beyond_path_is_started_at_its_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (on_path, beyond) = (tmp.path().join("bin"), tmp.path().join("it's beyond"));
+        for (dir, name) in [(&on_path, "both"), (&beyond, "both"), (&beyond, "tool")] {
+            std::fs::create_dir_all(dir).unwrap();
+            let program = dir.join(name);
+            std::fs::write(&program, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(beyond.join("plain"), "not a program").unwrap();
+        let found = |name: &str| beyond_in(Path::new(name), [on_path.clone()], [beyond.clone()]);
+        assert_eq!(found("tool"), Some(beyond.join("tool")));
+        assert_eq!(found("both"), None, "PATH finds it: its start does too");
+        assert_eq!(found("plain"), None, "no program");
+        assert_eq!(found("missing"), None);
+        assert_eq!(found(beyond.join("tool").to_str().unwrap()), None, "a path");
+        assert_eq!(found("./tool"), None, "a path");
+        assert_eq!(found(""), None);
+        // Nothing is searched beyond PATH but on macOS.
+        assert_eq!(found_beyond_path("definitely-not-a-skwir-program"), None);
     }
 
     #[test]
