@@ -235,6 +235,77 @@ pub fn kept_in(dir: &Path) -> bool {
     !matches!(get_deref(dir, ASKED), Err(error) if refused(&error))
 }
 
+/// Whether the volume holding `dir` keeps extended attributes natively
+/// (APFS, HFS+), rather than in a `._x` beside each file, as macOS keeps
+/// them on a volume without (FAT, exFAT, a share without streams): the
+/// volume's own word, `VOL_CAP_INT_EXTENDED_ATTR` among its capabilities
+/// (`getattrlist` on its mount point, which `statfs` names). None where
+/// it cannot tell. Two calls: ask once per folder, on a worker.
+#[cfg(target_os = "macos")]
+pub fn native_in(dir: &Path) -> Option<bool> {
+    use std::ffi::{CStr, CString};
+
+    // A u32 length, then the capabilities: four format words, four
+    // interface words, then which of each the volume answers for.
+    const ANSWER: usize = size_of::<u32>() + size_of::<libc::vol_capabilities_attr_t>();
+
+    let path = CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
+    let mut volume = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+    // SAFETY: path is NUL-terminated and `volume` is writable for a whole
+    // `statfs`, which the call fills when it answers 0.
+    #[allow(unsafe_code)]
+    let stated = unsafe { libc::statfs(path.as_ptr(), volume.as_mut_ptr()) };
+    if stated != 0 {
+        return None;
+    }
+    // SAFETY: filled by the call above, which answered 0; zeroed before.
+    #[allow(unsafe_code)]
+    let volume = unsafe { volume.assume_init() };
+    // The mount point, NUL-terminated within its array (zeroed first).
+    let names: Vec<u8> = volume
+        .f_mntonname
+        .iter()
+        .map(|&c| c.to_ne_bytes()[0])
+        .collect();
+    let mount = CStr::from_bytes_until_nul(&names).ok()?;
+    let mut attrs = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: 0,
+        volattr: libc::ATTR_VOL_INFO | libc::ATTR_VOL_CAPABILITIES,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: 0,
+    };
+    let mut buffer = [0_u8; ANSWER];
+    // SAFETY: mount is NUL-terminated; attrs is the initialized native
+    // request, and buffer is writable for the full length passed.
+    #[allow(unsafe_code)]
+    let result = unsafe {
+        libc::getattrlist(
+            mount.as_ptr(),
+            std::ptr::from_mut(&mut attrs).cast(),
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            0,
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    // Read as bytes: the buffer is not assumed aligned. Words are u32.
+    let length = usize::try_from(u32::from_ne_bytes(buffer[..4].try_into().ok()?)).ok()?;
+    let data = buffer.get(..length)?;
+    let word = |at: usize| -> Option<u32> {
+        Some(u32::from_ne_bytes(data.get(at..at + 4)?.try_into().ok()?))
+    };
+    let interfaces = 4 + 4 * libc::VOL_CAPABILITIES_INTERFACES;
+    let capabilities = word(interfaces)?;
+    let valid = word(interfaces + 16)?;
+    (valid & libc::VOL_CAP_INT_EXTENDED_ATTR != 0)
+        .then_some(capabilities & libc::VOL_CAP_INT_EXTENDED_ATTR != 0)
+}
+
 /// Whether what carries a file elsewhere (a copy, an archive made of it,
 /// one extracted) keeps its attribute `name`: on Linux the user's
 /// (`user.*`); on macOS, whose names have no namespace, every one but

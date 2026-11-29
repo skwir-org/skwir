@@ -208,17 +208,19 @@ impl MarkedAbove {
     }
 }
 
-/// Whether the system itself keeps the attributes of files in `dir`, a
-/// file's `._x` its own where it keeps them so: macOS, wherever its
-/// volume keeps attributes (`xattr::kept_in`). On APFS they are the
-/// file's own, and a `._x` is a file another system left; on a volume
-/// without (FAT, exFAT, a share without streams) the kernel keeps them in
-/// `._x`, which it renames and removes with its file and reads and writes
-/// as its attributes. There Skwir neither carries nor reads a `._x`:
-/// moving it after its file met it gone (issue #19). Where macOS refuses
-/// attributes, and on every other system, nothing keeps a `._x` but
-/// Skwir (ADR-028). A folder is asked once a moment; a folder not there
-/// yet (a plan makes it) is on the volume of the nearest one above it.
+/// Whether the system itself keeps the attributes of files in `dir` in
+/// their `._x`, which is then its own: macOS, on a volume without
+/// attributes of its own (FAT, exFAT, a share without streams:
+/// `xattr::native_in` says no) where it keeps them all the same
+/// (`xattr::kept_in`), in `._x`, which the kernel renames and removes with
+/// its file and reads and writes as its attributes. There Skwir neither
+/// carries nor reads a `._x`: moving it after its file met it gone (issue
+/// #19). Where the volume keeps attributes natively (APFS, HFS+, or where
+/// it cannot tell), a `._x` is a file another system left, holding
+/// attributes Skwir takes in and carries, as where macOS refuses them and
+/// on every other system: nothing keeps it but Skwir (ADR-028). A folder
+/// is asked once a moment; a folder not there yet (a plan makes it) is on
+/// the volume of the nearest one above it.
 fn system_keeps_attributes(dir: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -256,7 +258,9 @@ mod system {
             .ancestors()
             .find(|folder| std::fs::symlink_metadata(folder).is_ok())
             .unwrap_or(dir);
-        let kept = crate::fs::xattr::kept_in(asked);
+        // In `._` files: not the volume's own, yet kept.
+        let kept =
+            crate::fs::xattr::native_in(asked) == Some(false) && crate::fs::xattr::kept_in(asked);
         let mut known = KNOWN.lock();
         known.retain(|(known, _, at)| known != dir && at.elapsed() < FRESH);
         if known.len() >= KEPT {
@@ -757,12 +761,14 @@ pub(crate) mod tests {
         }
     }
 
-    /// A companion holding attributes is Skwir's to carry, but on macOS
-    /// wherever its volume keeps attributes, as a temporary folder's does:
-    /// the system's there. Either way it is its file's attributes, never
-    /// copied as a file of its own.
+    /// A companion holding attributes is Skwir's to carry wherever the
+    /// volume keeps attributes of its own (a temporary folder's, APFS on
+    /// macOS), and on every system but macOS: a `._x` there is a file
+    /// another system left. Either way it is its file's attributes, never
+    /// copied as a file of its own. Where macOS keeps them in `._x` (FAT),
+    /// `macos_apple_double.rs`.
     #[test]
-    fn a_companion_holding_attributes_is_the_systems_where_it_keeps_them() {
+    fn a_companion_holding_attributes_is_skwirs_where_the_volume_has_its_own() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("it's a.txt");
         std::fs::write(&file, b"x").unwrap();
@@ -771,9 +777,8 @@ pub(crate) mod tests {
         rules.register("test", Arc::new(Holding));
         assert!(rules.holds_attributes_of(&file, OsStr::new("._it's a.txt")));
         assert!(!rules.holds_attributes_of(&file, OsStr::new("._b.txt")));
-        let skwirs = usize::from(!cfg!(target_os = "macos"));
-        assert_eq!(rules.existing(&file).len(), skwirs);
-        assert_eq!(rules.existing_holding_attributes(&file).len(), skwirs);
+        assert_eq!(rules.existing(&file).len(), 1);
+        assert_eq!(rules.existing_holding_attributes(&file).len(), 1);
     }
 
     #[test]

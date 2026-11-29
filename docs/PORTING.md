@@ -211,11 +211,13 @@ Left:
   `platform/filesystem.rs` `statfs` magic is Linux's: elsewhere it names
   no volume where a Mac's `._` files are read, and change times are
   never trusted **(u)**.
-- On macOS a `._x` is the system's wherever its volume keeps attributes
-  (`companions::system_keeps_attributes`, ADR-028 amended 2026-11-29):
-  on FAT and exFAT the kernel renames and removes it with its file, so
-  Skwir carries it only where macOS refuses attributes. Its test copies,
-  renames and deletes on a FAT image `hdiutil` mounts
+- On macOS a `._x` is the system's where its volume keeps attributes in
+  `._` files (`companions::system_keeps_attributes`, `xattr::native_in`,
+  ADR-028 amended 2026-11-29): on FAT and exFAT the kernel renames and
+  removes it with its file, so Skwir carries it only where the volume
+  keeps attributes of its own (APFS: a file another system left) or
+  macOS refuses them. Its tests copy, rename and delete on a FAT image
+  `hdiutil` mounts and on the Mac's own disk
   (`core/tests/macos_apple_double.rs`): compiled only here, for the full
   workflow's macOS job, not run yet.
 - Windows refuses every attribute (`xattr::kept_in` answers no for every

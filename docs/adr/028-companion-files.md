@@ -154,21 +154,27 @@ copy from there read the attributes twice.
 
 Decided:
 
-- **Where macOS keeps attributes, a `._x` is the system's**
-  (`companions::system_keeps_attributes`): wherever its volume keeps
-  them (`xattr::kept_in`), natively (APFS, where a `._x` is a file
-  another system left) or in `._` files (FAT, exFAT, a share without
-  streams). There no companion holding attributes is found: rename,
-  move, copy, swap, trash, restore and delete leave it to the system,
-  and a copy takes the file's attributes from the system alone. The
-  volume is asked once per folder a moment, only where a `._x` is there.
+- **Where macOS keeps attributes in `._` files, a `._x` is the
+  system's** (`companions::system_keeps_attributes`): on a volume without
+  attributes of its own (`xattr::native_in`, the volume's
+  `VOL_CAP_INT_EXTENDED_ATTR`: FAT, exFAT, a share without streams) that
+  keeps them all the same (`xattr::kept_in`). There no companion holding
+  attributes is found: rename, move, copy, swap, trash, restore and
+  delete leave it to the system, and a copy takes the file's attributes
+  from the system alone. The volume is asked once per folder a moment,
+  only where a `._x` is there.
 - **It is still its file's attributes:** a copy of their folder copies
   it not as a file of its own (`Companions::holds_attributes_of`), and
   the listing hides it.
 - **Where macOS refuses attributes, Skwir keeps them** in `._x`, writing
   and carrying it as on Linux: nothing else does there. Linux and Windows
   are unchanged.
-- A `._x` on APFS no longer follows its file, as the Finder leaves it.
-- Tested on macOS on a FAT disk image `hdiutil` mounts
-  (`crates/core/tests/macos_apple_double.rs`): compiled only here, run by
-  the full workflow's macOS job.
+- **Where the volume keeps attributes of its own** (APFS, HFS+, or where
+  it cannot tell), a `._x` is a file another system left, holding
+  attributes: Skwir's, as on Linux, carried with its file and taken in
+  by a copy. (Amended the same day: first decided as the system's there
+  too, it was left behind by a rename and, a copy of its folder skipping
+  it, lost by a move to another volume.)
+- Tested on macOS on a FAT disk image `hdiutil` mounts and on the Mac's
+  own disk (`crates/core/tests/macos_apple_double.rs`): compiled only
+  here, run by the full workflow's macOS job.

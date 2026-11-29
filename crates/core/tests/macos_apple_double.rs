@@ -1,4 +1,5 @@
-//! A Mac's own `._` files (issue #19). On a volume that keeps no
+//! A Mac's own `._` files (issue #19), and the ones another system left
+//! on the Mac's own disk. On a volume that keeps no
 //! attributes of its own (FAT here: a disk image `hdiutil` makes and
 //! mounts, which needs no root, on GitHub's runners too), macOS keeps a
 //! file's attributes in its `._x`, renamed and removed with it, and read
@@ -119,8 +120,11 @@ fn a_macs_own_attribute_files_are_left_to_it_on_fat() {
     let root = tmp.path();
     let fat = Fat::new(root);
     // What the test stands on: macOS keeps attributes there, in a `._`
-    // beside their file, which goes with it.
+    // beside their file, which goes with it, the volume keeping none of
+    // its own; the Mac's own disk keeps its own.
     assert!(skwir_core::fs::xattr::kept_in(&fat.point));
+    assert_eq!(skwir_core::fs::xattr::native_in(&fat.point), Some(false));
+    assert_eq!(skwir_core::fs::xattr::native_in(root), Some(true));
     let probe = fat.point.join("probe");
     std::fs::write(&probe, b"").unwrap();
     skwir_core::fs::xattr::set(&probe, "org.skwir.probe", b"1").unwrap();
@@ -206,4 +210,58 @@ fn a_macs_own_attribute_files_are_left_to_it_on_fat() {
     );
     assert!(std::fs::symlink_metadata(&renamed).is_err());
     assert!(std::fs::symlink_metadata(aside(&renamed)).is_err());
+}
+
+/// On the Mac's own disk, which keeps attributes of its own (APFS), a
+/// `._x` is a file another system left (a folder unpacked from a tarball
+/// made elsewhere): Skwir's, as on Linux. A copy of its folder takes its
+/// attributes in rather than copying it, so a move to another volume
+/// loses nothing; a rename carries it.
+#[test]
+fn a_stray_attribute_file_on_the_macs_own_disk_is_skwirs() {
+    let tmp = home_tempdir();
+    let root = tmp.path();
+    assert_eq!(skwir_core::fs::xattr::native_in(root), Some(true));
+    let app = app(root);
+    app.companions.register("test", std::sync::Arc::new(Aside));
+    let folder = root.join("unpacked");
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("it's a.jpg");
+    std::fs::write(&file, b"not a picture").unwrap();
+    std::fs::write(aside(&file), b"left by another system").unwrap();
+
+    let into = root.join("into");
+    std::fs::create_dir(&into).unwrap();
+    run(
+        &app,
+        "copy",
+        Box::new(Copy {
+            entry: EntryRef::from_path(&folder).unwrap(),
+            dest_dir: into.clone(),
+            new_name: None,
+            preserve_attributes: true,
+        }),
+    );
+    let copy = into.join("unpacked").join("it's a.jpg");
+    assert_eq!(
+        attribute(&copy, "user.read.beside").as_deref(),
+        Some(&b"read twice"[..]),
+        "its `._` taken in"
+    );
+    assert!(
+        std::fs::symlink_metadata(aside(&copy)).is_err(),
+        "not copied as a file"
+    );
+
+    run(
+        &app,
+        "rename",
+        Box::new(Rename {
+            entry: EntryRef::from_path(&file).unwrap(),
+            new_name: "b's.jpg".into(),
+        }),
+    );
+    let renamed = folder.join("b's.jpg");
+    assert!(aside(&renamed).exists(), "carried with its file");
+    assert!(std::fs::symlink_metadata(aside(&file)).is_err());
 }
