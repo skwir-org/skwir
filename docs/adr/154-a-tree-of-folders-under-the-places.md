@@ -18,6 +18,9 @@ folders waiting for the next start are released by a folder on their own
 volume alone (10). Amended again, on the user's answer to the review: a
 folder under two roots (Home under `/`) is open once, where it was
 opened last, with what is open inside it (6).
+Revised by ADR-155 the same day: the folders unfold in the sidebar, under
+the places by default or in a section of their own, as a setting chooses;
+its 4 and 9 are replaced, 8 and 10 amended.
 
 ## Context
 
