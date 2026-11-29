@@ -25157,3 +25157,44 @@ path ("Recorders › Record images"; one of the menu's by its words,
 "Open With › …", never `@open_with`), so two actions of one name in
 different submenus read apart. Window on Xvfb: both kinds, and actions
 in none with their name alone.
+
+## 2026-11-29: pull request #18 taken, its review and follow-ups
+
+The user, before sleeping, asked for a full review of pull request #18
+(macOS's Show in Finder, @BleedingDev), a squash merge if all was good,
+then the follow-ups agreed with its author.
+
+- **Taken** as one commit (9566bf5c). GitHub could not merge it: this
+  log had entries of main's since 0.7.2 where it added its own, now in
+  date order beside them.
+- **The review** (a reader of the diff alone, then mine): ten findings.
+  Fixed (e26bfbbf): its stricter `file:` URIs applied to Linux's
+  `ShowItems` too, dropping a request from a program that joins
+  `file://` and a path and leaves `#`, `?` or `%` unescaped (read as the
+  name's again; a NUL alone refused, in `uri::local_path_of`); only the
+  name took the disk's spelling, its folders keeping AppKit's
+  (`stat::stored_path`); a folder that may be searched but not listed
+  (0711) hid its file from a reveal (the path stat-ed alone); one entry
+  in two spellings was selected twice. Not found by the review:
+  `just check-macos` refused `stored_name` (a `const` after
+  statements), which the author's checks, building natively, never
+  linted. Left, in the plan: a reveal still read on a worker when the
+  last window closes is lost. Not a finding: `xcode-27`, which the
+  reader took for no runner, is GitHub's macOS 27 (the author's runs ran
+  there; actionlint 1.7.12 does not know it).
+- **The tooling** (78af9ca6): `macos-native.py` put a new skwir in the
+  0.7.2 app and rewrote the workspace's version; `macos-dev.py` builds
+  skwir alone, in the bundle `macos-plist.py` declares. The association
+  workflow downloaded a release of the author's fork; it is now a job of
+  `macos-reveal.yml` on the app its first job builds, and `full.yml`
+  calls that workflow. nextest, not `cargo test`. `just macos-dev`,
+  `just macos-reveal-check`; HELP-WANTED's macOS step 15.
+- **Checked:** `just lint`, `just check-cross`, clippy of skwir-ui and
+  skwir for macOS (which `check-macos` leaves out), the file_manager,
+  stat and uri tests on Linux (40), `release-tools-check`. On GitHub's
+  runners, run 46212252826 of the follow-ups' branch: on macOS 15, 27
+  tests (the three of macOS among them), the bundle's declarations, the
+  app built from the tree (`skwir 0.7.2+78af9ca61ff4`) and its 11 reveal
+  cases, all passing; folder defaults recorded with that app on macOS
+  15.8.2 and 27.0.1 (refused there, `-50`, as the author found). Not
+  run: `release-check`, the Wine tests, `a11y-check`.
