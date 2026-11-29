@@ -262,11 +262,14 @@ impl Running {
 pub struct ToastState {
     /// The one said last, drawn over what stands.
     pub current: Option<Toast>,
-    /// A question that stays (`App::ask_quietly`, ADR-142 5), beneath
-    /// what is said over it: drawn while nothing else is and again once
-    /// that goes, ended by its own answers or its Close, and by its owner
-    /// (`App::question_stands`).
-    standing: Option<Standing>,
+    /// The questions that stay (`App::ask_quietly`, ADR-142 5), beneath
+    /// what is said over them: the first drawn while nothing else is and
+    /// again once that goes, ended by its own answers or its Close, and by
+    /// its owner (`App::question_stands`); the next one stands then. Each
+    /// owner has one at most, asked again in place of the one it asked;
+    /// another owner's waits its turn (ADR-153, 5: the question asked once
+    /// is never lost to another's).
+    standing: std::collections::VecDeque<Standing>,
     /// Counts the questions that stood, which a button drawn on one names.
     stood: u64,
     /// Moves whenever what is drawn changes: each is drawn anew, its
@@ -341,17 +344,30 @@ impl ToastState {
         Some((self.generation, seconds))
     }
 
-    /// `toast`, a question that stays, stands beneath what is said, in
-    /// place of the one that stood: drawn now where nothing is said over
-    /// it.
+    /// `toast`, a question that stays, stands beneath what is said: in
+    /// place of the one its owner asked before, wherever that waits, else
+    /// after those of other owners. Drawn now where it is first and nothing
+    /// is said over it.
     fn stand(&mut self, toast: Toast, asked: Option<Asked>) {
         self.stood += 1;
-        self.standing = Some(Standing {
+        let owner = asked.as_ref().map(|asked| asked.owner.clone());
+        let standing = Standing {
             toast,
             asked,
             id: self.stood,
-        });
-        if self.current.is_none() {
+        };
+        let same = self
+            .standing
+            .iter()
+            .position(|waiting| waiting.asked.as_ref().map(|asked| &asked.owner) == owner.as_ref());
+        let first = if let Some(at) = same {
+            self.standing[at] = standing;
+            at == 0
+        } else {
+            self.standing.push_back(standing);
+            self.standing.len() == 1
+        };
+        if first && self.current.is_none() {
             self.generation += 1;
         }
     }
@@ -359,7 +375,7 @@ impl ToastState {
     /// The focus handles of what is drawn (`shown`), its own, made by
     /// `make` as it is first drawn (`Keys`).
     fn shown_keys(&mut self, mut make: impl FnMut() -> gpui::FocusHandle) -> Option<Keys> {
-        let toast = match (&mut self.current, &mut self.standing) {
+        let toast = match (&mut self.current, self.standing.front_mut()) {
             (Some(toast), _) => toast,
             (None, Some(standing)) => &mut standing.toast,
             (None, None) => return None,
@@ -375,9 +391,9 @@ impl ToastState {
         Some(keys.clone())
     }
 
-    /// What is drawn: the one said last, else what stands.
+    /// What is drawn: the one said last, else the first that stands.
     fn shown(&self) -> Option<(&Toast, Drawn)> {
-        match (&self.current, &self.standing) {
+        match (&self.current, self.standing.front()) {
             (Some(toast), _) => Some((toast, Drawn::Said(self.generation))),
             (None, Some(standing)) => Some((&standing.toast, Drawn::Standing(standing.id))),
             (None, None) => None,
@@ -399,15 +415,14 @@ impl ToastState {
         if said {
             self.dismiss();
         }
-        let Some(id) = self
+        let gone: Vec<u64> = self
             .standing
-            .as_ref()
+            .iter()
             .filter(|standing| standing.asked.as_ref().is_some_and(|asked| !stands(asked)))
             .map(|standing| standing.id)
-        else {
-            return said;
-        };
-        self.close(Drawn::Standing(id)) || said
+            .collect();
+        gone.into_iter()
+            .fold(said, |went, id| self.close(Drawn::Standing(id)) || went)
     }
 
     /// Who asked what `drawn` is, while it is the question standing.
@@ -416,8 +431,8 @@ impl ToastState {
             return None;
         };
         self.standing
-            .as_ref()
-            .filter(|standing| standing.id == id)?
+            .iter()
+            .find(|standing| standing.id == id)?
             .asked
             .as_ref()
     }
@@ -443,15 +458,12 @@ impl ToastState {
                 self.dismiss();
             }
             Drawn::Standing(id) => {
-                if self
-                    .standing
-                    .as_ref()
-                    .is_none_or(|standing| standing.id != id)
-                {
+                let Some(at) = self.standing.iter().position(|standing| standing.id == id) else {
                     return false;
-                }
-                self.standing = None;
-                if self.current.is_none() {
+                };
+                self.standing.remove(at);
+                // The next that stands is drawn in its place.
+                if at == 0 && self.current.is_none() {
                     self.generation += 1;
                 }
             }
@@ -3081,6 +3093,61 @@ mod tests {
         assert!(toasts.shown().is_none(), "answered, it is gone");
     }
 
+    /// Questions that stay wait their turn (ADR-153, 5): another owner's
+    /// stands behind the one drawn and is drawn once that one is answered;
+    /// an owner asking again replaces its own where it waits; one taken
+    /// back while waiting goes unseen.
+    #[test]
+    fn questions_that_stay_wait_their_turn() {
+        let said =
+            |text: &str| Toast::new(Words::as_written(text.to_owned()), Tone::Info, Vec::new());
+        let drawn = |toasts: &ToastState| toasts.shown().map(|(toast, _)| toast.text.english());
+        let mut toasts = ToastState::default();
+        toasts.stand(said("How much of Skwir?"), Some(asked_by("plugins", 1)));
+        toasts.stand(
+            said("Tell you of new versions?"),
+            Some(asked_by("updates", 1)),
+        );
+        assert_eq!(
+            drawn(&toasts).as_deref(),
+            Some("How much of Skwir?"),
+            "the first stays drawn"
+        );
+        toasts.stand(
+            said("Index the names on STICK?"),
+            Some(asked_by("skwird", 1)),
+        );
+        // Asked again, the updates question replaces its own, in its place.
+        toasts.stand(
+            said("Tell you of new versions, again?"),
+            Some(asked_by("updates", 2)),
+        );
+        assert_eq!(toasts.standing.len(), 3);
+        let (_, first) = toasts.shown().unwrap();
+        assert!(toasts.close(first), "answered");
+        assert_eq!(
+            drawn(&toasts).as_deref(),
+            Some("Tell you of new versions, again?")
+        );
+        // The drive's question, taken back while it waits, goes unseen.
+        assert!(toasts.owners_gone(|_| true, |asked| asked.owner != "skwird"));
+        assert_eq!(toasts.standing.len(), 1);
+        let (_, second) = toasts.shown().unwrap();
+        assert!(toasts.close(second));
+        assert!(toasts.shown().is_none());
+        // The same owner's question asked while drawn takes its place.
+        toasts.stand(said("How much of Skwir?"), Some(asked_by("plugins", 2)));
+        toasts.stand(
+            said("How much of Skwir, asked again?"),
+            Some(asked_by("plugins", 3)),
+        );
+        assert_eq!(toasts.standing.len(), 1);
+        assert_eq!(
+            drawn(&toasts).as_deref(),
+            Some("How much of Skwir, asked again?")
+        );
+    }
+
     /// A question standing goes once it no longer stands (the plugin that
     /// asked it off, or the question taken back), and only then; what is
     /// said over it stays, unless the plugin said it. A button of a
@@ -3105,7 +3172,7 @@ mod tests {
         // Taken back (answered in Settings), or its plugin off.
         assert!(toasts.owners_gone(on, |asked| asked.owner != "updates"));
         assert_eq!(drawn(&toasts).as_deref(), Some("Moved “a b.txt” to Trash"));
-        assert!(toasts.standing.is_none());
+        assert!(toasts.standing.is_empty());
         assert_eq!(toasts.asked(question), None, "gone, it is no one's");
         // A plugin's notice goes with it, turned off; another's stays.
         toasts.say(

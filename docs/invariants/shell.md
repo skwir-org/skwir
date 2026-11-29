@@ -1372,7 +1372,11 @@ asks the direction.
   it, pressed on a frame drawn before another came over it too, and the
   plugin that asked it: turned off, taking it back (answered or made moot
   elsewhere, `App::take_back_question`) or asking another in its place
-  (one question a plugin), checked at each sync (`App::question_stands`;
+  (one question an owner, replaced where it waits). Another owner's
+  question waits its turn behind the one drawn, never replacing it
+  (`ToastState::standing`, a queue: a question asked once, ADR-153, is
+  never lost to another's), and is drawn once that one goes; all are
+  checked at each sync (`App::question_stands`;
   what it asked goes, queued or shown, and a button of it pressed before
   the sync runs nothing). It waits for a window of the user's own
   (ADR-141, 8), and is asked, and counted asked, only at a look of one
