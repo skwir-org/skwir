@@ -9390,6 +9390,7 @@ dependencies = [
  "skwir-plugin-documents",
  "skwir-plugin-edit-as-buffer",
  "skwir-plugin-email",
+ "skwir-plugin-folder-icons",
  "skwir-plugin-fonts",
  "skwir-plugin-geo",
  "skwir-plugin-git",
@@ -9959,6 +9960,18 @@ dependencies = [
  "mail-parser",
  "skwir-core",
  "skwir-platform",
+ "tempfile",
+]
+
+[[package]]
+name = "skwir-plugin-folder-icons"
+version = "0.7.2"
+dependencies = [
+ "anyhow",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
  "tempfile",
 ]
 

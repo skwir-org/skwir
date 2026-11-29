@@ -192,6 +192,7 @@ fn every_plugin_built_in_names_its_group() {
         ("map-tiles", Group::MapsModels),
         ("models", Group::MapsModels),
         ("name-tags", Group::TagsNotes),
+        ("folder-icons", Group::TagsNotes),
         ("tags", Group::TagsNotes),
         ("tagspaces", Group::TagsNotes),
         ("xmp", Group::TagsNotes),

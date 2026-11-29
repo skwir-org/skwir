@@ -58,7 +58,7 @@ ADR-040's and ADR-041's amendment of the same day.
    | Documents and reading (`documents`) | Read PDFs, office files, books, comics, Markdown, tables, data files, emails and fonts in the preview panel, and print them | documents, books, comics, djvu, markdown, structured-data, tables, email, fonts, print |
    | Audio and video (`media`) | Play music and films in the preview panel, with the desktop's media keys | media, playlists, mpris |
    | Maps, 3D and circuits (`maps-models`) | GPS tracks on maps, 3D models and prints, circuit boards | geo, map-tiles, models, circuits |
-   | Tags and notes (`tags-notes`) | Tag, rate and comment files, as photo applications and TagSpaces do | tags, name-tags, tagspaces, xmp |
+   | Tags and notes (`tags-notes`) | Tag, rate and comment files, as photo applications and TagSpaces do | tags, name-tags, tagspaces, xmp, folder-icons (ADR-156) |
    | Remote folders (`remote`) | Servers, cloud remotes, phones and cameras as folders | remote |
    | Finding and overview (`finding`) | Jump to the folders you use, a timeline, disk usage, searches answered from an index | jump, timeline, usage, skwird |
    | Power tools (`tools`) | A terminal under the panes, commands and custom actions, bulk renaming, the shelf, Git, checksums, hexadecimal, smaller copies, Vim keys, agents and scripts | terminal, shell, custom-actions, rename-bulk, shelf, edit-as-buffer, git, checksums, hex, shrink, vim, control |

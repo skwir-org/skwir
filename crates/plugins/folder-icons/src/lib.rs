@@ -1,0 +1,519 @@
+//! A folder's own icon (ADR-156): read from the folder's `.directory`, as
+//! Dolphin keeps it ([`skwir_core::folder_icon`]), into
+//! [`keys::ICON`], which every view draws in place of the theme's folder;
+//! changed through Change Icon…, one plan with one undoable step per
+//! folder, chosen among the folder icons the icon theme in use offers
+//! (`folder-cloud`, `folder-git`…) or a picture of the user's.
+//!
+//! A theme's name is kept rather than a picture's path where one is
+//! chosen: the theme draws it at every size (the sidebar's rows, the
+//! grid's tiles) and in its own colors, and follows when the theme does.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use skwir_core::app::App;
+use skwir_core::command::{Invocation, Outcome, Topic};
+use skwir_core::entry::{Entry, FileId, Provenance, Value, keys};
+use skwir_core::folder_icon;
+use skwir_core::form::{Answer, Field, Form, Kind};
+use skwir_core::metadata::MetadataProvider;
+use skwir_core::op::{Change, EntryArg, EntryRef, Operation, Plan, StepContext, StepStatus};
+use skwir_core::plugin::{Group, Plugin};
+use skwir_core::registry::{Icon, MenuItem};
+use skwir_core::words;
+use skwir_core::words::{Name, Words};
+use skwir_core::workspace::PaneId;
+
+const ID: &str = "folder-icons";
+const KIND: &str = "set_folder_icon";
+
+/// The field of the form that holds the icon chosen.
+const ICON_FIELD: &str = "icon";
+/// The field that holds a picture's path, in place of a theme's icon.
+const PATH_FIELD: &str = "path";
+
+pub struct FolderIconsPlugin;
+
+impl Plugin for FolderIconsPlugin {
+    fn id(&self) -> &'static str {
+        ID
+    }
+    fn title(&self) -> Words {
+        words!(folder_icons_plugin_title = "Folder icons")
+    }
+    fn description(&self) -> Words {
+        words!(
+            folder_icons_plugin_description = "A folder's own icon, chosen from the icon theme or a picture, kept in the folder's .directory as Dolphin keeps it",
+            note = "A plugin's description in Settings. .directory is a file's name, as written."
+        )
+    }
+    fn group(&self) -> Option<Group> {
+        Some(Group::TagsNotes)
+    }
+    fn register(&self, app: &App) {
+        app.metadata.register(ID, Arc::new(Provider));
+        app.ops.register::<SetFolderIcon>(ID);
+        app.commands
+            .register::<SetArgs, _>(
+                ID,
+                Topic::Files,
+                "folder_icons.set",
+                words!(folder_icons_set = "Set folder icon"),
+                words!(
+                    folder_icons_set_description = "Give the folders given, or the selected ones, the icon `icon`: an icon theme's name (folder-cloud) or a picture's absolute path; omitted, they get the theme's folder icon back. Kept in each folder's .directory.",
+                    note = "Read by agents and in F1's list of actions. folder-cloud and .directory are written as is."
+                ),
+                |a, app| set_plan(app, a).map(Outcome::Plan),
+            )
+            .plans();
+        app.commands.register::<ChooseArgs, _>(
+            ID,
+            Topic::Files,
+            "folder_icons.choose",
+            words!(folder_icons_choose = "Change folder icon…"),
+            words!(
+                folder_icons_choose_description = "Ask which icon the folders given, or the selected ones, should have, among the icon theme's folder icons or a picture.",
+                note = "Read in F1's list of actions."
+            ),
+            choose,
+        );
+        app.registry.menus.add(
+            ID,
+            MenuItem {
+                menu: "context".into(),
+                title: words!(folder_icons_menu = "Change Icon…"),
+                command: Invocation::new("folder_icons.choose"),
+                // Folders only, never a place's row.
+                when: Some("selection dir !place".into()),
+                order: 575,
+                icon: Some("folder".into()),
+                submenu: None,
+                checked: None,
+                choice: None,
+                color: None,
+            },
+        );
+    }
+}
+
+/// Fills [`keys::ICON`] for the folders of a batch from their `.directory`.
+struct Provider;
+
+impl MetadataProvider for Provider {
+    fn id(&self) -> &'static str {
+        ID
+    }
+    fn fill(&self, dir: &Path, entries: &mut [Entry]) {
+        for e in entries.iter_mut().filter(|e| e.is_dir()) {
+            if let Some(icon) = folder_icon::read(&dir.join(&e.name)) {
+                e.metadata.set(
+                    keys::ICON,
+                    Value::Text(Arc::from(icon.as_str())),
+                    Provenance::User,
+                );
+            }
+        }
+    }
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct SetArgs {
+    /// The folders, by absolute path; the pane's selection when omitted.
+    #[serde(default)]
+    entries: Vec<EntryArg>,
+    #[serde(default)]
+    pane: Option<PaneId>,
+    /// An icon theme's name or a picture's absolute path; omitted, the
+    /// theme's folder icon.
+    #[serde(default)]
+    icon: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct ChooseArgs {
+    /// The folders, by absolute path; the pane's selection when omitted.
+    #[serde(default)]
+    entries: Vec<EntryArg>,
+    #[serde(default)]
+    pane: Option<PaneId>,
+}
+
+/// An icon as kept: trimmed, nothing for none.
+fn kept(icon: Option<String>) -> Option<String> {
+    icon.map(|i| i.trim().to_owned()).filter(|i| !i.is_empty())
+}
+
+fn plan_title(icon: Option<&str>) -> Words {
+    match icon {
+        Some(icon) => words!(
+            folder_icons_plan = "set folder icon { $icon }",
+            icon = Name(icon.to_owned()),
+            note = "A plan's title. icon: the icon's name (folder-cloud) or a picture's path."
+        ),
+        None => words!(
+            folder_icons_plan_reset = "give folders the theme's icon",
+            note = "A plan's title: the folders' own icons are taken away."
+        ),
+    }
+}
+
+fn plan_for(refs: Vec<EntryRef>, icon: Option<&str>) -> Plan {
+    let mut plan = Plan::new(plan_title(icon));
+    for entry in refs {
+        plan.push(SetFolderIcon {
+            entry,
+            to: icon.map(str::to_owned),
+        });
+    }
+    plan
+}
+
+fn set_plan(app: &App, a: SetArgs) -> anyhow::Result<Plan> {
+    let icon = kept(a.icon);
+    if let Some(icon) = &icon
+        && icon.contains(['\n', '\r'])
+    {
+        anyhow::bail!(words!(
+            folder_icons_bad_icon = "An icon's name is one line",
+            note = "Why a folder's icon was refused: the name given holds a line break."
+        ));
+    }
+    Ok(plan_for(app.targets(a.pane, a.entries)?, icon.as_deref()))
+}
+
+/// `folder_icons.choose`: the form asked on a worker, the plan applied once
+/// answered.
+fn choose(a: ChooseArgs, app: &App) -> anyhow::Result<Outcome> {
+    let refs = app.targets(a.pane, a.entries)?;
+    let weak = app.weak();
+    let cancel = app.lifetime().child();
+    app.scheduler.spawn_in(
+        skwir_core::scheduler::Lane::SHARED,
+        skwir_core::scheduler::Priority::Visible,
+        "folder_icons.choose",
+        cancel.clone(),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(chosen) = ask(&app, &refs, &cancel) else {
+                return;
+            };
+            if !app.plugins.is_enabled(ID) {
+                return;
+            }
+            let icon = match &chosen {
+                Chosen::Theme => None,
+                Chosen::Icon(icon) => Some(icon.as_str()),
+            };
+            app.apply_whole(plan_for(refs, icon));
+        },
+    );
+    Ok(Outcome::Done)
+}
+
+/// What the user chose in the form.
+enum Chosen {
+    /// The theme's folder icon: the folders' own taken away.
+    Theme,
+    /// An icon theme's name or a picture's path.
+    Icon(String),
+}
+
+/// Which icon the user chose for `refs`: `None` for no answer. Waits for
+/// the form: on a worker.
+fn ask(app: &App, refs: &[EntryRef], cancel: &skwir_core::CancelToken) -> Option<Chosen> {
+    let now = match refs {
+        [one] => folder_icon::read(&one.path),
+        _ => None,
+    };
+    let picture_now = now.as_deref().filter(|n| Path::new(n).is_absolute());
+    let title = match refs {
+        [one] => words!(
+            folder_icons_form_title_one = "Icon of { $name }",
+            name = Name::of(&one.path),
+            note = "The title of the form that chooses a folder's icon. name: the folder's name."
+        ),
+        _ => words!(
+            folder_icons_form_title = "Icon of { $count } folders",
+            count = refs.len(),
+            note = "The title of the form that chooses the icon of several folders."
+        ),
+    };
+    // The icon theme's, in the window's grid, opened on its folder icons;
+    // none chosen: the theme's folder.
+    let mut icon = Field::new(
+        ICON_FIELD,
+        words!(
+            folder_icons_field = "Icon",
+            note = "The label of the button that opens the grid of icons."
+        ),
+        Kind::Icon,
+    )
+    .help(words!(
+        folder_icons_field_help = "Left empty, the folder keeps the icon theme's folder icon.",
+        note =
+            "Said under the icon's button: a folder with no icon chosen is drawn as every folder."
+    ))
+    .filtered("folder");
+    if let Some(now) = now.as_deref().filter(|_| picture_now.is_none()) {
+        icon = icon.value(Icon::Theme(now.to_owned()).named());
+    }
+    let mut picture = Field::text(
+        PATH_FIELD,
+        words!(
+            folder_icons_path = "Or a picture",
+            note =
+                "The label of the field that holds a picture's path, in place of a theme's icon."
+        ),
+    )
+    .help(words!(
+        folder_icons_path_help = "An SVG or PNG file, by its whole path.",
+        note = "Said under the field that holds a picture's path."
+    ))
+    .placeholder(Words::as_written("~/Pictures/icon.svg"))
+    .advanced();
+    if let Some(now) = picture_now {
+        picture = picture.value(now.to_owned());
+    }
+    let mut form = Form::new(
+        title,
+        words!(folder_icons_accept = "Set", note = "The form's answer."),
+    )
+    .field(icon)
+    .field(picture);
+    loop {
+        let Answer::Accepted(values) = app.fill(form.clone(), cancel)? else {
+            return None;
+        };
+        let typed = values.get(PATH_FIELD).trim();
+        if !typed.is_empty() {
+            let path = from_typed(typed);
+            if path.is_absolute() && path.is_file() {
+                return Some(Chosen::Icon(path.to_string_lossy().into_owned()));
+            }
+            form.error = Some(words!(
+                folder_icons_no_picture = "{ $path } is no picture file",
+                path = Name(typed.to_owned()),
+                note = "Why a picture's path was refused as a folder's icon: no file is there."
+            ));
+            continue;
+        }
+        // A theme's icon or one of Skwir's own, kept by its name alone: a
+        // `.directory` names a theme's.
+        return Some(match Icon::read(values.get(ICON_FIELD)) {
+            Some(Icon::Theme(name) | Icon::Own(name)) => Chosen::Icon(name),
+            None => Chosen::Theme,
+        });
+    }
+}
+
+/// A path as typed, a leading `~` written as the home folder.
+fn from_typed(typed: &str) -> std::path::PathBuf {
+    match (typed.strip_prefix('~'), skwir_core::os_path::home()) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+            home.join(rest.trim_start_matches('/'))
+        }
+        _ => std::path::PathBuf::from(typed),
+    }
+}
+
+/// Give one folder the icon `to`, or the theme's back for `None`: its
+/// `.directory` written, the file removed where nothing else is left in
+/// it. Its inverse gives back the icon it had.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct SetFolderIcon {
+    entry: EntryRef,
+    to: Option<String>,
+}
+
+impl skwir_core::op::Kind for SetFolderIcon {
+    const KIND: &'static str = KIND;
+}
+
+impl SetFolderIcon {
+    /// What the folder's `.directory` holds now: empty for none.
+    fn current(folder: &Path) -> std::io::Result<String> {
+        match skwir_core::fs::file::read_regular_text(
+            &folder.join(folder_icon::FILE),
+            folder_icon::LIMIT,
+        ) {
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl skwir_core::op::Effect for SetFolderIcon {
+    fn file(&self) -> Option<FileId> {
+        Some(self.entry.id)
+    }
+    fn describe(&self) -> Change {
+        let name = || Name::of(&self.entry.path);
+        let tenses = match &self.to {
+            Some(icon) => skwir_core::op::Tenses {
+                will: words!(
+                    folder_icons_will = "give { $name } the icon { $icon }",
+                    name = name(),
+                    icon = Name(icon.clone()),
+                    note = "A step of a plan, in its review. Begins in lower case."
+                ),
+                did: words!(
+                    folder_icons_did = "gave { $name } the icon { $icon }",
+                    name = name(),
+                    icon = Name(icon.clone()),
+                    note = "What a step did, said once its plan ran. Begins in lower case."
+                ),
+                already: Some(words!(
+                    folder_icons_already = "{ $name } already had the icon { $icon }",
+                    name = name(),
+                    icon = Name(icon.clone()),
+                    note = "What a step found done already, said once its plan ran."
+                )),
+            },
+            None => skwir_core::op::Tenses {
+                will: words!(
+                    folder_icons_will_reset = "give { $name } the theme's folder icon",
+                    name = name(),
+                    note = "A step of a plan, in its review: the folder's own icon is taken away. Begins in lower case."
+                ),
+                did: words!(
+                    folder_icons_did_reset = "gave { $name } the theme's folder icon",
+                    name = name(),
+                    note = "What a step did, said once its plan ran. Begins in lower case."
+                ),
+                already: Some(words!(
+                    folder_icons_already_reset = "{ $name } already had the theme's folder icon",
+                    name = name(),
+                    note = "What a step found done already, said once its plan ran."
+                )),
+            },
+        };
+        Change::Metadata {
+            path: self.entry.path.clone(),
+            field: keys::ICON.into(),
+            words: Some(tenses),
+        }
+    }
+    fn check(&self, _ctx: &StepContext) -> StepStatus {
+        let path = match self.entry.resolve() {
+            Ok(path) => path,
+            Err(e) => return StepStatus::Conflict { reason: e.words() },
+        };
+        if !path.is_dir() {
+            return StepStatus::Conflict {
+                reason: words!(
+                    folder_icons_not_folder = "{ $name } is no folder",
+                    name = Name::of(&path),
+                    note = "Why a step that sets a folder's icon cannot run."
+                ),
+            };
+        }
+        match Self::current(&path) {
+            Ok(text) if folder_icon::icon_in(&text) == self.to => StepStatus::AlreadyDone,
+            Ok(_) => StepStatus::Pending { reversible: true },
+            Err(e) => StepStatus::Conflict {
+                reason: words!(
+                    folder_icons_unreadable = "{ $name } could not be read: { $error }",
+                    name = Name(folder_icon::FILE.to_owned()),
+                    error = Words::of_error(e.into()),
+                    note = "Why a step that sets a folder's icon cannot run. name: the .directory file. error: what went wrong."
+                ),
+            },
+        }
+    }
+    fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        let folder = self.entry.resolve()?;
+        let text = Self::current(&folder)?;
+        let before = folder_icon::icon_in(&text);
+        let target = folder.join(folder_icon::FILE);
+        let written = folder_icon::with_icon(&text, self.to.as_deref());
+        if written.is_empty() {
+            match std::fs::remove_file(&target) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        } else {
+            skwir_core::notes::raw::replace(&target, written.as_bytes())?;
+        }
+        // The folder is shown by what holds it, whose watch sees nothing
+        // of a file written inside it: read there again.
+        if let Some(parent) = folder.parent() {
+            ctx.changed_beside(parent);
+        }
+        Ok(Some(Box::new(SetFolderIcon {
+            entry: self.entry.clone(),
+            to: before,
+        })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_icon_is_none() {
+        assert_eq!(kept(Some("  ".into())), None);
+        assert_eq!(
+            kept(Some(" folder-git ".into())).as_deref(),
+            Some("folder-git")
+        );
+    }
+
+    #[test]
+    fn sets_and_undoes_an_icon() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("a b");
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join(folder_icon::FILE);
+        std::fs::write(&file, "[Dolphin]\nViewMode=1\n").unwrap();
+        let entry = EntryRef::from_path(&folder).unwrap();
+        let ctx = StepContext::detached();
+        let set = SetFolderIcon {
+            entry: entry.clone(),
+            to: Some("folder-cloud".into()),
+        };
+        assert!(matches!(
+            skwir_core::op::Effect::check(&set, &ctx),
+            StepStatus::Pending { .. }
+        ));
+        let undo = skwir_core::op::Effect::apply(&set, &ctx).unwrap().unwrap();
+        assert_eq!(folder_icon::read(&folder).as_deref(), Some("folder-cloud"));
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("ViewMode=1")
+        );
+        assert!(matches!(
+            skwir_core::op::Effect::check(&set, &ctx),
+            StepStatus::AlreadyDone
+        ));
+        undo.apply(&ctx).unwrap();
+        assert_eq!(folder_icon::read(&folder), None);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "[Dolphin]\nViewMode=1\n",
+            "what Dolphin wrote is kept"
+        );
+    }
+
+    #[test]
+    fn a_file_made_for_the_icon_alone_goes_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = EntryRef::from_path(dir.path()).unwrap();
+        let ctx = StepContext::detached();
+        let undo = skwir_core::op::Effect::apply(
+            &SetFolderIcon {
+                entry,
+                to: Some("folder-git".into()),
+            },
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(dir.path().join(folder_icon::FILE).exists());
+        undo.apply(&ctx).unwrap();
+        assert!(!dir.path().join(folder_icon::FILE).exists());
+    }
+}

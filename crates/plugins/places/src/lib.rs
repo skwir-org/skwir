@@ -72,15 +72,56 @@ impl PlacesPlugin {
 /// The plugin's watcher, shared with the bookmark commands: the first
 /// bookmark can create the folder that is then to be watched.
 #[derive(Clone, Default)]
-struct Watcher(Arc<Mutex<Option<skwir_core::fs::Settled>>>);
+struct Watcher(Arc<Mutex<Option<skwir_core::fs::Settled>>>, PlaceFolders);
+
+/// The folders the sidebar lists whose own icon (ADR-154) is followed:
+/// their `.directory` alone counts, never another file of theirs.
+#[derive(Clone, Default)]
+struct PlaceFolders(Arc<Mutex<std::collections::HashSet<PathBuf>>>);
+
+impl PlaceFolders {
+    fn holds(&self, folder: Option<&Path>) -> bool {
+        folder.is_some_and(|folder| self.0.lock().contains(folder))
+    }
+}
+
+/// The local folders a scan gives an icon of their own (`scan`'s `own`):
+/// the home folder, the user's folders and the folders bookmarked. Reads
+/// the bookmarks' file: on a worker.
+fn own_icon_folders() -> Vec<PathBuf> {
+    skwir_platform::places::home()
+        .into_iter()
+        .chain(
+            skwir_platform::places::user_dirs()
+                .into_iter()
+                .map(|d| d.path),
+        )
+        .chain(
+            skwir_platform::places::every_bookmark()
+                .into_iter()
+                .filter_map(|b| match b {
+                    Bookmarked::Folder(b) => Some(b.path),
+                    Bookmarked::Address(_) => None,
+                }),
+        )
+        .filter(|path| skwir_core::fs::reach::lane(path) == skwir_core::scheduler::Lane::SHARED)
+        .collect()
+}
 
 impl Watcher {
-    /// Watch the bookmarks' folders that exist; watching one again is
-    /// harmless.
+    /// Watch the bookmarks' folders that exist, and the folders whose own
+    /// icon the sidebar shows; watching one again is harmless.
     fn watch_bookmarks(&self) {
+        let folders = own_icon_folders();
         if let Some(watcher) = self.0.lock().as_mut() {
             for folder in skwir_platform::places::bookmarks_folders() {
                 watcher.watch(&folder);
+            }
+            let mut followed = self.1.0.lock();
+            for folder in folders {
+                if !followed.contains(&folder) && watcher.watch(&folder) {
+                    followed.insert(folder);
+                }
             }
         }
     }
@@ -484,12 +525,24 @@ pub fn scan() -> Vec<Place> {
         menu: folder_menu(&path),
         ..Place::new(group, title, icon, Location::from_path(path))
     };
+    // A folder of the user's: the icon its user gave it (ADR-154), else
+    // `icon`, its place's. Devices keep theirs: a drive's root is the
+    // drive. Read where the disk answers at once: a folder on a remote's
+    // mount (a bookmark of a server's) keeps its place's, as a slow or
+    // gone server would hold the scan.
+    let own = |title: Words, path: PathBuf, icon: &str, group: &str| {
+        let local = skwir_core::fs::reach::lane(&path) == skwir_core::scheduler::Lane::SHARED;
+        let given = local
+            .then(|| skwir_core::folder_icon::read(&path))
+            .flatten();
+        folder(title, path, given.as_deref().unwrap_or(icon), group)
+    };
     let mut out = Vec::new();
     if let Some(home) = skwir_platform::places::home() {
         out.push(Place {
             // A root of the Folders pane (ADR-154).
             root: true,
-            ..folder(
+            ..own(
                 words!(
                     places_home = "Home",
                     noun,
@@ -504,7 +557,7 @@ pub fn scan() -> Vec<Place> {
     for d in skwir_platform::places::user_dirs() {
         // The system's name of the folder, as it says it: a name drawn
         // alone, its bidirectional controls shown (ADR-139, 5).
-        out.push(folder(
+        out.push(own(
             Words::name_alone(d.name),
             d.path,
             icon_for_user_dir(&d.kind),
@@ -534,7 +587,7 @@ pub fn scan() -> Vec<Place> {
                     )),
                     reorder: Some(bookmark_reorder(&Marked::Folder(b.path.clone()))),
                     // Its label or its folder's name, drawn alone.
-                    ..folder(
+                    ..own(
                         Words::name_alone(b.title),
                         b.path,
                         "folder",
@@ -1219,11 +1272,15 @@ impl PlacesPlugin {
             follow_unmounts(&self.places, app, &lifetime);
         }
         // The bookmarks' folder holds other settings: only the file counts
-        // (writers replace it, so its name is among the event's paths).
+        // (writers replace it, so its name is among the event's paths). A
+        // place's folder holds the user's files: only its `.directory`.
         let settings = skwir_platform::places::bookmarks_folders();
+        let place_folders = self.watcher.1.clone();
         let relevant = move |path: &std::path::Path| {
-            path.file_name().is_some_and(|name| name == "bookmarks")
-                || !settings.iter().any(|folder| path.parent() == Some(folder))
+            path.file_name()
+                .is_some_and(|name| name == "bookmarks" || name == skwir_core::folder_icon::FILE)
+                || !(settings.iter().any(|folder| path.parent() == Some(folder))
+                    || place_folders.holds(path.parent()))
         };
         let (places, weak) = (self.places.clone(), app.weak());
         let Some(mut watcher) =

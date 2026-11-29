@@ -97,6 +97,7 @@ skwir-plugin-jump = { path = "crates/plugins/jump" }
 skwir-plugin-tags = { path = "crates/plugins/tags" }
 skwir-plugin-xmp = { path = "crates/plugins/xmp" }
 skwir-plugin-tagspaces = { path = "crates/plugins/tagspaces" }
+skwir-plugin-folder-icons = { path = "crates/plugins/folder-icons" }
 skwir-plugin-name-tags = { path = "crates/plugins/name-tags" }
 skwir-plugin-shell = { path = "crates/plugins/shell" }
 skwir-plugin-custom-actions = { path = "crates/plugins/custom-actions" }

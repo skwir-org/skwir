@@ -1,0 +1,87 @@
+# ADR-156: A folder keeps its own icon in its `.directory`
+
+Status: proposed, 2026-11-29, on a user's answers (asked for a folder's own
+icon, set from the right-click menu, shown at every size the folder is
+drawn, the sidebar's rows included, chosen among the icon theme's folder
+icons; asked which of the desktops' ways to keep it, they chose Dolphin's
+`.directory`). Built on Linux the same day in a fork, checked in a window;
+Windows and macOS not compiled yet (`just check-cross` not run). To be
+discussed in an issue before a pull request.
+
+## Context
+
+- **No freedesktop specification names a folder's icon.** Two ways are
+  common. KDE's: a `.directory` file in the folder, an INI file whose
+  `[Desktop Entry]` group names it by `Icon=` (Dolphin also keeps its view
+  properties there, in a `[Dolphin]` group). GNOME's: GIO's metadata
+  (`metadata::custom-icon`, `metadata::custom-icon-name`), kept by
+  `gvfsd-metadata` in a database of the user's, by path.
+- **Skwir keeps no database and talks to no daemon for a file's notes**
+  (ADR-000, 3 and 4): tags, ratings and comments are read where Dolphin
+  and darktable keep them. GIO's metadata would need its daemon (on the
+  session bus) to write and its database format, or a program started per
+  folder, to read; and it stays on the machine, at the folder's path.
+- **An icon theme draws a folder at every size.** A theme's name
+  (`folder-cloud`) is drawn by the theme at each size the views and the
+  sidebar ask, in its own colors, and follows a change of theme. A
+  picture's path is scaled.
+- **An entry already may name its icon.** `keys::ICON` is the theme icon
+  a place's row is drawn with (ADR-154), and the views draw an entry that
+  has one with it (`Want::Place`, the theme's folder where the theme has
+  none); a folder that is a place is drawn with its place's icon (the
+  places' icons, issue #20). A form already asks for an icon in a grid
+  filtered by what is typed (`form::Kind::Icon`, ADR-152's icons).
+
+## Decision
+
+1. **The icon is kept in the folder's `.directory`,** `[Desktop Entry]`
+   `Icon=`, as Dolphin writes it: a theme's name, or a picture's absolute
+   path. `Icon[$e]` is read too (`$HOME` and `~` expanded), never written.
+   Every other line of the file is kept as it was; a file made for the icon
+   alone is removed when the icon is taken away (`skwir_core::folder_icon`:
+   `icon_in`, `with_icon`, `read`). The file goes where the folder goes
+   (a copy, a sync, another machine), and Dolphin shows the same icon.
+2. **Core owns the reading; the field is `keys::ICON`.** Two owners read
+   the file: the `folder-icons` plugin's metadata provider, which fills
+   `keys::ICON` for the folders of a batch (one small read per folder, in
+   the providers' pass, never while drawing), so every view draws it as it
+   draws a place's (no change to the views); and the places plugin, for
+   the folders the sidebar lists (Home, the user's folders, the
+   bookmarks), whose place then carries the folder's own icon, drawn in
+   the sidebar and, through the places' icons, in the views.
+3. **A plugin of its own, `folder-icons`** (title Folder icons, group Tags
+   and notes: kept as another application keeps it), on by default,
+   writes it: `folder_icons.set` (the folders given or selected, `icon` a
+   name or a path, omitted for the theme's) plans one step per folder,
+   `set_folder_icon`, undoable (its inverse gives back the icon it
+   found); `folder_icons.choose` asks in a form and applies the plan as
+   the user's action. The context menu's Change Icon… (for folders,
+   `selection dir !place`) runs it.
+4. **It is chosen in the form's icon grid, opened on the folders' icons.**
+   The form has an icon field (`Kind::Icon`) whose grid opens filtered by
+   `folder` (`Field::filtered`, new: the text a grid's filter starts with,
+   the user's to change), none chosen meaning the theme's folder; and,
+   folded under More Options, a picture's path. A theme's name is kept
+   (without `theme:`, as a `.directory` names it).
+5. **What shows a folder whose icon changed reads it again.** The
+   `.directory` is written inside the folder, which no watch of the folder
+   holding it sees: the step says so (`StepContext::changed_beside`, made
+   public for it), and the panes showing that folder read it again at the
+   plan's end. The places plugin follows the `.directory` of the folders it
+   lists (its watcher, that file's events alone), so the sidebar follows a
+   change made anywhere, Dolphin's and an undo's included. A folder on a
+   remote's mount is not read by the sidebar's scan.
+
+## Consequences
+
+- A folder in a repository gains a `.directory` file, which version
+  control sees, as Dolphin's view properties do. Taking the icon away
+  removes the file again where Skwir made it for the icon alone.
+- GIO's metadata is neither read nor written: a folder whose icon was
+  given in GNOME Files shows the theme's folder in Skwir.
+- The grid offers every icon of the theme filtered by `folder`: Papirus
+  ships a folder icon for every color and kind (2,082), all listed.
+- Papirus' 16 px folders are drawn in one color by design: a kind chosen
+  shows its mark there, a color only from 22 px on.
+- Settings has no page for it, and Properties no row yet: the menu, the
+  palette and agents reach it as every command.
