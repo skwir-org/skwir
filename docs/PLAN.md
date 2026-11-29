@@ -1452,6 +1452,31 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
+**Plugins in groups, asked once** (ADR-153, accepted 2026-11-28, from
+issue #15; not built). Left: all of it: `plugin::Group` in place of
+`Category`, each plugin's group, the switch and tick rule in the plugin
+host, what later versions add (`core.later_plugins`, `plugins.known` in
+the state file, New), what a group lacks (from its plugins'
+requirements), the commands, the Plugins page headed by group, the
+question's toast, the words, `plugins_toggle.rs`'s and core's
+checks, rules 2, 3, 5 and 8 in `docs/invariants/settings.md`, a line in
+the release notes for current users.
+
+**Packages by group, in three tiers** (ADR-041 amended 2026-11-28, with
+ADR-040 and ADR-124; not built). Left: all of it: `skwir-minimal`, the
+group packages (`skwir-documents`, `skwir-media`, `skwir-maps-models`,
+`skwir-remote`, `skwir-tools`) and those of their own (`skwir-print`,
+`skwir-heif`, `skwir-tree-sitter`, `skwir-wasm`, `skwir-poppler`,
+`skwir-mupdf`), the tiers `skwir` and `skwir-full`, in Debian's, Fedora's
+and the AUR's three bases (`skwir-bin` made of the release's Arch
+packages, every package uploaded), the move of the program to
+`skwir-minimal` checked in `just package-try`'s roots, Nix's flags by
+package and its new `minimal`, `tools/package/optional`, the notices, a
+missing helper naming its package (or its flag on Nix), a format
+GStreamer lacks saying what would play it (the missing-plugin message,
+Install… through `gst-install-plugins-helper`, the sets in the media
+helper's `--probe`), `release-tools-check`.
+
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;
 - a terminal on macOS (a script `open -a` hands Terminal, saying when

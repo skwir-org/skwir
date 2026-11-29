@@ -1,0 +1,241 @@
+# ADR-153: Plugins in groups, and how much of Skwir is asked once
+
+Status: accepted, 2026-11-28, on the user's answers (issue #15 asked for a
+lite file manager; the user chose groups with a switch each over presets
+by kind of user, the question at the first look of a window, asked of
+current users too where they never chose a plugin, Everything said to be
+what they had, what later versions add turned on or left off as the
+answer said, a switch of its own, a group saying what it lacks rather
+than what is installed answering for the user, and the question asked in
+a toast that stays, as the updates question is). Designed, not built. Amends ADR-010
+(the Plugins page's headings) and ADR-045 (where a plugin from outside is
+listed). The helpers in packages of their own, which this asks for, are
+ADR-040's and ADR-041's amendment of the same day.
+
+## Context
+
+- **What a lite Skwir would save** (measured 2026-11-27, STATUS-LOG):
+  the crates only plugins bring are 12.7 MiB of the binary's ~108 MiB of
+  symbols; the window, core and platform alone are 73.4 MiB. With every
+  plugin off but ops-basic, open-with, places and trash (39 of the 43 on
+  by default), the idle own share fell by 5.9 MiB (128.9 to 123.1, Xvfb,
+  lavapipe) and the first frame did not move. A plugin turned off never
+  registers and its code is never read in (ADR-128). What a choice of
+  plugins changes is the window: its menus, previews, places, settings.
+  The disk is the helpers' (ADR-040, ADR-041).
+- **Every plugin was on, and 46 is a long list.** The Plugins page heads
+  them by `Plugin::category` (browsing, files, previews, desktop), which
+  says what kind of contribution a plugin makes, not what a person wants:
+  Previews holds 21, from PDFs to circuit boards. Someone who wants less
+  turns plugins off one by one, if they find the page.
+- **What lists of switches do elsewhere** (ADR-125's Exclusions): a
+  category's own state, so that what a release adds to it follows the
+  user's choice; its switch the master switch, rows ticked and dimmed
+  while it is off. A preset written once as each item's value goes stale:
+  an item added later comes on for someone who asked for less.
+- **A group's switch is not the whole answer to later versions.** A group
+  a release adds has no state of the user's yet, and a plugin added to a
+  group the user kept on comes on with it: someone who asked for less
+  would see the window grow by itself.
+- **Installers ask** Typical, Minimal or Custom: a choice made without
+  knowing the parts, and the parts for whoever wants them.
+
+## Decision
+
+1. **Every plugin built in belongs to one group** (`Plugin::group`, a
+   `plugin::Group` of core's, in place of `Category`; no default, so a new
+   plugin names its own). A group has a title and a line saying what it
+   brings, both messages (ADR-139):
+
+   | Group (`id`) | What it brings | Plugins |
+   |---|---|---|
+   | Essentials (`essentials`) | Browse, search, copy, move, rename, trash and open files; archives; thumbnails of pictures | ops-basic, places, trash, open-with, thumbnails, query, archives, updates |
+   | Documents and reading (`documents`) | Read PDFs, office files, books, comics, Markdown, tables, data files, emails and fonts in the preview panel, and print them | documents, books, comics, djvu, markdown, structured-data, tables, email, fonts, print |
+   | Audio and video (`media`) | Play music and films in the preview panel, with the desktop's media keys | media, playlists, mpris |
+   | Maps, 3D and circuits (`maps-models`) | GPS tracks on maps, 3D models and prints, circuit boards | geo, map-tiles, models, circuits |
+   | Tags and notes (`tags-notes`) | Tag, rate and comment files, as photo applications and TagSpaces do | tags, name-tags, tagspaces, xmp |
+   | Remote folders (`remote`) | Servers, cloud remotes, phones and cameras as folders | remote |
+   | Finding and overview (`finding`) | Jump to the folders you use, a timeline, disk usage, searches answered from an index | jump, timeline, usage, skwird |
+   | Power tools (`tools`) | A terminal under the panes, commands and custom actions, bulk renaming, the shelf, Git, checksums, hexadecimal, smaller copies, Vim keys, agents and scripts | terminal, shell, custom-actions, rename-bulk, shelf, edit-as-buffer, git, checksums, hex, shrink, vim, control |
+
+2. **A plugin is on when its group's switch and its own tick are both
+   on.** The switch is a setting of its own,
+   `plugin_groups.<group>.enabled`, on by default; the tick is today's
+   `plugins.<id>.enabled`, by default `Plugin::enabled_by_default`.
+   - Essentials has no switch: "Essentials only" cannot take away the
+     window's keys, menus or sidebar. Its ticks stay.
+   - A switch never turns on a plugin off by default (Vim keys, Agents
+     and scripts): its tick is off until the user ticks it.
+   - A group switched off withdraws its plugins as turning each off does
+     (`plugins.set_enabled`'s lifecycle, on a worker); switched on, it
+     brings back those ticked. A tick changed while its group is off is
+     kept and counts once the group is on; the row says so.
+   - Nothing is deleted by either: tags and notes stay in the files and
+     beside them, a plugin's settings stay in the file.
+3. **What a later version adds is turned on or left off as one switch
+   says**, Turn on what later versions add (`core.later_plugins`, on by
+   default, at the top of the Plugins page: "With this off, an update
+   turns on nothing by itself; what it adds is marked New here.
+   Essentials always come."). An addition is decided once, the first time
+   a start finds it, and written as the setting it is:
+
+   | Added | Switch on | Switch off |
+   |---|---|---|
+   | A plugin in Essentials | on | on |
+   | A plugin in a group that is on | on | its tick written off |
+   | A plugin in a group that is off | off with its group, on once the group is | the same |
+   | A group | on | its switch written off |
+   | A plugin off by default | off | off |
+
+   - A plugin added to a group that is off is not written off: switching
+     the group on is asking for what it holds, its newest included.
+   - The switch changed later acts on what comes after; what came while
+     it was off stays as it was written, a tick away.
+   - **What is known** is kept in the state file (`plugins.known`, as
+     `skwird.volumes` keeps the drives asked, ADR-150): each plugin and
+     group a start found, with the version that first found it. The start
+     that first keeps it, a new user's first or the first after the update
+     that brings this, records everything there as known with no version,
+     so nothing is an addition then. A former id (`Plugin::former_ids`)
+     is known as its plugin.
+   - A row or a group whose first version is the one running says New on
+     the Plugins page.
+4. **Plugins from outside Skwir belong to no group.** They are listed
+   under a heading of their own, From outside Skwir, with no switch: their
+   tick alone, off until the user turns each on (ADR-044, ADR-045), so
+   rule 3 never turns one on. The manifest's `category` is still read
+   (the protocol does not change) and no longer shown.
+5. **Skwir asks once how much of it to use**, at the first look of a
+   window of the user's own (`App::looked_at_own`, never in a window
+   answering another program's dialog, ADR-141), where the settings hold
+   no choice of plugins (no `plugins.<id>.enabled`, no
+   `plugin_groups.<group>.enabled`, no `core.later_plugins`) and the state
+   file says it was never asked (`plugins.asked`). This holds for a new
+   user and for one who never changed a plugin; one who did knows the
+   Plugins page.
+   - Never asked by `skwir view`, `skwir cmd` or `skwir mcp`, nor where the
+     settings file cannot be written (the answer could not be kept), nor
+     by `AppConfig::ephemeral`, nor by a build that holds no group but
+     Essentials (nothing to choose).
+   - What is installed never answers for the user (rule 8): every group's
+     plugins are in the one binary, whatever packages are installed.
+   - Counted asked as it is shown; closed unanswered is Everything, as it
+     was. One window asks; answered there, it goes from the others.
+   - **A toast that stays**, as the updates question and a drive's index
+     are asked (`App::ask_quietly`, ADR-142, ADR-150): it waits for a look
+     of the user's own, one question at a time, and stays until answered
+     or closed. The window has opened on its folder with every group on,
+     so nothing waits for the answer.
+6. **One message, the same for a new user and a current one** (all is
+   on for both): "Skwir has many features, all on now. Keep them all, or
+   start from the essentials? You can change this at any time in
+   Settings › Plugins." Its buttons:
+   - **Keep everything**: every group's switch and `core.later_plugins`
+     written on.
+   - **Essentials only**: both written off, then an info toast with Undo,
+     which writes them back on: "Everything but the essentials is off.
+     Tags stay on your files, and a group turned on again comes back as it
+     was."
+   - **Choose…**: Settings › Plugins (rule 7), every switch as it is, on;
+     what the user switches there is the answer.
+
+   None sets a tick. Asked once (rule 5), the question is not asked again,
+   whatever Choose… leads to.
+7. **The Plugins page:** rule 3's switch first; then the plugins by group,
+   Essentials first, the groups by name, From outside Skwir last. Each
+   heading has its switch (none for Essentials and From outside Skwir),
+   its line, a count ("7 of 10 on"), and is folded when the page opens, a
+   click unfolding it, as the Exclusions page's categories are. The
+   page's filter finds a group by its title and line too, and unfolds it.
+   No preset buttons there: the switches are the presets.
+8. **A group says what it lacks**, on the Plugins page: under its line,
+   one line for each program or library a plugin of it needs that is not
+   installed, saying what stops and what to install ("Playback needs
+   skwir-media, not installed"; "Smaller copies need skwir-print"). A
+   helper of Skwir's is named by its package (ADR-041's amendment of
+   2026-11-28: a group's own are `skwir-<group id>`; on Nix, its flag,
+   ADR-124), anything else by the name its requirement gives. Gathered
+   from the plugins' requirements (`Plugin::requirements`), probed on a
+   worker when the page opens, never at registration or while drawing; a
+   plugin's row says its own, as today.
+   - What is missing never switches a group off, hides it, or changes what
+     the question offers or answers. Every plugin is in the binary and most of
+     each group works without what it lacks (Everything with no optional
+     package installed still reads PDFs, Markdown, tables, books and
+     comics, keeps tags, shows maps, runs Git and the terminal). And an
+     optional package not installed says nothing of what the user wants:
+     pacman installs none.
+9. **Commands, as every user action is one:** `plugins.set_group
+   { group, enabled }`, allowed as `plugins.set_enabled` is (ADR-044);
+   `plugins.list` gives each plugin's group, whether its group is on and
+   whether it is New; `plugins.groups` lists the groups, each with its
+   switch, its count, whether it is New and what it lacks (rule 8).
+   `core.later_plugins` is a declared setting, set as any is.
+10. **Checked by `crates/skwir/tests/plugins_toggle.rs`:** every plugin
+    built in names a group; a group switched off withdraws each of its
+    plugins without a trace and switched on brings back those ticked;
+    no switch turns on a plugin off by default. Core's tests hold rule 3
+    (each row of its table, a start that first keeps what is known adding
+    nothing, a former id known), rule 5 (asked only with no choice of
+    plugins and never asked before, never where the settings cannot be
+    written, counted asked once shown) and rule 8 (a group's lacks
+    gathered from its plugins' requirements, none switching it).
+
+Rejected:
+- **Presets by kind of user** (photographer, developer, writer): they
+  guess who the user is, overlap, and are each a list to keep as plugins
+  come.
+- **A preset written as every plugin's tick**: a plugin a release adds
+  would come on for someone who chose less.
+- **The groups' switches alone for later versions**: a group a release
+  adds would come on, and so would a plugin added to a group kept on.
+- **One setting naming the answer** (an edition, Everything or
+  Essentials, the groups departing from it): Choose… names neither; a
+  switch about what comes says what it does.
+- **Additions decided at each start rather than once**: changing the
+  switch would then turn on or off what the user already had.
+- **Asking only a new user** (no settings, no state file): current users
+  who never found the Plugins page would never hear of it.
+- **Answering for the user from what is installed** (Essentials only, or
+  no Everything, where optional packages are missing): nearly every
+  user of the AUR's packages would look minimal, and most of every group
+  works without them.
+- **A binary of the essentials alone** (the other plugins compiled out by
+  Cargo features): about 13 MiB of the binary's 122, for a second build
+  or a second package base on the AUR. The disk is the helpers'.
+- **Essentials as the default**: a new user would not find what Skwir
+  does beyond other file managers.
+- **A dialog before the window**: it stands between the user and their
+  files.
+- **A card above the files, with a Choose… view of its own** (the first
+  draft): a way of asking beside the toasts every other question of
+  Skwir's is asked in, and a second list of the groups to keep beside the
+  Plugins page. Its words for each answer are the toast's one message and
+  the page's lines.
+- **Installing modules from the window**: a store, signatures and a new
+  use of the network; the AUR has no repository that PackageKit reaches.
+- **Plugins as WebAssembly modules or shared libraries to make Skwir
+  smaller**: the plugins are about a tenth of the binary, and what they
+  call stays in the host. The module world gives a plugin three host
+  functions (ADR-046) where the plugins built in call some 120 of
+  `App`'s, and views stay native; Rust has no stable ABI for libraries
+  loaded at run time.
+- **`plugins.groups.<group>` as the switch's key**: `plugins.<id>` is a
+  plugin's, and a plugin from outside may take any id not reserved.
+
+## Consequences
+
+- Current users who never changed a plugin are asked once, at the first
+  look after the update that brings this; the release notes say so.
+- Someone who chose Essentials only sees the window grow only by what
+  Essentials gains; what else a version adds waits on the Plugins page,
+  marked New.
+- `Category` goes; ADR-010's headings are the groups. A new plugin names
+  its group where it is written.
+- `docs/invariants/settings.md` says rules 2, 3, 5 and 8 once built.
+- New words: eight groups' titles and lines, From outside Skwir, New, rule
+  3's switch and its line, the question and its answers, what a group
+  lacks.
+- How much is installed is the packages' (ADR-041's amendment of
+  2026-11-28: `skwir-minimal`, `skwir`, `skwir-full`, and a package by
+  group); how much of the window is the user's, here.

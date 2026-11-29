@@ -5,7 +5,8 @@ closure was 3 GB); built on Linux (x86_64), aarch64-linux and
 aarch64-darwin evaluated only. Amends ADR-040 (a row for Nix), ADR-041
 (nixpkgs has PDFium), ADR-042 (the licences follow the flags), ADR-064
 (the git pins in a nixpkgs copy) and ADR-118 (the font archives named in
-the package).
+the package). Amended 2026-11-28 (ADR-041, ADR-153): the variants are the
+tiers, a flag per package, `minimal` the core.
 
 ## Context
 
@@ -108,3 +109,37 @@ the package).
   (`ZSTD_SYS_USE_PKG_CONFIG` undone), and the system's sqlite and zlib.
   Checked on x86_64-linux against nixpkgs 0bb8272 (2026-11-19);
   aarch64-darwin evaluated.
+
+## Amendments
+
+### 2026-11-28: the variants are the tiers (ADR-041, ADR-153)
+
+ADR-041's amendment of the same day splits the Linux packages by group in
+three tiers; Nix's variants are those tiers, its flags the packages:
+
+- **Flags by package:** `withDocuments`, `withMedia`, `withHeif`,
+  `withPrint`, `withTreeSitter`, `withMapsModels`, `withRemote`,
+  `withTools`, `withWasm`, `withPoppler`, `withMupdf`, and `withArchive`
+  (the core's, on in every variant). Today's engine flags stay, each
+  defaulting to its package's (`withPdfium ? withDocuments`,
+  `withDjvulibre ? withDocuments`, `withMermaid ? withDocuments`,
+  `withMath ? withDocuments`), so an override written for them holds; the
+  helpers that had no flag (djvu-rs, print, tree-sitter, model, module,
+  kmtp, Git) have their package's.
+- **`default`** keeps PDFium, DjVuLibre, HEIC, archives, Mermaid,
+  formulas, the player, and the helpers that had no flag but the module
+  one (`withWasm` off). `gstPlugins` defaults to base, good and libav:
+  the bad and ugly sets are `full`'s. Measured against nixpkgs' cache on
+  2026-11-29: GStreamer's base, good and libav sets are 361 MiB of closure
+  beyond the window's libraries; the bad and ugly ones 258 MiB more, most
+  of it libraries no playback uses (Flite's voices 60.5 MiB, FreePats
+  31.8, PipeWire 16.9, librsvg 15.7), for MPEG-TS, ASF and AV1 through
+  dav1d; DjVuLibre's library 2.1 MiB, kept. A `default` copy's player
+  sees only the sets its build names: an override's `gstPlugins` adds
+  them. The release notes say what `default` no longer carries.
+- **`minimal`** becomes the core: the program and archives. It loses the
+  helpers it had with no flag (about 62 MiB) and gains archives.
+- **`full`** is unchanged: `default`, the module helper, every GStreamer
+  set, Poppler and MuPDF.
+
+Designed, not built.

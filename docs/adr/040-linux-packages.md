@@ -12,7 +12,10 @@ hosted package builds are a manual fallback. Decision 7, `skwir-bin` and
 `skwir-git` on the AUR, added 2026-10-17. Amended 2026-11-19 by ADR-142
 (built): signed apt and dnf repositories of these
 packages, added by a `skwir-repository` package from the site. Amended
-2026-11-26 (ADR-050, ADR-142): the packages recommend skwird.
+2026-11-26 (ADR-050, ADR-142): the packages recommend skwird. Amended
+2026-11-28 (ADR-041, ADR-153): packages by group in three tiers,
+`skwir-minimal`, `skwir` and `skwir-full`; `skwir-bin` made of the release's
+Arch packages.
 
 ## Context
 
@@ -133,3 +136,14 @@ and the folders it manages unless all are granted, and bubblewrap
   (`optdepends`, the same words in each). `skwir-bin` installs the
   release's tarball, which carries skwird; a skwird pacman installs is on
   `PATH`, where Skwir looks first, and takes the carried copy's place.
+- 2026-11-28 (ADR-041's amendment of that day, ADR-153): packages by
+  group in three tiers, named alike in every format: `skwir-minimal` (the
+  program and the archive helper), the groups' and helpers' packages
+  (`skwir-documents`, `skwir-media`, `skwir-maps-models`, `skwir-remote`,
+  `skwir-tools`, `skwir-print`, `skwir-heif`, `skwir-tree-sitter`,
+  `skwir-wasm`, `skwir-poppler`, `skwir-mupdf`), `skwir` (the default: all
+  but the WebAssembly helper and Poppler's and MuPDF's) and `skwir-full`
+  (those, and GStreamer's bad and ugly sets). Decision 7 changes: the
+  AUR's three bases make the same packages, `skwir-bin` from the Arch
+  packages each release builds, not the portable tarball. Designed, not
+  built.

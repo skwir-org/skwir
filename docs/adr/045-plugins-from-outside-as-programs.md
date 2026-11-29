@@ -2,7 +2,8 @@
 
 Status: accepted, 2026-10-07 (Phase 6, "Level 2, external processes").
 Built on Linux; macOS compiled only; Windows runs none. Amended
-2026-11-18: protocol 2, the reader's language (ADR-139, 14).
+2026-11-18: protocol 2, the reader's language (ADR-139, 14). Amended
+2026-11-28 (ADR-153): listed apart from the groups.
 
 ## Context
 
@@ -110,3 +111,13 @@ Rejected: a manifest's titles as ids only (a protocol 2 manifest may still
 write text, shown as written); the languages in every call's parameters
 (told once, a program started again when they change); a typed world for
 errors (a module's error stays a string, the JSON of its message, ADR-046).
+
+### 2026-11-28: listed apart from the groups (ADR-153)
+
+The plugins built in belong to groups whose switches turn them on and
+off, and a switch about what later versions add. A plugin from outside
+belongs to none: it is listed under a heading of its own, From outside
+Skwir, its tick alone, off until the user turns it on, never turned on by
+a group or by what a later version adds. The manifest's `category` is
+still read, the protocol unchanged, and no longer shown. Designed, not
+built.

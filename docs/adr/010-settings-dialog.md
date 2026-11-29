@@ -2,7 +2,8 @@
 
 Status: accepted, 2026-09-20. Amended 2026-09-25 (a page per subject),
 2026-09-27 (records, owners' checks, secrets), 2026-09-28 (the user's keys,
-ADR-024), 2026-11-12 (a narrow dialog). The page of a setting is its
+ADR-024), 2026-11-12 (a narrow dialog), 2026-11-28 (the Plugins page by
+group, ADR-153). The page of a setting is its
 subject's, not its namespace's, since ADR-072 (2026-10-19).
 
 ## Context
@@ -157,3 +158,13 @@ an icon rail, a list then a page with a way back):
 
 Where the list fits and no row was squeezed, the dialog is drawn as
 before, pixel for pixel (its 13 pages at 1280 px, at 100 and 150 %).
+
+### 2026-11-28: the Plugins page by group (ADR-153)
+
+`Plugin::category` (browsing, files, previews, desktop) gives way to
+`Plugin::group`: the Plugins page heads plugins by group, Essentials
+first, the groups by name, From outside Skwir last, each heading with its
+switch (none for Essentials and From outside Skwir), its line, a count and
+folded when the page opens, as the Exclusions page's categories are; the
+page begins with Turn on what later versions add. A plugin is on when its
+group's switch and its own tick both are. Designed, not built.
