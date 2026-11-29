@@ -1274,6 +1274,10 @@ pub struct Pane {
     /// The agent's call the walk taken now goes on for (`advance_walks`):
     /// what it opens and releases is that call's.
     walking_as: Option<crate::permissions::Privacy>,
+    /// The folders kept from the last start (`waiting`) that a folder
+    /// opened for an agent's call released, until each is opened: refused
+    /// to the agent, they are the user's still and wait again.
+    released_to_agent: std::collections::HashSet<PathBuf>,
 }
 
 /// A walk of the Folders pane down to a folder (ADR-154): the root holding
@@ -2320,6 +2324,7 @@ impl Pane {
             waiting: Vec::new(),
             opened_as: HashMap::new(),
             walking_as: None,
+            released_to_agent: std::collections::HashSet::new(),
         }
     }
 
@@ -3725,16 +3730,27 @@ impl Pane {
     /// next opening of what is unopened.
     pub(crate) fn refused_in_place(&mut self, location: &Location) {
         self.close_where(|o| &o.location == location);
-        // The agent's walks through it end there; what it released of the
-        // folders kept from the last start waits again, for the user.
         let Some(path) = location.path() else {
             return;
         };
+        // The agent's walks through it end there: one to the folder the
+        // files show, unreached, marks nothing (ADR-154, 8).
         let (through, rest): (Vec<Walk>, Vec<Walk>) = std::mem::take(&mut self.walks)
             .into_iter()
             .partition(|w| w.asked_by.is_some() && w.to.starts_with(&path));
         self.walks = rest;
-        self.wait_for(through.into_iter().filter(|w| !w.select).map(|w| w.to));
+        if through.iter().any(|w| w.select) {
+            self.selection.clear();
+        }
+        // What the agent's opening released of the folders kept from the
+        // last start, this one and those below it, is the user's still:
+        // it waits again for the user, and the window remembers it.
+        let (back, kept): (Vec<PathBuf>, Vec<PathBuf>) =
+            std::mem::take(&mut self.released_to_agent)
+                .into_iter()
+                .partition(|released| released.starts_with(&path));
+        self.released_to_agent = kept.into_iter().collect();
+        self.wait_for(back);
     }
 
     /// Every listing the pane holds: whether companions are shown changed.
@@ -3754,6 +3770,10 @@ impl Pane {
         listing: Listing,
         order: Option<Order>,
     ) {
+        // Opened: no refusal gives it back to the user's waiting.
+        if let Some(path) = open.location().path() {
+            self.released_to_agent.remove(&path);
+        }
         self.kept.push(Kept::new(open, listing, order));
         self.opened_moved();
     }
@@ -4624,6 +4644,9 @@ impl Pane {
         {
             let (below, rest) = released_by(std::mem::take(&mut self.waiting), &folder);
             self.waiting = rest;
+            if asker.is_some() {
+                self.released_to_agent.extend(below.iter().cloned());
+            }
             self.walks.extend(below.into_iter().map(|to| Walk {
                 to,
                 select: false,

@@ -331,7 +331,8 @@ fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
 /// on at the pumps after the call, each folder on the way opened as that
 /// call, and so does what an opening releases of the folders kept from the
 /// last start (ADR-154, 10). A private folder on the way is not listed nor
-/// shown open, and what the user had open below it waits for the user.
+/// shown open, the reveal marks nothing, and what the user had open there,
+/// the private folder and what is below it, waits for the user.
 #[test]
 fn an_agent_opens_in_the_tree_only_what_it_may_open() {
     use skwir_core::permissions::{Privacy, as_agent};
@@ -341,8 +342,17 @@ fn an_agent_opens_in_the_tree_only_what_it_may_open() {
     offer_root(&app, dir.path());
     let (window, pane) = folders(&app);
     let private = dir.path().join("a");
-    // Kept from the last start, waiting for the folder above it.
-    app.restore_folders(window, vec![private.join("x")], None, None, false);
+    // Kept from the last start, waiting for the folder above it: the
+    // private folder itself and one inside it.
+    let kept = [private.clone(), private.join("x")];
+    app.restore_folders(window, kept.to_vec(), None, None, false);
+    // The tree marks its root, as it would the folder the files show.
+    let row = skwir_core::roots::row_id("disk");
+    app.dispatch(&Invocation::with_args(
+        "select",
+        &serde_json::json!({ "ids": [row], "pane": pane }),
+    ))
+    .expect("select");
     let reveal = |folder: &Path| {
         as_agent(Privacy::folders([private.clone()]), || {
             app.dispatch(&Invocation::with_args(
@@ -351,7 +361,34 @@ fn an_agent_opens_in_the_tree_only_what_it_may_open() {
             ))
         })
     };
+    let settled = || {
+        let deadline = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < deadline {
+            app.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let at = Location::from_path(&private);
     reveal(&private.join("x")).expect("asked");
+    settled();
+    {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).expect("pane");
+        assert!(p.kept(&at).is_none(), "the private folder is not listed");
+        assert!(!p.is_expanded(&at), "nor shown open");
+        assert!(
+            p.selection.is_empty(),
+            "the reveal refused on the way marks nothing (ADR-154, 8)"
+        );
+        let open = p.folders_open();
+        for folder in &kept {
+            assert!(
+                open.contains(folder),
+                "{} waits for the user, remembered",
+                folder.display()
+            );
+        }
+    }
     reveal(&dir.path().join("b")).expect("asked");
     wait(&app, pane, "the walk to b", |p| {
         p.selection
@@ -359,19 +396,16 @@ fn an_agent_opens_in_the_tree_only_what_it_may_open() {
             .and_then(|id| p.entry(id))
             .is_some_and(|e| e.name_str() == "b")
     });
-    let deadline = Instant::now() + Duration::from_millis(300);
-    while Instant::now() < deadline {
-        app.pump();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    settled();
     let ws = app.workspace.read();
     let p = ws.pane(pane).expect("pane");
-    let at = Location::from_path(&private);
-    assert!(p.kept(&at).is_none(), "the private folder is not listed");
-    assert!(!p.is_expanded(&at), "nor shown open");
     assert!(
-        p.folders_open().contains(&private.join("x")),
-        "what the user had open below it waits for the user"
+        p.kept(&at).is_none(),
+        "the private folder is still not listed"
+    );
+    assert!(
+        kept.iter().all(|folder| p.folders_open().contains(folder)),
+        "what the user kept still waits"
     );
 }
 
