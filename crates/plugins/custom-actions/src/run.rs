@@ -267,7 +267,7 @@ fn carry_out(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<O
         }
         Runs::Operation => {
             let task = app.tasks.start(working(asked), cancel.clone());
-            until_ended(asked, runs, &task)
+            until_ended(asked, &runs, &task)
                 .map(|()| None)
                 .map_err(|error| stopped(asked, &task, error))
         }
@@ -319,30 +319,99 @@ fn working(asked: &Asked) -> Words {
     }
 }
 
-/// Run each to its end in turn, as long as it takes, until the task is
-/// cancelled: Operations shows how many ended.
+/// How many of an operation's runs (`%f`'s, one a file) go at once: as
+/// many as the processors, two at least (a run often waits on the disk),
+/// eight at most (each may be a heavy program of its own).
+fn at_once() -> usize {
+    std::thread::available_parallelism()
+        .map_or(2, std::num::NonZero::get)
+        .clamp(2, 8)
+}
+
+/// Run each to its end, [`at_once`] at a time, in order, as long as they
+/// take until the task is cancelled: Operations shows how many ended. One
+/// failing stops none of the others; it is said once all ended, with how
+/// many did.
 fn until_ended(
     asked: &Asked,
-    runs: Vec<Vec<OsString>>,
+    runs: &[Vec<OsString>],
     task: &skwir_core::task::Task,
 ) -> anyhow::Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let total = runs.len();
-    for (done, argv) in runs.into_iter().enumerate() {
-        let Some((program, args)) = argv.split_first() else {
-            continue;
-        };
-        if total > 1 {
-            #[allow(clippy::cast_precision_loss, reason = "a fraction shown")]
-            task.went(done as f64 / total as f64);
+    let cancel = task.cancel_token();
+    let next = AtomicUsize::new(0);
+    let ended = AtomicUsize::new(0);
+    let failed: parking_lot::Mutex<Vec<(usize, anyhow::Error)>> =
+        parking_lot::Mutex::new(Vec::new());
+    let worker = || {
+        loop {
+            if cancel.is_cancelled() {
+                return;
+            }
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(argv) = runs.get(at) else {
+                return;
+            };
+            if let Err(error) = run_to_end(&asked.dir, argv, cancel) {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                failed.lock().push((at, error));
+            }
+            let done = ended.fetch_add(1, Ordering::Relaxed) + 1;
+            if total > 1 {
+                #[allow(clippy::cast_precision_loss, reason = "a fraction shown")]
+                task.went(done as f64 / total as f64);
+            }
         }
-        let mut command = process::command(program);
-        command.args(args).current_dir(&asked.dir);
-        let finished = process::run_until_end(&mut command, task.cancel_token())?;
-        if !finished.status.success() {
-            return Err(ended_with(finished.status, &finished.stderr));
+    };
+    std::thread::scope(|scope| {
+        let worker = &worker;
+        let started = (0..at_once().min(total))
+            .filter(|_| {
+                std::thread::Builder::new()
+                    .name("skwir-action-run".into())
+                    .spawn_scoped(scope, worker)
+                    .is_ok()
+            })
+            .count();
+        // No thread to spare: they run here, one after another.
+        if started == 0 {
+            worker();
         }
+    });
+    anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
+    let mut failed = failed.into_inner();
+    failed.sort_by_key(|(at, _)| *at);
+    let count = failed.len();
+    match failed.into_iter().next() {
+        None => Ok(()),
+        Some((_, error)) if total == 1 => Err(error),
+        Some((_, error)) => Err(anyhow::anyhow!(words!(
+            custom_actions_runs_failed = "{ $failed } of { $count } runs failed: { $error }",
+            failed = count,
+            count = total,
+            error = error,
+            note = "Why a custom action run once for each item (%f) failed: how many of its runs ended badly, then why the first did."
+        ))),
     }
-    Ok(())
+}
+
+/// Run `argv` in `dir` to its end, until `cancel`; ended badly, its status
+/// and what it wrote to its errors.
+fn run_to_end(dir: &Path, argv: &[OsString], cancel: &CancelToken) -> anyhow::Result<()> {
+    let Some((program, rest)) = argv.split_first() else {
+        return Ok(());
+    };
+    let mut command = process::command(program);
+    command.args(rest).current_dir(dir);
+    let finished = process::run_until_end(&mut command, cancel)?;
+    if finished.status.success() {
+        Ok(())
+    } else {
+        Err(ended_with(finished.status, &finished.stderr))
+    }
 }
 
 /// Start each run in the background, at most so many at once: the others

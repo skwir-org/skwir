@@ -275,6 +275,9 @@ custom_actions_run_description = Run the custom action `action` (its id, as `cus
 # A custom action's way to run: started and left to itself (a program with a window of its own, an editor).
 custom_actions_runs_background = In the background
 
+# Why a custom action run once for each item (%f) failed: how many of its runs ended badly, then why the first did.
+custom_actions_runs_failed = { $failed } of { $count } runs failed: { $error }
+
 # A custom action's way to run: shown in the window's Activity panel, which can cancel it, until it ends (a conversion).
 custom_actions_runs_operation = As an operation
 

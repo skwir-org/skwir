@@ -382,6 +382,65 @@ fn an_operation_is_shown_until_it_ends_and_cancel_stops_it() {
     assert_eq!(format!("{error:#}"), "it ended with status 3: nope");
 }
 
+/// An operation's runs, one a file, go several at once: each here waits
+/// until another started, which one after another never would. One
+/// failing stops none of the others, and is said once all ended.
+#[cfg(unix)]
+#[test]
+fn an_operation_s_runs_go_at_once_and_a_failure_stops_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let names = ["a.txt", "bad.txt", "c.txt"];
+    for name in names {
+        std::fs::write(tmp.path().join(name), b"x").unwrap();
+    }
+    let together = tmp.path().join("together");
+    std::fs::write(
+        &together,
+        "#!/bin/sh\n\
+         touch \"$1.started\"\n\
+         i=0\n\
+         while :; do\n\
+           set -- \"$1\" \"$(dirname \"$1\")\"/*.started\n\
+           [ $# -ge 3 ] && break\n\
+           i=$((i+1)); [ $i -gt 200 ] && exit 9\n\
+           sleep 0.02\n\
+         done\n\
+         case \"$1\" in *bad*) echo broken >&2; exit 4;; esac\n\
+         touch \"$1.done\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&together, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    with_actions(
+        &app,
+        &plugin,
+        vec![record(
+            "a1",
+            "Together",
+            &format!("'{}' %f", together.display()),
+            &[("runs", "operation")],
+        )],
+    );
+    let entries: Vec<PathBuf> = names.iter().map(|name| tmp.path().join(name)).collect();
+    let error = app
+        .dispatch(&Invocation::with_args(
+            RUN,
+            &serde_json::json!({ "action": "a1", "entries": entries }),
+        ))
+        .unwrap_err();
+    assert_eq!(
+        format!("{error:#}"),
+        "1 of 3 runs failed: it ended with status 4: broken"
+    );
+    for done in ["a.txt.done", "c.txt.done"] {
+        assert!(tmp.path().join(done).exists(), "{done}: the others ran");
+    }
+    assert!(app.tasks.running().is_empty());
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn other_file_managers_actions_are_offered_until_turned_off() {
