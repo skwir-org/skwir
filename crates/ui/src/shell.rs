@@ -6205,7 +6205,9 @@ enum FromFolders {
 /// the tree does not draw. What takes the entries it acts on from the
 /// pane's selection (`ids`, `entries`: Open in New Tab, Open in New
 /// Window) takes the tree's, as the middle button's tab does; so does
-/// every other command, and a `ui.*` one runs as the tree's.
+/// `refresh` (F5, Ctrl+R: what is shown read again, which `Topic::Go` holds
+/// beside where to go), that the tree's folders are read again, and every
+/// other command, a `ui.*` one run as the tree's.
 fn from_folders(name: &str, spec: Option<&skwir_core::command::CommandSpec>) -> FromFolders {
     use skwir_core::command::Topic;
     let ui = name.starts_with("ui.");
@@ -6226,10 +6228,11 @@ fn from_folders(name: &str, spec: Option<&skwir_core::command::CommandSpec>) -> 
             | "ui.search_chip"
             | "ui.quick_filters"
     );
-    let goes = spec.is_some_and(|spec| {
-        matches!(spec.topic, Topic::Go | Topic::Tabs)
-            && (ui || !(spec.accepts("ids") || spec.accepts("entries")))
-    });
+    let goes = name != "refresh"
+        && spec.is_some_and(|spec| {
+            matches!(spec.topic, Topic::Go | Topic::Tabs)
+                && (ui || !(spec.accepts("ids") || spec.accepts("entries")))
+        });
     match (files_shown || goes, ui) {
         (true, true) => FromFolders::FilesUi,
         (true, false) => FromFolders::Files,
@@ -6492,7 +6495,7 @@ mod tests {
         crate::commands::declare_all(&app);
         let route = |name: &str| from_folders(name, app.commands.get(name).as_ref());
         assert_eq!(route("open"), FromFolders::Shows);
-        for name in ["tab.open", "window.open", "select_all", "expand"] {
+        for name in ["tab.open", "window.open", "select_all", "expand", "refresh"] {
             assert_eq!(route(name), FromFolders::Tree, "{name}");
         }
         for name in ["up", "navigate", "tab.new", "window.new", "toggle_hidden"] {
