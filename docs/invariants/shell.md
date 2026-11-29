@@ -1839,9 +1839,11 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   Never a folder picker of its own beside it.
 - **A form's lists fold on a press elsewhere in it** (`form_fold`, the
   panel's inner frame; the field unfolded and its popover keep theirs),
-  on Escape, and once the keyboard leaves the field (Tab: `form_left`,
-  but to its own button), never left hanging over the field that has
-  the keyboard. **A choice clicked that shows a field to type in** (Pages…,
+  on Escape, and once the keyboard leaves the field (`form_left`, but
+  to its own button), never left hanging over the field that has the
+  keyboard; Tab folds it as it moves the keyboard (`fold_left`), not a
+  frame later, and a press on a row of a list folded since chooses
+  nothing: the press right after Tab is the form's. **A choice clicked that shows a field to type in** (Pages…,
   a PDF's Save as) gives that field the keyboard (`form_row_click`); the
   arrows on a row of choices move no keyboard, so Left back to Printer
   stays on the row.

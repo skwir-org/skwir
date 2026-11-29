@@ -121,8 +121,9 @@ struct Pair {
 
 impl Control {
     /// What holds the keyboard while its list is unfolded: a choice's
-    /// field and the button at its end that unfolds it, a dropdown, a row
-    /// drawn as one. None for a control with no list of its own.
+    /// field and the button at its end that unfolds it (a file to write's
+    /// too), a dropdown, a row drawn as one. None for a control with no
+    /// list of its own.
     fn holding_its_list(&self, cx: &gpui::App) -> Vec<FocusHandle> {
         use gpui::Focusable as _;
         match self {
@@ -132,6 +133,9 @@ impl Control {
                 ..
             } => vec![input.read(cx).focus_handle(cx), focus.clone()],
             Control::Choice { focus, .. } | Control::Row { focus, .. } => vec![focus.clone()],
+            Control::Save { input, focus, .. } => {
+                vec![input.read(cx).focus_handle(cx), focus.clone()]
+            }
             _ => Vec::new(),
         }
     }
@@ -425,6 +429,31 @@ impl FormState {
                 Control::Input(input) if named.key == key => Some(input.clone()),
                 _ => None,
             })
+    }
+
+    /// Fold the list unfolded once the keyboard is in none of what holds
+    /// it (its field, its button), and say so. Tab asks it at once, as it
+    /// moves the keyboard (`Shell::walk_dialog`): heard only on blur, which
+    /// comes once the frame showing where the keyboard went is drawn, the
+    /// list stood a frame longer over what follows, and a press right
+    /// after Tab (on the form's answer) chose a row of it instead.
+    pub(crate) fn fold_left(&mut self, window: &Window, cx: &gpui::App) -> bool {
+        let Some(at) = self.open else {
+            return false;
+        };
+        let held = self.controls.get(at).is_some_and(|control| {
+            control
+                .holding_its_list(cx)
+                .iter()
+                .any(|focus| focus.is_focused(window))
+        });
+        if held {
+            return false;
+        }
+        self.open = None;
+        self.typed = false;
+        self.offered = false;
+        true
     }
 
     /// The field whose list the arrows and Enter act on: a choice
@@ -1151,6 +1180,13 @@ impl Shell {
         let Some(at) = clicked.map(|(at, _)| at).or_else(|| form.listed()) else {
             return;
         };
+        // A row of a list folded since the frame the press was aimed at
+        // (Tab moved on, the next frame not drawn yet) chooses nothing.
+        let shown =
+            form.open == Some(at) || matches!(form.controls.get(at), Some(Control::Pick { .. }));
+        if clicked.is_some() && !shown {
+            return;
+        }
         if let Some(Control::Save { .. }) = form.controls.get(at) {
             if let Some((_, row)) = clicked {
                 form.picker.highlighted = row;
@@ -1369,18 +1405,7 @@ impl Shell {
         let Some(form) = self.form.as_mut() else {
             return;
         };
-        if form.open != Some(at) {
-            return;
-        }
-        let held = form.controls.get(at).is_some_and(|control| {
-            control
-                .holding_its_list(cx)
-                .iter()
-                .any(|focus| focus.is_focused(window))
-        });
-        if !held {
-            form.open = None;
-            form.typed = false;
+        if form.open == Some(at) && form.fold_left(window, cx) {
             // Heard as the frame that moved the keyboard ends, where a
             // notify alone is dropped: the frame after shows it folded.
             window.on_next_frame(|window, _| window.refresh());
