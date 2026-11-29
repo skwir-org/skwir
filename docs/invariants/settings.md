@@ -160,10 +160,14 @@ the reasoning.
   setting. What the dialog asks of a record's secrets runs in the order
   it was asked, one job of a record at a time
   (`settings_records::keyring_job`): what a change not kept gives back
-  never lands over what a later Save kept. What the keyring answers once
-  the dialog is closed is kept without it (`KeyringDones`): the record
-  saved in its list as the settings hold it, or the keyring left as the
-  list says and why said. Test the keyring only through
+  never lands over what a later Save kept. A Save reads what a field
+  held before changing it, to give it back, only for a record edited: a
+  record added has a new id, which holds nothing, so its give-back is a
+  Forget, and a keyring that confirms each read (KeePassXC's option)
+  asks nothing more of it (`change_secrets`). What the keyring
+  answers once the dialog is closed is kept without it (`KeyringDones`):
+  the record saved in its list as the settings hold it, or the keyring
+  left as the list says and why said. Test the keyring only through
   `tools/test/private-keyring.sh`, never against the user's.
 - Renaming or moving a key: people use skwir (0.1.0 and on), so call
   `Settings::rename(old, new)` before declaring it, and the user's value

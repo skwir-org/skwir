@@ -819,19 +819,25 @@ fn secret_at<'a>(setting: &'a str, id: &'a str, field: &'a str) -> SecretRef<'a>
 /// of `setting`, on a worker, noting in `held` what each field held
 /// before: stopped at the first the keyring refuses, saying why. A
 /// keyring that does not say what a field held changes it all the same,
-/// the field noted unread: nothing gives it back then.
+/// the field noted unread: nothing gives it back then. A record just
+/// added (`new`) is not read: its id is new and holds nothing, so each
+/// field held none and its give-back is a Forget, and a keyring that
+/// confirms each read asks nothing more for it (R3B-4).
+#[allow(clippy::too_many_arguments)] // where, whether added, what changes, what it held
 fn change_secrets<K: Keyring>(
     keyring: &K,
     setting: &str,
     id: &str,
+    new: bool,
     label: &str,
     secrets: &[(String, String)],
     forgotten: &[String],
     held: &mut Held<K::Secret>,
 ) -> Result<(), Words> {
+    let held_before = |at| if new { Ok(None) } else { keyring.lookup(at) };
     for (field, secret) in secrets {
         let at = secret_at(setting, id, field);
-        let was = keyring.lookup(at);
+        let was = held_before(at);
         keyring.store(at, label, secret).map_err(|error| {
             words!(
                 records_keyring_failed = "The keyring did not keep it: { $error }",
@@ -843,7 +849,7 @@ fn change_secrets<K: Keyring>(
     }
     for field in forgotten {
         let at = secret_at(setting, id, field);
-        let was = keyring.lookup(at);
+        let was = held_before(at);
         keyring.delete(at).map_err(|error| {
             words!(
                 records_keyring_not_forgotten = "The keyring did not forget the secret: { $error }",
@@ -1374,7 +1380,7 @@ impl SettingsView {
             Box::new(move || {
                 let mut held = Held::new();
                 let changed = change_secrets(
-                    &Desktop, &owner, &id, &label, &secrets, &forgotten, &mut held,
+                    &Desktop, &owner, &id, new, &label, &secrets, &forgotten, &mut held,
                 );
                 // Refused halfway, what it changed is given back: the
                 // keyring changes with the record, all or nothing.
@@ -3041,6 +3047,7 @@ mod tests {
             &Desktop,
             setting,
             record,
+            false,
             "skwir test",
             &[
                 ("key".to_owned(), "after".to_owned()),
@@ -3060,6 +3067,7 @@ mod tests {
             &Desktop,
             setting,
             record,
+            false,
             "skwir test",
             &[],
             &["key".to_owned()],
@@ -3100,6 +3108,7 @@ mod tests {
             &Desktop,
             setting,
             record,
+            false,
             "skwir test",
             &[("key".to_owned(), "refused".to_owned())],
             &[],
@@ -3130,6 +3139,7 @@ mod tests {
                     &Desktop,
                     setting,
                     record,
+                    false,
                     "skwir test",
                     &[("key".to_owned(), "saved again".to_owned())],
                     &[],
@@ -3247,17 +3257,20 @@ mod tests {
     }
 
     /// A keyring in memory: what it keeps by field, the fields it does
-    /// not say it holds, those it refuses to keep.
+    /// not say it holds, those it refuses to keep, and how often it was
+    /// read.
     #[derive(Default)]
     struct Memory {
         kept: RefCell<BTreeMap<String, String>>,
         unread: BTreeSet<&'static str>,
         refused: BTreeSet<&'static str>,
+        read: std::cell::Cell<usize>,
     }
 
     impl Keyring for Memory {
         type Secret = String;
         fn lookup(&self, at: SecretRef<'_>) -> anyhow::Result<Option<String>> {
+            self.read.set(self.read.get() + 1);
             if self.unread.contains(at.field) {
                 anyhow::bail!("locked");
             }
@@ -3312,6 +3325,7 @@ mod tests {
                 &keyring,
                 "test.records",
                 "r1",
+                false,
                 "skwir test",
                 &secrets,
                 &[],
@@ -3344,6 +3358,7 @@ mod tests {
                 &keyring,
                 "test.records",
                 "r1",
+                false,
                 "skwir test",
                 &secrets,
                 &[],
@@ -3354,6 +3369,62 @@ mod tests {
         assert_eq!(keyring.holding(), [pair("key", "after")]);
         give_back(&keyring, "test.records", "r1", "skwir test", held).unwrap();
         assert_eq!(keyring.holding(), [pair("key", "before")]);
+    }
+
+    /// A record just added is never read (R3B-4): its id is new, so a
+    /// keyring that confirms each read asks nothing more, and what it gives
+    /// back is a Forget of each field it was given, refused halfway or
+    /// not kept; a record edited is read, field by field.
+    #[test]
+    fn a_record_added_is_never_read_and_given_back_as_forgotten() {
+        let added = |keyring: &Memory, held: &mut Held<String>| {
+            change_secrets(
+                keyring,
+                "test.records",
+                "r1",
+                true,
+                "skwir test",
+                &[pair("key", "typed"), pair("token", "typed too")],
+                &[],
+                held,
+            )
+        };
+        // Kept, then the record not kept.
+        let keyring = Memory::default();
+        let mut held = Vec::new();
+        assert!(added(&keyring, &mut held).is_ok());
+        assert_eq!(keyring.read.get(), 0, "nothing read");
+        assert_eq!(keyring.holding().len(), 2);
+        give_back(&keyring, "test.records", "r1", "skwir test", held).unwrap();
+        assert!(keyring.holding().is_empty(), "forgotten");
+        // Refused halfway: what it took forgotten.
+        let keyring = Memory {
+            refused: BTreeSet::from(["token"]),
+            ..Memory::default()
+        };
+        let mut held = Vec::new();
+        assert!(added(&keyring, &mut held).is_err());
+        assert_eq!(keyring.read.get(), 0);
+        give_back(&keyring, "test.records", "r1", "skwir test", held).unwrap();
+        assert!(keyring.holding().is_empty());
+        // Edited: each field read before it changes.
+        let keyring = Memory::default();
+        let mut held = Vec::new();
+        let secrets = [pair("key", "typed")];
+        assert!(
+            change_secrets(
+                &keyring,
+                "test.records",
+                "r1",
+                false,
+                "skwir test",
+                &secrets,
+                &["token".to_owned()],
+                &mut held
+            )
+            .is_ok()
+        );
+        assert_eq!(keyring.read.get(), 2);
     }
 
     /// A record whose change is not kept leaves the keyring as its list
