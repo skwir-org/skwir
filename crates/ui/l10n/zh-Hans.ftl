@@ -7542,6 +7542,9 @@ settings_plugin_requirement_missing = 未找到 { $program }——{ $purpose }
 settings_plugin_settings = 设置
 
 # draft
+settings_plugin_with_group = 随其插件组启用
+
+# draft
 settings_plugins_caption = 插件
 
 # draft
@@ -7549,6 +7552,15 @@ settings_plugins_filter = 按名称或功能筛选
 
 # draft
 settings_plugins_filter_label = 筛选插件
+
+# draft
+settings_plugins_group_count = 已启用 { $on }/{ $of }
+
+# draft
+settings_plugins_group_lacks = { $purposes }：请安装 { $program }
+
+# draft
+settings_plugins_new = 新
 
 # draft
 settings_plugins_outside = 外部插件

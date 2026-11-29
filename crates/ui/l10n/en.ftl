@@ -7038,6 +7038,9 @@ settings_plugin_requirement_missing = { $program } not found — { $purpose }
 # The button on a plugin's row going to where its settings are.
 settings_plugin_settings = Settings
 
+# Under a plugin whose group of plugins is switched off on the Plugins page: it is ticked, and turns on once its group does.
+settings_plugin_with_group = Comes on with its group
+
 # A caption over the plugins the settings' search found or that differ from how skwir comes.
 settings_plugins_caption = Plugins
 
@@ -7046,6 +7049,15 @@ settings_plugins_filter = Filter by name or what it does
 
 # The Plugins page's filter, as a screen reader names it.
 settings_plugins_filter_label = Filter plugins
+
+# Beside a group's name on the Plugins page: how many of its plugins are on, of how many.
+settings_plugins_group_count = { $on } of { $of } on
+
+# Under a group's name on the Plugins page: what stops without one of Skwir's helpers that is not installed, and its name; purposes is a list of what stops, each as its plugin says it.
+settings_plugins_group_lacks = { $purposes }: install { $program }
+
+# A mark beside a plugin or a group of plugins on the Plugins page that this version of Skwir is the first to have.
+settings_plugins_new = New
 
 # A heading above the plugins someone added to Skwir, apart from its groups, on the Plugins page.
 settings_plugins_outside = From outside Skwir

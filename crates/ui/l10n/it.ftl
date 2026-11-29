@@ -7831,6 +7831,9 @@ settings_plugin_requirement_missing = Non trovato: { $program } — { $purpose }
 settings_plugin_settings = Impostazioni
 
 # draft
+settings_plugin_with_group = Si attiva con il suo gruppo
+
+# draft
 settings_plugins_caption = Plugin
 
 # draft
@@ -7838,6 +7841,18 @@ settings_plugins_filter = Filtra per nome o per ciò che fa
 
 # draft
 settings_plugins_filter_label = Filtra i plugin
+
+# draft
+settings_plugins_group_count = { $on ->
+        [one] { $on } attivo su { $of }
+       *[other] { $on } attivi su { $of }
+    }
+
+# draft
+settings_plugins_group_lacks = { $purposes }: installa { $program }
+
+# draft
+settings_plugins_new = Nuovo
 
 # draft
 settings_plugins_outside = Plugin esterni

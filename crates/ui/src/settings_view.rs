@@ -375,6 +375,15 @@ fn heading_title(heading: Option<Group>) -> Words {
     }
 }
 
+/// The mark of what the version running is the first to have (ADR-153, 3).
+fn new_word() -> String {
+    words!(
+        settings_plugins_new = "New",
+        note = "A mark beside a plugin or a group of plugins on the Plugins page that this version of Skwir is the first to have."
+    )
+    .say()
+}
+
 /// What a heading says it brings: its group's line; none for the plugins
 /// from outside skwir.
 fn heading_line(heading: Option<Group>) -> Option<Words> {
@@ -2203,6 +2212,30 @@ impl SettingsView {
                     );
                 }
             }
+            // Its group off (ADR-153, 2): ticked, it waits for its group.
+            if plugin.ticked && !plugin.group_enabled {
+                texts = texts.child(
+                    controls::noted(
+                        "info",
+                        theme.text_muted,
+                        13.,
+                        words!(
+                            settings_plugin_with_group = "Comes on with its group",
+                            note = "Under a plugin whose group of plugins is switched off on the Plugins page: it is ticked, and turns on once its group does."
+                        )
+                        .say(),
+                    )
+                    .text_body()
+                    .text_color(theme.text_muted),
+                );
+            }
+            if plugin.new {
+                texts = texts.child(
+                    div()
+                        .flex()
+                        .child(controls::badge(new_word(), theme.accent, theme).text_small()),
+                );
+            }
             if let Some(requirements) = &self.requirements {
                 for status in requirements.iter().filter(|status| status.plugin == id) {
                     let (icon, color, text) = if status.found {
@@ -2282,8 +2315,126 @@ impl SettingsView {
         );
         items.push(
             card_row(theme, edge)
+                .when(!plugin.group_enabled, |row| row.opacity(0.6))
                 .child(crate::elements::beside::beside(texts, end, TEXTS_SHARE))
                 .into_any_element(),
+        );
+    }
+
+    /// A group's heading on the Plugins page (ADR-153, 7): its name, a
+    /// button folding its plugins, how many are on, New, what it brings
+    /// and what it lacks (ADR-153, 8); its switch, but for Essentials and
+    /// the plugins from outside, which have none. The first row of the
+    /// card its plugins end, unfolded.
+    fn plugins_heading(
+        &mut self,
+        heading: Option<Group>,
+        all: &[PluginInfo],
+        unfolded: bool,
+        items: &mut Vec<AnyElement>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) {
+        let item = items.len();
+        let gid = heading.map_or("outside", Group::id);
+        let title = heading_title(heading).say();
+        let fold = self.handle(&format!("plugins-group:{gid}"), cx);
+        self.stop(&fold, Some(item), None);
+        let on = all.iter().filter(|plugin| plugin.enabled).count();
+        let count = words!(
+            settings_plugins_group_count = "{ $on } of { $of } on",
+            on = on,
+            of = all.len(),
+            note = "Beside a group's name on the Plugins page: how many of its plugins are on, of how many."
+        )
+        .say();
+        let new = heading.is_some_and(|group| self.app.plugins.group_is_new(group));
+        let mut name = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                controls::button(
+                    format!("plugins-group-{gid}"),
+                    title.clone(),
+                    Some(if unfolded { "chevron" } else { "chevron-right" }),
+                    ButtonStyle::Plain,
+                    &fold,
+                    theme,
+                )
+                .aria_expanded(unfolded)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.plugins_unfolded.remove(&heading) {
+                        this.plugins_unfolded.insert(heading);
+                    }
+                    cx.notify();
+                })),
+            )
+            .child(
+                div()
+                    .text_small()
+                    .text_color(theme.text_muted)
+                    .whitespace_nowrap()
+                    .child(count),
+            );
+        if new {
+            name = name.child(controls::badge(new_word(), theme.accent, theme).text_small());
+        }
+        let mut texts = div()
+            .flex_1()
+            .min_w(gpui::relative(TEXTS_SHARE))
+            .flex()
+            .flex_col()
+            .gap(sized(3.))
+            .child(name);
+        if let Some(line) = heading_line(heading) {
+            texts = texts.child(div().text_color(theme.text_muted).child(line.say()));
+        }
+        if let (Some(group), Some(probed)) = (heading, &self.requirements) {
+            for lack in skwir_core::plugin::lacks(group, &self.plugins, probed) {
+                let said = words!(
+                    settings_plugins_group_lacks = "{ $purposes }: install { $program }",
+                    purposes = skwir_core::words::List::and(lack.purposes.iter().cloned()),
+                    program = lack.program.clone(),
+                    note = "Under a group's name on the Plugins page: what stops without one of Skwir's helpers that is not installed, and its name; purposes is a list of what stops, each as its plugin says it."
+                )
+                .say();
+                texts = texts.child(
+                    controls::noted("warning", theme.warning, 13., said)
+                        .text_body()
+                        .text_color(theme.warning),
+                );
+            }
+        }
+        let mut end = div().flex().items_center().gap_4();
+        if let Some(group) = heading.filter(|group| group.has_switch()) {
+            let actual = all.first().is_none_or(|plugin| plugin.group_enabled);
+            let pending = self.group_toggling.contains_key(&group);
+            let shown = self.group_toggling.get(&group).copied().unwrap_or(actual);
+            let focus = self.handle(&format!("plugins-group-switch:{gid}"), cx);
+            self.stop(&focus, Some(item), None);
+            end = end.child(
+                controls::switch(format!("plugins-group-switch-{gid}"), shown, &focus, theme)
+                    .when(self.a11y, |d| d.aria_label(title.clone()))
+                    .when(pending, |d| d.opacity(0.5))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.group_toggling.contains_key(&group) {
+                            this.set_group(group, !shown, cx);
+                        }
+                    })),
+            );
+        }
+        items.push(
+            card_row(
+                theme,
+                Edge {
+                    first: true,
+                    last: !unfolded,
+                },
+            )
+            .child(crate::elements::beside::beside(texts, end, TEXTS_SHARE))
+            .into_any_element(),
         );
     }
 
@@ -2331,10 +2482,15 @@ impl SettingsView {
         let words = collate::Words::new(&typed);
         let mut shown = 0;
         for heading in headings() {
-            let mut plugins: Vec<PluginInfo> = self
+            let all: Vec<PluginInfo> = self
                 .plugins
                 .iter()
-                .filter(|plugin| plugin.group == heading && plugin_found(plugin, &words))
+                .filter(|plugin| plugin.group == heading)
+                .cloned()
+                .collect();
+            let mut plugins: Vec<PluginInfo> = all
+                .iter()
+                .filter(|plugin| plugin_found(plugin, &words))
                 .cloned()
                 .collect();
             if plugins.is_empty() {
@@ -2342,13 +2498,19 @@ impl SettingsView {
             }
             shown += plugins.len();
             by_name(&mut plugins);
-            Self::caption(items, heading_title(heading).say(), theme);
-            for (index, plugin) in plugins.iter().enumerate() {
-                let edge = Edge {
-                    first: index == 0,
-                    last: index + 1 == plugins.len(),
-                };
-                self.plugin_row(plugin, true, edge, items, theme, cx);
+            // Folded as the dialog opens; a filter unfolds what it keeps.
+            let unfolded = !words.is_empty() || self.plugins_unfolded.contains(&heading);
+            // Each group a card of its own, apart from the next.
+            items.push(div().flex_none().pt_3().into_any_element());
+            self.plugins_heading(heading, &all, unfolded, items, theme, cx);
+            if unfolded {
+                for (index, plugin) in plugins.iter().enumerate() {
+                    let edge = Edge {
+                        first: false,
+                        last: index + 1 == plugins.len(),
+                    };
+                    self.plugin_row(plugin, true, edge, items, theme, cx);
+                }
             }
         }
         if shown == 0 && !words.is_empty() {

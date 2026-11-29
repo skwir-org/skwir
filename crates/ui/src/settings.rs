@@ -3861,6 +3861,11 @@ pub struct SettingsView {
     pub(crate) read_only: bool,
     /// Plugins whose toggle was requested and has not been observed yet.
     pub(crate) toggling: BTreeMap<String, bool>,
+    /// Groups whose switch was requested and has not been observed yet.
+    pub(crate) group_toggling: BTreeMap<skwir_core::plugin::Group, bool>,
+    /// The Plugins page's headings unfolded (`None`: the plugins from
+    /// outside skwir): every one folded as the dialog opens (ADR-153, 7).
+    pub(crate) plugins_unfolded: std::collections::BTreeSet<Option<skwir_core::plugin::Group>>,
     pub(crate) reset_armed: bool,
     /// The dropdown open: a setting's, by its key, or the page menu
     /// (`settings_view::PAGES_MENU`).
@@ -4092,6 +4097,8 @@ impl SettingsView {
             saved_flash: false,
             flash_generation: 0,
             toggling: BTreeMap::new(),
+            group_toggling: BTreeMap::new(),
+            plugins_unfolded: std::collections::BTreeSet::new(),
             reset_armed: false,
             dropdown: None,
             pages_anchor: PopoverAnchor::default(),
@@ -4425,6 +4432,11 @@ impl SettingsView {
                 plugins
                     .iter()
                     .any(|plugin| plugin.id == id && plugin.ticked != *wanted)
+            });
+            self.group_toggling.retain(|group, wanted| {
+                plugins
+                    .iter()
+                    .any(|plugin| plugin.group == Some(*group) && plugin.group_enabled != *wanted)
             });
             changed = true;
         }
@@ -4920,6 +4932,30 @@ impl SettingsView {
         ) {
             Ok(_) => {
                 self.toggling.insert(id.to_owned(), enabled);
+            }
+            Err(error) => self
+                .app
+                .notify(skwir_core::app::NotifyLevel::Error, Words::of_error(error)),
+        }
+        cx.notify();
+    }
+
+    /// A group's switch on the Plugins page (ADR-153, 7).
+    pub(crate) fn set_group(
+        &mut self,
+        group: skwir_core::plugin::Group,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        match self.app.commands.dispatch(
+            &Invocation::with_args(
+                "plugins.set_group",
+                &serde_json::json!({ "group": group.id(), "enabled": enabled }),
+            ),
+            &self.app,
+        ) {
+            Ok(_) => {
+                self.group_toggling.insert(group, enabled);
             }
             Err(error) => self
                 .app
