@@ -296,7 +296,7 @@ type Char = (char, bool);
 /// a shell reads). Before anything else it means nothing, and a Windows
 /// path's would be eaten (`C:\tools` read `C:tools`): refused.
 fn keeps(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '"' | '\'' | '\\') || SHELLS.contains(&c)
+    keyfile::separates(c) || matches!(c, '"' | '\'' | '\\') || SHELLS.contains(&c)
 }
 
 /// A typed word: its characters, and whether any of it was quoted (`""`
@@ -348,7 +348,7 @@ fn split(text: &str) -> anyhow::Result<Vec<Word>> {
                     note = "An error in a command line someone typed (a custom action's): a backslash outside quotes before a letter, a digit or nothing, as in a Windows path. \\\\ is two backslashes, as written: keep it."
                 )),
             },
-            (None, c) if c.is_whitespace() => {
+            (None, c) if keyfile::separates(c) => {
                 if in_word {
                     words.push(Word {
                         chars: std::mem::take(&mut current),
@@ -634,6 +634,11 @@ mod tests {
         assert!(!line("a b").names_files());
         // Backslashes and quotes take what a shell would read as it is.
         assert!(Line::typed(r"tool a\|b \$HOME '~' %F").is_ok());
+        // A no-break space is the word's: `50 %` stays one argument.
+        assert_eq!(
+            Line::typed("tool 50\u{202f}%% %F").unwrap().runs(&[])[0],
+            ["tool", "50\u{202f}%"]
+        );
     }
 
     #[test]
@@ -644,6 +649,7 @@ mod tests {
             "'my tool' \"x y\" z",
             r"a\ b c",
             r#"a "q\\w" "e\x""#,
+            "tool 50\u{202f}%% a\u{a0}b\tc",
         ] {
             let typed: Vec<String> = split(text)
                 .unwrap()

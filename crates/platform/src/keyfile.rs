@@ -64,7 +64,8 @@ pub fn list(value: &str) -> Vec<String> {
 /// a backslash escapes `"`, `` ` ``, `$` and `\`; single quotes group
 /// without escapes; outside quotes a backslash takes the next character
 /// as it is. Each argument says whether any of it was quoted: field codes
-/// are expanded only outside quotes.
+/// are expanded only outside quotes. Arguments are apart where a space, a
+/// tab or a line break is ([`separates`]).
 pub fn exec_words(exec: &str) -> Vec<(String, bool)> {
     let mut words = Vec::new();
     let mut current = String::new();
@@ -95,7 +96,7 @@ pub fn exec_words(exec: &str) -> Vec<(String, bool)> {
                     in_word = true;
                 }
             }
-            (None, c) if c.is_whitespace() => {
+            (None, c) if separates(c) => {
                 if in_word {
                     words.push((std::mem::take(&mut current), quoted));
                     quoted = false;
@@ -112,6 +113,14 @@ pub fn exec_words(exec: &str) -> Vec<(String, bool)> {
         words.push((current, quoted));
     }
     words
+}
+
+/// What sets an `Exec` line's arguments apart outside quotes: a space, a
+/// tab, a line break, as the specification's reserved characters and
+/// `GLib` have it. Not every space Unicode knows: a no-break one
+/// (U+00A0, U+202F, which French puts before `%`) is a name's.
+pub(crate) fn separates(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n')
 }
 
 #[cfg(test)]
@@ -136,6 +145,11 @@ mod tests {
             ["thumb", "-s", "%s", "my %i", "%o"]
         );
         assert_eq!(words(r"a\ b c"), ["a b", "c"]);
+        assert_eq!(
+            words("tool 50\u{202f}% a\u{a0}b\tc\nd"),
+            ["tool", "50\u{202f}%", "a\u{a0}b", "c", "d"],
+            "a no-break space is the word's"
+        );
         assert_eq!(exec_words(r#"x "%f""#)[1], ("%f".to_owned(), true));
         assert_eq!(exec_words("x %f")[1], ("%f".to_owned(), false));
     }
