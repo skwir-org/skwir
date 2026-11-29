@@ -214,9 +214,9 @@ Left:
 - On macOS a `._x` is the system's where its volume keeps attributes in
   `._` files (`companions::system_keeps_attributes`, `xattr::native_in`,
   ADR-028 amended 2026-11-29): on FAT and exFAT the kernel renames and
-  removes it with its file, so Skwir carries it only where the volume
-  keeps attributes of its own (APFS: a file another system left) or
-  macOS refuses them. Its tests copy, rename and delete on a FAT image
+  removes it with its file, so Skwir carries it only on a local APFS or
+  HFS+ disk (a file another system left there) or where macOS refuses
+  them. Its tests copy, rename and delete on a FAT image
   `hdiutil` mounts and on the Mac's own disk
   (`core/tests/macos_apple_double.rs`): compiled only here, for the full
   workflow's macOS job, not run yet.

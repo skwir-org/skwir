@@ -209,14 +209,14 @@ impl MarkedAbove {
 }
 
 /// Whether the system itself keeps the attributes of files in `dir` in
-/// their `._x`, which is then its own: macOS, on a volume without
-/// attributes of its own (FAT, exFAT, a share without streams:
-/// `xattr::native_in` says no) where it keeps them all the same
-/// (`xattr::kept_in`), in `._x`, which the kernel renames and removes with
-/// its file and reads and writes as its attributes. There Skwir neither
-/// carries nor reads a `._x`: moving it after its file met it gone (issue
-/// #19). Where the volume keeps attributes natively (APFS, HFS+, or where
-/// it cannot tell), a `._x` is a file another system left, holding
+/// their `._x`, which is then its own: macOS, wherever attributes are kept
+/// (`xattr::kept_in`) on a volume that is not beyond doubt keeping them
+/// as its files' own (`xattr::native_in`: a local APFS or HFS+ disk). On
+/// FAT, exFAT, a share without streams, a FUSE program refusing them, the
+/// kernel keeps them in `._x`, which it renames and removes with its file
+/// and reads and writes as its attributes. There Skwir neither carries nor
+/// reads a `._x`: moving it after its file met it gone (issue #19). On the
+/// Mac's own disk a `._x` is a file another system left, holding
 /// attributes Skwir takes in and carries, as where macOS refuses them and
 /// on every other system: nothing keeps it but Skwir (ADR-028). A folder
 /// is asked once a moment; a folder not there yet (a plan makes it) is on
@@ -258,9 +258,9 @@ mod system {
             .ancestors()
             .find(|folder| std::fs::symlink_metadata(folder).is_ok())
             .unwrap_or(dir);
-        // In `._` files: not the volume's own, yet kept.
+        // In `._` files: not beyond doubt the volume's own, yet kept.
         let kept =
-            crate::fs::xattr::native_in(asked) == Some(false) && crate::fs::xattr::kept_in(asked);
+            crate::fs::xattr::native_in(asked) != Some(true) && crate::fs::xattr::kept_in(asked);
         let mut known = KNOWN.lock();
         known.retain(|(known, _, at)| known != dir && at.elapsed() < FRESH);
         if known.len() >= KEPT {

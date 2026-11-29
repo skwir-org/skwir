@@ -155,10 +155,12 @@ copy from there read the attributes twice.
 Decided:
 
 - **Where macOS keeps attributes in `._` files, a `._x` is the
-  system's** (`companions::system_keeps_attributes`): on a volume without
-  attributes of its own (`xattr::native_in`, the volume's
-  `VOL_CAP_INT_EXTENDED_ATTR`: FAT, exFAT, a share without streams) that
-  keeps them all the same (`xattr::kept_in`). There no companion holding
+  system's** (`companions::system_keeps_attributes`): wherever they are
+  kept (`xattr::kept_in`) but on a local APFS or HFS+ disk
+  (`xattr::native_in`: `MNT_LOCAL` and the format's name). FAT, exFAT, a
+  share without streams, and a FUSE program or a server refusing them,
+  which the kernel falls back from call by call whatever the volume says
+  it can, keep them in `._` files. There no companion holding
   attributes is found: rename, move, copy, swap, trash, restore and
   delete leave it to the system, and a copy takes the file's attributes
   from the system alone. The volume is asked once per folder a moment,
@@ -169,12 +171,14 @@ Decided:
 - **Where macOS refuses attributes, Skwir keeps them** in `._x`, writing
   and carrying it as on Linux: nothing else does there. Linux and Windows
   are unchanged.
-- **Where the volume keeps attributes of its own** (APFS, HFS+, or where
-  it cannot tell), a `._x` is a file another system left, holding
-  attributes: Skwir's, as on Linux, carried with its file and taken in
-  by a copy. (Amended the same day: first decided as the system's there
-  too, it was left behind by a rename and, a copy of its folder skipping
-  it, lost by a move to another volume.)
+- **On a local APFS or HFS+ disk**, a `._x` is a file another system
+  left, holding attributes: Skwir's, as on Linux, carried with its file
+  and taken in by a copy. (Amended the same day: first decided as the
+  system's there too, it was left behind by a rename and, a copy of its
+  folder skipping it, lost by a move to another volume. A volume's word
+  that it keeps attributes, `VOL_CAP_INT_EXTENDED_ATTR`, was not taken
+  for it: the kernel falls back to `._` files where a FUSE program or a
+  server refuses them, whatever the volume says.)
 - Tested on macOS on a FAT disk image `hdiutil` mounts and on the Mac's
   own disk (`crates/core/tests/macos_apple_double.rs`): compiled only
   here, run by the full workflow's macOS job.
