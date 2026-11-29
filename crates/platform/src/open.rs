@@ -256,9 +256,15 @@ pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString
         let Some((program, given)) = argv.split_first() else {
             return argv;
         };
-        let Some(program) = started_program(program, |name: &OsStr| {
-            skwir_core::os_path::find_program(name)
-        }) else {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let places = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+            .into_iter()
+            .chain(system_folders())
+            .chain(std::env::split_paths(&path));
+        let exists = |path: &Path| path.symlink_metadata().is_ok();
+        let Some(program) = started_program(program, places, exists) else {
             return argv;
         };
         let program = program.into_os_string();
@@ -303,30 +309,94 @@ pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString
 }
 
 /// Where a kept-open run finds `program` on Windows, as std's `Command`
-/// finds it: a name without an extension is an `.exe` (std adds no other,
-/// where `PATHEXT` would), looked for on the path (`find`), and only what
-/// `CreateProcess` starts, an `.exe` or a `.com`, or a batch file `cmd`
-/// runs. None otherwise (a script `PATHEXT` names, `.vbs`, `.ps1`), and
-/// never looked for in the folder the terminal starts in, which the files'
-/// is and which `CreateProcess` and `cmd` search first for a bare name.
+/// finds it (its `resolve_exe`), so that a run kept open and one closed
+/// with its program start the same one. A name alone is looked for in
+/// `places`, in std's order (the folder skwir's program is in, the
+/// system's folder, Windows' own, then each folder of `PATH`, an empty one
+/// skipped), as an `.exe` unless it holds a dot (`python3.12` as written;
+/// std adds no other extension, where `PATHEXT` would). A path is taken
+/// as written, `.exe` added where that names a file, made whole against
+/// skwir's working folder, as `CreateProcess` reads it for std. Only what
+/// `CreateProcess` starts is taken, an `.exe` or a `.com`, or a batch
+/// file `cmd` runs: None otherwise (a script, `.vbs`, `.ps1`) and where
+/// nothing `exists`, and never looked for in the folder the terminal
+/// starts in, which the files' is and which `CreateProcess` and `cmd`
+/// search first for a bare name.
 #[cfg_attr(
     not(windows),
     allow(dead_code, reason = "Windows' alone, tested everywhere")
 )]
 fn started_program(
     program: &OsStr,
-    find: impl Fn(&OsStr) -> Option<std::path::PathBuf>,
+    places: impl IntoIterator<Item = std::path::PathBuf>,
+    exists: impl Fn(&Path) -> bool,
 ) -> Option<std::path::PathBuf> {
-    let asked = if Path::new(program).extension().is_none() {
-        let mut exe = program.to_owned();
-        exe.push(".exe");
-        exe
+    let bytes = program.as_encoded_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let found = if bytes.iter().any(|&b| b == b'/' || b == b'\\') {
+        let as_written = std::path::absolute(program).ok()?;
+        let exe = bytes.len() >= 4 && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".exe");
+        let mut with_exe = as_written.clone().into_os_string();
+        with_exe.push(".exe");
+        let with_exe = std::path::PathBuf::from(with_exe);
+        if !exe && exists(&with_exe) {
+            with_exe
+        } else {
+            as_written
+        }
     } else {
-        program.to_owned()
+        let dotted = bytes.contains(&b'.');
+        places
+            .into_iter()
+            .filter(|place| !place.as_os_str().is_empty())
+            .find_map(|place| {
+                let mut path = place.join(program);
+                if !dotted {
+                    path.set_extension("exe");
+                }
+                exists(&path).then_some(path)
+            })?
     };
-    let found = find(&asked)?;
+    if !exists(&found) {
+        return None;
+    }
     let extension = found.extension()?.to_str()?.to_ascii_lowercase();
     matches!(extension.as_str(), "exe" | "com" | "bat" | "cmd").then_some(found)
+}
+
+/// The system's folder and Windows' own, as std's `Command` searches them
+/// (`GetSystemDirectoryW`, `GetWindowsDirectoryW`).
+#[cfg(windows)]
+fn system_folders() -> Vec<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::{
+        GetSystemDirectoryW, GetWindowsDirectoryW,
+    };
+    let mut folders = Vec::new();
+    for system in [true, false] {
+        let mut buffer = [0_u16; 1024];
+        let room = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+        // SAFETY: the buffer is writable for the length passed; each call
+        // writes at most that many units and answers how many it wrote
+        // (0 on failure, more than the room when it did not fit).
+        #[allow(unsafe_code)]
+        let written = unsafe {
+            if system {
+                GetSystemDirectoryW(buffer.as_mut_ptr(), room)
+            } else {
+                GetWindowsDirectoryW(buffer.as_mut_ptr(), room)
+            }
+        };
+        let written = usize::try_from(written).unwrap_or(usize::MAX);
+        if written > 0 && written < buffer.len() {
+            folders.push(std::path::PathBuf::from(OsString::from_wide(
+                &buffer[..written],
+            )));
+        }
+    }
+    folders
 }
 
 /// What starts `program` (UTF-16, as found) with `args` on Windows as
@@ -735,11 +805,7 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        encoded_command, is_mail_uri, is_web_uri, powershell_start, started_program, windows_start,
-    };
-    use std::ffi::OsStr;
-
+    use super::{encoded_command, is_mail_uri, is_web_uri, powershell_start, windows_start};
     /// A command a terminal hands to a window and returns from (a Mac's)
     /// is waited for through the script it runs: its status once it
     /// ended, each word and the folder as given, a quote, a `$(…)` and a
@@ -1033,26 +1099,89 @@ mod tests {
     }
 
     /// Kept open on Windows, a program is found as std's `Command` finds
-    /// it: a name without an extension as an `.exe` on the path, and only
-    /// what `CreateProcess` starts. Not found so, nothing is looked for in
-    /// the files' folder: the run is made as asked, and std says why.
+    /// it: a name alone in std's places, in its order, an empty one
+    /// skipped, as an `.exe` unless it holds a dot; a path as written,
+    /// `.exe` added where that names a file; only what `CreateProcess`
+    /// starts. Not found so, nothing is looked for in the files' folder:
+    /// the run is made as asked, and std says why.
+    #[cfg(unix)]
     #[test]
     fn a_program_kept_open_is_found_as_std_finds_it() {
-        use std::path::PathBuf;
-        let on_path = |name: &OsStr| -> Option<PathBuf> {
-            let name = name.to_str()?;
-            ["magick.exe", "build.bat", "tool.vbs", "old.COM", "foo.cmd"]
-                .contains(&name)
-                .then(|| PathBuf::from(format!("C:/bin/{name}")))
-        };
-        let found = |name: &str| started_program(OsStr::new(name), on_path);
-        assert_eq!(found("magick"), Some(PathBuf::from("C:/bin/magick.exe")));
-        assert_eq!(found("build.bat"), Some(PathBuf::from("C:/bin/build.bat")));
-        assert_eq!(found("old.COM"), Some(PathBuf::from("C:/bin/old.COM")));
-        assert_eq!(found("build"), None, "std adds .exe alone");
-        assert_eq!(found("foo"), None, "as std, not PATHEXT");
-        assert_eq!(found("tool.vbs"), None, "no program CreateProcess starts");
-        assert_eq!(found("gone"), None);
+        use super::started_program;
+        use std::ffi::OsStr;
+        use std::path::{Path, PathBuf};
+        let tmp = tempfile::tempdir().unwrap();
+        let place = |name: &str| tmp.path().join(name);
+        let (app, system, windows, path) = (
+            place("app"),
+            place("system"),
+            place("windows"),
+            place("path"),
+        );
+        for (dir, names) in [
+            (&app, &["beside.exe"][..]),
+            (&system, &["sort.exe", "find.exe"][..]),
+            (&windows, &["notepad.exe"][..]),
+            (
+                &path,
+                &[
+                    "sort.exe",
+                    "magick.exe",
+                    "build.bat",
+                    "tool.vbs",
+                    "old.COM",
+                    "foo.cmd",
+                    "python3.12.exe",
+                ][..],
+            ),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            for name in names {
+                std::fs::write(dir.join(name), "").unwrap();
+            }
+        }
+        std::fs::write(place("by path"), "").unwrap();
+        std::fs::write(place("by path.exe"), "").unwrap();
+        std::fs::write(place("given.cmd"), "").unwrap();
+        let places = [
+            app.clone(),
+            system.clone(),
+            windows.clone(),
+            PathBuf::new(),
+            path.clone(),
+        ];
+        let exists = |path: &Path| path.symlink_metadata().is_ok();
+        let found = |name: &OsStr| started_program(name, places.clone(), exists);
+        let named = |name: &str| found(OsStr::new(name));
+        assert_eq!(
+            named("beside"),
+            Some(app.join("beside.exe")),
+            "skwir's own folder first"
+        );
+        assert_eq!(
+            named("sort"),
+            Some(system.join("sort.exe")),
+            "the system's before PATH"
+        );
+        assert_eq!(named("notepad"), Some(windows.join("notepad.exe")));
+        assert_eq!(named("magick"), Some(path.join("magick.exe")));
+        assert_eq!(named("build.bat"), Some(path.join("build.bat")));
+        assert_eq!(named("old.COM"), Some(path.join("old.COM")));
+        assert_eq!(named("build"), None, "std adds .exe alone");
+        assert_eq!(named("foo"), None, "as std, not PATHEXT");
+        assert_eq!(named("python3.12"), None, "a dotted name as written");
+        assert_eq!(named("tool.vbs"), None, "no program CreateProcess starts");
+        assert_eq!(named("gone"), None, "nowhere, not even beside the files");
+        assert_eq!(named(""), None);
+        assert_eq!(
+            found(place("by path").as_os_str()),
+            Some(place("by path.exe"))
+        );
+        assert_eq!(
+            found(place("given.cmd").as_os_str()),
+            Some(place("given.cmd"))
+        );
+        assert_eq!(found(place("missing.exe").as_os_str()), None);
     }
 
     /// What PowerShell is given to stay open after a program (Windows'
