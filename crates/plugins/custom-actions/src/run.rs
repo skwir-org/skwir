@@ -9,7 +9,7 @@ use skwir_core::op::EntryArg;
 use skwir_core::words;
 use skwir_core::words::{List, Name, Words};
 use skwir_core::workspace::PaneId;
-use skwir_platform::process::{self, Turns};
+use skwir_platform::process;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,9 +19,11 @@ use std::time::Duration;
 /// may run as long as it takes: Operations shows it, with Cancel.
 const OUTPUT_SIZE: u64 = 1 << 20;
 
-/// The programs an action started in the background, `%f`'s one a file,
-/// running at once at most: a selection of thousands starts them in turns.
-static TURNS: Turns = Turns::new(16);
+/// How many of one request's runs in the background (`%f`'s, one a file)
+/// run at once: a selection of thousands starts them in turns, the others
+/// as those end. Each request counts its own: a program with a window of
+/// its own may stay open for hours, and never holds back another action.
+pub(crate) const BACKGROUND_AT_ONCE: usize = 16;
 
 /// What an action is run on, taken when it is asked.
 struct Asked {
@@ -414,48 +416,56 @@ fn run_to_end(dir: &Path, argv: &[OsString], cancel: &CancelToken) -> anyhow::Re
     }
 }
 
-/// Start each run in the background, at most so many at once: the others
-/// start as those end, on the thread that saw them end.
+/// Start each run in the background, [`BACKGROUND_AT_ONCE`] of them at
+/// most: the others start as those end.
 fn start_in_turns(app: &App, asked: &Asked, runs: Vec<Vec<OsString>>, cancel: &CancelToken) {
-    let queue = Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::from(
-        runs,
-    )));
     let start = Start {
         app: app.weak(),
         action: asked.action.clone(),
         dir: asked.dir.clone(),
-        queue,
+        queue: Arc::new(parking_lot::Mutex::new(Queue {
+            runs: runs.into(),
+            running: 0,
+        })),
         cancel: cancel.clone(),
     };
     start.next();
 }
 
-/// What starts an action's runs in turns.
+/// What starts one request's runs in turns.
 #[derive(Clone)]
 struct Start {
     app: std::sync::Weak<App>,
     action: Action,
     dir: PathBuf,
-    queue: Arc<parking_lot::Mutex<std::collections::VecDeque<Vec<OsString>>>>,
+    queue: Arc<parking_lot::Mutex<Queue>>,
     cancel: CancelToken,
 }
 
+/// The runs of a request not started yet, and how many of it run.
+struct Queue {
+    runs: std::collections::VecDeque<Vec<OsString>>,
+    running: usize,
+}
+
 impl Start {
-    fn next(self) {
+    /// Start as many runs as there is room for.
+    fn next(&self) {
         loop {
-            if self.cancel.is_cancelled() || self.queue.lock().is_empty() {
-                return;
-            }
-            let Some(turn) = TURNS.try_take() else {
-                let again = self.clone();
-                TURNS.when_free(Box::new(move || again.next()));
-                return;
-            };
-            let Some(run) = self.queue.lock().pop_front() else {
-                return;
+            let run = {
+                let mut queue = self.queue.lock();
+                if self.cancel.is_cancelled() || queue.running >= BACKGROUND_AT_ONCE {
+                    return;
+                }
+                let Some(run) = queue.runs.pop_front() else {
+                    return;
+                };
+                queue.running += 1;
+                run
             };
             let Some((program, args)) = run.split_first() else {
-                return;
+                self.queue.lock().running -= 1;
+                continue;
             };
             let mut command = process::command(program);
             command
@@ -464,21 +474,56 @@ impl Start {
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
-            let (app, action) = (self.app.clone(), self.action.clone());
-            let ended = move |status: std::io::Result<std::process::ExitStatus>| {
-                drop(turn);
-                if let (Ok(status), Some(app)) = (status, app.upgrade())
-                    && !status.success()
+            let start = self.clone();
+            if let Err(error) = process::spawn_watched(&mut command, move |status| {
+                start.ended(status.ok());
+            }) {
+                // What cannot start one cannot start the others either
+                // (the program is gone): said once, the rest let go of.
                 {
-                    app.notify(NotifyLevel::Error, failed(&action, ended_with(status, "")));
+                    let mut queue = self.queue.lock();
+                    queue.running -= 1;
+                    queue.runs.clear();
                 }
-            };
-            if let Err(error) = process::spawn_watched(&mut command, ended) {
                 if let Some(app) = self.app.upgrade() {
                     app.notify(NotifyLevel::Error, failed(&self.action, error.into()));
                 }
                 return;
             }
+        }
+    }
+
+    /// One run ended, said where it failed; told on the thread that saw it
+    /// end, which waits for every program skwir started (the reaper). The
+    /// next runs start on a worker, in the lane of the folder they run in:
+    /// started here, a folder on a server that stopped answering would
+    /// hold that thread, and every other program's end with it.
+    fn ended(self, status: Option<std::process::ExitStatus>) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        if let Some(status) = status
+            && !status.success()
+        {
+            app.notify(
+                NotifyLevel::Error,
+                failed(&self.action, ended_with(status, "")),
+            );
+        }
+        let more = {
+            let mut queue = self.queue.lock();
+            queue.running -= 1;
+            !queue.runs.is_empty()
+        };
+        if more {
+            let (lane, cancel) = (skwir_core::fs::reach::lane(&self.dir), self.cancel.clone());
+            app.scheduler.spawn_in(
+                lane,
+                skwir_core::scheduler::Priority::Visible,
+                "custom-actions.start",
+                cancel,
+                move || self.next(),
+            );
         }
     }
 }

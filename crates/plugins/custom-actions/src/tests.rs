@@ -441,6 +441,85 @@ fn an_operation_s_runs_go_at_once_and_a_failure_stops_none() {
     assert!(app.tasks.running().is_empty());
 }
 
+/// A request's runs in the background go in turns, a few at once, the
+/// next as one ends; programs left open (a window of their own) hold back
+/// no other action.
+#[cfg(unix)]
+#[test]
+fn runs_in_the_background_go_in_turns_and_hold_back_no_other_action() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("d");
+    std::fs::create_dir(&dir).unwrap();
+    // Stays open until told to end, as a program with a window would.
+    let open = tmp.path().join("open");
+    std::fs::write(
+        &open,
+        "#!/bin/sh\ntouch \"$1.started\"\nwhile [ ! -e \"$1.go\" ]; do sleep 0.05; done\ntouch \"$1.ended\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let record_path = tmp.path().join("argv.txt");
+    let recorder = recorder(tmp.path(), &record_path);
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            record("a1", "Open", &format!("'{}' %f", open.display()), &[]),
+            record("b2", "Record", &format!("'{}' %F", recorder.display()), &[]),
+        ],
+    );
+    let files: Vec<PathBuf> = (0..=super::run::BACKGROUND_AT_ONCE)
+        .map(|at| dir.join(format!("f{at:02}")))
+        .collect();
+    for file in &files {
+        std::fs::write(file, b"x").unwrap();
+    }
+    let marked = |file: &Path, mark: &str| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(mark);
+        PathBuf::from(name)
+    };
+    let wait_until = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let (first, last) = files.split_at(super::run::BACKGROUND_AT_ONCE);
+    app.dispatch(&Invocation::with_args(
+        RUN,
+        &serde_json::json!({ "action": "a1", "entries": &files }),
+    ))
+    .unwrap();
+    wait_until("the first turns never started", &|| {
+        first.iter().all(|f| marked(f, ".started").exists())
+    });
+    // Another action runs while all those stay open.
+    app.dispatch(&Invocation::with_args(
+        RUN,
+        &serde_json::json!({ "action": "b2", "entries": [&files[0]] }),
+    ))
+    .unwrap();
+    assert_eq!(wait_for(&record_path)[0], files[0].to_string_lossy());
+    // None of the first ended: the last waits its turn.
+    assert!(!marked(&last[0], ".started").exists());
+    std::fs::write(marked(&first[0], ".go"), b"").unwrap();
+    wait_until("the next never started once one ended", &|| {
+        marked(&last[0], ".started").exists()
+    });
+    for file in &files {
+        std::fs::write(marked(file, ".go"), b"").unwrap();
+    }
+    wait_until("every run ends", &|| {
+        files.iter().all(|f| marked(f, ".ended").exists())
+    });
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn other_file_managers_actions_are_offered_until_turned_off() {
