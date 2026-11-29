@@ -118,11 +118,13 @@ enter() {
         "$@"
 }
 
-# dpkg's package scripts give files to users and groups this namespace
-# does not have: on Debian and Ubuntu, dpkg runs under fakeroot.
+# Packages give files to users and groups this namespace does not have
+# (a package's script on Debian, polkit's files on Fedora): dpkg, and on
+# Fedora dnf, run under fakeroot.
 rootless() {
     case "$distribution" in
     debian | ubuntu) enter "$1" 0 /tools/package/linux/rootless-apt.sh >/dev/null ;;
+    fedora) enter "$1" 0 /tools/package/linux/rootless-dnf.sh ;;
     esac
 }
 
