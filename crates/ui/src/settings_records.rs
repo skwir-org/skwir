@@ -399,6 +399,15 @@ pub(crate) struct KeyringDone {
     result: Result<(), Words>,
 }
 
+/// The context menu's submenus by id, as a list's rows name them
+/// (`SettingsView::submenu_title`), for one revision of the menus and one
+/// list's owner.
+pub(crate) struct SubmenusNamed {
+    revision: u64,
+    owner: String,
+    titles: std::collections::HashMap<String, Words>,
+}
+
 /// `record` put in `list` in its place, by its id, or at its end when
 /// `new`: false, and `list` left as it is, where an edited record is in it
 /// no more.
@@ -1237,7 +1246,7 @@ impl SettingsView {
     /// none, or one no item of the menu names any more (its owner turned
     /// off): it then stands in the menu itself (`menu::merge`).
     fn submenu_said(
-        &self,
+        &mut self,
         spec: &skwir_core::settings::SettingSpec,
         record: &Record,
     ) -> Option<String> {
@@ -1248,15 +1257,34 @@ impl SettingsView {
             return None;
         }
         match skwir_core::settings::submenu_of(value) {
-            Some(id) => crate::menu::submenus(
-                &self.app.registry.menus.all(),
-                skwir_core::settings::owner_of(&spec.key),
-            )
-            .into_iter()
-            .find(|(menu, _)| menu == id)
-            .map(|(_, title)| title.say()),
+            Some(id) => self.submenu_title(&spec.key, id),
             None => Some(value.to_owned()),
         }
+    }
+
+    /// What the context menu's submenu `id` is called, as the list `key`
+    /// is offered it (`menu::submenus`, its owner's own left out): the
+    /// menus read once for each of their revisions, never for each row
+    /// drawn.
+    fn submenu_title(&mut self, key: &str, id: &str) -> Option<String> {
+        let menus = &self.app.registry.menus;
+        // Read before the items: a change between is read at the next.
+        let revision = menus.revision();
+        let owner = skwir_core::settings::owner_of(key);
+        let current = self
+            .submenus_named
+            .as_ref()
+            .is_some_and(|named| named.revision == revision && named.owner == owner);
+        if !current {
+            self.submenus_named = Some(SubmenusNamed {
+                revision,
+                owner: owner.to_owned(),
+                titles: crate::menu::submenus(&menus.all(), owner)
+                    .into_iter()
+                    .collect(),
+            });
+        }
+        self.submenus_named.as_ref()?.titles.get(id).map(Words::say)
     }
 
     #[allow(clippy::too_many_arguments)] // a row of the list and its place in it

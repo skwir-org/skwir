@@ -3927,6 +3927,9 @@ pub struct SettingsView {
     /// What records' forms came back with, from the threads waiting for
     /// them (`settings_records::FormDone`).
     pub(crate) record_forms: Arc<Mutex<Vec<crate::settings_records::FormDone>>>,
+    /// The context menu's submenus a list's rows name, read once for each
+    /// revision of the menus (`settings_records::SubmenusNamed`).
+    pub(crate) submenus_named: Option<crate::settings_records::SubmenusNamed>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -4084,6 +4087,7 @@ impl SettingsView {
             kept: Vec::new(),
             keyring: Arc::default(),
             record_forms: Arc::default(),
+            submenus_named: None,
             root: cx.focus_handle(),
             a11y: false,
             nav: cx.focus_handle(),
