@@ -510,12 +510,17 @@ The key is the owner's; the page is the subject's (ADR-072).
   added, `found_all` after, never by `skwir view` or `skwir cmd`. The
   record is the state file's `core.plugins_known` (each plugin and group
   with the version that first found it, `""` for what was there when it
-  began; none from outside skwir). With `core.later_plugins` off and
-  settings that can be kept (`Settings::writable`), an addition to a
-  group that is on is written unticked, a group added is switched off;
-  one in a group that is off waits for its group; Essentials' come. The
-  start that first keeps the record adds nothing. New is a plugin's or
-  group's version being the one running (`PluginInfo::new`,
+  began; none from outside skwir). With `core.later_plugins` off, an
+  addition to a group that is on is written unticked, a group added is
+  switched off; one in a group that is off waits for its group;
+  Essentials' come. Where the settings cannot keep it
+  (`Settings::writable`: Home Manager's file), the same is decided in
+  memory (`PluginHost::unkept`, off while the settings say nothing of
+  that tick or switch), nothing is written, and the addition is left out
+  of the record: decided again at each start, New until one that can
+  write it. The start that first keeps the record adds nothing, whether
+  the settings can be written or not. New is a plugin's or group's
+  version being the one running (`PluginInfo::new`,
   `PluginHost::group_is_new`).
 - **How much of Skwir to use is asked once** (ADR-153, 5 and 6), by
   `PluginHost::ask_how_much` at a look of a window of the user's own

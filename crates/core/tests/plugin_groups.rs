@@ -455,30 +455,101 @@ fn what_a_later_version_adds_is_left_off_as_the_switch_says() {
     assert!(app.plugins.is_enabled("to-media"));
 }
 
-/// A settings file that cannot be written (Home Manager's) cannot keep a
-/// decision: nothing is decided, an addition comes as its plugin says,
-/// whatever the file says of later versions.
+/// The record as the state file holds it: its plugins' and groups' ids.
+#[cfg(unix)]
+fn recorded(dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
+    let text = std::fs::read_to_string(dir.join("state.toml")).unwrap();
+    let table: toml::Table = text.parse().unwrap();
+    let ids = |of: &str| {
+        table["core"]["plugins_known"][of]
+            .as_table()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    };
+    (ids("plugins"), ids("groups"))
+}
+
+/// A settings file that cannot be written (Home Manager's) still has what
+/// later versions add left off as it says (ADR-153, 3, amended): decided
+/// in memory at each start, nothing written in it, the addition left out
+/// of the record (New until then) until a start that can write it; the
+/// first record adds nothing there too.
 #[cfg(unix)]
 #[test]
-fn a_settings_file_that_cannot_be_written_decides_nothing() {
+fn a_settings_file_that_cannot_be_written_decides_in_memory_at_each_start() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
-    let reader = Sample::new("reader", Group::Documents, true);
-    start(tmp.path(), "0.8.0", &[Arc::clone(&reader)]);
     let settings = tmp.path().join("settings.toml");
-    std::fs::write(&settings, "[core]\nlater_plugins = false\n").unwrap();
-    std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let declared = "[core]\nlater_plugins = false\n";
+    std::fs::write(&settings, declared).unwrap();
+    let mode = |mode| {
+        std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o444);
+    let reader = Sample::new("reader", Group::Documents, true);
+    let first = start(tmp.path(), "0.8.0", &[Arc::clone(&reader)]);
+    assert!(!first.app.settings.writable());
+    assert!(
+        first.app.plugins.is_enabled("reader"),
+        "the first adds nothing"
+    );
+    drop(first);
+    // A record that names no Finding group, as one a version before it left.
+    let state = tmp.path().join("state.toml");
+    let mut table: toml::Table = std::fs::read_to_string(&state).unwrap().parse().unwrap();
+    table["core"]["plugins_known"]["groups"]
+        .as_table_mut()
+        .unwrap()
+        .remove("finding");
+    std::fs::write(&state, toml::to_string(&table).unwrap()).unwrap();
+
     let added = Sample::new("added", Group::Documents, true);
-    let mut config = AppConfig::ephemeral(tmp.path().join("cache"));
-    config.settings_path = Some(settings);
-    config.state_path = Some(tmp.path().join("state.toml"));
-    let app = App::new(config).unwrap();
-    assert!(!app.settings.writable());
-    app.plugins.take_stock(&app, "0.9.0");
-    app.plugins.add(reader as Arc<dyn Plugin>, &app);
-    app.plugins.add(added as Arc<dyn Plugin>, &app);
-    assert!(app.plugins.is_enabled("added"));
-    assert_eq!(app.settings.get::<bool>("plugins.added.enabled"), None);
+    let jump = Sample::new("jump", Group::Finding, true);
+    let plugins = [Arc::clone(&reader), Arc::clone(&added), Arc::clone(&jump)];
+    for running in ["0.9.0", "0.9.0", "0.10.0"] {
+        let next = start(tmp.path(), running, &plugins);
+        let app = &next.app;
+        assert!(app.plugins.is_enabled("reader"));
+        assert!(!app.plugins.is_enabled("added"), "{running}: held off");
+        assert!(!app.plugins.is_ticked("added"));
+        assert!(plugin_info(app, "added").new, "{running}: New until kept");
+        assert_eq!(app.settings.get::<bool>("plugins.added.enabled"), None);
+        assert!(!app.plugins.is_enabled("jump"), "off with its group");
+        let finding = app
+            .plugins
+            .groups(app, false)
+            .into_iter()
+            .find(|group| group.id == Group::Finding)
+            .unwrap();
+        assert_eq!(finding.switch, Some(false), "{running}: switched off");
+        assert!(app.plugins.group_is_new(Group::Finding));
+        drop(next);
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), declared);
+        let (plugins, groups) = recorded(tmp.path());
+        assert!(!plugins.contains(&"added".to_owned()), "{plugins:?}");
+        assert!(plugins.contains(&"jump".to_owned()), "waits for its group");
+        assert!(!groups.contains(&"finding".to_owned()), "{groups:?}");
+    }
+
+    // A start that can write keeps the decision, and records it.
+    mode(0o644);
+    let kept = start(tmp.path(), "0.11.0", &plugins);
+    assert!(!kept.app.plugins.is_enabled("added"));
+    drop(kept);
+    let written: toml::Table = std::fs::read_to_string(&settings).unwrap().parse().unwrap();
+    assert_eq!(
+        written["plugins"]["added"]["enabled"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        written["plugin_groups"]["finding"]["enabled"].as_bool(),
+        Some(false)
+    );
+    let (plugins, groups) = recorded(tmp.path());
+    assert!(plugins.contains(&"added".to_owned()));
+    assert!(groups.contains(&"finding".to_owned()));
 }
 
 const WAIT: Duration = Duration::from_secs(10);

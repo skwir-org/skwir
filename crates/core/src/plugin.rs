@@ -785,9 +785,14 @@ struct Stock {
     running: String,
     /// No record yet: everything there is known, nothing an addition.
     first: bool,
-    /// Whether additions are decided: the settings can keep a decision,
-    /// and `core.later_plugins` is off.
+    /// Whether additions are decided: there is a record, and
+    /// `core.later_plugins` is off.
     decides: bool,
+    /// Whether a decision is written in the settings (`Settings::writable`);
+    /// where not (Home Manager's file), it is held in memory for this start
+    /// and the addition left out of the record, decided again at each start
+    /// until one can write it.
+    keeps: bool,
     /// The record as read.
     known: Known,
     /// The record as this start leaves it.
@@ -866,6 +871,10 @@ pub struct PluginHost {
     stock: parking_lot::Mutex<Option<Stock>>,
     /// The groups the version running is the first to have.
     new_groups: RwLock<std::collections::BTreeSet<Group>>,
+    /// The ticks and switches (their keys) this start decided off where
+    /// the settings could not keep the decision (ADR-153, 3, amended):
+    /// off while the settings say nothing of them.
+    unkept: RwLock<std::collections::BTreeSet<String>>,
     /// Whether this is the window's start (`take_stock`): it alone asks
     /// how much of Skwir to use.
     window_start: std::sync::atomic::AtomicBool,
@@ -884,24 +893,31 @@ impl PluginHost {
         format!("plugins.{id}.enabled")
     }
 
+    /// A tick or a switch (`key`) as the settings say it, else off where
+    /// this start decided it so in memory (`unkept`).
+    fn chosen(&self, key: &str, app: &App) -> Option<bool> {
+        app.settings
+            .get::<bool>(key)
+            .or_else(|| self.unkept.read().contains(key).then_some(false))
+    }
+
     /// Whether `group`'s switch is on: as `plugin_groups.<id>.enabled`
-    /// says, else on. Essentials has no switch, nor has a plugin from
-    /// outside skwir (`None`): always on.
-    pub fn group_enabled(group: Option<Group>, app: &App) -> bool {
+    /// says (or this start decided in memory), else on. Essentials has no
+    /// switch, nor has a plugin from outside skwir (`None`): always on.
+    pub fn group_enabled(&self, group: Option<Group>, app: &App) -> bool {
         match group {
-            Some(group) if group.has_switch() => app
-                .settings
-                .get::<bool>(&group.switch_key())
-                .unwrap_or(true),
+            Some(group) if group.has_switch() => {
+                self.chosen(&group.switch_key(), app).unwrap_or(true)
+            }
             _ => true,
         }
     }
 
-    /// A plugin's own tick: as `plugins.<id>.enabled` says, else as the
-    /// plugin says (`Plugin::enabled_by_default`).
-    fn ticked(plugin: &dyn Plugin, app: &App) -> bool {
-        app.settings
-            .get::<bool>(&Self::setting_key(plugin.id()))
+    /// A plugin's own tick: as `plugins.<id>.enabled` says (or this start
+    /// decided in memory), else as the plugin says
+    /// (`Plugin::enabled_by_default`).
+    fn ticked(&self, plugin: &dyn Plugin, app: &App) -> bool {
+        self.chosen(&Self::setting_key(plugin.id()), app)
             .unwrap_or_else(|| plugin.enabled_by_default())
     }
 
@@ -915,8 +931,8 @@ impl PluginHost {
                 .rename(&Self::setting_key(former), &Self::setting_key(plugin.id()));
         }
         let new = self.decide(plugin.as_ref(), app);
-        let ticked = Self::ticked(plugin.as_ref(), app);
-        let group_on = Self::group_enabled(plugin.group(), app);
+        let ticked = self.ticked(plugin.as_ref(), app);
+        let group_on = self.group_enabled(plugin.group(), app);
         let on = ticked && group_on;
         app.registry.set_owner_enabled(plugin.id(), on);
         if on {
@@ -940,19 +956,22 @@ impl PluginHost {
     /// (`skwir cmd`) add plugins without deciding or recording anything.
     /// The start that first keeps the record (a new user's, or the first
     /// after the update that brings it) records everything as known, so
-    /// nothing is an addition then.
+    /// nothing is an addition then. Where the settings cannot keep a
+    /// decision (Home Manager's file), it is made all the same, in memory:
+    /// nothing is written, and the addition is left out of the record, to
+    /// be decided again at the next start (New until one can write it).
     pub fn take_stock(&self, app: &App, running: &str) {
         let known = Known::read(app);
         let first = known.is_none();
         let known = known.unwrap_or_default();
-        let decides = !first
-            && app.settings.writable()
-            && !app.settings.get::<bool>(LATER_KEY).unwrap_or(true);
+        let decides = !first && !app.settings.get::<bool>(LATER_KEY).unwrap_or(true);
+        let keeps = app.settings.writable();
         let mut found = Known {
             plugins: std::collections::BTreeMap::new(),
             groups: known.groups.clone(),
         };
         let mut new_groups = std::collections::BTreeSet::new();
+        let mut unkept = std::collections::BTreeSet::new();
         for group in Group::ALL {
             let version = match known.groups.get(group.id()) {
                 Some(version) => version.clone(),
@@ -960,9 +979,14 @@ impl PluginHost {
                 None => {
                     // A group a later version adds: left off where the user
                     // said what later versions add stays off.
-                    if decides && app.settings.stored::<bool>(&group.switch_key()).is_none() {
-                        app.settings
-                            .set(&group.switch_key(), toml::Value::Boolean(false));
+                    let switch = group.switch_key();
+                    if decides && app.settings.stored::<bool>(&switch).is_none() {
+                        if !keeps {
+                            unkept.insert(switch);
+                            new_groups.insert(group);
+                            continue;
+                        }
+                        app.settings.set(&switch, toml::Value::Boolean(false));
                     }
                     running.to_owned()
                 }
@@ -973,12 +997,14 @@ impl PluginHost {
             found.groups.insert(group.id().to_owned(), version);
         }
         *self.new_groups.write() = new_groups;
+        *self.unkept.write() = unkept;
         self.window_start
             .store(true, std::sync::atomic::Ordering::Release);
         *self.stock.lock() = Some(Stock {
             running: running.to_owned(),
             first,
             decides,
+            keeps,
             known,
             found,
         });
@@ -988,8 +1014,9 @@ impl PluginHost {
     /// addition (one the record does not name, under its id or a former
     /// one) in a group that is on, where later versions' additions stay
     /// off, is written unticked; one in a group that is off waits for its
-    /// group; Essentials' come. Whether the version running is the first
-    /// to have it. Nothing for a plugin from outside skwir.
+    /// group; Essentials' come. Unticked where the settings cannot keep it:
+    /// in memory, and left out of the record. Whether the version running
+    /// is the first to have it. Nothing for a plugin from outside skwir.
     fn decide(&self, plugin: &dyn Plugin, app: &App) -> bool {
         let mut stock = self.stock.lock();
         let (Some(stock), Some(group)) = (stock.as_mut(), plugin.group()) else {
@@ -1010,9 +1037,13 @@ impl PluginHost {
                 if stock.decides
                     && group.has_switch()
                     && plugin.enabled_by_default()
-                    && Self::group_enabled(Some(group), app)
+                    && self.group_enabled(Some(group), app)
                     && app.settings.stored::<bool>(&tick).is_none()
                 {
+                    if !stock.keeps {
+                        self.unkept.write().insert(tick);
+                        return true;
+                    }
                     app.settings.set(&tick, toml::Value::Boolean(false));
                 }
                 stock.running.clone()
@@ -1246,7 +1277,7 @@ impl PluginHost {
                     line: group.line().describing(),
                     switch: group
                         .has_switch()
-                        .then(|| Self::group_enabled(Some(group), app)),
+                        .then(|| self.group_enabled(Some(group), app)),
                     on: of.iter().filter(|plugin| plugin.enabled).count(),
                     of: of.len(),
                     new: self.group_is_new(group),
@@ -1292,7 +1323,7 @@ impl PluginHost {
                 return true;
             }
             held.ticked = enabled;
-            held.group_on = Self::group_enabled(held.plugin.group(), app);
+            held.group_on = self.group_enabled(held.plugin.group(), app);
             let on = enabled && held.group_on;
             let turned = (on != held.on).then_some(on);
             held.on = on;
@@ -1301,8 +1332,10 @@ impl PluginHost {
         if let Some(on) = turned {
             Self::turn(&plugin, on, app);
         }
-        app.settings
-            .set(&Self::setting_key(id), toml::Value::Boolean(enabled));
+        let key = Self::setting_key(id);
+        // The user's choice, over what this start decided in memory.
+        self.unkept.write().remove(&key);
+        app.settings.set(&key, toml::Value::Boolean(enabled));
         self.bump();
         // A choice made: the question of how much of Skwir is moot.
         app.take_back_question(QUESTION_OWNER);
@@ -1317,8 +1350,9 @@ impl PluginHost {
             return false;
         }
         let _lifecycle = self.lifecycle.lock();
-        app.settings
-            .set(&group.switch_key(), toml::Value::Boolean(enabled));
+        let key = group.switch_key();
+        self.unkept.write().remove(&key);
+        app.settings.set(&key, toml::Value::Boolean(enabled));
         self.settle_locked(app);
         self.bump();
         app.take_back_question(QUESTION_OWNER);
@@ -1339,8 +1373,8 @@ impl PluginHost {
             plugins
                 .iter_mut()
                 .filter_map(|held| {
-                    held.ticked = Self::ticked(held.plugin.as_ref(), app);
-                    held.group_on = Self::group_enabled(held.plugin.group(), app);
+                    held.ticked = self.ticked(held.plugin.as_ref(), app);
+                    held.group_on = self.group_enabled(held.plugin.group(), app);
                     let on = held.ticked && held.group_on;
                     (on != held.on).then(|| {
                         held.on = on;

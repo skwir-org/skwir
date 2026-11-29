@@ -11,7 +11,8 @@ a toast that stays, as the updates question is). Built on Linux
 2026-11-29, seen in a window on an X display of its own; compiled for
 Windows and, but the window, macOS (`just check-cross`), run on
 neither. Amended as built the same day (below): the state's keys,
-questions that wait their turn, what a group lacks. Amends ADR-010
+questions that wait their turn, what a group lacks; and after its
+review, where the settings file cannot be written. Amends ADR-010
 (the Plugins page's headings) and ADR-045 (where a plugin from outside is
 listed). The helpers in packages of their own, which this asks for, are
 ADR-040's and ADR-041's amendment of the same day.
@@ -288,4 +289,28 @@ Rejected:
 - **Not built:** Changed by you listing the groups switched off with a
   way back. The New mark is tested, not seen in a window (it needs a
   later version's start).
+
+### 2026-11-29: a settings file that cannot be written
+
+On the user's answer after the review (PG-1). As built, rule 3 decided
+nothing where the settings file cannot be written (Home Manager's link,
+ADR-124): a later version's plugins came on there whatever
+`core.later_plugins` said, and the record, which the state file keeps,
+then counted them known, so they stayed on. The switch's own words say
+"an update turns on nothing by itself", wherever it is declared.
+
+- **Decided all the same, in memory, at each start.** With a record to
+  decide against and `core.later_plugins` off, an addition rule 3's
+  table writes off (a plugin in a group that is on, a group added) is
+  held off for that start alone (`PluginHost::unkept`), while the
+  settings say nothing of its tick or switch. Nothing is written in the
+  settings, and the addition is left out of the record, so the next
+  start decides it again; the first start that can write it writes it
+  as rule 3 says and records it.
+- New until then: it is an addition at each of those starts.
+- What the user sets (in the file, as Home Manager declares it, or in
+  the window for that start) wins over the start's decision.
+- Unchanged: the first record adds nothing, the settings writable or
+  not; the question of rule 5 is still never asked where its answer
+  could not be kept.
 
