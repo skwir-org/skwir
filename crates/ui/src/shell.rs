@@ -3167,7 +3167,7 @@ impl Shell {
             tracing::debug!(name, "not run: the pane it was asked of is gone");
             return false;
         }
-        if !self.admit_here(name, args, window, cx) {
+        if !self.admit_here(name, args, true, window, cx) {
             return false;
         }
         if window.is_window_active() {
@@ -3202,7 +3202,8 @@ impl Shell {
         !chosen
     }
 
-    /// Whether `name` runs now in this window. When the dialog open takes
+    /// Whether `name` runs now in this window, `keyed` by the user (else
+    /// asked from elsewhere, `Inbox::front`). When the dialog open takes
     /// it instead, Settings keeps what it is not asked, and the overview
     /// and About close. What the user does acts on the tab shown: it is
     /// drawn first. Moving between tabs keeps holding, so cycling through
@@ -3211,6 +3212,7 @@ impl Shell {
         &mut self,
         name: &str,
         args: &serde_json::Value,
+        keyed: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -3220,7 +3222,7 @@ impl Shell {
             tracing::debug!(name, "not run: a dialog's window does not offer it");
             return false;
         }
-        if !self.takes_now(name) {
+        if !self.takes_now(name, keyed) {
             if self.settings.is_none() && self.shortcuts.is_some() {
                 self.toggle_shortcuts(window, cx);
             } else if self.settings.is_none() && self.about.is_some() {
@@ -3644,20 +3646,22 @@ impl Shell {
     /// long list of choices: the one command every list one picks from
     /// shares); the F1 overview and About, something to read, close
     /// instead of acting unseen. One rule for keys and for what is asked
-    /// from elsewhere, which waits for the dialog to close.
-    fn takes_now(&self, name: &str) -> bool {
-        // What is asked above Settings (a list's record, a password,
-        // ADR-086) has the keyboard: its own keys run (Tab walks it).
-        let above_settings = self.form.is_some()
-            || self.prompt.is_some()
-            || self.confirm.is_some()
-            || self.choose.is_some();
-        if self.settings.is_some() && !above_settings {
+    /// from elsewhere, which waits for the dialog to close; what is asked
+    /// above Settings (a list's record, a password, ADR-086) is walked and
+    /// answered by the keys pressed in it (`keyed`), and by them alone.
+    fn takes_now(&self, name: &str, keyed: bool) -> bool {
+        if self.settings.is_some() {
+            let asked_above = keyed
+                && (self.form.is_some()
+                    || self.prompt.is_some()
+                    || self.confirm.is_some()
+                    || self.choose.is_some());
             // A menu the dialog opened (a Exclusions page row's) is walked by
             // the menu's keys, above it.
             name.starts_with("ui.settings")
                 || name == "ui.list_move"
                 || (self.menu.is_some() && name.starts_with("ui.menu_"))
+                || (asked_above && Self::walks_a_dialog(name))
         } else if self.shortcuts.is_some() {
             matches!(name, "ui.shortcuts" | "ui.settings")
         } else if self.about.is_some() {
@@ -3665,6 +3669,23 @@ impl Shell {
         } else {
             true
         }
+    }
+
+    /// What a form, a prompt, a confirmation or a choice is walked and
+    /// answered with (`keymap`'s rows of their places, and the window's
+    /// Tab): nothing else runs while one is asked above Settings.
+    fn walks_a_dialog(name: &str) -> bool {
+        matches!(
+            name,
+            "ui.toolbar_next"
+                | "ui.toolbar_prev"
+                | "ui.toolbar_activate"
+                | "ui.toolbar_close"
+                | "ui.accept"
+                | "ui.dismiss"
+                | "ui.choose_option"
+        ) || name.starts_with("ui.form_")
+            || name.starts_with("ui.field_")
     }
 
     /// A switch as it stands: the change waiting to be saved, else the
@@ -5106,14 +5127,14 @@ impl Shell {
         // the window.
         self.front_waiting.extend(inbox.front);
         while let Some(request) = self.front_waiting.front()
-            && self.takes_now(&request.name)
+            && self.takes_now(&request.name, false)
         {
             let request = self.front_waiting.pop_front().expect("one waits");
             // On the active pane as the workspace has it now: one asked
             // before (a tab closed, another shown, a pane made active) may
             // have changed it, here or in the core, with no sync between.
             self.sync_tabs(window, cx);
-            if self.admit_here(&request.name, &request.args, window, cx) {
+            if self.admit_here(&request.name, &request.args, false, window, cx) {
                 // One an agent runs unasked keeps no preference (ADR-044).
                 self.unasked_elsewhere = self
                     .app
