@@ -255,11 +255,43 @@ impl Plugin for PreviewPlugin {
     }
     fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {
         use skwir_core::plugin::Requirement;
+        use skwir_platform::media::WORKER;
+        // One `--probe` a pass, for the helper and the plugin sets it says
+        // are there (ADR-041, amended 2026-11-28).
+        let said: Arc<std::sync::OnceLock<Option<String>>> = Arc::default();
+        let probe = move || said.get_or_init(|| WORKER.works_saying()).clone();
+        let set = |name: &str, set: &'static str, purpose: skwir_core::words::Words| {
+            let probe = probe.clone();
+            Requirement::new(name, purpose, move || {
+                probe()
+                    .is_some_and(|said| said.lines().any(|line| line == format!("set {set} yes")))
+            })
+        };
         vec![
-            skwir_platform::media::WORKER.requirement(words!(
+            Requirement::new(WORKER.executable, words!(
                 media_requirement_worker = "Audio and video playback",
                 note = "What stops working without the media helper (GStreamer), in the settings' list of what a plugin needs."
-            )),
+            ), {
+                let probe = probe.clone();
+                move || probe().is_some()
+            })
+            .helper(),
+            set(
+                "gst-plugins-bad",
+                "bad",
+                words!(
+                    media_requirement_bad = "More formats: MPEG-TS from cameras and recordings, AV1 and others",
+                    note = "What stops playing without GStreamer's plugin set called bad, in the settings' list of what a plugin needs."
+                ),
+            ),
+            set(
+                "gst-plugins-ugly",
+                "ugly",
+                words!(
+                    media_requirement_ugly = "More formats: Windows Media (WMV, ASF) and others",
+                    note = "What stops playing without GStreamer's plugin set called ugly, in the settings' list of what a plugin needs."
+                ),
+            ),
             Requirement::program(
                 "ffmpeg",
                 words!(

@@ -58,7 +58,13 @@ media_replay_gain_off = 关闭
 media_replay_gain_track = 按曲目
 
 # draft
+media_requirement_bad = 更多格式：摄像机和录制的 MPEG-TS、AV1 等
+
+# draft
 media_requirement_ffmpeg = 无法播放时显示的静止画面
+
+# draft
+media_requirement_ugly = 更多格式：Windows Media（WMV、ASF）等
 
 # draft
 media_requirement_worker = 音频和视频播放

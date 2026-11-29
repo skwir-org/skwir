@@ -54,8 +54,14 @@ media_replay_gain_off = Off
 # A choice of the Even out loudness setting: each track evened out on its own.
 media_replay_gain_track = Per track
 
+# What stops playing without GStreamer's plugin set called bad, in the settings' list of what a plugin needs.
+media_requirement_bad = More formats: MPEG-TS from cameras and recordings, AV1 and others
+
 # What stops working without FFmpeg, in the settings' list of what a plugin needs.
 media_requirement_ffmpeg = Still frames when playback is unavailable
+
+# What stops playing without GStreamer's plugin set called ugly, in the settings' list of what a plugin needs.
+media_requirement_ugly = More formats: Windows Media (WMV, ASF) and others
 
 # What stops working without the media helper (GStreamer), in the settings' list of what a plugin needs.
 media_requirement_worker = Audio and video playback

@@ -58,7 +58,13 @@ media_replay_gain_off = Désactivé
 media_replay_gain_track = Par piste
 
 # draft
+media_requirement_bad = Plus de formats : MPEG-TS des caméras et enregistrements, AV1 et d’autres
+
+# draft
 media_requirement_ffmpeg = Images fixes quand la lecture est impossible
+
+# draft
+media_requirement_ugly = Plus de formats : Windows Media (WMV, ASF) et d’autres
 
 # draft
 media_requirement_worker = Lecture audio et vidéo

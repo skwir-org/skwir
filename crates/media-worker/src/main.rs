@@ -783,6 +783,10 @@ fn spectrum_rate(spectrum: &gst::Element) -> Option<u32> {
     u32::try_from(rate).ok()
 }
 
+/// `GStreamer`'s plugin sets that bring more formats, each by an element of
+/// its own: the bad set's MPEG-TS demuxer, the ugly set's ASF one.
+const SETS: [(&str, &str); 2] = [("bad", "tsdemux"), ("ugly", "asfdemux")];
+
 /// Whether `GStreamer` can play here: it starts, and has the playback
 /// plugins (playbin3, appsink), a package of their own on most systems.
 fn playable() -> Result<(), String> {
@@ -1339,6 +1343,12 @@ fn main() {
         if let Err(reason) = playable() {
             eprintln!("{reason}");
             std::process::exit(1);
+        }
+        // Which of GStreamer's plugin sets beyond base, good and libav
+        // are there (ADR-041, amended 2026-11-28): by an element of each.
+        for (set, element) in SETS {
+            let there = gst::ElementFactory::find(element).is_some();
+            println!("set {set} {}", if there { "yes" } else { "no" });
         }
         return;
     }

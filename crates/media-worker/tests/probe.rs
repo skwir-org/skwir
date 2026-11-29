@@ -35,3 +35,29 @@ fn asked_it_says_its_build_alone() {
         format!("{}\n", env!("SKWIR_BUILD"))
     );
 }
+
+/// Where `GStreamer` can play, the probe says which of its plugin sets
+/// beyond base, good and libav are there, one line each, as the media
+/// plugin reads them (ADR-041, amended 2026-11-28).
+#[test]
+fn the_probe_says_which_plugin_sets_are_there() {
+    let probed = Command::new(env!("CARGO_BIN_EXE_skwir-media-worker"))
+        .arg("--probe")
+        .output()
+        .unwrap();
+    if !probed.status.success() {
+        // No playback here at all: the probe says why on its error output,
+        // and nothing on its standard one.
+        assert!(probed.stdout.is_empty());
+        return;
+    }
+    let said = String::from_utf8(probed.stdout).unwrap();
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines.len(), 2, "{said}");
+    for (line, set) in lines.iter().zip(["bad", "ugly"]) {
+        assert!(
+            *line == format!("set {set} yes") || *line == format!("set {set} no"),
+            "{said}"
+        );
+    }
+}

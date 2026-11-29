@@ -137,6 +137,11 @@ impl Worker {
         self.find().is_some_and(|path| probe(&path, envs))
     }
 
+    /// [`Worker::works`], and what it said as it answered (`probe_saying`).
+    pub fn works_saying(&self) -> Option<String> {
+        self.find().and_then(|path| probe_saying(&path, &[]))
+    }
+
     /// What a plugin needing it lists (`Plugin::requirements`), probed as
     /// the settings show it: installed only where it works (`works`), not
     /// where its program is and its libraries are not.
@@ -162,13 +167,20 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// macOS, a missing DLL on Windows), which fails the probe too. A helper
 /// that hangs is no helper.
 pub fn probe(path: &Path, envs: &[(&str, &std::ffi::OsStr)]) -> bool {
+    probe_saying(path, envs).is_some()
+}
+
+/// [`probe`], and what the helper said on its standard output where it
+/// can work (the media helper says which of `GStreamer`'s plugin sets are
+/// there, ADR-041 amended 2026-11-28); `None` where it cannot.
+pub fn probe_saying(path: &Path, envs: &[(&str, &std::ffi::OsStr)]) -> Option<String> {
     let mut command = crate::process::command(path);
     command.arg("--probe").envs(envs.iter().copied());
     match run(&mut command, &CancelToken::new(), PROBE_TIMEOUT) {
-        Ok(_) => true,
+        Ok(said) => Some(String::from_utf8_lossy(&said).into_owned()),
         Err(error) => {
             tracing::debug!("{} cannot work here: {error:#}", path.display());
-            false
+            None
         }
     }
 }
