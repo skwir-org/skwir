@@ -131,6 +131,7 @@ mod script {
         on_exit: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
     ) -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
+        anyhow::ensure!(!argv.is_empty(), super::no_command());
         // In the user's own temporary folder, readable by them alone.
         let folder = tempfile::Builder::new()
             .prefix("skwir-terminal-")
@@ -150,12 +151,18 @@ mod script {
     }
 
     /// The script: it says its process, runs `argv` in `dir`, then says
-    /// its status, each file written whole (beside, then renamed). Every
-    /// word a literal, single-quoted: no shell reads a name.
+    /// its status (1 when it could not go there), each file written whole
+    /// (beside, then renamed). Every word a literal, single-quoted: no
+    /// shell reads a name.
     pub(super) fn script<S: AsRef<OsStr>>(folder: &Path, dir: &Path, argv: &[S]) -> Vec<u8> {
         let at = |name: &str| quoted(folder.join(name).as_os_str());
-        let mut script = b"#!/bin/sh\n".to_vec();
-        script.extend_from_slice(b"echo $$ > ");
+        let mut script = b"#!/bin/sh\nsaid() { echo \"$1\" > ".to_vec();
+        script.extend(at("status.part"));
+        script.extend_from_slice(b" && mv ");
+        script.extend(at("status.part"));
+        script.push(b' ');
+        script.extend(at("status"));
+        script.extend_from_slice(b"; }\necho $$ > ");
         script.extend(at("pid.part"));
         script.extend_from_slice(b" && mv ");
         script.extend(at("pid.part"));
@@ -163,20 +170,14 @@ mod script {
         script.extend(at("pid"));
         script.extend_from_slice(b"\ncd ");
         script.extend(quoted(dir.as_os_str()));
-        script.extend_from_slice(b" || exit 1\n");
+        script.extend_from_slice(b" || { said 1; exit 1; }\n");
         for (at_word, word) in argv.iter().enumerate() {
             if at_word > 0 {
                 script.push(b' ');
             }
             script.extend(quoted(word.as_ref()));
         }
-        script.extend_from_slice(b"\necho $? > ");
-        script.extend(at("status.part"));
-        script.extend_from_slice(b" && mv ");
-        script.extend(at("status.part"));
-        script.push(b' ');
-        script.extend(at("status"));
-        script.push(b'\n');
+        script.extend_from_slice(b"\nsaid $?\n");
         script
     }
 
@@ -215,10 +216,13 @@ mod script {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        while rustix::process::test_kill_process(pid).is_ok() {
+        // Its status said is its end, whoever has its pid by then; a
+        // window closed under it says none, and its process is gone.
+        let status = folder.join("status");
+        while !status.exists() && rustix::process::test_kill_process(pid).is_ok() {
             std::thread::sleep(LOOK_EVERY);
         }
-        let said = std::fs::read_to_string(folder.join("status"))
+        let said = std::fs::read_to_string(&status)
             .ok()
             .and_then(|status| status.trim().parse::<i32>().ok());
         // A wait status: the code in its second byte, else a signal's.
@@ -494,6 +498,14 @@ pub fn open_terminal(dir: &Path) -> anyhow::Result<()> {
     crate::process::spawn_detached(&mut command).map_err(|e| launch_failed(&command, e))
 }
 
+/// That a terminal was asked to run a program, and given none.
+fn no_command() -> skwir_core::words::Words {
+    words!(
+        open_no_command = "no command to run",
+        note = "A terminal was asked to run a program, and none was given."
+    )
+}
+
 /// Why the terminal `command` did not start.
 fn launch_failed(command: &std::process::Command, error: std::io::Error) -> anyhow::Error {
     words!(
@@ -560,13 +572,7 @@ mod imp {
     /// otherwise returns at once), `start --always-new-process --` for
     /// wezterm.
     pub fn terminal_with<S: AsRef<OsStr>>(dir: &Path, argv: &[S]) -> anyhow::Result<Command> {
-        anyhow::ensure!(
-            !argv.is_empty(),
-            skwir_core::words!(
-                open_no_command = "no command to run",
-                note = "A terminal was asked to run a program, and none was given."
-            )
-        );
+        anyhow::ensure!(!argv.is_empty(), super::no_command());
         let term = program()?;
         let name = Path::new(&term)
             .file_name()
@@ -678,12 +684,9 @@ mod imp {
     }
 
     pub fn terminal_with<S: AsRef<OsStr>>(dir: &Path, argv: &[S]) -> anyhow::Result<Command> {
-        let (program, rest) = argv.split_first().ok_or_else(|| {
-            anyhow::Error::from(skwir_core::words!(
-                open_no_command = "no command to run",
-                note = "A terminal was asked to run a program, and none was given."
-            ))
-        })?;
+        let (program, rest) = argv
+            .split_first()
+            .ok_or_else(|| anyhow::Error::from(super::no_command()))?;
         let mut c = crate::process::command(program);
         c.args(rest).current_dir(dir).creation_flags(NEW_CONSOLE);
         Ok(c)
@@ -701,6 +704,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_command_handed_to_a_window_is_waited_for_by_its_script() {
+        use std::os::unix::process::ExitStatusExt;
         use std::time::Duration;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("it's here");
@@ -735,6 +739,22 @@ mod tests {
             format!("a 'b' $(touch x)\n{}\n", dir.display())
         );
         assert!(!dir.join("x").exists() && !tmp.path().join("x").exists());
+
+        // A folder gone: it says its status, not a window closed; and a
+        // command of nothing is refused, as on every system.
+        let (tx, rx) = std::sync::mpsc::channel();
+        super::script::watched(&tmp.path().join("gone"), &["true"], open, move |status| {
+            tx.send(status.map(|status| (status.code(), status.signal())).ok())
+                .unwrap();
+        })
+        .unwrap();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Some((Some(1), None))
+        );
+        let none: [&str; 0] = [];
+        let refused = super::script::watched(&dir, &none, open, |_| {}).unwrap_err();
+        assert!(refused.to_string().contains("no command"), "{refused}");
     }
 
     fn wide(text: &str) -> Vec<u16> {
