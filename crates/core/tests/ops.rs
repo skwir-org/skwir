@@ -1770,7 +1770,9 @@ fn a_new_file_never_replaces_what_is_there() {
 /// A completed copy can represent an attribute container as native attributes.
 /// Missing or changed attributes conflict only when the plan promises to keep
 /// them; an unreadable container never proves that nothing needs preserving.
-#[cfg(unix)]
+/// Not on macOS, whose own `._x` is the system's wherever its volume keeps
+/// attributes, as a temporary folder's does (`macos_apple_double.rs`).
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn copy_equivalence_respects_attribute_preference_and_conversion() {
     let tmp = Scratch::new();
@@ -1823,10 +1825,10 @@ fn copy_equivalence_respects_attribute_preference_and_conversion() {
     );
 }
 
-// Extended attributes: Unix's.
-
-// Extended attributes: Unix's.
-#[cfg(unix)]
+// Extended attributes: Unix's. Not on macOS, whose own `._x` is the
+// system's wherever its volume keeps attributes, as a temporary folder's
+// does (`macos_apple_double.rs`).
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_file_goes_with_its_companion_and_a_copy_takes_its_attributes_in() {
     let tmp = Scratch::new();

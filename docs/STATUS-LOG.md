@@ -25198,3 +25198,41 @@ then the follow-ups agreed with its author.
   cases, all passing; folder defaults recorded with that app on macOS
   15.8.2 and 27.0.1 (refused there, `-50`, as the author found). Not
   run: `release-check`, the Wine tests, `a11y-check`.
+
+## 2026-11-29: a Mac's own `._` files are the system's (issue #19)
+
+On macOS, copying eight pictures onto a FAT volume failed every copy
+with "No such file or directory" (issue #19, its trace from the
+reporter). A copy sets its attributes on the staged file; the volume
+having none of its own, macOS writes them in a `._` file beside it, and
+renames that file with its own as the copy is placed. Skwir then moved
+it as the file's companion (ADR-028) and met it gone: the copy was
+taken back. The same held for a rename, a move or a swap of a file with
+its `._` on such a volume, and a copy from one read the attributes
+twice (the system's, then the `._` read again under `user.` names).
+The user chose the rule (ADR-028 amended): on macOS, wherever a
+volume keeps attributes (`xattr::kept_in`), a `._x` is the system's;
+where macOS refuses them, Skwir keeps `._x` as on Linux. The user also
+agreed to a test on a FAT volume on macOS.
+
+- **One place:** `Companions::existing_where` leaves out a companion
+  holding attributes where the system keeps them
+  (`companions::system_keeps_attributes`: macOS alone, the volume asked
+  once per folder in five seconds, and only where such a companion is
+  there). Every operation and every copy's reading of attributes goes
+  through it. A copy of a folder still skips a `._x` beside its file
+  (`Companions::holds_attributes_of`, for `attributes_of_sibling`):
+  the system's or Skwir's, it is the file's attributes.
+- **Tests:** `companions::tests::a_companion_holding_attributes_is_the_systems_where_it_keeps_them`
+  (every system); `core/tests/macos_apple_double.rs` (macOS: a FAT
+  image `hdiutil` makes and mounts, a file with an attribute copied
+  onto it, renamed there, copied back alone and with its folder, then
+  deleted: each succeeds, the attribute arrives once, no `._` is left
+  or copied, no staging folder stays). Two tests of `ops.rs` that make
+  Skwir carry a `._x` now run off macOS only, where a temporary folder
+  keeps attributes.
+- **Checked:** `just lint`; core's `ops`, `clashes` and `listing`
+  tests and every test naming a companion or an attribute (129, all
+  passing); `just check-windows`; `just check-macos`. Not run: the macOS
+  test itself (compiled only here; the full workflow's macOS job runs
+  it), the Wine tests, `release-check`. No Mac tried the fix.

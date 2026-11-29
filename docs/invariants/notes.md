@@ -222,6 +222,16 @@ registered in `App::notes` by its plugin); all share one model,
   file (`._` copied whole or created); where attributes are kept, a `._`
   file's are taken in. A copy fails only when nothing can keep them.
   Copies keep every `user.*` attribute (ADR-006).
+- **On macOS, where its volume keeps attributes, a `._x` is the
+  system's** (ADR-028, 2026-11-29): natively (APFS) or in `._` files
+  the kernel renames and removes with their file (FAT, exFAT, a share
+  without streams). There `Companions::existing` finds no companion
+  holding attributes (`system_keeps_attributes`, the volume asked once a
+  folder a moment): no operation carries it, no copy reads it; a copy of
+  its folder still skips it (`Companions::holds_attributes_of`). Ask the
+  registry, never `of` and a stat: Skwir moving a `._x` the kernel had
+  moved failed every copy onto a stick (issue #19). Where macOS refuses
+  attributes, Skwir keeps `._x` as on Linux.
 - **Hidden as a dot hides it.** What Skwir makes for a companion that a
   dot hides on Unix (a `._x` started, written again by an undo or placed
   by a copy; a `.ts` folder made) takes the system's hidden mark where

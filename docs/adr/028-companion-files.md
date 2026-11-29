@@ -139,3 +139,36 @@ Decided:
   says. Either alone would still show nothing.
 - Companions stay hidden files too: `._x` and `.ts` are dot files, and
   someone showing hidden files still looks for configuration.
+
+### 2026-11-29: a Mac's own `._` files are the system's
+
+On macOS, copying onto a FAT stick failed for every file with
+attributes, a download's mark among them (issue #19): a copy sets them
+on the staged file, where macOS, the volume having none of its own,
+writes them in a `._` file beside it; the copy placed, the kernel had
+moved that file with it, and Skwir, moving it as the file's companion,
+met it gone. macOS keeps `._x` in step itself on such a volume: renamed
+and removed with its file, read and written as its attributes. Skwir
+doing it too was the fault, for renames and moves there as well, and a
+copy from there read the attributes twice.
+
+Decided:
+
+- **Where macOS keeps attributes, a `._x` is the system's**
+  (`companions::system_keeps_attributes`): wherever its volume keeps
+  them (`xattr::kept_in`), natively (APFS, where a `._x` is a file
+  another system left) or in `._` files (FAT, exFAT, a share without
+  streams). There no companion holding attributes is found: rename,
+  move, copy, swap, trash, restore and delete leave it to the system,
+  and a copy takes the file's attributes from the system alone. The
+  volume is asked once per folder a moment, only where a `._x` is there.
+- **It is still its file's attributes:** a copy of their folder copies
+  it not as a file of its own (`Companions::holds_attributes_of`), and
+  the listing hides it.
+- **Where macOS refuses attributes, Skwir keeps them** in `._x`, writing
+  and carrying it as on Linux: nothing else does there. Linux and Windows
+  are unchanged.
+- A `._x` on APFS no longer follows its file, as the Finder leaves it.
+- Tested on macOS on a FAT disk image `hdiutil` mounts
+  (`crates/core/tests/macos_apple_double.rs`): compiled only here, run by
+  the full workflow's macOS job.

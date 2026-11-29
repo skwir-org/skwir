@@ -577,18 +577,16 @@ fn rename_along(along: &[Along]) -> anyhow::Result<()> {
 }
 
 /// The file owning `name` in `dir`, when `name` is a companion that holds
-/// its attributes and the file is there: a copy carries it with the file.
+/// its attributes and the file is there: a copy carries it with the file,
+/// as attributes (`Companions::holds_attributes_of`: the system's own
+/// `._x` too, which goes as the file's attributes on macOS).
 fn attributes_of_sibling(ctx: &StepContext, dir: &Path, name: &OsStr) -> bool {
     let rules = ctx.companions();
     let Some(owner) = rules.owner(name) else {
         return false;
     };
     let owner = dir.join(owner);
-    exists(&owner)
-        && rules
-            .existing(&owner)
-            .iter()
-            .any(|f| rules.holds_attributes(f) && f.path == dir.join(name))
+    exists(&owner) && rules.holds_attributes_of(&owner, name)
 }
 
 // ------------------------------------------------------------------ rename

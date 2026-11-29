@@ -208,6 +208,65 @@ impl MarkedAbove {
     }
 }
 
+/// Whether the system itself keeps the attributes of files in `dir`, a
+/// file's `._x` its own where it keeps them so: macOS, wherever its
+/// volume keeps attributes (`xattr::kept_in`). On APFS they are the
+/// file's own, and a `._x` is a file another system left; on a volume
+/// without (FAT, exFAT, a share without streams) the kernel keeps them in
+/// `._x`, which it renames and removes with its file and reads and writes
+/// as its attributes. There Skwir neither carries nor reads a `._x`:
+/// moving it after its file met it gone (issue #19). Where macOS refuses
+/// attributes, and on every other system, nothing keeps a `._x` but
+/// Skwir (ADR-028). A folder is asked once a moment; a folder not there
+/// yet (a plan makes it) is on the volume of the nearest one above it.
+fn system_keeps_attributes(dir: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        system::keeps_attributes(dir)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = dir;
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod system {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    /// The folders asked a moment ago, and their answers.
+    static KNOWN: parking_lot::Mutex<Vec<(PathBuf, bool, Instant)>> =
+        parking_lot::Mutex::new(Vec::new());
+    /// How long an answer is trusted.
+    const FRESH: Duration = Duration::from_secs(5);
+    /// Folders remembered at once.
+    const KEPT: usize = 16;
+
+    pub(super) fn keeps_attributes(dir: &Path) -> bool {
+        if let Some(&(_, kept, _)) = KNOWN
+            .lock()
+            .iter()
+            .find(|(known, _, at)| known == dir && at.elapsed() < FRESH)
+        {
+            return kept;
+        }
+        let asked = dir
+            .ancestors()
+            .find(|folder| std::fs::symlink_metadata(folder).is_ok())
+            .unwrap_or(dir);
+        let kept = crate::fs::xattr::kept_in(asked);
+        let mut known = KNOWN.lock();
+        known.retain(|(known, _, at)| known != dir && at.elapsed() < FRESH);
+        if known.len() >= KEPT {
+            known.remove(0);
+        }
+        known.push((dir.to_path_buf(), kept, Instant::now()));
+        kept
+    }
+}
+
 /// The registered kinds, in registration order.
 #[derive(Default)]
 pub struct Companions {
@@ -295,8 +354,10 @@ impl Companions {
             .is_some()
     }
 
-    /// The companions of the file at `path` that are there. Blocking: it
-    /// looks at the disk.
+    /// The companions of the file at `path` that are there, but none
+    /// holding attributes where the system keeps them itself
+    /// ([`system_keeps_attributes`]: macOS's `._x`). Blocking: it looks at
+    /// the disk.
     pub fn existing(&self, path: &Path) -> Vec<Found> {
         self.existing_where(path, |_| true, &|at| std::fs::symlink_metadata(at).is_ok())
     }
@@ -309,14 +370,17 @@ impl Companions {
     }
 
     /// The companions of the file at `path` that hold its attributes (a
-    /// Mac's `._x`) and are there: the others are not looked for.
-    /// Blocking.
+    /// Mac's `._x`) and are there, where the system does not keep them
+    /// itself: the others are not looked for. Blocking.
     pub fn existing_holding_attributes(&self, path: &Path) -> Vec<Found> {
         self.existing_where(path, |r| r.holds_attributes(), &|at| {
             std::fs::symlink_metadata(at).is_ok()
         })
     }
 
+    /// The companions found, but none holding attributes where the system
+    /// keeps them itself ([`system_keeps_attributes`]): those are the
+    /// system's, which moves and removes them with their file.
     fn existing_where(
         &self,
         path: &Path,
@@ -326,6 +390,9 @@ impl Companions {
         let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
             return Vec::new();
         };
+        // Asked once a call, and only of a companion holding attributes
+        // that is there.
+        let mut system_keeps = None;
         let mut out = Vec::new();
         for (rule, r) in self.rules().iter().enumerate() {
             if !wanted(r.as_ref()) {
@@ -334,7 +401,12 @@ impl Companions {
             for (index, relative) in r.of(name).into_iter().enumerate() {
                 let at = dir.join(relative);
                 let known = out.iter().any(|f: &Found| f.path == at);
-                if !known && there(&at) && r.follows(path, index) {
+                if !known
+                    && there(&at)
+                    && r.follows(path, index)
+                    && !(r.holds_attributes()
+                        && *system_keeps.get_or_insert_with(|| system_keeps_attributes(dir)))
+                {
                     out.push(Found {
                         rule,
                         index,
@@ -344,6 +416,24 @@ impl Companions {
             }
         }
         out
+    }
+
+    /// Whether `name`, beside the file at `owner`, is the companion that
+    /// holds the file's attributes (a Mac's `._x`), whoever keeps it: a
+    /// copy of their folder copies it not as a file of its own, its
+    /// attributes going with the file's copy (taken in by Skwir, or by
+    /// the system where it keeps them, [`system_keeps_attributes`]).
+    pub fn holds_attributes_of(&self, owner: &Path, name: &OsStr) -> bool {
+        let Some(file) = owner.file_name() else {
+            return false;
+        };
+        self.rules().iter().any(|r| {
+            r.holds_attributes()
+                && r.of(file)
+                    .iter()
+                    .enumerate()
+                    .any(|(index, at)| at.as_os_str() == name && r.follows(owner, index))
+        })
     }
 
     /// Where the companion `found` goes for the file at `path` (renamed,
@@ -642,6 +732,48 @@ pub(crate) mod tests {
         fn is_folder(&self, name: &OsStr) -> bool {
             name == ".notes"
         }
+    }
+
+    /// `._x`, holding its file's attributes.
+    struct Holding;
+
+    impl Companion for Holding {
+        fn id(&self) -> &'static str {
+            "holding"
+        }
+        fn of(&self, name: &OsStr) -> Vec<PathBuf> {
+            let mut aside = OsString::from("._");
+            aside.push(name);
+            vec![aside.into()]
+        }
+        fn owner(&self, name: &OsStr) -> Option<OsString> {
+            name.to_str()?
+                .strip_prefix("._")
+                .filter(|s| !s.is_empty())
+                .map(Into::into)
+        }
+        fn holds_attributes(&self) -> bool {
+            true
+        }
+    }
+
+    /// A companion holding attributes is Skwir's to carry, but on macOS
+    /// wherever its volume keeps attributes, as a temporary folder's does:
+    /// the system's there. Either way it is its file's attributes, never
+    /// copied as a file of its own.
+    #[test]
+    fn a_companion_holding_attributes_is_the_systems_where_it_keeps_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("it's a.txt");
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::write(tmp.path().join("._it's a.txt"), b"").unwrap();
+        let rules = Companions::default();
+        rules.register("test", Arc::new(Holding));
+        assert!(rules.holds_attributes_of(&file, OsStr::new("._it's a.txt")));
+        assert!(!rules.holds_attributes_of(&file, OsStr::new("._b.txt")));
+        let skwirs = usize::from(!cfg!(target_os = "macos"));
+        assert_eq!(rules.existing(&file).len(), skwirs);
+        assert_eq!(rules.existing_holding_attributes(&file).len(), skwirs);
     }
 
     #[test]

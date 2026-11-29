@@ -2311,6 +2311,15 @@ attributes, but a `.ts` folder made there shows on Windows; macOS's
 own hidden flag is neither set nor kept by `take_place`. Linux's copies
 carry no DOS attributes but for what Skwir makes.
 
+**A Mac's own `._` files** (ADR-028 amended, 2026-11-29, issue #19): on
+macOS a copy onto a FAT stick failed for every file with attributes,
+Skwir moving the `._` file the kernel had already moved with the copy.
+Where macOS keeps attributes, a `._x` is now the system's: no operation
+carries it, no copy reads it (`companions::system_keeps_attributes`).
+Left: its test on a FAT image (`crates/core/tests/macos_apple_double.rs`)
+is compiled only; it runs in the full workflow's macOS job, not run yet,
+and the reporter has not tried the fix.
+
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095); [Grammars and
 printing](#grammars-and-printing) (2026-10-31); skwird's steps (ADR-050); the desktop's colors on macOS and Windows (step E); Phase 5b
@@ -3558,6 +3567,9 @@ every store it knows by default and writes the ones the user chooses.
   looks, then renames. Tested against a `bindfs --xattr-none` mount
   (`SKWIR_NO_XATTR_DIR`). Deviation: a batch hydrated before its
   folder's listing completes still reads the folder once for `._` names.
+  Amended 2026-11-29: on macOS a `._x` is the system's wherever its
+  volume keeps attributes, carried by Skwir only where macOS refuses
+  them (ADR-028).
 - **D. Settings.** A Notes page (`notes.*`): each store read or not,
   written Off, Update existing or Create; on a volume without
   attributes, the folder's convention, else AppleDouble.
