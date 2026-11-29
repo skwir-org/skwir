@@ -414,11 +414,6 @@ fn until_ended(
             let Some(argv) = runs.get(at) else {
                 return;
             };
-            // Each start waits for the folder to answer, in its lane: a
-            // server that stopped answering since holds no thread here.
-            if reached(app, &asked.dir, cancel).is_err() {
-                return;
-            }
             if let Err(error) = run_to_end(&asked.dir, argv, told, cancel) {
                 if cancel.is_cancelled() {
                     return;
@@ -432,7 +427,8 @@ fn until_ended(
             }
         }
     };
-    // Before a thread more is started for its runs.
+    // Once, before a thread more is made: a server that stops answering
+    // after holds the threads starting a run then, `at_once` at most.
     reached(app, &asked.dir, cancel)?;
     std::thread::scope(|scope| {
         let worker = &worker;
@@ -481,7 +477,9 @@ const ONE_VARIABLE: usize = 32 * 4096;
 /// thread of its own, as the start that follows would, a child's `chdir`
 /// holding its parent until its program starts. The wait ends at once
 /// once `cancel` is: Cancel in Activity stops it there. On this machine,
-/// at once.
+/// at once. Asked once a request, before it makes a thread for its runs:
+/// asked at each, every run would wait its turn in the lane behind a
+/// walk there, the server answering.
 fn reached(app: &App, dir: &Path, cancel: &CancelToken) -> anyhow::Result<()> {
     use std::sync::mpsc::RecvTimeoutError;
     if skwir_core::fs::reach::of(dir).is_none() {
@@ -508,9 +506,8 @@ fn reached(app: &App, dir: &Path, cancel: &CancelToken) -> anyhow::Result<()> {
         match answer.recv_timeout(Duration::from_secs(1)) {
             Ok(true) => return Ok(()),
             Err(RecvTimeoutError::Timeout) if !cancel.is_cancelled() => {}
-            // Never while the hook holds its end; were it let go of, start.
-            Err(RecvTimeoutError::Disconnected) if !cancel.is_cancelled() => return Ok(()),
-            // Told by the hook, or a look found it cancelled.
+            // Told by the hook, or a look found it cancelled (the hook
+            // holds its end of the channel: never let go of before).
             Ok(false) | Err(_) => anyhow::bail!("cancelled"),
         }
     }
@@ -749,6 +746,8 @@ fn output(
     let left = Duration::MAX;
     let total = runs.len();
     let mut written: Vec<u8> = Vec::new();
+    // Once, before its first start: its runs go one after another.
+    reached(app, &asked.dir, cancel)?;
     for (done, argv) in runs.into_iter().enumerate() {
         let Some((program, args)) = argv.split_first() else {
             continue;
@@ -757,7 +756,6 @@ fn output(
             #[allow(clippy::cast_precision_loss, reason = "a fraction shown")]
             task.went(done as f64 / total as f64);
         }
-        reached(app, &asked.dir, cancel)?;
         let mut command = command_of(program, args, &asked.dir, told);
         // Each run within the bound, its errors too (what it says of its
         // work on the way); what is copied within it in all, counted here:
