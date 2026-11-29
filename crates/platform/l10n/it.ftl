@@ -157,6 +157,9 @@ document_worker_stopped = il processo dei documenti si è fermato durante l’av
 document_worker_timed_out = il processo dei documenti ha impiegato troppo tempo
 
 # draft
+exec_backslash = una barra rovesciata fuori dalle virgolette lascia com’è il carattere che la segue: metti tra virgolette un percorso con barre rovesciate, o scrivi ogni barra rovesciata come \\
+
+# draft
 exec_code_alone = `{ $code }` indica più file, quindi è un argomento a sé
 
 # draft
@@ -482,6 +485,9 @@ media_frame_slot = creare lo spazio per i fotogrammi del video
 
 # draft
 media_missing_plugin = Per riprodurre questo serve un plugin di GStreamer non installato: { $what }. I gruppi di plugin «bad» e «ugly» di GStreamer aggiungono la maggior parte dei formati.
+
+# draft
+media_missing_plugin_carried = Skwir non può riprodurre questo file: il GStreamer incluso in Skwir non dispone di { $what }.
 
 # draft
 media_worker_exited = il processo video è terminato

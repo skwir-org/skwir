@@ -511,6 +511,27 @@ app_filter = Filtra
 app_filter_description = Mostra solo le voci che `text` mantiene: come lo legge il lettore del filtro (il plugin query: le parole trovano nomi, i termini che l’elenco può decidere, come kind:image, ext:pdf o size>1M, valgono per i file, mentre una cartella compare se una ricerca al suo interno ne trova uno), altrimenti quelle il cui nome lo contiene (senza distinguere maiuscole e minuscole, a meno che contenga una maiuscola); senza `text`, tutte. I suoi termini che valgono per i file sono la lente del riquadro, mantenuta quando mostra altre posizioni finché non viene tolta; le sue parole restano con la posizione
 
 # draft
+app_folders_choose = Mostra in Cartelle
+
+# draft
+app_folders_choose_description = Mostra o nasconde una radice del pannello Cartelle: la Cartella personale, un’unità o un server
+
+# draft
+app_folders_hide = Nascondi da Cartelle
+
+# draft
+app_folders_hide_description = Smette di mostrare le radici selezionate nel pannello Cartelle
+
+# draft
+app_folders_reveal = Mostra nel pannello Cartelle
+
+# draft
+app_folders_reveal_description = Espande l’albero del pannello Cartelle fino a una cartella e la seleziona
+
+# draft
+app_folders_shows_roots = il pannello Cartelle mostra solo le sue radici
+
+# draft
 app_forward = Avanti
 
 # draft
@@ -2245,7 +2266,7 @@ plugins_later_description_more = Gli Essenziali arrivano sempre.
 plugins_list = Elenca plugin
 
 # draft
-plugins_list_description = Ogni plugin con titolo, descrizione e stato di attivazione
+plugins_list_description = Ogni plugin con titolo, descrizione, gruppo, se è attivo (`enabled`: la sua spunta e l’interruttore del suo gruppo), la sua spunta (`ticked`), l’interruttore del suo gruppo (`group_enabled`) e se questa versione è la prima ad averlo (`new`)
 
 # draft
 plugins_not_saved = La scelta dei plugin non è stata salvata: { $error }
@@ -2254,7 +2275,7 @@ plugins_not_saved = La scelta dei plugin non è stata salvata: { $error }
 plugins_set_enabled = Attiva o disattiva un plugin
 
 # draft
-plugins_set_enabled_description = Attiva o disattiva un plugin durante l’esecuzione e ricorda la scelta; con la finestra aperta, il completamento è segnalato da un risveglio e da `plugins.list`
+plugins_set_enabled_description = Spunta o deseleziona un plugin durante l’esecuzione e ricorda la scelta; è attivo solo finché lo è anche il suo gruppo (`plugins.set_group`); con la finestra aperta, il completamento è segnalato da un risveglio e da `plugins.list`
 
 # draft
 plugins_set_group = Attiva o disattiva un gruppo di plugin
@@ -2426,6 +2447,14 @@ registry_reopen_not_below = { $path } non indica alcuna cartella all’interno d
 
 # draft
 registry_tags = Etichette
+
+# draft
+roots_title = Cartelle
+    .gender = feminine
+    .definite = Cartelle
+    .di = di Cartelle
+    .in = in Cartelle
+    .da = da Cartelle
 
 # draft
 settings_apart_own = { $file ->
@@ -2691,6 +2720,9 @@ settings_read_only_link_apart = { $file ->
 settings_record_needs_id = ogni record richiede un id
 
 # draft
+settings_records_repeat_id = due record condividono l’id { $id }: Impostazioni ne assegna un altro al secondo, salvato alla prossima modifica dell’elenco in Impostazioni
+
+# draft
 settings_records_share_id = due record condividono l’id { $id }
 
 # draft
@@ -2728,6 +2760,9 @@ settings_section_documents = Documenti
 
 # draft
 settings_section_drag_and_drop = Trascinamento
+
+# draft
+settings_section_folders = Pannello Cartelle
 
 # draft
 settings_section_git = Git

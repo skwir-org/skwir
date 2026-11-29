@@ -1256,6 +1256,9 @@ commands_focus_sidebar = 聚焦侧边栏
 commands_focus_sidebar_description = 将键盘焦点交给侧边栏
 
 # draft
+commands_folders_hide = 从“文件夹”中隐藏
+
+# draft
 commands_form_complete = 补全文件夹
 
 # draft
@@ -2502,6 +2505,12 @@ commands_timeline_subtree = 时间线：包含子文件夹
 
 # draft
 commands_timeline_subtree_description = 同时统计子文件夹中的文件
+
+# draft
+commands_toggle_folders = 切换文件夹面板
+
+# draft
+commands_toggle_folders_description = 显示或隐藏位置下方的文件夹树
 
 # draft
 commands_toggle_preview = 切换预览
@@ -3829,6 +3838,9 @@ keymap_flag_filtered = 已按名称筛选
 
 # draft
 keymap_flag_folder = 在文件夹中
+
+# draft
+keymap_flag_folders = 在文件夹面板中
 
 # draft
 keymap_flag_labelling = 链接已标记时
@@ -5306,6 +5318,9 @@ palette_text_size_files_reset = 文件文字：100%
 palette_timeline = 时间线
 
 # draft
+palette_toggle_folders = 切换文件夹面板
+
+# draft
 palette_toggle_preview = 切换预览
 
 # draft
@@ -6512,6 +6527,15 @@ records_keyring_kept = 密钥环仍保留着已移除记录的密钥：{ $error 
 records_keyring_label = skwir：{ $record }（{ $setting }）
 
 # draft
+records_keyring_not_forgotten = 密钥环未删除该密钥：{ $error }
+
+# draft
+records_keyring_not_given_back = 密钥环仍保留着未保存记录的密钥：{ $error }
+
+# draft
+records_keyring_unread = 密钥环未告知其保存的内容：{ $error }
+
+# draft
 records_none_found = 未找到
 
 # draft
@@ -7145,6 +7169,15 @@ settings_folder_preview_names_description = 要查找的文件，按先后顺序
 settings_folder_preview_names_description_more = 不区分大小写。文件夹以其包含的、排在最前且 Skwir 能预览的名称对应的文件显示；无法预览的文件会被跳过，改用找到的下一个。
 
 # draft
+settings_folders_everywhere = 重新打开其他驱动器和服务器上的文件夹
+
+# draft
+settings_folders_everywhere_description = 启动时，也重新打开文件夹面板中在其他驱动器和已连接服务器上保持展开的文件夹。
+
+# draft
+settings_folders_everywhere_description_more = 读取它们可能会唤醒休眠的驱动器。关闭后，它们会以折叠状态恢复，并在其驱动器或服务器打开后按原样重新展开。
+
+# draft
 settings_font = 字体
 
 # draft
@@ -7557,7 +7590,10 @@ settings_plugins_filter_label = 筛选插件
 settings_plugins_group_count = 已启用 { $on }/{ $of }
 
 # draft
-settings_plugins_group_lacks = { $purposes }：请安装 { $program }
+settings_plugins_group_lacks = 未找到 { $program }——{ $purposes }
+
+# draft
+settings_plugins_group_lacks_one_of = 未找到 { $programs }——{ $purposes }：请安装其中任意一个
 
 # draft
 settings_plugins_new = 新
@@ -8007,6 +8043,12 @@ sidebar_eject = 弹出 { $place }
 
 # draft
 sidebar_fold = 折叠
+
+# draft
+sidebar_folders = 文件夹
+
+# draft
+sidebar_folders_fold_all = 全部折叠
 
 # draft
 sidebar_hid = 已从侧边栏隐藏{ $place }

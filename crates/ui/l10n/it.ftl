@@ -1323,6 +1323,9 @@ commands_focus_sidebar = Attiva la barra laterale
 commands_focus_sidebar_description = Dà la tastiera alla barra laterale
 
 # draft
+commands_folders_hide = Nascondi da Cartelle
+
+# draft
 commands_form_complete = Completa la cartella
 
 # draft
@@ -2569,6 +2572,12 @@ commands_timeline_subtree = Linea temporale: cartelle al suo interno
 
 # draft
 commands_timeline_subtree_description = Conta anche i file delle cartelle al suo interno
+
+# draft
+commands_toggle_folders = Mostra o nascondi il pannello Cartelle
+
+# draft
+commands_toggle_folders_description = Mostra o nascondi l’albero delle cartelle sotto le posizioni
 
 # draft
 commands_toggle_preview = Mostra o nascondi l’anteprima
@@ -3999,6 +4008,9 @@ keymap_flag_filtered = filtrato per nome
 
 # draft
 keymap_flag_folder = in una cartella
+
+# draft
+keymap_flag_folders = nel pannello Cartelle
 
 # draft
 keymap_flag_labelling = mentre i collegamenti hanno un’etichetta
@@ -5519,6 +5531,9 @@ palette_text_size_files_reset = Testo dei file: 100%
 palette_timeline = Linea del tempo
 
 # draft
+palette_toggle_folders = Attiva/disattiva pannello Cartelle
+
+# draft
 palette_toggle_preview = Attiva/disattiva anteprima
 
 # draft
@@ -6774,6 +6789,15 @@ records_keyring_kept = Il portachiavi ha conservato un segreto del record rimoss
 records_keyring_label = skwir: { $record } ({ $setting })
 
 # draft
+records_keyring_not_forgotten = Il portachiavi non ha dimenticato il segreto: { $error }
+
+# draft
+records_keyring_not_given_back = Il portachiavi ha conservato un segreto di un record non salvato: { $error }
+
+# draft
+records_keyring_unread = Il portachiavi non ha detto cosa conserva: { $error }
+
+# draft
 records_none_found = Nessuno trovato
 
 # draft
@@ -7425,6 +7449,15 @@ settings_folder_preview_names_description = I file cercati, il primo per primo: 
 settings_folder_preview_names_description_more = Maiuscole e minuscole sono ignorate. Una cartella è mostrata tramite il file del primo nome che contiene e che Skwir può visualizzare in anteprima; un file di cui non può mostrare l’anteprima è saltato in favore del successivo trovato.
 
 # draft
+settings_folders_everywhere = Riapri le cartelle su altre unità e server
+
+# draft
+settings_folders_everywhere_description = All’avvio, riapri anche le cartelle lasciate aperte nel pannello Cartelle su altre unità e su server già connessi.
+
+# draft
+settings_folders_everywhere_description_more = Leggerle può riattivare unità in sospensione. Se disattivato, tornano compresse e si riaprono come erano state lasciate appena la loro unità o il loro server viene aperto.
+
+# draft
 settings_font = Font
 
 # draft
@@ -7849,7 +7882,10 @@ settings_plugins_group_count = { $on ->
     }
 
 # draft
-settings_plugins_group_lacks = { $purposes }: installa { $program }
+settings_plugins_group_lacks = Non trovato: { $program } — { $purposes }
+
+# draft
+settings_plugins_group_lacks_one_of = Non trovati: { $programs } — { $purposes }: installane uno
 
 # draft
 settings_plugins_new = Nuovo
@@ -8302,6 +8338,12 @@ sidebar_eject = Espelli { FORM($place, case: "definite") }
 
 # draft
 sidebar_fold = Comprimi
+
+# draft
+sidebar_folders = Cartelle
+
+# draft
+sidebar_folders_fold_all = Comprimi tutto
 
 # draft
 sidebar_hid = Hai nascosto { FORM($place, case: "definite") } dalla barra laterale

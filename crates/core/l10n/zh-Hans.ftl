@@ -511,6 +511,27 @@ app_filter = 筛选
 app_filter_description = 只显示 `text` 保留的项目：按筛选器的解读方式读取（query 插件：单词匹配名称，列表本身能判定的条件——如 kind:image、ext:pdf 或 size>1M——作用于文件，文件夹在对其搜索找到匹配项后显示），否则显示名称包含该文本的项目（忽略大小写，除非其中有大写字母）；不给 `text` 时显示全部。其中作用于文件的条件构成窗格的透镜，在窗格显示其他位置时仍保留，直到被移除；其中的单词则只属于当前位置
 
 # draft
+app_folders_choose = 在“文件夹”中显示
+
+# draft
+app_folders_choose_description = 显示或隐藏文件夹面板的某个根项：主文件夹、驱动器或服务器
+
+# draft
+app_folders_hide = 从“文件夹”中隐藏
+
+# draft
+app_folders_hide_description = 不再显示文件夹面板中所选的根项
+
+# draft
+app_folders_reveal = 在文件夹面板中显示
+
+# draft
+app_folders_reveal_description = 将文件夹面板的树展开到某个文件夹并选中它
+
+# draft
+app_folders_shows_roots = 文件夹面板只显示其根项
+
+# draft
 app_forward = 前进
 
 # draft
@@ -2212,7 +2233,7 @@ plugins_later_description_more = 基本功能始终会启用。
 plugins_list = 列出插件
 
 # draft
-plugins_list_description = 每个插件及其标题、描述和启用状态
+plugins_list_description = 每个插件及其标题、描述、所属插件组、是否启用（`enabled`：其自身的勾选和所属组的开关）、其勾选（`ticked`）、所属组的开关（`group_enabled`），以及此版本是否首次包含它（`new`）
 
 # draft
 plugins_not_saved = 未能保存插件选择：{ $error }
@@ -2221,7 +2242,7 @@ plugins_not_saved = 未能保存插件选择：{ $error }
 plugins_set_enabled = 启用或禁用插件
 
 # draft
-plugins_set_enabled_description = 在运行时切换插件并记住该选择；窗口打开时，完成会通过一次唤醒和 `plugins.list` 告知
+plugins_set_enabled_description = 在运行时勾选或取消勾选插件并记住该选择；仅当其插件组也启用时它才启用（`plugins.set_group`）；窗口打开时，完成会通过一次唤醒和 `plugins.list` 告知
 
 # draft
 plugins_set_group = 启用或停用一组插件
@@ -2393,6 +2414,9 @@ registry_reopen_not_below = { $path }不是重新打开的文件夹中的文件�
 
 # draft
 registry_tags = 标签
+
+# draft
+roots_title = 文件夹
 
 # draft
 settings_apart_own = { $file ->
@@ -2658,6 +2682,9 @@ settings_read_only_link_apart = { $file ->
 settings_record_needs_id = 每条记录都需要一个 ID
 
 # draft
+settings_records_repeat_id = 两条记录使用了相同的 ID { $id }：设置会为后一条另给一个 ID，下次在设置中更改该列表时保存
+
+# draft
 settings_records_share_id = 两条记录使用了相同的 ID { $id }
 
 # draft
@@ -2695,6 +2722,9 @@ settings_section_documents = 文档
 
 # draft
 settings_section_drag_and_drop = 拖放
+
+# draft
+settings_section_folders = 文件夹面板
 
 # draft
 settings_section_git = Git

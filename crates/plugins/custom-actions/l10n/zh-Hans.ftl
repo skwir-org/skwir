@@ -151,6 +151,12 @@ custom_actions_found_description = Dolphin、Nemo、Thunar 和 Nautilus 为您�
 custom_actions_found_description_more = 只读取属于您的动作，从各文件管理器保存它们的位置读取；若某个动作要求 Skwir 做不到的事，会列出并说明原因。
 
 # draft
+custom_actions_found_expands = 其命令在双引号内含有{ $character }，shell 会解析它，而 Skwir 不会
+
+# draft
+custom_actions_found_first_only = 它针对多个项目显示，却只接收其中的第一个
+
+# draft
 custom_actions_found_follow = 是否读取其他文件管理器的动作
 
 # draft
@@ -287,6 +293,9 @@ custom_actions_off = { $action }已停用
 
 # draft
 custom_actions_off_data = 不读取其动作的文件管理器：dolphin、nemo、thunar、nautilus
+
+# draft
+custom_actions_output_too_much = 其各次运行共输出超过 { $size }，内容过多，无法复制
 
 # draft
 custom_actions_plugin_description = 您自己的程序，可从所选内容的菜单、命令面板或快捷键对其运行

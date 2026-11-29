@@ -157,6 +157,9 @@ document_worker_stopped = 文档工作进程在启动时停止
 document_worker_timed_out = 文档工作进程超时
 
 # draft
+exec_backslash = 引号外的反斜杠会使其后的字符保持原样：请将含反斜杠的路径放在引号中，或将每个反斜杠写作 \\
+
+# draft
 exec_code_alone = `{ $code }` 代表多个文件，因此必须单独作为一个参数
 
 # draft
@@ -476,6 +479,9 @@ media_frame_slot = 无法创建视频帧缓冲区
 
 # draft
 media_missing_plugin = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。GStreamer 的 bad 和 ugly 插件集提供大多数格式。
+
+# draft
+media_missing_plugin_carried = Skwir 无法播放此文件：其自带的 GStreamer 缺少 { $what }。
 
 # draft
 media_worker_exited = 视频工作进程已退出

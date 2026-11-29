@@ -515,6 +515,27 @@ app_filter = Filtrer
 app_filter_description = N’afficher que les éléments que garde `text` : tel que le lit le lecteur du filtre (le module de requêtes : les mots trouvent des noms, les termes que la liste peut trancher, comme kind:image, ext:pdf ou size>1M, valent pour les fichiers, un dossier s’affichant dès qu’une recherche en lui en trouve un), sinon ceux dont le nom le contient (casse ignorée sauf s’il contient une majuscule) ; sans `text`, tous. Ses termes qui valent pour les fichiers forment le filtre du panneau, gardé quand il affiche d’autres emplacements jusqu’à ce qu’on le retire ; ses mots vont avec l’emplacement
 
 # draft
+app_folders_choose = Afficher dans Dossiers
+
+# draft
+app_folders_choose_description = Afficher ou masquer une racine du volet Dossiers : le Dossier personnel, un disque ou un serveur
+
+# draft
+app_folders_hide = Masquer dans Dossiers
+
+# draft
+app_folders_hide_description = Ne plus afficher les racines sélectionnées dans le volet Dossiers
+
+# draft
+app_folders_reveal = Afficher dans le volet Dossiers
+
+# draft
+app_folders_reveal_description = Déplier l’arborescence du volet Dossiers jusqu’à un dossier et le sélectionner
+
+# draft
+app_folders_shows_roots = le volet Dossiers n’affiche que ses racines
+
+# draft
 app_forward = Suivant
 
 # draft
@@ -2262,7 +2283,7 @@ plugins_later_description_more = L’Essentiel arrive toujours.
 plugins_list = Lister les modules
 
 # draft
-plugins_list_description = Chaque module avec son titre, sa description et son état d’activation
+plugins_list_description = Chaque module avec son titre, sa description, son groupe, s’il est activé (`enabled` : sa propre case et l’interrupteur de son groupe), sa case (`ticked`), l’interrupteur de son groupe (`group_enabled`) et si cette version est la première à l’avoir (`new`)
 
 # draft
 plugins_not_saved = Le choix du module n’a pas été enregistré : { $error }
@@ -2271,7 +2292,7 @@ plugins_not_saved = Le choix du module n’a pas été enregistré : { $error }
 plugins_set_enabled = Activer ou désactiver un module
 
 # draft
-plugins_set_enabled_description = Activer ou désactiver un module pendant l’exécution et retenir ce choix ; fenêtre ouverte, la fin est signalée par un réveil et par `plugins.list`
+plugins_set_enabled_description = Cocher ou décocher un module pendant l’exécution et retenir ce choix ; il n’est activé que tant que son groupe l’est aussi (`plugins.set_group`) ; fenêtre ouverte, la fin est signalée par un réveil et par `plugins.list`
 
 # draft
 plugins_set_group = Activer ou désactiver un groupe de modules
@@ -2443,6 +2464,12 @@ registry_reopen_not_below = { $path } ne désigne aucun dossier à l’intérieu
 
 # draft
 registry_tags = Étiquettes
+
+# draft
+roots_title = Dossiers
+    .gender = masculine
+    .definite = Dossiers
+    .de = de Dossiers
 
 # draft
 settings_apart_own = { $file ->
@@ -2708,6 +2735,9 @@ settings_read_only_link_apart = le { $file ->
 settings_record_needs_id = chaque enregistrement doit avoir un identifiant
 
 # draft
+settings_records_repeat_id = deux enregistrements ont le même identifiant { $id } : les Paramètres donnent un autre identifiant au second, enregistré dès que la liste y est de nouveau modifiée
+
+# draft
 settings_records_share_id = deux enregistrements ont le même identifiant { $id }
 
 # draft
@@ -2745,6 +2775,9 @@ settings_section_documents = Documents
 
 # draft
 settings_section_drag_and_drop = Glisser-déposer
+
+# draft
+settings_section_folders = Volet Dossiers
 
 # draft
 settings_section_git = Git

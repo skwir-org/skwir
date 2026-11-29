@@ -157,6 +157,9 @@ document_worker_stopped = le programme auxiliaire de documents s’est arrêté 
 document_worker_timed_out = le programme auxiliaire de documents a dépassé le délai imparti
 
 # draft
+exec_backslash = une barre oblique inverse hors des guillemets garde tel quel le caractère qui la suit : mettez entre guillemets un chemin qui contient des barres obliques inverses, ou écrivez chaque barre oblique inverse sous la forme \\
+
+# draft
 exec_code_alone = `{ $code }` représente plusieurs fichiers, il forme donc un argument à lui seul
 
 # draft
@@ -483,6 +486,9 @@ media_frame_slot = réserver la mémoire des images de la vidéo
 
 # draft
 media_missing_plugin = Lire ceci demande un greffon GStreamer qui n’est pas installé : { $what }. Les jeux de greffons GStreamer « bad » et « ugly » apportent la plupart des formats.
+
+# draft
+media_missing_plugin_carried = Skwir ne peut pas lire ceci : il manque { $what } au GStreamer fourni avec Skwir.
 
 # draft
 media_worker_exited = le programme auxiliaire vidéo s’est arrêté

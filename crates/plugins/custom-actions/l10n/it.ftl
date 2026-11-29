@@ -151,6 +151,12 @@ custom_actions_found_description = Le azioni che Dolphin, Nemo, Thunar e Nautilu
 custom_actions_found_description_more = Vengono lette solo le tue, dove ogni gestore di file le conserva; quella che chiede ciò che Skwir non sa fare è elencata con il motivo.
 
 # draft
+custom_actions_found_expands = il suo comando contiene { $character } tra virgolette doppie, dove una shell lo interpreta e Skwir no
+
+# draft
+custom_actions_found_first_only = compare per più elementi ma riceve solo il primo
+
+# draft
 custom_actions_found_follow = Leggi o no le azioni di un altro gestore di file
 
 # draft
@@ -287,6 +293,9 @@ custom_actions_off = L’azione { $action } è disattivata
 
 # draft
 custom_actions_off_data = I gestori di file le cui azioni non vengono lette: dolphin, nemo, thunar, nautilus
+
+# draft
+custom_actions_output_too_much = nel complesso le sue esecuzioni hanno scritto più di { $size }, troppo per copiarlo
 
 # draft
 custom_actions_plugin_description = I tuoi programmi, eseguiti su ciò che è scelto dal suo menu, dalla tavolozza o da una scorciatoia

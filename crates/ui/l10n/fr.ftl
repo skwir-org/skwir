@@ -1309,6 +1309,9 @@ commands_focus_sidebar = Aller à la barre latérale
 commands_focus_sidebar_description = Donner le clavier à la barre latérale
 
 # draft
+commands_folders_hide = Masquer dans Dossiers
+
+# draft
 commands_form_complete = Compléter le dossier
 
 # draft
@@ -2555,6 +2558,12 @@ commands_timeline_subtree = Chronologie : avec les sous-dossiers
 
 # draft
 commands_timeline_subtree_description = Compter aussi les fichiers des sous-dossiers
+
+# draft
+commands_toggle_folders = Afficher ou masquer le volet Dossiers
+
+# draft
+commands_toggle_folders_description = Afficher ou masquer l’arborescence des dossiers sous les emplacements
 
 # draft
 commands_toggle_preview = Afficher ou masquer l’aperçu
@@ -3990,6 +3999,9 @@ keymap_flag_filtered = filtré par nom
 
 # draft
 keymap_flag_folder = dans un dossier
+
+# draft
+keymap_flag_folders = dans le volet Dossiers
 
 # draft
 keymap_flag_labelling = quand les liens portent des repères
@@ -5511,6 +5523,9 @@ palette_text_size_files_reset = Texte des fichiers : 100 %
 palette_timeline = Chronologie
 
 # draft
+palette_toggle_folders = Afficher ou masquer le volet Dossiers
+
+# draft
 palette_toggle_preview = Afficher ou masquer l’aperçu
 
 # draft
@@ -6767,6 +6782,15 @@ records_keyring_kept = Le trousseau a gardé un secret de l’enregistrement ret
 records_keyring_label = skwir : { $record } ({ $setting })
 
 # draft
+records_keyring_not_forgotten = Le trousseau n’a pas oublié le secret : { $error }
+
+# draft
+records_keyring_not_given_back = Le trousseau a gardé un secret d’un enregistrement non sauvegardé : { $error }
+
+# draft
+records_keyring_unread = Le trousseau n’a pas dit ce qu’il garde : { $error }
+
+# draft
 records_none_found = Rien de trouvé
 
 # draft
@@ -7415,6 +7439,15 @@ settings_folder_preview_names_description = Les fichiers recherchés, le premier
 settings_folder_preview_names_description_more = La casse est ignorée. Un dossier est montré par le fichier du premier nom qu’il contient dont Skwir peut afficher l’aperçu ; un fichier dont il ne peut pas afficher l’aperçu est passé au profit du suivant trouvé.
 
 # draft
+settings_folders_everywhere = Rouvrir les dossiers des autres disques et des serveurs
+
+# draft
+settings_folders_everywhere_description = Au démarrage, rouvrir aussi les dossiers laissés ouverts dans le volet Dossiers sur d’autres disques et sur des serveurs déjà connectés.
+
+# draft
+settings_folders_everywhere_description_more = Les lire peut réveiller des disques en veille. Désactivé, ils reviennent repliés et se rouvrent comme ils avaient été laissés dès que leur disque ou leur serveur est ouvert.
+
+# draft
 settings_font = Police
 
 # draft
@@ -7839,7 +7872,10 @@ settings_plugins_group_count = { $on ->
     }
 
 # draft
-settings_plugins_group_lacks = { $purposes } : installer { $program }
+settings_plugins_group_lacks = { $program } introuvable — { $purposes }
+
+# draft
+settings_plugins_group_lacks_one_of = { $programs } introuvables — { $purposes } : installez-en un
 
 # draft
 settings_plugins_new = Nouveau
@@ -8294,6 +8330,12 @@ sidebar_eject = Éjecter { FORM($place, case: "definite") }
 
 # draft
 sidebar_fold = Replier
+
+# draft
+sidebar_folders = Dossiers
+
+# draft
+sidebar_folders_fold_all = Tout replier
 
 # draft
 sidebar_hid = { GENDER($place) ->
