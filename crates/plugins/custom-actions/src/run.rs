@@ -395,7 +395,7 @@ fn until_ended(
     app: &App,
     asked: &Asked,
     runs: &[Vec<OsString>],
-    told: &[(&'static str, OsString)],
+    told: &Variables,
     task: &skwir_core::task::Task,
 ) -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -519,10 +519,10 @@ fn reached(app: &App, dir: &Path, cancel: &CancelToken) -> anyhow::Result<()> {
 /// What an action's runs are told beside their arguments (`Action::told`):
 /// Nautilus's variables, as Nautilus sets them for its scripts, each path
 /// and address followed by a newline. One that would pass
-/// [`ONE_VARIABLE`] (a selection of a thousand files or so) is left out:
+/// [`ONE_VARIABLE`] (a selection of a thousand files or so) is told unset:
 /// the arguments still name every file, and a script reading the
-/// variable finds it unset, as Nautilus leaves it for what is not local.
-fn variables(asked: &Asked) -> Arc<[(&'static str, OsString)]> {
+/// variable finds none, as Nautilus leaves it for what is not local.
+fn variables(asked: &Asked) -> Arc<Variables> {
     match asked.action.told {
         Told::Arguments => Arc::new([]),
         Told::Nautilus => {
@@ -542,26 +542,35 @@ fn variables(asked: &Asked) -> Arc<[(&'static str, OsString)]> {
                 ),
             ];
             told.into_iter()
-                .filter(|(name, value)| {
-                    name.len() + value.as_encoded_bytes().len() + 2 <= ONE_VARIABLE
+                .map(|(name, value)| {
+                    let fits = name.len() + value.as_encoded_bytes().len() + 2 <= ONE_VARIABLE;
+                    (name, fits.then_some(value))
                 })
                 .collect()
         }
     }
 }
 
+/// What a run is told beside its arguments, by name: a value, or none,
+/// the variable then unset, whatever skwir's own environment holds (skwir
+/// started from a Nautilus script holds the selection Nautilus had).
+type Variables = [(&'static str, Option<OsString>)];
+
 /// One run's command: `program` given `args` in `dir`, told `told`.
 fn command_of(
     program: &OsStr,
     args: &[OsString],
     dir: &Path,
-    told: &[(&'static str, OsString)],
+    told: &Variables,
 ) -> std::process::Command {
     let mut command = process::command(program);
-    command
-        .args(args)
-        .current_dir(dir)
-        .envs(told.iter().map(|(key, value)| (*key, value)));
+    command.args(args).current_dir(dir);
+    for (name, value) in told {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
     command
 }
 
@@ -570,7 +579,7 @@ fn command_of(
 fn run_to_end(
     dir: &Path,
     argv: &[OsString],
-    told: &[(&'static str, OsString)],
+    told: &Variables,
     cancel: &CancelToken,
 ) -> anyhow::Result<()> {
     let Some((program, rest)) = argv.split_first() else {
@@ -591,7 +600,7 @@ fn start_in_turns(
     app: &App,
     asked: &Asked,
     runs: Vec<Vec<OsString>>,
-    told: Arc<[(&'static str, OsString)]>,
+    told: Arc<Variables>,
     cancel: &CancelToken,
 ) {
     let start = Start {
@@ -614,7 +623,7 @@ struct Start {
     app: std::sync::Weak<App>,
     action: Action,
     dir: PathBuf,
-    told: Arc<[(&'static str, OsString)]>,
+    told: Arc<Variables>,
     queue: Arc<parking_lot::Mutex<Queue>>,
     cancel: CancelToken,
 }
@@ -732,7 +741,7 @@ fn output(
     app: &App,
     asked: &Asked,
     runs: Vec<Vec<OsString>>,
-    told: &[(&'static str, OsString)],
+    told: &Variables,
     task: &skwir_core::task::Task,
 ) -> anyhow::Result<String> {
     let cancel = task.cancel_token();

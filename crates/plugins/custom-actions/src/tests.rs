@@ -823,6 +823,14 @@ fn a_nautilus_variable_too_long_is_left_out_and_the_script_runs() {
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // As skwir started from a Nautilus script holds the selection it had:
+    // what is left out is unset, never this. One test per process under
+    // nextest, before any thread of the app: setting it is sound here.
+    #[allow(unsafe_code)]
+    unsafe {
+        std::env::set_var("NAUTILUS_SCRIPT_SELECTED_FILE_PATHS", "/inherited\n");
+        std::env::set_var("NAUTILUS_SCRIPT_SELECTED_URIS", "file:///inherited\n");
+    }
     let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
     let plugin = Arc::new(CustomActionsPlugin::reading(others::Dirs {
         data: tmp.path().join("data"),
@@ -847,7 +855,7 @@ fn a_nautilus_variable_too_long_is_left_out_and_the_script_runs() {
             String::new(),
             skwir_platform::uri::file_uri(&dir),
         ],
-        "every file an argument; the paths and addresses unset, the folder's told"
+        "every file an argument; the paths and addresses unset, not inherited; the folder's told"
     );
 }
 
