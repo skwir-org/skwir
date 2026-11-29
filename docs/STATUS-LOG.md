@@ -25300,5 +25300,11 @@ night in the main tree, after the session working on issue #19.
   shown and opened as left; the roots' icons; Ctrl+H in the files
   showing a hidden folder in the tree; a root's menu and its Hide from
   Folders. `just check-cross` (Windows and macOS clippy).
+- **Found in the window, fixed** (`de9ff67d`): a root hidden came back
+  after a restart (the shape was kept only at its other changes; the
+  sync now keeps it once the tree's opened folders or chosen roots
+  change), and Ctrl+1 to 3 in the tree switched the tree itself to
+  another view (a view's keys now act on the files). Both checked again
+  in the window.
 - **Not run:** `release-check`, the Wine tests, `a11y-check`; macOS and
   Windows compiled only.
