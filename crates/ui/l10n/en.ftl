@@ -6055,6 +6055,9 @@ records_none_match = Nothing matches { $filter }
 # A list of records in the settings that the user fills (tile servers) is empty.
 records_none_yet = None yet
 
+# Said once the Settings dialog was closed while the desktop's keyring kept a record's secret (a password): the record (its name, as the user wrote it) was not added to or changed in the setting's list (setting: Tile servers); error is why.
+records_not_saved_closed = { $record } was not saved in { $setting }: { $error }
+
 # A button of a record in a list of the settings (a tile server): take it out.
 records_remove = Remove
 

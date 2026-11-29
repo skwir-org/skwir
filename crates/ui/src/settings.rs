@@ -3922,8 +3922,9 @@ pub struct SettingsView {
     >,
     /// What the dialog subscribed to once open (a list's filter).
     kept: Vec<Subscription>,
-    /// What keyring jobs came back with, for `sync`.
-    pub(crate) keyring: Arc<Mutex<Vec<crate::settings_records::KeyringDone>>>,
+    /// What keyring jobs came back with, for `sync`; kept without it once
+    /// the dialog is closed.
+    pub(crate) keyring: crate::settings_records::KeyringDones,
     /// What records' forms came back with, from the threads waiting for
     /// them (`settings_records::FormDone`).
     pub(crate) record_forms: Arc<Mutex<Vec<crate::settings_records::FormDone>>>,
@@ -4057,6 +4058,7 @@ impl SettingsView {
             .unwrap_or_default()
             .into_iter()
             .collect();
+        let keyring = crate::settings_records::KeyringDones::new(&app);
         let mut view = SettingsView {
             plugins: app.plugins.list(),
             settings_revision: app.settings.revision(),
@@ -4085,7 +4087,7 @@ impl SettingsView {
             records_unfolded: std::collections::BTreeSet::new(),
             parsed_records: std::cell::RefCell::default(),
             kept: Vec::new(),
-            keyring: Arc::default(),
+            keyring,
             record_forms: Arc::default(),
             submenus_named: None,
             root: cx.focus_handle(),
