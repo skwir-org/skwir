@@ -224,7 +224,9 @@ fn made(
                 // As a terminal application's does (`Terminal=true`).
                 keeps_terminal: false,
                 group: Group::Open,
-                submenu,
+                // A name of its file manager's, never the id of one of the
+                // menu's (`@Tools` is kept as `@@Tools`).
+                submenu: submenu.map(|name| skwir_core::settings::submenu_typed(&name)),
                 enabled: true,
                 told: match manager {
                     Manager::Nautilus => Told::Nautilus,
@@ -877,6 +879,7 @@ mod tests {
         let scripts = dirs.data.join("nautilus/scripts");
         write(&scripts.join("Shout"), "#!/bin/sh\n", true);
         write(&scripts.join("Tools/Weigh"), "#!/bin/sh\n", true);
+        write(&scripts.join("@Tools/Tally"), "#!/bin/sh\n", true);
         write(&scripts.join("notes.txt"), "not a script", false);
 
         let found = found(&dirs);
@@ -898,6 +901,7 @@ mod tests {
                 "Open Terminal Here",
                 "First",
                 "Pair",
+                "Tally",
                 "Shout",
                 "Weigh"
             ],
@@ -990,6 +994,15 @@ mod tests {
         assert!(
             get("Pair").unwrap_err().contains("first of them alone"),
             "for several, given one: left out"
+        );
+
+        // A folder's name of `@`, kept as a name of the user's, no id of
+        // one of the menu's submenus.
+        let tally = get("Tally").unwrap();
+        assert_eq!(tally.submenu.as_deref(), Some("@@Tools"));
+        assert_eq!(
+            skwir_core::settings::submenu_named("@@Tools"),
+            Some("@Tools")
         );
 
         let weigh = get("Weigh").unwrap();
