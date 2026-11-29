@@ -1638,6 +1638,16 @@ impl Shell {
         if hidden != hidden_here {
             self.app.set_hidden_shown(folders, hidden);
         }
+        // The files went elsewhere by another way (a click in them, Back,
+        // the address): the tree's next move is a step of their history of
+        // its own, not one with the move before (ADR-154, 7).
+        let elsewhere = match (&self.folders_followed, &shown) {
+            (Some(followed), Some(shown)) => !followed.same_place(shown),
+            _ => true,
+        };
+        if elsewhere {
+            self.folders_walking = false;
+        }
         if !self.folders_follow && self.folders_followed == shown {
             return;
         }
@@ -3361,10 +3371,8 @@ impl Shell {
     }
 
     /// What is asked while the Folders pane has the keyboard, or is the
-    /// pane being drawn (ADR-154, 2 and 7): `open` shows the folder
-    /// chosen there in the files, what goes somewhere (Back, Up, an
-    /// address) goes in the files, a `ui.*` command acts on it, anything
-    /// else names it. Whether it was carried out here.
+    /// pane being drawn (ADR-154, 2 and 7), carried out where
+    /// `from_folders` says. Whether it was carried out here.
     fn asked_from_folders(
         &mut self,
         name: &str,
@@ -3381,94 +3389,54 @@ impl Shell {
         else {
             return false;
         };
-        if name == "open" {
-            self.show_from_folders(folders, false, window, cx);
-            return true;
-        }
-        // Hidden files are the files' to show, which the Folders pane
-        // follows (ADR-154, 5).
-        let files_own = matches!(name, "toggle_hidden" | "show_companions");
-        // Where to go, and the tabs, windows and split: the files', which
-        // a tab's pane makes or shows (a split made from the tree would
-        // show its roots).
-        let goes = files_own
-            || self.app.commands.get(name).is_some_and(|spec| {
-                matches!(
-                    spec.topic,
-                    skwir_core::command::Topic::Go | skwir_core::command::Topic::Tabs
-                )
-            });
-        if goes {
-            // In the files: the window's active pane. A `ui.*` one runs
-            // as the files' (`run`, whose pane they are once the tree's
-            // `with_pane` is not around it).
+        let spec = self.app.commands.get(name);
+        let route = from_folders(name, spec.as_ref());
+        if route != FromFolders::TreeUi || name != "ui.cursor" {
             self.folders_walking = false;
-            let files = self.window_pane();
-            if name.starts_with("ui.") {
+        }
+        let named = |args: &mut serde_json::Value, pane: PaneId| {
+            if spec.as_ref().is_some_and(|spec| spec.accepts("pane")) {
+                if args.is_null() {
+                    *args = serde_json::json!({});
+                }
+                if let Some(map) = args.as_object_mut() {
+                    map.insert("pane".into(), serde_json::json!(pane));
+                }
+            }
+        };
+        match route {
+            FromFolders::Shows => {
+                self.show_from_folders(folders, false, window, cx);
+                true
+            }
+            FromFolders::FilesUi | FromFolders::TreeUi => {
+                let pane = if route == FromFolders::FilesUi {
+                    self.window_pane()
+                } else {
+                    folders
+                };
                 let args = args.clone();
-                self.with_pane(files, |this| {
+                self.with_pane(pane, |this| {
                     if this.admit(name, &args, window, cx) {
                         this.carry_out(name, args, window, cx);
                     }
                 });
-                return true;
-            }
-            if let Some(map) = args.as_object_mut()
-                && self
-                    .app
-                    .commands
-                    .get(name)
-                    .is_some_and(|spec| spec.accepts("pane"))
-            {
-                map.insert("pane".into(), serde_json::json!(files));
-            }
-            return false;
-        }
-        // How the files are shown is the files' own: the tree is the Tree
-        // view and no other (ADR-154, 6).
-        if matches!(
-            name,
-            "ui.view" | "ui.view_button" | "ui.columns" | "ui.columns_reset"
-        ) {
-            let files = self.window_pane();
-            let args = args.clone();
-            self.with_pane(files, |this| {
-                if this.admit(name, &args, window, cx) {
-                    this.carry_out(name, args, window, cx);
+                if route == FromFolders::TreeUi && name == "ui.cursor" {
+                    self.show_from_folders(folders, true, window, cx);
                 }
-            });
-            return true;
-        }
-        if name.starts_with("ui.") {
-            let moves = name == "ui.cursor";
-            let args = args.clone();
-            self.with_pane(folders, |this| {
-                if this.admit(name, &args, window, cx) {
-                    this.carry_out(name, args, window, cx);
-                }
-            });
-            if moves {
-                self.show_from_folders(folders, true, window, cx);
-            } else {
-                self.folders_walking = false;
+                true
             }
-            return true;
-        }
-        self.folders_walking = false;
-        if self
-            .app
-            .commands
-            .get(name)
-            .is_some_and(|spec| spec.accepts("pane"))
-        {
-            if args.is_null() {
-                *args = serde_json::json!({});
+            // Named here: none named would be the tree, by `name_pane`
+            // inside a menu of the tree (`with_pane`).
+            FromFolders::Files => {
+                named(args, self.window_pane());
+                false
             }
-            if let Some(map) = args.as_object_mut() {
-                map.insert("pane".into(), serde_json::json!(folders));
+            FromFolders::Tree => {
+                named(args, folders);
+                false
             }
         }
-        false
     }
 
     /// Show in the files the one folder selected in the Folders pane
@@ -6190,6 +6158,64 @@ impl Shell {
     }
 }
 
+/// Where a command asked from the Folders pane is carried out (ADR-154,
+/// 2 and 7): `from_folders`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FromFolders {
+    /// `open`: the one folder chosen there shown in the files.
+    Shows,
+    /// A `ui.*` command of the files, run as theirs (`with_pane`).
+    FilesUi,
+    /// A core command of the files, given their pane.
+    Files,
+    /// A `ui.*` command of the tree, run as its own.
+    TreeUi,
+    /// Anything else: given the tree as its pane.
+    Tree,
+}
+
+/// Where `name` (its command `spec`), asked from the Folders pane, is
+/// carried out. The files' are where to go, the tabs, windows and split
+/// (`Topic::Go`, `Topic::Tabs`: a split or a tab made from the tree would
+/// show its roots), hidden files (which the tree follows), how the files
+/// are shown (the views, their columns, Usage) and the address field and
+/// its bars (a search, a filter, their pills, the Quick filters), which
+/// the tree does not draw. What takes the entries it acts on from the
+/// pane's selection (`ids`, `entries`: Open in New Tab, Open in New
+/// Window) takes the tree's, as the middle button's tab does; so does
+/// every other command, and a `ui.*` one runs as the tree's.
+fn from_folders(name: &str, spec: Option<&skwir_core::command::CommandSpec>) -> FromFolders {
+    use skwir_core::command::Topic;
+    let ui = name.starts_with("ui.");
+    if name == "open" {
+        return FromFolders::Shows;
+    }
+    let files_shown = matches!(
+        name,
+        "toggle_hidden"
+            | "show_companions"
+            | "ui.view"
+            | "ui.view_button"
+            | "ui.columns"
+            | "ui.columns_reset"
+            | "ui.usage_mode"
+            | "ui.search"
+            | "ui.filter"
+            | "ui.search_chip"
+            | "ui.quick_filters"
+    );
+    let goes = spec.is_some_and(|spec| {
+        matches!(spec.topic, Topic::Go | Topic::Tabs)
+            && (ui || !(spec.accepts("ids") || spec.accepts("entries")))
+    });
+    match (files_shown || goes, ui) {
+        (true, true) => FromFolders::FilesUi,
+        (true, false) => FromFolders::Files,
+        (false, true) => FromFolders::TreeUi,
+        (false, false) => FromFolders::Tree,
+    }
+}
+
 /// What `ui.copy_text` and `ui.compare_copied` say they copy or compare
 /// (`what`): words as their data, or text as its caller wrote it.
 fn copied_what(args: &serde_json::Value) -> Option<Words> {
@@ -6429,6 +6455,34 @@ fn renamed_said(unhid: Option<String>, left_out: &[String], filtered: bool) -> O
 #[cfg(test)]
 mod tests {
     use skwir_core::words::Words;
+
+    /// What is asked from the Folders pane is carried out where it means
+    /// something (ADR-154, 2 and 7): Open in New Tab and in New Window on
+    /// the tree's selection, as the middle button's tab; where to go, a new
+    /// tab and hidden files in the files; a search or a filter in the
+    /// files' address field, which the tree does not draw; the cursor's
+    /// moves and the prompts in the tree.
+    #[test]
+    fn what_the_folders_pane_asks_is_carried_out_where_it_means_something() {
+        use super::{FromFolders, from_folders};
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let route = |name: &str| from_folders(name, app.commands.get(name).as_ref());
+        assert_eq!(route("open"), FromFolders::Shows);
+        for name in ["tab.open", "window.open", "select_all", "expand"] {
+            assert_eq!(route(name), FromFolders::Tree, "{name}");
+        }
+        for name in ["up", "navigate", "tab.new", "window.new", "toggle_hidden"] {
+            assert_eq!(route(name), FromFolders::Files, "{name}");
+        }
+        for name in ["ui.search", "ui.filter", "ui.view", "ui.split"] {
+            assert_eq!(route(name), FromFolders::FilesUi, "{name}");
+        }
+        for name in ["ui.cursor", "ui.rename_prompt", "ui.mkdir_prompt"] {
+            assert_eq!(route(name), FromFolders::TreeUi, "{name}");
+        }
+    }
     /// A reveal waits ten seconds at most, never acting after; the time
     /// it cannot look (its tab not shown, its folder held back whole) does
     /// not count; its location left, it goes.

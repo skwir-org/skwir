@@ -411,11 +411,12 @@ const BINDINGS: &[(&str, &str, Option<&str>)] = &[
     // Where the location takes files out without deleting them (a tag,
     // the shelf), Delete does that instead (`take_out`, the shell's).
     // Where files from many folders are listed, the folder one is in, as
-    // Nautilus's Open Item Location.
+    // Nautilus's Open Item Location: never the Folders pane's tree, whose
+    // folders are each in the one above (ADR-154).
     (
         "secondary-alt-o",
         "show_in_folder",
-        Some("pane single !folder !place !restores"),
+        Some("pane single !folder !place !restores !folders"),
     ),
     ("delete", "trash", Some("pane selection !refs !restores")),
     ("delete", "take_out", Some("pane selection refs")),
@@ -532,7 +533,7 @@ fn menu() -> Vec<MenuRow> {
                 note = "A context menu's item, where files of many folders are listed (a search): shows the file in the folder it is in."
             ),
             "show_in_folder",
-            Some("single !folder !place !restores"),
+            Some("single !folder !place !restores !folders"),
             3,
             "folder",
         ),
