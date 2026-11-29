@@ -79,7 +79,7 @@ pub fn items(actions: &[Action]) -> Vec<MenuItem> {
         let mut item = MenuItem::new(
             "context",
             title.clone(),
-            "command",
+            "",
             action.group.order(),
             invocation,
         )
@@ -92,13 +92,7 @@ pub fn items(actions: &[Action]) -> Vec<MenuItem> {
             let invocation = Invocation::new("ui.preview_invoke")
                 .with("command", crate::RUN)
                 .with("args", serde_json::json!({ "action": action.id }));
-            let mut item = MenuItem::new(
-                "preview",
-                title,
-                "command",
-                action.group.order(),
-                invocation,
-            );
+            let mut item = MenuItem::new("preview", title, "", action.group.order(), invocation);
             if !shown.is_empty() {
                 item = item.when(&shown);
             }
