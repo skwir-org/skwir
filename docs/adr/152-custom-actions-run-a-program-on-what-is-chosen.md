@@ -206,7 +206,11 @@ At the user's asking, what was left for later:
   closed with the program; kept open, PowerShell (`pwsh` where
   installed) left open, given the call as an encoded command, each
   argument a literal string, so no command line or shell reads a name
-  (`cmd /k` would). macOS still runs none.
+  (`cmd /k` would). macOS still runs none. (Amended the next morning:
+  PowerShell only starts the program, at the path its name is found at,
+  with the command line std's `Command` gives it, a batch file's through
+  `cmd` quoted as std quotes it: `& 'name'` ran PowerShell's own `sort`
+  or `diff`, and let `cmd` read a batch file's `R&D.txt`.)
 - **Submenu** suggests the context menu's own submenus beside the
   user's (Open With, Compress, Tags…), kept by id (`@open_with`) and said
   by the menu; the action joins it by its id alone

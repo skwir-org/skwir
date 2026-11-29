@@ -232,17 +232,41 @@ mod script {
 /// shell, so that what it wrote can be read. On Unix, an interactive
 /// `$SHELL` after it, wrapped in `/bin/sh` whatever the user's shell
 /// speaks. On Windows, PowerShell (`pwsh` where installed) left open
-/// (`-NoExit`), given the call as an encoded command, each argument a
-/// literal string: no command line or shell reads a name (`a&calc.txt`,
-/// `%PATH%`), as `cmd /k` would.
+/// (`-NoExit`), given as an encoded command a script that starts the
+/// program as a run without PowerShell starts it ([`windows_start`]): at
+/// the path its name is found at, never a command of PowerShell's own
+/// (`sort`, `diff`), with the command line std's `Command` would give it,
+/// a batch file's run by `cmd` with every argument quoted and its `%`
+/// kept, so no shell reads a name (`R&D.txt`, `%PATH%`). A batch file's
+/// argument that `cmd` cannot be given (a line break) is run as asked,
+/// not kept open: std refuses it, and says so.
 pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
-        let words: Vec<Vec<u16>> = argv
-            .into_iter()
-            .map(|arg| arg.encode_wide().collect())
-            .collect();
+        let argv: Vec<OsString> = argv.into_iter().collect();
+        let Some((program, given)) = argv.split_first() else {
+            return argv;
+        };
+        // Found as a run without PowerShell finds it: on the path, with
+        // the extensions the system runs (`PATHEXT`).
+        let program = skwir_core::os_path::find_program(program)
+            .map_or_else(|| program.clone(), std::path::PathBuf::into_os_string);
+        let wide = |arg: &OsString| -> Vec<u16> { arg.encode_wide().collect() };
+        let given: Vec<Vec<u16>> = given.iter().map(wide).collect();
+        let cmd = std::env::var_os("SystemRoot").map_or_else(
+            || OsString::from("cmd.exe"),
+            |root| {
+                std::path::Path::new(&root)
+                    .join("System32")
+                    .join("cmd.exe")
+                    .into_os_string()
+            },
+        );
+        let Some((application, arguments)) = windows_start(&wide(&program), &given, &wide(&cmd))
+        else {
+            return argv;
+        };
         let shell = skwir_core::os_path::find_program("pwsh").map_or_else(
             || OsString::from("powershell.exe"),
             std::path::PathBuf::into_os_string,
@@ -252,7 +276,7 @@ pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString
             "-NoLogo".into(),
             "-NoExit".into(),
             "-EncodedCommand".into(),
-            encoded_command(&powershell_call(&words)).into(),
+            encoded_command(&powershell_start(&application, &arguments)).into(),
         ]
     }
     #[cfg(not(windows))]
@@ -268,29 +292,175 @@ pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString
     }
 }
 
-/// PowerShell's call of `words` (UTF-16, the program first): `& 'program'
-/// 'argument'`, each a single-quoted string, which PowerShell reads
-/// literally, a quote in it doubled; the typographic ones it takes for
-/// quotes too (‘ ’ ‚ ‛) are doubled alike.
+/// What starts `program` (UTF-16, as found) with `args` on Windows as
+/// std's `Command` starts it: the application, and the arguments of its
+/// command line. Each argument is quoted as a program's C runtime reads it
+/// back (std's `append_arg`). A batch file (`.bat`, `.cmd`) is run by
+/// `cmd` (`cmd_exe`), which reads its line as a shell: there every
+/// argument holding anything but letters, digits and `#$*+-./:?@\_` is
+/// quoted, a quote doubled, and each `%` followed by `%cd:~,%`, which
+/// expands to nothing, so no `%VAR%` is expanded (std's `make_bat_command_line`,
+/// its fix of CVE-2024-24576). None for what std refuses a batch file: a
+/// line break in an argument, which would cut the line, or a name that
+/// holds a quote or ends with `\`.
 #[cfg_attr(
     not(windows),
     allow(dead_code, reason = "Windows' alone, tested everywhere")
 )]
-fn powershell_call(words: &[Vec<u16>]) -> Vec<u16> {
-    let is_quote = |unit: u16| matches!(unit, 0x27 | 0x2018 | 0x2019 | 0x201A | 0x201B);
-    let mut call: Vec<u16> = "&".encode_utf16().collect();
-    for word in words {
-        call.push(u16::from(b' '));
-        call.push(0x27);
-        for &unit in word {
-            if is_quote(unit) {
-                call.push(unit);
+fn windows_start(
+    program: &[u16],
+    args: &[Vec<u16>],
+    cmd_exe: &[u16],
+) -> Option<(Vec<u16>, Vec<u16>)> {
+    let unit = |c: char| u16::try_from(u32::from(c)).unwrap_or(0);
+    let batch = {
+        let lower: Vec<u16> = program
+            .iter()
+            .map(|&u| {
+                if (0x41..=0x5A).contains(&u) {
+                    u + 0x20
+                } else {
+                    u
+                }
+            })
+            .collect();
+        lower.ends_with(&".bat".encode_utf16().collect::<Vec<_>>())
+            || lower.ends_with(&".cmd".encode_utf16().collect::<Vec<_>>())
+    };
+    let mut line: Vec<u16> = Vec::new();
+    if !batch {
+        for (at, arg) in args.iter().enumerate() {
+            if at > 0 {
+                line.push(unit(' '));
             }
-            call.push(unit);
+            append_arg(&mut line, arg);
         }
-        call.push(0x27);
+        return Some((program.to_vec(), line));
     }
-    call
+    if program.contains(&unit('"')) || program.last() == Some(&unit('\\')) {
+        return None;
+    }
+    line.extend("/e:ON /v:OFF /d /c \"\"".encode_utf16());
+    line.extend_from_slice(program);
+    line.push(unit('"'));
+    for arg in args {
+        if arg.contains(&unit('\r')) || arg.contains(&unit('\n')) {
+            return None;
+        }
+        line.push(unit(' '));
+        append_bat_arg(&mut line, arg);
+    }
+    line.push(unit('"'));
+    Some((cmd_exe.to_vec(), line))
+}
+
+/// `arg` on a command line as a C runtime reads it back: quoted when empty
+/// or holding a space or a tab, a quote escaped, and the backslashes
+/// before a quote doubled (std's `append_arg`).
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "Windows' alone, tested everywhere")
+)]
+fn append_arg(line: &mut Vec<u16>, arg: &[u16]) {
+    let (space, tab, quote, backslash) = (0x20, 0x09, 0x22, 0x5C);
+    let quoted = arg.is_empty() || arg.iter().any(|&u| u == space || u == tab);
+    if quoted {
+        line.push(quote);
+    }
+    let mut backslashes = 0;
+    for &u in arg {
+        if u == backslash {
+            backslashes += 1;
+        } else {
+            if u == quote {
+                line.extend(std::iter::repeat_n(backslash, backslashes + 1));
+            }
+            backslashes = 0;
+        }
+        line.push(u);
+    }
+    if quoted {
+        line.extend(std::iter::repeat_n(backslash, backslashes));
+        line.push(quote);
+    }
+}
+
+/// `arg` on a batch file's line, which `cmd` reads (std's
+/// `append_bat_arg`): quoted unless only letters, digits and
+/// `#$*+-./:?@\_` (or when empty, or ending with `\`), a quote doubled,
+/// the backslashes before one doubled, and a `%` followed by `%cd:~,%`.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "Windows' alone, tested everywhere")
+)]
+fn append_bat_arg(line: &mut Vec<u16>, arg: &[u16]) {
+    let (quote, backslash, percent) = (0x22, 0x5C, 0x25);
+    let plain = |u: u16| {
+        char::from_u32(u32::from(u)).is_some_and(|c| {
+            !c.is_control()
+                && (!c.is_ascii() || c.is_ascii_alphanumeric() || r"#$*+-./:?@\_".contains(c))
+        })
+    };
+    let quoted = arg.is_empty() || arg.last() == Some(&backslash) || !arg.iter().all(|&u| plain(u));
+    if quoted {
+        line.push(quote);
+    }
+    let mut backslashes = 0;
+    for &u in arg {
+        if u == backslash {
+            backslashes += 1;
+        } else {
+            if u == quote {
+                line.extend(std::iter::repeat_n(backslash, backslashes));
+                line.push(quote);
+            } else if u == percent {
+                line.extend("%%cd:~,".encode_utf16());
+            }
+            backslashes = 0;
+        }
+        line.push(u);
+    }
+    if quoted {
+        line.extend(std::iter::repeat_n(backslash, backslashes));
+        line.push(quote);
+    }
+}
+
+/// The script PowerShell runs, then stays open: it starts `application`
+/// with the command line's `arguments` as they are (`UseShellExecute`
+/// off: no shell, its console shared), waits for it, and leaves its
+/// status in `$LASTEXITCODE`. Each is a single-quoted string, which
+/// PowerShell reads literally, a quote in it doubled; the typographic
+/// ones it takes for quotes too (‘ ’ ‚ ‛) are doubled alike.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "Windows' alone, tested everywhere")
+)]
+fn powershell_start(application: &[u16], arguments: &[u16]) -> Vec<u16> {
+    let literal = |text: &[u16]| {
+        let is_quote = |unit: u16| matches!(unit, 0x27 | 0x2018 | 0x2019 | 0x201A | 0x201B);
+        let mut quoted = vec![0x27];
+        for &unit in text {
+            if is_quote(unit) {
+                quoted.push(unit);
+            }
+            quoted.push(unit);
+        }
+        quoted.push(0x27);
+        quoted
+    };
+    let mut script: Vec<u16> =
+        "$p = New-Object System.Diagnostics.Process\n$p.StartInfo.FileName = "
+            .encode_utf16()
+            .collect();
+    script.extend(literal(application));
+    script.extend("\n$p.StartInfo.Arguments = ".encode_utf16());
+    script.extend(literal(arguments));
+    script.extend(
+        "\n$p.StartInfo.UseShellExecute = $false\n[void]$p.Start()\n$p.WaitForExit()\n$global:LASTEXITCODE = $p.ExitCode\n"
+            .encode_utf16(),
+    );
+    script
 }
 
 /// `-EncodedCommand`'s argument: the script in UTF-16LE, in base64.
@@ -522,7 +692,7 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{encoded_command, is_mail_uri, is_web_uri, powershell_call};
+    use super::{encoded_command, is_mail_uri, is_web_uri, powershell_start, windows_start};
 
     /// A command a terminal hands to a window and returns from (a Mac's)
     /// is waited for through the script it runs: its status once it
@@ -567,24 +737,199 @@ mod tests {
         assert!(!dir.join("x").exists() && !tmp.path().join("x").exists());
     }
 
-    /// What PowerShell is given to stay open after a program (Windows'
-    /// terminal kept open): each argument a literal string, any quote in
-    /// it doubled, typographic ones too; in UTF-16LE, in base64.
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    /// A command line read back as a program's C runtime reads it (the
+    /// rules `CommandLineToArgvW` follows), for what [`windows_start`]
+    /// writes for a program that is no batch file.
+    fn read_back(line: &str) -> Vec<String> {
+        let mut args = Vec::new();
+        let mut chars = line.chars().peekable();
+        loop {
+            while chars.peek().is_some_and(|c| *c == ' ' || *c == '\t') {
+                chars.next();
+            }
+            if chars.peek().is_none() {
+                return args;
+            }
+            let (mut arg, mut quoted) = (String::new(), false);
+            while let Some(&c) = chars.peek() {
+                if !quoted && (c == ' ' || c == '\t') {
+                    break;
+                }
+                chars.next();
+                match c {
+                    '\\' => {
+                        let mut backslashes = 1;
+                        while chars.peek() == Some(&'\\') {
+                            chars.next();
+                            backslashes += 1;
+                        }
+                        if chars.peek() == Some(&'"') {
+                            arg.extend(std::iter::repeat_n('\\', backslashes / 2));
+                            if backslashes % 2 == 1 {
+                                chars.next();
+                                arg.push('"');
+                            }
+                        } else {
+                            arg.extend(std::iter::repeat_n('\\', backslashes));
+                        }
+                    }
+                    '"' => quoted = !quoted,
+                    c => arg.push(c),
+                }
+            }
+            args.push(arg);
+        }
+    }
+
+    /// A program kept open in Windows' terminal is started at its path with
+    /// the command line std's `Command` gives it: each argument read back
+    /// whole, an empty one and one holding quotes too (PowerShell 5.1
+    /// drops the one and breaks the other); a batch file through `cmd`,
+    /// every argument a shell would read quoted and its `%` kept.
     #[test]
-    fn powershell_is_given_each_argument_as_a_literal() {
-        let words: Vec<Vec<u16>> = [r"C:\a b.exe", "it's", "‘x’ & %PATH% $(calc)"]
-            .iter()
-            .map(|word| word.encode_utf16().collect())
-            .collect();
+    fn a_program_kept_open_on_windows_is_started_as_std_starts_it() {
+        let names = [
+            r"C:\work\R&D.txt",
+            "",
+            "two words",
+            r#"say "hi""#,
+            r"ends\",
+            r"two ends\\",
+            r#"a\"b"#,
+            "100%PATH%",
+        ];
+        let args: Vec<Vec<u16>> = names.iter().map(|n| wide(n)).collect();
+        let cmd = wide(r"C:\Windows\System32\cmd.exe");
+        let (application, line) = windows_start(&wide(r"C:\tools\x.exe"), &args, &cmd).unwrap();
+        assert_eq!(String::from_utf16(&application).unwrap(), r"C:\tools\x.exe");
+        let line = String::from_utf16(&line).unwrap();
+        assert_eq!(read_back(&line), names, "{line}");
         assert_eq!(
-            String::from_utf16(&powershell_call(&words)).unwrap(),
-            r"& 'C:\a b.exe' 'it''s' '‘‘x’’ & %PATH% $(calc)'"
+            line,
+            r#"C:\work\R&D.txt "" "two words" "say \"hi\"" ends\ "two ends\\\\" a\\\"b 100%PATH%"#
         );
-        let dir: Vec<u16> = "dir".encode_utf16().collect();
-        assert_eq!(encoded_command(&dir), "ZABpAHIA");
-        let call = powershell_call(&words[..2]);
+
+        let batch = |program: &str, names: &[&str]| {
+            let args: Vec<Vec<u16>> = names.iter().map(|n| wide(n)).collect();
+            windows_start(&wide(program), &args, &cmd).map(|(app, line)| {
+                (
+                    String::from_utf16(&app).unwrap(),
+                    String::from_utf16(&line).unwrap(),
+                )
+            })
+        };
         assert_eq!(
-            encoded_command(&call),
+            batch(
+                r"C:\tools\Convert It.BAT",
+                &[
+                    r"C:\work\R&D.txt",
+                    "100%PATH%",
+                    "plain-1.txt",
+                    "",
+                    r#"say "hi""#,
+                    r"C:\a dir\"
+                ]
+            ),
+            Some((
+                r"C:\Windows\System32\cmd.exe".to_owned(),
+                concat!(
+                    r#"/e:ON /v:OFF /d /c ""C:\tools\Convert It.BAT" "C:\work\R&D.txt" "#,
+                    r#""100%%cd:~,%PATH%%cd:~,%" plain-1.txt "" "say ""hi""" "C:\a dir\\"""#
+                )
+                .to_owned()
+            ))
+        );
+        assert!(
+            batch(r"C:\t\x.cmd", &["two\nlines"]).is_none(),
+            "cut by cmd"
+        );
+        assert!(batch(r"C:\t\x.cmd", &["plain"]).is_some());
+    }
+
+    /// Where PowerShell is installed (`pwsh`, which runs on Linux and
+    /// macOS too), the script it is given starts the program with each
+    /// argument whole: .NET reads the command line back by the C runtime's
+    /// rules on every system, as the program does on Windows.
+    #[cfg(unix)]
+    #[test]
+    fn powershell_starts_the_program_with_each_argument_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(pwsh) = skwir_core::os_path::find_program("pwsh") else {
+            eprintln!("no pwsh here: nothing to start the script with");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let said = tmp.path().join("said");
+        let program = tmp.path().join("it's a ‘printer’");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\nfor a; do printf '%s\\0' \"$a\"; done > \"$SKWIR_SAID\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let names = [
+            "",
+            "two words",
+            r#"say "hi""#,
+            r"ends\",
+            r"two ends\\",
+            r#"a\"b"#,
+            "100%PATH% & R&D",
+            "it's ‘q’ $(x) `y`",
+        ];
+        let args: Vec<Vec<u16>> = names.iter().map(|n| wide(n)).collect();
+        let (application, line) =
+            windows_start(&wide(program.to_str().unwrap()), &args, &wide("cmd.exe")).unwrap();
+        let status = crate::process::command(pwsh)
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-EncodedCommand",
+            ])
+            .arg(encoded_command(&powershell_start(&application, &line)))
+            .env("SKWIR_SAID", &said)
+            .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+        let got = std::fs::read(&said).unwrap();
+        let got: Vec<&str> = got
+            .split(|&b| b == 0)
+            .map(|arg| std::str::from_utf8(arg).unwrap())
+            .collect();
+        assert_eq!(&got[..got.len() - 1], names);
+    }
+
+    /// What PowerShell is given to stay open after a program (Windows'
+    /// terminal kept open): the program and its command line, each a
+    /// literal string, any quote in it doubled, typographic ones too; in
+    /// UTF-16LE, in base64.
+    #[test]
+    fn powershell_is_given_the_start_as_literals() {
+        let script = powershell_start(
+            &wide(r"C:\it's here\x.exe"),
+            &wide(r#""‘x’ & %PATH% $(calc)""#),
+        );
+        assert_eq!(
+            String::from_utf16(&script).unwrap(),
+            concat!(
+                "$p = New-Object System.Diagnostics.Process\n",
+                r"$p.StartInfo.FileName = 'C:\it''s here\x.exe'",
+                "\n",
+                r#"$p.StartInfo.Arguments = '"‘‘x’’ & %PATH% $(calc)"'"#,
+                "\n$p.StartInfo.UseShellExecute = $false\n[void]$p.Start()\n",
+                "$p.WaitForExit()\n$global:LASTEXITCODE = $p.ExitCode\n",
+            )
+        );
+        assert_eq!(encoded_command(&wide("dir")), "ZABpAHIA");
+        assert_eq!(
+            encoded_command(&wide(r"& 'C:\a b.exe' 'it''s'")),
             "JgAgACcAQwA6AFwAYQAgAGIALgBlAHgAZQAnACAAJwBpAHQAJwAnAHMAJwA="
         );
     }
