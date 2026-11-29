@@ -2071,6 +2071,11 @@ commands_timeline_subtree = Timeline: folders inside
 
 commands_timeline_subtree_description = Count the files of the folders inside too
 
+# An action's name: show or hide the Folders pane, the tree of folders under the sidebar's places (ADR-154).
+commands_toggle_folders = Toggle folders
+
+commands_toggle_folders_description = Show or hide the tree of folders under the places
+
 commands_toggle_preview = Toggle preview
 
 commands_toggle_preview_description = Show or hide the preview in the side panel; the panel stays while Properties is shown
@@ -4806,6 +4811,9 @@ palette_text_size_files_reset = Files text: 100%
 
 palette_timeline = Timeline
 
+# The palette's entry that shows or hides the Folders pane, the tree of folders under the places (ADR-154).
+palette_toggle_folders = Toggle folders
+
 palette_toggle_preview = Toggle preview
 
 palette_toggle_sidebar = Toggle sidebar
@@ -6635,6 +6643,13 @@ settings_folder_preview_names_description = The files looked for, the first firs
 # What a setting's description says after its first sentence, in its tooltip.
 settings_folder_preview_names_description_more = Letter case is ignored. A folder is shown by the file of the first name it holds that Skwir can preview; a file it cannot preview is passed over for the next one found.
 
+settings_folders_everywhere = Reopen folders on other drives and servers
+
+settings_folders_everywhere_description = At startup, also reopen the folders left open in the Folders pane on other drives and on servers already connected.
+
+# What a setting's description says after its first sentence, in its tooltip.
+settings_folders_everywhere_description_more = Reading them may wake sleeping drives. Off, they come back folded and reopen as they were left once their drive or server is opened.
+
 settings_font = Font
 
 settings_font_description = The font of Skwir's menus, lists, bars and dialogs.
@@ -7436,6 +7451,12 @@ sidebar_eject = Eject { $place }
 
 # An item of a sidebar section's menu: hide the places the section holds, its heading left.
 sidebar_fold = Fold
+
+# The heading of the Folders pane, the tree of folders under the sidebar's places (ADR-154).
+sidebar_folders = Folders
+
+# An item of the Folders pane's heading's menu: close every folder opened in its tree (ADR-154).
+sidebar_folders_fold_all = Fold All
 
 # Said after a place was hidden from the sidebar, with Undo. place: its name, quoted, whose gender is not known: where words would agree with it, name it as a place (the place “Docs” hidden).
 sidebar_hid = Hid { $place } from the sidebar

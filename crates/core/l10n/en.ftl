@@ -472,6 +472,9 @@ app_folders_reveal = Show in the Folders pane
 
 app_folders_reveal_description = Open the Folders pane's tree down to a folder and select it
 
+# An error: something asked the Folders pane (the tree of folders under the sidebar's places, ADR-154) to show another location, which only the files do.
+app_folders_shows_roots = the Folders pane shows its roots alone
+
 # An action's name: go again where Back came from.
 app_forward = Forward
 
@@ -2477,6 +2480,9 @@ settings_section_documents = Documents
 
 # A heading of a section of the settings.
 settings_section_drag_and_drop = Drag and drop
+
+# A heading of a section of the settings: the Folders pane, the tree of folders under the sidebar's places (ADR-154).
+settings_section_folders = Folders pane
 
 # A heading of a section of the settings.
 settings_section_git = Git

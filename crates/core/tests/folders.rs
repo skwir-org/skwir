@@ -12,7 +12,7 @@ use skwir_core::command::Invocation;
 use skwir_core::registry::Place;
 use skwir_core::words::Words;
 use skwir_core::workspace::{Pane, PaneId, WindowId};
-use skwir_core::{App, Location};
+use skwir_core::{App, Listing, Location};
 
 fn wait(app: &App, pane: PaneId, what: &str, done: impl Fn(&Pane) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -95,6 +95,20 @@ fn the_folders_pane_is_the_windows_and_no_tabs() {
         "commands naming no pane never reach it"
     );
     assert!(ws.pane(pane).is_some_and(Pane::is_folders));
+    drop(ws);
+    // It shows its roots and nothing else.
+    let went = app.dispatch(&Invocation::with_args(
+        "navigate",
+        &serde_json::json!({ "location": dir.path().to_string_lossy(), "pane": pane }),
+    ));
+    assert!(went.is_err());
+    assert_eq!(
+        app.workspace
+            .read()
+            .pane(pane)
+            .and_then(|p| p.location().cloned()),
+        Some(skwir_core::roots::location(window))
+    );
 }
 
 #[test]
@@ -139,7 +153,7 @@ fn a_file_made_later_is_not_listed_a_folder_is() {
     app.reveal_in_folders(window, Some(&dir.path().join("a/x")));
     wait(&app, pane, "a opened", |p| {
         p.kept(&Location::from_path(dir.path().join("a")))
-            .is_some_and(|l| l.is_complete())
+            .is_some_and(Listing::is_complete)
     });
     std::fs::write(dir.path().join("a/later.txt"), b"l").unwrap();
     std::fs::create_dir(dir.path().join("a/later")).unwrap();
@@ -213,7 +227,7 @@ fn what_waits_opens_once_the_folder_above_is_opened() {
     wait(&app, pane, "a opened as it was left", |p| {
         p.is_expanded(&Location::from_path(dir.path().join("a")))
             && p.kept(&Location::from_path(dir.path().join("a")))
-                .is_some_and(|l| l.is_complete())
+                .is_some_and(Listing::is_complete)
     });
     assert_eq!(drawn(&app, pane), ["Disk", "  a", "    x", "  b"]);
 }
@@ -234,7 +248,7 @@ fn what_is_on_the_mounts_read_anyway_opens_at_once() {
     );
     wait(&app, pane, "a opened", |p| {
         p.kept(&Location::from_path(dir.path().join("a")))
-            .is_some_and(|l| l.is_complete())
+            .is_some_and(Listing::is_complete)
     });
     assert_eq!(drawn(&app, pane), ["Disk", "  a", "    x", "  b"]);
 }

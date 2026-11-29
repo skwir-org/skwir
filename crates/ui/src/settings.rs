@@ -160,6 +160,10 @@ pub const LAUNCH_IN_TAB: &str = "tab";
 /// Where the tabs are listed: the strip above the files, or the sidebar
 /// (`Shell::strip_shown`).
 pub const TABS_AT_KEY: &str = "ui.tabs_at";
+/// Whether a start reopens what the Folders pane had open on every drive
+/// and server already mounted, not only on those a start reads anyway
+/// (ADR-154, 10).
+pub const FOLDERS_EVERYWHERE_KEY: &str = "ui.folders_reopen_everywhere";
 /// `ui.tabs_at`'s value for the sidebar.
 pub const TABS_IN_SIDEBAR: &str = "sidebar";
 /// Whether a folder's trail starts at the root rather than at the
@@ -2306,6 +2310,24 @@ pub fn declare(app: &App) {
         .rename(NARROW_FOLDERS_FORMER_KEY, QUICK_FILTERS_FORMER_KEY);
     app.settings.declare(
         SettingSpec::toggle(
+            FOLDERS_EVERYWHERE_KEY,
+            words!(settings_folders_everywhere = "Reopen folders on other drives and servers"),
+            (
+                words!(
+                    settings_folders_everywhere_description = "At startup, also reopen the folders left open in the Folders pane on other drives and on servers already connected."
+                ),
+                words!(
+                    settings_folders_everywhere_description_more = "Reading them may wake sleeping drives. Off, they come back folded and reopen as they were left once their drive or server is opened.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            false,
+        )
+        .page(page::VIEWS)
+        .section(section::FOLDERS),
+    );
+    app.settings.declare(
+        SettingSpec::toggle(
             GRID_FILL_KEY,
             words!(settings_grid_fill = "Fill thumbnails"),
             (
@@ -3204,6 +3226,7 @@ static BUILTIN: [Builtin; 15] = [
             section::SIZES,
             section::GRID,
             section::LIST_COLUMNS,
+            section::FOLDERS,
             section::THUMBNAILS,
             section::PREVIEWS,
             section::GIT,
@@ -5824,7 +5847,14 @@ mod tests {
         // Thumbnails' are the plugin's, not declared here.
         assert_eq!(
             sections(&specs, &Page::Views),
-            ["Sorting", "Sizes", "Grid", "List columns", "Previews"]
+            [
+                "Sorting",
+                "Sizes",
+                "Grid",
+                "List columns",
+                "Folders pane",
+                "Previews"
+            ]
         );
         // The core's order of folders heads the page of how folders show.
         assert_eq!(

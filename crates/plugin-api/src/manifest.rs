@@ -317,6 +317,8 @@ pub const RESERVED: &[&str] = &[
     "archive",
     "core",
     "exclusions",
+    // The Folders pane's commands (ADR-154).
+    "folders",
     "keyboard",
     "keys",
     "names",

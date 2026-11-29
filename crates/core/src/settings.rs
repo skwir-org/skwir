@@ -158,6 +158,12 @@ pub mod section {
             note = "A heading of a section of the settings."
         )
     });
+    pub const FOLDERS: Section = Section::new("folders", || {
+        crate::words!(
+            settings_section_folders = "Folders pane",
+            note = "A heading of a section of the settings: the Folders pane, the tree of folders under the sidebar's places (ADR-154)."
+        )
+    });
     pub const GRID: Section = Section::new("grid", || {
         crate::words!(
             settings_section_grid = "Grid",

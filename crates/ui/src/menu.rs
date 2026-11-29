@@ -183,6 +183,10 @@ pub struct MenuState {
     /// Settings dialog's Exclusions page, `open_settings_menu`), which learns
     /// that the menu closed, however it did, when this is let go.
     pub(crate) held: Option<std::rc::Rc<()>>,
+    /// The pane it was opened for: what it runs acts there, whichever the
+    /// window's active pane is by then (the Folders pane, ADR-154, is
+    /// never it).
+    pub pane: Option<skwir_core::workspace::PaneId>,
 }
 
 /// Where a menu opened with the Menu key or Shift+F10 is drawn: under the
@@ -259,6 +263,7 @@ impl MenuState {
             keys: Vec::new(),
             scroll: ScrollHandle::new(),
             held: None,
+            pane: None,
         }
     }
 }
@@ -742,7 +747,11 @@ impl Shell {
         if items.is_empty() {
             return None;
         }
-        self.menu = Some(MenuState::open(position, items, window, cx));
+        let mut menu = MenuState::open(position, items, window, cx);
+        // What it runs acts on the pane it was opened for, whichever the
+        // window's active pane is by then (the Folders pane is never it).
+        menu.pane = Some(self.pane);
+        self.menu = Some(menu);
         cx.notify();
         self.menu.as_mut()
     }
@@ -1595,11 +1604,30 @@ impl Shell {
         }
     }
 
+    /// Run `name` as a menu opened for `pane` asks it: as that pane's,
+    /// while the window presents it.
+    fn run_for_menu(
+        &mut self,
+        pane: Option<skwir_core::workspace::PaneId>,
+        name: &str,
+        args: serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match pane.filter(|pane| self.presented_ui(*pane).is_some()) {
+            Some(pane) => {
+                self.with_pane(pane, |this| this.run(name, args, window, cx));
+            }
+            None => self.run(name, args, window, cx),
+        }
+    }
+
     /// Run the row, or open its submenu beside it.
     fn menu_activate(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.as_mut() else {
             return;
         };
+        let pane = menu.pane;
         match row {
             Row::Parent(name) => {
                 menu.rest = None;
@@ -1629,11 +1657,11 @@ impl Shell {
                             *set = on.into();
                         }
                         cx.notify();
-                        self.run(&command.name, args, window, cx);
+                        self.run_for_menu(pane, &command.name, args, window, cx);
                     }
                     _ => {
                         self.close_context_menu(window, cx);
-                        self.run(&command.name, command.args, window, cx);
+                        self.run_for_menu(pane, &command.name, command.args, window, cx);
                     }
                 }
             }

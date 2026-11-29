@@ -2240,6 +2240,20 @@ impl App {
         how: Opening<'_>,
         then: impl FnOnce(&mut crate::workspace::Pane, &Location),
     ) -> anyhow::Result<()> {
+        // The Folders pane shows its window's roots and nothing else
+        // (ADR-154): what goes somewhere from it goes in the files.
+        let folders = self
+            .workspace
+            .read()
+            .pane(pane)
+            .is_some_and(crate::workspace::Pane::is_folders);
+        anyhow::ensure!(
+            !folders || &*location.scheme == crate::roots::SCHEME,
+            words!(
+                app_folders_shows_roots = "the Folders pane shows its roots alone",
+                note = "An error: something asked the Folders pane (the tree of folders under the sidebar's places, ADR-154) to show another location, which only the files do."
+            )
+        );
         let (location, lensed) = self.lensed_in(pane, location, how.lensing);
         // A location kept open beside the pane is shown without opening it.
         self.agent_may_open(&location)?;
@@ -2480,6 +2494,23 @@ impl App {
         }
         self.follow_roots();
         self.wake();
+    }
+
+    /// The roots the Folders pane of `window` shows or hides where the user
+    /// chose, by place key, as its window remembered them (ADR-154, 10).
+    pub fn choose_roots(&self, window: WindowId, shown: std::collections::BTreeMap<String, bool>) {
+        let chose = self
+            .workspace
+            .write()
+            .folders_choice_mut(window)
+            .map(|choice| {
+                let changed = choice.shown != shown;
+                choice.shown = shown;
+                changed
+            });
+        if chose == Some(true) {
+            self.roots_changed();
+        }
     }
 
     /// Show or hide root `key` in the Folders pane of `window` (ADR-154, 4).

@@ -1382,7 +1382,11 @@ impl Shell {
         for f in self.selection_ctx().flags() {
             kc.add(f);
         }
-        if self.is_split() {
+        // The split's keys are its two panes': never the Folders pane's,
+        // which says it is (ADR-154, 2).
+        if self.is_folders(self.pane) {
+            kc.add("folders");
+        } else if self.is_split() {
             kc.add("split");
         }
         // The view shown, by its id: a lens's keys (Usage's) say it.
@@ -1808,6 +1812,22 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The Folders pane is no tab's, never the active pane: the press is
+        // taken as its own, and a click shows its folder in the files
+        // (ADR-154, 7).
+        if self.is_folders(pane) && self.pane != pane {
+            self.with_pane(pane, |this| {
+                this.on_entry_mouse_down(pane, id, ev, window, cx);
+            });
+            let plain = ev.button == MouseButton::Left
+                && ev.click_count == 1
+                && !ev.modifiers.shift
+                && !crate::keymap::secondary(&ev.modifiers);
+            if plain {
+                self.show_from_folders(pane, false, window, cx);
+            }
+            return;
+        }
         self.activate_pane(pane, cx);
         window.focus(&self.ui().focus, cx);
         self.press_collapse = None;
@@ -2437,24 +2457,29 @@ impl Shell {
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     this.activate_pane(pane, cx);
-                    window.focus(&this.ui().focus, cx);
-                    // A row already opened its menu for this click. On the
-                    // background the menu is the folder's: drop the selection
-                    // so the menu, and the commands it runs, are about the
-                    // folder and not about files elsewhere in the list.
-                    let on_row = this
-                        .menu
-                        .as_ref()
-                        .is_some_and(|m| m.position == ev.position);
-                    if !on_row {
-                        this.run(
-                            "select_none",
-                            serde_json::json!({ "pane": pane }),
-                            window,
-                            cx,
-                        );
-                    }
-                    this.open_context_menu(ev.position, window, cx);
+                    // The menu is this pane's, the Folders pane's too, which
+                    // is never the active one (ADR-154).
+                    this.with_pane(pane, |this| {
+                        window.focus(&this.ui().focus, cx);
+                        // A row already opened its menu for this click. On
+                        // the background the menu is the folder's: drop the
+                        // selection so the menu, and the commands it runs,
+                        // are about the folder and not about files
+                        // elsewhere in the list.
+                        let on_row = this
+                            .menu
+                            .as_ref()
+                            .is_some_and(|m| m.position == ev.position);
+                        if !on_row {
+                            this.run(
+                                "select_none",
+                                serde_json::json!({ "pane": pane }),
+                                window,
+                                cx,
+                            );
+                        }
+                        this.open_context_menu(ev.position, window, cx);
+                    });
                 }),
             )
             // A drop beside the rows lands in the folder the pane shows,

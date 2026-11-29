@@ -104,6 +104,14 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
             words!(palette_toggle_sidebar = "Toggle sidebar"),
         ),
         (
+            "ui.toggle_folders",
+            "{}",
+            words!(
+                palette_toggle_folders = "Toggle folders",
+                note = "The palette's entry that shows or hides the Folders pane, the tree of folders under the places (ADR-154)."
+            ),
+        ),
+        (
             "ui.focus_sidebar",
             "{}",
             words!(palette_focus_sidebar = "Focus sidebar"),

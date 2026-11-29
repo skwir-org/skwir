@@ -16,6 +16,7 @@ use skwir_core::SortKey;
 use skwir_core::entry::keys;
 use skwir_core::words;
 use skwir_core::words::Words;
+use skwir_core::workspace::PaneId;
 
 use crate::elements::zoom_wheel::{self, Zoomed};
 use crate::format;
@@ -514,7 +515,12 @@ impl Shell {
         PerColumn(
             COLUMNS
                 .each_ref()
-                .map(|column| self.columns[column.detail] && self.column_applies(column.detail)),
+                // The Folders pane draws names alone (ADR-154, 6).
+                .map(|column| {
+                    self.columns[column.detail]
+                        && self.column_applies(column.detail)
+                        && !self.is_folders(self.pane)
+                }),
         )
     }
 
@@ -1035,9 +1041,18 @@ impl Shell {
     }
 }
 
-/// The triangle that opens or closes folder `r` in place, pointing right
-/// while it is closed. Pressing it does only that: the row is not selected.
-fn disclosure(r: &RowData, color: gpui::Hsla, scale: Scale, cx: &mut Context<Shell>) -> Div {
+/// The triangle that opens or closes folder `r` of `pane` in place,
+/// pointing right while it is closed. Pressing it does only that: the row
+/// is not selected. The pane is the one it was drawn for, not the one
+/// commands act on when it is pressed: the Folders pane is never that one
+/// (ADR-154).
+fn disclosure(
+    r: &RowData,
+    pane: PaneId,
+    color: gpui::Hsla,
+    scale: Scale,
+    cx: &mut Context<Shell>,
+) -> Div {
     let slot = div()
         .w(scale.px(DISCLOSURE))
         .flex_none()
@@ -1055,7 +1070,6 @@ fn disclosure(r: &RowData, color: gpui::Hsla, scale: Scale, cx: &mut Context<She
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    let pane = this.pane;
                     this.run(
                         "expand",
                         serde_json::json!({ "ids": [id], "mode": "toggle", "pane": pane }),
@@ -1208,7 +1222,7 @@ fn arriving_row(
         .gap_1()
         .when_some(in_name, |d, icon| {
             d.pad_start(px(r.depth as f32 * scale.f(INDENT)))
-                .child(disclosure(r, muted, scale, cx))
+                .child(disclosure(r, shell.pane, muted, scale, cx))
                 .child(icon)
         })
         .child(crate::views::entry::name(
@@ -1325,7 +1339,7 @@ fn row_in(
         .gap_1()
         .when_some(icon, |d, icon| {
             d.pad_start(px(r.depth as f32 * scale.f(INDENT)))
-                .child(disclosure(r, muted, scale, cx))
+                .child(disclosure(r, shell.pane, muted, scale, cx))
                 .child(div().flex_none().child(icon))
         })
         // A name keeps its end: the extension tells files apart.
@@ -1767,7 +1781,10 @@ impl PaneView for ListView {
             .size_full()
             .flex()
             .flex_col()
-            .child(header(shell, &theme, tree, cx))
+            // The Folders pane has no header: its names alone (ADR-154, 6).
+            .when(!shell.is_folders(pane), |d| {
+                d.child(header(shell, &theme, tree, cx))
+            })
             .child(
                 div()
                     .relative()

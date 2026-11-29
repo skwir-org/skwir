@@ -249,6 +249,8 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     // Dolphin's key for it, beside GNOME's.
     ("alt-.", "toggle_hidden", None),
     ("f9", "ui.toggle_sidebar", None),
+    // The tree of folders under the places (ADR-154): Dolphin's F7.
+    ("f7", "ui.toggle_folders", None),
     // The keyboard into the sidebar, and back to the files.
     ("f6", "ui.focus_next_part", None),
     ("escape", "ui.focus_pane", Some("sidebar")),

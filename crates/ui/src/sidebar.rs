@@ -1779,6 +1779,65 @@ pub fn render(
     // Its header holds the window's toggle and More, level with the panes'
     // rows; the places scroll below it.
     let header = crate::address::sidebar_header(shell, cx);
+    // The places (F9) and the Folders pane under them (F7, ADR-154): each
+    // alone takes the column, both share it as the edge between them was
+    // dragged, the Folders pane folded to its heading leaving it to the
+    // places.
+    let places_shown = !shell.sidebar_hidden;
+    let folders_shown = shell.folders_shown && shell.folders.is_some();
+    let folders_open = folders_shown && !shell.folders_folded;
+    let share = (places_shown && folders_open).then_some(if shell.folders_share > 0. {
+        shell.folders_share
+    } else {
+        FOLDERS_SHARE
+    });
+    let places = places_shown.then(|| {
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .when_some(share, |mut d, share| {
+                d.style().flex_grow = Some(share);
+                d
+            })
+            .child(match theme.chrome_ground() {
+                Some(color) => crate::elements::ground::ground(&shell.sidebar_holes, color, column)
+                    .into_any_element(),
+                None => column.into_any_element(),
+            })
+            .child(crate::elements::scrollbar::vertical(
+                "sidebar-scrollbar",
+                crate::elements::scrollbar::Scrolls::Offset(shell.sidebar_scroll.clone()),
+            ))
+    });
+    let folders = folders_shown.then(|| {
+        let heading = folders_heading(shell, &theme, cx);
+        let body = folders_open.then(|| shell.render_folders(window, cx));
+        div()
+            .relative()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when(folders_open, gpui::Styled::flex_1)
+            .when(!folders_open, gpui::Styled::flex_none)
+            .when_some(share, |mut d, share| {
+                d.style().flex_grow = Some(1. - share);
+                d
+            })
+            .child(heading)
+            .children(body)
+            // The edge between the places and the folders: dragged, it
+            // shares the column; a double click halves it.
+            .when(share.is_some(), |d| {
+                d.child(crate::elements::edge::edge(
+                    "folders-resize",
+                    crate::elements::edge::Side::Top,
+                    FoldersResize,
+                    |this| this.folders_share = FOLDERS_SHARE,
+                    cx,
+                ))
+            })
+    });
     div()
         .relative()
         .w(px(width))
@@ -1794,23 +1853,158 @@ pub fn render(
                 .relative()
                 .flex_1()
                 .min_h_0()
-                .child(match theme.chrome_ground() {
-                    Some(color) => {
-                        crate::elements::ground::ground(&shell.sidebar_holes, color, column)
-                            .into_any_element()
-                    }
-                    None => column.into_any_element(),
-                })
-                .child(crate::elements::scrollbar::vertical(
-                    "sidebar-scrollbar",
-                    crate::elements::scrollbar::Scrolls::Offset(shell.sidebar_scroll.clone()),
-                )),
+                .flex()
+                .flex_col()
+                .on_drag_move(cx.listener(Shell::on_folders_drag))
+                .children(places)
+                .children(folders),
         )
         .child(edge)
         // Where a menu the keys opened hangs when its row is not drawn:
         // outside the scrolled column, whose height it would add to.
         .children(shell.host_area_marker(MenuHost::Sidebar))
         .into_any_element()
+}
+
+/// The places' share of the column while the Folders pane shares it, until
+/// the edge between them is dragged.
+const FOLDERS_SHARE: f32 = 0.5;
+
+/// Marker for dragging the edge between the places and the Folders pane.
+#[derive(Clone)]
+pub struct FoldersResize;
+
+/// The Folders pane's heading (ADR-154, 4): a group's heading, as the
+/// places' are: a click folds the pane to it, a right-click (or the Menu
+/// key) opens its menu, the roots' checklist and Fold All. No button of its
+/// own, which would read as the window's More above it.
+fn folders_heading(
+    shell: &Shell,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> gpui::Stateful<gpui::Div> {
+    let hover = theme.hover;
+    let folded = shell.folders_folded;
+    div()
+        .id("folders-heading")
+        .relative()
+        .flex_none()
+        .mx_1()
+        .mt_2()
+        .px_2()
+        .h(sized(22.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .rounded_md()
+        .text_small()
+        .text_color(theme.text_muted)
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.folders_folded = !this.folders_folded;
+            this.remember_session();
+            cx.notify();
+        }))
+        .on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_folders_menu(ev.position, window, cx);
+            }),
+        )
+        .child(
+            words!(
+                sidebar_folders = "Folders",
+                note = "The heading of the Folders pane, the tree of folders under the sidebar's places (ADR-154)."
+            )
+            .say(),
+        )
+        .child(controls::glyph(
+            if folded { "chevron-right" } else { "chevron" },
+            theme.text_muted,
+            12.,
+        ))
+}
+
+impl Shell {
+    /// The edge between the places and the Folders pane follows the
+    /// pointer down the column (the bounds are its). The root's mouse-up
+    /// remembers where it was left (`resize_hook`).
+    pub(crate) fn on_folders_drag(
+        &mut self,
+        ev: &gpui::DragMoveEvent<FoldersResize>,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let along = f32::from(ev.event.position.y - ev.bounds.top());
+        let size = f32::from(ev.bounds.size.height);
+        // Each keeps room for a few rows.
+        if let Some(share) = crate::elements::edge::share(along, size, 96., FOLDERS_SHARE) {
+            self.folders_share = share;
+            cx.notify();
+        }
+    }
+
+    /// The Folders pane's heading's menu (ADR-154, 4): every root offered,
+    /// checked while the tree shows it, then Fold All.
+    pub fn open_folders_menu(
+        &mut self,
+        position: gpui::Point<gpui::Pixels>,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let item = |title: Words, command: Invocation, order: i32, icon: Option<&str>| {
+            skwir_core::registry::MenuItem {
+                menu: "sidebar".into(),
+                title,
+                command,
+                when: None,
+                order,
+                icon: icon.map(str::to_owned),
+                submenu: None,
+                checked: None,
+                choice: None,
+                color: None,
+            }
+        };
+        let mut items = Vec::new();
+        let roots = self.app.roots_offered(self.window_id);
+        for (i, (place, shown)) in roots.into_iter().enumerate() {
+            let title = self
+                .app
+                .registry
+                .user_title(&place)
+                .map_or_else(|| place.title.clone(), Words::name_alone);
+            let command = Invocation::with_args(
+                "folders.choose",
+                &serde_json::json!({
+                    "key": place.key(),
+                    "shown": !shown,
+                    "window": self.window_id,
+                }),
+            );
+            // What the tree shows (4xx, ADR-099), in one group of the menu.
+            let order = 400 + i32::try_from(i.min(99)).unwrap_or_default();
+            items.push(item(title, command, order, place.icon.as_deref()).checked(shown));
+        }
+        if let Some(pane) = self.folders_id() {
+            items.push(item(
+                words!(
+                    sidebar_folders_fold_all = "Fold All",
+                    note = "An item of the Folders pane's heading's menu: close every folder opened in its tree (ADR-154)."
+                ),
+                Invocation::with_args(
+                    "expand",
+                    &serde_json::json!({ "pane": pane, "mode": "collapse_all" }),
+                ),
+                600,
+                Some("fold"),
+            ));
+        }
+        self.open_menu(position, items, window, cx);
+    }
 }
 
 /// What a click on a place runs: with a modifier, what the place says
@@ -2256,7 +2450,9 @@ impl Shell {
     /// Whether the sidebar is drawn: not put away, and the window has room
     /// for it beside the panes (its width is known before layout).
     pub fn sidebar_shown(&self, window: &gpui::Window) -> bool {
-        !self.sidebar_hidden
+        // The column shows the places (F9), the Folders pane (F7,
+        // ADR-154), or both.
+        (!self.sidebar_hidden || (self.folders_shown && self.folders.is_some()))
             && self.sidebar_fits(f32::from(crate::title_bar::body(window).size.width))
     }
 

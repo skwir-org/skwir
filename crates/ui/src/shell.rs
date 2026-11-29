@@ -515,6 +515,26 @@ pub struct Shell {
     pub sidebar_hidden: bool,
     /// How wide the sidebar was dragged (`Shell::sidebar_drawn_width`).
     pub sidebar_width: f32,
+    /// The window's Folders pane (ADR-154): its UI once first shown, drawn
+    /// in the sidebar's column under the places while it shows.
+    pub folders: Option<PaneUi>,
+    /// Whether the Folders pane shows (F7).
+    pub folders_shown: bool,
+    /// The places' share of the sidebar's column while both show; 0 until
+    /// the edge between them is dragged (half then).
+    pub folders_share: f32,
+    /// The Folders pane folded to its heading.
+    pub folders_folded: bool,
+    /// The folder last shown in the Folders pane, as the files showed it:
+    /// followed again only once the files show another.
+    pub(crate) folders_followed: Option<skwir_core::Location>,
+    /// Whether the Folders pane is to follow the files at the next sync,
+    /// whatever it followed before (it was just shown).
+    pub(crate) folders_follow: bool,
+    /// Whether the last command asked from the Folders pane was a move of
+    /// its cursor: moves following one another are one step of the files'
+    /// history (ADR-154, 7).
+    pub(crate) folders_walking: bool,
     /// The first pane's share of the shown tab's split, the second has the
     /// rest. Each tab keeps its own (`tab_splits`); a new split starts even.
     pub split_share: f32,
@@ -958,6 +978,13 @@ impl Shell {
             usage_mode: crate::usage::Mode::default(),
             sidebar_hidden: false,
             sidebar_width: sidebar::DEFAULT_WIDTH,
+            folders: None,
+            folders_shown: false,
+            folders_share: 0.,
+            folders_folded: false,
+            folders_followed: None,
+            folders_follow: false,
+            folders_walking: false,
             split_share: SPLIT_SHARE,
             thumbs: ThumbCache::default(),
             icons: IconCache::default(),
@@ -1173,6 +1200,17 @@ impl Shell {
         self.usage_mode = session.usage_mode;
         self.sidebar_hidden = session.sidebar_hidden;
         self.sidebar_sections = session.sidebar_sections;
+        // The Folders pane (ADR-154, 10): the roots chosen, its share and
+        // fold; shown, what it had open, opened again as a start allows.
+        self.folders_share = session.folders_share;
+        self.folders_folded = session.folders_folded;
+        self.app
+            .choose_roots(self.window_id, session.folders_roots.clone());
+        if session.folders {
+            self.show_folders(true, window, cx);
+            let open = session.folders_open.iter().map(|p| p.0.clone()).collect();
+            self.reopen_folders(open);
+        }
         if session.sidebar_width > 0. {
             self.sidebar_width = session.sidebar_width;
         }
@@ -1426,6 +1464,7 @@ impl Shell {
         self.panes
             .iter()
             .chain(self.presented.iter().flatten())
+            .chain(self.folders.iter())
             .find(|p| p.id == self.pane)
             .or_else(|| self.panes.first())
             .expect("at least one pane")
@@ -1498,7 +1537,107 @@ impl Shell {
         self.panes
             .iter()
             .chain(self.presented.iter().flatten())
+            .chain(self.folders.iter())
             .find(|p| p.id == id)
+    }
+
+    /// Show or hide the Folders pane (F7, ADR-154): its UI made the first
+    /// time, the Tree view of the window's roots; listed while it shows,
+    /// asleep while it does not.
+    pub fn show_folders(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = match self.app.show_folders(self.window_id, shown) {
+            Ok(pane) => pane,
+            Err(error) => {
+                tracing::warn!("cannot show the folders: {error:#}");
+                return;
+            }
+        };
+        if self.folders.is_none() {
+            let mut ui = self.make_pane_ui(pane, window, cx);
+            ui.view_id = crate::view::TREE;
+            self.folders = Some(ui);
+        }
+        self.folders_shown = shown;
+        // What the files show, revealed once it shows.
+        self.folders_follow = true;
+        if !shown
+            && let Some(folders) = &self.folders
+            && folders.focus.is_focused(window)
+        {
+            window.focus(&self.ui().focus, cx);
+        }
+        self.remember_session();
+        cx.notify();
+    }
+
+    /// Open again what the Folders pane had open (ADR-154, 10): at once on
+    /// the mounts holding Home and the folder the files show, on every one
+    /// mounted with `ui.folders_reopen_everywhere`, the rest once the user
+    /// opens a folder above it.
+    fn reopen_folders(&self, open: Vec<std::path::PathBuf>) {
+        let home = skwir_core::os_path::home();
+        let shown = {
+            let ws = self.app.workspace.read();
+            ws.pane(self.window_pane_of(&ws))
+                .and_then(|p| p.shown().and_then(skwir_core::Location::path))
+        };
+        let everywhere = self
+            .app
+            .settings
+            .get::<bool>(crate::settings::FOLDERS_EVERYWHERE_KEY)
+            .unwrap_or(false);
+        self.app.restore_folders(
+            self.window_id,
+            open,
+            home.as_deref(),
+            shown.as_deref(),
+            everywhere,
+        );
+    }
+
+    /// `ui.toggle_folders`: F7.
+    pub fn toggle_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_folders(!self.folders_shown, window, cx);
+    }
+
+    /// Reveal in the Folders pane the folder the files show, once they show
+    /// another (ADR-154, 8).
+    fn follow_in_folders(&mut self) {
+        if !self.folders_shown {
+            return;
+        }
+        let shown = {
+            let ws = self.app.workspace.read();
+            ws.pane(self.window_pane_of(&ws))
+                .and_then(|p| p.location().cloned())
+        };
+        if !self.folders_follow && self.folders_followed == shown {
+            return;
+        }
+        self.folders_follow = false;
+        self.folders_followed.clone_from(&shown);
+        let folder = shown.and_then(|location| location.path());
+        self.app
+            .reveal_in_folders(self.window_id, folder.as_deref());
+    }
+
+    /// The Folders pane (ADR-154), once it was shown.
+    pub fn folders_id(&self) -> Option<PaneId> {
+        self.folders.as_ref().map(|f| f.id)
+    }
+
+    /// Whether `pane` is the window's Folders pane (ADR-154).
+    pub fn is_folders(&self, pane: PaneId) -> bool {
+        self.folders_id() == Some(pane)
+    }
+
+    /// The Folders pane, while it has the keyboard: what is asked from it
+    /// names it (ADR-154, 2).
+    pub fn folders_keys(&self, window: &Window) -> Option<PaneId> {
+        self.folders
+            .as_ref()
+            .filter(|f| self.folders_shown && f.focus.is_focused(window))
+            .map(|f| f.id)
     }
 
     /// The UI of pane `id`, wherever it is: drawn, held, or dormant.
@@ -1506,6 +1645,7 @@ impl Shell {
         self.panes
             .iter_mut()
             .chain(self.presented.iter_mut().flatten())
+            .chain(self.folders.iter_mut())
             .find(|p| p.id == id)
             .or_else(|| self.hidden.get_mut(&id))
     }
@@ -1513,7 +1653,12 @@ impl Shell {
     pub fn ui_mut(&mut self) -> &mut PaneUi {
         let pane = self.pane;
         if !self.panes.iter().any(|p| p.id == pane)
-            && let Some(ui) = self.presented.iter_mut().flatten().find(|p| p.id == pane)
+            && let Some(ui) = self
+                .presented
+                .iter_mut()
+                .flatten()
+                .chain(self.folders.iter_mut())
+                .find(|p| p.id == pane)
         {
             return ui;
         }
@@ -2322,6 +2467,11 @@ impl Shell {
 
     /// Make `id` the active pane (workspace and shell agree).
     pub fn activate_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        // The Folders pane is no tab's: the files stay the active pane, and
+        // what is asked from it names it (ADR-154, 2).
+        if self.is_folders(id) {
+            return;
+        }
         if self.window_pane() == id && self.pane == id {
             return;
         }
@@ -2403,9 +2553,22 @@ impl Shell {
     /// always there. The terminal is not one of them: its programs have F6
     /// (Midnight Commander's Move), and F4 takes the keyboard in and out.
     fn focus_next_part(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let sidebar = self
-            .sidebar_shown(window)
+        // The files: never the Folders pane, which is no tab's (ADR-154).
+        const FILES: usize = 2;
+        let sidebar = (self.sidebar_shown(window) && !self.sidebar_hidden)
             .then(|| self.sidebar_keys.focus.clone());
+        let folders = self
+            .folders
+            .as_ref()
+            .filter(|_| self.folders_shown && !self.folders_folded && self.sidebar_shown(window))
+            .map(|f| f.focus.clone());
+        let files = self
+            .panes
+            .iter()
+            .find(|p| p.id == self.window_pane())
+            .unwrap_or_else(|| self.ui())
+            .focus
+            .clone();
         let preview = self
             .preview
             .preview_on
@@ -2413,7 +2576,8 @@ impl Shell {
             .flatten();
         let parts = [
             sidebar,
-            Some(self.ui().focus.clone()),
+            folders,
+            Some(files),
             self.timeline_focus(),
             preview,
         ];
@@ -2423,11 +2587,11 @@ impl Shell {
                 part.as_ref()
                     .is_some_and(|f| f.contains_focused(window, cx))
             })
-            .unwrap_or(1);
+            .unwrap_or(FILES);
         let next = (1..=parts.len())
             .map(|step| (here + step) % parts.len())
             .find(|at| parts[*at].is_some())
-            .unwrap_or(1);
+            .unwrap_or(FILES);
         if next == 0 {
             self.sidebar_keys.arrive();
         }
@@ -3130,14 +3294,160 @@ impl Shell {
     pub fn run(
         &mut self,
         name: &str,
-        args: serde_json::Value,
+        mut args: serde_json::Value,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.asked_from_folders(name, &mut args, window, cx) {
+            return;
+        }
+        self.name_pane(name, &mut args);
         if !self.admit(name, &args, window, cx) {
             return;
         }
         self.carry_out(name, args, window, cx);
+    }
+
+    /// What is asked from a pane names it (ADR-154, 2): a core command
+    /// that takes a pane and names none is given the pane commands act on
+    /// here, as a toolbar button gives its own (`toolbar::invoke`).
+    fn name_pane(&self, name: &str, args: &mut serde_json::Value) {
+        if name.starts_with("ui.") || args.get("pane").is_some() {
+            return;
+        }
+        if !self
+            .app
+            .commands
+            .get(name)
+            .is_some_and(|spec| spec.accepts("pane"))
+        {
+            return;
+        }
+        if args.is_null() {
+            *args = serde_json::json!({});
+        }
+        if let Some(map) = args.as_object_mut() {
+            map.insert("pane".into(), serde_json::json!(self.pane));
+        }
+    }
+
+    /// What is asked while the Folders pane has the keyboard, or is the
+    /// pane being drawn (ADR-154, 2 and 7): `open` shows the folder
+    /// chosen there in the files, what goes somewhere (Back, Up, an
+    /// address) goes in the files, a `ui.*` command acts on it, anything
+    /// else names it. Whether it was carried out here.
+    fn asked_from_folders(
+        &mut self,
+        name: &str,
+        args: &mut serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if args.get("pane").is_some() {
+            return false;
+        }
+        let Some(folders) = self
+            .folders_keys(window)
+            .or_else(|| Some(self.pane).filter(|pane| self.is_folders(*pane)))
+        else {
+            return false;
+        };
+        if name == "open" {
+            self.show_from_folders(folders, false, window, cx);
+            return true;
+        }
+        let goes = self
+            .app
+            .commands
+            .get(name)
+            .is_some_and(|spec| spec.topic == skwir_core::command::Topic::Go);
+        if goes {
+            // In the files: the window's active pane.
+            self.folders_walking = false;
+            let files = self.window_pane();
+            if let Some(map) = args.as_object_mut()
+                && self
+                    .app
+                    .commands
+                    .get(name)
+                    .is_some_and(|spec| spec.accepts("pane"))
+            {
+                map.insert("pane".into(), serde_json::json!(files));
+            }
+            return false;
+        }
+        if name.starts_with("ui.") {
+            let moves = name == "ui.cursor";
+            let args = args.clone();
+            self.with_pane(folders, |this| {
+                if this.admit(name, &args, window, cx) {
+                    this.carry_out(name, args, window, cx);
+                }
+            });
+            if moves {
+                self.show_from_folders(folders, true, window, cx);
+            } else {
+                self.folders_walking = false;
+            }
+            return true;
+        }
+        self.folders_walking = false;
+        if self
+            .app
+            .commands
+            .get(name)
+            .is_some_and(|spec| spec.accepts("pane"))
+        {
+            if args.is_null() {
+                *args = serde_json::json!({});
+            }
+            if let Some(map) = args.as_object_mut() {
+                map.insert("pane".into(), serde_json::json!(folders));
+            }
+        }
+        false
+    }
+
+    /// Show in the files the one folder selected in the Folders pane
+    /// (ADR-154, 7): a click or Enter its own step of their history, a
+    /// move of the arrows following another one step with it
+    /// (`navigate`'s `in_place`). Nothing when it is no single folder, or
+    /// the files show it already.
+    pub(crate) fn show_from_folders(
+        &mut self,
+        folders: PaneId,
+        walking: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let files = self.window_pane();
+        let (to, shown) = {
+            let ws = self.app.workspace.read();
+            let to = ws.pane(folders).and_then(|p| {
+                let mut chosen = p.selection.iter();
+                let one = chosen.next()?;
+                if chosen.next().is_some() {
+                    return None;
+                }
+                p.leads_to(one)
+            });
+            let shown = ws.pane(files).and_then(|p| p.location().cloned());
+            (to, shown)
+        };
+        let in_place = walking && self.folders_walking;
+        self.folders_walking = walking;
+        let Some(to) = to else { return };
+        if shown.as_ref().is_some_and(|shown| shown.same_place(&to)) {
+            return;
+        }
+        // Followed already: the tree stays where it is.
+        self.folders_followed = Some(to.clone());
+        self.run(
+            "navigate",
+            serde_json::json!({ "location": to.arg(), "pane": files, "in_place": in_place }),
+            window,
+            cx,
+        );
     }
 
     /// Carry out a command `admit` or `admit_here` let through: `ui.*` the
@@ -4049,6 +4359,7 @@ impl Shell {
             "accept" => self.confirm_accept(window, cx),
             "dismiss" => self.confirm_dismiss(window, cx),
             "toggle_sidebar" => self.toggle_sidebar(window, cx),
+            "toggle_folders" => self.toggle_folders(window, cx),
             "sidebar_section" => self.sidebar_section(args, cx),
             "sidebar_place" => self.sidebar_place(args, cx),
             "focus_sidebar" => self.focus_sidebar(window, cx),
@@ -4787,8 +5098,15 @@ impl Shell {
         self.sync_map_tiles(window, cx);
         // Follow the workspace's tabs and active pane (commands change them).
         self.sync_tabs(window, cx);
+        self.follow_in_folders();
         let saved = self.pane;
-        let ids: Vec<PaneId> = self.panes.iter().map(|p| p.id).collect();
+        // The Folders pane is synced as the tab's panes are (ADR-154).
+        let ids: Vec<PaneId> = self
+            .panes
+            .iter()
+            .map(|p| p.id)
+            .chain(self.folders_id().filter(|_| self.folders_shown))
+            .collect();
         let mut resorted_any = false;
         let mut ready = true;
         for id in ids {
@@ -4997,6 +5315,33 @@ impl Shell {
     /// One pane column: its address bar and its view (or the usage panel).
     /// Pane `id`: all the room it is given, or `share` of a split's. The
     /// second pane of a split (`divider`) carries the edge between them.
+    /// The Folders pane as the sidebar's column draws it (ADR-154): its
+    /// view, the Tree view of the window's roots, in a pane's container,
+    /// with none of a tab pane's bars.
+    pub(crate) fn render_folders(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let Some(id) = self.folders_id() else {
+            return div().into_any_element();
+        };
+        let saved = self.pane;
+        self.pane = id;
+        let body = match self.take_view() {
+            Some(mut v) => {
+                let el = v.render(self, window, cx);
+                self.put_view(v);
+                let rem = cx.global::<Theme>().sizes.rem(crate::sizes::Part::Files);
+                crate::elements::rem::rem(rem, el).into_any_element()
+            }
+            None => div().into_any_element(),
+        };
+        let el = self.pane_container(body, None, cx);
+        self.pane = saved;
+        el
+    }
+
     fn render_pane(
         &mut self,
         id: PaneId,

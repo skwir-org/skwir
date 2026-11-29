@@ -751,6 +751,7 @@ const SHOWS: &[&str] = &[
     "ui.focus_sidebar",
     "ui.focus_next_part",
     "ui.toggle_sidebar",
+    "ui.toggle_folders",
     "ui.toolbar_menu",
     "ui.activity",
     "ui.activity_earlier",
@@ -2863,6 +2864,18 @@ pub fn declare_all(app: &App) {
         "ui.toggle_sidebar",
         words!(commands_toggle_sidebar = "Toggle sidebar"),
         words!(commands_toggle_sidebar_description = "Show or hide the sidebar"),
+    );
+    none(
+        Topic::View,
+        "ui.toggle_folders",
+        words!(
+            commands_toggle_folders = "Toggle folders",
+            note = "An action's name: show or hide the Folders pane, the tree of folders under the sidebar's places (ADR-154)."
+        ),
+        words!(
+            commands_toggle_folders_description =
+                "Show or hide the tree of folders under the places"
+        ),
     );
     declare::<Key>(
         app,
