@@ -365,7 +365,10 @@ fn split(text: &str, escapes: Escapes) -> anyhow::Result<Vec<Word>> {
             }
             (None, '\\') => match chars.next() {
                 Some(next) if escapes == Escapes::Desktop || keeps(next) => {
-                    current.push((next, true));
+                    // The desktop reads `\%F` as `%F`, the files: a percent
+                    // sign so kept is one as written, not one quoted.
+                    let quoted = !(escapes == Escapes::Desktop && next == '%');
+                    current.push((next, quoted));
                     in_word = true;
                 }
                 // Last, the desktop drops it.
@@ -651,6 +654,11 @@ mod tests {
         assert!(Line::imported(r"tool \a %F").is_ok());
         assert!(Line::imported("tool x\\").is_ok(), "last, dropped");
         assert!(Line::typed(r"tool \a %F").is_err());
+        // `\%F` is the files, as the desktop reads it, where a typed line
+        // refuses the backslash.
+        let escaped = Line::imported(r"tool \%F").unwrap();
+        assert!(escaped.names_files() && escaped.takes_many());
+        assert!(Line::typed(r"tool \%F").is_err());
         let refused = Line::imported("convert %F | lpr").unwrap_err().to_string();
         assert!(refused.contains("`|`"), "{refused}");
     }
