@@ -34,6 +34,11 @@ pub enum Count {
     Several,
 }
 
+impl Count {
+    /// Each, as [`values::COUNT`] names them.
+    pub const ALL: [Count; 3] = [Count::Any, Count::One, Count::Several];
+}
+
 /// How it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runs {
@@ -110,6 +115,16 @@ impl Group {
             Group::Describe => 560,
         }
     }
+}
+
+/// The value `of` is stored as, `all` and `names` in one order (`Runs::ALL`
+/// and [`values::RUNS`]).
+pub fn stored<T: PartialEq>(of: &T, all: &[T], names: &[&'static str]) -> &'static str {
+    all.iter()
+        .position(|v| v == of)
+        .and_then(|at| names.get(at))
+        .copied()
+        .unwrap_or_default()
 }
 
 /// The values each choice of a record takes, as stored.
@@ -228,8 +243,7 @@ impl Action {
             values.iter().position(|v| *v == value).ok_or(Unread::Newer)
         };
         let applies = Applies::ALL[choice("applies", &values::APPLIES, "both")?];
-        let count =
-            [Count::Any, Count::One, Count::Several][choice("count", &values::COUNT, "any")?];
+        let count = Count::ALL[choice("count", &values::COUNT, "any")?];
         let runs = Runs::ALL[choice("runs", &values::RUNS, "background")?];
         let group = Group::ALL[choice("group", &values::GROUP, "open")?];
         let keeps_terminal = choice("ends", &values::ENDS, "close")? == 1;

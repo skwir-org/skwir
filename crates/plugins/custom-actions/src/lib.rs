@@ -637,54 +637,21 @@ fn declare_others(app: &App, source: &RecordSource) {
 
 /// The actions as data, for agents and scripts.
 fn listed(actions: &[Action]) -> serde_json::Value {
-    use action::{Applies, Count, Group, Runs, values};
+    use action::{Applies, Count, Group, Runs, stored, values};
     serde_json::Value::Array(
         actions
             .iter()
             .map(|a| {
-                let applies = [
-                    Applies::Files,
-                    Applies::Folders,
-                    Applies::Both,
-                    Applies::Here,
-                ]
-                .iter()
-                .position(|v| *v == a.applies)
-                .map_or("", |at| values::APPLIES[at]);
-                let count = [Count::Any, Count::One, Count::Several]
-                    .iter()
-                    .position(|v| *v == a.count)
-                    .map_or("", |at| values::COUNT[at]);
-                let runs = [
-                    Runs::Background,
-                    Runs::Terminal,
-                    Runs::Output,
-                    Runs::Operation,
-                ]
-                .iter()
-                .position(|v| *v == a.runs)
-                .map_or("", |at| values::RUNS[at]);
-                let group = [
-                    Group::Open,
-                    Group::Keep,
-                    Group::Change,
-                    Group::Make,
-                    Group::Tools,
-                    Group::Describe,
-                ]
-                .iter()
-                .position(|v| *v == a.group)
-                .map_or("", |at| values::GROUP[at]);
                 serde_json::json!({
                     "id": a.id,
                     "label": a.label,
                     "line": a.written,
-                    "applies": applies,
-                    "count": count,
+                    "applies": stored(&a.applies, &Applies::ALL, &values::APPLIES),
+                    "count": stored(&a.count, &Count::ALL, &values::COUNT),
                     "types": a.types,
-                    "runs": runs,
+                    "runs": stored(&a.runs, &Runs::ALL, &values::RUNS),
                     "ends": if a.keeps_terminal { "keep" } else { "close" },
-                    "group": group,
+                    "group": stored(&a.group, &Group::ALL, &values::GROUP),
                     "submenu": a.submenu,
                     "enabled": a.enabled,
                 })

@@ -200,11 +200,19 @@ fn an_action_gives_each_name_whole_and_says_what_it_cannot_take() {
     let plugin = Arc::new(CustomActionsPlugin::default());
     app.plugins.add(plugin.clone(), &app);
     let line = format!("'{}' --all %F", program.display());
+    // How many arguments it was given, which a line each cannot tell where
+    // a name holds a newline.
+    let count_path = tmp.path().join("count.txt");
+    let counts = format!(
+        "sh -c \"echo \\$# > '{0}.tmp' && mv '{0}.tmp' '{0}'\" sh %F",
+        count_path.display()
+    );
     with_actions(
         &app,
         &plugin,
         vec![
             record("a1", "Record", &line, &[("applies", "files")]),
+            record("d4", "Count", &counts, &[("applies", "files")]),
             record(
                 "b2",
                 "Folder",
@@ -239,6 +247,12 @@ fn an_action_gives_each_name_whole_and_says_what_it_cannot_take() {
     expected.push(dir.to_string_lossy().into_owned());
     assert_eq!(lines, expected);
     assert!(!dir.join("made").exists() && !tmp.path().join("made").exists());
+    run("d4", &entries).unwrap();
+    assert_eq!(
+        wait_for(&count_path),
+        [names.len().to_string()],
+        "each name one argument, its newline within it"
+    );
 
     std::fs::remove_file(&record_path).unwrap();
     run("b2", &[]).unwrap();
@@ -439,6 +453,49 @@ fn an_operation_s_runs_go_at_once_and_a_failure_stops_none() {
         assert!(tmp.path().join(done).exists(), "{done}: the others ran");
     }
     assert!(app.tasks.running().is_empty());
+}
+
+/// What no pane lists (named by a script or an agent) is typed as a
+/// listing types it: a folder is a folder, a link what it leads to.
+#[cfg(unix)]
+#[test]
+fn what_no_pane_lists_is_typed_as_a_listing_types_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("sub");
+    std::fs::create_dir(&folder).unwrap();
+    let file = tmp.path().join("a.txt");
+    std::fs::write(&file, b"x").unwrap();
+    let to_folder = tmp.path().join("to sub");
+    std::os::unix::fs::symlink(&folder, &to_folder).unwrap();
+    let record_path = tmp.path().join("argv.txt");
+    let program = recorder(tmp.path(), &record_path);
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    let line = format!("'{}' %F", program.display());
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            record("f1", "Folders", &line, &[("applies", "folders")]),
+            record("f2", "Files", &line, &[("applies", "files")]),
+        ],
+    );
+    let run = |action: &str, entries: &[&Path]| {
+        app.dispatch(&Invocation::with_args(
+            RUN,
+            &serde_json::json!({ "action": action, "entries": entries }),
+        ))
+    };
+    run("f1", &[&folder, &to_folder]).unwrap();
+    assert_eq!(
+        wait_for(&record_path)[..2],
+        [folder.to_string_lossy(), to_folder.to_string_lossy()]
+    );
+    let error = run("f2", &[&folder]).unwrap_err();
+    assert_eq!(format!("{error:#}"), "“Files” is for files");
+    let error = run("f1", &[&file]).unwrap_err();
+    assert_eq!(format!("{error:#}"), "“Folders” is for folders");
 }
 
 /// An agent runs no action in a private folder: the folder shown is no

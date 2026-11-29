@@ -268,14 +268,19 @@ fn holds(asked: &Asked) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What an entry no pane lists is, as it leads: read, on a worker.
+/// What an entry no pane lists is, typed as a listing types it
+/// (`Entry::type_name`, `Entry::inode_type`: a link as what it leads to, a
+/// folder, a pipe or a link that leads nowhere whatever its name): stat-ed,
+/// on a worker. One gone is typed by its name, as it was given.
 fn type_of(path: &Path) -> (OsString, Option<&'static str>) {
-    let name = |p: &Path| p.file_name().map(OsStr::to_os_string).unwrap_or_default();
-    match skwir_core::fs::content_path(path) {
-        Some(content) if content.is_dir() => (name(&content), Some("inode/directory")),
-        Some(content) => (name(&content), None),
-        // A pipe, a device or a link that leads nowhere: of no file type.
-        None => (name(path), Some("inode/x-special")),
+    match skwir_core::fs::stat_path(path) {
+        Some(entry) => (entry.type_name().to_owned(), entry.inode_type()),
+        None => (
+            path.file_name()
+                .map(OsStr::to_os_string)
+                .unwrap_or_default(),
+            None,
+        ),
     }
 }
 
