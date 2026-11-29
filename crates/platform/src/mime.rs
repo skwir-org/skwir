@@ -516,7 +516,7 @@ pub fn kinds(mime: &Mime) -> Vec<Kind> {
 /// field taking types offers as it is typed. Reads the database's files
 /// once: call from a worker the first time.
 pub fn known() -> Vec<Mime> {
-    let mut known: Vec<Mime> = database::named().iter().cloned().map(Mime).collect();
+    let mut known: Vec<Mime> = database::named().values().cloned().map(Mime).collect();
     known.sort_by(|a, b| a.0.cmp(&b.0));
     known
 }
@@ -949,15 +949,17 @@ mod database {
     /// files name (a glob, a parent, an alias, an icon), without case.
     /// Read once.
     pub fn knows(m: &Mime) -> bool {
-        named().contains(&m.as_str().to_ascii_lowercase())
+        named().contains_key(&m.as_str().to_ascii_lowercase())
     }
 
     /// Every type the database's files name (a glob, a parent, an alias,
-    /// an icon), in lower case. Read once.
-    pub fn named() -> &'static HashSet<String> {
-        static NAMED: OnceLock<HashSet<String>> = OnceLock::new();
+    /// an icon), by its name in lower case, spelled as the files first
+    /// spell it (`application/vnd.ms-excel.sheet.macroEnabled.12`). Read
+    /// once.
+    pub fn named() -> &'static HashMap<String, String> {
+        static NAMED: OnceLock<HashMap<String, String>> = OnceLock::new();
         NAMED.get_or_init(|| {
-            let mut named = HashSet::new();
+            let mut named: HashMap<String, String> = HashMap::new();
             for dir in data_dirs() {
                 for (file, separator) in [
                     ("globs2", ':'),
@@ -977,7 +979,11 @@ mod database {
                             "aliases" => fields.collect(),
                             _ => fields.next().into_iter().collect(),
                         };
-                        named.extend(types.into_iter().map(str::to_ascii_lowercase));
+                        for name in types.into_iter().filter(|name| !name.is_empty()) {
+                            named
+                                .entry(name.to_ascii_lowercase())
+                                .or_insert_with(|| name.to_owned());
+                        }
                     }
                 }
             }
@@ -1764,6 +1770,10 @@ mod tests {
             known.windows(2).all(|w| w[0].0 < w[1].0),
             "sorted, each once"
         );
+        let spelled = m("application/vnd.ms-excel.sheet.macroEnabled.12");
+        if database::knows(&spelled) {
+            assert!(known.contains(&spelled), "as the database spells it");
+        }
         assert!(
             database::knows(&m("application/x-zip-compressed")),
             "an alias"

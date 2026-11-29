@@ -4,7 +4,7 @@
 //! this one matcher.
 
 use super::{Kind, Mime};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 
 /// What the chosen entries are, as their names say (`mime::by_names`).
@@ -12,11 +12,12 @@ use std::ffi::OsStr;
 /// costs.
 #[derive(Clone, Debug, Default)]
 pub struct SelectionTypes {
-    /// Each distinct type of the selection once.
+    /// Each distinct type of the selection once, in no order: what is
+    /// asked of them holds of all or of one.
     types: Vec<EntryType>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct EntryType {
     dir: bool,
     /// The type and those it descends from, nearest first; empty when the
@@ -33,16 +34,15 @@ impl SelectionTypes {
     pub fn of<'a>(entries: impl IntoIterator<Item = (&'a OsStr, Option<&'a str>)>) -> Self {
         let (inodes, files): (Vec<_>, Vec<_>) =
             entries.into_iter().partition(|(_, inode)| inode.is_some());
-        let mut types = Vec::new();
+        // Each type once, by a set: a selection of 100,000 may hold as
+        // many extensions (a split archive's `.001`…).
+        let mut types: HashSet<EntryType> = HashSet::new();
         for inode in inodes.into_iter().filter_map(|(_, inode)| inode) {
-            let ty = EntryType {
+            types.insert(EntryType {
                 dir: inode == "inode/directory",
                 lineage: vec![Mime(inode.to_owned())],
                 extension: String::new(),
-            };
-            if !types.contains(&ty) {
-                types.push(ty);
-            }
+            });
         }
         let names: Vec<&OsStr> = files.iter().map(|(name, _)| *name).collect();
         let mut lineages: HashMap<Mime, Vec<Mime>> = HashMap::new();
@@ -55,16 +55,15 @@ impl SelectionTypes {
             let lineage = mime.map_or_else(Vec::new, |m| {
                 lineages.entry(m).or_insert_with_key(super::lineage).clone()
             });
-            let ty = EntryType {
+            types.insert(EntryType {
                 dir: false,
                 lineage,
                 extension,
-            };
-            if !types.contains(&ty) {
-                types.push(ty);
-            }
+            });
         }
-        SelectionTypes { types }
+        SelectionTypes {
+            types: types.into_iter().collect(),
+        }
     }
 
     /// Whether a `kind:` or `has:` token holds of these types; `None` for
