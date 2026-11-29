@@ -846,6 +846,9 @@ pub struct PluginHost {
     window_start: std::sync::atomic::AtomicBool,
     /// Serializes the question's checks, so two looks ask it once.
     asking: parking_lot::Mutex<()>,
+    /// Whether this start is done with the question: asked, or found it
+    /// is not to be asked. A look then reads nothing more.
+    question_done: std::sync::atomic::AtomicBool,
     /// The last probe of the requirements, for what `plugins.groups` says
     /// on the window's thread.
     probed: parking_lot::Mutex<Option<Vec<RequirementStatus>>>,
@@ -1039,39 +1042,53 @@ impl PluginHost {
     /// settings can keep the answer, they hold no choice of plugins (no
     /// tick, no switch, no `core.later_plugins`: a new user, or one who
     /// never chose), it was never asked (`core.plugins_asked`, in the
-    /// state file), and there is something to choose. Counted asked as it
-    /// is asked, in a toast that stays. On a worker.
+    /// state file), and there is something to choose. Asked once a start,
+    /// in a toast that stays, and counted asked once a window draws it
+    /// (`App::ask_quietly_counted`): queued behind another question and
+    /// gone with its window unseen, it is asked again at the next start.
+    /// On a worker; after the first look, a look reads nothing.
     pub fn ask_how_much(&self, app: &App) {
-        let _asking = self.asking.lock();
-        let choosable = self
-            .plugins
-            .read()
-            .iter()
-            .any(|held| held.plugin.group().is_some_and(Group::has_switch));
-        let chose = ["plugins", "plugin_groups"].into_iter().any(|section| {
-            app.settings
-                .stored::<toml::Table>(section)
-                .is_some_and(|table| !table.is_empty())
-        }) || app.settings.stored::<bool>(LATER_KEY).is_some();
-        if !self.window_start.load(std::sync::atomic::Ordering::Acquire)
-            || !choosable
-            || chose
-            || app.settings.get::<bool>(ASKED_KEY).unwrap_or(false)
-            || !app.settings.writable()
-            || !app.looked_at_own()
-        {
+        use std::sync::atomic::Ordering;
+        if self.question_done.load(Ordering::Acquire) {
             return;
         }
-        app.settings.set(ASKED_KEY, toml::Value::Boolean(true));
-        if let Err(error) = app.settings.save() {
-            tracing::warn!(%error, "the question asked was not counted");
+        let _asking = self.asking.lock();
+        if self.question_done.load(Ordering::Acquire) {
+            return;
         }
+        let choosable = || {
+            self.plugins
+                .read()
+                .iter()
+                .any(|held| held.plugin.group().is_some_and(Group::has_switch))
+        };
+        let chose = || {
+            ["plugins", "plugin_groups"].into_iter().any(|section| {
+                app.settings
+                    .stored::<toml::Table>(section)
+                    .is_some_and(|table| !table.is_empty())
+            }) || app.settings.stored::<bool>(LATER_KEY).is_some()
+        };
+        if !self.window_start.load(Ordering::Acquire)
+            || app.settings.get::<bool>(ASKED_KEY).unwrap_or(false)
+            || !app.settings.writable()
+            || !choosable()
+            || chose()
+        {
+            self.question_done.store(true, Ordering::Release);
+            return;
+        }
+        // A look at another program's dialog: asked at the next look.
+        if !app.looked_at_own() {
+            return;
+        }
+        self.question_done.store(true, Ordering::Release);
         let button = |label: crate::words::Words, command| crate::app::NotifyAction {
             label,
             command,
             answers: true,
         };
-        app.ask_quietly(
+        app.ask_quietly_counted(
             QUESTION_OWNER,
             crate::words!(
                 plugins_ask = "Skwir has many features, all on now. Keep them all, or start from the essentials? You can change this at any time in Settings › Plugins.",
@@ -1103,6 +1120,13 @@ impl PluginHost {
                     ),
                 ),
             ],
+            // Drawn: counted asked, and kept so.
+            |app| {
+                app.settings.set(ASKED_KEY, toml::Value::Boolean(true));
+                if let Err(error) = app.settings.save() {
+                    tracing::warn!(%error, "the question asked was not counted");
+                }
+            },
         );
     }
 

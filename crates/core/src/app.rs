@@ -283,7 +283,14 @@ struct AskedQuietly {
     asked: u64,
     /// By owner: which question stands.
     standing: HashMap<String, u64>,
+    /// By owner: what its standing question does once a window first
+    /// draws it (`App::ask_quietly_counted`, `App::question_drawn`).
+    counted: HashMap<String, (u64, Counted)>,
 }
+
+/// What a question asked once does as a window first draws it: it counts
+/// it asked (ADR-153, 5).
+type Counted = Box<dyn FnOnce(&App) + Send>;
 
 /// Construction options.
 pub struct AppConfig {
@@ -1129,7 +1136,9 @@ impl App {
         {
             let mut queued = self.notifications.lock();
             queued.retain(|(_, n)| n.owner.as_deref() != Some(owner));
-            self.asked_quietly.lock().standing.remove(owner);
+            let mut asked = self.asked_quietly.lock();
+            asked.standing.remove(owner);
+            asked.counted.remove(owner);
         }
         self.commands.unregister_owner(owner);
         crate::words::withdraw(owner);
@@ -3775,6 +3784,62 @@ impl App {
     /// never at a look of another program's dialog, where it would wait
     /// unseen and go with a skwir started for that dialog.
     pub fn ask_quietly(&self, owner: &str, text: impl Into<Words>, buttons: Vec<NotifyAction>) {
+        self.ask_standing(owner, text.into(), buttons, None);
+    }
+
+    /// [`App::ask_quietly`], and `counted` once a window first draws the
+    /// question, on a worker: a question asked once counts itself asked
+    /// then (ADR-153, 5), not as it is queued, where it may wait behind
+    /// another's, or beneath what is said, and go unseen with its window.
+    /// Never, where it is taken back, asked again or its owner turned off
+    /// before it is drawn.
+    pub fn ask_quietly_counted(
+        &self,
+        owner: &str,
+        text: impl Into<Words>,
+        buttons: Vec<NotifyAction>,
+        counted: impl FnOnce(&App) + Send + 'static,
+    ) {
+        self.ask_standing(owner, text.into(), buttons, Some(Box::new(counted)));
+    }
+
+    /// A window drew `owner`'s `question` (`Notification::question`) for
+    /// the first time: what its asker does then (`ask_quietly_counted`)
+    /// runs, once, on a worker. Nothing for a question that no longer
+    /// stands or does nothing then.
+    pub fn question_drawn(&self, owner: &str, question: u64) {
+        let counted = {
+            let mut asked = self.asked_quietly.lock();
+            match asked.counted.remove(owner) {
+                Some((id, counted)) if id == question => Some(counted),
+                Some(other) => {
+                    asked.counted.insert(owner.to_owned(), other);
+                    None
+                }
+                None => None,
+            }
+        };
+        let Some(counted) = counted else { return };
+        let weak = self.weak();
+        self.scheduler.spawn(
+            Priority::Normal,
+            "question-drawn",
+            self.lifetime().child(),
+            move || {
+                if let Some(app) = weak.upgrade() {
+                    counted(&app);
+                }
+            },
+        );
+    }
+
+    fn ask_standing(
+        &self,
+        owner: &str,
+        text: Words,
+        buttons: Vec<NotifyAction>,
+        counted: Option<Counted>,
+    ) {
         {
             let mut queued = self.notifications.lock();
             if !self.registry.gate().is_open(owner) {
@@ -3784,6 +3849,14 @@ impl App {
             asked.asked += 1;
             let question = asked.asked;
             asked.standing.insert(owner.to_owned(), question);
+            match counted {
+                Some(counted) => {
+                    asked.counted.insert(owner.to_owned(), (question, counted));
+                }
+                None => {
+                    asked.counted.remove(owner);
+                }
+            }
             // The one it asked before, not yet taken by a window, goes; one
             // a window shows goes at its next sync (`question_stands`).
             queued.retain(|(_, n)| !(n.stays && n.owner.as_deref() == Some(owner)));
@@ -3791,7 +3864,7 @@ impl App {
                 asking_pane(),
                 Notification {
                     level: NotifyLevel::Info,
-                    text: text.into(),
+                    text,
                     setting: None,
                     actions: buttons,
                     stays: true,
@@ -3812,7 +3885,9 @@ impl App {
         {
             let mut queued = self.notifications.lock();
             queued.retain(|(_, n)| !(n.stays && n.owner.as_deref() == Some(owner)));
-            if self.asked_quietly.lock().standing.remove(owner).is_none() {
+            let mut asked = self.asked_quietly.lock();
+            asked.counted.remove(owner);
+            if asked.standing.remove(owner).is_none() {
                 return;
             }
         }

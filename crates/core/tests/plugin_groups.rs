@@ -530,8 +530,9 @@ fn look(app: &App) -> Vec<skwir_core::app::Notification> {
 
 /// With no choice of plugins in the settings, the window's start asks
 /// once how much of Skwir to use, at the first look: three answers, the
-/// last opening the Plugins page. Counted asked as it is asked: a second
-/// look, or another start on the same files, asks nothing.
+/// last opening the Plugins page. A second look asks nothing; counted
+/// asked once a window draws it, another start on the same files asks
+/// nothing either.
 #[test]
 fn asked_once_where_nothing_was_chosen() {
     let tmp = tempfile::tempdir().unwrap();
@@ -548,11 +549,36 @@ fn asked_once_where_nothing_was_chosen() {
         ["plugins.answer", "plugins.answer", "ui.settings"]
     );
     assert!(asked[0].actions.iter().all(|action| action.answers));
-    assert_eq!(app.settings.get::<bool>("core.plugins_asked"), Some(true));
+    assert_ne!(
+        app.settings.get::<bool>("core.plugins_asked"),
+        Some(true),
+        "not counted before a window draws it"
+    );
     assert!(look(&app).is_empty(), "a second look asks nothing");
+    app.question_drawn("plugins", asked[0].question.unwrap());
+    assert!(app.scheduler.wait_idle(WAIT));
+    assert_eq!(app.settings.get::<bool>("core.plugins_asked"), Some(true));
     drop(app);
     let again = window_start(tmp.path(), None, &two());
     assert!(look(&again).is_empty(), "nor does another start");
+}
+
+/// Asked but never drawn (it waited behind another question, and its
+/// window went), the question is not counted asked: the next start asks it
+/// again, and counts it once drawn there.
+#[test]
+fn asked_again_where_it_was_never_drawn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = window_start(tmp.path(), None, &two());
+    let asked = look(&app);
+    assert_eq!(asked.len(), 1);
+    drop(app);
+    let again = window_start(tmp.path(), None, &two());
+    let asked_again = look(&again);
+    assert_eq!(asked_again.len(), 1, "asked again");
+    again.question_drawn("plugins", asked_again[0].question.unwrap());
+    assert!(again.scheduler.wait_idle(WAIT));
+    assert_eq!(again.settings.get::<bool>("core.plugins_asked"), Some(true));
 }
 
 /// Someone who made any choice of plugins knows the Plugins page: a tick,
@@ -666,6 +692,11 @@ fn a_choice_made_takes_the_question_back() {
         .filter(|notification| notification.owner.as_deref() == Some("plugins"))
         .collect();
     assert!(asked.is_empty(), "{asked:?}");
+    // Drawn by a window that took it before (the first question this app
+    // asked), it no longer stands: nothing is counted.
+    app.question_drawn("plugins", 1);
+    assert!(app.scheduler.wait_idle(WAIT));
+    assert_ne!(app.settings.get::<bool>("core.plugins_asked"), Some(true));
 }
 
 /// `plugins.groups` lists every group: its switch (none for Essentials),

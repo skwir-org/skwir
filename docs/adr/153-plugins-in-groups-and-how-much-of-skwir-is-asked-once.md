@@ -261,7 +261,11 @@ Rejected:
   keep a queue (`ToastState::standing`): an owner asking again replaces
   its own where it waits, another's stands behind the one drawn. Seen in
   a window: the question stood once the draft translation's notice was
-  closed.
+  closed. Counted asked as it is shown, as rule 5 says, not as it is
+  queued: the window tells the core the first time it draws it
+  (`App::question_drawn`, for what `App::ask_quietly_counted` was given),
+  so one that waited and went unseen with its window is asked at the next
+  start.
 - **What a group lacks** (rule 8) is its plugins' helpers of skwir's own
   not found (`Requirement::helper`, which `process::Worker::requirement`
   sets), each once with what stops; an engine another of its plugin's

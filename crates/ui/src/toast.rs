@@ -289,6 +289,9 @@ struct Standing {
     asked: Option<Asked>,
     /// Which one it is (`ToastState::stood`).
     id: u64,
+    /// Whether it was drawn: its asker is told the first time
+    /// (`ToastState::question_drawn`, `App::question_drawn`).
+    drawn: bool,
 }
 
 /// Who asked a question that stays, and which of its questions it is.
@@ -344,6 +347,22 @@ impl ToastState {
         Some((self.generation, seconds))
     }
 
+    /// Who asked the question that stays drawn now, the first time it is
+    /// (`App::question_drawn`: a question asked once counts itself asked
+    /// then, ADR-153, 5); `None` while what is said is drawn over it, or
+    /// once it was told.
+    fn question_drawn(&mut self) -> Option<Asked> {
+        if self.current.is_some() {
+            return None;
+        }
+        let standing = self.standing.front_mut()?;
+        if standing.drawn {
+            return None;
+        }
+        standing.drawn = true;
+        standing.asked.clone()
+    }
+
     /// `toast`, a question that stays, stands beneath what is said: in
     /// place of the one its owner asked before, wherever that waits, else
     /// after those of other owners. Drawn now where it is first and nothing
@@ -355,6 +374,7 @@ impl ToastState {
             toast,
             asked,
             id: self.stood,
+            drawn: false,
         };
         let same = self
             .standing
@@ -1833,6 +1853,10 @@ pub fn render_answer(
     if let Some((generation, seconds)) = shell.toasts.drawn() {
         shell.time_toast(generation, seconds, cx);
     }
+    // A question that stays, drawn the first time: its asker is told.
+    if let Some(asked) = shell.toasts.question_drawn() {
+        shell.app.question_drawn(&asked.owner, asked.question);
+    }
     // An Undo that cannot take its plan back now is said, not offered,
     // with why, as the History says it (`history::undo_held`), rather
     // than refused once pressed.
@@ -3091,6 +3115,31 @@ mod tests {
         assert_eq!(drawn(&toasts).as_deref(), Some("Moved “a b.txt” to Trash"));
         assert!(toasts.over(moved));
         assert!(toasts.shown().is_none(), "answered, it is gone");
+    }
+
+    /// A question that stays tells its asker once, the first time it is
+    /// drawn (ADR-153, 5: the question asked once counts itself asked
+    /// then): not while what is said is drawn over it, nor while it waits
+    /// behind another's, nor when drawn again.
+    #[test]
+    fn a_question_tells_its_asker_once_it_is_first_drawn() {
+        let said =
+            |text: &str| Toast::new(Words::as_written(text.to_owned()), Tone::Info, Vec::new());
+        let mut toasts = ToastState::default();
+        toasts.say(said("Moved “a b.txt” to Trash"), false);
+        toasts.stand(
+            said("Index the names on STICK?"),
+            Some(asked_by("skwird", 1)),
+        );
+        toasts.stand(said("How much of Skwir?"), Some(asked_by("plugins", 2)));
+        assert_eq!(toasts.question_drawn(), None, "said over it");
+        toasts.dismiss();
+        assert_eq!(toasts.question_drawn(), Some(asked_by("skwird", 1)));
+        assert_eq!(toasts.question_drawn(), None, "told once");
+        let (_, first) = toasts.shown().unwrap();
+        assert!(toasts.close(first));
+        assert_eq!(toasts.question_drawn(), Some(asked_by("plugins", 2)));
+        assert_eq!(toasts.question_drawn(), None);
     }
 
     /// Questions that stay wait their turn (ADR-153, 5): another owner's

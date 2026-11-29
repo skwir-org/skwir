@@ -1382,7 +1382,10 @@ asks the direction.
   (ADR-141, 8), and is asked, and counted asked, only at a look of one
   (`App::looked_at_own`), never at a look of another program's dialog:
   there it would wait unseen, and go with a skwir started for that
-  dialog. What a plugin says (`App::notify_from`) goes with it too,
+  dialog. A question asked once (ADR-153) counts itself asked only as
+  a window first draws it (`ToastState::question_drawn` tells
+  `App::question_drawn`, which runs what `App::ask_quietly_counted`
+  was given). What a plugin says (`App::notify_from`) goes with it too,
   turned off.
   A plan that ran
   5 s or more and moved bytes says them in its toast, and how long it
@@ -1823,7 +1826,9 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   Never a folder picker of its own beside it.
 - **A form's lists fold on a press elsewhere in it** (`form_fold`, the
   panel's inner frame; the field unfolded and its popover keep theirs),
-  and on Escape. **A choice clicked that shows a field to type in** (Pages…,
+  on Escape, and once the keyboard leaves the field (Tab: `form_left`,
+  but to its own button), never left hanging over the field that has
+  the keyboard. **A choice clicked that shows a field to type in** (Pages…,
   a PDF's Save as) gives that field the keyboard (`form_row_click`); the
   arrows on a row of choices move no keyboard, so Left back to Printer
   stays on the row.
