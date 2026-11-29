@@ -25236,3 +25236,69 @@ agreed to a test on a FAT volume on macOS.
   passing); `just check-windows`; `just check-macos`. Not run: the macOS
   test itself (compiled only here; the full workflow's macOS job runs
   it), the Wine tests, `release-check`. No Mac tried the fix.
+
+## 2026-11-29: the Folders pane (issue #17, ADR-154)
+
+Issue #17 asked for Explorer's tree of folders beside the files and the
+preview. The user chose, over the evening and the night of 2026-11-28, a
+pane of its own stacked under the places (F7, Dolphin's key, beside F9),
+Home, the drives and the servers side by side with a checklist on its
+heading, the arrows showing each folder, and its expanded folders kept,
+those on other disks and servers coming back folded unless a setting
+says otherwise (Explorer restores them all and is said to wake sleeping
+drives; nothing from Microsoft documents it either way). Built that
+night in the main tree, after the session working on issue #19.
+
+- **Core** (`ffd3a205`): a window's Folders pane, in none of its tabs
+  (`WindowTabs::folders`, `App::show_folders`, `window_of` answering for
+  it, taken when its window closes, asleep while hidden); its location
+  the window's roots (`roots:`, `skwir_core::roots`: places marked
+  `Place::root` that are folders at a path, each a place row, chosen by
+  key, the deepest root holding the folder shown added while no chosen
+  one does); folders alone (`OpenContext::folders_only`, dropped by the
+  folder provider at `Shared::send`, an entry no longer a folder told
+  removed); walks down to a folder (`Pane::walk_to`, `advance_walks` at
+  each pump) and what waits for the folder above it (`wait_for`);
+  `folders.choose`, `folders.reveal`, `App::restore_folders` (now on the
+  mounts holding Home and the folder shown, by `reach::volume_of`, the
+  rest when opened).
+- **Plugins** (`52a378c9`): the places plugin marks Home and every
+  mounted volume (`/` among them on Linux), the remote plugin every
+  mounted server (not one whose connection is lost).
+- **Window** (`cc93faf8`, `8243c578`): the sidebar's column holds the
+  places and the Folders pane, an edge between; the heading a group's
+  (click folds, right-click the checklist and Fold All); the Tree view
+  with no header or column; `Shell::run` names the pane a command is
+  asked from (`name_pane`), the Folders pane's routed
+  (`asked_from_folders`: `open`, a click and an arrow's move show its
+  folder in the files, moves following one another one step of their
+  history; Go commands and hidden files go in the files; `ui.*` runs as
+  its own); a menu runs on the pane it was opened for (`MenuState::pane`);
+  a row's disclosure takes the pane it was drawn for (it took the active
+  pane at the press, which for the Folders pane was the files'); it
+  follows the files and their hidden files; the window's shape keeps it;
+  `ui.folders_reopen_everywhere` (Views › Folders pane); F6 after the
+  places; roots drawn with their place's icon (`keys::ICON`); the core
+  refuses another location in it; `folders` reserved to plugins from
+  outside; Hide from Folders on a root's own menu (`folders.hide`, an
+  item for `folders place`, the selection's new `folders` flag).
+- **Checked:** clippy on core, ui, the places, remote, query and
+  plugin-api crates; nextest: core's new `folders` tests (7: no tab's,
+  refused elsewhere, roots and folders alone down to the folder shown,
+  a file made later not listed and a folder listed, a root hidden coming
+  back while it holds the folder shown, what waits opening once the
+  folder above is opened, what is on the mounts read anyway opening at
+  once, a root hidden from its own menu) with tree, windows, tabs,
+  listing and reveal (85), ui (858),
+  skwir (259), places (19), plugin-api (12). In a window on Xvfb (a
+  fixture HOME, the machine's real drives listed as roots, never
+  expanded): F7; an arrow expanding; a click showing; two Down one step
+  of history (Back returned to before them, Forward lit); a root
+  unchecked from the heading; F9 leaving the tree alone; F7 and F9 off
+  leaving no column, both on bringing back what was open; a folder's
+  menu (the whole of it) and its Open showing it; restarted, the tree
+  shown and opened as left; the roots' icons; Ctrl+H in the files
+  showing a hidden folder in the tree; a root's menu and its Hide from
+  Folders. `just check-cross` (Windows and macOS clippy).
+- **Not run:** `release-check`, the Wine tests, `a11y-check`; macOS and
+  Windows compiled only.

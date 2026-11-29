@@ -1471,12 +1471,52 @@ the command, the operations, Windows' terminal and the menu's submenus
 came a day after (2026-11-29). Checks in `docs/STATUS-LOG.md`
 (2026-11-28, 2026-11-29).
 
+## The Folders pane (ADR-154, 2026-11-29)
+
+Issue #17 asked for Explorer's tree of folders beside the files and the
+preview. Built on Linux the night the user chose it, checked in a
+window on Xvfb. F7 shows the window's Folders pane under the places in
+the sidebar's column (F9 the places; either alone or both, an edge
+between them), a pane of the window in none of its tabs, its heading a
+sidebar group's (a click folds it, a right-click opens the roots'
+checklist and Fold All). It shows the window's roots side by side
+(`roots:`): Home, every mounted volume, `/` among them on Linux, every
+mounted server, each a place row drawn with its icon; a root holding
+the folder shown is added while no chosen one does. Folders alone, read
+so (`OpenContext::folders_only`), names alone. A click, Enter or an
+arrow's move shows its folder in the files, moves following one another
+one step of their history; it follows the files and their hidden files;
+the window remembers it, its folders reopened at the start only on the
+mounts holding Home and the folder shown unless
+`ui.folders_reopen_everywhere` says otherwise. What is asked from any
+pane now names it (keys and menus as toolbar buttons), and a menu runs
+its items on the pane it was opened for. Deviations from the ADR: the
+roots are listed by name, not in the sidebar's order; the root added is
+not dimmed; a root's menu is a place row's with Hide from Folders
+(`folders.hide`), without Keep in Folders or its place's Eject;
+folders are reopened by path, not checked against the identity kept
+(`FileId::kept_as`). Windows and macOS compiled (`just check-cross`).
+Checks in `docs/STATUS-LOG.md` (2026-11-29).
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
 `docs/STATUS-LOG.md`, each as recorded on the date it gives. Later work
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
+
+**The Folders pane** (ADR-154, built 2026-11-29). Left: the roots in
+the sidebar's order of their places (a listing that keeps the order its
+location gives, which no sort has); the root added while none chosen
+holds the folder shown drawn muted; a root's own menu (Keep in Folders
+for one added, the roots' checklist, its place's Eject or Disconnect,
+and none of Cut, Copy or Rename, which a place row offers and which
+mean nothing for a root); folders reopened only where the identity
+kept still names them (`FileId::kept_as`); a drive plugged in later
+reopening its folders with `ui.folders_reopen_everywhere`; the folders
+on the way to one shown inside a hidden folder shown, dimmed, while
+hidden files are not; the drafts of its words in French, Italian and
+Simplified Chinese; tried on Windows (Wine) and macOS; `a11y-check`.
 
 **Plugins in groups, asked once** (ADR-153, accepted 2026-11-28, from
 issue #15; not built). Left: all of it: `plugin::Group` in place of

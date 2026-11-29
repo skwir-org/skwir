@@ -9,7 +9,9 @@ other disks and servers coming back collapsed unless a setting says
 otherwise; then agreed that the system's root is a root by default, that
 what is not mounted is no root, that hidden folders follow the files and
 that what is asked from any pane names it). Mockups: the five frames
-attached to the issue.
+attached to the issue. Built on Linux the same night, checked in a
+window on Xvfb; Windows and macOS compiled. What differs from what is
+decided here, and what is left, is in `docs/PLAN.md`.
 
 ## Context
 

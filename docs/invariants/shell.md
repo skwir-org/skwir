@@ -1736,6 +1736,31 @@ asks the direction.
   the folder shown, a drag along them (a line above or below the row),
   the middle button and the right button, as in the strip.
 - Volumes: [operations.md](operations.md).
+- **The Folders pane (ADR-154)** is the window's own pane, in none of its
+  tabs (`WindowTabs::folders`, `Shell::folders`), drawn in the sidebar's
+  column under the places: F9 shows and hides the places, F7
+  (`ui.toggle_folders`) the Folders pane, the column drawn while either
+  shows and it fits (`Shell::sidebar_shown`), an edge between them
+  sharing it (`folders_share`, `edge::share`). Its heading is a group's
+  heading (`folders_heading`): a click folds it, a right-click or the
+  Menu key opens its menu, the roots' checklist (`folders.choose`) and
+  Fold All; it has no button of its own, which would read as the
+  window's More above it. It is the Tree view of the window's roots
+  (`roots:`, [locations.md](locations.md)), names alone: no header, no
+  column (`shown_columns`, `ListView::render`). It is never the active
+  pane (`activate_pane` leaves it): what is asked from it names it
+  (`Shell::asked_from_folders`): `open` and a click or a move of the
+  arrows show its one folder selected in the files
+  (`show_from_folders`), moves following one another one step of their
+  history (`navigate`'s `in_place`); what goes somewhere (a `Topic::Go`
+  command: Back, Up, an address) and hidden files go in the files; a
+  `ui.*` command runs as its own (`with_pane`); anything else is given
+  it as its `pane`. What it draws acts as drawn for it (a row's press, its
+  disclosure, `MenuState::pane`), never as the active pane at the time.
+  It follows the files (`follow_in_folders`, `App::reveal_in_folders`)
+  and their hidden files; the window remembers it (`Session::folders*`),
+  what it had open reopened as a start allows
+  (`ui.folders_reopen_everywhere`). F6 goes round it after the places.
 
 ## Asking the user
 

@@ -162,6 +162,33 @@ sends by itself:
   (`ListingEvent::Redirect`): the folder is the location, the address its
   name. [remote.md](remote.md) has the rest.
 
+## A window's roots (ADR-154)
+
+- `roots:<window>` (`skwir_core::roots`, a provider core owns) lists the
+  roots its window's Folders pane shows: the places their owner marks
+  so (`Place::root`) that are folders at a path, nothing to do first
+  (`roots::folder_of`: no `activate`, a path location), so a volume not
+  mounted or a server not connected is none; the tree never mounts or
+  connects. The places plugin marks Home and every mounted volume, the
+  remote plugin every mounted server.
+- A root is a row of its own (`EntryId::place`, `roots::row_id`): no
+  path, so it is never renamed, moved or trashed from the tree; it leads
+  to its folder (`location_of`), named as its place (the user's names,
+  `say_plain`), drawn with its icon (`keys::ICON`); its menu hides it
+  (`folders.hide`, for `folders place`).
+- Which roots show is the window's (`roots::Choice`, kept with the
+  window and in its shape): every root not offered hidden, but where the
+  user chose; while the folder the files show is in none chosen, the
+  deepest root holding it is added (`Choice::added`). A root that comes,
+  goes or is chosen is told as rows added or removed
+  (`App::roots_changed`, the places' revision at each pump), never by
+  opening the location again: nothing folds.
+- What it had open is opened again at once only on the mounts a start
+  reads anyway, Home's and the folder shown's (`App::restore_folders`,
+  `reach::volume_of`, from the table in memory), the rest when the user
+  opens the folder above it; on every mount with
+  `ui.folders_reopen_everywhere`, never mounting or connecting.
+
 ## Volumes come and go (ADR-149)
 
 - What a pane holds open follows the mounts (`App::volumes_changed`,

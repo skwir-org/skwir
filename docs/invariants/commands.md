@@ -13,6 +13,13 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   the rest (`commands.rs`, owner `ui`: a title, what it does, the schema
   of its arguments) and carried out by the shell. A plugin may bind keys
   to them.
+- **What is asked from a pane names it** (ADR-154, 2): the shell gives
+  a core command that takes a `pane` and names none the pane it is asked
+  from (`Shell::run`, `name_pane`), from a key or a menu as from a
+  toolbar button (`toolbar::invoke`); a menu runs its items on the pane
+  it was opened for (`MenuState::pane`). The active pane
+  (`App::pane_or_active`) is what an agent or a script naming none gets,
+  never the Folders pane, which is no tab's.
 - Every command is checked before it runs (`CommandRegistry::check`): an
   unknown name or an argument the command does not take is refused, never
   guessed. A user's shortcut is checked against the declarations when a

@@ -269,6 +269,17 @@ around the views is in [shell.md](shell.md).
   (`workspace::Opened`), so it works with places (a tag's) too.
 - Read a pane's entries through `Pane::entry`, `Pane::path_of`,
   `Pane::location_of` and `Pane::order`, never `pane.listing` alone.
+- **The Folders pane is the Tree view of a window's roots (ADR-154)**,
+  folders alone, read so (`OpenContext::folders_only`, honoured by the
+  folder provider as it lists and as its watch tells; its `Admits` take
+  no file besides), names alone. It never shows another location (the
+  core refuses it, `App::open_in`). It walks down to a folder
+  (`Pane::walk_to`, `advance_walks` at each pump): each folder on the way
+  opened in place as the listing above has it, the last selected or
+  opened; what it had open waits for the folder above it to be opened
+  (`Pane::wait_for`). A handler drawn for a pane takes that pane, never
+  the shell's at the time of the press (`disclosure`): the Folders pane
+  is never the active one.
 - **A folder that moves is shown where it went.** Its listing follows it
   and says so (`ListingEvent::Moved`); a path location is then reached at
   its new address (`Listing::address`, which `Pane::location` and `Kept`
