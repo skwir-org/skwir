@@ -486,16 +486,20 @@ pub fn scan() -> Vec<Place> {
     };
     let mut out = Vec::new();
     if let Some(home) = skwir_platform::places::home() {
-        out.push(folder(
-            words!(
-                places_home = "Home",
-                noun,
-                note = "The home folder's place in the sidebar."
-            ),
-            home,
-            "user-home",
-            skwir_core::registry::groups::PLACES.id,
-        ));
+        out.push(Place {
+            // A root of the Folders pane (ADR-154).
+            root: true,
+            ..folder(
+                words!(
+                    places_home = "Home",
+                    noun,
+                    note = "The home folder's place in the sidebar."
+                ),
+                home,
+                "user-home",
+                skwir_core::registry::groups::PLACES.id,
+            )
+        });
     }
     for d in skwir_platform::places::user_dirs() {
         // The system's name of the folder, as it says it: a name drawn
@@ -599,6 +603,8 @@ pub fn scan() -> Vec<Place> {
         out.push(Place {
             key: volume_key(&identity, &m.root),
             hidden: identity.ignored == Some(true),
+            // A root of the Folders pane (ADR-154): mounted, a folder.
+            root: true,
             // Only what the user mounted: system volumes are not ours to detach.
             eject: m.udisks.then(|| {
                 Invocation::with_args(
@@ -2624,6 +2630,15 @@ mod tests {
             places
                 .iter()
                 .any(|p| p.title.english() == "Home" && p.group == "places")
+        );
+        // Home is a root of the Folders pane (ADR-154), its user folders
+        // not: they are below it.
+        assert!(places.iter().any(|p| p.title.english() == "Home" && p.root));
+        assert!(
+            places
+                .iter()
+                .filter(|p| p.group == "places" && p.title.english() != "Home")
+                .all(|p| !p.root)
         );
         assert!(app.commands.get("places.refresh").is_some());
         app.plugins.set_enabled(ID, false, &app);

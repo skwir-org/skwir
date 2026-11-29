@@ -1770,6 +1770,10 @@ impl Remotes {
                 ),
             };
             place.key = Some(format!("remote:{key}"));
+            // A root of the Folders pane (ADR-154) while it answers; one
+            // whose connection is lost opens through its address
+            // (`activate`), which no root does.
+            place.root = true;
             if m.ejects {
                 place.eject = Some(
                     Invocation::new("remote.disconnect")
