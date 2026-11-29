@@ -1622,7 +1622,6 @@ on Linux 2026-11-29 and seen in a window; amended as built). Left:
   `just check-cross` passed after it);
 - the release notes saying current users who never chose a plugin are
   asked once, and that the Plugins page is by group;
-- a group's lack naming its package once the packages are split;
 - where the settings file cannot be written (Home Manager), a later
   version's additions held off in memory are marked New at every start
   until a start that can write records them (PG-1, 0c776428); tried
@@ -1634,21 +1633,27 @@ on Linux 2026-11-29 and seen in a window; amended as built). Left:
   the next whole run: why the place came late there is not found.
 
 **Packages by group, in three tiers** (ADR-041 amended 2026-11-28, with
-ADR-040 and ADR-124; not built). Left: all of it: `skwir-minimal`, the
-group packages (`skwir-documents`, `skwir-media`, `skwir-maps-models`,
-`skwir-remote`, `skwir-tools`) and those of their own (`skwir-print`,
-`skwir-heif`, `skwir-tree-sitter`, `skwir-wasm`, `skwir-poppler`,
-`skwir-mupdf`), the tiers `skwir` and `skwir-full`, in Debian's, Fedora's
-and the AUR's three bases (`skwir-bin` made of the release's Arch
-packages, every package uploaded), the move of the program to
-`skwir-minimal` checked in `just package-try`'s roots, Nix's flags by
-package and its new `minimal`, `tools/package/optional`, the notices, a
-missing helper naming its package (or its flag on Nix),
-`release-tools-check`. What a format GStreamer lacks says and the
-probe's plugin sets are built (2026-11-29); left of that bullet: its
-words naming `skwir-full` and, on Nix, `gstPlugins`, and Install…
-through the system's `gst-install-plugins-helper` (whether the isolated
-helper may start it is to be settled).
+ADR-040, ADR-063 and ADR-124; built 2026-11-29, as the user chose that
+day for this release, before the review round). Left:
+- Install… for a format GStreamer lacks, through the system's
+  `gst-install-plugins-helper`: whether the isolated helper may start it
+  is to be settled;
+- the review of the split (the round after it, the user's order);
+- `just package-try` passes in Debian's, Ubuntu's, Fedora's and Arch's
+  roots only with the version set past 0.7.2 (tried so in a worktree,
+  never on main): the release sets it (docs/RELEASING.md, step 1), and
+  until then the Debian `skwir` tier breaks itself
+  (`Breaks: skwir (<< 0.7.3~)`) and no update is tried;
+- `just package-nix-check` (builds `minimal` and `default` from scratch)
+  not run; the three variants evaluated to their tiers' programs;
+- the site's download page and Skwir's apt and dnf repositories' pages
+  (another repository) name `skwir` alone;
+- the release notes saying what moved (the program into `skwir-minimal`,
+  three packages merged into `skwir-documents`, Nix's `default` without
+  the WebAssembly helper and GStreamer's bad and ugly sets, `skwir-bin`
+  out of `/opt/skwir`) and that apt's `upgrade` keeps skwir back where
+  `skwir-djvulibre`, `skwir-mermaid` or `skwir-math` is installed, which
+  `full-upgrade` resolves.
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;

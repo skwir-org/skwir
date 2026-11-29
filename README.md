@@ -68,24 +68,40 @@ Windows and macOS, made on Linux and never run on either system: see
 ## Installing
 
 Each [release](https://github.com/skwir-org/skwir/releases) has packages for
-x86-64 Linux. `skwir` holds the program and its helpers for PDFs, DjVu,
-archives, 3D models, code's grammars, printing, WebAssembly plugins and the
-phones KDE holds; the rest is optional:
+x86-64 Linux, named alike on Debian, Ubuntu, Fedora and Arch. Install one of
+three:
 
-| Package           | Adds                                                  |
-| ----------------- | ----------------------------------------------------- |
-| `skwir-media`     | Audio and video, through GStreamer                    |
-| `skwir-poppler`   | PDFs through Poppler (GPL), beside PDFium             |
-| `skwir-djvulibre` | DjVu through DjVuLibre (GPL), beside djvu-rs          |
-| `skwir-mermaid`   | Mermaid diagrams in Markdown                          |
-| `skwir-math`      | Formulas typeset in Markdown, notebooks and HTML      |
-| `skwir-mupdf`     | PDFs and books laid out in pages through MuPDF (AGPL) |
-| `skwir-heif`      | HEIC and AVIF pictures through libheif                |
+| Package         | Installs                                                                   |
+| --------------- | -------------------------------------------------------------------------- |
+| `skwir`         | Every feature that shows with nothing added: the packages below but the last three |
+| `skwir-minimal` | The program alone: places, views, copies, the Trash, searches, thumbnails, archives |
+| `skwir-full`    | `skwir`, the last three below, and GStreamer's bad and ugly plugin sets     |
+
+Each of the others adds a group of features, and any of them can be installed
+beside `skwir-minimal` alone:
+
+| Package             | Adds                                                  |
+| ------------------- | ----------------------------------------------------- |
+| `skwir-documents`   | PDFs through PDFium, DjVu, Mermaid diagrams, formulas |
+| `skwir-media`       | Audio and video, through GStreamer                    |
+| `skwir-maps-models` | 3D models, drawings and G-code                        |
+| `skwir-remote`      | Servers by their address, and the phones KDE holds    |
+| `skwir-tools`       | Git's state and histories beside the files            |
+| `skwir-print`       | Printing, booklets and smaller copies                 |
+| `skwir-heif`        | HEIC and AVIF pictures through libheif                |
+| `skwir-tree-sitter` | Code colored by the grammars your editors installed   |
+| `skwir-wasm`        | Plugins from outside that run as WebAssembly          |
+| `skwir-poppler`     | PDFs through Poppler (GPL), beside PDFium             |
+| `skwir-mupdf`       | PDFs and books laid out in pages through MuPDF (AGPL) |
+
+Where a feature's package is missing, Skwir says which package brings it, and
+Settings › Plugins says what each group lacks.
 
 Some previews use programs you may already have, such as LibreOffice or
-ffmpeg: [Previews](docs/previews.md) says which. Remote folders use the tools
-you have for them (sshfs, GVfs, kio-fuse, rclone): the
-[guide](docs/guide.md#servers-phones-and-cameras) says which opens what.
+ffmpeg: [Previews](docs/previews.md) says which. Remote folders use sshfs and
+GVfs, which `skwir-remote` installs, and the other tools you have (kio-fuse,
+rclone): the [guide](docs/guide.md#servers-phones-and-cameras) says which opens
+what.
 
 Each release also offers builds to try: for Windows, a zip and a per-user
 installer; for macOS 12 or later on Apple silicon, an app in a disk image or a
@@ -96,25 +112,27 @@ zip. They are made on Linux and have never run on Windows or a Mac:
 
 Skwir's own apt repository keeps it updated with the rest of the system: the
 [download page](https://skwir.org/download#repository) gives the command that
-adds it. Or download the `.deb` files for your system from the release:
-Debian's end in `-1_amd64.deb`, Ubuntu's in `-1ubuntu24.04_amd64.deb`. Then, in
-the folder holding them:
+adds it, then `sudo apt install skwir` (or `skwir-minimal`, `skwir-full`). Or
+download the `.deb` files for your system from the release: Debian's end in
+`-1_amd64.deb`, Ubuntu's in `-1ubuntu24.04_amd64.deb`. A package needs the
+others it names, which apt finds only in a repository, so install them
+together, in the folder holding them:
 
 ```sh
-sudo apt install ./skwir_0.7.2-1_amd64.deb             # Ubuntu: ./skwir_0.7.2-1ubuntu24.04_amd64.deb
-sudo apt install ./skwir-media_0.7.2-1_amd64.deb       # optional, and so on
+sudo apt install ./skwir*_0.7.2-1_amd64.deb             # all of them; Ubuntu: ./skwir*_0.7.2-1ubuntu24.04_amd64.deb
+sudo apt install ./skwir-minimal_0.7.2-1_amd64.deb      # the program alone
 ```
 
 ### Fedora 44
 
 Skwir's own dnf repository keeps it updated with the rest of the system: the
 [download page](https://skwir.org/download#repository) gives the command that
-adds it. Or download the `.rpm` files from the release and, in the folder
-holding them:
+adds it, then `sudo dnf install skwir`. Or download the `.rpm` files from the
+release and, in the folder holding them, install them together:
 
 ```sh
-sudo dnf install ./skwir-0.7.2-1.x86_64.rpm
-sudo dnf install ./skwir-media-0.7.2-1.x86_64.rpm      # optional, and so on
+sudo dnf install ./skwir*-0.7.2-1.x86_64.rpm            # all of them
+sudo dnf install ./skwir-minimal-0.7.2-1.x86_64.rpm     # the program alone
 ```
 
 Fedora's libheif reads AVIF but not HEIC: for HEIC pictures, install RPM
@@ -126,18 +144,15 @@ From the AUR, with an AUR helper or by hand:
 
 ```sh
 paru -S skwir                                          # or: yay -S skwir
-git clone https://aur.archlinux.org/skwir.git && cd skwir && makepkg -si
+git clone https://aur.archlinux.org/skwir.git && cd skwir && makepkg -s
+sudo pacman -U skwir-minimal-*.pkg.tar.zst             # and the others you want
 ```
 
-Arch's `skwir` holds the player, the Poppler and DjVuLibre readers and the
-HEIC and AVIF reader; install `gst-plugins-base`, `poppler-glib`, `djvulibre`
-and `libheif` to use them.
-`skwir-mermaid`, `skwir-math` and `skwir-mupdf` are packages of their own.
-
-Two other packages stand in for those: `skwir-bin` installs the release's
-own build, the tarball below, in `/opt/skwir`, every reader and the player
-with it; `skwir-git` builds the latest commit, in the same packages as
-`skwir` (`skwir-mermaid-git`, `skwir-math-git`, `skwir-mupdf-git`).
+The AUR's `skwir` builds every package of the tables above; `skwir-minimal` and
+`skwir-full` are the other sizes. Two other bases make the same packages:
+`skwir-bin` installs the ones each release builds for Arch, nothing compiled
+(`skwir-bin`, `skwir-minimal-bin`, `skwir-full-bin`…), and `skwir-git` builds
+the latest commit (`skwir-git`, `skwir-minimal-git`…).
 
 ### Any other distribution: AppImage or tarball
 
@@ -184,12 +199,13 @@ A later version goes beside it; run the `ln` lines again with its name.
 nix run github:skwir-org/skwir
 ```
 
-The flake's package comes in three variants
-([ADR-124](docs/adr/124-the-nix-package-in-nixpkgs-manner.md)): `default`, with
-the helper skwir prefers for each kind of file and the player; `minimal`,
-without any optional dependency; and `full`, every alternative reader
-included. Any other mix is an `override`. Following your nixpkgs shares the
-libraries your system already has:
+The flake's package comes in the three sizes the Linux packages have
+([ADR-124](docs/adr/124-the-nix-package-in-nixpkgs-manner.md)): `default`, every
+feature that shows with nothing added; `minimal`, the program and its archives
+alone; and `full`, with the other PDF engines, WebAssembly plugins and
+GStreamer's bad and ugly plugin sets. Each package of the tables above has a
+flag, and each reader one of its own; any other mix is an `override`. Following your nixpkgs shares the libraries
+your system already has:
 
 ```nix
 inputs.skwir = {
@@ -202,15 +218,23 @@ environment.systemPackages = [ inputs.skwir.packages.${pkgs.stdenv.hostPlatform.
 environment.systemPackages = [ inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.minimal ];
 environment.systemPackages = [
   (inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
-    withPdfium = true;     # PDF reader (PDFium)
-    withPoppler = false;   # Poppler's PDF reader, to choose in the settings
-    withMupdf = false;     # MuPDF's reader, to choose in the settings (AGPL)
-    withDjvulibre = true;  # DjVuLibre's DjVu reader (the built-in one stays)
-    withArchive = true;    # open and extract archives (libarchive)
-    withMermaid = true;    # Mermaid diagrams
-    withMath = true;       # formulas typeset (RaTeX)
-    withMedia = true;      # audio and video player (GStreamer)
-    gstPlugins = ps: [ ps.gst-plugins-base ps.gst-plugins-good ];  # its formats
+    withArchive = true;     # open and extract archives (libarchive)
+    withDocuments = true;   # documents: djvu-rs, and the readers below by default
+    withPdfium = true;      # PDF reader (PDFium)
+    withDjvulibre = true;   # DjVuLibre's DjVu reader, preferred where built
+    withMermaid = true;     # Mermaid diagrams
+    withMath = true;        # formulas typeset (RaTeX)
+    withMedia = true;       # audio and video player (GStreamer)
+    withMapsModels = true;  # 3D models, drawings and G-code
+    withRemote = true;      # the phones KDE holds (Linux)
+    withTools = true;       # Git's state and histories
+    withPrint = true;       # printing, booklets and smaller copies
+    withHeif = true;        # HEIC and AVIF pictures (libheif)
+    withTreeSitter = true;  # code colored by your editors' grammars
+    withWasm = false;       # plugins from outside as WebAssembly
+    withPoppler = false;    # Poppler's PDF reader, to choose in the settings
+    withMupdf = false;      # MuPDF's reader, to choose in the settings (AGPL)
+    gstPlugins = ps: [ ps.gst-plugins-base ps.gst-plugins-good ps.gst-libav ];  # its formats
   })
 ];
 ```

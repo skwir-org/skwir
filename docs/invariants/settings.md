@@ -570,6 +570,19 @@ The key is the owner's; the page is the subject's (ADR-072).
   its plugin's row says alone. A heading says it as a row does ("… not
   found — …"), muted where its group is off as a row of a plugin off is.
   Nothing missing switches a group.
+- **A missing helper names what installs it** (ADR-041 amended): the
+  package that holds it, where the Linux packages built skwir, or the flag
+  of Nix's package that builds it, as `skwir_platform::packaged` reads
+  them from `tools/package/packages` (compiled in) and the build's marker
+  (`SKWIR_PACKAGES=linux|nix`, which `deb.sh`, `rpm.sh`, the PKGBUILDs
+  and `package.nix` set); the helper itself in a build from the source or
+  a bundle that carries them all. `Worker::requirement` carries it
+  (`Requirement::installer`, a `Lack`'s `installers`), and every sentence
+  saying a helper is missing, on the Plugins page or in place of a
+  preview, asks `packaged::install` and says the package ("skwir-documents
+  installs it") or the flag ("turn on withMermaid in Skwir's Nix
+  package"), each a message of its own, never a name put where another
+  is.
 - **Helpers answer `--probe`.** One of Skwir's own helpers is probed by
   starting it with `--probe` (`process::Worker::requirement`, `probe`),
   the first thing every helper answers: it checks what it opens itself

@@ -758,12 +758,13 @@ just run [dir] / dist / flame [dir]   run the release build; build for packaging
   `tools/package/notices`, for the packages to copy (ADR-063).
 - Clippy runs pedantic with the allowances in the root `Cargo.toml`; an
   allowance in code needs a reason in a comment.
-- A new helper program is listed in `tools/package/programs` (and
-  `tools/package/optional` when a package of its own holds it,
+- A new helper program is listed in `tools/package/programs` and in
+  `tools/package/packages` (the package that holds it, its group's or one
+  of its own, and Nix's flag for it, ADR-041 amended;
   `tools/package/fuse` when it works only where the system has FUSE), in the
   packages' file lists (`crates/skwir/Cargo.toml`'s metadata, the
-  PKGBUILDs: `skwir-git`'s functions stay the release's, which
-  `release-tools-check` compares), in `tools/package/macos/programs` and
+  PKGBUILDs and `package.nix`, which `release-tools-check` holds to the
+  table: `skwir-git`'s and `skwir-bin`'s functions stay the release's), in `tools/package/macos/programs` and
   `tools/package/windows/programs` where it ships, and its notices are made
   (`just notices`). Data a package carries beside the programs (skwir's
   own fonts, ADR-118, from `tools/package/fonts.py`) goes in

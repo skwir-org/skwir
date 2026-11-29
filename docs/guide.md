@@ -766,9 +766,9 @@ archives, and the bytes of any file.
   those just seen are kept, and a large one shows at once, blurred for a
   moment. JPEG XL, HEIC, AVIF and a camera's raw file (by the photo the
   camera stored in it) are shown as any picture is, thumbnails included.
-  HEIC and AVIF need the `skwir-heif` package where Skwir comes from
-  Debian's, Ubuntu's or Fedora's packages (HEIC on Fedora with RPM
-  Fusion's `libheif-freeworld` too), and `libheif` on Arch; on Windows
+  HEIC and AVIF need the `skwir-heif` package, which `skwir` installs,
+  where Skwir comes from the Linux packages (HEIC on Fedora with RPM
+  Fusion's `libheif-freeworld` too); on Windows
   and macOS they are shown as the system's thumbnail draws them, at most
   1024 pixels. [Previews](previews.md#pictures) says which raw files are
   read. A document's or a comic's page zoomed in is drawn sharp at that
@@ -1075,7 +1075,9 @@ circuits, Tags and notes, Remote folders, Finding and overview, and Power
 tools, each with a switch on the Plugins page. A plugin is on when its
 group's switch and its own switch both are: a group turned off keeps
 what you chose for each of its plugins, and brings them back as they
-were. A group says which of Skwir's helper programs it lacks, if any.
+were. A group says which of Skwir's helper programs it lacks, if any, and
+the package that installs each where Skwir came from the Linux packages
+(`skwir-documents installs it`), or the flag of Skwir's Nix package.
 At its first start, or the first after the update that brings groups
 if you never turned a plugin on or off, Skwir asks once whether
 to keep everything, start from the essentials only, or choose on the

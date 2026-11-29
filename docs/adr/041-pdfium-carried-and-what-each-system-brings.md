@@ -5,8 +5,7 @@ ADR-040; builds on ADR-004 (PDFium), ADR-005 (Poppler), ADR-014
 (MuPDF). Built on Linux; macOS and Windows compiled only. Amended
 2026-11-28 (ADR-153): packages by group in three tiers, `skwir-minimal`,
 `skwir` and `skwir-full`, the same in every format; `skwir-bin` made of
-the release's Arch packages; designed, not built, but what a format
-GStreamer lacks says and the probe's plugin sets, built 2026-11-29.
+the release's Arch packages; built 2026-11-29, Install… aside.
 
 ## Context
 
@@ -233,3 +232,65 @@ features.
       group's line would stand for nearly everyone (ADR-153's amendment).
       Install… is not built: the helper runs isolated, and whether it
       may start the system's installer is to be settled.
+  - **The split, built 2026-11-29**, as the user chose that day (before
+    the review round, for this release):
+    - **One table**, `tools/package/packages`: each program, the package
+      holding it and Nix's flag for it; what a package needs of skwir's
+      others; the tiers. Debian's and Fedora's metadata
+      (`crates/skwir/Cargo.toml`), the AUR's release PKGBUILD and Nix's
+      flags are held to it (`tools/release/test_packages.py`,
+      `test_nix.py`), and the notices (one file a package),
+      `linux/check.sh` and `try.sh` read it; `tools/package/optional`
+      is gone.
+    - **The `skwir` tier is the base** of Debian's and Fedora's metadata,
+      every other package a variant named by its key: a variant inherits
+      what the base sets, and cargo-deb writes a relation set empty as an
+      empty field, so the base sets none a package holding files could
+      inherit.
+    - **Unversioned dependencies** between skwir's packages, as
+      `skwir-media`'s on `skwir` were: cargo-deb has no way to put the
+      version in one. A helper from another build is refused by its
+      `--build` all the same. The packages merged away are taken out by
+      the versions before the split: Debian's `Replaces` and `Breaks`
+      `(<< 0.7.3~)` (every package holding a file `skwir` held, and
+      `skwir-documents` for `skwir-djvulibre`, `skwir-mermaid` and
+      `skwir-math`), Fedora's `Obsoletes` `< 0.7.3`, Arch's
+      `conflicts` and `replaces`. Named so, the next release may be
+      0.7.3 or 0.8.0. apt's `upgrade` keeps skwir back where one of the
+      three is installed; `full-upgrade` takes it out, as dnf and pacman
+      do on their own.
+    - **The licences** stay in the folder named as the package is,
+      `-git` and `-bin` alike (`/usr/share/licenses/skwir-minimal`), where
+      About looks first (`skwir_platform::about`).
+    - **`skwir-bin`** unpacks the Arch packages a release uploads,
+      fourteen sources, each summed from the bundle by `aur.py`.
+    - **Sizes**, Skwir's own files as Arch's packages install them
+      (their `.PKGINFO`, built 2026-11-29): `skwir-minimal` 125.2 MiB,
+      `skwir` 213.2, `skwir-full` 238.4; of the packages,
+      `skwir-documents` 40.9, `skwir-tree-sitter` and `skwir-wasm` 16.8
+      each, `skwir-print` 13.0, `skwir-maps-models` 9.2, `skwir-mupdf`
+      7.7, `skwir-remote` 3.7, `skwir-tools` 3.0, the others under one.
+      The libraries a tier pulls where the system lacks them are beside
+      these.
+    - **Nix**, as ADR-124's amendment designs it: a flag a package
+      (`withDocuments`, `withMapsModels`, `withRemote`, `withTools`,
+      `withPrint`, `withTreeSitter` and `withWasm` new), the engines'
+      flags defaulting to `withDocuments`, defaults the `skwir` tier's,
+      `gstPlugins` without bad and ugly; a build carries the notices of
+      each package it builds a helper of, naming, where it builds some of
+      a package's helpers, what the others link too.
+    - **A helper missing names what installs it** (`skwir_platform::
+      packaged`): a build of the Linux packages is told so
+      (`SKWIR_PACKAGES=linux`, by `deb.sh`, `rpm.sh` and the PKGBUILDs),
+      Nix's (`nix`, by `package.nix`), the table compiled in; a plugin's
+      row and a group's line on the Plugins page, and each preview's
+      words, name the package (`skwir-documents installs it`) or the flag
+      (`turn on withMermaid in Skwir's Nix package`), and the helper as
+      before in a build from the source or a bundle. A format GStreamer
+      lacks names `skwir-full`, or Nix's `full` and `gstPlugins`.
+    - **`just package-try`** installs each tier in turn and checks it
+      holds its programs, working, and none of the others'; then updates
+      a root holding the last release's `skwir`, what it recommended and
+      the three packages merged since, from a repository of the root's
+      own, as apt's `full-upgrade`, dnf's `upgrade` and pacman's `-Syu`
+      update.

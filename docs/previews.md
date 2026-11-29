@@ -214,7 +214,7 @@ The player, in the panel or pinned at its foot:
 - Fenced `mermaid` blocks are drawn as diagrams when
   `skwir-mermaid-worker` is installed, and stay code without it.
 - Formulas are typeset when `skwir-math-worker` is installed (the
-  `skwir-math` package on Linux; Windows' and macOS's packages carry it),
+  `skwir-documents` package on Linux; Windows' and macOS's packages carry it),
   in the line they are written in or centered on one of their own:
   Markdown's `$…$`, `$$…$$`, `` $`…`$ `` and fenced `math` blocks
   (GitHub's; a notebook's stays code, as in JupyterLab), a notebook's
@@ -361,8 +361,8 @@ The player, in the panel or pinned at its foot:
   OpenEXR, DDS, JPEG XL. A camera's raw file (Nikon, Canon CR2 and CR3,
   Sony, Adobe DNG, Pentax, Samsung, Panasonic, Fujifilm) is shown by the
   full-size JPEG the camera stored in it. HEIC and AVIF are decoded by
-  libheif where its helper is installed (the `skwir-heif` package on
-  Debian, Ubuntu and Fedora; `libheif` on Arch; HEIC on Fedora needs RPM
+  libheif where its helper is installed (the `skwir-heif` package of the
+  Linux packages, which `skwir` installs; HEIC on Fedora needs RPM
   Fusion's `libheif-freeworld`; the AppImage and its tarball carry
   theirs): the small picture a HEIC carries makes
   its thumbnails and its preview where the preview is no larger, and
@@ -619,24 +619,24 @@ their libraries. A packager can leave out any helper: its plugin says
 what is missing when a file needs it. Formats read in Rust need no
 external program or network service.
 
-| Preview | Helper | Needs at run time |
-| --- | --- | --- |
-| PDF | `skwir-pdf-worker` | PDFium (the packages carry it) |
-| PDF through Poppler | `skwir-poppler-worker` | Poppler |
-| PDF and books through MuPDF | `skwir-mupdf-worker` | MuPDF (linked) |
-| DjVu | `skwir-djvu-worker` | Nothing (djvu-rs, Rust, built by default) |
-| DjVu through DjVuLibre | `skwir-djvulibre-worker` | DjVuLibre (`libdjvulibre`) |
-| Audio and video | `skwir-media-worker` | GStreamer playback and codec plugins; the spectrum element from the good plugins; ASF from `gst-plugins-ugly`'s [ASF demuxer](https://gstreamer.freedesktop.org/documentation/asf/asfdemux.html), with `gst-libav` for Windows Media codecs; optional FFmpeg (`ffprobe`) for cover art |
-| Archives, comics | `skwir-archive-worker` | libarchive (neither it nor 7-Zip loads into Skwir's process) |
-| Office documents as pages | | LibreOffice, bubblewrap |
-| RTF (or every text document with Pandoc chosen) | | Pandoc, bubblewrap; Word and OpenDocument read as text need nothing |
-| SQLite databases | | `libsqlite3`, which Skwir links |
-| Mermaid diagrams | `skwir-mermaid-worker` | Nothing (Rust, built by default; separate because its layout engine is about 16 MB) |
-| Formulas (TeX, MathML's TeX) | `skwir-math-worker` | Nothing (RaTeX and KaTeX's fonts, Rust, built by default; a package of its own on Linux because the typesetter and its fonts are about 5 MB; in Windows' and macOS's packages) |
-| Histories of commits | `skwir-git-worker` | Nothing (gitoxide, Rust, built by default, about 2 MB); not the `git` program |
-| 3D meshes without a stored picture | `skwir-model-worker` | Nothing (Rust, built by default); without it, an installed thumbnailer (f3d) draws them, if any |
-| HEIC, AVIF | `skwir-heif-worker` | libheif with its HEVC and AV1 decoders (libde265, dav1d); without the helper, a thumbnailer for them (libheif's `heif-thumbnailer`, for example), else ImageMagick (`magick`, or ImageMagick 6's `convert`) and bubblewrap; with neither they show no picture |
-| Raw photos Skwir does not read (Olympus, Sigma, Canon CRW) | | As HEIC without `skwir-heif` |
+| Preview | Helper | Linux package | Needs at run time |
+| --- | --- | --- | --- |
+| PDF | `skwir-pdf-worker` | `skwir-documents` | PDFium (the packages carry it) |
+| PDF through Poppler | `skwir-poppler-worker` | `skwir-poppler` | Poppler |
+| PDF and books through MuPDF | `skwir-mupdf-worker` | `skwir-mupdf` | MuPDF (linked) |
+| DjVu | `skwir-djvu-worker` | `skwir-documents` | Nothing (djvu-rs, Rust, built by default) |
+| DjVu through DjVuLibre | `skwir-djvulibre-worker` | `skwir-documents` | DjVuLibre (`libdjvulibre`) |
+| Audio and video | `skwir-media-worker` | `skwir-media` | GStreamer playback and codec plugins; the spectrum element from the good plugins; ASF from `gst-plugins-ugly`'s [ASF demuxer](https://gstreamer.freedesktop.org/documentation/asf/asfdemux.html), with `gst-libav` for Windows Media codecs; optional FFmpeg (`ffprobe`) for cover art |
+| Archives, comics | `skwir-archive-worker` | `skwir-minimal` | libarchive (neither it nor 7-Zip loads into Skwir's process) |
+| Office documents as pages | | | LibreOffice, bubblewrap |
+| RTF (or every text document with Pandoc chosen) | | | Pandoc, bubblewrap; Word and OpenDocument read as text need nothing |
+| SQLite databases | | | `libsqlite3`, which Skwir links |
+| Mermaid diagrams | `skwir-mermaid-worker` | `skwir-documents` | Nothing (Rust, built by default; separate because its layout engine is about 16 MB) |
+| Formulas (TeX, MathML's TeX) | `skwir-math-worker` | `skwir-documents` | Nothing (RaTeX and KaTeX's fonts, Rust, built by default; a package of its own on Linux because the typesetter and its fonts are about 5 MB; in Windows' and macOS's packages) |
+| Histories of commits | `skwir-git-worker` | `skwir-tools` | Nothing (gitoxide, Rust, built by default, about 2 MB); not the `git` program |
+| 3D meshes without a stored picture | `skwir-model-worker` | `skwir-maps-models` | Nothing (Rust, built by default); without it, an installed thumbnailer (f3d) draws them, if any |
+| HEIC, AVIF | `skwir-heif-worker` | `skwir-heif` | libheif with its HEVC and AV1 decoders (libde265, dav1d); without the helper, a thumbnailer for them (libheif's `heif-thumbnailer`, for example), else ImageMagick (`magick`, or ImageMagick 6's `convert`) and bubblewrap; with neither they show no picture |
+| Raw photos Skwir does not read (Olympus, Sigma, Canon CRW) | | | As HEIC without `skwir-heif` |
 
 Thumbnailers run in bubblewrap when it is installed and can isolate;
 ImageMagick runs only there.

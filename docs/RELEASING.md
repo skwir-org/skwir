@@ -96,7 +96,7 @@ it before it runs is the packages':
   `--xml`, through `tools/package/linux/l10n.sh merge`): `deb.sh` and
   `rpm.sh` into `target/l10n`, where `crates/skwir/Cargo.toml`'s assets
   take them; the AUR's PKGBUILDs in `build()`; the AppImage's `stage.py`,
-  whose tree is also the tarball `skwir-bin` installs; the Nix package in
+  whose tree is also the tarball; the Nix package in
   `postInstall`. Each needs gettext 0.21 or later: Debian's and Fedora's
   build dependencies list it, Arch's base-devel holds it, the flake's
   shell and package have it. `tools/package/linux/check.sh`,
@@ -164,10 +164,10 @@ It then runs the existing packagers with separate fresh output directories:
 | Command | Build and installation checks |
 | --- | --- |
 | `just package-appimage` | Ubuntu 22.04 build root; the AppImage, and its tree as a tarball, each checked in a separate runtime root: ELF/glibc checks, helpers, PDFs, audio and window commands |
-| `just package-try debian` | Debian 13 build; fresh installation of main package alone, then optional packages |
+| `just package-try debian` | Debian 13 build of every package `tools/package/packages` names; in a fresh root, each tier installed in turn (`skwir-minimal` without what it only recommends, then `skwir`, then `skwir-full`) and checked to hold its programs, working, and none of the others'; then an update from the last release's packages (`skwir`, what it recommended, and the three merged since) through a repository of the root's own (`apt full-upgrade`), checked as `skwir` |
 | `just package-try ubuntu` | Ubuntu 24.04 build, its revision naming the release (`-1ubuntu24.04`); the same installations |
-| `just package-try fedora` | Fedora 44 build, each `.rpm` signed here by the repositories' key (`SKWIR_RPM_KEY` names its file, `tools/package/rpm-sign.sh`); in the fresh root, every package read back as signed by Fedora's rpm with `skwir.asc` alone, then the main package installed alone, then the optional packages |
-| `just package-try arch` | Arch build; fresh installation of main package alone, then optional packages |
+| `just package-try fedora` | Fedora 44 build, each `.rpm` signed here by the repositories' key (`SKWIR_RPM_KEY` names its file, `tools/package/rpm-sign.sh`); in the fresh root, every package read back as signed by Fedora's rpm with `skwir.asc` alone, then each tier and the update as Debian's (`dnf upgrade`), and `skw` kept through a reinstall and gone with `skwir-minimal` |
+| `just package-try arch` | Arch build of the AUR's `skwir` base, its fourteen packages; each tier and the update as Debian's (`pacman -Syu`, `replaces` taking out `skwir-mermaid` and `skwir-math`); the packages are those `skwir-bin` unpacks once uploaded |
 | `just package-windows` | Windows build to try (ADR-074), made with cargo-zigbuild: a zip and a per-user installer, tried under Wine (programs answering, the archive helper making and listing each format, the media helper playing H.264 and VP9 clips, installing and removing); GStreamer's own build is fetched and installed once into the build cache (ADR-076) |
 | `just package-macos` | macOS build to try for Apple silicon (ADR-075): skwir.app, zipped and in a disk image, looked over (architecture, libraries, seal); nothing runs it here |
 
@@ -264,12 +264,15 @@ The account must own or co-maintain the `skwir`, `skwir-bin` and
 `skwir-git` package bases; pushing to an unused package base creates it.
 Configure SSH for `aur@aur.archlinux.org` and verify the server's host
 key normally. Split packages share their base's repository on the AUR:
-`skwir.git` holds `skwir`, `skwir-mermaid`, `skwir-math` and `skwir-mupdf`,
-`skwir-git.git` their `-git` twins.
+`skwir.git` holds the fourteen packages `tools/package/packages` names
+(`skwir-minimal`, `skwir-documents`… `skwir`, `skwir-full`, ADR-041
+amended 2026-11-28), `skwir-bin.git` and `skwir-git.git` their `-bin` and
+`-git` twins. A package a push no longer names (`skwir-mermaid` and
+`skwir-math`, which `skwir-documents` replaces) leaves the AUR with it.
 
 Each base has its PKGBUILD in `tools/package/aur`: `skwir` builds the
-release's source, `skwir-bin` installs its portable tarball in `/opt/skwir`
-(ADR-052), and `skwir-git` builds `main`. After building the release bundle,
+release's source, `skwir-bin` unpacks the Arch packages the release
+uploaded, and `skwir-git` builds `main`. After building the release bundle,
 pushing its exact source tag and publishing the GitHub release:
 
 ```sh
@@ -282,8 +285,9 @@ just aur-publish v0.1.0
 
 Preparation verifies the local release bundle and GitHub's tag, then
 makes each base's files: `skwir`'s source archive is downloaded over HTTPS
-and its SHA256 checksum filled; `skwir-bin`'s tarball is downloaded too and
-must be the bundle's own (so the GitHub release must be published);
+and its SHA256 checksum filled; each of `skwir-bin`'s packages is
+downloaded too and must be the bundle's own (so the GitHub release must be
+published);
 `skwir-git` is named after the release's commit (`0.1.0.r0.g34a7b9b`) and
 its Git source stays unsummed. `.SRCINFO` comes from `makepkg`. Only when
 all three are made does it write them, each in a separate AUR checkout it
@@ -491,8 +495,8 @@ packages with the key of `skwir.asc` too, so a release's `.rpm` files are
 signed by the key that signs the indexes listing them: the old one until
 step 2, then the new.
 
-**Packagers.** A package manager that repackages a release (as the AUR's
-`skwir-bin` repackages the tarball) removes `share/skwir/channel`: what it
+**Packagers.** A package manager that repackages a release's tarball
+removes `share/skwir/channel` (the AUR's packages carry none): what it
 updates is then never told of new versions by Skwir
 (`tools/package/channel/README.md`). A `.deb` or an `.rpm` built from the
 source by `deb.sh` or `rpm.sh` carries the word as the release's do (it is

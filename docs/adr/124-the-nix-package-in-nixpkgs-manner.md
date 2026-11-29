@@ -80,7 +80,7 @@ tiers, a flag per package, `minimal` the core.
    build carries, one file (ADR-063).
 6. **Checked:** `tools/release/test_nix.py` (release-tools-check) keeps
    the package's programs, flags and notices alike with
-   `tools/package/programs` and `optional`;
+   `tools/package/programs` and `packages` (`optional` until 2026-11-29);
    `just package-nix-check` (tools/package/nix/check.sh) builds
    `minimal` and `default` from scratch, checks every helper answers,
    the closure holds no toolchain and no library of a helper left out,
@@ -142,4 +142,11 @@ three tiers; Nix's variants are those tiers, its flags the packages:
 - **`full`** is unchanged: `default`, the module helper, every GStreamer
   set, Poppler and MuPDF.
 
-Designed, not built.
+Built 2026-11-29, as designed: the flags above, each helper's named in
+`tools/package/packages` (its package's, or an engine's own), which
+`tools/release/test_nix.py` holds the package to; `withRemote` builds the
+phones' helper on Linux alone. A build is told it is Nix's
+(`SKWIR_PACKAGES=nix`), so that a missing helper names the flag that
+builds it ("turn on withMermaid in Skwir's Nix package"), and a format
+GStreamer lacks names `full` and `gstPlugins`. Its notices are those of
+each Linux package it builds a helper of.

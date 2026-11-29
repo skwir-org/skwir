@@ -40,7 +40,7 @@ what is built.
 - One inference at a time; background class when the harvest calls,
   normal when the user does. Models memory-mapped.
 - `--probe` and `--build` as every helper (`docs/invariants/settings.md`);
-  listed in `tools/package/programs` and `optional`, the packages' file
+  listed in `tools/package/programs` and `packages`, the packages' file
   lists, the macOS and Windows programs; notices made.
 - A model pack is a folder with `model.toml` under `skwir/models/` in
   the data folders; the catalogue is `tools/models/catalogue.toml`. A

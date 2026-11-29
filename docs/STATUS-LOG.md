@@ -25714,3 +25714,76 @@ Projects. Also under XWayland, the first switch. Not checked: the setting
 off in a window, a filter typed, a Save dialog with a file the program
 filled in, `a11y-check`.
 
+## 2026-11-29: the Linux packages by group, in three tiers, built (ADR-041)
+
+Built in the evening, as the user chose that day: the split now, for the
+coming release, and the review round after it. Commits f26593ec to
+c3d34bbf and b026a972, and this record.
+
+- **One table**, `tools/package/packages`: each program, its package and
+  Nix's flag; what a package needs of skwir's others; the tiers.
+  Debian's and Fedora's metadata (the `skwir` tier their base), the AUR's
+  release PKGBUILD and Nix's flags are held to it by
+  `tools/release/test_packages.py` and `test_nix.py` (the table test,
+  with a helper moved in the table for a moment, failed in each format);
+  the notices (twelve files, a package each), `linux/check.sh` and
+  `try.sh` read it. `tools/package/optional` and `notices/arch` are gone.
+- **The packages:** `skwir-minimal`, `skwir-documents`, `skwir-media`,
+  `skwir-maps-models`, `skwir-remote`, `skwir-tools`, `skwir-print`,
+  `skwir-heif`, `skwir-tree-sitter`, `skwir-wasm`, `skwir-poppler`,
+  `skwir-mupdf`, `skwir` and `skwir-full`, in `.deb`, `.rpm` and the AUR's
+  three bases; `skwir-bin` unpacks the release's Arch packages (aur.py
+  sums each). New copyright files for `skwir-minimal`,
+  `skwir-documents` (PDFium, DjVuLibre's reader under the GPL) and
+  `skwir-maps-models` (ogeom, LGPL).
+- **Nix**: a flag a package, as ADR-124's amendment designs it, the
+  engines' defaulting to `withDocuments`; `minimal` the program and
+  archives, `default` without the WebAssembly helper and GStreamer's bad
+  and ugly sets, `full` everything (evaluated: each variant's programs
+  are its tier's; `withDocuments = false` drops its five readers).
+- **The window names what installs a missing helper**
+  (`skwir_platform::packaged`, `SKWIR_PACKAGES=linux|nix`): the
+  Plugins page's rows and group lines, and the previews' words; 20 new
+  messages, drafted in French, Italian and Simplified Chinese.
+- **About** looks for skwir's licences in `skwir-minimal`'s folder first.
+
+**Checked in the distribution roots** (`just package-try`, from a
+worktree at main with a throwaway commit setting the version to 0.7.3,
+never merged: at 0.7.2 the Debian `skwir` tier breaks itself, and
+nothing would update):
+- In each of Debian 13's, Ubuntu 24.04's, Fedora 44's and Arch's roots,
+  a fresh root installed `skwir-minimal` (without what it only
+  recommends), then `skwir`, then `skwir-full`, each checked by
+  `check.sh` to hold its programs, working, and none of the others':
+  1 helper and 15 absent, 12 and 3 absent (Poppler's, MuPDF's, the
+  WebAssembly one), all 15; the phones' helper each time starting and
+  saying the root has no FUSE. Each package's licences in its folder,
+  the fonts, the channel (`deb`, `rpm`, none on Arch), `skw`, the desktop
+  entries and the metainfo in every language. On Fedora, `skw` kept
+  through a reinstall and gone with `skwir-minimal`.
+- Then the update: a root holding 0.7.2's `skwir`, `skwir-media`,
+  `skwir-heif` and the three merged since (Arch: `skwir`, `skwir-mermaid`,
+  `skwir-math`, as its 0.7.2 made), the new packages in a repository of
+  the root's own, updated by `apt-get full-upgrade`, `dnf upgrade` and
+  `pacman -Syu`: each ended holding `skwir`'s tier exactly, the merged
+  packages gone (each package manager's record read in the four
+  roots).
+- Two faults the roots found, fixed: `try.sh` gave a tier's files one a
+  line (a63a51e1); Fedora's root could not install polkit, which GVfs
+  brings through udisks2 (its files are `polkitd`'s, and the root has one
+  user), so dnf runs under fakeroot there as dpkg does in Debian's
+  (b026a972).
+- Arch's packages installed, Skwir's own files: `skwir-minimal` 125.2
+  MiB, `skwir` 213.2, `skwir-full` 238.4 (ADR-041's amendment lists each
+  package's).
+
+Also: release-tools-check, shellcheck on the scripts changed, clippy and
+the tests of core, platform, ui and the books and DjVu plugins (2730 of
+2731; core's `a_folder_left_that_was_lost_is_opened_anew_going_back`
+timed out once under a package build's load, then passed alone five
+times), `just words --check`, `just check-cross`.
+
+**Not checked:** `just package-nix-check` (Nix builds from scratch),
+the full `release-check`, the window's new words in a
+window (tested in `a_lack_says_what_installs_it`), the site's download
+page (another repository).

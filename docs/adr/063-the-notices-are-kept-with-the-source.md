@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-10-17. Revises how the notices of 2026-10-07
 (PLAN, Phase 5 step 8) are made; what each package installs is unchanged.
+Amended 2026-11-29 (ADR-041): a file for each package of
+`tools/package/packages`, Arch's alike.
 
 ## Context
 
@@ -69,3 +71,14 @@ Status: accepted, 2026-10-17. Revises how the notices of 2026-10-07
 - cargo-about could pass `--filter-platform` for its `targets`, which
   would let anyone package offline with it (not reported upstream yet);
   these notices would stay kept all the same.
+
+## Amendments
+
+- 2026-11-29 (ADR-041 amended 2026-11-28, built): the Linux packages are
+  split by group, the same in Debian's, Fedora's and Arch's, as
+  `tools/package/packages` lists them. Point 2 changes: each package of
+  that table that holds programs has its notices
+  (`tools/package/notices/skwir-minimal`, `skwir-documents`…), Arch's
+  among them, so `arch/skwir` and `tools/package/optional` are gone. The
+  AppImage and the tarball carry every file; Nix's package the files of
+  each package it builds a helper of.
