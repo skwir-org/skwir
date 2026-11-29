@@ -136,6 +136,12 @@ custom_actions_form = Exécuter { $action }
 custom_actions_form_in = Exécuter { $action } dans { $submenu }
 
 # draft
+custom_actions_form_in_kept = Exécuter { $action } dans { $submenu } ({ $manager })
+
+# draft
+custom_actions_form_kept = Exécuter { $action } ({ $manager })
+
+# draft
 custom_actions_found_code = sa commande utilise { $code }, propre à { $manager }
 
 # draft
@@ -356,6 +362,9 @@ custom_actions_terminal_once = dans un terminal, une action reçoit tous ses fic
 
 # draft
 custom_actions_twice = deux actions s’appellent { $action } dans un même menu : renommez l’une d’elles
+
+# draft
+custom_actions_twice_in_palette = deux actions s’appellent { $action } et aucune n’est dans un de vos sous-menus : la palette les dirait pareil, renommez l’une d’elles
 
 # draft
 custom_actions_types_any = N’importe quel type d’image : seule la partie avant /

@@ -136,6 +136,12 @@ custom_actions_form = Esegui { $action }
 custom_actions_form_in = Esegui { $action } in { $submenu }
 
 # draft
+custom_actions_form_in_kept = Esegui { $action } in { $submenu } ({ $manager })
+
+# draft
+custom_actions_form_kept = Esegui { $action } ({ $manager })
+
+# draft
 custom_actions_found_code = il suo comando usa { $code }, un codice proprio di { $manager }
 
 # draft
@@ -356,6 +362,9 @@ custom_actions_terminal_once = in un terminale, un’azione riceve i suoi file t
 
 # draft
 custom_actions_twice = due azioni si chiamano { $action } nello stesso menu: rinominane una
+
+# draft
+custom_actions_twice_in_palette = due azioni si chiamano { $action } e nessuna è in un tuo sottomenu: la tavolozza le direbbe uguali, rinominane una
 
 # draft
 custom_actions_types_any = Qualsiasi tipo di immagine: solo la parte prima di /

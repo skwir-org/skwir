@@ -136,6 +136,12 @@ custom_actions_form = 运行{ $action }
 custom_actions_form_in = 运行{ $submenu }中的{ $action }
 
 # draft
+custom_actions_form_in_kept = 运行{ $submenu }中的{ $action }（{ $manager }）
+
+# draft
+custom_actions_form_kept = 运行{ $action }（{ $manager }）
+
+# draft
 custom_actions_found_code = 其命令使用了{ $code }，这是 { $manager } 专有的代码
 
 # draft
@@ -353,6 +359,9 @@ custom_actions_terminal_once = 在终端中，动作会一次性获得所有文�
 
 # draft
 custom_actions_twice = 同一菜单中有两个动作都叫{ $action }：请为其中一个改名
+
+# draft
+custom_actions_twice_in_palette = 有两个动作都叫{ $action }，且都不在你的子菜单中：命令面板会把它们显示得一样，请为其中一个改名
 
 # draft
 custom_actions_types_any = 任意图片类型：只写 / 之前的部分
