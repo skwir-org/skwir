@@ -162,33 +162,45 @@ sends by itself:
   (`ListingEvent::Redirect`): the folder is the location, the address its
   name. [remote.md](remote.md) has the rest.
 
-## A window's roots (ADR-154)
+## A window's roots (ADR-154, ADR-155)
 
 - `roots:<window>` (`skwir_core::roots`, a provider core owns) lists the
-  roots its window's Folders pane shows: the places their owner marks
-  so (`Place::root`) that are folders at a path, nothing to do first
-  (`roots::folder_of`: no `activate`, a path location), so a volume not
-  mounted or a server not connected is none; the tree never mounts or
-  connects. The places plugin marks Home and every mounted volume, the
-  remote plugin every mounted server.
+  roots its window's Folders pane shows. Under the places (ADR-155, 2),
+  they are the places the sidebar draws that are folders, as it gives
+  them (`Choice::given`, never kept): a path, its own location, nothing
+  to do first (`roots::unfolds`). In a section of their own, they are the
+  places their owner marks so (`Place::root`) that are such folders
+  (`roots::folder_of`). Either way a volume not mounted or a server not
+  connected is none; the tree never mounts or connects. The places
+  plugin marks Home and every mounted volume, the remote plugin every
+  mounted server.
 - A root is a row of its own (`EntryId::place`, `roots::row_id`): no
   path, so it is never renamed, moved or trashed from the tree; it leads
   to its folder (`location_of`), named as its place (the user's names,
   `say_plain`), drawn with its icon (`keys::ICON`); its menu hides it
   (`folders.hide`, for `folders place`).
-- Which roots show is the window's (`roots::Choice`, kept with the
-  window and in its shape): every root not offered hidden, but where the
-  user chose; while the folder the files show is in none chosen, the
-  deepest root holding it is added (`Choice::added`). A root that comes,
+- In a section, which roots show is the window's (`roots::Choice`, kept
+  with the window and in its shape): every root not offered hidden, but
+  where the user chose; while the folder the files show is in none
+  chosen, the deepest root holding it is added (`Choice::added`). Under
+  the places none is added: a folder no place holds is marked nowhere. A root that comes,
   goes or is chosen is told as rows added or removed
   (`App::roots_changed`, the places' revision at each pump), never by
   opening the location again: nothing folds.
+- A walk goes under a root as it says (`workspace::Under`): any root, the
+  deepest holding the folder (a section's following, an agent's
+  `folders.reveal`); a root open, or the one that is the folder for a
+  walk that selects (the files followed under the places, what a start
+  reopens and what an opening releases); or a root named (a place
+  unfolded, `App::unfold_place`).
 - What it had open is opened again at once only on the mounts a start
   reads anyway, Home's and the folder shown's (`App::restore_folders`,
   `reach::volume_of`, from the table in memory), the rest when the user
   opens a folder above it on its volume (`/` opened releases no other
   drive's nor a server's); on every mount with
-  `ui.folders_reopen_everywhere`, never mounting or connecting.
+  `ui.folders_reopen_everywhere`, never mounting or connecting. The roots
+  open are reopened first (`roots::Unfolded`, by place key), each folder
+  then under the deepest root open holding it: where it was (ADR-155, 8).
 
 ## Volumes come and go (ADR-149)
 

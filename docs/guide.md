@@ -12,23 +12,27 @@ work where the keyboard is, by topic.
   sidebar's menu shows or hides each group. A place can be renamed
   (`F2`), moved or hidden; renaming a place never renames its folder.
   Drop a folder beside the rows to bookmark it.
-- **Sidebar keys.** `F6` goes round the sidebar, the Folders pane, the
-  files, the timeline and the preview. In the sidebar the arrows walk it, `Enter` opens a place, `Ctrl+Enter` opens it in a tab,
+- **Sidebar keys.** `F6` goes round the sidebar, the files, the
+  timeline and the preview. In the sidebar the arrows walk it, into the
+  folders a place unfolds and out again (`Right` unfolds a place, `Left`
+  folds it), `Enter` opens a place, `Ctrl+Enter` opens it in a tab,
   `Alt+Up`/`Alt+Down` move it, `Delete` removes or hides it, `Escape`
   goes back to the files.
-- **Folders pane** (`F7` shows or hides it): a tree of folders under the
-  places, Home, the drives and the servers mounted side by side. `F9` and
-  `F7` show either or both; drag the edge between them to share the
-  column. A click on its heading folds it; a right-click chooses which
-  roots it shows (a root's own menu has Hide from Folders). A click,
-  `Enter` or the arrows show a folder in the files, and the tree follows
-  the files wherever they go; `Ctrl`+arrows, `Ctrl`+click and `Space`
-  select without showing, `Ctrl+Enter` or the middle button open a tab.
-  Paste (`Ctrl+V`) and New Folder (`Ctrl+Shift+N`) act in the folder
-  under the cursor. The folders left open come back at the next start on
-  the drives of Home and of the folder shown; Views › Folders pane ›
-  Reopen folders on other drives and servers brings back the others too
-  (which may wake a sleeping drive).
+- **Folders in the sidebar.** Each place that is a folder (Home,
+  Documents, a bookmark, a drive, a server) has a chevron that unfolds
+  its folders under it, as in Explorer. A click, `Enter` or the arrows
+  show a folder in the files, and a place you unfolded follows the files
+  as they go; `Ctrl`+arrows, `Ctrl`+click and `Space` select without
+  showing, `Ctrl+Enter` or the middle button open a tab. Paste
+  (`Ctrl+V`) and New Folder (`Ctrl+Shift+N`) act in the folder under the
+  cursor. Right-click a heading, Show Folders: under the places, in a
+  Folders section of its own (Home, the drives and the servers, a
+  right-click on its heading choosing which), or not shown; `F7` puts
+  them away and back. Expand to the Folder Shown unfolds a folded place
+  down to the folder the files show. The folders left open come back at
+  the next start on the drives of Home and of the folder shown; Views ›
+  Folders › Reopen folders on other drives and servers brings back the
+  others too (which may wake a sleeping drive).
 - **Panes.** Each pane has its own row: Back, Forward, the address, and
   the view buttons. Right-click them (or `Menu` on one, or View ›
   Buttons…) to choose which views have one, to put them all away behind

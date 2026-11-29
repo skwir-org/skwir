@@ -284,7 +284,8 @@ around the views is in [shell.md](shell.md).
 - Read a pane's entries through `Pane::entry`, `Pane::path_of`,
   `Pane::location_of` and `Pane::order`, never `pane.listing` alone.
 - **The Folders pane is the Tree view of a window's roots (ADR-154)**,
-  folders alone, read so (`OpenContext::folders_only`, honoured by the
+  its rows drawn in the sidebar at a place's size (ADR-155, 5:
+  `RowSize::sidebar`, `views::list::sidebar_rows`), folders alone, read so (`OpenContext::folders_only`, honoured by the
   folder provider as it lists and as its watch tells; its `Admits` take
   no file besides), names alone. It never shows another location (the
   core refuses it, `App::open_in`). It walks down to a folder

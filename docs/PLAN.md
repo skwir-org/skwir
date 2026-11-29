@@ -1529,6 +1529,27 @@ folders are reopened by path, not checked against the identity kept
 (`FileId::kept_as`). Windows and macOS compiled (`just check-cross`).
 Checks in `docs/STATUS-LOG.md` (2026-11-29).
 
+## Folders unfold in the sidebar (ADR-155, 2026-11-29)
+
+The same day, the user found the pane hard to find (F7 and the palette
+alone) and apart from the sidebar; mockups compared the places
+unfolding, a section and the pane given a section's look. Built on
+Linux and checked in a window on Xvfb. A setting (`ui.folders`, Views ›
+Folders, and Show Folders in the sidebar headings' menu) unfolds the
+folders under the places (the default: a chevron before each place that
+is a folder, its folders under it), in a Folders section of its own
+(arranged as the others, its heading's menu the roots' checklist and
+Fold All), or not at all; F7 puts them away and back. The rows are the
+Folders pane's, drawn in the sidebar's one scrolled column at a place's
+size, each root's folders one child built only where the column shows
+it (`elements::stretch`: 3,000 folders unfolded scroll as a few). The
+keys cross between places and folders; a place unfolded follows the
+files, a folded one not unless Expand to the Folder Shown
+(`ui.folders_follow`); each folder comes back under the root it was
+open under. The pane under the places, its edge and its heading went.
+Deviations from the ADR: none known. Checks in `docs/STATUS-LOG.md`
+(2026-11-29).
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1536,22 +1557,25 @@ Gathered on 2026-10-20 from the notes of this plan and of
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
-**The Folders pane** (ADR-154, built 2026-11-29). Left: the roots in
-the sidebar's order of their places (a listing that keeps the order its
-location gives, which no sort has); the root added while none chosen
-holds the folder shown drawn muted; a root's own menu (Keep in Folders
-for one added, the roots' checklist, its place's Eject or Disconnect,
-and none of Cut, Copy or Rename, which a place row offers and which
-mean nothing for a root); folders reopened only where the identity
-kept still names them (`FileId::kept_as`); a drive plugged in later
-reopening its folders with `ui.folders_reopen_everywhere`; the folders
-on the way to one shown inside a hidden folder shown, dimmed, while
-hidden files are not; the drafts of its words in French, Italian and
-Simplified Chinese (drafted 2026-11-29); tried on Windows (Wine) and
-macOS; `a11y-check`; folders opened in place on a server read again when the window comes
-back (`refresh_remote` reads only what a pane shows, not the Tree view's
-nor this pane's folders, since 2026-10-29); the roots' rows sent under
-their lock (3f04723a) have no test of the race.
+**The folders in the sidebar** (ADR-154, ADR-155, built 2026-11-29).
+Left: in a section, the roots in the sidebar's order of their places (a
+listing that keeps the order its location gives, which no sort has), the
+root added while none chosen holds the folder shown drawn muted, and a
+root's own menu (Keep in Folders for one added, its place's Eject or
+Disconnect, and none of Cut, Copy or Rename); folders reopened only
+where the identity kept still names them (`FileId::kept_as`); a drive
+plugged in later reopening its folders with
+`ui.folders_reopen_everywhere`; the folders on the way to one shown
+inside a hidden folder shown, dimmed, while hidden files are not; a name
+typed in the folders said where it shows (the files' pane draws it, the
+sidebar not yet); a folded place keeping what was open inside it, as
+Explorer does (folding closes it all, as the Tree view does); the
+rubber band and Ctrl+wheel's zoom there; tried on Windows (Wine) and
+macOS; `a11y-check` with folders unfolded; folders opened in place on a
+server read again when the window comes back (`refresh_remote` reads
+only what a pane shows, not the Tree view's nor these folders, since
+2026-10-29); the roots' rows sent under their lock (3f04723a) have no
+test of the race.
 
 **Plugins in groups, asked once** (ADR-153, accepted 2026-11-28, built
 on Linux 2026-11-29 and seen in a window; amended as built). Left:

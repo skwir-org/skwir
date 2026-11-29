@@ -25595,3 +25595,53 @@ in it with its music note, Slow work with none. The test display's
 theme is hicolor alone (a few applications' icons, drawn in their
 colors). Not checked: a theme with a GTK cache in a window (tested),
 the list's rows, which show no icon.
+
+## 2026-11-29: Folders unfold in the sidebar (ADR-155)
+
+The Folders pane (ADR-154), found hard to find (F7 and the palette alone)
+and apart from the sidebar, made part of it: the places that are folders
+unfold where they stand by default, a section of its own or none as
+`ui.folders` says.
+
+- Core: `roots::unfolds` (a folder place, root or not), `Choice::given`
+  (the roots under the places, given by the sidebar, never kept),
+  `workspace::Under` (a walk under any root, an open one, or one named),
+  `Pane::roots_open`, `Pane::close_root`, `App::give_roots`,
+  `App::unfold_place`, `roots::Unfolded` (folders and roots open, by
+  place key), `registry::groups::FOLDERS`. Tests (`core/tests/folders.rs`,
+  five new): the roots given, root or not, nothing added; a place unfolded and
+  folded, its pane made; the files followed under a place unfolded alone,
+  a place that is the folder marked; a folder brought back under Home and
+  under Docs, as it was open; a place unfolded and followed at once.
+- Window: `elements::stretch` (rows of one height in a scrolled column,
+  built where it shows, a row brought into view in its prepaint; tests of
+  the rows built and the scroll), `unfold.rs` (the way, the tree's
+  stretches, the keys crossing, the menu items), the Tree view's row at a
+  size of its own (`RowSize`, `sidebar_rows`: a place's height from the
+  Body line, its icon, the interface's text), `Shell::pane_keys` shared
+  by a pane's container and the stretch holding the Folders pane's
+  cursor, `cursor_to` handing the keys back past a place's folders,
+  `ui.toggle_folders` taking `way` and `follow` (kept as a preference:
+  KEEPS), the settings `ui.folders` and `ui.folders_follow`, the session's
+  `folders_roots_open` and `folders_last`. Gone: the pane under the
+  places, its edge, share and heading, `render_folders`.
+- Words: 14 new, 6 changed, one gone; drafted in French, Italian and
+  Simplified Chinese (`just words --check`).
+
+Checked in a window on Xvfb (lavapipe, debug build), a home of its own
+with a folder of 3,000 folders: chevrons before Home, `/` and a mounted
+volume, a slot before the others; Home unfolded by its chevron, the
+files' Field Guide revealed under it; a click on Drafts showing it; a
+place's row and a folder's both 30 px; F6, Down into Home's folders
+(Desktop shown in the files), Up back to Home, Left folding it, Right
+unfolding it, Right in, End out to the Shelf, Up onto Pictures, the last
+folder; started on `Many/folder-2500`: the tree reopened under Home as
+left, the 3,000 folders listed and the sidebar scrolled to folder-2500;
+40 wheel steps through them; idle CPU 1.2 % unfolded and the same with
+the folders put away (X11 on Xvfb polls); F7 off and on (saved as
+`folders = "off"`, then back as it was); Show Folders › In a Section:
+the places' chevrons gone, a Folders section with Home as it was open,
+its heading's menu (Fold, Move Up and Down, the roots' checklist, Fold
+All, the sections, Show Folders saying In a Section); back under the
+places. Not checked: `a11y-check`, Windows (Wine) and macOS, a drag onto
+a folder in the sidebar, the section moved by its heading's drag.

@@ -1749,43 +1749,67 @@ asks the direction.
   the folder shown, a drag along them (a line above or below the row),
   the middle button and the right button, as in the strip.
 - Volumes: [operations.md](operations.md).
-- **The Folders pane (ADR-154)** is the window's own pane, in none of its
-  tabs (`WindowTabs::folders`, `Shell::folders`), drawn in the sidebar's
-  column under the places: F9 shows and hides the places, F7
-  (`ui.toggle_folders`) the Folders pane, the column drawn while either
-  shows and it fits (`Shell::sidebar_shown`), an edge between them
-  sharing it (`folders_share`, `edge::share`). Its heading is a group's
-  heading (`folders_heading`): a click folds it, a right-click or the
-  Menu key opens its menu, the roots' checklist (`folders.choose`) and
-  Fold All; it has no button of its own, which would read as the
-  window's More above it. It is the Tree view of the window's roots
-  (`roots:`, [locations.md](locations.md)), names alone: no header, no
-  column (`shown_columns`, `ListView::render`). It is never the active
-  pane (`activate_pane` leaves it): what is asked from it names it
-  (`Shell::asked_from_folders`): `open` and a click or a move of the
-  arrows show its one folder selected in the files
-  (`show_from_folders`), moves following one another one step of their
-  history (`navigate`'s `in_place`), a navigation in the files between
-  them ending the run. Where anything else is carried out is one rule
-  (`from_folders`): where to go, the tabs, windows and split
-  (`Topic::Go`, `Topic::Tabs`), hidden files, the views and the address
-  field with its bars (a search, a filter: bars the tree does not draw)
-  go in the files, named their pane; what takes its entries from the
-  selection (`ids`, `entries`: Open in New Tab, in New Window) and
-  everything else is the tree's, a `ui.*` command run as its own
-  (`with_pane`), a core one given it as its `pane`. A key or a menu item
-  that means nothing there says `!folders`; one of the tree's own,
-  `folders` (Paste and New Folder, in the folder under its cursor:
-  `App::works_in`; `pane_dir` answers none there, `work_dir` the
-  selection's parent; a right-click puts the cursor on its row). What it
-  draws acts as drawn for it (a row's press, its disclosure,
-  `MenuState::pane`), never as the active pane at the time; a command
-  chosen for it runs whatever the tabs did meanwhile (`follow_tabs`), and
-  a menu's item for a pane gone runs nowhere. It follows the files
-  (`follow_in_folders`, `App::reveal_in_folders`) and their hidden files; the window remembers
-  it (`Session::folders*`), what it had open reopened once the first
-  frame is drawn as a start allows (`folders_reopen`,
-  `ui.folders_reopen_everywhere`). F6 goes round it after the places.
+- **The folders unfold in the sidebar (ADR-155)** as `ui.folders` says:
+  under the places (each place that is a folder unfolds where it stands,
+  `unfold::unfolds_here`), in a section of their own (`unfold::SECTION`,
+  arranged, folded and put away as any section, its heading's menu adding
+  the roots' checklist, `folders.choose`, and Fold All), or not at all.
+  F7 (`ui.toggle_folders`) puts them away and back the way they were
+  (`folders_last`), and the headings' menu says where they unfold (Show
+  Folders) and, under the places, Expand to the Folder Shown
+  (`ui.folders_follow`). Their rows are the entries of the window's
+  Folders pane, its own pane in none of its tabs (`WindowTabs::folders`,
+  `Shell::folders`, ADR-154), made the first time a place unfolds or a
+  section shows, asleep while the folders or the sidebar are put away
+  (`sync_folders`). Under the places, the places the sidebar draws that
+  are folders are its roots (`give_folders_roots`, `Choice::given`), a
+  place's row standing for its root, whose own row is not drawn; its
+  chevron (`unfold::place_chevron`) unfolds it (`App::unfold_place`).
+  - **One column.** Each root's folders, or the whole tree in a section,
+    are one child of the sidebar's scrolled column
+    (`elements::stretch`), as tall as their rows and built only where the
+    column shows them; the column, its scrollbar and the keys' scroll to
+    a place are as for any child. The cursor, once it moves, is brought
+    into view by the stretch that holds it, in its prepaint
+    (`folders_revealed`).
+  - **Its rows are the Tree view's** (`views::list::sidebar_rows`,
+    `RowSize::sidebar`): a place's height and icon, the interface's text,
+    the sidebar's ground; one look per entry as in the files.
+  - **The keys cross.** The keyboard is the sidebar's on a heading or a
+    place, the Folders pane's on a folder: the one stretch that holds its
+    cursor carries its focus and keys (`Shell::pane_keys`), so a pane's
+    keys work there. Down from an unfolded place, or Up from below its
+    folders, goes in (`enter_folders`); a move past them goes back to the
+    place or what follows it (`leave_folders`, from `cursor_to`); Right
+    unfolds a place and goes in, Left folds it (`sidebar_folders_key`).
+    Their rows claim a screen reader's active descendant only while the
+    pane has the keyboard, a level below their place.
+  - It is never the active pane (`activate_pane` leaves it): what is
+    asked from it names it (`Shell::asked_from_folders`): `open` and a
+    click or a move of the arrows show its one folder selected in the
+    files (`show_from_folders`), moves following one another one step of
+    their history (`navigate`'s `in_place`), a navigation in the files
+    between them ending the run. Where anything else is carried out is
+    one rule (`from_folders`): where to go, the tabs, windows and split
+    (`Topic::Go`, `Topic::Tabs`), hidden files, the views and the address
+    field with its bars go in the files, named their pane; what takes its
+    entries from the selection (`ids`, `entries`: Open in New Tab, in New
+    Window) and everything else is the tree's, a `ui.*` command run as
+    its own (`with_pane`), a core one given it as its `pane`. A key or a
+    menu item that means nothing there says `!folders`; one of the
+    tree's own, `folders` (Paste and New Folder, in the folder under its
+    cursor: `App::works_in`; `pane_dir` answers none there, `work_dir`
+    the selection's parent; a right-click puts the cursor on its row).
+    What it draws acts as drawn for it (a row's press, its disclosure,
+    `MenuState::pane`), never as the active pane at the time.
+  - **It follows the files** (`sync_folders`, `App::reveal_in_folders`):
+    under the places, under a place unfolded alone (`Under::Open`) unless
+    Expand to the Folder Shown; in a section, under any root
+    (`Under::Any`); and their hidden files. The window remembers what it
+    had open and the roots open (`Session::folders_open`,
+    `folders_roots_open`), reopened under the roots they were under once
+    the first frame is drawn, as a start allows (`folders_reopen`,
+    `ui.folders_reopen_everywhere`).
 
 ## Asking the user
 

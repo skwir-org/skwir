@@ -187,7 +187,7 @@ like `AGENTS.md`.
 | tree | tree of items | the location |
 | columns, board | group of list boxes | the location; each column its folder |
 | an empty or failed pane | group, described by its placeholder | the location |
-| sidebar | tree: groups, then their places (selected: the one shown) | "Sidebar"; a place described by its space or state |
+| sidebar | tree: groups, then their places (selected: the one shown); a place unfolded expanded, its folders a level below it in a group named by it, the Folders section's under its heading (ADR-155) | "Sidebar"; a place described by its space or state; a folder's cursor the active descendant only while the folders have the keyboard |
 | address field, prompts, settings fields | entry (password text for a secret) | its label, else its placeholder |
 | what a field takes (`reference::FieldHelp`, ADR-137): its `?`, the list under it, a question's line saying what is typed comes to | the `?` a button, expanded while everything shows; the list a list box beside the field, its rows options, the row lit the field's active descendant (none lit in everything shown before the arrows move); the line a status, polite, while it is said of the text, and saying once that an answer given waits for it ("Working out what this does…"); the answer's button disabled while what is typed is no answer | the `?` "What it takes", with its keys; the list the reference's title ("Template", "Access"); each row as written, what it means, what it gives ("{n:03}, the number, three digits, 001"); the line what it says |
 | the trail | navigation of links in reading order, the last selected; buttons for its menus | "Path"; each place; a menu by its tooltip |
