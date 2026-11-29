@@ -94,7 +94,8 @@ impl Shell {
     /// window behind it, whose toolbars' buttons `window.focus_next` would
     /// reach. The dialog is the one that has the keyboard, else the one on
     /// top. False, with no dialog open: Tab walks the window. A form's
-    /// list left behind folds at once (`FormState::fold_left`).
+    /// list left behind folds at once (`FormState::fold_left`), and the
+    /// form scrolls to the field reached (`FormState::reveal_focused`).
     pub(crate) fn walk_dialog(&mut self, forward: bool, window: &mut Window, cx: &mut App) -> bool {
         let walks = self.dialog_walks(cx);
         let Some(walk) = walks
@@ -108,6 +109,7 @@ impl Shell {
         tab_among(&stops, if forward { 1 } else { -1 }, window, cx);
         if let Some(form) = self.form.as_mut() {
             form.fold_left(window, cx);
+            form.reveal_focused(window, cx);
         }
         true
     }

@@ -431,6 +431,54 @@ impl FormState {
             })
     }
 
+    /// The fields drawn, in order: shown (`shows`), and while the form
+    /// waits, its links alone. Each is a row of the form's scrolled body,
+    /// after its intro and what it waits for (`render`).
+    fn drawn(&self, values: &Values) -> Vec<usize> {
+        let waiting = self.form.waiting.is_some();
+        self.form
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| !waiting || matches!(field.kind, Kind::Link))
+            .filter(|(_, field)| self.shows(field, values))
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    /// Scroll the form to the row of the field that has the keyboard (Tab
+    /// reached it below or above what the form shows), or to More
+    /// Options: the offset is settled in the rows' prepaint, where their
+    /// bounds are real (`ScrollHandle::scroll_to_item`), the frame the
+    /// keyboard's move asks for showing it.
+    pub(crate) fn reveal_focused(&self, window: &Window, cx: &gpui::App) {
+        let values = self.values(cx);
+        let drawn = self.drawn(&values);
+        // The body's rows before the fields: its intro, what it waits for.
+        let first =
+            usize::from(!self.form.intro.is_empty()) + usize::from(self.form.waiting.is_some());
+        let holds = |at: usize| {
+            let control = self.controls.get(at);
+            control.is_some_and(|control| {
+                control
+                    .stops(cx)
+                    .iter()
+                    .chain(&control.holding_its_list(cx))
+                    .any(|focus| focus.is_focused(window))
+            }) || self
+                .forget
+                .get(at)
+                .and_then(Option::as_ref)
+                .is_some_and(|forget| forget.is_focused(window))
+        };
+        let row = drawn.iter().position(|&at| holds(at)).or_else(|| {
+            (self.more_focus.is_focused(window) && self.folded() > 0).then_some(drawn.len())
+        });
+        if let Some(row) = row {
+            self.scroll.scroll_to_item(first + row);
+        }
+    }
+
     /// Fold the list unfolded once the keyboard is in none of what holds
     /// it (its field, its button), and say so. Tab asks it at once, as it
     /// moves the keyboard (`Shell::walk_dialog`): heard only on blur, which
@@ -1574,15 +1622,11 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
                 .child(div().flex_1().min_w_0().child(waiting.say())),
         );
     }
-    for (at, (field, control)) in form.fields.iter().zip(&state.controls).enumerate() {
-        if form.waiting.is_some() && !matches!(field.kind, Kind::Link) {
-            continue;
-        }
-        if state.shows(field, &values) {
-            body = body.child(field_row(
-                shell, state, at, field, control, &values, &theme, window, cx,
-            ));
-        }
+    for at in state.drawn(&values) {
+        let (field, control) = (&form.fields[at], &state.controls[at]);
+        body = body.child(field_row(
+            shell, state, at, field, control, &values, &theme, window, cx,
+        ));
     }
     let folded = state.folded();
     if folded > 0 && form.waiting.is_none() {

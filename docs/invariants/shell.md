@@ -1843,7 +1843,10 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   to its own button), never left hanging over the field that has the
   keyboard; Tab folds it as it moves the keyboard (`fold_left`), not a
   frame later, and a press on a row of a list folded since chooses
-  nothing: the press right after Tab is the form's. **A choice clicked that shows a field to type in** (Pages…,
+  nothing: the press right after Tab is the form's. Tab scrolls the form
+  to the field it reaches (`FormState::reveal_focused`: that field's
+  row, `ScrollHandle::scroll_to_item`, its offset settled in the rows'
+  prepaint before they are drawn). **A choice clicked that shows a field to type in** (Pages…,
   a PDF's Save as) gives that field the keyboard (`form_row_click`); the
   arrows on a row of choices move no keyboard, so Left back to Printer
   stays on the row.
