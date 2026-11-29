@@ -7,10 +7,10 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use skwir_core::App;
 use skwir_core::permissions::{Capabilities, Capability};
-use skwir_core::plugin::{Category, Plugin};
+use skwir_core::plugin::Plugin;
 use skwir_core::words;
 use skwir_plugin_api::Manifest;
-use skwir_plugin_api::manifest::{self, Category as Declared};
+use skwir_plugin_api::manifest;
 
 use crate::call::{Answered, Call, Transport};
 use crate::catalogs::Catalogs;
@@ -131,13 +131,11 @@ impl Plugin for External {
     fn description(&self) -> skwir_core::words::Words {
         self.description.clone()
     }
-    fn category(&self) -> Category {
-        match self.manifest.category {
-            Declared::Browsing => Category::Browsing,
-            Declared::Files => Category::Files,
-            Declared::Previews => Category::Previews,
-            Declared::Desktop => Category::Desktop,
-        }
+    /// None: a plugin from outside skwir is listed apart, its tick alone
+    /// turning it on (ADR-153, 4). Its manifest's category still says its
+    /// commands' topic (`commands::topic_of`).
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        None
     }
     /// Off until the user turns it on, having read what it may do.
     fn enabled_by_default(&self) -> bool {

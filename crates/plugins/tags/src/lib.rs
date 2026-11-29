@@ -868,8 +868,8 @@ impl Plugin for TagsPlugin {
             tags_plugin_description = "Tags, ratings and comments kept in the files' extended attributes, no database; where downloads came from"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Files
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::TagsNotes)
     }
     fn on_disable(&self, _app: &App) {
         if let Some(lifetime) = self.lifetime.lock().take() {

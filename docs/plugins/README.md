@@ -105,7 +105,8 @@ More examples:
 id = "word-count"            # lowercase, digits, dashes: names its commands and fields
 title = { id = "plugin-title" }  # a message of l10n/ (protocol 2), or text: "Word count"
 description = "How many words a text holds, in Properties"
-category = "files"           # browsing, files (default), previews or desktop
+category = "files"           # browsing, files (default), previews or desktop: its commands' topic
+                             # where they say none; listed under From outside Skwir, whatever it says
 capabilities = ["read"]      # read, write, network, programs
 api = 2                      # the protocol version it speaks (1 when left out)
 

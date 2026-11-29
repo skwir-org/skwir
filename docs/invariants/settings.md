@@ -454,13 +454,14 @@ The key is the owner's; the page is the subject's (ADR-072).
 - **A page that lists many has its own filter** above the list: the
   Keyboard page's (an action's words or its keys), the Exclusions
   page's and the Plugins page's (every word typed in what a row says, a
-  category's name keeping the whole category). Escape empties it, then
+  category's or a group's name or line keeping the whole of it). Escape empties it, then
   closes the dialog (`SettingsView::cancel_filter`, as the search
   does); Enter goes to the first row it kept.
 - **The Plugins and Exclusions pages list by name**, as file names are
-  (`collate`), never in a declaration's order: the plugins' categories
-  and their plugins (`settings_view::categories_by_name`, `by_name`; the
-  search's and Changed's plugins too), the exclusions' categories,
+  (`collate`), never in a declaration's order: the plugins' groups
+  (Essentials first, those from outside skwir last, ADR-153) and their
+  plugins (`settings_view::headings`, `by_name`; the search's and
+  Changed's plugins too), the exclusions' categories,
   groups and rows (ADR-125, 13). The pages and a page's settings keep
   the order they are declared in, which says what goes with what, the
   plugins' own pages after them by title, as names are ordered; the

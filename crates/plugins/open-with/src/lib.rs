@@ -1525,8 +1525,8 @@ impl Plugin for OpenWithPlugin {
         true
     }
 
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Desktop
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Essentials)
     }
 
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {

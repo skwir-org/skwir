@@ -584,8 +584,8 @@ impl Plugin for ShellPlugin {
                 "Copy selected paths for a shell; run a command on the selection in a terminal"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Desktop
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;

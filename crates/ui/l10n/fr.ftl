@@ -7830,6 +7830,9 @@ settings_plugins_filter = Filtrer par nom ou par fonction
 settings_plugins_filter_label = Filtrer les modules
 
 # draft
+settings_plugins_outside = Modules externes
+
+# draft
 settings_preview_opacity = Opacité de l’arrière-plan de l’aperçu
 
 # draft

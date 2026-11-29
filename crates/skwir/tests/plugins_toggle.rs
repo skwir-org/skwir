@@ -158,6 +158,93 @@ fn all_plugins() -> Vec<Arc<dyn Plugin>> {
     skwir::plugins()
 }
 
+/// Every plugin built in names its group as ADR-153's table lists it: what
+/// turns it on and off with others of its kind, and where the Plugins page
+/// shows it. Every group holds one at least; a plugin from outside skwir
+/// names none (listed apart, its tick alone).
+#[test]
+fn every_plugin_built_in_names_its_group() {
+    use skwir_core::plugin::Group;
+    let mut table: std::collections::BTreeMap<&str, Group> = [
+        ("archives", Group::Essentials),
+        ("open-with", Group::Essentials),
+        ("ops-basic", Group::Essentials),
+        ("places", Group::Essentials),
+        ("query", Group::Essentials),
+        ("thumbnails", Group::Essentials),
+        ("trash", Group::Essentials),
+        ("updates", Group::Essentials),
+        ("books", Group::Documents),
+        ("comics", Group::Documents),
+        ("djvu", Group::Documents),
+        ("documents", Group::Documents),
+        ("email", Group::Documents),
+        ("fonts", Group::Documents),
+        ("markdown", Group::Documents),
+        ("print", Group::Documents),
+        ("structured-data", Group::Documents),
+        ("tables", Group::Documents),
+        ("media", Group::Media),
+        ("mpris", Group::Media),
+        ("playlists", Group::Media),
+        ("circuits", Group::MapsModels),
+        ("geo", Group::MapsModels),
+        ("map-tiles", Group::MapsModels),
+        ("models", Group::MapsModels),
+        ("name-tags", Group::TagsNotes),
+        ("tags", Group::TagsNotes),
+        ("tagspaces", Group::TagsNotes),
+        ("xmp", Group::TagsNotes),
+        ("remote", Group::Remote),
+        ("jump", Group::Finding),
+        ("skwird", Group::Finding),
+        ("timeline", Group::Finding),
+        ("usage", Group::Finding),
+        ("checksums", Group::Tools),
+        ("control", Group::Tools),
+        ("custom-actions", Group::Tools),
+        ("edit-as-buffer", Group::Tools),
+        ("git", Group::Tools),
+        ("hex", Group::Tools),
+        ("rename-bulk", Group::Tools),
+        ("shelf", Group::Tools),
+        ("shell", Group::Tools),
+        ("shrink", Group::Tools),
+        ("terminal", Group::Tools),
+        ("vim", Group::Tools),
+    ]
+    .into_iter()
+    .collect();
+    // The free desktops' media keys are a plugin of theirs alone.
+    if !cfg!(any(target_os = "linux", target_os = "freebsd")) {
+        table.remove("mpris");
+    }
+    let mut held = BTreeSet::new();
+    for plugin in all_plugins() {
+        let id = plugin.id();
+        if plugin.origin().is_some() {
+            assert_eq!(
+                plugin.group(),
+                None,
+                "{id}, from outside, belongs to no group"
+            );
+            continue;
+        }
+        let named = table
+            .remove(id)
+            .unwrap_or_else(|| panic!("{id}: a plugin built in is in ADR-153's table"));
+        assert_eq!(plugin.group(), Some(named), "{id}'s group");
+        held.insert(named);
+    }
+    assert!(
+        table.is_empty(),
+        "the table's plugins are built in: {table:?}"
+    );
+    for group in Group::ALL {
+        assert!(held.contains(&group), "{group:?} holds a plugin");
+    }
+}
+
 /// A viewer's program registers only the plugins that say they serve it
 /// (`Plugin::for_viewer`, ADR-151): one that shows files (a preview, a way
 /// of looking, a thumbnail, a map's background) and does not say so would

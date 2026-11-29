@@ -47,8 +47,8 @@ impl Plugin for PreviewPlugin {
         true
     }
 
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Previews
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Documents)
     }
     /// A new engine reads books from now on; covers are the same either way.
     fn on_settings_changed(&self, app: &App, keys: &[String]) {

@@ -2,8 +2,8 @@
 
 Read this before touching `crates/core/src/inspection.rs`,
 `crates/platform/src/{archive,inspection,rich_preview}.rs`,
-`crates/archive-worker`, a plugin of the Previews category
-(`Category::Previews`: `crates/plugins/archives`, `documents`, `media`…),
+`crates/archive-worker`, a plugin that shows files
+(`Plugin::for_viewer`: `crates/plugins/archives`, `documents`, `media`…),
 or `crates/ui/src/inspector*.rs`, `code_preview.rs` or `markdown.rs`. It
 is binding, like `AGENTS.md`.
 

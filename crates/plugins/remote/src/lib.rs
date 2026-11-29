@@ -2337,8 +2337,8 @@ impl Plugin for RemotePlugin {
         )
     }
 
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Browsing
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Remote)
     }
 
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {

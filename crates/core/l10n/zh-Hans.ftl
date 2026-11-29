@@ -2116,13 +2116,52 @@ playing_request_description = 要求正在播放的内容播放、暂停、停�
 playing_senseless = 此请求自相矛盾
 
 # draft
-plugins_browsing = 浏览和查找
+plugins_group_documents = 文档和阅读
 
 # draft
-plugins_desktop = 桌面集成
+plugins_group_documents_line = 在预览窗格中阅读 PDF、办公文档、书籍、漫画、Markdown、表格、数据文件、电子邮件和字体，并打印它们
 
 # draft
-plugins_files = 文件处理
+plugins_group_essentials = 基本功能
+
+# draft
+plugins_group_essentials_line = 浏览、搜索、复制、移动、重命名、移到回收站和打开文件；压缩包；图片缩略图
+
+# draft
+plugins_group_finding = 查找和概览
+
+# draft
+plugins_group_finding_line = 跳转到常用的文件夹、时间线、磁盘占用、由索引回答的搜索
+
+# draft
+plugins_group_maps_models = 地图、3D 和电路
+
+# draft
+plugins_group_maps_models_line = 地图上的 GPS 轨迹、3D 模型和打印件、电路板
+
+# draft
+plugins_group_media = 音频和视频
+
+# draft
+plugins_group_media_line = 在预览窗格中播放音乐和电影，并可使用桌面的媒体键
+
+# draft
+plugins_group_remote = 远程文件夹
+
+# draft
+plugins_group_remote_line = 将服务器、云存储、手机和相机作为文件夹打开
+
+# draft
+plugins_group_tags_notes = 标签和备注
+
+# draft
+plugins_group_tags_notes_line = 像照片应用和 TagSpaces 那样，为文件添加标签、评分和备注
+
+# draft
+plugins_group_tools = 高级工具
+
+# draft
+plugins_group_tools_line = 窗格下方的终端、命令和自定义操作、批量重命名、暂存架、Git、校验和、十六进制、精简副本、Vim 键位、智能体和脚本
 
 # draft
 plugins_list = 列出插件
@@ -2132,9 +2171,6 @@ plugins_list_description = 每个插件及其标题、描述和启用状态
 
 # draft
 plugins_not_saved = 未能保存插件选择：{ $error }
-
-# draft
-plugins_previews = 预览和缩略图
 
 # draft
 plugins_set_enabled = 启用或禁用插件

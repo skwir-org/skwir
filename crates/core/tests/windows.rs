@@ -1092,8 +1092,8 @@ impl skwir_core::plugin::Plugin for Looking {
     fn title(&self) -> skwir_core::words::Words {
         Words::as_written("Looking")
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Files
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
     }
     fn register(&self, _app: &App) {}
     fn on_looked_at(&self, _app: &App) {

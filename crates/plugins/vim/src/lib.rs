@@ -18,7 +18,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::command::Invocation;
 use skwir_core::keymap::LIKE;
 use skwir_core::os_path::PathArg;
-use skwir_core::plugin::{Category, Plugin};
+use skwir_core::plugin::Plugin;
 use skwir_core::registry::KeyBinding;
 use skwir_core::scheduler::Priority;
 
@@ -278,8 +278,8 @@ impl Plugin for VimPlugin {
         )
     }
 
-    fn category(&self) -> Category {
-        Category::Browsing
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
     }
 
     fn enabled_by_default(&self) -> bool {

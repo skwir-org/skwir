@@ -324,8 +324,8 @@ impl Plugin for CustomActionsPlugin {
                 "Your own programs, run on what is chosen from its menu, the palette or a key"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Desktop
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;

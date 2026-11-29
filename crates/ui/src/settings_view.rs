@@ -16,7 +16,7 @@ use gpui::{
     prelude::*, px, relative,
 };
 use skwir_core::collate;
-use skwir_core::plugin::{Category, PluginInfo};
+use skwir_core::plugin::{Group, PluginInfo};
 use skwir_core::settings::{SettingKind, SettingSpec};
 use skwir_core::words;
 use skwir_core::words::Words;
@@ -348,26 +348,53 @@ fn by_name(plugins: &mut [PluginInfo]) {
         .sort_by_cached_key(|plugin| collate::sort_key(std::ffi::OsStr::new(&plugin.title.say())));
 }
 
-/// The plugins' categories as the Plugins page heads them: by name, as
-/// the Exclusions page's are.
-fn categories_by_name() -> Vec<Category> {
-    let mut categories = Category::ALL.to_vec();
-    categories.sort_by_cached_key(|c| collate::sort_key(std::ffi::OsStr::new(&c.title().say())));
-    categories
+/// The Plugins page's headings (ADR-153, 7): Essentials first, the other
+/// groups by name, as the Exclusions page's categories are, then the
+/// plugins from outside skwir (`None`).
+fn headings() -> Vec<Option<Group>> {
+    let mut groups: Vec<Group> = Group::ALL
+        .into_iter()
+        .filter(|group| *group != Group::Essentials)
+        .collect();
+    groups
+        .sort_by_cached_key(|group| collate::sort_key(std::ffi::OsStr::new(&group.title().say())));
+    std::iter::once(Some(Group::Essentials))
+        .chain(groups.into_iter().map(Some))
+        .chain(std::iter::once(None))
+        .collect()
+}
+
+/// A heading's name: its group's, or the plugins from outside skwir's.
+fn heading_title(heading: Option<Group>) -> Words {
+    match heading {
+        Some(group) => group.title(),
+        None => words!(
+            settings_plugins_outside = "From outside Skwir",
+            note = "A heading above the plugins someone added to Skwir, apart from its groups, on the Plugins page."
+        ),
+    }
+}
+
+/// What a heading says it brings: its group's line; none for the plugins
+/// from outside skwir.
+fn heading_line(heading: Option<Group>) -> Option<Words> {
+    heading.map(Group::line)
 }
 
 /// Whether words typed (the dialog's search, the Plugins page's filter)
 /// find `plugin`: each in its name, what it does, its id, where it comes
-/// from or its category's name, which finds its every plugin. The dialog
-/// finds everything alike (`collate::Words`: case and Latin accents
+/// from, or its group's name and line, which find its every plugin. The
+/// dialog finds everything alike (`collate::Words`: case and Latin accents
 /// folded, every word in one of the texts).
 fn plugin_found(plugin: &PluginInfo, words: &collate::Words) -> bool {
+    let line = heading_line(plugin.group).map(|line| line.say());
     words.found_in(&[
         &plugin.title.say(),
         &plugin.description.say(),
         plugin.id,
         plugin.origin.as_deref().unwrap_or_default(),
-        &plugin.category.title().say(),
+        &heading_title(plugin.group).say(),
+        line.as_deref().unwrap_or_default(),
     ])
 }
 
@@ -2289,18 +2316,17 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The plugins by category, categories and plugins by name
-    /// (`categories_by_name`, `by_name`), those the filter keeps
-    /// (`plugin_found`).
+    /// The plugins by group (`headings`), plugins by name (`by_name`),
+    /// those the filter keeps (`plugin_found`).
     fn page_plugins(&mut self, items: &mut Vec<AnyElement>, theme: &Theme, cx: &mut Context<Self>) {
         let typed = self.plugins_filter.read(cx).text().trim().to_owned();
         let words = collate::Words::new(&typed);
         let mut shown = 0;
-        for category in categories_by_name() {
+        for heading in headings() {
             let mut plugins: Vec<PluginInfo> = self
                 .plugins
                 .iter()
-                .filter(|plugin| plugin.category == category && plugin_found(plugin, &words))
+                .filter(|plugin| plugin.group == heading && plugin_found(plugin, &words))
                 .cloned()
                 .collect();
             if plugins.is_empty() {
@@ -2308,7 +2334,7 @@ impl SettingsView {
             }
             shown += plugins.len();
             by_name(&mut plugins);
-            Self::caption(items, category.title().say(), theme);
+            Self::caption(items, heading_title(heading).say(), theme);
             for (index, plugin) in plugins.iter().enumerate() {
                 let edge = Edge {
                     first: index == 0,
@@ -2978,29 +3004,35 @@ mod tests {
     use crate::theme::{Base, Contrast, Theme};
     use skwir_core::words::Words;
 
-    /// The Plugins page heads its categories by name, and lists plugins
-    /// by name, as file names are.
+    /// The Plugins page heads Essentials first, the other groups by name,
+    /// the plugins from outside last (ADR-153, 7), and lists plugins by
+    /// name, as file names are.
     #[test]
-    fn plugins_and_their_categories_stand_by_name() {
-        use skwir_core::plugin::{Category, PluginInfo};
-        let titles: Vec<String> = super::categories_by_name()
+    fn plugins_and_their_groups_stand_by_name() {
+        use skwir_core::plugin::{Group, PluginInfo};
+        let titles: Vec<String> = super::headings()
             .into_iter()
-            .map(|c| c.title().english())
+            .map(|heading| super::heading_title(heading).english())
             .collect();
         assert_eq!(
             titles,
             [
-                "Browsing and finding",
-                "Desktop integration",
-                "Previews and thumbnails",
-                "Working with files",
+                "Essentials",
+                "Audio and video",
+                "Documents and reading",
+                "Finding and overview",
+                "Maps, 3D and circuits",
+                "Power tools",
+                "Remote folders",
+                "Tags and notes",
+                "From outside Skwir",
             ]
         );
         let plugin = |title: &str| PluginInfo {
             id: "x",
             title: Words::as_written(title.to_owned()),
             description: Words::as_written(""),
-            category: Category::Files,
+            group: Some(Group::Tools),
             enabled: true,
             enabled_by_default: true,
             capabilities: skwir_core::permissions::Capabilities::NONE,
@@ -3037,15 +3069,15 @@ mod tests {
     }
 
     /// The Plugins page's filter keeps a plugin whose name, words, id,
-    /// origin or category hold every word typed, case ignored.
+    /// origin or group hold every word typed, case ignored.
     #[test]
     fn the_plugins_filter_keeps_what_holds_every_word() {
-        use skwir_core::plugin::{Category, PluginInfo};
+        use skwir_core::plugin::{Group, PluginInfo};
         let plugin = PluginInfo {
             id: "pdf-reader",
             title: Words::as_written("PDF reader"),
             description: Words::as_written("Reads documents page by page, as an éditeur would"),
-            category: Category::ALL[0],
+            group: Some(Group::Documents),
             enabled: true,
             enabled_by_default: true,
             capabilities: skwir_core::permissions::Capabilities::NONE,
@@ -3058,10 +3090,8 @@ mod tests {
         assert!(found("READS page"), "words from its name and what it does");
         assert!(found("pdf-reader"), "its id");
         assert!(found("somewhere"), "where it comes from");
-        assert!(
-            found(&Category::ALL[0].title().english().to_lowercase()),
-            "its category"
-        );
+        assert!(found("documents and reading"), "its group's name");
+        assert!(found("office comics"), "what its group brings");
         assert!(!found("pdf audio"), "every word");
         assert!(!found("player"));
         assert!(

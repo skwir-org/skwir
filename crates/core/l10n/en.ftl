@@ -2025,12 +2025,40 @@ playing_request_description = Ask whatever is playing to play, pause, stop, step
 # Said to an agent or a script: what it asked of the player contradicts itself.
 playing_senseless = this request makes no sense
 
-# A heading above plugins in the settings.
-plugins_browsing = Browsing and finding
+# A group of plugins, a heading above them in the settings.
+plugins_group_documents = Documents and reading
 
-plugins_desktop = Desktop integration
+plugins_group_documents_line = Read PDFs, office files, books, comics, Markdown, tables, data files, emails and fonts in the preview panel, and print them
 
-plugins_files = Working with files
+# A group of plugins: what a plain file manager does. A heading above plugins in the settings, and an answer of the question asked at first start.
+plugins_group_essentials = Essentials
+
+# What a group of plugins brings, under its name in the settings.
+plugins_group_essentials_line = Browse, search, copy, move, rename, trash and open files; archives; thumbnails of pictures
+
+plugins_group_finding = Finding and overview
+
+plugins_group_finding_line = Jump to the folders you use, a timeline, disk usage, searches answered from an index
+
+plugins_group_maps_models = Maps, 3D and circuits
+
+plugins_group_maps_models_line = GPS tracks on maps, 3D models and prints, circuit boards
+
+plugins_group_media = Audio and video
+
+plugins_group_media_line = Play music and films in the preview panel, with the desktop's media keys
+
+plugins_group_remote = Remote folders
+
+plugins_group_remote_line = Servers, cloud remotes, phones and cameras as folders
+
+plugins_group_tags_notes = Tags and notes
+
+plugins_group_tags_notes_line = Tag, rate and comment files, as photo applications and TagSpaces do
+
+plugins_group_tools = Power tools
+
+plugins_group_tools_line = A terminal under the panes, commands and custom actions, bulk renaming, the shelf, Git, checksums, hexadecimal, smaller copies, Vim keys, agents and scripts
 
 plugins_list = List plugins
 
@@ -2038,8 +2066,6 @@ plugins_list_description = Every plugin with its title, description and enabled 
 
 # A plugin was turned on or off, but the settings could not be written: why follows.
 plugins_not_saved = The plugin choice was not saved: { $error }
-
-plugins_previews = Previews and thumbnails
 
 plugins_set_enabled = Enable or disable a plugin
 

@@ -29,7 +29,7 @@ use skwir_core::fields::FieldProvider;
 use skwir_core::metadata::Listed;
 use skwir_core::notes::raw::{self, RawKey};
 use skwir_core::notes::{Holds, Kept, Notes, NotesStore, Probe, Tag, Write, Wrote};
-use skwir_core::plugin::{Category, Plugin};
+use skwir_core::plugin::Plugin;
 
 pub(crate) const ID: &str = "xmp";
 
@@ -510,8 +510,8 @@ impl Plugin for XmpPlugin {
             xmp_plugin_description = "Tags, ratings and descriptions in XMP sidecars, as photo applications keep them; XMP inside pictures and PDFs shown in Properties"
         )
     }
-    fn category(&self) -> Category {
-        Category::Files
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::TagsNotes)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;

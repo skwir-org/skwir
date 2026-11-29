@@ -530,8 +530,8 @@ impl Plugin for JumpPlugin {
                 "Frecency jump from zoxide and recently used files; the recent: location"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Browsing
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Finding)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;

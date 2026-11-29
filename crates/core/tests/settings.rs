@@ -25,8 +25,8 @@ impl Plugin for Preferences {
     fn title(&self) -> skwir_core::words::Words {
         Words::as_written("Sample")
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Files
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
     }
     fn register(&self, app: &App) {
         for spec in [
@@ -713,7 +713,7 @@ fn plugins_toggle_through_the_command_and_the_choice_is_persisted() {
     };
     assert_eq!(list[0]["id"], "sample");
     assert_eq!(list[0]["enabled"], false);
-    assert_eq!(list[0]["category"], "files");
+    assert_eq!(list[0]["group"], "tools");
 }
 
 #[test]
@@ -845,8 +845,8 @@ fn a_renamed_plugin_keeps_its_toggle_and_its_settings() {
         fn title(&self) -> skwir_core::words::Words {
             Words::as_written("Fresh")
         }
-        fn category(&self) -> skwir_core::plugin::Category {
-            skwir_core::plugin::Category::Files
+        fn group(&self) -> Option<skwir_core::plugin::Group> {
+            Some(skwir_core::plugin::Group::Tools)
         }
         fn register(&self, app: &App) {
             app.settings.rename("stale.engine", "fresh.engine");

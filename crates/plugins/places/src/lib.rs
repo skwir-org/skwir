@@ -1887,8 +1887,8 @@ impl Plugin for PlacesPlugin {
         )
     }
 
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Browsing
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Essentials)
     }
 
     fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {

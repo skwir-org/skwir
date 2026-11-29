@@ -2166,13 +2166,52 @@ playing_request_description = Demander à ce qui est en cours de lecture de lire
 playing_senseless = cette demande n’a pas de sens
 
 # draft
-plugins_browsing = Navigation et recherche
+plugins_group_documents = Documents et lecture
 
 # draft
-plugins_desktop = Intégration au bureau
+plugins_group_documents_line = Lire PDF, documents bureautiques, livres, bandes dessinées, Markdown, tableaux, fichiers de données, courriels et polices dans le panneau d’aperçu, et les imprimer
 
 # draft
-plugins_files = Travail sur les fichiers
+plugins_group_essentials = Essentiel
+
+# draft
+plugins_group_essentials_line = Parcourir, chercher, copier, déplacer, renommer, mettre à la corbeille et ouvrir des fichiers ; archives ; vignettes des images
+
+# draft
+plugins_group_finding = Recherche et vue d’ensemble
+
+# draft
+plugins_group_finding_line = Aller aux dossiers que vous utilisez, une frise chronologique, l’occupation du disque, des recherches servies par un index
+
+# draft
+plugins_group_maps_models = Cartes, 3D et circuits
+
+# draft
+plugins_group_maps_models_line = Traces GPS sur des cartes, modèles 3D et impressions, circuits imprimés
+
+# draft
+plugins_group_media = Audio et vidéo
+
+# draft
+plugins_group_media_line = Écouter de la musique et regarder des films dans le panneau d’aperçu, avec les touches multimédia du bureau
+
+# draft
+plugins_group_remote = Dossiers distants
+
+# draft
+plugins_group_remote_line = Serveurs, stockages en ligne, téléphones et appareils photo comme des dossiers
+
+# draft
+plugins_group_tags_notes = Étiquettes et notes
+
+# draft
+plugins_group_tags_notes_line = Étiqueter, noter et commenter des fichiers, comme le font les applications de photo et TagSpaces
+
+# draft
+plugins_group_tools = Outils avancés
+
+# draft
+plugins_group_tools_line = Un terminal sous les panneaux, commandes et actions personnalisées, renommage en masse, l’Étagère, Git, sommes de contrôle, hexadécimal, copies allégées, touches de Vim, agents et scripts
 
 # draft
 plugins_list = Lister les modules
@@ -2182,9 +2221,6 @@ plugins_list_description = Chaque module avec son titre, sa description et son �
 
 # draft
 plugins_not_saved = Le choix du module n’a pas été enregistré : { $error }
-
-# draft
-plugins_previews = Aperçus et vignettes
 
 # draft
 plugins_set_enabled = Activer ou désactiver un module

@@ -348,8 +348,8 @@ impl Plugin for UsagePlugin {
             usage_plugin_description = "Browse folder sizes in a treemap with live updates"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Browsing
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Finding)
     }
     fn register(&self, app: &App) {
         app.registry.views.add(

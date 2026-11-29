@@ -774,11 +774,13 @@ fn a_presentation_that_fails_on_text_shows_its_source_instead() {
     );
 }
 
-/// Every preview plugin the binary wires, in the order it wires them.
+/// Every plugin that shows files the binary wires (`Plugin::for_viewer`:
+/// the previews, thumbnails and map backgrounds, with Open With and
+/// printing, which add no provider), in the order it wires them.
 fn preview_plugins() -> Vec<Arc<dyn Plugin>> {
     skwir::plugins()
         .into_iter()
-        .filter(|p| p.category() == skwir_core::plugin::Category::Previews)
+        .filter(|p| p.for_viewer())
         .collect()
 }
 

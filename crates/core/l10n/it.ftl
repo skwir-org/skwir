@@ -2149,13 +2149,52 @@ playing_request_description = Chiede a ciò che è in riproduzione di riprodurre
 playing_senseless = questa richiesta non ha senso
 
 # draft
-plugins_browsing = Navigazione e ricerca
+plugins_group_documents = Documenti e lettura
 
 # draft
-plugins_desktop = Integrazione con il desktop
+plugins_group_documents_line = Leggere PDF, documenti d’ufficio, libri, fumetti, Markdown, tabelle, file di dati, email e caratteri nel riquadro di anteprima, e stamparli
 
 # draft
-plugins_files = Lavoro con i file
+plugins_group_essentials = Essenziali
+
+# draft
+plugins_group_essentials_line = Sfogliare, cercare, copiare, spostare, rinominare, spostare nel Cestino e aprire file; archivi; miniature delle immagini
+
+# draft
+plugins_group_finding = Ricerca e panoramica
+
+# draft
+plugins_group_finding_line = Andare alle cartelle che usi, una cronologia, l’occupazione del disco, ricerche risolte da un indice
+
+# draft
+plugins_group_maps_models = Mappe, 3D e circuiti
+
+# draft
+plugins_group_maps_models_line = Tracce GPS sulle mappe, modelli 3D e stampe, circuiti stampati
+
+# draft
+plugins_group_media = Audio e video
+
+# draft
+plugins_group_media_line = Riprodurre musica e film nel riquadro di anteprima, con i tasti multimediali del desktop
+
+# draft
+plugins_group_remote = Cartelle remote
+
+# draft
+plugins_group_remote_line = Server, archivi cloud, telefoni e fotocamere come cartelle
+
+# draft
+plugins_group_tags_notes = Etichette e note
+
+# draft
+plugins_group_tags_notes_line = Etichettare, valutare e commentare i file, come fanno le applicazioni per le foto e TagSpaces
+
+# draft
+plugins_group_tools = Strumenti avanzati
+
+# draft
+plugins_group_tools_line = Un terminale sotto i riquadri, comandi e azioni personalizzate, rinomina in blocco, la Mensola, Git, checksum, esadecimale, copie ridotte, tasti di Vim, agenti e script
 
 # draft
 plugins_list = Elenca plugin
@@ -2165,9 +2204,6 @@ plugins_list_description = Ogni plugin con titolo, descrizione e stato di attiva
 
 # draft
 plugins_not_saved = La scelta dei plugin non è stata salvata: { $error }
-
-# draft
-plugins_previews = Anteprime e miniature
 
 # draft
 plugins_set_enabled = Attiva o disattiva un plugin

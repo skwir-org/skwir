@@ -71,8 +71,11 @@ pub trait Plugin: Send + Sync {
     fn description(&self) -> crate::words::Words {
         crate::words::Words::as_written("")
     }
-    /// Where the plugin is listed among the others.
-    fn category(&self) -> Category;
+    /// The group it belongs to (ADR-153): what turns it on and off with
+    /// others of its kind, and where the Plugins page lists it. Every
+    /// plugin built in names one; `None` only for a plugin from outside
+    /// skwir, listed apart and never switched by a group.
+    fn group(&self) -> Option<Group>;
     /// The crate it is built in, as Rust names it (`skwir_plugin_tags`):
     /// the catalogs shipped for that crate are its words in other
     /// languages, registered while it is enabled. Read from its type's
@@ -131,41 +134,141 @@ pub trait Plugin: Send + Sync {
     }
 }
 
-/// What a plugin is about, so a list of plugins can be browsed by subject.
-/// A list heads them by their titles' order, as file names sort (the
-/// settings' Plugins page).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Category {
-    /// Getting to files: places, search, jumping, views of a tree.
-    Browsing,
-    /// Acting on files: operations, renaming, collecting, tagging.
-    Files,
-    /// Showing what a file holds: previews and thumbnails.
-    Previews,
-    /// Working with the rest of the desktop: applications, terminals, media keys.
-    Desktop,
+/// What a plugin is for, as a person choosing what to use reads it
+/// (ADR-153): each plugin built in belongs to one, and a group's switch
+/// turns all of its plugins on or off with their own ticks. Essentials has
+/// no switch. The ids are the settings' (`plugin_groups.<id>.enabled`) and
+/// the packages' (`skwir-<id>`, ADR-041).
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Group {
+    /// Browsing, searching, copying, moving, renaming, trashing and
+    /// opening files; archives; thumbnails of pictures.
+    Essentials,
+    /// Documents, books, comics, Markdown, tables and the like, read in the
+    /// preview panel, and printing them.
+    Documents,
+    /// Music and films played in the preview panel.
+    Media,
+    /// Maps, 3D models and circuit boards.
+    MapsModels,
+    /// Tags, ratings and comments, kept as other applications keep them.
+    TagsNotes,
+    /// Servers, remotes, phones and cameras as folders.
+    Remote,
+    /// Ways of finding and of seeing a disk whole.
+    Finding,
+    /// What people who live in their file manager use.
+    Tools,
 }
 
-impl Category {
-    pub const ALL: [Category; 4] = [
-        Category::Browsing,
-        Category::Files,
-        Category::Previews,
-        Category::Desktop,
+impl Group {
+    pub const ALL: [Group; 8] = [
+        Group::Essentials,
+        Group::Documents,
+        Group::Media,
+        Group::MapsModels,
+        Group::TagsNotes,
+        Group::Remote,
+        Group::Finding,
+        Group::Tools,
     ];
 
-    /// The heading a settings UI shows above the category's plugins.
+    /// Its id, as settings, commands and packages name it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Group::Essentials => "essentials",
+            Group::Documents => "documents",
+            Group::Media => "media",
+            Group::MapsModels => "maps-models",
+            Group::TagsNotes => "tags-notes",
+            Group::Remote => "remote",
+            Group::Finding => "finding",
+            Group::Tools => "tools",
+        }
+    }
+
+    /// The group an id names.
+    pub fn parse(id: &str) -> Option<Group> {
+        Group::ALL.into_iter().find(|group| group.id() == id)
+    }
+
+    /// Whether it has a switch: every group but Essentials, which keeps
+    /// the window's keys, menus and sidebar.
+    pub fn has_switch(self) -> bool {
+        self != Group::Essentials
+    }
+
+    /// The setting holding its switch, beside the plugins' own ticks.
+    pub fn switch_key(self) -> String {
+        format!("plugin_groups.{}.enabled", self.id())
+    }
+
+    /// Its name, where plugins are listed.
     pub fn title(self) -> crate::words::Words {
         use crate::words;
         match self {
-            Category::Browsing => words!(
-                plugins_browsing = "Browsing and finding",
-                note = "A heading above plugins in the settings."
+            Group::Essentials => words!(
+                plugins_group_essentials = "Essentials",
+                note = "A group of plugins: what a plain file manager does. A heading above plugins in the settings, and an answer of the question asked at first start."
             ),
-            Category::Files => words!(plugins_files = "Working with files"),
-            Category::Previews => words!(plugins_previews = "Previews and thumbnails"),
-            Category::Desktop => words!(plugins_desktop = "Desktop integration"),
+            Group::Documents => words!(
+                plugins_group_documents = "Documents and reading",
+                note = "A group of plugins, a heading above them in the settings."
+            ),
+            Group::Media => words!(plugins_group_media = "Audio and video"),
+            Group::MapsModels => words!(plugins_group_maps_models = "Maps, 3D and circuits"),
+            Group::TagsNotes => words!(plugins_group_tags_notes = "Tags and notes"),
+            Group::Remote => words!(plugins_group_remote = "Remote folders"),
+            Group::Finding => words!(plugins_group_finding = "Finding and overview"),
+            Group::Tools => words!(plugins_group_tools = "Power tools"),
+        }
+    }
+
+    /// What it brings, said under its name.
+    pub fn line(self) -> crate::words::Words {
+        use crate::words;
+        match self {
+            Group::Essentials => words!(
+                plugins_group_essentials_line = "Browse, search, copy, move, rename, trash and open files; archives; thumbnails of pictures",
+                note = "What a group of plugins brings, under its name in the settings."
+            ),
+            Group::Documents => words!(
+                plugins_group_documents_line = "Read PDFs, office files, books, comics, Markdown, tables, data files, emails and fonts in the preview panel, and print them"
+            ),
+            Group::Media => words!(
+                plugins_group_media_line =
+                    "Play music and films in the preview panel, with the desktop's media keys"
+            ),
+            Group::MapsModels => words!(
+                plugins_group_maps_models_line =
+                    "GPS tracks on maps, 3D models and prints, circuit boards"
+            ),
+            Group::TagsNotes => words!(
+                plugins_group_tags_notes_line =
+                    "Tag, rate and comment files, as photo applications and TagSpaces do"
+            ),
+            Group::Remote => words!(
+                plugins_group_remote_line = "Servers, cloud remotes, phones and cameras as folders"
+            ),
+            Group::Finding => words!(
+                plugins_group_finding_line = "Jump to the folders you use, a timeline, disk usage, searches answered from an index"
+            ),
+            Group::Tools => words!(
+                plugins_group_tools_line = "A terminal under the panes, commands and custom actions, bulk renaming, the shelf, Git, checksums, hexadecimal, smaller copies, Vim keys, agents and scripts"
+            ),
         }
     }
 }
@@ -322,7 +425,8 @@ pub struct PluginInfo {
     /// reader's language while it is off too (`Words::describing`).
     pub title: crate::words::Words,
     pub description: crate::words::Words,
-    pub category: Category,
+    /// Its group (`None` for a plugin from outside skwir).
+    pub group: Option<Group>,
     pub enabled: bool,
     /// Whether skwir comes with it on (`Plugin::enabled_by_default`).
     pub enabled_by_default: bool,
@@ -497,12 +601,35 @@ impl PluginHost {
                 id: p.id(),
                 title: p.title().describing(),
                 description: p.description().describing(),
-                category: p.category(),
+                group: p.group(),
                 enabled: *e,
                 enabled_by_default: p.enabled_by_default(),
                 capabilities: p.capabilities(),
                 origin: p.origin(),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Group;
+
+    /// A group's id is what settings, commands and packages name it by,
+    /// and names it back.
+    #[test]
+    fn a_group_is_named_by_its_id() {
+        for group in Group::ALL {
+            assert_eq!(Group::parse(group.id()), Some(group));
+            let json = serde_json::to_value(group).unwrap();
+            assert_eq!(json, serde_json::Value::String(group.id().to_owned()));
+            assert_eq!(
+                group.switch_key(),
+                format!("plugin_groups.{}.enabled", group.id())
+            );
+        }
+        assert_eq!(Group::parse("previews"), None);
+        assert!(!Group::Essentials.has_switch());
+        assert!(Group::ALL[1..].iter().all(|group| group.has_switch()));
     }
 }

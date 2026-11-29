@@ -16,7 +16,7 @@ use skwir_core::{
     app::AppConfig,
     inspection::InspectRequest,
     op::EntryRef,
-    plugin::{Category, Plugin},
+    plugin::Plugin,
     preview::PreviewRequest,
     scheduler::Priority,
     testing::mutated,
@@ -29,8 +29,7 @@ mod common;
 fn app(root: &Path) -> Arc<App> {
     let app = App::new(AppConfig::ephemeral(root.join("state"))).unwrap();
     for plugin in skwir::plugins() {
-        let reads = plugin.category() == Category::Previews
-            || ["thumbnails", "geo", "xmp"].contains(&plugin.id());
+        let reads = plugin.for_viewer() || ["thumbnails", "geo", "xmp"].contains(&plugin.id());
         if reads {
             app.plugins.add(plugin as Arc<dyn Plugin>, &app);
         }

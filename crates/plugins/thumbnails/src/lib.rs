@@ -347,8 +347,8 @@ impl Plugin for ThumbnailsPlugin {
         true
     }
 
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Previews
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Essentials)
     }
 
     fn requirements(&self) -> Vec<Requirement> {

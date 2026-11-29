@@ -25,7 +25,7 @@ use skwir_core::metadata::{Listed, same_tag};
 use skwir_core::notes::raw::RawKey;
 use skwir_core::notes::{Holds, Kept, Notes, NotesStore, Probe, Tag, Write, Wrote};
 use skwir_core::op::{EntryRef, Plan, Rename, RenameOrderError, RenameRequest, order_renames};
-use skwir_core::plugin::{Category, Plugin};
+use skwir_core::plugin::Plugin;
 use skwir_core::registry::MenuItem;
 use skwir_core::words;
 use skwir_core::words::{List, Name, Words};
@@ -520,8 +520,8 @@ impl Plugin for NameTagsPlugin {
             name_tags_plugin_description = "Tags written in file names, as TagSpaces (name[a b].ext) and filetags (name -- a b.ext) do: read with the other notes, written by renaming, on request or as an edit changes them (Tags and notes page)"
         )
     }
-    fn category(&self) -> Category {
-        Category::Files
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::TagsNotes)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;

@@ -40,7 +40,7 @@ use skwir_core::names::{
     Query, Session, Since, Summed, Totals,
 };
 use skwir_core::permissions::{Capabilities, Capability};
-use skwir_core::plugin::{Category, Plugin, Requirement};
+use skwir_core::plugin::{Plugin, Requirement};
 use skwir_core::words::Words;
 use skwird_client::protocol;
 use skwird_client::{Client, Error, Find, Stopper};
@@ -152,8 +152,8 @@ impl Plugin for SkwirdPlugin {
         )
     }
 
-    fn category(&self) -> Category {
-        Category::Browsing
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Finding)
     }
 
     fn capabilities(&self) -> Capabilities {

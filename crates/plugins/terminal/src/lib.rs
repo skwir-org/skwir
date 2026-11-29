@@ -21,7 +21,7 @@ use parking_lot::Mutex;
 use skwir_core::App;
 use skwir_core::command::Invocation;
 use skwir_core::location::Waker;
-use skwir_core::plugin::{Category, Plugin};
+use skwir_core::plugin::Plugin;
 use skwir_core::registry::KeyBinding;
 use skwir_core::settings::SettingSpec;
 use skwir_core::terminal::{Spawn, TerminalProvider, TerminalSession};
@@ -107,8 +107,8 @@ impl Plugin for TerminalPlugin {
             terminal_plugin_description = "A terminal under the panes (F4) that goes where the pane goes, and takes the pane where you cd"
         )
     }
-    fn category(&self) -> Category {
-        Category::Desktop
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;

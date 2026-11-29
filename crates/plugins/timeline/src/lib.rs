@@ -1109,8 +1109,8 @@ impl Plugin for TimelinePlugin {
                 "Files by modification date, as a histogram you can scrub"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Browsing
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Finding)
     }
     fn register(&self, app: &App) {
         if let Some(previous) = self.state.lock().lifetime.replace(app.lifetime().child()) {

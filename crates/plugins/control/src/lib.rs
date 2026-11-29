@@ -26,7 +26,7 @@ use skwir_core::app::NotifyLevel;
 use skwir_core::command::{Effect, Invocation, NoArgs, Outcome, Topic};
 use skwir_core::op::Verdict;
 use skwir_core::permissions::{self, AgentGate};
-use skwir_core::plugin::{Category, Plugin};
+use skwir_core::plugin::Plugin;
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::{App, Plan};
@@ -115,8 +115,8 @@ impl Plugin for Control {
             control_plugin_description = "Let AI agents (over MCP: skwir mcp) and scripts (skwir cmd) drive this window. What they would change is proposed for your review. Any program running as you can then use it."
         )
     }
-    fn category(&self) -> Category {
-        Category::Desktop
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
     }
     fn enabled_by_default(&self) -> bool {
         false

@@ -7047,6 +7047,9 @@ settings_plugins_filter = Filter by name or what it does
 # The Plugins page's filter, as a screen reader names it.
 settings_plugins_filter_label = Filter plugins
 
+# A heading above the plugins someone added to Skwir, apart from its groups, on the Plugins page.
+settings_plugins_outside = From outside Skwir
+
 settings_preview_opacity = Preview background opacity
 
 settings_preview_opacity_description = How much a preview hides what is behind the window, whatever it shows.

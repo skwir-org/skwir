@@ -43,8 +43,8 @@ impl Plugin for MprisPlugin {
             mpris_plugin_description = "Let the desktop show and steer what is playing: media keys, the desktop's media controls, headset buttons (MPRIS)"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Desktop
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Media)
     }
     fn register(&self, app: &App) {
         let stop = app.lifetime().child();

@@ -24,7 +24,7 @@ use skwir_core::hints::HintProvider;
 use skwir_core::metadata::{Listed, same_tag};
 use skwir_core::notes::raw::{self, RawKey};
 use skwir_core::notes::{Holds, Kept, Notes, NotesStore, Probe, Tag, Write, Wrote};
-use skwir_core::plugin::{Category, Plugin};
+use skwir_core::plugin::Plugin;
 
 pub(crate) const ID: &str = "tagspaces";
 /// The folder `TagSpaces` keeps its sidecars in.
@@ -457,8 +457,8 @@ impl Plugin for TagSpacesPlugin {
             tagspaces_plugin_description = "Tags and descriptions in TagSpaces' .ts sidecars, read and kept in step; its location index as a search hint"
         )
     }
-    fn category(&self) -> Category {
-        Category::Files
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::TagsNotes)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;

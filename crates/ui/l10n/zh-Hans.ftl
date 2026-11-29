@@ -7551,6 +7551,9 @@ settings_plugins_filter = 按名称或功能筛选
 settings_plugins_filter_label = 筛选插件
 
 # draft
+settings_plugins_outside = 外部插件
+
+# draft
 settings_preview_opacity = 预览背景不透明度
 
 # draft

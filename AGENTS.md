@@ -687,8 +687,10 @@ docs/              PLAN.md, STATUS-LOG.md, adr/, invariants/, plugins/, the guid
   routes commands and keeps the panes' UI state. The built-in list, grid
   and columns views are in `crates/ui/src/views/`, not plugin crates.
 - A new plugin needs the workspace dependency alias, the binary's
-  dependency and registration, and an entry in
-  `crates/skwir/tests/plugins_toggle.rs`. Extend that test's snapshot
+  dependency and registration, its group (`Plugin::group`, ADR-153: what
+  turns it on and off with others of its kind), and an entry in
+  `crates/skwir/tests/plugins_toggle.rs` (its group in
+  `every_plugin_built_in_names_its_group`'s table). Extend that test's snapshot
   when adding a provider scheme or a new kind of contribution (its
   provider-scheme list is explicit).
 - `Plugin::register(&App)` runs again on re-enable.

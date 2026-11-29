@@ -278,8 +278,8 @@ impl Plugin for UpdatesPlugin {
             updates_plugin_description = "Say when a new version of Skwir is out, for a copy downloaded from its website that no package manager updates, and what is new after an update"
         )
     }
-    fn category(&self) -> skwir_core::plugin::Category {
-        skwir_core::plugin::Category::Desktop
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Essentials)
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {
         use skwir_core::permissions::Capability;
