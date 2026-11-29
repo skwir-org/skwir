@@ -222,8 +222,11 @@ features.
       from the missing-plugin messages' own fields (`name`, else the
       caps or element asked) rather than through `gstreamer-pbutils`,
       a dependency for what the message holds; `Reply::Missing` before
-      the `Error`. Its words name the bad and ugly sets alone (no
-      `skwir-full` before the split, no Nix flag before a build marker).
+      an `Error` about a plugin it lacks. Its words name the bad and
+      ugly sets alone (no `skwir-full` before the split, no Nix flag
+      before a build marker), and none where the GStreamer is one a
+      package carries (Windows, macOS, the AppImage), to which nothing
+      is added.
       The probe's `set bad|ugly yes|no`, listed as the media plugin's
       needs on its row, not as a line of its group's: they are the
       system's packages, and with the sets out of the default tier a

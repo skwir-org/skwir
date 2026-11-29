@@ -63,9 +63,12 @@ struct Player {
     /// is not shown. The sink drops what is not pulled.
     frames: bool,
     /// What `GStreamer` said it lacks to play the file (its missing-plugin
-    /// messages): said, in place of its error, as what would play it
-    /// (ADR-041, amended 2026-11-28).
+    /// messages): said, in place of an error that is about a plugin it
+    /// lacks, as what would play it (ADR-041, amended 2026-11-28).
     missing: Vec<String>,
+    /// Whether the `GStreamer` played with is the one carried beside this
+    /// helper (`carried_gstreamer`), to which the user adds nothing.
+    carried: bool,
 }
 impl Drop for Player {
     fn drop(&mut self) {
@@ -75,7 +78,7 @@ impl Drop for Player {
 impl Player {
     /// Builds the pipeline and wires its bus and sink to `events` before any
     /// state change, so no message can be queued where the loop cannot see it.
-    fn new(path: &std::path::Path, events: &Arc<Events>) -> anyhow::Result<Self> {
+    fn new(path: &std::path::Path, events: &Arc<Events>, carried: bool) -> anyhow::Result<Self> {
         let sink = frame_sink()?;
         let uri = gst::glib::filename_to_uri(path, None)?;
         let pipeline = gst::ElementFactory::make("playbin3")
@@ -241,6 +244,7 @@ impl Player {
             fences: 0,
             frames: true,
             missing: Vec::new(),
+            carried,
         };
         player.pipeline.set_state(gst::State::Paused)?;
         Ok(player)
@@ -799,7 +803,7 @@ fn playable() -> Result<(), String> {
     Ok(())
 }
 
-fn run() -> anyhow::Result<()> {
+fn run(carried: bool) -> anyhow::Result<()> {
     if let Err(reason) = playable() {
         reply(&Reply::Unavailable(reason))?;
         return Ok(());
@@ -825,7 +829,7 @@ fn run() -> anyhow::Result<()> {
         }
         let _ = input_tx.send(Event::Closed);
     });
-    let mut player = Player::new(&path, &events)?;
+    let mut player = Player::new(&path, &events, carried)?;
     let mut occupied = false;
     let mut ready = false;
     let mut dirty = true;
@@ -984,6 +988,13 @@ fn missing_plugin(s: &gst::StructureRef) -> Option<String> {
         })
 }
 
+/// Whether `error` is `GStreamer` saying it lacks a plugin: an element
+/// (`CoreError::MissingPlugin`, as decodebin3 and playbin3 say it) or a
+/// decoder (`StreamError::CodecNotFound`, as decodebin says it).
+fn lacks_a_plugin(error: &gst::glib::Error) -> bool {
+    error.matches(gst::CoreError::MissingPlugin) || error.matches(gst::StreamError::CodecNotFound)
+}
+
 /// Applies one bus message. Errors end the session; everything else updates
 /// the published state.
 fn handle_message(
@@ -994,9 +1005,13 @@ fn handle_message(
 ) -> anyhow::Result<()> {
     match message.view() {
         gst::MessageView::Error(error) => {
-            if !player.missing.is_empty() {
+            // What it lacks is said only for an error about a plugin it
+            // lacks: one missing earlier did without (a film's sound played
+            // alone), and a later error (its drive gone) is said as it is.
+            if !player.missing.is_empty() && lacks_a_plugin(&error.error()) {
                 reply(&Reply::Missing {
                     what: player.missing.clone(),
+                    carried: player.carried,
                 })?;
             }
             anyhow::bail!("Playback failed: {}", error.error())
@@ -1255,17 +1270,19 @@ fn handle_message(
 ///
 /// Set here, for this helper and the scanner it starts alone: what skwir
 /// starts (a converter, the terminal) never sees the carried plugins.
+/// Whether one is carried: a plugin it lacks is then not the user's to
+/// install (`Reply::Missing`'s `carried`).
 ///
 /// Setting an environment variable is unsafe in edition 2024 because other
 /// threads may be reading the environment; this runs first thing in `main`,
 /// before any thread exists, which is the one situation where it is sound.
 #[allow(unsafe_code)]
-fn carried_gstreamer() {
+fn carried_gstreamer() -> bool {
     let Some(here) = skwir_core::folders::program() else {
-        return;
+        return false;
     };
     let Some((plugins, scanner)) = carried_beside(here) else {
-        return;
+        return false;
     };
     let mut vars: Vec<(&str, std::ffi::OsString)> = vec![
         ("GST_PLUGIN_SYSTEM_PATH_1_0", plugins.into()),
@@ -1293,6 +1310,7 @@ fn carried_gstreamer() {
         // SAFETY: called first in `main`, before any thread is spawned.
         unsafe { std::env::set_var(name, value) };
     }
+    true
 }
 
 /// The plugin folder and the scanner of the `GStreamer` a package carries
@@ -1333,7 +1351,7 @@ fn main() {
         println!("{}", env!("SKWIR_BUILD"));
         return;
     }
-    carried_gstreamer();
+    let carried = carried_gstreamer();
     // `--probe`, skwir's settings asking whether this helper works here
     // (`platform::process::probe`): GStreamer and its playback plugins.
     if std::env::args_os()
@@ -1352,7 +1370,7 @@ fn main() {
         }
         return;
     }
-    if let Err(error) = run() {
+    if let Err(error) = run(carried) {
         let _ = reply(&Reply::Error(format!("{error:#}")));
     }
 }
@@ -1388,6 +1406,31 @@ mod tests {
             .field("detail", "tsdemux")
             .build();
         assert_eq!(super::missing_plugin(&element).as_deref(), Some("tsdemux"));
+    }
+
+    /// What `GStreamer` lacks is said only for an error that is about a
+    /// plugin it lacks: an element or a decoder, never a file that cannot
+    /// be read after a missing decoder was done without.
+    #[test]
+    fn only_an_error_about_a_plugin_says_what_is_missing() {
+        use gstreamer as gst;
+        let error = |domain_error: gst::glib::Error| super::lacks_a_plugin(&domain_error);
+        assert!(error(gst::glib::Error::new(
+            gst::CoreError::MissingPlugin,
+            "Your GStreamer installation is missing a plug-in."
+        )));
+        assert!(error(gst::glib::Error::new(
+            gst::StreamError::CodecNotFound,
+            "No decoder available"
+        )));
+        assert!(!error(gst::glib::Error::new(
+            gst::ResourceError::Read,
+            "Could not read from resource."
+        )));
+        assert!(!error(gst::glib::Error::new(
+            gst::StreamError::Decode,
+            "Could not decode stream."
+        )));
     }
 
     use super::{

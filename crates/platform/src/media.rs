@@ -224,13 +224,24 @@ impl Drop for WorkerSession {
     }
 }
 /// Why a file does not play: `GStreamer` lacks a plugin for it, `what` as
-/// it describes each (ADR-041, amended 2026-11-28). The sets that bring
-/// most formats are named, not what is in them: no list of formats or
-/// packages is kept here.
-fn missing_plugins(what: Vec<String>) -> Words {
+/// it describes each (ADR-041, amended 2026-11-28). Where the system's
+/// `GStreamer` plays, the sets that bring most formats are named, not what
+/// is in them: no list of formats or packages is kept here. Where a
+/// package carries its own (`carried`: Windows, macOS, the `AppImage`), the
+/// user installs nothing into it, and no set is named.
+fn missing_plugins(what: Vec<String>, carried: bool) -> Words {
+    let what = skwir_core::words::List::and(what.into_iter().map(Words::as_written));
+    if carried {
+        return words!(
+            media_missing_plugin_carried =
+                "Skwir cannot play this: the GStreamer it comes with lacks { $what }.",
+            what = what,
+            note = "Why a film or a sound does not play: GStreamer, the program that plays it, which Skwir brings with it here (nothing can be added to it), lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English."
+        );
+    }
     words!(
         media_missing_plugin = "Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats.",
-        what = skwir_core::words::List::and(what.into_iter().map(Words::as_written)),
+        what = what,
         note = "Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named."
     )
 }
@@ -624,7 +635,9 @@ fn manage(
                 message,
             } => shared.notice(generation, message),
             Reply::Error(error) => anyhow::bail!("{error}"),
-            Reply::Missing { what } => return Err(missing_plugins(what).into()),
+            Reply::Missing { what, carried } => {
+                return Err(missing_plugins(what, carried).into());
+            }
             Reply::Handing { path } => {
                 if kept.handing(&path).is_some() {
                     break;
@@ -896,6 +909,24 @@ mod tests {
         assert!(said.contains("MPEG-2 Transport Stream demuxer"), "{said}");
         assert!(said.contains("bad and ugly"), "{said}");
         assert!(!said.contains("Your GStreamer installation"), "{said}");
+    }
+    /// Where the `GStreamer` is the one a package carries (Windows, macOS,
+    /// the `AppImage`), what it lacks names no set to install: the user adds
+    /// nothing to it.
+    #[test]
+    fn a_plugin_the_carried_gstreamer_lacks_names_no_set() {
+        let (_root, source, worker) = fixture(
+            "printf '%s\\n' '{\"Missing\":{\"what\":[\"MXF demuxer\"],\"carried\":true}}'\n\
+             printf '%s\\n' '{\"Error\":\"Playback failed: Your GStreamer installation is missing a plug-in.\"}'\n",
+        );
+        let error =
+            WorkerSession::open_with_worker(worker, source, &CancelToken::new(), Arc::new(|| {}))
+                .err()
+                .expect("it does not play");
+        let said = error.to_string();
+        assert!(said.contains("MXF demuxer"), "{said}");
+        assert!(said.contains("comes with"), "{said}");
+        assert!(!said.contains("bad and ugly"), "{said}");
     }
     #[test]
     fn an_unresponsive_worker_cannot_block_cleanup_on_a_full_command_pipe() {

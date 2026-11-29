@@ -273,6 +273,11 @@ pub enum Reply {
     /// each. Fatal: an `Error` follows.
     Missing {
         what: Vec<String>,
+        /// The `GStreamer` is the one a package carries beside the helper
+        /// (Windows, macOS, the `AppImage`, the tarball), to which the user
+        /// adds nothing; false from a helper that does not say.
+        #[serde(default)]
+        carried: bool,
     },
     /// Fatal: the worker is exiting.
     Error(String),
