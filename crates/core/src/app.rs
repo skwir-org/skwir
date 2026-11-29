@@ -362,8 +362,8 @@ pub struct Asked {
     pub pane: PaneId,
     selection: Arc<Selection>,
     location: Option<Location>,
-    /// The folder it works in (`Pane::works_in`): the one shown, the
-    /// Folders pane's under its cursor (ADR-154, 7).
+    /// The folder it works in (`Pane::works_in`, `App::works_in`): the one
+    /// shown, the Folders pane's under its cursor (ADR-154, 7).
     works_in: Option<Location>,
 }
 
@@ -4436,11 +4436,30 @@ impl App {
         self.workspace.read().pane(pane)?.location().cloned()
     }
 
-    /// The directory a pane works in (`Pane::works_in`: the one it shows;
-    /// the Folders pane's under its cursor, ADR-154, 7), as it stood when a
-    /// command running as asked was asked of it, or an error a command can
-    /// return as is.
+    /// The directory a pane shows (as `pane_location` reads it), or an
+    /// error a command can return as is.
     pub fn pane_dir(&self, pane: PaneId) -> anyhow::Result<PathBuf> {
+        if let Some(asked) = asked_now().filter(|asked| asked.pane == pane) {
+            return asked
+                .location
+                .as_ref()
+                .and_then(Location::path)
+                .ok_or_else(|| no_directory().into());
+        }
+        let ws = self.workspace.read();
+        let p = ws.pane(pane).ok_or_else(no_pane)?;
+        p.location()
+            .and_then(Location::path)
+            .ok_or_else(|| no_directory().into())
+    }
+
+    /// The directory what is made or put in a pane's folder goes in
+    /// (ADR-154, 7: a paste, a new folder or file, a terminal here, a
+    /// custom action of the folder's background): the one it shows, and
+    /// the Folders pane's under its cursor (`Pane::works_in`), as it stood
+    /// when a command running as asked was asked of it. Whatever else asks
+    /// a pane's folder asks `pane_dir`: in the Folders pane, none.
+    pub fn works_in(&self, pane: PaneId) -> anyhow::Result<PathBuf> {
         if let Some(asked) = asked_now().filter(|asked| asked.pane == pane) {
             return asked
                 .works_in
@@ -4473,10 +4492,9 @@ impl App {
     }
 
     /// The folder work on `pane` happens in (a terminal, a command): the
-    /// one it shows (the Folders pane's under its cursor, `pane_dir`),
-    /// else, for a search or the shelf, the one holding the selected
-    /// entries (the nearest folder they share). An error a command can
-    /// return as is when there is neither.
+    /// one it shows, else, for a search, the shelf or the Folders pane,
+    /// the one holding the selected entries (the nearest folder they
+    /// share). An error a command can return as is when there is neither.
     pub fn work_dir(&self, pane: PaneId) -> anyhow::Result<PathBuf> {
         if let Ok(dir) = self.pane_dir(pane) {
             return Ok(dir);
@@ -5113,11 +5131,12 @@ pub struct MkdirArgs {
 }
 
 impl MkdirArgs {
-    /// The folder it is made in: the one named, else the pane's.
+    /// The folder it is made in: the one named, else the one the pane
+    /// works in (`App::works_in`: the Folders pane's under its cursor).
     fn folder(&self, app: &App) -> anyhow::Result<PathBuf> {
         match &self.folder {
             Some(folder) => Ok(crate::os_path::absolute(folder)?.to_owned()),
-            None => app.pane_dir(app.pane_or_active(self.pane)),
+            None => app.works_in(app.pane_or_active(self.pane)),
         }
     }
 }

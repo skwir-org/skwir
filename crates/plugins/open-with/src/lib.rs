@@ -342,8 +342,9 @@ fn target_dir(pane: PaneId, app: &App) -> anyhow::Result<std::path::PathBuf> {
         return Ok(path);
     }
     drop(ws);
-    // The folder shown, or the one holding the selection in a search.
-    app.work_dir(pane)
+    // The folder shown (the Folders pane's under its cursor, ADR-154, 7),
+    // or the one holding the selection in a search.
+    app.works_in(pane).or_else(|_| app.work_dir(pane))
 }
 
 fn open_terminal(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {

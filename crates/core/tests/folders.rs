@@ -283,8 +283,10 @@ fn a_root_hidden_from_its_own_menu() {
 }
 
 /// What the Folders pane is asked to make or paste goes in the folder under
-/// its cursor (ADR-154, 7): it shows its roots, which are no folder, and
-/// the folder its selection is in is the one above.
+/// its cursor (ADR-154, 7), and that alone: it shows its roots, which are
+/// no folder (`pane_dir`, what a command that lists or edits the folder
+/// shown reads, has none), and the folder holding its selection is the one
+/// above (`work_dir`, where a command on the selection runs).
 #[test]
 fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
     let dir = home_tempdir();
@@ -300,8 +302,14 @@ fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
             .is_some_and(|e| e.name_str() == "a")
     });
     let a = dir.path().join("a");
-    assert_eq!(app.pane_dir(pane).expect("a folder"), a);
-    assert_eq!(app.work_dir(pane).expect("a folder"), a, "not its parent");
+    assert_eq!(app.works_in(pane).expect("a folder"), a);
+    assert!(app.pane_dir(pane).is_err(), "the tree shows no folder");
+    assert_eq!(
+        app.work_dir(pane).expect("a folder"),
+        dir.path(),
+        "the selection's own folder"
+    );
+
     let made = plan(
         &app,
         "mkdir",
@@ -316,7 +324,7 @@ fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
         &serde_json::json!({ "ids": [row], "pane": pane }),
     ))
     .expect("select");
-    assert_eq!(app.pane_dir(pane).expect("the root"), dir.path());
+    assert_eq!(app.works_in(pane).expect("the root"), dir.path());
 }
 
 /// An agent's call reveals in the tree only what it may open: its walk

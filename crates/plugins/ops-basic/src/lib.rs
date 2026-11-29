@@ -270,7 +270,8 @@ fn follow(clipboard: &Mutex<Clipboard>, plan: PlanId, changes: &[Change], app: &
 
 fn paste(clipboard: &Mutex<Clipboard>, a: PasteArgs, app: &App) -> anyhow::Result<Outcome> {
     let pane = app.pane_or_active(a.pane);
-    let Ok(dest) = app.pane_dir(pane) else {
+    // The folder shown; the Folders pane's under its cursor (ADR-154, 7).
+    let Ok(dest) = app.works_in(pane) else {
         return paste_on_place(clipboard, pane, a.clipboard, app);
     };
     let (entries, cut, places, _) = taken(clipboard, a.clipboard)?;

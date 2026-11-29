@@ -162,7 +162,9 @@ fn gather(
     if action.applies == Applies::Here {
         let folder = match entries.into_iter().next() {
             Some(entry) => entry.into_ref()?.path,
-            None => app.pane_dir(pane)?,
+            // The folder shown; the Folders pane's under its cursor
+            // (ADR-154, 7).
+            None => app.works_in(pane)?,
         };
         admitted(&folder)?;
         return Ok(Asked {
