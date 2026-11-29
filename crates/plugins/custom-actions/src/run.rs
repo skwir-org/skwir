@@ -456,9 +456,21 @@ fn until_ended(
     }
 }
 
+/// The most one variable may hold, its name, `=` and the end of its text
+/// counted: Linux's bound on one string of what a program is started
+/// with (`MAX_ARG_STRLEN`, 32 pages), past which `execve` refuses the whole
+/// run (E2BIG), its arguments with it. Measured on Linux 6.18 with pages
+/// of 4 KiB: a variable `V` of 131,069 bytes starts a program, one byte
+/// more does not (131,072 in all). Larger pages allow more: the smallest
+/// stands for every system.
+const ONE_VARIABLE: usize = 32 * 4096;
+
 /// What an action's runs are told beside their arguments (`Action::told`):
 /// Nautilus's variables, as Nautilus sets them for its scripts, each path
-/// and address followed by a newline.
+/// and address followed by a newline. One that would pass
+/// [`ONE_VARIABLE`] (a selection of a thousand files or so) is left out:
+/// the arguments still name every file, and a script reading the
+/// variable finds it unset, as Nautilus leaves it for what is not local.
 fn variables(asked: &Asked) -> Arc<[(&'static str, OsString)]> {
     match asked.action.told {
         Told::Arguments => Arc::new([]),
@@ -470,14 +482,19 @@ fn variables(asked: &Asked) -> Arc<[(&'static str, OsString)]> {
                 uris.push_str(&skwir_platform::uri::file_uri(file));
                 uris.push('\n');
             }
-            Arc::new([
+            let told = [
                 ("NAUTILUS_SCRIPT_SELECTED_FILE_PATHS", paths),
                 ("NAUTILUS_SCRIPT_SELECTED_URIS", uris.into()),
                 (
                     "NAUTILUS_SCRIPT_CURRENT_URI",
                     skwir_platform::uri::file_uri(&asked.dir).into(),
                 ),
-            ])
+            ];
+            told.into_iter()
+                .filter(|(name, value)| {
+                    name.len() + value.as_encoded_bytes().len() + 2 <= ONE_VARIABLE
+                })
+                .collect()
         }
     }
 }

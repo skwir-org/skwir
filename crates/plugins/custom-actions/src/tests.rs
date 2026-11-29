@@ -793,6 +793,64 @@ fn a_nautilus_script_is_told_what_nautilus_tells_it() {
     );
 }
 
+/// A Nautilus variable past what one may hold is left out, and the
+/// script still runs, its arguments naming every file: a variable too
+/// long fails the whole start (E2BIG), arguments and all.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn a_nautilus_variable_too_long_is_left_out_and_the_script_runs() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("d");
+    std::fs::create_dir(&dir).unwrap();
+    // A thousand paths of more than 131 bytes: past 128 KiB together.
+    let files: Vec<PathBuf> = (0..1000)
+        .map(|at| dir.join(format!("{at:04}-{}", "x".repeat(130))))
+        .collect();
+    for file in &files {
+        std::fs::write(file, b"x").unwrap();
+    }
+    let record_path = tmp.path().join("told.txt");
+    let scripts = tmp.path().join("data/nautilus/scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let script = scripts.join("Count");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n{{ echo \"$#\"; echo \"${{NAUTILUS_SCRIPT_SELECTED_FILE_PATHS+set}}\"; echo \"${{NAUTILUS_SCRIPT_SELECTED_URIS+set}}\"; echo \"$NAUTILUS_SCRIPT_CURRENT_URI\"; }} > '{0}.tmp'\nmv '{0}.tmp' '{0}'\n",
+            record_path.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::reading(others::Dirs {
+        data: tmp.path().join("data"),
+        config: tmp.path().join("config"),
+    }));
+    app.plugins.add(plugin.clone(), &app);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while forms(&app).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "nothing was read");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.dispatch(&Invocation::with_args(
+        RUN,
+        &serde_json::json!({ "action": "nautilus:Count", "entries": &files }),
+    ))
+    .unwrap();
+    assert_eq!(
+        wait_for(&record_path),
+        [
+            "1000".to_owned(),
+            String::new(),
+            String::new(),
+            skwir_platform::uri::file_uri(&dir),
+        ],
+        "every file an argument; the paths and addresses unset, the folder's told"
+    );
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn other_file_managers_actions_are_offered_until_turned_off() {
