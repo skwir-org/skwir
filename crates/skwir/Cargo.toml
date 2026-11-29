@@ -149,7 +149,10 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # those holding their files now: `Replaces` and `Breaks` the versions
 # before 0.7.3, the first that can be split (0.7.3~ sorts before any
 # 0.7.3 and after every 0.7.2), so that apt takes them out as it brings
-# these in.
+# these in. Built while the workspace's version is still 0.7.2, before
+# docs/RELEASING.md's step 1 sets the next, the `skwir` tier breaks
+# itself and cannot be installed: `just package-try` wants that step
+# taken.
 
 # Debian and Ubuntu (cargo-deb). The base is the `skwir` tier, which holds
 # nothing a variant could inherit: no relation of its own but its tier's,

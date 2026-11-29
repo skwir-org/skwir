@@ -233,7 +233,8 @@ signed() {
 # recommends, the others with it (and on Arch skwir's own fonts, which the
 # AUR's source package carries none of, ADR-118).
 install_tier() {
-    files="$(files_of "$2")"
+    # On one line: the root's shell reads them as one command's.
+    files="$(files_of "$2" | tr '\n' ' ')"
     case "$distribution" in
     debian | ubuntu)
         weak=""
@@ -302,8 +303,14 @@ fi
 # moved between packages taken by the new ones and the packages merged
 # away gone.
 previous="$(git -C "$tree" describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+# The tree's version, which its packages carry: an update needs it newer
+# than the release's (between releases, until step 1 of
+# docs/RELEASING.md sets it, it is the last release's own).
+current="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$tree/Cargo.toml" | head -1)"
 if [ -z "$previous" ]; then
     echo "== $distribution: no release before this commit to update from"
+elif [ "$current" = "${previous#v}" ]; then
+    echo "== $distribution: no update tried: this tree's version is $previous's own"
 else
     version="${previous#v}"
     olds="$roots/previous/$previous/$distribution"
