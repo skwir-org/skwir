@@ -292,6 +292,11 @@ pub struct Requirement {
     /// the system's that skwir uses where installed (`LibreOffice`, `ffmpeg`)
     /// is said on its plugin's row alone.
     pub helper: bool,
+    /// Another of its plugin's requirements, by name, that this one is
+    /// part of (a plugin set of the `GStreamer` the media helper plays
+    /// with): listed only where that one is found, as whether it is there
+    /// is not known otherwise.
+    pub within: Option<String>,
     /// May touch the filesystem; call from a worker.
     pub probe: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -308,6 +313,7 @@ impl Requirement {
             required: false,
             alternative: false,
             helper: false,
+            within: None,
             probe: Arc::new(probe),
         }
     }
@@ -334,6 +340,14 @@ impl Requirement {
     #[must_use]
     pub fn helper(mut self) -> Self {
         self.helper = true;
+        self
+    }
+
+    /// Part of what `requirement`, another of its plugin's, brings: listed
+    /// only where that one is found.
+    #[must_use]
+    pub fn within(mut self, requirement: &str) -> Self {
+        self.within = Some(requirement.to_owned());
         self
     }
 }
@@ -1121,13 +1135,15 @@ impl PluginHost {
             .iter()
             .map(|held| Arc::clone(&held.plugin))
             .collect();
-        let probed: Vec<RequirementStatus> = plugins
-            .iter()
-            .flat_map(|plugin| {
-                let id = plugin.id();
-                plugin.requirements().into_iter().map(move |r| {
+        let mut probed: Vec<RequirementStatus> = Vec::new();
+        for plugin in &plugins {
+            let id = plugin.id();
+            let statuses: Vec<(Option<String>, RequirementStatus)> = plugin
+                .requirements()
+                .into_iter()
+                .map(|r| {
                     let found = (r.probe)();
-                    RequirementStatus {
+                    let status = RequirementStatus {
                         plugin: id,
                         name: r.name,
                         // Shown on its row, on or off: it describes it.
@@ -1136,10 +1152,24 @@ impl PluginHost {
                         alternative: r.alternative,
                         helper: r.helper,
                         found,
-                    }
+                    };
+                    (r.within, status)
                 })
-            })
-            .collect();
+                .collect();
+            // A part of what another brings is said only where that one is
+            // found: without the media helper, nothing is known of the sets.
+            let found: std::collections::BTreeSet<String> = statuses
+                .iter()
+                .filter(|(_, status)| status.found)
+                .map(|(_, status)| status.name.clone())
+                .collect();
+            probed.extend(
+                statuses
+                    .into_iter()
+                    .filter(|(within, _)| within.as_ref().is_none_or(|of| found.contains(of)))
+                    .map(|(_, status)| status),
+            );
+        }
         *self.probed.lock() = Some(probed.clone());
         probed
     }

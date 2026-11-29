@@ -519,9 +519,12 @@ The key is the owner's; the page is the subject's (ADR-072).
   the filesystem: the dialog runs them on a worker when it opens, never
   during registration or rendering. A requirement that is one of skwir's
   own helpers says so (`Requirement::helper`, which
-  `process::Worker::requirement` sets), and one that another way of the
+  `process::Worker::requirement` sets), one that another way of the
   plugin's stands in for (a second engine, MuPDF beside the built-in
-  books') is an `alternative`. What a group lacks (ADR-153, 8,
+  books') is an `alternative`, and one that is part of what another of
+  its plugin's brings (a plugin set of the GStreamer the media helper
+  plays with) is `within` it, listed only where that one is found:
+  without the helper, nothing is known of it. What a group lacks (ADR-153, 8,
   `plugin::lacks`) is its plugins' helpers not found, each once with what
   stops: an alternative only where its plugin names others and none is
   found, and never a program of the system's, which its plugin's row says

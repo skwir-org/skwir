@@ -700,3 +700,56 @@ fn every_group_is_listed_with_its_switch_and_counts() {
             .is_some_and(Vec::is_empty)
     );
 }
+
+/// A player whose helper is missing or found, with a plugin set that helper
+/// plays with (`Requirement::within`).
+struct Player {
+    helper: bool,
+}
+
+impl Plugin for Player {
+    fn id(&self) -> &'static str {
+        "player"
+    }
+    fn title(&self) -> Words {
+        Words::as_written("player")
+    }
+    fn group(&self) -> Option<Group> {
+        Some(Group::Media)
+    }
+    fn register(&self, _app: &App) {}
+    fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {
+        use skwir_core::plugin::Requirement;
+        let helper = self.helper;
+        vec![
+            Requirement::new("player-helper", Words::as_written("Playback"), move || {
+                helper
+            })
+            .helper(),
+            Requirement::new("more-formats", Words::as_written("More formats"), || false)
+                .within("player-helper"),
+        ]
+    }
+}
+
+/// What is part of what another requirement brings is listed only where
+/// that one is found: without its helper, nothing is known of a plugin set
+/// it plays with, and only the helper is said missing.
+#[test]
+fn a_part_of_a_missing_helper_is_not_said_missing() {
+    for helper in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(Player { helper }), &app);
+        let probed = app.plugins.probe_requirements();
+        let names: Vec<(&str, bool)> = probed
+            .iter()
+            .map(|status| (status.name.as_str(), status.found))
+            .collect();
+        if helper {
+            assert_eq!(names, [("player-helper", true), ("more-formats", false)]);
+        } else {
+            assert_eq!(names, [("player-helper", false)]);
+        }
+    }
+}

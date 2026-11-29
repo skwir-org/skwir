@@ -260,12 +260,15 @@ impl Plugin for PreviewPlugin {
         // are there (ADR-041, amended 2026-11-28).
         let said: Arc<std::sync::OnceLock<Option<String>>> = Arc::default();
         let probe = move || said.get_or_init(|| WORKER.works_saying()).clone();
+        // Listed only where the helper works: without it, nothing is known
+        // of the sets (`Requirement::within`).
         let set = |name: &str, set: &'static str, purpose: skwir_core::words::Words| {
             let probe = probe.clone();
             Requirement::new(name, purpose, move || {
                 probe()
                     .is_some_and(|said| said.lines().any(|line| line == format!("set {set} yes")))
             })
+            .within(WORKER.executable)
         };
         vec![
             Requirement::new(WORKER.executable, words!(
