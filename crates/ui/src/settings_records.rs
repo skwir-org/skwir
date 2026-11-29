@@ -1315,9 +1315,10 @@ impl SettingsView {
                         skwir_core::settings::submenu_typed(typed)
                     })
                 }
-                FieldKind::Text { .. } | FieldKind::Integer { .. } | FieldKind::Choice { .. } => {
-                    serde_json::Value::String(typed.trim().to_owned())
-                }
+                FieldKind::Text { .. }
+                | FieldKind::Integer { .. }
+                | FieldKind::Choice { .. }
+                | FieldKind::Icon => serde_json::Value::String(typed.trim().to_owned()),
             };
             record.insert(field.key.clone(), value);
         }
@@ -2677,6 +2678,15 @@ fn record_form(
                     .collect();
                 held.sort();
                 held.dedup();
+                // An icon drawn inside the field (`inside`) follows what is
+                // chosen: the one a record holding it has.
+                let icons: Vec<&str> = spec
+                    .constraints
+                    .fields
+                    .iter()
+                    .filter(|f| f.inside.as_deref() == Some(field.key.as_str()))
+                    .map(|f| f.key.as_str())
+                    .collect();
                 let mut choices: Vec<Choice> = held
                     .into_iter()
                     .filter_map(|held| {
@@ -2687,7 +2697,13 @@ fn record_form(
                         } else {
                             held.clone()
                         };
-                        Some(Choice::new(held, Words::as_written(said)))
+                        let holder = list.iter().find(|r| text_of(r, &field.key) == held);
+                        let mut choice = Choice::new(held, Words::as_written(said));
+                        for key in &icons {
+                            let icon = holder.map(|r| text_of(r, key)).unwrap_or_default();
+                            choice = choice.sets(*key, icon);
+                        }
+                        Some(choice)
                     })
                     .collect();
                 // The menu's, kept by their ids, said by its words.
@@ -2712,6 +2728,7 @@ fn record_form(
                 },
                 text,
             ),
+            FieldKind::Icon => (Kind::Icon, text),
             FieldKind::Pairs => (
                 Kind::Pairs,
                 record
@@ -2777,6 +2794,12 @@ fn record_form(
         }
         if let Some(command) = &field.describe {
             built = built.described_by(command.clone());
+        }
+        if let Some(host) = &field.inside {
+            built = built.inside(host.clone());
+        }
+        if let Some(key) = &field.when_written {
+            built = built.when_written(key.clone());
         }
         for (key, values) in &field.when {
             let values: Vec<&str> = values.iter().map(String::as_str).collect();

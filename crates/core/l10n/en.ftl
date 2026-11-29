@@ -2388,6 +2388,9 @@ settings_expected_whole_number = expected a whole number
 # A record's field that takes one of a few values: its title, and what it takes.
 settings_field_choice = { $title } is one of { $choices }
 
+# A record's field that takes an icon holds what names none (a path, a word with spaces): its title.
+settings_field_icon = { $title } names no icon
+
 settings_field_name_value_pairs = { $title } is a list of name and value pairs
 
 # A record's field left empty: its title.

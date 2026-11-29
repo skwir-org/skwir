@@ -383,6 +383,14 @@ pub struct RecordField {
     /// runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub describe: Option<String>,
+    /// The text field its control is drawn inside (an icon beside the
+    /// name it decorates, `form::Field::inside`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
+    /// Shown in its form only while the field named holds text as written,
+    /// no suggestion kept by an id (`form::Field::when_written`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when_written: Option<String>,
     /// Shown in the form only while the fields named hold one of their
     /// values, each (what a terminal does once its program ends, while the
     /// action runs in one).
@@ -437,6 +445,9 @@ pub enum FieldKind {
         choices: Vec<FieldChoice>,
         default: String,
     },
+    /// An icon, stored by its name as `registry::Icon` reads it (none:
+    /// empty or absent), chosen among Skwir's own and the desktop's.
+    Icon,
     /// On or off, stored as a boolean; `default` for a record without it.
     Toggle {
         default: bool,
@@ -520,6 +531,8 @@ impl RecordField {
             suggests: false,
             submenus: false,
             describe: None,
+            inside: None,
+            when_written: None,
             when: Vec::new(),
         }
     }
@@ -559,6 +572,26 @@ impl RecordField {
     #[must_use]
     pub fn described_by(mut self, command: &str) -> Self {
         self.describe = Some(command.to_owned());
+        self
+    }
+
+    /// An icon field, named `key` (see [`FieldKind::Icon`]).
+    pub fn icon(key: &str, title: impl Into<Words>, description: impl Into<Words>) -> Self {
+        RecordField::new(key, title.into(), description.into(), FieldKind::Icon)
+    }
+
+    /// Drawn inside the text field `key` (see [`RecordField::inside`]).
+    #[must_use]
+    pub fn inside(mut self, key: &str) -> Self {
+        self.inside = Some(key.to_owned());
+        self
+    }
+
+    /// Shown only while the field `key` holds text as written (see
+    /// [`RecordField::when_written`]).
+    #[must_use]
+    pub fn shown_when_written(mut self, key: &str) -> Self {
+        self.when_written = Some(key.to_owned());
         self
     }
 
@@ -1917,6 +1950,20 @@ impl SettingSpec {
                             .trim()
                             .to_owned(),
                     ),
+                    // Named as an icon is (`registry::Icon`): no path.
+                    FieldKind::Icon => {
+                        let named = value
+                            .as_str()
+                            .and_then(crate::registry::Icon::read)
+                            .ok_or_else(|| {
+                                anyhow::Error::new(crate::words!(
+                                    settings_field_icon = "{ $title } names no icon",
+                                    title = title(),
+                                    note = "A record's field that takes an icon holds what names none (a path, a word with spaces): its title."
+                                ))
+                            })?;
+                        toml::Value::String(named.named())
+                    }
                     FieldKind::Integer { min, max } => {
                         let n = value
                             .as_i64()
