@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How much an action whose output is copied may write, all its runs. It
-/// may run as long as it takes: Operations shows it, with Cancel.
-const OUTPUT_SIZE: u64 = 1 << 20;
+/// How much an action whose output is copied may write, all its runs
+/// together, and each run to its errors. It may run as long as it takes:
+/// Activity shows it, with Cancel.
+pub(crate) const OUTPUT_SIZE: u64 = 1 << 20;
 
 /// How many of one request's runs in the background (`%f`'s, one a file)
 /// run at once: a selection of thousands starts them in turns, the others
@@ -679,15 +680,27 @@ fn output(
             task.went(done as f64 / total as f64);
         }
         let mut command = command_of(program, args, &asked.dir, told);
-        let room = OUTPUT_SIZE.saturating_sub(written.len() as u64);
+        // Each run within the bound, its errors too (what it says of its
+        // work on the way); what is copied within it in all, counted here:
+        // what the runs before wrote leaves less room to copy, never less
+        // to say.
         #[cfg(unix)]
         let finished =
-            process::run_capped_without_terminal(&mut command, None, cancel, left, room)?;
+            process::run_capped_without_terminal(&mut command, None, cancel, left, OUTPUT_SIZE)?;
         #[cfg(not(unix))]
-        let finished = process::run_capped(&mut command, None, cancel, left, room)?;
+        let finished = process::run_capped(&mut command, None, cancel, left, OUTPUT_SIZE)?;
         if !finished.status.success() {
             return Err(ended_with(finished.status, &finished.stderr));
         }
+        anyhow::ensure!(
+            (written.len() + finished.stdout.len()) as u64 <= OUTPUT_SIZE,
+            words!(
+                custom_actions_output_too_much =
+                    "together its runs wrote more than { $size }, too much to copy",
+                size = skwir_core::words::Size(OUTPUT_SIZE),
+                note = "Why a custom action whose output is copied failed: run once for each item (%f), what its runs wrote in all is more than the clipboard is given. size: the bound, a size (1 MiB)."
+            )
+        );
         written.extend_from_slice(&finished.stdout);
     }
     Ok(String::from_utf8_lossy(&written).into_owned())

@@ -312,6 +312,66 @@ fn an_action_s_output_is_copied_and_its_failure_said() {
     assert_eq!(format!("{error:#}"), "it ended with status 3: nope");
 }
 
+/// What is copied is bound in all its runs, what each says of its work
+/// (its errors) on its own: near the bound, a warning fails nothing.
+#[cfg(unix)]
+#[test]
+fn what_is_copied_is_bound_in_all_and_a_warning_fails_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let (big, small) = (tmp.path().join("big"), tmp.path().join("small"));
+    for file in [&big, &small] {
+        std::fs::write(file, b"x").unwrap();
+    }
+    // Writes the bound but a few bytes for "big", else a word and a
+    // warning on its way.
+    let writer = tmp.path().join("writer");
+    std::fs::write(
+        &writer,
+        format!(
+            "#!/bin/sh
+case \"$1\" in
+*big) head -c {} /dev/zero | tr '\\0' x ;;
+*) echo 'a warning on the way' >&2; printf ok ;;
+esac
+",
+            super::run::OUTPUT_SIZE - 8
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&writer, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    with_actions(
+        &app,
+        &plugin,
+        vec![record(
+            "a1",
+            "Write",
+            &format!("'{}' %f", writer.display()),
+            &[("runs", "output")],
+        )],
+    );
+    let run = |entries: &[&Path]| {
+        app.dispatch(&Invocation::with_args(
+            RUN,
+            &serde_json::json!({ "action": "a1", "entries": entries }),
+        ))
+    };
+    let Ok(Outcome::Clipboard { text, .. }) = run(&[&big, &small]) else {
+        panic!("copied, the warning aside");
+    };
+    assert_eq!(text.len() as u64, super::run::OUTPUT_SIZE - 6);
+    assert!(text.ends_with("xok"));
+    let error = format!("{:#}", run(&[&big, &big]).unwrap_err());
+    assert!(
+        error.starts_with("together its runs wrote more than ")
+            && error.ends_with(", too much to copy"),
+        "{error}"
+    );
+}
+
 /// An action run as an operation is shown in Operations while it runs,
 /// as long as it takes, and gone once it ends; Cancel there stops it; a
 /// failure says what the program wrote. Copy its output is shown so too.

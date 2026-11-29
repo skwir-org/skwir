@@ -270,6 +270,9 @@ custom_actions_off = { $action } is turned off
 # Read by agents: the data holding which file managers' actions are not offered; the names are values, as written.
 custom_actions_off_data = The file managers whose actions are not read: dolphin, nemo, thunar, nautilus
 
+# Why a custom action whose output is copied failed: run once for each item (%f), what its runs wrote in all is more than the clipboard is given. size: the bound, a size (1 MiB).
+custom_actions_output_too_much = together its runs wrote more than { $size }, too much to copy
+
 custom_actions_plugin_description = Your own programs, run on what is chosen from its menu, the palette or a key
 
 custom_actions_plugin_title = Custom actions
