@@ -55,7 +55,7 @@ jobs:
             ~/.cargo/git
           key: macos-reveal-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: What a reveal opens and selects
-        run: cargo nextest run --locked -p skwir-platform -p skwir-core --no-tests=pass -E 'test(/file_manager|stat/)'
+        run: cargo nextest run --locked -p skwir-platform -p skwir-core --no-tests=pass -E 'test(/file_manager::|fs::stat::/)'
       - name: The bundle's declarations
         run: python3 -B -m unittest discover -s tools/package -p 'test_macos*.py'
       - name: The app, from this tree

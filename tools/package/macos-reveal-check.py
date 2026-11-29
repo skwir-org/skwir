@@ -667,6 +667,25 @@ def forget_residues(fx: Fixture) -> None:
             path.unlink()
 
 
+def run_cases(cases, run) -> int:
+    """Run each case, saying PASS or FAIL; how many failed. A case that breaks
+    otherwise than by its assertion (a command timed out, an answer malformed)
+    failed, and the others still run; a lost isolation (Setup) stops them all."""
+    failed = 0
+    for case in cases:
+        try:
+            print(f"PASS  {case.name}\n      {run(case)}")
+        except Failed as error:
+            failed += 1
+            print(f"FAIL  {case.name}\n      {error}")
+        except Setup:
+            raise
+        except Exception as error:  # noqa: BLE001 - a case's own failure, said
+            failed += 1
+            print(f"FAIL  {case.name}\n      {type(error).__name__}: {error}")
+    return failed
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check Skwir's macOS reveal integration on a real Mac.")
     parser.add_argument("--app", help="the skwir.app to check (copied; never modified)")
@@ -728,17 +747,13 @@ def main(argv: list[str] | None = None) -> int:
         if routes.get("start"):
             raise Setup(f"the system does not start the fixture's viewer: {routes['start']}")
         viewer.point(fx.bundle_id)
-        failed = 0
-        for case in cases:
-            try:
-                print(f"PASS  {case.name}\n      {run_case(case, fx, routes, args.timeout, args.launch_timeout)}")
-            except Failed as error:
-                failed += 1
-                print(f"FAIL  {case.name}\n      {error}")
+        failed = run_cases(cases, lambda case: run_case(case, fx, routes, args.timeout, args.launch_timeout))
         print(f"\n{len(cases) - failed} passed, {failed} failed of {len(cases)}")
         code = EXIT_FAILED if failed else 0
     except Setup as error:
         print(f"setup failed: {error}", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001 - anything else is setup's too: exit 2, not 1
+        print(f"setup failed: {type(error).__name__}: {error}", file=sys.stderr)
     finally:
         if not cleanup(fx, viewer):
             code = EXIT_SETUP
