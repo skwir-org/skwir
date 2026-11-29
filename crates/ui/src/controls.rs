@@ -386,6 +386,20 @@ pub fn field(
     leading: Option<&str>,
     theme: &Theme,
 ) -> Div {
+    let leading = leading.map(|name| icon(name, theme.text_muted, 14.).into_any_element());
+    field_starting(input, width, focused, invalid, leading, theme)
+}
+
+/// [`field`], `start` drawn before the text (a form's icon button, in the
+/// field whose name it decorates).
+pub fn field_starting(
+    input: &Entity<TextInput>,
+    width: Option<f32>,
+    focused: bool,
+    invalid: bool,
+    start: Option<gpui::AnyElement>,
+    theme: &Theme,
+) -> Div {
     div()
         .h(sized(HEIGHT))
         .map(|d| match width {
@@ -406,7 +420,7 @@ pub fn field(
         } else {
             theme.border
         })
-        .children(leading.map(|name| icon(name, theme.text_muted, 14.)))
+        .children(start)
         .child(
             div()
                 .flex_1()

@@ -1378,6 +1378,9 @@ commands_key_inspect_start = Scroll to the start
 
 commands_key_inspect_unfold = Unfold the folder
 
+# What a key does in a grid one picks from (a form's icons): the cell before, in its row.
+commands_key_list_left = Previous in the row
+
 commands_key_list_next = Next in the list
 
 commands_key_list_page_down = A page down the list
@@ -1385,6 +1388,9 @@ commands_key_list_page_down = A page down the list
 commands_key_list_page_up = A page up the list
 
 commands_key_list_previous = Previous in the list
+
+# What a key does in a grid one picks from (a form's icons): the cell after, in its row.
+commands_key_list_right = Next in the row
 
 commands_key_map_down = Map: move down
 
@@ -2944,6 +2950,189 @@ form_fewer_options = Fewer options
 
 # What a screen reader calls the list of folders under a field where a file is saved.
 form_folders = Folders
+
+# The name of an icon offered for a custom action: a zipped box.
+form_icon_archive = Archive
+
+# The name of an icon offered for a custom action.
+form_icon_bookmark = Bookmark
+
+# The name of an icon offered for a custom action.
+form_icon_calendar = Calendar
+
+# The name of an icon offered for a custom action.
+form_icon_code = Code
+
+# The name of an icon offered for a custom action: a speech bubble.
+form_icon_comment = Comment
+
+# The name of an icon offered for a custom action.
+form_icon_copy = Copy
+
+# The name of an icon offered for a custom action.
+form_icon_crop = Crop
+
+# The name of an icon offered for a custom action: a cube.
+form_icon_cube = 3D model
+
+# The name of an icon offered for a custom action: scissors.
+form_icon_cut = Cut
+
+# The name of an icon offered for a custom action.
+form_icon_document = Document
+
+# The name of an icon offered for a custom action: an arrow out of a square.
+form_icon_external = Open elsewhere
+
+# The name of an icon offered for a custom action: an eye.
+form_icon_eye = View
+
+# The name of an icon offered for a custom action.
+form_icon_file_plus = New file
+
+# The name of an icon offered for a custom action: a funnel.
+form_icon_filter = Filter
+
+# The name of an icon offered for a custom action.
+form_icon_folder = Folder
+
+# The name of an icon offered for a custom action.
+form_icon_folder_plus = New folder
+
+# The name of an icon offered for a custom action: a globe.
+form_icon_globe = Web
+
+# The name of an icon offered for a custom action.
+form_icon_grid = Grid
+
+# The name of an icon offered for a custom action: a clock with an arrow.
+form_icon_history = History
+
+# The name of an icon offered for a custom action: a house.
+form_icon_home = Home
+
+# The name of an icon offered for a custom action.
+form_icon_image = Picture
+
+# The name of an icon offered for a custom action.
+form_icon_info = Information
+
+# The name of an icon offered for a custom action.
+form_icon_keyboard = Keyboard
+
+# The name of an icon offered for a custom action.
+form_icon_layers = Layers
+
+# The name of an icon offered for a custom action: chain links.
+form_icon_link = Link
+
+# The name of an icon offered for a custom action: a padlock.
+form_icon_lock = Lock
+
+# The name of an icon offered for a custom action: an envelope.
+form_icon_mail = Mail
+
+# The name of an icon offered for a custom action.
+form_icon_map = Map
+
+# The name of an icon offered for a custom action.
+form_icon_move = Move
+
+# The name of an icon offered for a custom action.
+form_icon_music = Music
+
+# The name of an icon offered for a custom action.
+form_icon_network = Network
+
+# The first cell of the picker of icons: the action, or its submenu, shows none.
+form_icon_none = No icon
+
+# The name of an icon offered for a custom action: an arrow leaving a box.
+form_icon_open = Open
+
+# The name of an icon offered for a custom action.
+form_icon_paste = Paste
+
+# The name of an icon offered for a custom action.
+form_icon_pin = Pin
+
+# The name of an icon offered for a custom action.
+form_icon_play = Play
+
+# The name of an icon offered for a custom action.
+form_icon_plugin = Plug-in
+
+# The name of an icon offered for a custom action.
+form_icon_power = Power
+
+# The name of an icon offered for a custom action.
+form_icon_printer = Printer
+
+# The name of an icon offered for a custom action: an open book.
+form_icon_reading = Reading
+
+# The name of an icon offered for a custom action: a circling arrow.
+form_icon_refresh = Refresh
+
+# The name of an icon offered for a custom action: a pencil.
+form_icon_rename = Rename
+
+# The name of an icon offered for a custom action: a magnifier.
+form_icon_search = Search
+
+# The name of an icon offered for a custom action: a gear.
+form_icon_settings = Settings
+
+# The name of an icon offered for a custom action: Skwir's shelf, where files are kept for later.
+form_icon_shelf = Shelf
+
+# The name of an icon offered for a custom action.
+form_icon_shuffle = Shuffle
+
+# The name of an icon offered for a custom action: sliders.
+form_icon_sliders = Adjust
+
+# The name of an icon offered for a custom action.
+form_icon_sort = Sort
+
+# The name of an icon offered for a custom action.
+form_icon_star = Star
+
+# The name of an icon offered for a custom action.
+form_icon_tag = Tag
+
+# The name of an icon offered for a custom action.
+form_icon_terminal = Terminal
+
+# The name of an icon offered for a custom action.
+form_icon_trash = Trash
+
+# The name of an icon offered for a custom action: a pie chart.
+form_icon_usage = Disk usage
+
+# The name of an icon offered for a custom action: a camera.
+form_icon_video = Video
+
+# The name of an icon offered for a custom action: a speaker.
+form_icon_volume = Sound
+
+# The name of an icon offered for a custom action.
+form_icon_warning = Warning
+
+# What a screen reader calls the grid of icons a form offers.
+form_icons = Icons
+
+# The field above the grid of icons: what is typed narrows it.
+form_icons_filter = Filter icons
+
+# What a screen reader calls the field above the grid of icons.
+form_icons_filter_label = Filter the icons
+
+# A heading in the picker of icons: the icons Skwir draws itself, as its menus do.
+form_icons_own = Skwir's
+
+# A heading in the picker of icons: the icons of the desktop's icon theme.
+form_icons_theme = The desktop's
 
 # The keys of a form.
 form_keys = Enter to confirm, Escape to cancel

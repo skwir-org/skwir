@@ -338,6 +338,9 @@ mod args {
         /// `page_up`, `page_down`, `first` or `last` instead.
         #[serde(default)]
         to: Option<String>,
+        /// Along a row of a grid instead (a form's icons): cells to move by.
+        #[serde(default)]
+        across: Option<i64>,
     }
 
     #[derive(Deserialize, JsonSchema)]
@@ -958,6 +961,18 @@ const KEY_FORMS: &[(&str, &str, fn() -> Words)] = &[
     }),
     ("ui.list_move", r#"{"delta":1}"#, || {
         words!(commands_key_list_next = "Next in the list")
+    }),
+    ("ui.list_move", r#"{"across":-1}"#, || {
+        words!(
+            commands_key_list_left = "Previous in the row",
+            note = "What a key does in a grid one picks from (a form's icons): the cell before, in its row."
+        )
+    }),
+    ("ui.list_move", r#"{"across":1}"#, || {
+        words!(
+            commands_key_list_right = "Next in the row",
+            note = "What a key does in a grid one picks from (a form's icons): the cell after, in its row."
+        )
     }),
     ("ui.list_move", r#"{"to":"page_up"}"#, || {
         words!(commands_key_list_page_up = "A page up the list")

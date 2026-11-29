@@ -77,6 +77,15 @@ pub struct Field {
     /// What a text field takes (ADR-137): its `?` and F1 list it, and it
     /// offers to go on with what is typed where it says so.
     pub reference: Option<crate::reference::Reference>,
+    /// The text field it is drawn inside, at its start, where it decorates
+    /// what that field names (an action's icon in its name's field): it
+    /// has no row of its own.
+    pub inside: Option<String>,
+    /// Shown only while the field named holds text as written (something
+    /// typed, or a suggestion whose value is its words), and not a
+    /// suggestion kept by an id (a submenu the menu has, kept as
+    /// `@open_with`): an icon of the user's own submenu.
+    pub when_written: Option<String>,
     /// What says what a text field's text comes to as it is typed
     /// (ADR-137, 5, in a form): a data command run on a worker as the
     /// form opens and at each change of any of its fields, given the text
@@ -126,6 +135,11 @@ pub enum Kind {
     /// Names and values (an HTTP request's headers), added and removed
     /// one pair at a time: `value` is their JSON, `[[name, value], …]`.
     Pairs,
+    /// An icon, `value` naming it as `registry::Icon` reads it (empty:
+    /// none): one of Skwir's own, or one of the desktop's icon theme,
+    /// chosen in a grid filtered by what is typed. Drawn as a button, in
+    /// the field it stands [`Field::inside`] where it says so.
+    Icon,
     /// A file to write, or the folder files are written in: a whole path,
     /// written from `~` where it lies under the home folder
     /// (`os_path::from_home`, held as a field holds it:
@@ -221,6 +235,10 @@ pub struct Choice {
     /// The verb on the form's answer while it is chosen (Print…, Save);
     /// empty: the form's own.
     pub accept: Words,
+    /// What other fields take as it is chosen, by key: the icon one of the
+    /// user's submenus has elsewhere in the list, which its icon's field
+    /// shows as the submenu is chosen.
+    pub sets: Vec<(String, String)>,
 }
 
 /// A picture a [`Choice`] shows while the form's fields hold what its
@@ -275,6 +293,14 @@ impl Choice {
     #[must_use]
     pub fn detail(mut self, detail: impl Into<Words>) -> Self {
         self.detail = detail.into();
+        self
+    }
+
+    /// As it is chosen, the field `key` takes `value` (see
+    /// [`Choice::sets`]).
+    #[must_use]
+    pub fn sets(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.sets.push((key.into(), value.into()));
         self
     }
 
@@ -367,6 +393,22 @@ impl Field {
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Words>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Drawn inside the text field `key`, at its start (see
+    /// [`Field::inside`]).
+    #[must_use]
+    pub fn inside(mut self, key: impl Into<String>) -> Self {
+        self.inside = Some(key.into());
+        self
+    }
+
+    /// Shown only while the field `key` holds text as written (see
+    /// [`Field::when_written`]).
+    #[must_use]
+    pub fn when_written(mut self, key: impl Into<String>) -> Self {
+        self.when_written = Some(key.into());
         self
     }
 

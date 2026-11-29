@@ -4049,6 +4049,15 @@ impl Shell {
             // a review's steps, the palette, a choice, Jump, the tag
             // editor, a long list of choices in Settings, the address's
             // suggestions.
+            // Along a grid's row: a form's icons alone have one.
+            "list_move" if args.get("across").is_some() => {
+                let across = args
+                    .get("across")
+                    .and_then(serde_json::Value::as_i64)
+                    .and_then(|d| isize::try_from(d).ok())
+                    .unwrap_or(0);
+                self.form_icons_across(across, cx);
+            }
             "list_move" => {
                 let mv = crate::modal::ListMove::of(args);
                 if self.confirm_move(mv, window, cx)
@@ -5312,6 +5321,7 @@ impl Shell {
         // What a question's text comes to, once said (ADR-137).
         self.sync_prompt_describe(window, cx);
         self.sync_form_described(cx);
+        self.sync_form_icons(cx);
         // The preview follows what is drawn: the tab left, while it is.
         let drawn = self.drawn_pane();
         self.with_pane(drawn, |this| {
@@ -5729,6 +5739,10 @@ impl Shell {
             add(&menu.items);
         }
         add(&self.preview.menu_entry);
+        // A form's icon fields' buttons.
+        if let Some(form) = &self.form {
+            wanted.extend(form.icon_values());
+        }
         let mut named = HashMap::new();
         for name in wanted {
             if !named.contains_key(&name)

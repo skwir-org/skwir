@@ -21,16 +21,18 @@
 //! the form's width, else a dropdown (`elements::adaptive::Fit`), whose list
 //! folds once the row is drawn as segments again.
 
+mod icons;
 mod save;
 
 use crate::sides::Sides;
 use crate::sizes::TextSizes;
 use crate::theme::Chosen;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Entity, EntityId, FocusHandle, SharedString, Subscription, Window, div,
-    prelude::*, relative,
+    prelude::*, px, relative,
 };
 use skwir_core::form::{Answer, Asked, Choice, Field, Form, Kind, Mark, Picture, Values};
 use skwir_core::words;
@@ -107,6 +109,12 @@ enum Control {
         pairs: Vec<Pair>,
         add: FocusHandle,
     },
+    /// An icon (`Kind::Icon`): what names it, and its button's focus,
+    /// which opens the grid (`icons::Grid`).
+    Icon {
+        value: String,
+        focus: FocusHandle,
+    },
 }
 
 /// A name and its value (an HTTP request's header): its two fields and
@@ -132,7 +140,9 @@ impl Control {
                 focus,
                 ..
             } => vec![input.read(cx).focus_handle(cx), focus.clone()],
-            Control::Choice { focus, .. } | Control::Row { focus, .. } => vec![focus.clone()],
+            Control::Choice { focus, .. }
+            | Control::Row { focus, .. }
+            | Control::Icon { focus, .. } => vec![focus.clone()],
             Control::Save { input, focus, .. } => {
                 vec![input.read(cx).focus_handle(cx), focus.clone()]
             }
@@ -154,6 +164,7 @@ impl Control {
             Control::Toggle { focus, .. }
             | Control::Choice { focus, .. }
             | Control::Row { focus, .. }
+            | Control::Icon { focus, .. }
             | Control::Link { focus } => vec![focus.clone()],
             Control::Pairs { pairs, add } => pairs
                 .iter()
@@ -229,6 +240,8 @@ pub struct FormState {
     /// What a text field's text was said to come to (`Field::describe`),
     /// by field: asked at each key, the latest said drawn under it.
     described: Vec<Option<Described>>,
+    /// The grid of icons unfolded under an icon field (`open` is it).
+    icons: Option<icons::Grid>,
     /// More Options unfolded.
     more: bool,
     more_focus: FocusHandle,
@@ -322,7 +335,28 @@ impl FormState {
     /// folded under More Options, and those once unfolded, while what it
     /// is shown with holds (`Field::when`).
     fn shows(&self, field: &Field, values: &Values) -> bool {
-        (!field.advanced || self.more) && field.shown_with(values)
+        (!field.advanced || self.more)
+            && field.shown_with(values)
+            && field
+                .when_written
+                .as_ref()
+                .is_none_or(|key| self.written(key, values))
+    }
+
+    /// Whether the field `key` holds text as written (`Field::when_written`):
+    /// something, and not a suggestion kept by an id, whose value its
+    /// words stand for (a submenu the menu has, `@open_with`).
+    fn written(&self, key: &str, values: &Values) -> bool {
+        let answer = values.get(key);
+        if answer.trim().is_empty() {
+            return false;
+        }
+        let at = self.form.fields.iter().position(|field| field.key == key);
+        !matches!(
+            at.and_then(|at| self.controls.get(at)),
+            Some(Control::Choice { value, shows: Some(said), .. })
+                if answer == value && said != value
+        )
     }
 
     /// How many fields More Options folds.
@@ -365,7 +399,9 @@ impl FormState {
                             .map_or_else(|| text.to_owned(), |choice| choice.value.clone())
                     }
                 }
-                Control::Choice { value, .. } | Control::Row { value, .. } => value.clone(),
+                Control::Choice { value, .. }
+                | Control::Row { value, .. }
+                | Control::Icon { value, .. } => value.clone(),
                 Control::Save { input, settled, .. } => {
                     FormState::save_value(input.read(cx).text(), settled)
                 }
@@ -431,6 +467,18 @@ impl FormState {
             })
     }
 
+    /// What the icon fields name, for the window to find their pictures
+    /// as a frame begins (`Shell::named_icons`).
+    pub(crate) fn icon_values(&self) -> Vec<String> {
+        self.controls
+            .iter()
+            .filter_map(|control| match control {
+                Control::Icon { value, .. } if !value.is_empty() => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The fields drawn, in order: shown (`shows`), and while the form
     /// waits, its links alone. Each is a row of the form's scrolled body,
     /// after its intro and what it waits for (`render`).
@@ -441,6 +489,8 @@ impl FormState {
             .iter()
             .enumerate()
             .filter(|(_, field)| !waiting || matches!(field.kind, Kind::Link))
+            // An icon drawn inside the field it decorates is no row.
+            .filter(|(_, field)| field.inside.is_none())
             .filter(|(_, field)| self.shows(field, values))
             .map(|(at, _)| at)
             .collect()
@@ -494,6 +544,11 @@ impl FormState {
                 .holding_its_list(cx)
                 .iter()
                 .any(|focus| focus.is_focused(window))
+        }) || self.icons.as_ref().is_some_and(|grid| {
+            use gpui::Focusable as _;
+            grid.at == at
+                && (grid.focus.is_focused(window)
+                    || grid.filter.read(cx).focus_handle(cx).is_focused(window))
         });
         if held {
             return false;
@@ -713,6 +768,10 @@ impl Shell {
                 Kind::Link => Control::Link {
                     focus: cx.focus_handle(),
                 },
+                Kind::Icon => Control::Icon {
+                    value: field.value.clone(),
+                    focus: cx.focus_handle(),
+                },
                 Kind::Row { choices } => Control::Row {
                     // One is always chosen: the asker's, else the first.
                     value: if choices.iter().any(|c| c.value == field.value) {
@@ -748,7 +807,9 @@ impl Shell {
                     }
                 }
             };
-            if first.is_none() && !field.advanced && !waiting {
+            // The keyboard starts in a field typed in, never on an icon's
+            // button before it.
+            if first.is_none() && !field.advanced && !waiting && !matches!(field.kind, Kind::Icon) {
                 first = control.stops(cx).into_iter().next();
             }
             // Its list unfolded folds once the keyboard leaves it (Tab), as
@@ -794,6 +855,7 @@ impl Shell {
             refusal: asked.form.error.clone(),
             form: asked.form,
             described,
+            icons: None,
             controls,
             helps,
             forget,
@@ -920,6 +982,254 @@ impl Shell {
                 (text, said)
             },
         );
+    }
+
+    /// Unfold the grid of icon field `at` under it: Skwir's icons at once,
+    /// the theme's once a worker read their names; the keyboard on the
+    /// grid, its icon highlighted.
+    fn form_icon_unfold(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let app = std::sync::Arc::clone(&self.app);
+        let wake = self.waker();
+        let Some(form) = self.form.as_mut() else {
+            return;
+        };
+        if form.open == Some(at) {
+            form.open = None;
+            cx.notify();
+            return;
+        }
+        let Some(Control::Icon { value, .. }) = form.controls.get(at) else {
+            return;
+        };
+        let value = value.clone();
+        let filter = cx.new(|cx| {
+            let mut input = TextInput::new(
+                words!(
+                    form_icons_filter = "Filter icons",
+                    note = "The field above the grid of icons: what is typed narrows it."
+                ),
+                cx,
+            );
+            input.set_label(words!(
+                form_icons_filter_label = "Filter the icons",
+                note = "What a screen reader calls the field above the grid of icons."
+            ));
+            input
+        });
+        let sub = cx.subscribe_in(
+            &filter,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Changed => this.form_icons_typed(cx),
+                InputEvent::Submit => this.form_icon_choose(None, window, cx),
+                InputEvent::Cancel => this.form_cancel(window, cx),
+            },
+        );
+        let mut grid = icons::Grid {
+            at,
+            filter,
+            focus: cx.focus_handle(),
+            highlighted: 0,
+            scroll: gpui::UniformListScrollHandle::new(),
+            theme: None,
+            reading: Latest::default(),
+            shown: Vec::new(),
+            own: 0,
+            lines: Vec::new(),
+            _sub: sub,
+        };
+        // Read once a theme, then from memory: what the theme has, on a
+        // worker.
+        grid.reading.ask_waking(
+            &app,
+            skwir_core::scheduler::Lane::SHARED,
+            app.lifetime(),
+            skwir_core::scheduler::Priority::Visible,
+            "form-icon-names",
+            wake,
+            |_| skwir_platform::icons::names(),
+        );
+        grid.refilter("");
+        grid.highlight_named(&value);
+        grid.scroll
+            .scroll_to_item(grid.line_of(grid.highlighted), gpui::ScrollStrategy::Center);
+        let focus = grid.focus.clone();
+        form.icons = Some(grid);
+        form.open = Some(at);
+        form.typed = false;
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The theme's icon names read: the grid shows them.
+    pub(crate) fn sync_form_icons(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.form.as_mut() else {
+            return;
+        };
+        let Some(grid) = form.icons.as_mut() else {
+            return;
+        };
+        if let Some(names) = grid.reading.take() {
+            grid.theme = Some(names);
+            let typed = grid.filter.read(cx).text().to_owned();
+            grid.refilter(&typed);
+            cx.notify();
+        }
+    }
+
+    /// What is typed in the grid's filter: the cells it leaves.
+    fn form_icons_typed(&mut self, cx: &mut Context<Self>) {
+        let Some(grid) = self.form.as_mut().and_then(|form| form.icons.as_mut()) else {
+            return;
+        };
+        let typed = grid.filter.read(cx).text().to_owned();
+        grid.refilter(&typed);
+        grid.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    /// The grid open, if any: the form's unfolded list is its field.
+    fn form_grid(&mut self) -> Option<&mut icons::Grid> {
+        let form = self.form.as_mut()?;
+        let open = form.open?;
+        form.icons.as_mut().filter(|grid| grid.at == open)
+    }
+
+    /// Up, Down, the page keys and the ends in the grid open: from line to
+    /// line, Up from the first to its filter, Down from the filter to the
+    /// grid. Whether a grid took the move.
+    fn form_icons_move(
+        &mut self,
+        mv: ListMove,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use gpui::Focusable as _;
+        let Some(grid) = self.form_grid() else {
+            return false;
+        };
+        let filter = grid.filter.read(cx).focus_handle(cx);
+        if filter.is_focused(window) {
+            // From the filter, Down goes into the grid.
+            if matches!(mv, ListMove::By(delta) | ListMove::Page(delta) if delta > 0) {
+                let focus = grid.focus.clone();
+                window.focus(&focus, cx);
+            }
+            cx.notify();
+            return true;
+        }
+        match mv {
+            ListMove::By(delta) => {
+                if !grid.lines_by(delta) && delta < 0 {
+                    window.focus(&filter, cx);
+                }
+            }
+            ListMove::Page(delta) => {
+                grid.lines_by(delta * icons::LINES as isize);
+            }
+            ListMove::First => grid.go_to_end(false),
+            ListMove::Last => grid.go_to_end(true),
+        }
+        let line = grid.line_of(grid.highlighted);
+        grid.scroll
+            .scroll_to_item(line, gpui::ScrollStrategy::Nearest);
+        cx.notify();
+        true
+    }
+
+    /// Left and Right in the grid open: a cell before or after. Whether a
+    /// grid took them (the filter keeps them, for its caret).
+    pub(crate) fn form_icons_across(&mut self, across: isize, cx: &mut Context<Self>) -> bool {
+        let Some(grid) = self.form_grid() else {
+            return false;
+        };
+        grid.across(across);
+        let line = grid.line_of(grid.highlighted);
+        grid.scroll
+            .scroll_to_item(line, gpui::ScrollStrategy::Nearest);
+        cx.notify();
+        true
+    }
+
+    /// Choose cell `cell` of the grid open (clicked), else the one
+    /// highlighted: its field names it, the grid folds, the keyboard back
+    /// on its button.
+    fn form_icon_choose(
+        &mut self,
+        cell: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(form) = self.form.as_mut() else {
+            return;
+        };
+        let Some(open) = form.open else {
+            return;
+        };
+        let Some(grid) = form.icons.as_ref().filter(|grid| grid.at == open) else {
+            return;
+        };
+        let Some(chosen) = grid
+            .shown
+            .get(cell.unwrap_or(grid.highlighted))
+            .map(icons::Cell::named)
+        else {
+            return;
+        };
+        if let Some(Control::Icon { value, focus }) = form.controls.get_mut(open) {
+            *value = chosen;
+            let focus = focus.clone();
+            window.focus(&focus, cx);
+        }
+        form.open = None;
+        form.refusal = None;
+        cx.notify();
+    }
+
+    /// A key on the grid (not its filter): Enter chooses; what is typed,
+    /// and Backspace, go to the filter, which the keyboard stays off.
+    fn form_icon_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(grid) = self.form_grid() else {
+            return;
+        };
+        if !grid.focus.is_focused(window) {
+            return;
+        }
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
+            return;
+        }
+        let filter = grid.filter.clone();
+        match keystroke.key.as_str() {
+            "enter" => self.form_icon_choose(None, window, cx),
+            "backspace" => {
+                filter.update(cx, |input, cx| {
+                    let mut text = input.text().to_owned();
+                    text.pop();
+                    input.set_text(text, cx);
+                });
+                // Text put there says no change: the grid follows here.
+                self.form_icons_typed(cx);
+            }
+            _ => match keystroke.key_char.as_deref() {
+                Some(typed) if !typed.chars().any(char::is_control) => {
+                    let typed = typed.to_owned();
+                    filter.update(cx, |input, cx| {
+                        let text = format!("{}{typed}", input.text());
+                        input.set_text(text, cx);
+                    });
+                    self.form_icons_typed(cx);
+                }
+                _ => return,
+            },
+        }
+        cx.stop_propagation();
     }
 
     /// Take what the form's fields' texts were said to come to, as the
@@ -1296,6 +1606,14 @@ impl Shell {
             }
             _ => {}
         }
+        // What the choice brings along: the icon one of the user's
+        // submenus has elsewhere, which its icon's button shows.
+        for (key, set) in &choice.sets {
+            let at = form.form.fields.iter().position(|f| f.key == *key);
+            if let Some(Control::Icon { value, .. }) = at.and_then(|at| form.controls.get_mut(at)) {
+                value.clone_from(set);
+            }
+        }
         form.open = None;
         form.typed = false;
         form.refusal = None;
@@ -1337,9 +1655,12 @@ impl Shell {
     pub(crate) fn form_move(
         &mut self,
         mv: ListMove,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.form_icons_move(mv, window, cx) {
+            return true;
+        }
         let Some(form) = self.form.as_mut() else {
             return false;
         };
@@ -1435,10 +1756,14 @@ impl Shell {
     /// Close the form unanswered: Escape, Cancel, a press outside.
     pub(crate) fn form_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.form.as_ref().and_then(|f| f.open);
-        if let (Some(form), Some(_)) = (self.form.as_mut(), open) {
-            // Escape folds a list first.
+        if let (Some(form), Some(at)) = (self.form.as_mut(), open) {
+            // Escape folds a list first; an icon's grid gives the keyboard
+            // back to its button.
             form.open = None;
             form.typed = false;
+            if let Some(Control::Icon { focus, .. }) = form.controls.get(at) {
+                window.focus(focus, cx);
+            }
             cx.notify();
             return;
         }
@@ -1741,6 +2066,11 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
     if state.completes(window, cx) {
         context.add("completes");
     }
+    // Left and Right step a grid's row while it shows (a field typed in
+    // keeps them, deeper).
+    if state.open.is_some() {
+        context.add("lists");
+    }
     // A press anywhere in it but in the field whose list is unfolded (and
     // that list) folds the list, as a press outside a menu closes it.
     let inside = div()
@@ -1884,7 +2214,8 @@ fn field_row(
     match control {
         Control::Input(input) => {
             let focused = input.read(cx).is_focused(window);
-            let frame = controls::field(input, None, focused, false, None, theme);
+            let start = start_of(shell, state, &field.key, values, theme, cx);
+            let frame = controls::field_starting(input, None, focused, false, start, theme);
             // A field that says what it takes (ADR-137): its `?`, F1 and
             // the list under it.
             let frame = match state.helps.get(at).and_then(Option::as_ref) {
@@ -1929,8 +2260,29 @@ fn field_row(
                         cx,
                     ))
                     .into_any_element(),
-                None => frame.into_any_element(),
+                None => with_grid(
+                    shell,
+                    state,
+                    &field.key,
+                    values,
+                    frame.into_any_element(),
+                    window,
+                    theme,
+                    cx,
+                ),
             });
+        }
+        Control::Icon { .. } => {
+            let button = icon_button(shell, state, at, theme, cx);
+            row = row.child(label).child(with_grid_of(
+                shell,
+                state,
+                at,
+                div().flex().child(button).into_any_element(),
+                window,
+                theme,
+                cx,
+            ));
         }
         Control::Pairs { pairs, add } => {
             row = row
@@ -2002,7 +2354,8 @@ fn field_row(
             let picker = match input {
                 Some(input) => {
                     let focused = input.read(cx).is_focused(window);
-                    controls::field(input, None, focused, false, None, theme)
+                    let start = start_of(shell, state, &field.key, values, theme, cx);
+                    controls::field_starting(input, None, focused, false, start, theme)
                         .child(modal::pressed(
                             inner_chevron(
                                 SharedString::from(format!("form-suggest-{at}")),
@@ -2054,7 +2407,10 @@ fn field_row(
             row = if open {
                 row.child(hung(shell, state, at, field, picker, theme, cx))
             } else {
-                row.child(picker)
+                // The grid of the icon drawn inside it, while unfolded.
+                row.child(with_grid(
+                    shell, state, &field.key, values, picker, window, theme, cx,
+                ))
             };
         }
         Control::Save { input, focus, .. } => {
@@ -2506,6 +2862,337 @@ fn drawn(picture: &Picture, theme: &Theme) -> AnyElement {
 /// typed, `rows` at most in sight, the highlighted one marked; a click
 /// chooses.
 #[allow(clippy::too_many_arguments)] // a list of one field of one form
+/// The icon field drawn inside field `host` (`Field::inside`), shown, if
+/// any.
+fn icon_inside(state: &FormState, host: &str, values: &Values) -> Option<usize> {
+    state
+        .form
+        .fields
+        .iter()
+        .enumerate()
+        .find_map(|(at, field)| {
+            (field.inside.as_deref() == Some(host)
+                && matches!(field.kind, Kind::Icon)
+                && state.shows(field, values))
+            .then_some(at)
+        })
+}
+
+/// What a text field draws before its text: the button of the icon drawn
+/// inside it, a line between them.
+fn start_of(
+    shell: &Shell,
+    state: &FormState,
+    host: &str,
+    values: &Values,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let at = icon_inside(state, host, values)?;
+    Some(
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(sized(6.))
+            .child(icon_button(shell, state, at, theme, cx))
+            .child(div().w(px(1.)).h(px(16.)).bg(theme.border))
+            .into_any_element(),
+    )
+}
+
+/// The button of icon field `at`: its icon, or an empty box for none, and
+/// a chevron; pressed, the grid unfolds.
+fn icon_button(
+    shell: &Shell,
+    state: &FormState,
+    at: usize,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let Some(Control::Icon { value, focus }) = state.controls.get(at) else {
+        return div().into_any_element();
+    };
+    let title = state.form.fields[at].title.say();
+    let open = state.open == Some(at);
+    let muted = theme.text_muted;
+    let accent = theme.accent;
+    let hover = theme.hover;
+    let shown = shell
+        .named_icons
+        .get(value)
+        .map(|named| named.element(16., muted, crate::icons::Ink::beside(theme, false)));
+    let face = div()
+        .id(SharedString::from(format!("form-icon-{at}")))
+        .track_focus(focus)
+        .role(gpui::Role::ComboBox)
+        .when(shell.a11y, |d| {
+            d.aria_label(title)
+                .aria_value(icons::said_of(value))
+                .aria_expanded(open)
+        })
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(2.))
+        .px(px(3.))
+        .py(px(2.))
+        .rounded_sm()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .focus(move |s| s.border_color(accent))
+        .hover(move |s| s.bg(hover))
+        .cursor_pointer()
+        .child(shown.unwrap_or_else(|| {
+            div()
+                .size(px(16.))
+                .flex_none()
+                .rounded_sm()
+                .border_1()
+                .border_dashed()
+                .border_color(theme.border)
+                .into_any_element()
+        }))
+        .child(controls::glyph("chevron", muted, 10.));
+    modal::pressed(
+        face,
+        move |this, window, cx| this.form_icon_unfold(at, window, cx),
+        cx,
+    )
+    .into_any_element()
+}
+
+/// `frame`, field `host`'s, with the grid of the icon drawn inside it
+/// unfolded under it while it is.
+#[allow(clippy::too_many_arguments)] // a field's frame and where it is
+fn with_grid(
+    shell: &Shell,
+    state: &FormState,
+    host: &str,
+    values: &Values,
+    frame: AnyElement,
+    window: &Window,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    match icon_inside(state, host, values) {
+        Some(at) => with_grid_of(shell, state, at, frame, window, theme, cx),
+        None => frame,
+    }
+}
+
+/// `frame` with icon field `at`'s grid unfolded under it while it is: over
+/// what follows, above it where the window's foot leaves too little room.
+fn with_grid_of(
+    shell: &Shell,
+    state: &FormState,
+    at: usize,
+    frame: AnyElement,
+    window: &Window,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let Some(grid) = state
+        .icons
+        .as_ref()
+        .filter(|grid| grid.at == at && state.open == Some(at))
+    else {
+        return frame;
+    };
+    let width = px(icons::COLUMNS as f32 * icons::CELL + 18.);
+    let panel = grid_panel(shell, grid, window, theme, cx);
+    div()
+        .relative()
+        .child(frame)
+        .child(state.list_anchor.marker())
+        // Over the form's panel, a modal of priority 3.
+        .child(state.list_anchor.popup_under(4, width, panel))
+        .into_any_element()
+}
+
+/// The grid's panel: its filter, then its lines.
+fn grid_panel(
+    shell: &Shell,
+    grid: &icons::Grid,
+    window: &Window,
+    theme: &Theme,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let focused = grid.filter.read(cx).is_focused(window);
+    let filter = controls::field(&grid.filter, None, focused, false, Some("search"), theme);
+    let body = if grid.shown.is_empty() {
+        div()
+            .h(px(icons::CELL))
+            .flex()
+            .items_center()
+            .px_2()
+            .text_body()
+            .text_color(theme.text_muted)
+            .child(
+                words!(
+                    form_nothing_matches = "Nothing matches",
+                    note = "In a form's list of choices, when none matches what is typed."
+                )
+                .say(),
+            )
+            .into_any_element()
+    } else {
+        let lines = grid.lines.len();
+        #[allow(clippy::cast_precision_loss, reason = "a few lines")]
+        let tall = px(icons::CELL * lines.min(icons::LINES) as f32);
+        let list = gpui::uniform_list(
+            "form-icon-lines",
+            lines,
+            cx.processor(
+                |this: &mut Shell, range: std::ops::Range<usize>, _window, cx| {
+                    this.form_icon_lines(range, cx)
+                },
+            ),
+        )
+        .track_scroll(&grid.scroll)
+        .h(tall);
+        modal::options(
+            "form-icons",
+            words!(
+                form_icons = "Icons",
+                note = "What a screen reader calls the grid of icons a form offers."
+            )
+            .say(),
+            grid.shown.len(),
+            shell.a11y,
+        )
+        .track_focus(&grid.focus)
+        .child(list)
+        .into_any_element()
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_2()
+        .rounded_md()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.bg)
+        .shadow_md()
+        .occlude()
+        // A press in it is no press outside it (`form_fold`).
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            this.form_icon_key(event, window, cx);
+        }))
+        .child(filter)
+        .child(body)
+        .into_any_element()
+}
+
+impl Shell {
+    /// The grid's lines `range`: a section's heading, or its cells, the
+    /// theme's pictures asked as they come into sight.
+    fn form_icon_lines(
+        &mut self,
+        range: std::ops::Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let theme = cx.global::<Theme>().clone();
+        let a11y = self.a11y;
+        let Some(grid) = self.form.as_ref().and_then(|form| form.icons.as_ref()) else {
+            return Vec::new();
+        };
+        let end = range.end.min(grid.lines.len());
+        let lines: Vec<icons::Line> = grid.lines[range.start.min(end)..end].to_vec();
+        let (highlighted, focus) = (grid.highlighted, grid.focus.clone());
+        let cells: Vec<(usize, icons::Cell)> = lines
+            .iter()
+            .flat_map(|line| match line {
+                icons::Line::Cells(cells) => cells.clone().collect(),
+                icons::Line::Heading(_) => Vec::new(),
+            })
+            .filter_map(|at| Some((at, grid.shown.get(at)?.clone())))
+            .collect();
+        // What the theme draws, found from memory or asked of a worker.
+        let mut pictures: HashMap<usize, crate::icons::Named> = HashMap::new();
+        for (at, cell) in &cells {
+            let named = match cell {
+                icons::Cell::None => continue,
+                icons::Cell::Own(name) => Some(crate::icons::Named::Own((*name).to_owned())),
+                icons::Cell::Theme(_) => {
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let size = icons::ICON as u16;
+                    crate::icons::Named::of(&mut self.icons, &cell.named(), size)
+                }
+            };
+            if let Some(named) = named {
+                pictures.insert(*at, named);
+            }
+        }
+        let cell_of = |at: usize, cell: &icons::Cell, cx: &mut Context<Self>| {
+            let lit = at == highlighted;
+            let said = cell.said();
+            let picture = match cell {
+                icons::Cell::None => {
+                    controls::glyph("close", theme.text_muted, icons::ICON).into_any_element()
+                }
+                _ => pictures.get(&at).map_or_else(
+                    || div().size(px(icons::ICON)).into_any_element(),
+                    |named| {
+                        named.element(
+                            icons::ICON,
+                            theme.text,
+                            crate::icons::Ink::beside(&theme, lit),
+                        )
+                    },
+                ),
+            };
+            let tip: SharedString = said.clone().into();
+            let hover = theme.hover;
+            let el = div()
+                .id(("form-icon-cell", at))
+                .size(px(icons::CELL))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .cursor_pointer()
+                .when(lit, |d| d.chosen(&theme))
+                .when(!lit, |d| d.hover(move |s| s.bg(hover)))
+                .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
+                .child(picture)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.form_icon_choose(Some(at), window, cx);
+                }));
+            modal::option(el, a11y.then(|| said.into()), at, lit, &focus).into_any_element()
+        };
+        let mut drawn = Vec::with_capacity(lines.len());
+        let mut cells = cells.into_iter().peekable();
+        for line in lines {
+            match line {
+                icons::Line::Heading(section) => drawn.push(
+                    div()
+                        .h(px(icons::CELL))
+                        .flex()
+                        .items_end()
+                        .px_1()
+                        .pb_1()
+                        .text_small()
+                        .text_color(theme.text_muted)
+                        .child(section.said().say())
+                        .into_any_element(),
+                ),
+                icons::Line::Cells(range) => {
+                    let mut row = div().h(px(icons::CELL)).flex();
+                    while let Some((at, cell)) = cells.next_if(|(at, _)| range.contains(at)) {
+                        row = row.child(cell_of(at, &cell, cx));
+                    }
+                    drawn.push(row.into_any_element());
+                }
+            }
+        }
+        drawn
+    }
+}
+
 /// `control` with its list of choices unfolded under it, over what
 /// follows, and above it where the window's foot leaves too little room: a
 /// field low in a form keeps its whole list in sight.

@@ -566,6 +566,20 @@ const BUILTIN_ARGS: &[(&str, &str, &str, Option<&str>)] = &[
         r#"{"to":"page_up"}"#,
         Some("palette|choose|form|tag_editor|address|review|confirm|setting_choices"),
     ),
+    // A grid one picks from (a form's icons): Left and Right along its
+    // rows, Up and Down from row to row. A field typed in keeps them.
+    (
+        "left",
+        "ui.list_move",
+        r#"{"across":-1}"#,
+        Some("form lists"),
+    ),
+    (
+        "right",
+        "ui.list_move",
+        r#"{"across":1}"#,
+        Some("form lists"),
+    ),
     (
         "pagedown",
         "ui.list_move",

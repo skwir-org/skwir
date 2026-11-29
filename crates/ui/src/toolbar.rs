@@ -127,6 +127,14 @@ pub fn asset(path: &str) -> Option<&'static [u8]> {
         "archive",
         "printer",
         "dot",
+        // What a user's own action may show (a custom action's): what it
+        // works on.
+        "image",
+        "music",
+        "video",
+        "document",
+        "mail",
+        "globe",
     )
 }
 
