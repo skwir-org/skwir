@@ -1869,8 +1869,17 @@ impl Shell {
                 }
             }
             MouseButton::Right => {
+                let cursor = {
+                    let ws = self.app.workspace.read();
+                    ws.pane(self.pane).and_then(|p| p.selection.cursor)
+                };
                 if !selected {
                     self.select_ids(vec![id], "replace", window, cx);
+                } else if self.is_folders(pane) && cursor != Some(id) {
+                    // In the Folders pane, what its menu makes or pastes
+                    // goes in the folder under the cursor (ADR-154, 7): the
+                    // cursor goes to the row rung, the selection as it is.
+                    self.select_ids(vec![id], "cursor", window, cx);
                 }
                 self.open_context_menu(ev.position, window, cx);
             }

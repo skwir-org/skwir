@@ -187,9 +187,10 @@ pub struct MenuState {
     /// Settings dialog's Exclusions page, `open_settings_menu`), which learns
     /// that the menu closed, however it did, when this is let go.
     pub(crate) held: Option<std::rc::Rc<()>>,
-    /// The pane it was opened for: what it runs acts there, whichever the
-    /// window's active pane is by then (the Folders pane, ADR-154, is
-    /// never it).
+    /// The pane a context menu was opened for (`open_context_menu`): what
+    /// it runs acts there, whichever the window's active pane is by then
+    /// (the Folders pane, ADR-154, is never it). `None` for the others (a
+    /// tab's, a place's), whose items name what they act on.
     pub pane: Option<skwir_core::workspace::PaneId>,
 }
 
@@ -741,7 +742,13 @@ impl Shell {
             return;
         }
         let items = self.context_items();
-        self.open_menu(position, items, window, cx);
+        let pane = self.pane;
+        // What it runs acts on the pane it was opened for, whichever the
+        // window's active pane is by then (the Folders pane is never it).
+        // Other menus (a tab's, a place's) name what they act on.
+        if let Some(menu) = self.open_menu(position, items, window, cx) {
+            menu.pane = Some(pane);
+        }
     }
 
     /// Open the menu of `items` at `position`, as every menu of the window
@@ -760,11 +767,7 @@ impl Shell {
         if items.is_empty() {
             return None;
         }
-        let mut menu = MenuState::open(position, items, window, cx);
-        // What it runs acts on the pane it was opened for, whichever the
-        // window's active pane is by then (the Folders pane is never it).
-        menu.pane = Some(self.pane);
-        self.menu = Some(menu);
+        self.menu = Some(MenuState::open(position, items, window, cx));
         cx.notify();
         self.menu.as_mut()
     }
