@@ -147,7 +147,24 @@ impl Line {
     /// What it holds that the grammar refuses, saying what to write
     /// instead.
     pub fn typed(text: &str) -> anyhow::Result<Self> {
-        let words = split(text)?;
+        Self::read_strictly(text, Escapes::Typed)
+    }
+
+    /// A line another file manager wrote (an entry's `Exec`, a Nemo or
+    /// Thunar action's), refused as [`Line::typed`] refuses a line but for
+    /// a backslash outside quotes before a character that needs none,
+    /// which there keeps it as the desktop reads an entry's (`\a` is `a`,
+    /// as `GLib` has it): it was not typed here, and cannot be edited where
+    /// it is said.
+    ///
+    /// # Errors
+    /// As [`Line::typed`].
+    pub fn imported(text: &str) -> anyhow::Result<Self> {
+        Self::read_strictly(text, Escapes::Desktop)
+    }
+
+    fn read_strictly(text: &str, escapes: Escapes) -> anyhow::Result<Self> {
+        let words = split(text, escapes)?;
         let mut args = Vec::with_capacity(words.len());
         let mut codes = 0usize;
         for (at, word) in words.iter().enumerate() {
@@ -306,12 +323,22 @@ struct Word {
     quoted: bool,
 }
 
+/// What a backslash outside quotes may be written before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Escapes {
+    /// A line typed here: only before what it keeps ([`keeps`]).
+    Typed,
+    /// A line another program wrote: before anything, as the desktop
+    /// reads an entry's.
+    Desktop,
+}
+
 /// A typed line's words, split as [`keyfile::exec_words`] splits an
 /// entry's (double quotes escaping `"`, `` ` ``, `$` and `\`; single quotes
 /// escaping nothing; a backslash outside them taking the next character as
 /// it is), each character saying whether it was quoted; a quote left open
-/// is refused.
-fn split(text: &str) -> anyhow::Result<Vec<Word>> {
+/// is refused, and a backslash `escapes` does not let through.
+fn split(text: &str, escapes: Escapes) -> anyhow::Result<Vec<Word>> {
     let mut words = Vec::new();
     let mut current: Vec<Char> = Vec::new();
     let mut quoted = false;
@@ -337,10 +364,12 @@ fn split(text: &str) -> anyhow::Result<Vec<Word>> {
                 in_word = true;
             }
             (None, '\\') => match chars.next() {
-                Some(next) if keeps(next) => {
+                Some(next) if escapes == Escapes::Desktop || keeps(next) => {
                     current.push((next, true));
                     in_word = true;
                 }
+                // Last, the desktop drops it.
+                None if escapes == Escapes::Desktop => {}
                 // Before anything else (a Windows path's `C:\tools`), or
                 // last, it would be eaten unseen.
                 _ => anyhow::bail!(skwir_core::words!(
@@ -611,6 +640,21 @@ mod tests {
         }
     }
 
+    /// A line another program wrote keeps what a backslash outside quotes
+    /// is written before, as the desktop reads it, and is refused as a
+    /// typed line is otherwise.
+    #[test]
+    fn an_imported_line_reads_its_backslashes_as_the_desktop_does() {
+        let program = |text: &str| Line::imported(text).unwrap().program().unwrap();
+        assert_eq!(program(r"\tool %F"), "tool");
+        assert_eq!(program(r"my\ tool %F"), "my tool");
+        assert!(Line::imported(r"tool \a %F").is_ok());
+        assert!(Line::imported("tool x\\").is_ok(), "last, dropped");
+        assert!(Line::typed(r"tool \a %F").is_err());
+        let refused = Line::imported("convert %F | lpr").unwrap_err().to_string();
+        assert!(refused.contains("`|`"), "{refused}");
+    }
+
     /// A Windows path is written quoted, or each backslash doubled: never
     /// eaten (`C:\tools` read `C:tools`, said not installed).
     #[test]
@@ -651,7 +695,7 @@ mod tests {
             r#"a "q\\w" "e\x""#,
             "tool 50\u{202f}%% a\u{a0}b\tc",
         ] {
-            let typed: Vec<String> = split(text)
+            let typed: Vec<String> = split(text, Escapes::Typed)
                 .unwrap()
                 .into_iter()
                 .map(|w| w.chars.into_iter().map(|(c, _)| c).collect())

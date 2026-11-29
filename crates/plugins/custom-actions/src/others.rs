@@ -153,7 +153,8 @@ fn groups(text: &str) -> HashMap<String, HashMap<String, String>> {
 /// The action a line from another file manager runs, as the desktop reads
 /// an entry's (`Line::desktop`: the files appended where it names none),
 /// once it holds nothing Skwir would not run as written there (a shell's
-/// syntax, a code of its own: `Line::typed`'s refusals).
+/// syntax, a code of its own: `Line::imported`'s refusals, a typed line's
+/// but for a backslash, which the desktop reads before anything).
 #[allow(clippy::too_many_arguments)] // what an action is, from what its file says
 fn made(
     manager: Manager,
@@ -166,7 +167,7 @@ fn made(
     submenu: Option<String>,
 ) -> Found {
     let (applies, count, types) = shown;
-    let action = Line::typed(exec)
+    let action = Line::imported(exec)
         .map_err(Words::of_error)
         .and_then(|line| {
             // An action left from a file manager or a tool since removed
@@ -788,6 +789,28 @@ mod tests {
             .into_iter()
             .map(|argv| argv.into_iter().map(|a| a.into_string().unwrap()).collect())
             .collect()
+    }
+
+    /// A line another file manager wrote with a backslash before a
+    /// character that needs none (`tr\ue`) is read as the desktop reads
+    /// it, never left out for what someone typing a line here is asked.
+    #[test]
+    fn a_found_line_s_backslash_is_read_as_the_desktop_reads_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = Dirs {
+            data: tmp.path().join("data"),
+            config: tmp.path().join("config"),
+        };
+        write(
+            &dirs.data.join("nemo/actions/escaped.nemo_action"),
+            "[Nemo Action]\nName=Escaped\nExec=tr\\ue %F\nSelection=any\nExtensions=any;\n",
+            false,
+        );
+        let found = found(&dirs);
+        let (label, action) = &found[0];
+        assert_eq!(label, "Escaped");
+        let action = action.as_ref().unwrap();
+        assert_eq!(runs(action, &["/p/a b.txt"]), [["true", "/p/a b.txt"]]);
     }
 
     #[test]
