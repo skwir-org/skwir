@@ -1133,6 +1133,34 @@ impl SettingsView {
         input
     }
 
+    /// The submenu `record` stands in, as its list's row says it before
+    /// its name: one of the user's as written, one the context menu has by
+    /// the menu's words (`@open_with`, Open With). None where it names
+    /// none, or one no item of the menu names any more (its owner turned
+    /// off): it then stands in the menu itself (`menu::merge`).
+    fn submenu_said(
+        &self,
+        spec: &skwir_core::settings::SettingSpec,
+        record: &Record,
+    ) -> Option<String> {
+        let field = spec.constraints.fields.iter().find(|f| f.submenus)?;
+        let value = text_of(record, &field.key);
+        let value = value.trim();
+        if value.is_empty() {
+            return None;
+        }
+        match skwir_core::settings::submenu_of(value) {
+            Some(id) => crate::menu::submenus(
+                &self.app.registry.menus.all(),
+                skwir_core::settings::owner_of(&spec.key),
+            )
+            .into_iter()
+            .find(|(menu, _)| menu == id)
+            .map(|(_, title)| title.say()),
+            None => Some(value.to_owned()),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)] // a row of the list and its place in it
     fn record_row(
         &mut self,
@@ -1159,6 +1187,8 @@ impl SettingsView {
             .get(1)
             .map(|f| text_of(record, &f.key))
             .unwrap_or_default();
+        // The submenu it stands in, before its name: where it lands.
+        let trail = self.submenu_said(spec, record);
         let mut actions = div().flex().flex_none().items_center().gap(sized(6.));
         if let Some(action) = spec.constraints.record_action.clone() {
             let focus = self.handle(&format!("action:{key}:{id}"), cx);
@@ -1315,13 +1345,44 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(sized(2.))
-                    .child(crate::elements::clip::clipped(
+                    .child(
                         div()
-                            .id(gpui::SharedString::from(format!("record-title-{key}-{id}")))
+                            .flex()
+                            .min_w_0()
+                            .gap_1()
                             .text_body()
-                            .truncate(),
-                        title,
-                    ))
+                            .whitespace_nowrap()
+                            // Its submenu, muted, then the sign between two
+                            // steps of a path: "Recorders › Record images".
+                            .when_some(trail, |d, trail| {
+                                d.child(crate::elements::clip::clipped(
+                                    div()
+                                        .id(gpui::SharedString::from(format!(
+                                            "record-trail-{key}-{id}"
+                                        )))
+                                        .min_w_0()
+                                        .max_w(gpui::relative(0.5))
+                                        .text_color(theme.text_muted)
+                                        .truncate(),
+                                    trail,
+                                ))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(theme.text_muted)
+                                        .child(crate::sides::onward()),
+                                )
+                            })
+                            .child(crate::elements::clip::clipped(
+                                div()
+                                    .id(gpui::SharedString::from(format!(
+                                        "record-title-{key}-{id}"
+                                    )))
+                                    .min_w_0()
+                                    .truncate(),
+                                title,
+                            )),
+                    )
                     // A line of its own only when it says something.
                     .when(!detail.is_empty(), |d| {
                         d.child(crate::elements::clip::clipped(

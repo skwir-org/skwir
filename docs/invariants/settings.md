@@ -367,15 +367,18 @@ The key is the owner's; the page is the subject's (ADR-072).
   a submenu suggests the context menu's too (`suggesting_submenus`: Open
   With, Compress), said by the menu's words and kept by its id
   (`settings::submenu_kept`, `@open_with`), the field showing the words
-  and answering the id while left as chosen. A text field may say what
-  its text comes to under it as it is typed (`described_by`, a data
-  command: what a command line runs). A choice
-  whose values are groups of the context menu (`of_menu_groups`,
-  ADR-099) says after each, muted, the group's first two rows, read from
-  the menus as the form opens (a file's, then a folder's, then the
-  background's; `menu::group_examples`, the asking owner's own rows left
-  out): never a list of names written beside it. A field says what it is
-  only where its label and choices do not (a Name, a Runs, no). One toggle
+  and answering the id while left as chosen; the list's row says it
+  before the record's name, muted, then the sign between two steps of a
+  path (`sides::onward`: "Recorders › Record images"), none where it
+  names a submenu no item of the menu names any more. A text field may
+  say what its text comes to under it as it is typed (`described_by`, a
+  data command: what a command line runs). A choice whose values are
+  groups of the context menu (`of_menu_groups`, ADR-099) says after
+  each, muted, the group's first two rows, read from the menus as the
+  form opens (a file's, then a folder's, then the background's;
+  `menu::group_examples`, the asking owner's own rows left out): never a
+  list of names written beside it. A field says what it is only where
+  its label and choices do not (a Name, a Runs, no). One toggle
   of a list the user builds may be its record's tick on the row
   (`ticks_row`, a custom action on or off): turned there, saved at once,
   refused whole as Save would, and absent from the form. A list its owner keeps elsewhere is

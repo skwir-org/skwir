@@ -25043,3 +25043,10 @@ operation's runs go a few at once.
   at once, two at least, eight at most, in order; one failing stops none
   ("1 of 3 runs failed: it ended with status 4: broken"). A test whose
   runs each wait until another started (one after another never would).
+
+Then, at the user's asking: the list of custom actions says each one's
+submenu before its name, muted, with the sign between two steps of a
+path ("Recorders › Record images"; one of the menu's by its words,
+"Open With › …", never `@open_with`), so two actions of one name in
+different submenus read apart. Window on Xvfb: both kinds, and actions
+in none with their name alone.
