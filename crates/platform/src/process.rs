@@ -923,34 +923,13 @@ pub fn run_until_end(command: &mut Command, cancel: &CancelToken) -> anyhow::Res
     #[cfg(not(unix))]
     in_group(command);
     let mut child = ChildGuard::new(start(command, &program)?);
-    // Read as it comes, so that the program never waits on a full pipe;
-    // the end kept. The pipe ends once the program and its group are.
-    let errors = child.child.stderr.take().map(|mut pipe| {
-        std::thread::Builder::new()
-            .name("skwir-run-errors".into())
-            .spawn(move || {
-                let mut kept: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
-                let mut chunk = [0u8; 4096];
-                while let Ok(read) = pipe.read(&mut chunk) {
-                    if read == 0 {
-                        break;
-                    }
-                    kept.extend(&chunk[..read]);
-                    let over = kept.len().saturating_sub(DIAGNOSTIC as usize);
-                    kept.drain(..over);
-                }
-                Vec::from(kept)
-            })
-    });
+    let errors = child.child.stderr.take().map(ErrorsTail::read);
     let exit = ExitSignal::of(&child);
     loop {
         if cancel.is_cancelled() {
-            // Stopped with its group; the reader then sees the pipe end.
+            // Stopped with its group, and what it wrote let go of.
             child.kill();
             drop(child);
-            if let Some(Ok(reader)) = errors {
-                let _ = reader.join();
-            }
             anyhow::bail!("{program} was cancelled");
         }
         if child.exited()? {
@@ -959,15 +938,62 @@ pub fn run_until_end(command: &mut Command, cancel: &CancelToken) -> anyhow::Res
         exit.wait(CHECK_EVERY);
     }
     let status = child.finish()?;
-    let diagnostic = match errors {
-        Some(Ok(reader)) => reader.join().unwrap_or_default(),
-        _ => Vec::new(),
-    };
+    let diagnostic = errors.map(ErrorsTail::ended).unwrap_or_default();
     Ok(Finished {
         status,
         stdout: Vec::new(),
         stderr: String::from_utf8_lossy(&diagnostic).trim().to_owned(),
     })
+}
+
+/// How long what a program wrote to its errors is waited for once it and
+/// its group ended: the rest of a pipe is read at once, unless something
+/// it started in a session of its own (`setsid`, a launcher's detached
+/// start) still holds its end, as long as that runs.
+const ERRORS_END: Duration = Duration::from_secs(1);
+
+/// The end of what a program writes to its standard error, read as it
+/// comes on a thread of its own, so that the program never waits on a
+/// full pipe ([`run_until_end`]).
+struct ErrorsTail {
+    kept: std::sync::Arc<parking_lot::Mutex<std::collections::VecDeque<u8>>>,
+    /// Hung up once the pipe ended (or the reader could not start).
+    ended: std::sync::mpsc::Receiver<()>,
+}
+
+impl ErrorsTail {
+    fn read(mut pipe: impl Read + Send + 'static) -> Self {
+        let kept = std::sync::Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::new()));
+        let (tell, ended) = std::sync::mpsc::channel::<()>();
+        let filled = std::sync::Arc::clone(&kept);
+        // Not started (no thread to spare), the pipe is dropped with the
+        // closure and the program's writes to it fail: what it wrote is
+        // then nothing, as `ended` says at once.
+        let _ = std::thread::Builder::new()
+            .name("skwir-run-errors".into())
+            .spawn(move || {
+                let _tell = tell;
+                let mut chunk = [0u8; 4096];
+                while let Ok(read) = pipe.read(&mut chunk) {
+                    if read == 0 {
+                        break;
+                    }
+                    let mut kept = filled.lock();
+                    kept.extend(&chunk[..read]);
+                    let over = kept.len().saturating_sub(DIAGNOSTIC as usize);
+                    kept.drain(..over);
+                }
+            });
+        ErrorsTail { kept, ended }
+    }
+
+    /// What was kept, once the pipe ended or [`ERRORS_END`] passed: a
+    /// pipe something still holds is left to its reader, which ends with
+    /// it, and is never waited for.
+    fn ended(self) -> Vec<u8> {
+        let _ = self.ended.recv_timeout(ERRORS_END);
+        Vec::from(self.kept.lock().clone())
+    }
 }
 
 /// [`run_to_exit`] without input, for a program whose failed exit is an
@@ -1478,7 +1504,6 @@ fn stalled(program: &str, time: Duration) -> skwir_core::words::Words {
     }
 }
 
-/// The context of a program that could not start.
 /// Start `command`. A start refused as not found where nothing of its
 /// program's name is found either (`find_program`) says the program is not
 /// installed, rather than the system's "not found", which Skwir says of a
@@ -1512,6 +1537,7 @@ fn not_installed(command: &Command, error: &io::Error) -> Option<io::Error> {
     ))
 }
 
+/// The context of a program that could not start.
 fn started(program: &str) -> skwir_core::words::Words {
     skwir_core::words!(
         process_start = "start { $program }",
@@ -2311,6 +2337,78 @@ mod tests {
         assert!(error.to_string().contains("cancelled"), "{error}");
         assert!(
             begun.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            begun.elapsed()
+        );
+    }
+
+    /// A program that leaves something running in a session of its own
+    /// (`setsid`), which holds its errors' pipe, has ended when it ends,
+    /// what it wrote before kept; cancelled while it runs, it is stopped
+    /// at once too. What it left is stopped here, by its pid.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_whose_child_left_its_session_ends_with_it() {
+        if find_program("setsid").is_none() {
+            eprintln!("no setsid here: nothing to leave a session with");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        // It starts what outlives it, says so, waits until that said its
+        // pid, then does `then`.
+        let leaving = |name: &str, then: &str| {
+            let pid = tmp.path().join(name);
+            let mut command = command("sh");
+            command
+                .arg("-c")
+                .arg(format!(
+                    "setsid sh -c 'echo $$ > \"$1\"; exec sleep 60' sh \"$1\" & \
+                     echo 'before it went' >&2; \
+                     while [ ! -s \"$1\" ]; do sleep 0.05; done; {then}"
+                ))
+                .arg("sh")
+                .arg(&pid);
+            (command, pid)
+        };
+        let stop = |pid: &Path| {
+            let pid: i32 = std::fs::read_to_string(pid)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            let pid = rustix::process::Pid::from_raw(pid).unwrap();
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        };
+
+        let (mut ends, pid) = leaving("ends", "exit 4");
+        let begun = Instant::now();
+        let finished = run_until_end(&mut ends, &CancelToken::new());
+        stop(&pid);
+        let finished = finished.unwrap();
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            begun.elapsed()
+        );
+        assert_eq!(finished.status.code(), Some(4));
+        assert_eq!(finished.stderr, "before it went");
+
+        let (mut waits, pid) = leaving("cancelled", "sleep 60");
+        let cancel = CancelToken::new();
+        let (later, seen) = (cancel.clone(), pid.clone());
+        let stopper = std::thread::spawn(move || {
+            while std::fs::read_to_string(&seen).map_or(true, |pid| pid.trim().is_empty()) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            later.cancel();
+        });
+        let begun = Instant::now();
+        let error = run_until_end(&mut waits, &cancel).unwrap_err();
+        stopper.join().unwrap();
+        stop(&pid);
+        assert!(error.to_string().contains("cancelled"), "{error}");
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
             "{:?}",
             begun.elapsed()
         );
