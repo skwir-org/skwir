@@ -238,12 +238,14 @@ mod script {
 /// speaks. On Windows, PowerShell (`pwsh` where installed) left open
 /// (`-NoExit`), given as an encoded command a script that starts the
 /// program as a run without PowerShell starts it ([`windows_start`]): at
-/// the path its name is found at, never a command of PowerShell's own
-/// (`sort`, `diff`), with the command line std's `Command` would give it,
-/// a batch file's run by `cmd` with every argument quoted and its `%`
-/// kept, so no shell reads a name (`R&D.txt`, `%PATH%`). A batch file's
-/// argument that `cmd` cannot be given (a line break) is run as asked,
-/// not kept open: std refuses it, and says so.
+/// the path std's `Command` finds it at ([`started_program`]), never a
+/// command of PowerShell's own (`sort`, `diff`), with the command line
+/// std would give it, a batch file's run by `cmd` with every argument
+/// quoted and its `%` kept, so no shell reads a name (`R&D.txt`,
+/// `%PATH%`). A program not found so, or a batch file's argument that
+/// `cmd` cannot be given (a line break), is run as asked, not kept open:
+/// std refuses it, and says why (not installed), where PowerShell or
+/// `cmd` would have looked in the files' folder first.
 pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     #[cfg(windows)]
     {
@@ -252,10 +254,12 @@ pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString
         let Some((program, given)) = argv.split_first() else {
             return argv;
         };
-        // Found as a run without PowerShell finds it: on the path, with
-        // the extensions the system runs (`PATHEXT`).
-        let program = skwir_core::os_path::find_program(program)
-            .map_or_else(|| program.clone(), std::path::PathBuf::into_os_string);
+        let Some(program) = started_program(program, |name: &OsStr| {
+            skwir_core::os_path::find_program(name)
+        }) else {
+            return argv;
+        };
+        let program = program.into_os_string();
         let wide = |arg: &OsString| -> Vec<u16> { arg.encode_wide().collect() };
         let given: Vec<Vec<u16>> = given.iter().map(wide).collect();
         let cmd = std::env::var_os("SystemRoot").map_or_else(
@@ -294,6 +298,33 @@ pub fn then_your_shell(argv: impl IntoIterator<Item = OsString>) -> Vec<OsString
         wrapped.extend(argv);
         wrapped
     }
+}
+
+/// Where a kept-open run finds `program` on Windows, as std's `Command`
+/// finds it: a name without an extension is an `.exe` (std adds no other,
+/// where `PATHEXT` would), looked for on the path (`find`), and only what
+/// `CreateProcess` starts, an `.exe` or a `.com`, or a batch file `cmd`
+/// runs. None otherwise (a script `PATHEXT` names, `.vbs`, `.ps1`), and
+/// never looked for in the folder the terminal starts in, which the files'
+/// is and which `CreateProcess` and `cmd` search first for a bare name.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "Windows' alone, tested everywhere")
+)]
+fn started_program(
+    program: &OsStr,
+    find: impl Fn(&OsStr) -> Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    let asked = if Path::new(program).extension().is_none() {
+        let mut exe = program.to_owned();
+        exe.push(".exe");
+        exe
+    } else {
+        program.to_owned()
+    };
+    let found = find(&asked)?;
+    let extension = found.extension()?.to_str()?.to_ascii_lowercase();
+    matches!(extension.as_str(), "exe" | "com" | "bat" | "cmd").then_some(found)
 }
 
 /// What starts `program` (UTF-16, as found) with `args` on Windows as
@@ -433,7 +464,8 @@ fn append_bat_arg(line: &mut Vec<u16>, arg: &[u16]) {
 /// The script PowerShell runs, then stays open: it starts `application`
 /// with the command line's `arguments` as they are (`UseShellExecute`
 /// off: no shell, its console shared), waits for it, and leaves its
-/// status in `$LASTEXITCODE`. Each is a single-quoted string, which
+/// status in `$LASTEXITCODE`; a start that fails says why once, its
+/// status 1. Each is a single-quoted string, which
 /// PowerShell reads literally, a quote in it doubled; the typographic
 /// ones it takes for quotes too (‘ ’ ‚ ‛) are doubled alike.
 #[cfg_attr(
@@ -461,8 +493,14 @@ fn powershell_start(application: &[u16], arguments: &[u16]) -> Vec<u16> {
     script.extend("\n$p.StartInfo.Arguments = ".encode_utf16());
     script.extend(literal(arguments));
     script.extend(
-        "\n$p.StartInfo.UseShellExecute = $false\n[void]$p.Start()\n$p.WaitForExit()\n$global:LASTEXITCODE = $p.ExitCode\n"
-            .encode_utf16(),
+        concat!(
+            "\n$p.StartInfo.UseShellExecute = $false\n",
+            "try { [void]$p.Start() } catch { $e = $_.Exception; ",
+            "if ($e.InnerException) { $e = $e.InnerException }; ",
+            "[Console]::Error.WriteLine($e.Message); $global:LASTEXITCODE = 1; return }\n",
+            "$p.WaitForExit()\n$global:LASTEXITCODE = $p.ExitCode\n",
+        )
+        .encode_utf16(),
     );
     script
 }
@@ -695,7 +733,10 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::{encoded_command, is_mail_uri, is_web_uri, powershell_start, windows_start};
+    use super::{
+        encoded_command, is_mail_uri, is_web_uri, powershell_start, started_program, windows_start,
+    };
+    use std::ffi::OsStr;
 
     /// A command a terminal hands to a window and returns from (a Mac's)
     /// is waited for through the script it runs: its status once it
@@ -924,6 +965,54 @@ mod tests {
             .map(|arg| std::str::from_utf8(arg).unwrap())
             .collect();
         assert_eq!(&got[..got.len() - 1], names);
+
+        // A start that fails says why once, and nothing after it.
+        let gone = tmp.path().join("it's gone");
+        let out = crate::process::command(skwir_core::os_path::find_program("pwsh").unwrap())
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-EncodedCommand",
+            ])
+            .arg(encoded_command(&powershell_start(
+                &wide(gone.to_str().unwrap()),
+                &wide("x"),
+            )))
+            .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains("it's gone"), "{said}");
+        assert_eq!(
+            said.lines().filter(|l| !l.trim().is_empty()).count(),
+            1,
+            "{said}"
+        );
+    }
+
+    /// Kept open on Windows, a program is found as std's `Command` finds
+    /// it: a name without an extension as an `.exe` on the path, and only
+    /// what `CreateProcess` starts. Not found so, nothing is looked for in
+    /// the files' folder: the run is made as asked, and std says why.
+    #[test]
+    fn a_program_kept_open_is_found_as_std_finds_it() {
+        use std::path::PathBuf;
+        let on_path = |name: &OsStr| -> Option<PathBuf> {
+            let name = name.to_str()?;
+            ["magick.exe", "build.bat", "tool.vbs", "old.COM", "foo.cmd"]
+                .contains(&name)
+                .then(|| PathBuf::from(format!("C:/bin/{name}")))
+        };
+        let found = |name: &str| started_program(OsStr::new(name), on_path);
+        assert_eq!(found("magick"), Some(PathBuf::from("C:/bin/magick.exe")));
+        assert_eq!(found("build.bat"), Some(PathBuf::from("C:/bin/build.bat")));
+        assert_eq!(found("old.COM"), Some(PathBuf::from("C:/bin/old.COM")));
+        assert_eq!(found("build"), None, "std adds .exe alone");
+        assert_eq!(found("foo"), None, "as std, not PATHEXT");
+        assert_eq!(found("tool.vbs"), None, "no program CreateProcess starts");
+        assert_eq!(found("gone"), None);
     }
 
     /// What PowerShell is given to stay open after a program (Windows'
@@ -943,7 +1032,10 @@ mod tests {
                 r"$p.StartInfo.FileName = 'C:\it''s here\x.exe'",
                 "\n",
                 r#"$p.StartInfo.Arguments = '"‘‘x’’ & %PATH% $(calc)"'"#,
-                "\n$p.StartInfo.UseShellExecute = $false\n[void]$p.Start()\n",
+                "\n$p.StartInfo.UseShellExecute = $false\n",
+                "try { [void]$p.Start() } catch { $e = $_.Exception; ",
+                "if ($e.InnerException) { $e = $e.InnerException }; ",
+                "[Console]::Error.WriteLine($e.Message); $global:LASTEXITCODE = 1; return }\n",
                 "$p.WaitForExit()\n$global:LASTEXITCODE = $p.ExitCode\n",
             )
         );
