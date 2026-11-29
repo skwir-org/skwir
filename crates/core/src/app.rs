@@ -6245,7 +6245,18 @@ mod builtin {
                 let window = a
                     .window
                     .unwrap_or_else(|| app.workspace.read().active_window_id());
-                app.reveal_in_folders(window, a.folder.as_ref().map(|f| f.0.as_path()));
+                let folder = a.folder.as_ref().map(|f| f.0.as_path());
+                // The walk goes on at the pumps after this call, where
+                // nothing checks what it opens as an agent's: every folder
+                // on the way is checked now, as opening each in this call
+                // would be (commands.md: what an agent's call opens).
+                if let (Some(folder), Some(privacy)) = (folder, crate::permissions::agent_call()) {
+                    let mut check = privacy.checker();
+                    for on_the_way in folder.ancestors() {
+                        check.admits(on_the_way)?;
+                    }
+                }
+                app.reveal_in_folders(window, folder);
                 Ok(Outcome::Done)
             },
         )

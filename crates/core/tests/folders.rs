@@ -318,3 +318,46 @@ fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
     .expect("select");
     assert_eq!(app.pane_dir(pane).expect("the root"), dir.path());
 }
+
+/// An agent's call reveals in the tree only what it may open: its walk
+/// goes on after the call, where nothing would check it, so a private
+/// folder on the way refuses the call, and nothing opens later.
+#[test]
+fn an_agent_reveals_in_the_tree_only_what_it_may_open() {
+    use skwir_core::permissions::{Privacy, as_agent};
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (_, pane) = folders(&app);
+    let private = dir.path().join("a");
+    let reveal = |folder: &Path| {
+        as_agent(Privacy::folders([private.clone()]), || {
+            app.dispatch(&Invocation::with_args(
+                "folders.reveal",
+                &serde_json::json!({ "folder": folder.to_string_lossy() }),
+            ))
+        })
+    };
+    assert!(reveal(&private.join("x")).is_err(), "refused");
+    let deadline = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < deadline {
+        app.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        app.workspace
+            .read()
+            .pane(pane)
+            .and_then(|p| p.kept(&Location::from_path(dir.path())))
+            .is_none(),
+        "nothing opened on the way"
+    );
+    reveal(&dir.path().join("b")).expect("admitted");
+    wait(&app, pane, "the walk to b", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "b")
+    });
+}
