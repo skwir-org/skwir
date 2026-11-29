@@ -6043,11 +6043,8 @@ records_keyring_label = skwir: { $record } ({ $setting })
 # Why a record whose secret (a password) was to be forgotten was not saved: the desktop's keyring did not let go of it.
 records_keyring_not_forgotten = The keyring did not forget the secret: { $error }
 
-# A record holding a secret (a password) was not saved, and the desktop's keyring did not take back the secret it was given for it.
+# A record holding a secret (a password) was not saved, and the desktop's keyring did not take back the secret it was given for it: error is why, the keyring's refusal, or that it did not say what it held before.
 records_keyring_not_given_back = The keyring kept a secret of a record not saved: { $error }
-
-# Why a record holding a secret (a password) was not saved: the desktop's keyring did not tell what it held for it before, which is given back if the record is not kept.
-records_keyring_unread = The keyring did not say what it keeps: { $error }
 
 # A list of records in the settings that skwir fills (the languages found) is empty.
 records_none_found = None found

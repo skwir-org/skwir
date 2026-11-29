@@ -17,10 +17,13 @@
 //! one the keyring refuses is asked again saying why. What the keyring
 //! held before for each field is noted as it changes, and given back where
 //! the record is not kept after all (`Held`): the keyring and the list
-//! change together. Removing a record
+//! change together (a field the keyring did not say it held is changed
+//! all the same, and not given back). Removing a record
 //! forgets its secrets, those kept for it while it was removed too. The
 //! whole list is validated before anything is kept, so a record the owner
-//! refuses leaves nothing in the keyring.
+//! refuses leaves nothing in the keyring. A record's keyring work runs in
+//! the order it was asked (`keyring_job`), so what is given back never
+//! lands over what a later Save kept.
 use crate::sizes::TextSizes;
 use crate::sizes::sized;
 use std::rc::Rc;
@@ -30,6 +33,7 @@ use gpui::{AnyElement, Context, Entity, Focusable, Window, div, prelude::*, px};
 use skwir_core::settings::{FieldKind, RecordField, SECRET_STORED, SettingKind};
 use skwir_core::words;
 use skwir_core::words::Words;
+use skwir_platform::secrets::SecretRef;
 
 use crate::controls::{self, ButtonStyle};
 use crate::input::{InputEvent, TextInput};
@@ -484,46 +488,70 @@ pub(crate) struct KeyringDone {
     result: Result<Held, Words>,
 }
 
-/// What the keyring held for each field of a record a form changed (a
-/// secret kept, or none), until the record is kept: given back
-/// (`give_back`) if it is not, so the keyring and the list change
+/// What the keyring held for each field of a record a form changed: a
+/// secret kept, none, or not said (why), until the record is kept; given
+/// back (`give_back`) if it is not, so the keyring and the list change
 /// together. No `Debug`: it holds secrets.
-type Held = Vec<(String, Option<skwir_platform::secrets::SecretText>)>;
+type Held<S = skwir_platform::secrets::SecretText> = Vec<(String, anyhow::Result<Option<S>>)>;
+
+/// The keyring a record's form changes: the desktop's (`Desktop`), or one
+/// a test stands in with.
+trait Keyring {
+    /// A secret read from it.
+    type Secret;
+    fn lookup(&self, at: SecretRef<'_>) -> anyhow::Result<Option<Self::Secret>>;
+    fn store(&self, at: SecretRef<'_>, label: &str, secret: &str) -> anyhow::Result<()>;
+    fn delete(&self, at: SecretRef<'_>) -> anyhow::Result<()>;
+    /// What `secret` says, to keep it again.
+    fn exposed(secret: &Self::Secret) -> &str;
+}
+
+/// The desktop's keyring (`skwir_platform::secrets`).
+struct Desktop;
+
+impl Keyring for Desktop {
+    type Secret = skwir_platform::secrets::SecretText;
+    fn lookup(&self, at: SecretRef<'_>) -> anyhow::Result<Option<Self::Secret>> {
+        skwir_platform::secrets::lookup(at)
+    }
+    fn store(&self, at: SecretRef<'_>, label: &str, secret: &str) -> anyhow::Result<()> {
+        skwir_platform::secrets::store(at, label, secret)
+    }
+    fn delete(&self, at: SecretRef<'_>) -> anyhow::Result<()> {
+        skwir_platform::secrets::delete(at)
+    }
+    fn exposed(secret: &Self::Secret) -> &str {
+        secret.expose()
+    }
+}
+
+/// Where field `field` of record `id` of `setting` keeps its secret.
+fn secret_at<'a>(setting: &'a str, id: &'a str, field: &'a str) -> SecretRef<'a> {
+    SecretRef {
+        setting,
+        record: id,
+        field,
+    }
+}
 
 /// Keep `secrets` (field, secret) and forget `forgotten` for record `id`
 /// of `setting`, on a worker, noting in `held` what each field held
-/// before: stopped at the first the keyring refuses, saying why.
-fn change_secrets(
+/// before: stopped at the first the keyring refuses, saying why. A
+/// keyring that does not say what a field held changes it all the same,
+/// the field noted unread: nothing gives it back then.
+fn change_secrets<K: Keyring>(
+    keyring: &K,
     setting: &str,
     id: &str,
     label: &str,
     secrets: &[(String, String)],
     forgotten: &[String],
-    held: &mut Held,
+    held: &mut Held<K::Secret>,
 ) -> Result<(), Words> {
-    use skwir_platform::secrets::{SecretRef, delete, lookup, store};
-    let before = |field: &str| {
-        lookup(SecretRef {
-            setting,
-            record: id,
-            field,
-        })
-        .map_err(|error| {
-            words!(
-                records_keyring_unread = "The keyring did not say what it keeps: { $error }",
-                error = error,
-                note = "Why a record holding a secret (a password) was not saved: the desktop's keyring did not tell what it held for it before, which is given back if the record is not kept."
-            )
-        })
-    };
     for (field, secret) in secrets {
-        let was = before(field)?;
-        let at = SecretRef {
-            setting,
-            record: id,
-            field,
-        };
-        store(at, label, secret).map_err(|error| {
+        let at = secret_at(setting, id, field);
+        let was = keyring.lookup(at);
+        keyring.store(at, label, secret).map_err(|error| {
             words!(
                 records_keyring_failed = "The keyring did not keep it: { $error }",
                 error = error,
@@ -533,13 +561,9 @@ fn change_secrets(
         held.push((field.clone(), was));
     }
     for field in forgotten {
-        let was = before(field)?;
-        delete(SecretRef {
-            setting,
-            record: id,
-            field,
-        })
-        .map_err(|error| {
+        let at = secret_at(setting, id, field);
+        let was = keyring.lookup(at);
+        keyring.delete(at).map_err(|error| {
             words!(
                 records_keyring_not_forgotten = "The keyring did not forget the secret: { $error }",
                 error = error,
@@ -552,21 +576,30 @@ fn change_secrets(
 }
 
 /// Give back what the keyring held for record `id`'s fields before a form
-/// changed them (`held`): kept again, or forgotten where it held none.
-fn give_back(setting: &str, id: &str, label: &str, held: Held) -> anyhow::Result<()> {
-    use skwir_platform::secrets::{SecretRef, delete, store};
+/// changed them (`held`): kept again, or forgotten where it held none;
+/// every field it can, the first failure said after. A field the keyring
+/// did not say it held keeps what the form gave it, said by why it was
+/// not read.
+fn give_back<K: Keyring>(
+    keyring: &K,
+    setting: &str,
+    id: &str,
+    label: &str,
+    held: Held<K::Secret>,
+) -> anyhow::Result<()> {
+    let mut failed = None;
     for (field, was) in held.into_iter().rev() {
-        let at = SecretRef {
-            setting,
-            record: id,
-            field: &field,
+        let at = secret_at(setting, id, &field);
+        let given = match was {
+            Ok(Some(secret)) => keyring.store(at, label, K::exposed(&secret)),
+            Ok(None) => keyring.delete(at),
+            Err(unread) => Err(unread),
         };
-        match was {
-            Some(secret) => store(at, label, secret.expose())?,
-            None => delete(at)?,
+        if let Err(error) = given {
+            failed.get_or_insert(error);
         }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 /// Why a secret a record not kept was given is still in the keyring.
@@ -575,8 +608,117 @@ fn not_given_back(error: anyhow::Error) -> Words {
         records_keyring_not_given_back =
             "The keyring kept a secret of a record not saved: { $error }",
         error = error,
-        note = "A record holding a secret (a password) was not saved, and the desktop's keyring did not take back the secret it was given for it."
+        note = "A record holding a secret (a password) was not saved, and the desktop's keyring did not take back the secret it was given for it: error is why, the keyring's refusal, or that it did not say what it held before."
     )
+}
+
+/// What the keyring is left holding for a record whose form's change is
+/// not kept (`not_kept`).
+enum Undo {
+    /// Every secret of the record forgotten: no list holds it.
+    Forget,
+    /// What the change took given back (`give_back`).
+    GiveBack(Held),
+    /// Nothing more: the keyring job gave back what it took.
+    Nothing,
+}
+
+/// What is done in the keyring for a record whose form's change is not
+/// kept, by what its keyring job came back with (`result`) and whether the
+/// list holds the record (`listed`): forgotten where it does not, whatever
+/// the job gave back (a Remove's Forget may have run before it), else
+/// given back what the job took, which a job refused halfway did itself.
+fn not_kept(result: Result<Held, Words>, listed: bool) -> Undo {
+    match result {
+        _ if !listed => Undo::Forget,
+        Ok(held) => Undo::GiveBack(held),
+        Err(_) => Undo::Nothing,
+    }
+}
+
+/// One record's keyring work, waiting its turn (`keyring_job`).
+type KeyringJob = Box<dyn FnOnce() + Send + 'static>;
+
+/// The keyring work asked for each record of a list (its setting and
+/// id) behind its job running, process-wide as the keyring is: a dialog
+/// closed and opened again meets what the last one left.
+static KEYRING_JOBS: parking_lot::Mutex<
+    std::collections::BTreeMap<(String, String), std::collections::VecDeque<KeyringJob>>,
+> = parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+/// Run `job`, keyring work for record `id` of `setting`, on a worker
+/// once every job asked before it for that record has ended, at
+/// `priority` where none is running: a give-back never lands over the
+/// secret a later Save kept, a store never after the Forget a later
+/// Remove asked. Records apart run apart. A record's jobs run in one
+/// turn, `cancel` its first's: cancelled before it starts (the program
+/// ending), what waited behind it is let go of too.
+fn keyring_job(
+    scheduler: &skwir_core::scheduler::Scheduler,
+    priority: skwir_core::scheduler::Priority,
+    cancel: skwir_core::CancelToken,
+    setting: &str,
+    id: &str,
+    job: KeyringJob,
+) {
+    let record = (setting.to_owned(), id.to_owned());
+    {
+        let mut jobs = KEYRING_JOBS.lock();
+        if let Some(waiting) = jobs.get_mut(&record) {
+            // Its turn running takes it once what was asked before ends.
+            waiting.push_back(job);
+            return;
+        }
+        jobs.insert(record.clone(), std::collections::VecDeque::new());
+    }
+    let mut turn = Turn {
+        record,
+        ended: false,
+    };
+    scheduler.spawn(priority, "settings-keyring", cancel, move || {
+        let mut next = Some(job);
+        while let Some(job) = next {
+            job();
+            next = turn.next();
+        }
+    });
+}
+
+/// A record's turn at the keyring (`keyring_job`): it lasts while jobs of
+/// the record wait, and ends with the last, or with its worker's job
+/// dropped unrun.
+struct Turn {
+    record: (String, String),
+    /// The record's place in `KEYRING_JOBS` let go of: a job asked since
+    /// starts a turn of its own.
+    ended: bool,
+}
+
+impl Turn {
+    /// The record's next job, or none: the turn ends, under the lock a
+    /// job asked joins it by.
+    fn next(&mut self) -> Option<KeyringJob> {
+        let mut jobs = KEYRING_JOBS.lock();
+        let next = jobs
+            .get_mut(&self.record)
+            .and_then(std::collections::VecDeque::pop_front);
+        if next.is_none() {
+            jobs.remove(&self.record);
+            self.ended = true;
+        }
+        next
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if !self.ended {
+            // Dropped unrun, or a job panicked: what waited is let go of,
+            // outside the lock.
+            let gone = KEYRING_JOBS.lock().remove(&self.record);
+            drop(gone);
+        }
+    }
 }
 
 /// The context menu's submenus by id, as a list's rows name them
@@ -939,19 +1081,26 @@ impl SettingsView {
             note = "What the desktop's keyring calls a secret skwir keeps there: record is the record's name or id, as the user wrote it; setting is the setting it belongs to (Tile servers)."
         )
         .say();
-        self.app.scheduler.spawn(
+        // After what was asked of the record's secrets before (a give-back
+        // of the Save the list refused): this one stands.
+        let at = id.clone();
+        keyring_job(
+            &self.app.scheduler,
             skwir_core::scheduler::Priority::Visible,
-            "settings-keyring",
             self.app.lifetime().child(),
-            move || {
+            key,
+            &at,
+            Box::new(move || {
                 let mut held = Held::new();
-                let changed = change_secrets(&owner, &id, &label, &secrets, &forgotten, &mut held);
+                let changed = change_secrets(
+                    &Desktop, &owner, &id, &label, &secrets, &forgotten, &mut held,
+                );
                 // Refused halfway, what it changed is given back: the
                 // keyring changes with the record, all or nothing.
                 let result = match changed {
                     Ok(()) => Ok(held),
                     Err(error) => {
-                        if let Err(kept) = give_back(&owner, &id, &label, held)
+                        if let Err(kept) = give_back(&Desktop, &owner, &id, &label, held)
                             && let Some(app) = weak.upgrade()
                         {
                             app.notify(skwir_core::app::NotifyLevel::Error, not_given_back(kept));
@@ -974,7 +1123,7 @@ impl SettingsView {
                 if let Some(app) = weak.upgrade() {
                     app.wake();
                 }
-            },
+            }),
         );
         cx.notify();
     }
@@ -998,14 +1147,29 @@ impl SettingsView {
             .filter(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))
             .any(|r| secret_fields.iter().any(|f| text_of(r, f) == SECRET_STORED));
         list.retain(|r| r.get("id").and_then(|v| v.as_str()) != Some(id));
+        self.change(key, serde_json::to_string(&list).unwrap_or_default(), cx);
+        // Not changed (refused, said under the list): the record stays, and
+        // so do its form and its secrets.
+        if self.holds(key, id) {
+            return;
+        }
         // Its form, open, is taken back: it answers nothing.
         if let Some(draft) = self.drafts.get(key).filter(|d| d.id == id) {
             self.app.withdraw_form(draft.form);
             self.drafts.remove(key);
         }
-        self.change(key, serde_json::to_string(&list).unwrap_or_default(), cx);
         if had_secret {
             self.forget_secrets_of(key, id);
+        }
+    }
+
+    /// Leave the keyring as the list says for record `id` of `key`, whose
+    /// form's change is not kept (`not_kept`).
+    fn undo_secrets(&self, key: &str, id: &str, label: String, undo: Undo) {
+        match undo {
+            Undo::Forget => self.forget_secrets_of(key, id),
+            Undo::GiveBack(held) => self.give_back_secrets(key, id, label, held),
+            Undo::Nothing => {}
         }
     }
 
@@ -1015,31 +1179,36 @@ impl SettingsView {
         if held.is_empty() {
             return;
         }
-        let (owner, id, weak) = (key.to_owned(), id.to_owned(), self.app.weak());
-        self.app.scheduler.spawn(
+        let (owner, weak) = (key.to_owned(), self.app.weak());
+        let at = id.to_owned();
+        keyring_job(
+            &self.app.scheduler,
             skwir_core::scheduler::Priority::Normal,
-            "settings-keyring",
             self.app.lifetime().child(),
-            move || {
-                if let Err(error) = give_back(&owner, &id, &label, held)
+            key,
+            id,
+            Box::new(move || {
+                if let Err(error) = give_back(&Desktop, &owner, &at, &label, held)
                     && let Some(app) = weak.upgrade()
                 {
                     app.notify(skwir_core::app::NotifyLevel::Error, not_given_back(error));
                 }
-            },
+            }),
         );
     }
 
     /// Forget every secret the keyring keeps for record `id` of `key`, on a
     /// worker: it is in the list no more.
     fn forget_secrets_of(&self, key: &str, id: &str) {
-        let (owner, id, weak) = (key.to_owned(), id.to_owned(), self.app.weak());
-        self.app.scheduler.spawn(
+        let (owner, at, weak) = (key.to_owned(), id.to_owned(), self.app.weak());
+        keyring_job(
+            &self.app.scheduler,
             skwir_core::scheduler::Priority::Normal,
-            "settings-keyring",
             self.app.lifetime().child(),
-            move || {
-                if let Err(error) = skwir_platform::secrets::delete_record(&owner, &id)
+            key,
+            id,
+            Box::new(move || {
+                if let Err(error) = skwir_platform::secrets::delete_record(&owner, &at)
                     && let Some(app) = weak.upgrade()
                 {
                     app.notify(
@@ -1051,7 +1220,7 @@ impl SettingsView {
                         ),
                     );
                 }
-            },
+            }),
         );
     }
 
@@ -1157,14 +1326,13 @@ impl SettingsView {
         } in done
         {
             // Taken back meanwhile (its record removed): what the keyring
-            // was just given for it is let go of, as a removal does.
+            // was just given for it is let go of, as a removal does, also
+            // where the job gave back what it took after the removal's
+            // Forget ran. Still listed, its file read again with it since,
+            // the record is as it was: what the job took is given back.
             if self.drafts.get(&key).is_none_or(|draft| draft.id != id) {
-                match result {
-                    Ok(_) if !self.holds(&key, &id) => self.forget_secrets_of(&key, &id),
-                    Ok(held) => self.give_back_secrets(&key, &id, label, held),
-                    // What it changed was given back already.
-                    Err(_) => {}
-                }
+                let undo = not_kept(result, self.holds(&key, &id));
+                self.undo_secrets(&key, &id, label, undo);
                 continue;
             }
             self.drafts.remove(&key);
@@ -1183,10 +1351,13 @@ impl SettingsView {
                 Ok(Some(text)) => self.change(&key, text, cx),
                 // Gone from the list meanwhile: its secrets go with it.
                 Ok(None) => self.forget_secrets_of(&key, &id),
-                // Not kept: the keyring is given back what it held, and the
-                // form asked again saying why.
+                // Not kept: the keyring is left as the list says (a new
+                // record's secrets forgotten, an edited one's given back),
+                // and the form asked again saying why: saved again, its
+                // secrets wait for that (`keyring_job`).
                 Err(error) => {
-                    self.give_back_secrets(&key, &id, label, held);
+                    let undo = not_kept(Ok(held), self.holds(&key, &id));
+                    self.undo_secrets(&key, &id, label, undo);
                     self.ask_record_form(&key, id, new, form.again(&values, error));
                 }
             }
@@ -2425,9 +2596,11 @@ fn examples_said(examples: Option<&Vec<Words>>) -> Words {
 #[cfg(test)]
 mod tests {
     use super::{
-        Held, Line, Record, Shape, change_secrets, give_back, lines, moved, put_in, records,
-        said_answer, stepped,
+        Desktop, Held, Keyring, Line, Record, SecretRef, Shape, Undo, change_secrets, give_back,
+        keyring_job, lines, moved, not_kept, put_in, records, said_answer, stepped,
     };
+    use std::cell::RefCell;
+    use std::collections::{BTreeMap, BTreeSet};
 
     /// What an owner says beside its records (ADR-150, 6): its groups in
     /// order, a group's switch and a record's tick, the note under it.
@@ -2640,7 +2813,7 @@ mod tests {
     #[test]
     #[ignore = "needs a private Secret Service (tools/test/private-keyring.sh)"]
     fn a_secret_given_for_a_record_not_kept_is_given_back() {
-        use skwir_platform::secrets::{SecretRef, delete_record, lookup, store};
+        use skwir_platform::secrets::{delete_record, lookup, store};
         assert!(
             std::env::var("SKWIR_PRIVATE_KEYRING").as_deref() == Ok("1")
                 || (cfg!(windows) && std::env::var_os("SKWIR_TEST_UNDER_WINE").is_some()),
@@ -2655,6 +2828,7 @@ mod tests {
         store(at("key"), "skwir test", "before").unwrap();
         let mut held = Held::new();
         change_secrets(
+            &Desktop,
             setting,
             record,
             "skwir test",
@@ -2667,12 +2841,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(lookup(at("key")).unwrap().unwrap().expose(), "after");
-        give_back(setting, record, "skwir test", held).unwrap();
+        give_back(&Desktop, setting, record, "skwir test", held).unwrap();
         assert_eq!(lookup(at("key")).unwrap().unwrap().expose(), "before");
         assert!(lookup(at("token")).unwrap().is_none(), "it had none");
         // A Forget not kept: the secret comes back.
         let mut held = Held::new();
         change_secrets(
+            &Desktop,
             setting,
             record,
             "skwir test",
@@ -2682,9 +2857,311 @@ mod tests {
         )
         .unwrap();
         assert!(lookup(at("key")).unwrap().is_none());
-        give_back(setting, record, "skwir test", held).unwrap();
+        give_back(&Desktop, setting, record, "skwir test", held).unwrap();
         assert_eq!(lookup(at("key")).unwrap().unwrap().expose(), "before");
         delete_record(setting, record).unwrap();
+    }
+
+    /// The give-back of a Save the list refused never lands over the
+    /// secret the Save asked after it kept, though the give-back waits at
+    /// a lower priority (R3B-3): one record's keyring work runs in the
+    /// order it was asked. Against a keyring of the test's own alone.
+    #[test]
+    #[ignore = "needs a private Secret Service (tools/test/private-keyring.sh)"]
+    fn a_secret_given_back_never_lands_over_one_kept_after() {
+        use skwir_core::scheduler::{Priority, Scheduler};
+        use skwir_platform::secrets::{delete_record, lookup, store};
+        assert!(
+            std::env::var("SKWIR_PRIVATE_KEYRING").as_deref() == Ok("1")
+                || (cfg!(windows) && std::env::var_os("SKWIR_TEST_UNDER_WINE").is_some()),
+            "refusing to touch a keyring that is not the test's own"
+        );
+        // Not the other keyring test's record: tests run at once.
+        let (setting, record) = ("test.records", "r2");
+        let at = |field| SecretRef {
+            setting,
+            record,
+            field,
+        };
+        store(at("key"), "skwir test", "first").unwrap();
+        // The Save the list refused: kept, to be given back.
+        let mut held = Held::new();
+        change_secrets(
+            &Desktop,
+            setting,
+            record,
+            "skwir test",
+            &[("key".to_owned(), "refused".to_owned())],
+            &[],
+            &mut held,
+        )
+        .unwrap();
+        let scheduler = Scheduler::without_stand_ins(1);
+        let release = hold(&scheduler);
+        let token = skwir_core::CancelToken::new;
+        keyring_job(
+            &scheduler,
+            Priority::Normal,
+            token(),
+            setting,
+            record,
+            Box::new(move || give_back(&Desktop, setting, record, "skwir test", held).unwrap()),
+        );
+        // The form asked again, saved again.
+        keyring_job(
+            &scheduler,
+            Priority::Visible,
+            token(),
+            setting,
+            record,
+            Box::new(move || {
+                let mut held = Held::new();
+                change_secrets(
+                    &Desktop,
+                    setting,
+                    record,
+                    "skwir test",
+                    &[("key".to_owned(), "saved again".to_owned())],
+                    &[],
+                    &mut held,
+                )
+                .unwrap();
+            }),
+        );
+        release.send(()).unwrap();
+        assert!(scheduler.wait_idle(std::time::Duration::from_secs(30)));
+        assert_eq!(lookup(at("key")).unwrap().unwrap().expose(), "saved again");
+        delete_record(setting, record).unwrap();
+    }
+
+    /// Hold `scheduler`'s one worker until the sender returned is sent to
+    /// (or dropped), once it has begun: what is asked meanwhile waits
+    /// together, taken by priority once let go.
+    fn hold(scheduler: &skwir_core::scheduler::Scheduler) -> std::sync::mpsc::Sender<()> {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (running, started) = std::sync::mpsc::channel::<()>();
+        scheduler.spawn(
+            skwir_core::scheduler::Priority::Visible,
+            "test-hold",
+            skwir_core::CancelToken::new(),
+            move || {
+                let _ = running.send(());
+                let _ = held.recv();
+            },
+        );
+        started.recv().unwrap();
+        release
+    }
+
+    /// One record's keyring work runs in the order it was asked, whatever
+    /// its priority (R3B-3): a give-back waiting at Normal runs before the
+    /// store asked after it at Visible, which the scheduler alone would
+    /// run first. Another record's runs apart, and a job asked once a
+    /// record's turn ended starts one of its own.
+    #[test]
+    fn keyring_jobs_of_one_record_run_in_the_order_asked() {
+        use skwir_core::scheduler::{Priority, Scheduler};
+        use std::sync::{Arc, Mutex};
+        let scheduler = Scheduler::without_stand_ins(1);
+        let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+        let job = |name: &'static str| -> super::KeyringJob {
+            let ran = Arc::clone(&ran);
+            Box::new(move || ran.lock().unwrap().push(name))
+        };
+        let token = skwir_core::CancelToken::new;
+        let release = hold(&scheduler);
+        keyring_job(
+            &scheduler,
+            Priority::Normal,
+            token(),
+            "test.records",
+            "r1",
+            job("give back"),
+        );
+        keyring_job(
+            &scheduler,
+            Priority::Visible,
+            token(),
+            "test.records",
+            "r1",
+            job("store"),
+        );
+        keyring_job(
+            &scheduler,
+            Priority::Visible,
+            token(),
+            "test.records",
+            "r2",
+            job("other"),
+        );
+        release.send(()).unwrap();
+        assert!(scheduler.wait_idle(std::time::Duration::from_secs(30)));
+        let order = ran.lock().unwrap().clone();
+        let of_r1: Vec<&str> = order.iter().copied().filter(|n| *n != "other").collect();
+        assert_eq!(of_r1, ["give back", "store"]);
+        assert_eq!(order.len(), 3, "{order:?}");
+        // Its turn ended: a job asked now runs.
+        keyring_job(
+            &scheduler,
+            Priority::Normal,
+            token(),
+            "test.records",
+            "r1",
+            job("forget"),
+        );
+        assert!(scheduler.wait_idle(std::time::Duration::from_secs(30)));
+        assert_eq!(ran.lock().unwrap().last(), Some(&"forget"));
+        // A turn dropped unrun (the program ending) leaves no record
+        // waiting for good.
+        let gone = skwir_core::CancelToken::new();
+        gone.cancel();
+        keyring_job(
+            &scheduler,
+            Priority::Normal,
+            gone,
+            "test.records",
+            "r1",
+            job("never"),
+        );
+        assert!(scheduler.wait_idle(std::time::Duration::from_secs(30)));
+        keyring_job(
+            &scheduler,
+            Priority::Normal,
+            token(),
+            "test.records",
+            "r1",
+            job("after"),
+        );
+        assert!(scheduler.wait_idle(std::time::Duration::from_secs(30)));
+        assert_eq!(ran.lock().unwrap().last(), Some(&"after"));
+    }
+
+    /// A keyring in memory: what it keeps by field, the fields it does
+    /// not say it holds, those it refuses to keep.
+    #[derive(Default)]
+    struct Memory {
+        kept: RefCell<BTreeMap<String, String>>,
+        unread: BTreeSet<&'static str>,
+        refused: BTreeSet<&'static str>,
+    }
+
+    impl Keyring for Memory {
+        type Secret = String;
+        fn lookup(&self, at: SecretRef<'_>) -> anyhow::Result<Option<String>> {
+            if self.unread.contains(at.field) {
+                anyhow::bail!("locked");
+            }
+            Ok(self.kept.borrow().get(at.field).cloned())
+        }
+        fn store(&self, at: SecretRef<'_>, _label: &str, secret: &str) -> anyhow::Result<()> {
+            if self.refused.contains(at.field) {
+                anyhow::bail!("refused");
+            }
+            self.kept
+                .borrow_mut()
+                .insert(at.field.to_owned(), secret.to_owned());
+            Ok(())
+        }
+        fn delete(&self, at: SecretRef<'_>) -> anyhow::Result<()> {
+            self.kept.borrow_mut().remove(at.field);
+            Ok(())
+        }
+        fn exposed(secret: &String) -> &str {
+            secret
+        }
+    }
+
+    impl Memory {
+        fn holding(&self) -> Vec<(String, String)> {
+            self.kept.borrow().clone().into_iter().collect()
+        }
+    }
+
+    fn pair(field: &str, secret: &str) -> (String, String) {
+        (field.to_owned(), secret.to_owned())
+    }
+
+    /// A keyring that does not say what a field held does not refuse the
+    /// Save (R3B-4): the secret is kept all the same. Given back, that
+    /// field keeps it, said by why it was not read, and the others are
+    /// given back.
+    #[test]
+    fn a_secret_unread_before_it_changes_is_kept_all_the_same() {
+        let keyring = Memory {
+            unread: BTreeSet::from(["key"]),
+            ..Memory::default()
+        };
+        keyring
+            .kept
+            .borrow_mut()
+            .insert("key".into(), "before".into());
+        let mut held = Vec::new();
+        let secrets = [pair("key", "after"), pair("token", "new one")];
+        assert!(
+            change_secrets(
+                &keyring,
+                "test.records",
+                "r1",
+                "skwir test",
+                &secrets,
+                &[],
+                &mut held
+            )
+            .is_ok()
+        );
+        assert_eq!(keyring.holding(), secrets);
+        let error = give_back(&keyring, "test.records", "r1", "skwir test", held).unwrap_err();
+        assert_eq!(error.to_string(), "locked");
+        assert_eq!(keyring.holding(), [pair("key", "after")], "token had none");
+    }
+
+    /// A keyring that keeps one secret of two and refuses the other is
+    /// given back the first: the Save changes nothing.
+    #[test]
+    fn a_keyring_refusing_halfway_is_given_back_what_it_took() {
+        let keyring = Memory {
+            refused: BTreeSet::from(["token"]),
+            ..Memory::default()
+        };
+        keyring
+            .kept
+            .borrow_mut()
+            .insert("key".into(), "before".into());
+        let mut held = Vec::new();
+        let secrets = [pair("key", "after"), pair("token", "new one")];
+        assert!(
+            change_secrets(
+                &keyring,
+                "test.records",
+                "r1",
+                "skwir test",
+                &secrets,
+                &[],
+                &mut held
+            )
+            .is_err()
+        );
+        assert_eq!(keyring.holding(), [pair("key", "after")]);
+        give_back(&keyring, "test.records", "r1", "skwir test", held).unwrap();
+        assert_eq!(keyring.holding(), [pair("key", "before")]);
+    }
+
+    /// A record whose change is not kept leaves the keyring as its list
+    /// says (R3B-3): removed while its keyring job ran, all of it is
+    /// forgotten, also where the job, refused halfway, gave back what it
+    /// took after the Remove's Forget ran; still listed, what the job
+    /// took is given back, by the job itself where it was refused.
+    #[test]
+    fn a_record_not_kept_leaves_the_keyring_as_its_list_says() {
+        let refused = || {
+            Err(skwir_core::words::Words::of_error(anyhow::anyhow!(
+                "refused"
+            )))
+        };
+        assert!(matches!(not_kept(refused(), false), Undo::Forget));
+        assert!(matches!(not_kept(Ok(Held::new()), false), Undo::Forget));
+        assert!(matches!(not_kept(Ok(Held::new()), true), Undo::GiveBack(_)));
+        assert!(matches!(not_kept(refused(), true), Undo::Nothing));
     }
 
     /// A record kept once the keyring answered goes into the list as it

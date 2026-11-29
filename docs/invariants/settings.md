@@ -157,7 +157,10 @@ the reasoning.
 - **Secrets** are a record's `secret` field only: they go to the desktop's
   keyring (`skwir_platform::secrets`, on a worker), and the settings file
   only says one is there. Never put a secret in any other kind of
-  setting. Test the keyring only through
+  setting. What the dialog asks of a record's secrets runs in the order
+  it was asked, one job of a record at a time
+  (`settings_records::keyring_job`): what a change not kept gives back
+  never lands over what a later Save kept. Test the keyring only through
   `tools/test/private-keyring.sh`, never against the user's.
 - Renaming or moving a key: people use skwir (0.1.0 and on), so call
   `Settings::rename(old, new)` before declaring it, and the user's value
