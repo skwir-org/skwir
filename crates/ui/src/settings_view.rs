@@ -2392,18 +2392,34 @@ impl SettingsView {
             texts = texts.child(div().text_color(theme.text_muted).child(line.say()));
         }
         if let (Some(group), Some(probed)) = (heading, &self.requirements) {
+            // Said as a plugin's row says what it lacks, muted where the
+            // group is off, as a row of a plugin off is.
+            let off = group.has_switch() && all.first().is_some_and(|plugin| !plugin.group_enabled);
+            let color = if off { theme.text_muted } else { theme.warning };
             for lack in skwir_core::plugin::lacks(group, &self.plugins, probed) {
-                let said = words!(
-                    settings_plugins_group_lacks = "{ $purposes }: install { $program }",
-                    purposes = skwir_core::words::List::and(lack.purposes.iter().cloned()),
-                    program = lack.program.clone(),
-                    note = "Under a group's name on the Plugins page: what stops without one of Skwir's helpers that is not installed, and its name; purposes is a list of what stops, each as its plugin says it."
-                )
+                let purposes = skwir_core::words::List::and(lack.purposes.iter().cloned());
+                let said = if lack.one_of() {
+                    words!(
+                        settings_plugins_group_lacks_one_of = "{ $programs } not found — { $purposes }: install one of them",
+                        programs = skwir_core::words::List::and(
+                            lack.programs.iter().cloned().map(Words::as_written)
+                        ),
+                        purposes = purposes,
+                        note = "Under a group's name on the Plugins page: none of a plugin's engines (Skwir's helpers) is installed, any one of which would do; programs are their names, purposes what stops, as the plugin is named."
+                    )
+                } else {
+                    words!(
+                        settings_plugins_group_lacks = "{ $program } not found — { $purposes }",
+                        program = lack.programs.first().cloned().unwrap_or_default(),
+                        purposes = purposes,
+                        note = "Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it."
+                    )
+                }
                 .say();
                 texts = texts.child(
-                    controls::noted("warning", theme.warning, 13., said)
+                    controls::noted("warning", color, 13., said)
                         .text_body()
-                        .text_color(theme.warning),
+                        .text_color(color),
                 );
             }
         }

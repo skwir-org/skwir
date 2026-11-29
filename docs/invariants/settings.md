@@ -530,9 +530,12 @@ The key is the owner's; the page is the subject's (ADR-072).
   plays with) is `within` it, listed only where that one is found:
   without the helper, nothing is known of it. What a group lacks (ADR-153, 8,
   `plugin::lacks`) is its plugins' helpers not found, each once with what
-  stops: an alternative only where its plugin names others and none is
-  found, and never a program of the system's, which its plugin's row says
-  alone. Nothing missing switches a group.
+  stops: alternatives only where their plugin names several and none is
+  found, then one line naming them all, any one doing, what stops their
+  plugin's title (`Lack::one_of`); never a program of the system's, which
+  its plugin's row says alone. A heading says it as a row does ("… not
+  found — …"), muted where its group is off as a row of a plugin off is.
+  Nothing missing switches a group.
 - **Helpers answer `--probe`.** One of Skwir's own helpers is probed by
   starting it with `--probe` (`process::Worker::requirement`, `probe`),
   the first thing every helper answers: it checks what it opens itself

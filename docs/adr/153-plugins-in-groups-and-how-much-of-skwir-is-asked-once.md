@@ -271,7 +271,11 @@ Rejected:
   sets), each once with what stops; an engine another of its plugin's
   stands in for (`Requirement::alternative`: the PDF and DjVu engines,
   MuPDF beside the built-in books' engine) only where its plugin names
-  others and none is found. A program of the system's that skwir uses
+  others and none is found, and then in one line naming them all, any
+  one of them doing ("… not found — Documents: install one of them"). A
+  heading says what it lacks as a plugin's row does ("skwir-print-worker
+  not found — Smaller copies"), muted while its group is off. A program
+  of the system's that skwir uses
   where installed (LibreOffice, ImageMagick, ffmpeg, GStreamer's bad and
   ugly sets) is said on its plugin's row alone: on every group's line it
   would stand for nearly everyone. Until the packages are split

@@ -353,53 +353,78 @@ impl Requirement {
 }
 
 /// What a group lacks (ADR-153, 8): one of skwir's helpers not installed,
-/// and what stops without it, said once whichever of its plugins need it.
+/// and what stops without it, said once whichever of its plugins need it;
+/// or the engines of a plugin none of which is found, any one of which
+/// would do.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Lack {
-    /// The helper's name, as its package brings it.
-    pub program: String,
-    /// What stops without it, each plugin's words.
+    /// The helper's name, as its package brings it; for a plugin's
+    /// engines, each of them, one being enough.
+    pub programs: Vec<String>,
+    /// What stops without it, each plugin's words; for engines, their
+    /// plugin's title.
     pub purposes: Vec<Words>,
+}
+
+impl Lack {
+    /// Whether any one of its programs would do (a plugin's engines).
+    pub fn one_of(&self) -> bool {
+        self.programs.len() > 1
+    }
 }
 
 /// What `group` lacks, from its plugins' requirements as probed
 /// (`PluginHost::probe_requirements`): each helper not found, but an
 /// alternative where its plugin names others and one is found, or names
-/// none (the plugin's own way does it). Whether the group is on changes
-/// nothing: an off group says what it would lack.
+/// none (the plugin's own way does it). Where none of a plugin's engines
+/// is found, they are one lack, any one of them doing. Whether the group
+/// is on changes nothing: an off group says what it would lack.
 pub fn lacks(group: Group, plugins: &[PluginInfo], probed: &[RequirementStatus]) -> Vec<Lack> {
-    let ids: std::collections::BTreeSet<&str> = plugins
+    let of: std::collections::BTreeMap<&str, &PluginInfo> = plugins
         .iter()
         .filter(|plugin| plugin.group == Some(group))
-        .map(|plugin| plugin.id)
+        .map(|plugin| (plugin.id, plugin))
         .collect();
     let mut lacks: Vec<Lack> = Vec::new();
+    // The plugins whose engines were said, once each.
+    let mut engines_said = std::collections::BTreeSet::new();
     for status in probed
         .iter()
-        .filter(|status| ids.contains(status.plugin) && status.helper && !status.found)
+        .filter(|status| of.contains_key(status.plugin) && status.helper && !status.found)
     {
-        if status.alternative {
+        let (programs, purpose) = if status.alternative {
             let others: Vec<&RequirementStatus> = probed
                 .iter()
                 .filter(|other| other.plugin == status.plugin && other.alternative)
                 .collect();
-            if others.len() < 2 || others.iter().any(|other| other.found) {
+            if others.len() < 2
+                || others.iter().any(|other| other.found)
+                || !engines_said.insert(status.plugin)
+            {
                 continue;
             }
-        }
-        match lacks.iter_mut().find(|lack| lack.program == status.name) {
+            let programs: Vec<String> = others
+                .iter()
+                .filter(|other| other.helper)
+                .map(|other| other.name.clone())
+                .collect();
+            (programs, of[status.plugin].title.clone())
+        } else {
+            (vec![status.name.clone()], status.purpose.clone())
+        };
+        match lacks.iter_mut().find(|lack| lack.programs == programs) {
             Some(lack) => {
                 if !lack
                     .purposes
                     .iter()
-                    .any(|purpose| purpose.english() == status.purpose.english())
+                    .any(|said| said.english() == purpose.english())
                 {
-                    lack.purposes.push(status.purpose.clone());
+                    lack.purposes.push(purpose);
                 }
             }
             None => lacks.push(Lack {
-                program: status.name.clone(),
-                purposes: vec![status.purpose.clone()],
+                programs,
+                purposes: vec![purpose],
             }),
         }
     }
@@ -1506,7 +1531,7 @@ mod tests {
             .iter()
             .map(|lack| {
                 (
-                    lack.program.clone(),
+                    lack.programs.join(" "),
                     lack.purposes.iter().map(Words::english).collect(),
                 )
             })
@@ -1530,7 +1555,8 @@ mod tests {
         assert_eq!(lacks(Group::Media, &plugins, &probed).len(), 1);
         assert!(lacks(Group::Tools, &plugins, &probed).is_empty());
 
-        // No engine found: each says it is lacking.
+        // No engine found: one lack, any of them doing, said as their
+        // plugin.
         let none = [
             status(
                 "documents",
@@ -1545,7 +1571,21 @@ mod tests {
                 (true, true, false),
             ),
         ];
-        assert_eq!(lacks(Group::Documents, &plugins, &none).len(), 2);
+        let lacking = lacks(Group::Documents, &plugins, &none);
+        assert_eq!(lacking.len(), 1, "{lacking:?}");
+        assert!(lacking[0].one_of());
+        assert_eq!(
+            lacking[0].programs,
+            ["skwir-pdf-worker", "skwir-poppler-worker"]
+        );
+        assert_eq!(
+            lacking[0]
+                .purposes
+                .iter()
+                .map(Words::english)
+                .collect::<Vec<_>>(),
+            ["documents"]
+        );
     }
 
     /// A group's id is what settings, commands and packages name it by,

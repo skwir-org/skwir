@@ -7056,8 +7056,11 @@ settings_plugins_filter_label = Filter plugins
 # Beside a group's name on the Plugins page: how many of its plugins are on, of how many.
 settings_plugins_group_count = { $on } of { $of } on
 
-# Under a group's name on the Plugins page: what stops without one of Skwir's helpers that is not installed, and its name; purposes is a list of what stops, each as its plugin says it.
-settings_plugins_group_lacks = { $purposes }: install { $program }
+# Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it.
+settings_plugins_group_lacks = { $program } not found — { $purposes }
+
+# Under a group's name on the Plugins page: none of a plugin's engines (Skwir's helpers) is installed, any one of which would do; programs are their names, purposes what stops, as the plugin is named.
+settings_plugins_group_lacks_one_of = { $programs } not found — { $purposes }: install one of them
 
 # A mark beside a plugin or a group of plugins on the Plugins page that this version of Skwir is the first to have.
 settings_plugins_new = New
