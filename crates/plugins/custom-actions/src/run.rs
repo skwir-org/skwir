@@ -90,20 +90,47 @@ pub fn run(
             let Some(app) = weak.upgrade() else {
                 return;
             };
-            match carry_out(&app, &asked, &stop) {
-                Ok(Some(text)) => app.request_front(Invocation::with_args(
-                    "ui.copy_text",
-                    &serde_json::json!({ "text": text, "what": copied(&asked.action).to_data() }),
-                )),
-                Ok(None) => {}
-                // Stopped from Operations, or the plugin let go of: no
-                // news to the one who stopped it.
-                Err(error) if stop.is_cancelled() => drop(error),
-                Err(error) => app.notify(NotifyLevel::Error, failed(&asked.action, error)),
+            if let Err(error) = holds(&asked) {
+                app.notify(NotifyLevel::Error, failed(&asked.action, error));
+                return;
+            }
+            if !asked.action.runs.waits() {
+                told(&app, &asked, &stop, carried(&app, &asked, &stop));
+                return;
+            }
+            // Waited for to its end on a thread of its own: a job would
+            // hold its worker for as long as the programs run, and a
+            // remote's lane, which runs two of its jobs at once, with it.
+            let action = asked.action.clone();
+            let waits = std::thread::Builder::new()
+                .name("skwir-action".into())
+                .spawn(move || {
+                    if let Some(app) = weak.upgrade() {
+                        told(&app, &asked, &stop, carried(&app, &asked, &stop));
+                    }
+                });
+            if let Err(error) = waits {
+                app.notify(NotifyLevel::Error, failed(&action, error.into()));
             }
         },
     );
     Ok(Outcome::Done)
+}
+
+/// Say in the window how a run asked there went: what it wrote copied,
+/// or why it failed.
+fn told(app: &App, asked: &Asked, stop: &CancelToken, result: anyhow::Result<Option<String>>) {
+    match result {
+        Ok(Some(text)) => app.request_front(Invocation::with_args(
+            "ui.copy_text",
+            &serde_json::json!({ "text": text, "what": copied(&asked.action).to_data() }),
+        )),
+        Ok(None) => {}
+        // Stopped from Activity, or the plugin let go of: no news to the
+        // one who stopped it.
+        Err(error) if stop.is_cancelled() => drop(error),
+        Err(error) => app.notify(NotifyLevel::Error, failed(&asked.action, error)),
+    }
 }
 
 /// "Copied the output of …", what is put on the clipboard.
@@ -239,9 +266,17 @@ fn type_of(path: &Path) -> (OsString, Option<&'static str>) {
     }
 }
 
-/// Run what was asked, where it runs; what it wrote when it is copied.
+/// Run what was asked, where it runs, once what it is given is what it
+/// applies to; what it wrote when it is copied.
 fn carry_out(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<Option<String>> {
     holds(asked)?;
+    carried(app, asked, cancel)
+}
+
+/// Run what was asked, [`holds`] already asked; what it wrote when it is
+/// copied. It waits for its programs to end where [`Runs::waits`] says
+/// so.
+fn carried(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<Option<String>> {
     let runs = asked.action.line.runs(&asked.files);
     match asked.action.runs {
         Runs::Background => {

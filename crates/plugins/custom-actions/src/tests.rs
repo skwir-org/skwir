@@ -441,6 +441,62 @@ fn an_operation_s_runs_go_at_once_and_a_failure_stops_none() {
     assert!(app.tasks.running().is_empty());
 }
 
+/// An operation asked from the window is waited for on a thread of its
+/// own: no worker, and no remote's lane, is held while its program runs.
+#[cfg(unix)]
+#[test]
+fn an_operation_from_the_window_holds_no_worker_while_it_runs() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("a.txt");
+    std::fs::write(&file, b"x").unwrap();
+    let waiter = tmp.path().join("waiter");
+    std::fs::write(
+        &waiter,
+        "#!/bin/sh\nwhile [ ! -e \"$1.go\" ]; do sleep 0.02; done\necho done > \"$1.ran\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&waiter, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    with_actions(
+        &app,
+        &plugin,
+        vec![record(
+            "a1",
+            "Wait",
+            &format!("'{}' %f", waiter.display()),
+            &[("runs", "operation")],
+        )],
+    );
+    // This test's thread stands for the window's.
+    skwir_core::scheduler::mark_window_thread(&app.scheduler);
+    let asked = app.dispatch(&Invocation::with_args(
+        RUN,
+        &serde_json::json!({ "action": "a1", "entries": [&file] }),
+    ));
+    assert!(matches!(asked, Ok(Outcome::Done)));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let shared = skwir_core::scheduler::Lane::SHARED;
+    while app.tasks.running().is_empty() || app.scheduler.stalled(shared).is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the operation is shown, and no job of the lane runs meanwhile"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut go = file.as_os_str().to_owned();
+    go.push(".go");
+    std::fs::write(&go, b"").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !app.tasks.running().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "it ends");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(tmp.path().join("a.txt.ran").exists());
+}
+
 /// A request's runs in the background go in turns, a few at once, the
 /// next as one ends; programs left open (a window of their own) hold back
 /// no other action.

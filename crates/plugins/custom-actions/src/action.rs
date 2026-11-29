@@ -58,6 +58,12 @@ impl Runs {
         Runs::Output,
         Runs::Operation,
     ];
+
+    /// Whether its programs are waited for to their end (shown in
+    /// Activity meanwhile), not only started.
+    pub fn waits(self) -> bool {
+        matches!(self, Runs::Output | Runs::Operation)
+    }
 }
 
 /// The menu's group it stands in (ADR-099): open it, copy and keep it,
