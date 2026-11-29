@@ -1759,15 +1759,26 @@ asks the direction.
   (`Shell::asked_from_folders`): `open` and a click or a move of the
   arrows show its one folder selected in the files
   (`show_from_folders`), moves following one another one step of their
-  history (`navigate`'s `in_place`); what goes somewhere (a `Topic::Go`
-  command: Back, Up, an address) and hidden files go in the files; a
-  `ui.*` command runs as its own (`with_pane`); anything else is given
-  it as its `pane`. What it draws acts as drawn for it (a row's press, its
-  disclosure, `MenuState::pane`), never as the active pane at the time.
-  It follows the files (`follow_in_folders`, `App::reveal_in_folders`)
-  and their hidden files; the window remembers it (`Session::folders*`),
-  what it had open reopened as a start allows
-  (`ui.folders_reopen_everywhere`). F6 goes round it after the places.
+  history (`navigate`'s `in_place`), a navigation in the files between
+  them ending the run. Where anything else is carried out is one rule
+  (`from_folders`): where to go, the tabs, windows and split
+  (`Topic::Go`, `Topic::Tabs`), hidden files, the views and the address
+  field with its bars (a search, a filter: bars the tree does not draw)
+  go in the files, named their pane; what takes its entries from the
+  selection (`ids`, `entries`: Open in New Tab, in New Window) and
+  everything else is the tree's, a `ui.*` command run as its own
+  (`with_pane`), a core one given it as its `pane`. A key or a menu item
+  that means nothing there says `!folders`; one of the tree's own,
+  `folders` (Paste and New Folder, in the folder under its cursor:
+  `Pane::works_in`, which `App::pane_dir` answers). What it draws acts as
+  drawn for it (a row's press, its disclosure, `MenuState::pane`), never
+  as the active pane at the time; a command chosen for it runs whatever
+  the tabs did meanwhile (`follow_tabs`), and a menu's item for a pane
+  gone runs nowhere. It follows the files (`follow_in_folders`,
+  `App::reveal_in_folders`) and their hidden files; the window remembers
+  it (`Session::folders*`), what it had open reopened once the first
+  frame is drawn as a start allows (`folders_reopen`,
+  `ui.folders_reopen_everywhere`). F6 goes round it after the places.
 
 ## Asking the user
 

@@ -11,7 +11,11 @@ what is not mounted is no root, that hidden folders follow the files and
 that what is asked from any pane names it). Mockups: the five frames
 attached to the issue. Built on Linux the same night, checked in a
 window on Xvfb; Windows and macOS compiled. What differs from what is
-decided here, and what is left, is in `docs/PLAN.md`.
+decided here, and what is left, is in `docs/PLAN.md`. Amended the same
+day, after a review: what is asked from the tree is carried out where a
+rule says rather than kept out by `!folders` bindings (2), and the
+folders waiting for the next start are released by a folder on their own
+volume alone (10).
 
 ## Context
 
@@ -62,10 +66,17 @@ decided here, and what is left, is in `docs/PLAN.md`.
    toolbar button does today: a command that takes a `pane` and names none
    is given it, a `ui.*` command runs in `with_pane`. This holds for every
    pane, a split's included; `active_id` stays the fallback for scripts and
-   agents that name none, and never reaches the Folders pane. Bindings that
-   mean nothing there (the view buttons, the split's transfers, the
-   filter) say `!folders`, a new `when` token, true while the keyboard is
-   in the Folders pane.
+   agents that name none, and never reaches the Folders pane. What is asked
+   from the tree is carried out where it means something (one rule,
+   `Shell::from_folders`; amended, in place of bindings that would say
+   `!folders`): where to go, the tabs, windows and split, hidden files,
+   the views and the address field with its bars (a search, a filter)
+   are the files'; what takes its entries from the selection (Open in New
+   Tab, in New Window) and everything else is the tree's. `folders` is a
+   flag of a pane's keys and menus, true in the Folders pane: what means
+   nothing there says `!folders` (Show in Folder), what is the tree's own
+   says `folders` (its Paste and New Folder); the split's keys are not
+   offered there (no `split`).
 3. **It shows the window's roots** (`roots:`, a location core provides).
    A root is a place its owner marks so (`Place::root`) that is a folder at
    a path (no `activate`, a `Location::path`): Home and every mounted
@@ -113,8 +124,8 @@ decided here, and what is left, is in `docs/PLAN.md`.
    Enter its own. Ctrl+arrows, Ctrl+click and Space select without
    showing. F2, Delete, Copy, Cut and Properties act on the tree's
    selection; Paste and New Folder act in the folder under the cursor
-   (`App::work_dir` answers it for this pane, not the selection's
-   parent). A right-click rings the row it acts on and shows nothing.
+   (`Pane::works_in`, which `App::pane_dir`, and so `work_dir`, answers
+   for this pane, not the selection's parent). A right-click rings the row it acts on and shows nothing.
    Rows take drops and are dragged as the files' rows are.
 8. **It follows the files** (`folders.reveal`: a pane, a path, a core
    command). When the window's files pane shows another folder, by any
@@ -140,8 +151,9 @@ decided here, and what is left, is in `docs/PLAN.md`.
     frame, only the folders on the mounts startup reads anyway: the one
     holding Home and the one holding the folder shown (`reach::volume_of`,
     from the table in memory, nothing read). The others come back folded
-    and expand as they were left when their root, or the nearest folder
-    above them, is expanded. **Reopen folders on other drives and servers**
+    and expand as they were left when their root, or a folder above them
+    on their volume, is expanded (amended: `/` opened releases no other
+    drive's folders, nor a server's). **Reopen folders on other drives and servers**
     (`ui.folders_reopen_everywhere`, off; Views, a section Folders) expands
     those too at the start, and a drive's as it is plugged in, on servers
     already mounted alone: it never mounts, connects or asks for a
@@ -164,7 +176,8 @@ decided here, and what is left, is in `docs/PLAN.md`.
 - Core gains the `roots:` scheme (the plugin toggle test's list of
   schemes), `Place::root`, `OpenContext::folders_only`, `folders.reveal`;
   the places and remote plugins mark their roots.
-- Words, the `folders` token and place (`keymap::PLACES`), F7, the F6
+- Words, the `folders` flag of a pane's keys and menus (not a place of
+  `keymap::PLACES`: the tree is a pane), F7, the F6
   order, the palette and the agents' list of what shows are updated, and
   the area rules: the sidebar (`shell.md`), the Tree view (`views.md`),
   the roots location (`locations.md`), commands naming their pane

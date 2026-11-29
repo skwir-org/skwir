@@ -186,7 +186,8 @@ sends by itself:
 - What it had open is opened again at once only on the mounts a start
   reads anyway, Home's and the folder shown's (`App::restore_folders`,
   `reach::volume_of`, from the table in memory), the rest when the user
-  opens the folder above it; on every mount with
+  opens a folder above it on its volume (`/` opened releases no other
+  drive's nor a server's); on every mount with
   `ui.folders_reopen_everywhere`, never mounting or connecting.
 
 ## Volumes come and go (ADR-149)
