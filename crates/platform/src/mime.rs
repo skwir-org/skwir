@@ -850,7 +850,7 @@ fn holds_database(dir: &Path) -> bool {
 /// of the system's, read from the one found (`found_database`), which a
 /// package carries beside skwir. Where there is none it knows nothing.
 mod database {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::ffi::OsStr;
     use std::path::PathBuf;
     use std::str::FromStr;
@@ -1098,7 +1098,7 @@ mod database {
     fn data_dirs() -> Vec<PathBuf> {
         #[cfg(target_os = "linux")]
         {
-            let mut seen = HashSet::new();
+            let mut seen = std::collections::HashSet::new();
             crate::xdg::data_search()
                 .into_iter()
                 .filter(|dir| {
