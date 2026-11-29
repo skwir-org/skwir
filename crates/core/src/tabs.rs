@@ -513,6 +513,22 @@ impl App {
         self.new_tab_as(from, location, Filtered::Lens, show)
     }
 
+    /// The pane a tab or a window made from `pane` takes its sort, lens and
+    /// shape from: `pane`, and for a Folders pane (ADR-154), which is no
+    /// tab's and is sorted as a tree, its window's active pane, the files.
+    fn files_of(&self, pane: PaneId) -> PaneId {
+        let ws = self.workspace.read();
+        if !ws
+            .pane(pane)
+            .is_some_and(crate::workspace::Pane::is_folders)
+        {
+            return pane;
+        }
+        ws.window_of(pane)
+            .and_then(|w| ws.window(w))
+            .map_or_else(|| ws.active_id(), crate::workspace::WindowTabs::active_pane)
+    }
+
     /// The tab and the pane `from` (else the active one) where its window
     /// holds one tab: what would open in a tab of it opens there in place
     /// (`new_tab`, `new_tab_as_kept`). `None` where a tab opens.
@@ -1654,9 +1670,10 @@ pub(crate) fn register(app: &App) {
         |a, app| {
             let pane = app.pane_or_active(a.pane);
             let folders = app.selected_folders(pane, a.ids)?;
+            let from = app.files_of(pane);
             let mut tabs = Vec::new();
             for location in folders {
-                tabs.push(app.new_tab(Some(pane), Some(location), false)?.0);
+                tabs.push(app.new_tab(Some(from), Some(location), false)?.0);
             }
             Ok(Outcome::Value(serde_json::json!({ "tabs": tabs })))
         },
@@ -1674,9 +1691,10 @@ pub(crate) fn register(app: &App) {
         |a, app| {
             let pane = app.pane_or_active(a.pane);
             let folders = app.selected_folders(pane, a.ids)?;
+            let from = app.files_of(pane);
             let mut windows = Vec::new();
             for location in folders {
-                windows.push(app.new_window(Some(pane), Some(location))?.0);
+                windows.push(app.new_window(Some(from), Some(location))?.0);
             }
             Ok(Outcome::Value(serde_json::json!({ "windows": windows })))
         },

@@ -451,3 +451,56 @@ fn a_hidden_folders_pane_sleeps_when_tabs_stop_sleeping() {
     app.apply_tabs_sleep();
     assert!(asleep(), "still asleep");
 }
+
+/// A tab opened from the tree opens its folder, sorted and lensed as the
+/// files are: the tree is sorted as a tree, by name, and is no tab's to
+/// lend its shape (ADR-154, 7).
+#[test]
+fn a_tab_opened_from_the_tree_is_sorted_as_the_files_are() {
+    use skwir_core::SortKey;
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    navigate(&app, dir.path());
+    let files = active(&app);
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    app.dispatch(&Invocation::with_args(
+        "sort",
+        &serde_json::json!({ "key": "modified", "ascending": false, "pane": files }),
+    ))
+    .expect("sorted");
+    app.reveal_in_folders(window, Some(&dir.path().join("b")));
+    wait(&app, pane, "b selected", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "b")
+    });
+    let opened = app
+        .dispatch(&Invocation::with_args(
+            "tab.open",
+            &serde_json::json!({ "pane": pane }),
+        ))
+        .expect("opened");
+    let tab = match opened {
+        skwir_core::command::Outcome::Value(v) => v["tabs"][0].clone(),
+        other => panic!("{other:?}"),
+    };
+    let tab: skwir_core::workspace::TabId = serde_json::from_value(tab).expect("a tab");
+    let ws = app.workspace.read();
+    let new = ws
+        .windows()
+        .iter()
+        .flat_map(skwir_core::workspace::WindowTabs::tabs)
+        .find(|t| t.id == tab)
+        .and_then(|t| t.panes.first().copied())
+        .and_then(|p| ws.pane(p))
+        .expect("its pane");
+    assert_eq!(
+        new.shown(),
+        Some(&Location::from_path(dir.path().join("b")))
+    );
+    assert_eq!(new.own_sort().key, SortKey::Modified, "the files' order");
+    assert!(!new.own_sort().ascending);
+}
