@@ -79,14 +79,25 @@ class Package(unittest.TestCase):
     def test_every_flag_is_an_argument_with_the_skwir_tiers_default(self):
         default = set(packages.holds("skwir"))
         self.assertTrue(self.flags)
-        for flag, (programs, _) in self.flags.items():
+        for flag, (programs, package) in self.flags.items():
             with self.subTest(flag):
                 (program,) = programs
-                if program == "skwir-kmtp-worker":
-                    # Linux's alone (ADR-097).
-                    self.assertRegex(self.text, rf"\n  {flag} \? stdenv\.hostPlatform\.isLinux,")
+                if package == "skwir-documents" and flag != "withDocuments":
+                    # An engine's, its package's by default (ADR-124
+                    # amended), so an override written for it holds.
+                    self.assertRegex(self.text, rf"\n  {flag} \? withDocuments,")
                     continue
                 self.assertRegex(self.text, rf"\n  {flag} \? {str(program in default).lower()},")
+
+    def test_a_package_of_the_linux_packages_has_its_flag(self):
+        flagged = {package for _, package in self.flags.values()}
+        self.assertEqual(flagged, set(packages.packages()))
+        for package in packages.packages():
+            if package == "skwir-minimal":
+                continue
+            with self.subTest(package):
+                name = "with" + "".join(w.capitalize() for w in package.removeprefix("skwir-").split("-"))
+                self.assertIn(name, self.flags, "named as its package is")
 
     def test_the_bad_and_ugly_plugins_are_full_s(self):
         plugins = between(self.text, "gstPlugins ? (", "),")

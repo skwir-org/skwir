@@ -7,7 +7,9 @@
 # `process::brings`, in a build its packages made, SKWIR_PACKAGES).
 #
 # A program and the package that holds it, and the flag of Nix's package
-# that builds it (tools/package/nix/package.nix; `-` for skwir itself). The
+# that builds it (tools/package/nix/package.nix; `-` for skwir itself):
+# its package's (ADR-124 amended), or an engine's own, which defaults to
+# its package's (withPdfium to withDocuments). The
 # core is the program and what Essentials needs; a helper one group of
 # plugins uses is in that group's package (`skwir-<group id>`, ADR-153); one
 # two groups use, or none, is a package of its own. Every program of
@@ -17,14 +19,14 @@
 skwir                       skwir-minimal        -
 skwir-archive-worker        skwir-minimal        withArchive
 skwir-pdf-worker            skwir-documents      withPdfium
-skwir-djvu-worker           skwir-documents      withDjvu
+skwir-djvu-worker           skwir-documents      withDocuments
 skwir-djvulibre-worker      skwir-documents      withDjvulibre
 skwir-mermaid-worker        skwir-documents      withMermaid
 skwir-math-worker           skwir-documents      withMath
 skwir-media-worker          skwir-media          withMedia
-skwir-model-worker          skwir-maps-models    withModels
-skwir-kmtp-worker           skwir-remote         withPhones
-skwir-git-worker            skwir-tools          withGit
+skwir-model-worker          skwir-maps-models    withMapsModels
+skwir-kmtp-worker           skwir-remote         withRemote
+skwir-git-worker            skwir-tools          withTools
 skwir-print-worker          skwir-print          withPrint
 skwir-heif-worker           skwir-heif           withHeif
 skwir-tree-sitter-worker    skwir-tree-sitter    withTreeSitter

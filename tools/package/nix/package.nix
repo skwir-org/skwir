@@ -1,6 +1,7 @@
 # skwir and its helpers, built as nixpkgs builds a package (ADR-124): one
-# function, a flag for each helper (tools/package/packages names it), and
-# every flag's default the `skwir` tier's (ADR-041 amended 2026-11-28):
+# function, a flag for each package of the Linux packages' and for each
+# engine (tools/package/packages names each helper's), and every flag's
+# default the `skwir` tier's (ADR-041 amended 2026-11-28):
 # every feature that shows with nothing added, the reader `auto` takes for
 # each kind of file among them (PDFium for PDFs, DjVuLibre for DjVu);
 # Poppler and MuPDF, only when chosen in the settings, and the helper that
@@ -61,26 +62,30 @@
   version,
   cargoLock,
 
-  # Archives opened and extracted (libarchive).
+  # A flag a package (tools/package/packages, ADR-124 amended): what the
+  # Linux package of that name holds, built.
+  # Archives opened and extracted (libarchive): skwir-minimal's.
   withArchive ? true,
+  # Documents and reading: djvu-rs's DjVu reader, and the engines' flags'
+  # default.
+  withDocuments ? true,
   # PDFs read by PDFium, nixpkgs' (the reader `auto` takes first).
-  withPdfium ? true,
-  # DjVu read by djvu-rs (pure Rust), beside DjVuLibre.
-  withDjvu ? true,
+  withPdfium ? withDocuments,
   # DjVuLibre's DjVu reader (`auto`'s first, ADR-061).
-  withDjvulibre ? true,
+  withDjvulibre ? withDocuments,
   # Mermaid diagrams drawn (pure Rust, but large).
-  withMermaid ? true,
+  withMermaid ? withDocuments,
   # Formulas typeset (pure Rust, RaTeX and KaTeX's fonts, but large).
-  withMath ? true,
+  withMath ? withDocuments,
   # The audio and video player (GStreamer).
   withMedia ? true,
   # 3D models, drawings and G-code drawn (pure Rust).
-  withModels ? true,
-  # The phones KDE's kmtpd holds, as a FUSE folder (ADR-097): Linux's alone.
-  withPhones ? stdenv.hostPlatform.isLinux,
+  withMapsModels ? true,
+  # The phones KDE's kmtpd holds, as a FUSE folder (ADR-097): Linux's
+  # alone, as the remote folders' other tools are the system's.
+  withRemote ? true,
   # Git's state and histories beside the files (ADR-133, ADR-134).
-  withGit ? true,
+  withTools ? true,
   # Printing, booklets and Smaller copies.
   withPrint ? true,
   # HEIC and AVIF pictures read by libheif (ADR-148).
@@ -128,8 +133,8 @@ let
       libraries = [ ];
       package = "skwir-documents";
     };
-    withDjvu = {
-      on = withDjvu;
+    withDocuments = {
+      on = withDocuments;
       programs = [ "skwir-djvu-worker" ];
       libraries = [ ];
       package = "skwir-documents";
@@ -163,20 +168,20 @@ let
       ];
       package = "skwir-media";
     };
-    withModels = {
-      on = withModels;
+    withMapsModels = {
+      on = withMapsModels;
       programs = [ "skwir-model-worker" ];
       libraries = [ ];
       package = "skwir-maps-models";
     };
-    withPhones = {
-      on = withPhones && stdenv.hostPlatform.isLinux;
+    withRemote = {
+      on = withRemote && stdenv.hostPlatform.isLinux;
       programs = [ "skwir-kmtp-worker" ];
       libraries = [ ];
       package = "skwir-remote";
     };
-    withGit = {
-      on = withGit;
+    withTools = {
+      on = withTools;
       programs = [ "skwir-git-worker" ];
       libraries = [ ];
       package = "skwir-tools";
@@ -269,6 +274,9 @@ rustPlatform.buildRustPackage {
   cargoBuildFlags = map (program: "--package=${program}") ([ "skwir" ] ++ helpers);
   # The tests need a session and fixtures of their own (`just test-all`).
   doCheck = false;
+  # A missing helper is named by the flag that builds it
+  # (skwir_platform::packaged, ADR-041 amended).
+  env.SKWIR_PACKAGES = "nix";
 
   nativeBuildInputs = [
     pkg-config
@@ -388,7 +396,7 @@ rustPlatform.buildRustPackage {
     license =
       with lib.licenses;
       [ asl20 ]
-      ++ lib.optional withModels lgpl21Only
+      ++ lib.optional withMapsModels lgpl21Only
       ++ lib.optional withHeif lgpl3Plus
       ++ lib.optional (withPoppler || withDjvulibre) gpl3Only
       ++ lib.optional withMupdf agpl3Plus;
