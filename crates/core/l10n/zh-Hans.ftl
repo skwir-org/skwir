@@ -2116,7 +2116,31 @@ playing_request_description = 要求正在播放的内容播放、暂停、停�
 playing_senseless = 此请求自相矛盾
 
 # draft
+plugins_answer = 回答要使用 Skwir 的哪些功能
+
+# draft
+plugins_answer_description = Skwir 只问一次的问题的回答：保持所有插件组启用，或只保留基本功能；后续版本新增的内容随之而定
+
+# draft
+plugins_ask = Skwir 有许多功能，目前全部启用。全部保留，还是从基本功能开始？您可以随时在“设置 › 插件”中更改。
+
+# draft
+plugins_ask_choose = 选择…
+
+# draft
+plugins_ask_essentials = 仅基本功能
+
+# draft
+plugins_ask_everything = 全部保留
+
+# draft
+plugins_asked = Skwir 是否已询问要使用哪些功能
+
+# draft
 plugins_essentials_always = 基本功能没有开关：其插件始终启用
+
+# draft
+plugins_essentials_kept = 除基本功能外的一切均已停用。标签仍保留在您的文件上，重新启用的插件组会恢复原样。
 
 # draft
 plugins_group_documents = 文档和阅读

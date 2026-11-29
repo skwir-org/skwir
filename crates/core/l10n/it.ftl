@@ -2149,7 +2149,31 @@ playing_request_description = Chiede a ciò che è in riproduzione di riprodurre
 playing_senseless = questa richiesta non ha senso
 
 # draft
+plugins_answer = Rispondi a quanto di Skwir usare
+
+# draft
+plugins_answer_description = La risposta alla domanda che Skwir pone una volta: tenere attivi tutti i gruppi di plugin, o solo gli essenziali; ciò che aggiungono le versioni successive segue
+
+# draft
+plugins_ask = Skwir ha molte funzioni, ora tutte attive. Tenerle tutte, o partire dagli essenziali? Puoi cambiarlo in qualsiasi momento in Impostazioni › Plugin.
+
+# draft
+plugins_ask_choose = Scegli…
+
+# draft
+plugins_ask_essentials = Solo gli essenziali
+
+# draft
+plugins_ask_everything = Tieni tutto
+
+# draft
+plugins_asked = Se Skwir ha chiesto quanto di sé usare
+
+# draft
 plugins_essentials_always = Essenziali non ha un interruttore: i suoi plugin sono sempre attivi
+
+# draft
+plugins_essentials_kept = Tutto tranne gli essenziali è disattivato. Le etichette restano sui tuoi file, e un gruppo riattivato torna com’era.
 
 # draft
 plugins_group_documents = Documenti e lettura

@@ -480,3 +480,190 @@ fn a_settings_file_that_cannot_be_written_decides_nothing() {
     assert!(app.plugins.is_enabled("added"));
     assert_eq!(app.settings.get::<bool>("plugins.added.enabled"), None);
 }
+
+const WAIT: Duration = Duration::from_secs(10);
+
+/// The window's start over files of its own (`settings` written first, if
+/// any), with a documents plugin and a tool, taking stock as the window
+/// does.
+fn window_start(
+    dir: &std::path::Path,
+    settings: Option<&str>,
+    plugins: &[Arc<Sample>],
+) -> Arc<App> {
+    let path = dir.join("settings.toml");
+    if let Some(text) = settings {
+        std::fs::write(&path, text).unwrap();
+    }
+    let mut config = AppConfig::ephemeral(dir.join("cache"));
+    config.settings_path = Some(path);
+    config.state_path = Some(dir.join("state.toml"));
+    let app = App::new(config).unwrap();
+    app.plugins.take_stock(&app, "0.8.0");
+    for plugin in plugins {
+        app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
+    }
+    app.plugins.found_all(&app);
+    assert!(app.scheduler.wait_idle(WAIT));
+    app
+}
+
+fn two() -> Vec<Arc<Sample>> {
+    vec![
+        Sample::new("reader", Group::Documents, true),
+        Sample::new("tool", Group::Tools, true),
+    ]
+}
+
+/// A window of the user's own comes to the front: what it was asked.
+fn look(app: &App) -> Vec<skwir_core::app::Notification> {
+    let window = app.workspace.read().active_window_id();
+    app.set_window_focused(window, true);
+    assert!(app.scheduler.wait_idle(WAIT));
+    app.take_notifications()
+        .into_iter()
+        .filter(|notification| {
+            notification.stays && notification.owner.as_deref() == Some("plugins")
+        })
+        .collect()
+}
+
+/// With no choice of plugins in the settings, the window's start asks
+/// once how much of Skwir to use, at the first look: three answers, the
+/// last opening the Plugins page. Counted asked as it is asked: a second
+/// look, or another start on the same files, asks nothing.
+#[test]
+fn asked_once_where_nothing_was_chosen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = window_start(tmp.path(), None, &two());
+    let asked = look(&app);
+    assert_eq!(asked.len(), 1, "asked once");
+    let commands: Vec<String> = asked[0]
+        .actions
+        .iter()
+        .map(|action| action.command.name.to_string())
+        .collect();
+    assert_eq!(
+        commands,
+        ["plugins.answer", "plugins.answer", "ui.settings"]
+    );
+    assert!(asked[0].actions.iter().all(|action| action.answers));
+    assert_eq!(app.settings.get::<bool>("core.plugins_asked"), Some(true));
+    assert!(look(&app).is_empty(), "a second look asks nothing");
+    drop(app);
+    let again = window_start(tmp.path(), None, &two());
+    assert!(look(&again).is_empty(), "nor does another start");
+}
+
+/// Someone who made any choice of plugins knows the Plugins page: a tick,
+/// a switch or `core.later_plugins` in the settings, and nothing is asked.
+#[test]
+fn not_asked_of_one_who_chose() {
+    for chose in [
+        "[plugins.reader]\nenabled = true\n",
+        "[plugin_groups.media]\nenabled = true\n",
+        "[core]\nlater_plugins = true\n",
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = window_start(tmp.path(), Some(chose), &two());
+        assert!(look(&app).is_empty(), "{chose}");
+    }
+}
+
+/// Only the window's start asks (not a viewer's program, nor a script's),
+/// and only where there is something to choose.
+#[test]
+fn not_asked_without_the_window_s_start_or_a_choice() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = AppConfig::ephemeral(tmp.path().join("cache"));
+    config.settings_path = Some(tmp.path().join("settings.toml"));
+    let app = App::new(config).unwrap();
+    for plugin in two() {
+        app.plugins.add(plugin as Arc<dyn Plugin>, &app);
+    }
+    assert!(look(&app).is_empty(), "no stock taken");
+
+    let essentials = tempfile::tempdir().unwrap();
+    let app = window_start(
+        essentials.path(),
+        None,
+        &[Sample::new("browse", Group::Essentials, true)],
+    );
+    assert!(look(&app).is_empty(), "nothing to choose");
+}
+
+/// A settings file that cannot be written cannot keep the answer: nothing
+/// is asked.
+#[cfg(unix)]
+#[test]
+fn not_asked_where_the_answer_cannot_be_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    std::fs::write(&path, "").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let app = window_start(tmp.path(), None, &two());
+    assert!(look(&app).is_empty());
+}
+
+/// The answers (ADR-153, 6): Essentials only switches every group and
+/// what later versions add off, and says so with an Undo that keeps
+/// everything again; Keep everything writes them on. No tick is set.
+#[test]
+fn each_answer_writes_the_switches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugins = two();
+    let app = window_start(tmp.path(), None, &plugins);
+    assert_eq!(look(&app).len(), 1);
+    skwir_core::scheduler::mark_window_thread(&app.scheduler);
+    app.dispatch(&Invocation::with_args(
+        "plugins.answer",
+        &serde_json::json!({"keep": "essentials"}),
+    ))
+    .unwrap();
+    assert!(app.scheduler.wait_idle(WAIT));
+    assert!(!app.plugins.is_enabled("reader") && !app.plugins.is_enabled("tool"));
+    assert_eq!(app.settings.get::<bool>("core.later_plugins"), Some(false));
+    assert_eq!(
+        app.settings.get::<bool>("plugin_groups.tools.enabled"),
+        Some(false)
+    );
+    assert!(
+        app.settings.stored::<toml::Value>("plugins").is_none(),
+        "no tick"
+    );
+    let said = app.take_notifications();
+    let undo = said
+        .iter()
+        .flat_map(|notification| &notification.actions)
+        .find(|action| &*action.command.name == "plugins.answer")
+        .expect("an Undo");
+    assert_eq!(undo.command.args["keep"], "everything");
+    app.dispatch(&undo.command).unwrap();
+    assert!(app.scheduler.wait_idle(WAIT));
+    assert!(app.plugins.is_enabled("reader") && app.plugins.is_enabled("tool"));
+    assert_eq!(app.settings.get::<bool>("core.later_plugins"), Some(true));
+    let saved = Settings::load(tmp.path().join("settings.toml"));
+    assert_eq!(
+        saved.get::<bool>("plugin_groups.documents.enabled"),
+        Some(true)
+    );
+}
+
+/// A choice of plugins made while the question waits (a tick turned on
+/// the Plugins page) makes it moot: it goes unseen.
+#[test]
+fn a_choice_made_takes_the_question_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = window_start(tmp.path(), None, &two());
+    let window = app.workspace.read().active_window_id();
+    app.set_window_focused(window, true);
+    assert!(app.scheduler.wait_idle(WAIT));
+    assert!(app.plugins.set_enabled("tool", false, &app));
+    let asked: Vec<_> = app
+        .take_notifications()
+        .into_iter()
+        .filter(|notification| notification.owner.as_deref() == Some("plugins"))
+        .collect();
+    assert!(asked.is_empty(), "{asked:?}");
+}

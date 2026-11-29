@@ -284,7 +284,10 @@ class Window:
             '[ui.session]\nview = "grid"\nzoom = 128\npreview = true\n'
             "preview_width = 480.0\nsidebar_width = 230.0\n\n"
             # The machine's drives and network mounts are its own.
-            '[ui.session.sidebar_sections]\nhidden = ["devices", "network"]\n'
+            '[ui.session.sidebar_sections]\nhidden = ["devices", "network"]\n\n'
+            # Asked once how much of Skwir to use (ADR-153): the window
+            # as it is after, with no question standing over the files.
+            "[core]\nplugins_asked = true\n"
         )
         dirs = "".join(f"  <dir>{d}</dir>\n" for d in self.tools.fonts)
         (self.root / "fonts.conf").write_text(

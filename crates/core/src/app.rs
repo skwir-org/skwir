@@ -3270,6 +3270,7 @@ impl App {
             move || {
                 if let Some(app) = weak.upgrade() {
                     app.plugins.looked_at(&app);
+                    app.plugins.ask_how_much(&app);
                 }
             },
         );

@@ -332,6 +332,21 @@ pub struct RequirementStatus {
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
+struct AnswerArgs {
+    /// `everything` or `essentials`.
+    keep: Keep,
+}
+
+/// The question's answer `keep`, as its button runs it.
+fn answer_with(keep: Keep) -> crate::command::Invocation {
+    let keep = match keep {
+        Keep::Everything => "everything",
+        Keep::Essentials => "essentials",
+    };
+    crate::command::Invocation::with_args("plugins.answer", &serde_json::json!({ "keep": keep }))
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 struct SetGroupArgs {
     /// A group's id, as `plugins.list` gives it (`documents`, `media`…).
     group: Group,
@@ -370,6 +385,11 @@ pub(crate) fn register(app: &App) {
         )
         .page(crate::settings::page::PLUGINS),
     );
+    app.settings.declare(SettingSpec::state(
+        ASKED_KEY,
+        crate::words!(plugins_asked = "Whether Skwir asked how much of it to use"),
+        toml::Value::Boolean(false),
+    ));
     app.settings.declare(SettingSpec::state(
         KNOWN_KEY,
         crate::words!(
@@ -460,6 +480,55 @@ pub(crate) fn register(app: &App) {
     )
     // A heading's switch on the Plugins page: no list of actions runs it.
     .asked_only();
+    let answer = app.commands.register::<AnswerArgs, _>(
+        "core",
+        Topic::Skwir,
+        "plugins.answer",
+        crate::words!(
+            plugins_answer = "Answer how much of Skwir to use",
+            note = "Read in F1's list of actions: the answer to the question Skwir asks once (ADR-153)."
+        ),
+        crate::words!(
+            plugins_answer_description = "The answer to the question Skwir asks once: keep every group of plugins on, or only the essentials; what later versions add follows"
+        ),
+        |args, app| {
+            if !crate::scheduler::has_window() {
+                app.plugins.answer(args.keep, app);
+                app.settings
+                    .save()
+                    .map_err(|error| anyhow::Error::new(not_saved(error)))?;
+                return Ok(crate::command::Outcome::Done);
+            }
+            let weak = app.weak();
+            app.scheduler.spawn(
+                crate::scheduler::Priority::Normal,
+                "plugins-answer",
+                app.lifetime().child(),
+                move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.plugins.answer(args.keep, &app);
+                    if let Err(error) = app.settings.save() {
+                        app.notify(crate::app::NotifyLevel::Error, not_saved(error));
+                    }
+                    if args.keep == Keep::Essentials {
+                        app.notify_undoable(
+                            crate::words!(
+                                plugins_essentials_kept = "Everything but the essentials is off. Tags stay on your files, and a group turned on again comes back as it was.",
+                                note = "Said once the user chose to keep only the essentials of Skwir: Undo turns everything back on."
+                            ),
+                            false,
+                            answer_with(Keep::Everything),
+                        );
+                    }
+                    app.wake();
+                },
+            );
+            Ok(crate::command::Outcome::Done)
+        },
+    );
+    // The question's buttons alone run it, the user's alone.
+    answer.asked_only();
+    answer.effect(crate::command::Effect::UserOnly);
     app.commands
         .register::<crate::command::NoArgs, _>(
             "core",
@@ -504,6 +573,25 @@ pub const LATER_KEY: &str = "core.later_plugins";
 /// What the starts found of plugins and groups (ADR-153, 3): kept in the
 /// state file, each with the version that first found it.
 pub const KNOWN_KEY: &str = "core.plugins_known";
+
+/// Whether the question of how much of Skwir to use was asked (ADR-153,
+/// 5): kept in the state file, counted as it is shown.
+pub const ASKED_KEY: &str = "core.plugins_asked";
+
+/// Who asks the question (`App::ask_quietly`): no plugin's, so no plugin
+/// turned off takes it back.
+pub const QUESTION_OWNER: &str = "plugins";
+
+/// The answers to the question asked once (ADR-153, 6), but Choose…,
+/// which opens the Plugins page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Keep {
+    /// Every group on, and what later versions add.
+    Everything,
+    /// Every group off, and later versions turn nothing on.
+    Essentials,
+}
 
 /// What the starts found: each plugin and group id with the version of
 /// skwir that first found it, `""` for what was there when the record
@@ -612,6 +700,11 @@ pub struct PluginHost {
     stock: parking_lot::Mutex<Option<Stock>>,
     /// The groups the version running is the first to have.
     new_groups: RwLock<std::collections::BTreeSet<Group>>,
+    /// Whether this is the window's start (`take_stock`): it alone asks
+    /// how much of Skwir to use.
+    window_start: std::sync::atomic::AtomicBool,
+    /// Serializes the question's checks, so two looks ask it once.
+    asking: parking_lot::Mutex<()>,
 }
 
 impl PluginHost {
@@ -708,6 +801,8 @@ impl PluginHost {
             found.groups.insert(group.id().to_owned(), version);
         }
         *self.new_groups.write() = new_groups;
+        self.window_start
+            .store(true, std::sync::atomic::Ordering::Release);
         *self.stock.lock() = Some(Stock {
             running: running.to_owned(),
             first,
@@ -795,6 +890,89 @@ impl PluginHost {
         self.new_groups.read().contains(&group)
     }
 
+    /// Ask once how much of Skwir to use (ADR-153, 5), at a look of a
+    /// window of the user's own: where this is the window's start, the
+    /// settings can keep the answer, they hold no choice of plugins (no
+    /// tick, no switch, no `core.later_plugins`: a new user, or one who
+    /// never chose), it was never asked (`core.plugins_asked`, in the
+    /// state file), and there is something to choose. Counted asked as it
+    /// is asked, in a toast that stays. On a worker.
+    pub fn ask_how_much(&self, app: &App) {
+        let _asking = self.asking.lock();
+        let choosable = self
+            .plugins
+            .read()
+            .iter()
+            .any(|held| held.plugin.group().is_some_and(Group::has_switch));
+        let chose = ["plugins", "plugin_groups"].into_iter().any(|section| {
+            app.settings
+                .stored::<toml::Table>(section)
+                .is_some_and(|table| !table.is_empty())
+        }) || app.settings.stored::<bool>(LATER_KEY).is_some();
+        if !self.window_start.load(std::sync::atomic::Ordering::Acquire)
+            || !choosable
+            || chose
+            || app.settings.get::<bool>(ASKED_KEY).unwrap_or(false)
+            || !app.settings.writable()
+            || !app.looked_at_own()
+        {
+            return;
+        }
+        app.settings.set(ASKED_KEY, toml::Value::Boolean(true));
+        if let Err(error) = app.settings.save() {
+            tracing::warn!(%error, "the question asked was not counted");
+        }
+        let button = |label: crate::words::Words, command| crate::app::NotifyAction {
+            label,
+            command,
+            answers: true,
+        };
+        app.ask_quietly(
+            QUESTION_OWNER,
+            crate::words!(
+                plugins_ask = "Skwir has many features, all on now. Keep them all, or start from the essentials? You can change this at any time in Settings › Plugins.",
+                note = "Asked once, in a message that stays, of a new user and of one who never turned a plugin on or off (ADR-153). Settings › Plugins is the page's place, as the settings window names it."
+            ),
+            vec![
+                button(
+                    crate::words!(
+                        plugins_ask_everything = "Keep everything",
+                        note = "A button of the question asked once: every feature stays on."
+                    ),
+                    answer_with(Keep::Everything),
+                ),
+                button(
+                    crate::words!(
+                        plugins_ask_essentials = "Essentials only",
+                        note = "A button of the question asked once: only a plain file manager's features stay on."
+                    ),
+                    answer_with(Keep::Essentials),
+                ),
+                button(
+                    crate::words!(
+                        plugins_ask_choose = "Choose…",
+                        note = "A button of the question asked once: opens the settings' Plugins page."
+                    ),
+                    crate::command::Invocation::with_args(
+                        "ui.settings",
+                        &serde_json::json!({ "page": crate::settings::page::PLUGINS }),
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// The question's answer (ADR-153, 6): every group's switch and
+    /// `core.later_plugins` written on, or off; no tick. Worker-only.
+    pub fn answer(&self, keep: Keep, app: &App) {
+        let on = keep == Keep::Everything;
+        app.settings.set(LATER_KEY, toml::Value::Boolean(on));
+        for group in Group::ALL.into_iter().filter(|group| group.has_switch()) {
+            self.set_group(group, on, app);
+        }
+        app.take_back_question(QUESTION_OWNER);
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -878,6 +1056,8 @@ impl PluginHost {
         app.settings
             .set(&Self::setting_key(id), toml::Value::Boolean(enabled));
         self.bump();
+        // A choice made: the question of how much of Skwir is moot.
+        app.take_back_question(QUESTION_OWNER);
         true
     }
 
@@ -893,6 +1073,7 @@ impl PluginHost {
             .set(&group.switch_key(), toml::Value::Boolean(enabled));
         self.settle_locked(app);
         self.bump();
+        app.take_back_question(QUESTION_OWNER);
         true
     }
 

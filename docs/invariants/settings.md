@@ -499,6 +499,20 @@ The key is the owner's; the page is the subject's (ADR-072).
   start that first keeps the record adds nothing. New is a plugin's or
   group's version being the one running (`PluginInfo::new`,
   `PluginHost::group_is_new`).
+- **How much of Skwir to use is asked once** (ADR-153, 5 and 6), by
+  `PluginHost::ask_how_much` at a look of a window of the user's own
+  (after `looked_at`, on a worker), in a toast that stays
+  (`App::ask_quietly`, owner `plugin::QUESTION_OWNER`): only by the
+  window's start, where the settings can keep the answer and hold no
+  choice of plugins (no tick, no switch, no `core.later_plugins`), where
+  `core.plugins_asked` (state) says it never was, and where a group has a
+  switch. Counted asked as it is asked. Its answers run `plugins.answer`
+  (asked only, the user's alone): every switch and `core.later_plugins`
+  on, or off with an Undo that keeps everything; Choose… opens the
+  Plugins page. A choice of plugins made meanwhile takes it back. A tool
+  that starts a window over empty settings to measure or picture it
+  seeds `core.plugins_asked` in the state file (`idle-pss.py`,
+  `startup_order.py`, `readme.py`).
 - `Plugin::requirements` lists external tools with a probe. Probes touch
   the filesystem: the dialog runs them on a worker when it opens, never
   during registration or rendering.

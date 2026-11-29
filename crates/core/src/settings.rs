@@ -2757,6 +2757,14 @@ pub(crate) fn changed(app: &crate::App, keys: &[String]) {
     if keys.iter().any(|key| crate::plugin::is_choice_key(key)) {
         app.plugins.settle(app);
     }
+    // A choice of plugins made: the question of how much of Skwir is moot
+    // (ADR-153, 5).
+    if keys
+        .iter()
+        .any(|key| crate::plugin::is_choice_key(key) || key == crate::plugin::LATER_KEY)
+    {
+        app.take_back_question(crate::plugin::QUESTION_OWNER);
+    }
     app.plugins.settings_changed(keys, app);
 }
 

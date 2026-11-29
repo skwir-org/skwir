@@ -2025,8 +2025,30 @@ playing_request_description = Ask whatever is playing to play, pause, stop, step
 # Said to an agent or a script: what it asked of the player contradicts itself.
 playing_senseless = this request makes no sense
 
+# Read in F1's list of actions: the answer to the question Skwir asks once (ADR-153).
+plugins_answer = Answer how much of Skwir to use
+
+plugins_answer_description = The answer to the question Skwir asks once: keep every group of plugins on, or only the essentials; what later versions add follows
+
+# Asked once, in a message that stays, of a new user and of one who never turned a plugin on or off (ADR-153). Settings › Plugins is the page's place, as the settings window names it.
+plugins_ask = Skwir has many features, all on now. Keep them all, or start from the essentials? You can change this at any time in Settings › Plugins.
+
+# A button of the question asked once: opens the settings' Plugins page.
+plugins_ask_choose = Choose…
+
+# A button of the question asked once: only a plain file manager's features stay on.
+plugins_ask_essentials = Essentials only
+
+# A button of the question asked once: every feature stays on.
+plugins_ask_everything = Keep everything
+
+plugins_asked = Whether Skwir asked how much of it to use
+
 # Said to an agent, a script or a settings file's check that would switch the Essentials group of plugins off.
 plugins_essentials_always = Essentials has no switch: its plugins are always on
+
+# Said once the user chose to keep only the essentials of Skwir: Undo turns everything back on.
+plugins_essentials_kept = Everything but the essentials is off. Tags stay on your files, and a group turned on again comes back as it was.
 
 # A group of plugins, a heading above them in the settings.
 plugins_group_documents = Documents and reading

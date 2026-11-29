@@ -2166,7 +2166,31 @@ playing_request_description = Demander à ce qui est en cours de lecture de lire
 playing_senseless = cette demande n’a pas de sens
 
 # draft
+plugins_answer = Répondre à la question de ce qu’il faut garder de Skwir
+
+# draft
+plugins_answer_description = La réponse à la question que Skwir pose une fois : garder tous les groupes de modules activés, ou l’essentiel seulement ; ce qu’ajoutent les versions suivantes suit
+
+# draft
+plugins_ask = Skwir a de nombreuses fonctions, toutes activées pour l’instant. Les garder toutes, ou partir de l’essentiel ? Vous pouvez changer cela à tout moment dans Paramètres › Modules.
+
+# draft
+plugins_ask_choose = Choisir…
+
+# draft
+plugins_ask_essentials = L’essentiel seulement
+
+# draft
+plugins_ask_everything = Tout garder
+
+# draft
+plugins_asked = Si Skwir a demandé quelle part de lui utiliser
+
+# draft
 plugins_essentials_always = L’Essentiel n’a pas d’interrupteur : ses modules sont toujours activés
+
+# draft
+plugins_essentials_kept = Tout est désactivé sauf l’essentiel. Les étiquettes restent sur vos fichiers, et un groupe réactivé revient comme il était.
 
 # draft
 plugins_group_documents = Documents et lecture

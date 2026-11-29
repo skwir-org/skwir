@@ -145,6 +145,10 @@ def main():
         xdg = scratch / "xdg"
         for name in ("config", "cache", "data"):
             (xdg / name).mkdir(parents=True)
+        # Asked once how much of Skwir to use (ADR-153): a start as most
+        # are, with no question standing.
+        (xdg / "state" / "skwir").mkdir(parents=True)
+        (xdg / "state" / "skwir" / "state.toml").write_text("[core]\nplugins_asked = true\n")
 
         print("warm-up start (fills the caches)")
         start(binary, folder, xdg, args.idle, scratch / "log-0.txt")
