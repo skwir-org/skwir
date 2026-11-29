@@ -95,6 +95,10 @@ pub struct Field {
     /// error there in the error's color. It holds no answer back: the
     /// asker checks what is answered as ever.
     pub describe: Option<String>,
+    /// What an icon field's grid is filtered by as it opens (`folder`: a
+    /// folder's icons first), the filter left to the user to change;
+    /// empty for every icon.
+    pub filtered: String,
 }
 
 /// When a field is shown (see [`Field::when`]): while the field `key`
@@ -409,6 +413,14 @@ impl Field {
     #[must_use]
     pub fn when_written(mut self, key: impl Into<String>) -> Self {
         self.when_written = Some(key.into());
+        self
+    }
+
+    /// An icon field whose grid opens filtered by `text` (see
+    /// [`Field::filtered`]).
+    #[must_use]
+    pub fn filtered(mut self, text: impl Into<String>) -> Self {
+        self.filtered = text.into();
         self
     }
 

@@ -447,7 +447,10 @@ pub mod keys {
     pub const READ_ON_DEMAND: [&str; 3] = [TAKEN, DIMENSIONS, DURATION];
     /// The theme icon a place's row is drawn with (`EntryId::is_place`),
     /// `Value::Text`: a root of the Folders pane, its place's (Home's, a
-    /// drive's, a server's; ADR-154).
+    /// drive's, a server's; ADR-154). A folder's own icon too, the one its
+    /// user gave it, read from its `.directory` as Dolphin writes it
+    /// ([`crate::folder_icon`], ADR-156): a theme's name or a picture's
+    /// absolute path, drawn before what its place would be.
     pub const ICON: &str = "icon";
     /// How many files a place holds (`EntryId::is_place`), `Value::UInt`:
     /// what its row says where a folder's size would be, and what sorting

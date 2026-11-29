@@ -2122,9 +2122,12 @@ impl StepContext {
         self.removing.take()
     }
 
-    /// A transfer changed `folder` beside its mount: what shows it reads
-    /// it again at the plan's end (`Executor::set_changed_beside`).
-    pub(super) fn changed_beside(&self, folder: &Path) {
+    /// A step changed what `folder` shows where no watch of it sees: a
+    /// transfer beside its mount, or a step writing a file inside one of
+    /// its entries that the entry is read by (a folder's `.directory`,
+    /// its own icon). What shows it reads it again at the plan's end
+    /// (`Executor::set_changed_beside`).
+    pub fn changed_beside(&self, folder: &Path) {
         self.beside.borrow_mut().insert(folder.to_path_buf());
     }
 

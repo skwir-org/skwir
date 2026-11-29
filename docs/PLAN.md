@@ -1550,12 +1550,30 @@ open under. The pane under the places, its edge and its heading went.
 Deviations from the ADR: none known. Checks in `docs/STATUS-LOG.md`
 (2026-11-29).
 
+## A folder keeps its own icon (ADR-156, 2026-11-29)
+
+Asked in skwir-org/skwir#22, on the maintainer's answers there. A
+folder's own icon, kept in its `.directory` as Dolphin keeps it, chosen
+from the context menu's Change Icon… among the icon theme's folder icons
+or a picture, drawn in every view and in the sidebar's places; the
+`folder-icons` plugin (Tags and notes) its one reader, the places asking
+through `App::fields`. Linux's alone for now. Built on Linux; see the
+status log.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
 `docs/STATUS-LOG.md`, each as recorded on the date it gives. Later work
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
+
+**A folder keeps its own icon** (ADR-156, built 2026-11-29): Linux
+alone. Left: Windows' `desktop.ini` and Finder's custom icons (each
+system's own way, ADR-035); GIO's metadata as a second reader, if GNOME's
+users ask; a row in Properties; `just check-cross` (not run here: no
+cross targets installed); the views showing an icon taken away by a
+plugin turned off before the folder is read again (as every metadata
+provider's fields, until F5).
 
 **The folders in the sidebar** (ADR-154, ADR-155, built 2026-11-29).
 Left: in a section, the roots in the sidebar's order of their places (a

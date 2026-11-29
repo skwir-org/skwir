@@ -2079,7 +2079,7 @@ plugins_group_remote_line = Servers, cloud remotes, phones and cameras as folder
 
 plugins_group_tags_notes = Tags and notes
 
-plugins_group_tags_notes_line = Tag, rate and comment files, as photo applications and TagSpaces do
+plugins_group_tags_notes_line = Tag, rate and comment files, as photo applications and TagSpaces do, and give folders icons of their own
 
 plugins_group_tools = Power tools
 

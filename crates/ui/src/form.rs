@@ -1002,6 +1002,14 @@ impl Shell {
             return;
         };
         let value = value.clone();
+        // What the asker has it open on (`Field::filtered`): a folder's
+        // icons first, the filter the user's to change.
+        let filtered = form
+            .form
+            .fields
+            .get(at)
+            .map(|field| field.filtered.clone())
+            .unwrap_or_default();
         let filter = cx.new(|cx| {
             let mut input = TextInput::new(
                 words!(
@@ -1014,6 +1022,9 @@ impl Shell {
                 form_icons_filter_label = "Filter the icons",
                 note = "What a screen reader calls the field above the grid of icons."
             ));
+            if !filtered.is_empty() {
+                input.set_text(filtered.clone(), cx);
+            }
             input
         });
         let sub = cx.subscribe_in(
@@ -1049,7 +1060,7 @@ impl Shell {
             wake,
             |_| skwir_platform::icons::names(),
         );
-        grid.refilter("");
+        grid.refilter(&filtered);
         grid.highlight_named(&value);
         grid.scroll
             .scroll_to_item(grid.line_of(grid.highlighted), gpui::ScrollStrategy::Center);

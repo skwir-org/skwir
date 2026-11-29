@@ -48,6 +48,7 @@ pub mod entry;
 pub mod environment;
 pub mod exclusions;
 pub mod fields;
+pub mod folder_icon;
 pub mod folders;
 pub mod form;
 mod found_tree;
