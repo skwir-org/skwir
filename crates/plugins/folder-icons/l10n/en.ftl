@@ -43,6 +43,9 @@ folder_icons_no_picture = { $path } is no picture file
 # Why a step that sets a folder's icon cannot run.
 folder_icons_not_folder = { $name } is no folder
 
+# Why Change Icon… did nothing. system: the operating system's name (Windows, macOS).
+folder_icons_not_yet = A folder's own icon is not available on { $system } yet
+
 # The label of the field that holds a picture's path, in place of a theme's icon.
 folder_icons_path = Or a picture
 

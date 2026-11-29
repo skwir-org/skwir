@@ -519,22 +519,33 @@ fn bookmark_reorder(mark: &Marked) -> Reorder {
     }
 }
 
-/// Scan the environment and return every place, in sidebar order.
-pub fn scan() -> Vec<Place> {
+/// Scan the environment and return every place, in sidebar order. Reads
+/// the bookmarks and asks a folder's own icon: on a worker.
+pub fn scan(app: &App) -> Vec<Place> {
     let folder = |title: Words, path: PathBuf, icon: &str, group: &str| Place {
         menu: folder_menu(&path),
         ..Place::new(group, title, icon, Location::from_path(path))
     };
-    // A folder of the user's: the icon its user gave it (ADR-154), else
+    // A folder of the user's: the icon its user gave it (ADR-156), else
     // `icon`, its place's. Devices keep theirs: a drive's root is the
-    // drive. Read where the disk answers at once: a folder on a remote's
-    // mount (a bookmark of a server's) keeps its place's, as a slow or
-    // gone server would hold the scan.
+    // drive. Asked of its `.directory` through the fields (`App::fields`),
+    // which a plugin answers (none with it off); asked where the disk
+    // answers at once: a folder on a remote's mount (a bookmark of a
+    // server's) keeps its place's, as a slow or gone server would hold
+    // the scan.
+    let cancel = skwir_core::CancelToken::new();
     let own = |title: Words, path: PathBuf, icon: &str, group: &str| {
         let local = skwir_core::fs::reach::lane(&path) == skwir_core::scheduler::Lane::SHARED;
         let given = local
-            .then(|| skwir_core::folder_icon::read(&path))
-            .flatten();
+            .then(|| {
+                app.fields.get(
+                    skwir_core::entry::keys::ICON,
+                    &path.join(skwir_core::folder_icon::FILE),
+                    &cancel,
+                )
+            })
+            .flatten()
+            .and_then(|value| value.as_str().map(str::to_owned));
         folder(title, path, given.as_deref().unwrap_or(icon), group)
     };
     let mut out = Vec::new();
@@ -792,7 +803,7 @@ impl Places {
     /// worker (a sleeping or unreachable volume can block that call) and
     /// publish again with the answers.
     fn populate(&self, app: &App) {
-        let places = scan();
+        let places = scan(app);
         let (generation, lifetime, quick) = {
             let mut publisher = self.0.lock();
             publisher.generation += 1;
@@ -2007,6 +2018,26 @@ impl Plugin for PlacesPlugin {
             toml::Value::Array(Vec::new()),
         ));
         self.places.populate(app);
+        // A folder's own icon answered otherwise (the plugin that answers
+        // it turned on or off): scanned again, on a worker.
+        let (places, weak) = (self.places.clone(), app.weak());
+        app.fields.follow(ID, move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(lifetime) = places.0.lock().lifetime.clone() else {
+                return;
+            };
+            let (places, weak) = (places.clone(), app.weak());
+            app.scheduler.spawn(
+                Priority::Background,
+                "places-icons",
+                lifetime.child(),
+                move || {
+                    if let Some(app) = weak.upgrade() {
+                        places.populate(&app);
+                    }
+                },
+            );
+        });
         // A plan that ended may have filled a volume or freed room on it:
         // asked at once, not at the next rescan.
         let (places, weak) = (self.places.clone(), app.weak());

@@ -1,12 +1,14 @@
 # ADR-156: A folder keeps its own icon in its `.directory`
 
-Status: proposed, 2026-11-29, on a user's answers (asked for a folder's own
+Status: accepted, 2026-11-29, on a user's answers (asked for a folder's own
 icon, set from the right-click menu, shown at every size the folder is
 drawn, the sidebar's rows included, chosen among the icon theme's folder
 icons; asked which of the desktops' ways to keep it, they chose Dolphin's
-`.directory`). Built on Linux the same day in a fork, checked in a window;
-Windows and macOS not compiled yet (`just check-cross` not run). To be
-discussed in an issue before a pull request.
+`.directory`), and on the maintainer's in issue #22: `.directory` alone,
+GIO's metadata left for later; a plugin of its own in Tags and notes; the
+plugin the file's one reader, the places asking through core; a remote's
+rule followed; Linux's alone for now; Undo putting the file back as it
+was. Built on Linux the same day, checked in a window.
 
 ## Context
 
@@ -38,23 +40,33 @@ discussed in an issue before a pull request.
    `Icon=`, as Dolphin writes it: a theme's name, or a picture's absolute
    path. `Icon[$e]` is read too (`$HOME` and `~` expanded), never written.
    Every other line of the file is kept as it was; a file made for the icon
-   alone is removed when the icon is taken away (`skwir_core::folder_icon`:
-   `icon_in`, `with_icon`, `read`). The file goes where the folder goes
+   alone is removed when the icon is taken away, and the lines end as the
+   file's did (the plugin's `directory`: `icon_in`, `with_icon`, `read`). The file goes where the folder goes
    (a copy, a sync, another machine), and Dolphin shows the same icon.
-2. **Core owns the reading; the field is `keys::ICON`.** Two owners read
-   the file: the `folder-icons` plugin's metadata provider, which fills
-   `keys::ICON` for the folders of a batch (one small read per folder, in
-   the providers' pass, never while drawing), so every view draws it as it
-   draws a place's (no change to the views); and the places plugin, for
-   the folders the sidebar lists (Home, the user's folders, the
+2. **The plugin is the file's one reader; the field is `keys::ICON`.**
+   Core owns only the file's name (`skwir_core::folder_icon::FILE`), which
+   two owners share. The `folder-icons` plugin reads it twice over: its
+   metadata provider fills `keys::ICON` for the folders of a batch (one
+   small read per folder, in the providers' pass, never while drawing), so
+   every view draws it as it draws a place's (no change to the views); and
+   it answers `keys::ICON` of a `.directory` through `App::fields`
+   (ADR-023), kept by that file's identity, which the places plugin asks
+   for the folders the sidebar lists (Home, the user's folders, the
    bookmarks), whose place then carries the folder's own icon, drawn in
-   the sidebar and, through the places' icons, in the views.
+   the sidebar and, through the places' icons, in the views. With the
+   plugin off nothing answers: every folder, a place's included, keeps
+   the theme's or its place's icon. The places scan again when a field's
+   providers come or go (`Fields::follow`, new: told as a plugin turns on
+   or off), naming no plugin.
 3. **A plugin of its own, `folder-icons`** (title Folder icons, group Tags
    and notes: kept as another application keeps it), on by default,
    writes it: `folder_icons.set` (the folders given or selected, `icon` a
    name or a path, omitted for the theme's) plans one step per folder,
-   `set_folder_icon`, undoable (its inverse gives back the icon it
-   found); `folder_icons.choose` asks in a form and applies the plan as
+   `set_folder_icon`, undoable: its inverse,
+   `put_back_folder_directory`, writes back the file's bytes as the step
+   found them (or removes the file it made) where the file is still as
+   the step left it, and puts back the icon alone, keeping what was
+   written since, where it is not; `folder_icons.choose` asks in a form and applies the plan as
    the user's action. The context menu's Change Icon… (for folders,
    `selection dir !place`) runs it.
 4. **It is chosen in the form's icon grid, opened on the folders' icons.**
@@ -71,6 +83,18 @@ discussed in an issue before a pull request.
    lists (its watcher, that file's events alone), so the sidebar follows a
    change made anywhere, Dolphin's and an undo's included. A folder on a
    remote's mount is not read by the sidebar's scan.
+6. **On a remote, as its thumbnails are** (docs/invariants/remote.md):
+   the views' provider reads the `.directory` of a remote folder's
+   subfolders only where its thumbnails are made unasked
+   (`App::shows_thumbnail`, a `.directory` read being 64 KiB at most):
+   elsewhere each would be a round trip per folder listed. The form reads
+   the folder's icon in that folder's lane.
+7. **Linux's alone for now** (ADR-035). Windows (`desktop.ini`) and
+   macOS (Finder's custom icons) keep a folder's icon their own way, and
+   have no icon theme to choose from (`icons::names()` is empty there):
+   the provider, the field and the menu item are Linux's, and elsewhere
+   the commands say it is not there yet (`system::not_yet_words`). Each
+   system's own way is for later.
 
 ## Consequences
 

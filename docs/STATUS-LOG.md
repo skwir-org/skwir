@@ -25645,3 +25645,40 @@ its heading's menu (Fold, Move Up and Down, the roots' checklist, Fold
 All, the sections, Show Folders saying In a Section); back under the
 places. Not checked: `a11y-check`, Windows (Wine) and macOS, a drag onto
 a folder in the sidebar, the section moved by its heading's drag.
+
+## 2026-11-29, evening: a folder keeps its own icon (ADR-156)
+
+Asked in skwir-org/skwir#22; the maintainer's answers there built in.
+
+- Plugin `folder-icons` (Tags and notes): its `directory` module reads
+  and rewrites a `.directory` (`[Desktop Entry]` `Icon=`, `Icon[$e]` read
+  with `~` and `$HOME` expanded, the other lines and the line ends kept);
+  its metadata provider fills `keys::ICON` for the folders of a batch, on
+  a remote only as its thumbnails are read (`App::shows_thumbnail`); its
+  field provider answers `keys::ICON` of a `.directory` through
+  `App::fields`; `folder_icons.set` and `folder_icons.choose` (a form,
+  read in the folder's lane), Change Icon… in the context menu;
+  `set_folder_icon` with its inverse `put_back_folder_directory`, which
+  writes back the file's bytes where the file is as the step left it, and
+  the icon alone where it changed since. Linux's alone (`HERE`); elsewhere
+  the commands say it is not there yet.
+- Core: `folder_icon::FILE` alone (the file's name, shared); `keys::ICON`
+  for a folder's own icon; `Fields::follow`, told as providers come and
+  go; `Field::filtered` (the text an icon grid opens filtered by);
+  `StepContext::changed_beside` public. The Tags and notes group's line
+  names folder icons.
+- Places: Home, the user's folders and the bookmarks ask their icon
+  through the fields, scanned again as providers come and go; the watcher
+  follows their `.directory`.
+- Tests: the file read and rewritten (Dolphin's groups, CRLF, a file made
+  for the icon alone), set and undone byte for byte, undone after another
+  change, followers told; plugins_toggle with the new plugin.
+
+Checked in a headless Umbriel (debug build): Home given `folder-cloud`
+and Music `folder-music` by their `.directory`; the sidebar's Home drawn
+with the cloud through the fields; the plugin turned off in the settings
+file: Home's house back at once, Music's icon after F5; turned on again:
+both back. Before, in a window: Change Icon… on a folder, its grid on the
+folder icons, Set, the icon in the grid and the list, Undo. Not checked:
+`just check-cross` and Wine, a folder on an sshfs mount, a11y.
+

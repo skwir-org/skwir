@@ -120,6 +120,8 @@ pub struct Fields {
     /// must never fill the cache of a replacement provider for this key.
     remembered: Mutex<HashMap<MemoryKey, Option<Value>>>,
     revision: AtomicU64,
+    /// Told when providers come or go ([`Fields::follow`]), by owner.
+    followers: RwLock<Vec<(Arc<str>, Arc<dyn Fn() + Send + Sync>)>>,
 }
 
 impl Fields {
@@ -131,17 +133,49 @@ impl Fields {
     }
 
     pub fn register(&self, owner: &str, provider: Arc<dyn FieldProvider>) {
-        let mut providers = self.providers.write();
-        providers.push((owner.into(), provider));
-        self.changed();
+        {
+            let mut providers = self.providers.write();
+            providers.push((owner.into(), provider));
+            self.changed();
+        }
+        self.tell();
     }
 
     pub fn unregister_owner(&self, owner: &str) {
-        let mut providers = self.providers.write();
-        let before = providers.len();
-        providers.retain(|(o, _)| &**o != owner);
-        if providers.len() != before {
-            self.changed();
+        self.followers.write().retain(|(o, _)| &**o != owner);
+        let changed = {
+            let mut providers = self.providers.write();
+            let before = providers.len();
+            providers.retain(|(o, _)| &**o != owner);
+            let changed = providers.len() != before;
+            if changed {
+                self.changed();
+            }
+            changed
+        };
+        if changed {
+            self.tell();
+        }
+    }
+
+    /// Call `told` whenever providers come or go (a plugin turned on or
+    /// off): what asked may be answered otherwise now, as what a place
+    /// shows of a folder that the folder-icons plugin answered. Called on
+    /// the thread that turned the plugin, no lock of these held: start
+    /// work there, never wait for it. Withdrawn with its owner.
+    pub fn follow(&self, owner: &str, told: impl Fn() + Send + Sync + 'static) {
+        self.followers.write().push((owner.into(), Arc::new(told)));
+    }
+
+    fn tell(&self) {
+        let followers: Vec<_> = self
+            .followers
+            .read()
+            .iter()
+            .map(|(_, told)| Arc::clone(told))
+            .collect();
+        for told in followers {
+            told();
         }
     }
 
@@ -930,6 +964,28 @@ mod tests {
         fields.unregister_owner("test");
         assert!(!fields.knows("test.words"));
         assert!(fields.revision() > revision);
+    }
+
+    /// What follows the providers is told as one comes and as one goes,
+    /// and goes with its owner (`Fields::follow`).
+    #[test]
+    fn followers_are_told_as_providers_come_and_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fields = Fields::new(crate::cache::Cache::new(tmp.path()).namespace("fields"));
+        let told = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&told);
+        fields.follow("places", move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        fields.register("test", Arc::new(Words(Arc::new(AtomicUsize::new(0)))));
+        assert_eq!(told.load(Ordering::SeqCst), 1, "one came");
+        fields.unregister_owner("test");
+        assert_eq!(told.load(Ordering::SeqCst), 2, "it went");
+        fields.unregister_owner("nobody");
+        assert_eq!(told.load(Ordering::SeqCst), 2, "nothing went");
+        fields.unregister_owner("places");
+        fields.register("test", Arc::new(Words(Arc::new(AtomicUsize::new(0)))));
+        assert_eq!(told.load(Ordering::SeqCst), 2, "gone with its owner");
     }
 
     // Pipes are made with mknodat, Linux's alone here (ADR-035).

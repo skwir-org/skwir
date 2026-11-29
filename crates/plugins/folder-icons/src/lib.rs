@@ -1,6 +1,8 @@
 //! A folder's own icon (ADR-156): read from the folder's `.directory`, as
-//! Dolphin keeps it ([`skwir_core::folder_icon`]), into
-//! [`keys::ICON`], which every view draws in place of the theme's folder;
+//! Dolphin keeps it ([`directory`]), into [`keys::ICON`], which every
+//! view draws in place of the theme's folder, and answered for a
+//! `.directory` through `App::fields`, which the places ask for the
+//! folders the sidebar lists: this plugin is the file's one reader;
 //! changed through Change Icon…, one plan with one undoable step per
 //! folder, chosen among the folder icons the icon theme in use offers
 //! (`folder-cloud`, `folder-git`…) or a picture of the user's.
@@ -8,14 +10,21 @@
 //! A theme's name is kept rather than a picture's path where one is
 //! chosen: the theme draws it at every size (the sidebar's rows, the
 //! grid's tiles) and in its own colors, and follows when the theme does.
+//!
+//! Linux's alone for now (ADR-035): Windows and macOS keep a folder's
+//! icon their own way (a `desktop.ini`, Finder's), and have no icon theme
+//! to choose from; there the commands say so (`system::not_yet_words`).
 
+mod directory;
+
+use std::ffi::OsStr;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use skwir_core::app::App;
 use skwir_core::command::{Invocation, Outcome, Topic};
 use skwir_core::entry::{Entry, FileId, Provenance, Value, keys};
-use skwir_core::folder_icon;
+use skwir_core::fields::FieldProvider;
 use skwir_core::form::{Answer, Field, Form, Kind};
 use skwir_core::metadata::MetadataProvider;
 use skwir_core::op::{Change, EntryArg, EntryRef, Operation, Plan, StepContext, StepStatus};
@@ -27,6 +36,7 @@ use skwir_core::workspace::PaneId;
 
 const ID: &str = "folder-icons";
 const KIND: &str = "set_folder_icon";
+const PUT_BACK: &str = "put_back_folder_directory";
 
 /// The field of the form that holds the icon chosen.
 const ICON_FIELD: &str = "icon";
@@ -52,8 +62,15 @@ impl Plugin for FolderIconsPlugin {
         Some(Group::TagsNotes)
     }
     fn register(&self, app: &App) {
-        app.metadata.register(ID, Arc::new(Provider));
+        // Read and offered on Linux alone (ADR-035); the commands are
+        // everywhere, saying elsewhere that it is not there yet.
+        if HERE {
+            app.metadata
+                .register(ID, Arc::new(Provider { app: app.weak() }));
+            app.fields.register(ID, Arc::new(IconField));
+        }
         app.ops.register::<SetFolderIcon>(ID);
+        app.ops.register::<PutBack>(ID);
         app.commands
             .register::<SetArgs, _>(
                 ID,
@@ -78,6 +95,9 @@ impl Plugin for FolderIconsPlugin {
             ),
             choose,
         );
+        if !HERE {
+            return;
+        }
         app.registry.menus.add(
             ID,
             MenuItem {
@@ -97,16 +117,28 @@ impl Plugin for FolderIconsPlugin {
     }
 }
 
-/// Fills [`keys::ICON`] for the folders of a batch from their `.directory`.
-struct Provider;
+/// Fills [`keys::ICON`] for the folders of a batch from their `.directory`:
+/// one read in each folder shown. On a remote, as its thumbnails are read
+/// (`App::shows_thumbnail`, a `.directory` read being [`directory::LIMIT`]
+/// at most): where they are not, each would be a round trip to the server
+/// for every folder listed (docs/invariants/remote.md).
+struct Provider {
+    app: Weak<App>,
+}
 
 impl MetadataProvider for Provider {
     fn id(&self) -> &'static str {
         ID
     }
     fn fill(&self, dir: &Path, entries: &mut [Entry]) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        if !app.shows_thumbnail(&dir.join(directory::FILE), Some(directory::LIMIT)) {
+            return;
+        }
         for e in entries.iter_mut().filter(|e| e.is_dir()) {
-            if let Some(icon) = folder_icon::read(&dir.join(&e.name)) {
+            if let Some(icon) = directory::read(&dir.join(&e.name)) {
                 e.metadata.set(
                     keys::ICON,
                     Value::Text(Arc::from(icon.as_str())),
@@ -115,6 +147,47 @@ impl MetadataProvider for Provider {
             }
         }
     }
+}
+
+/// A `.directory`'s icon, for `App::fields`: what the places ask of the
+/// folders the sidebar lists, kept by the file's identity, so a file
+/// changed is read again. Answers nothing with the plugin off.
+struct IconField;
+
+impl FieldProvider for IconField {
+    fn id(&self) -> &'static str {
+        ID
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::ICON]
+    }
+    fn accepts(&self, key: &str, name: &OsStr) -> bool {
+        key == keys::ICON && name == directory::FILE
+    }
+    fn read(
+        &self,
+        _key: &str,
+        path: &Path,
+        _cancel: &skwir_core::CancelToken,
+    ) -> anyhow::Result<Option<Value>> {
+        let text = skwir_core::fs::file::read_regular_text(path, directory::LIMIT)?;
+        Ok(directory::icon_in(&text).map(|icon| Value::Text(Arc::from(icon.as_str()))))
+    }
+}
+
+/// Whether a folder's own icon is offered on this system: Linux's alone
+/// for now (ADR-035). A constant, so every system compiles the same code.
+const HERE: bool = cfg!(target_os = "linux");
+
+/// Elsewhere than on Linux: what a command says (ADR-035).
+fn not_here() -> anyhow::Error {
+    skwir_core::system::not_yet_words(words!(
+        folder_icons_not_yet = "A folder's own icon is not available on { $system } yet",
+        system = skwir_core::system::named(),
+        note =
+            "Why Change Icon… did nothing. system: the operating system's name (Windows, macOS)."
+    ))
+    .into()
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -170,6 +243,9 @@ fn plan_for(refs: Vec<EntryRef>, icon: Option<&str>) -> Plan {
 }
 
 fn set_plan(app: &App, a: SetArgs) -> anyhow::Result<Plan> {
+    if !HERE {
+        return Err(not_here());
+    }
     let icon = kept(a.icon);
     if let Some(icon) = &icon
         && icon.contains(['\n', '\r'])
@@ -185,11 +261,21 @@ fn set_plan(app: &App, a: SetArgs) -> anyhow::Result<Plan> {
 /// `folder_icons.choose`: the form asked on a worker, the plan applied once
 /// answered.
 fn choose(a: ChooseArgs, app: &App) -> anyhow::Result<Outcome> {
+    if !HERE {
+        return Err(not_here());
+    }
     let refs = app.targets(a.pane, a.entries)?;
     let weak = app.weak();
     let cancel = app.lifetime().child();
+    // The form reads the folder's icon now: in the folder's lane, as a
+    // folder on a server that stopped answering waits for good (ADR-077).
+    let lane = refs
+        .first()
+        .map_or(skwir_core::scheduler::Lane::SHARED, |r| {
+            skwir_core::fs::reach::lane(&r.path)
+        });
     app.scheduler.spawn_in(
-        skwir_core::scheduler::Lane::SHARED,
+        lane,
         skwir_core::scheduler::Priority::Visible,
         "folder_icons.choose",
         cancel.clone(),
@@ -223,7 +309,7 @@ enum Chosen {
 /// the form: on a worker.
 fn ask(app: &App, refs: &[EntryRef], cancel: &skwir_core::CancelToken) -> Option<Chosen> {
     let now = match refs {
-        [one] => folder_icon::read(&one.path),
+        [one] => directory::read(&one.path),
         _ => None,
     };
     let picture_now = now.as_deref().filter(|n| Path::new(n).is_absolute());
@@ -319,7 +405,7 @@ fn from_typed(typed: &str) -> std::path::PathBuf {
 
 /// Give one folder the icon `to`, or the theme's back for `None`: its
 /// `.directory` written, the file removed where nothing else is left in
-/// it. Its inverse gives back the icon it had.
+/// it. Its inverse ([`PutBack`]) puts the file back as it found it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SetFolderIcon {
     entry: EntryRef,
@@ -330,17 +416,69 @@ impl skwir_core::op::Kind for SetFolderIcon {
     const KIND: &'static str = KIND;
 }
 
-impl SetFolderIcon {
-    /// What the folder's `.directory` holds now: empty for none.
-    fn current(folder: &Path) -> std::io::Result<String> {
-        match skwir_core::fs::file::read_regular_text(
-            &folder.join(folder_icon::FILE),
-            folder_icon::LIMIT,
-        ) {
-            Ok(text) => Ok(text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-            Err(e) => Err(e),
-        }
+/// What `folder`'s `.directory` holds now, byte for byte: `None` for no
+/// such file.
+fn bytes_in(folder: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match skwir_core::fs::file::read_regular(&folder.join(directory::FILE), directory::LIMIT) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// `bytes` as text: empty for none; an error where they are not UTF-8.
+fn text_of(bytes: Option<&[u8]>) -> std::io::Result<String> {
+    String::from_utf8(bytes.unwrap_or_default().to_vec())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// Write `bytes` as `folder`'s `.directory`, as they are, or remove it for
+/// `None`.
+fn write_back(folder: &Path, bytes: Option<&[u8]>) -> std::io::Result<()> {
+    let target = folder.join(directory::FILE);
+    match bytes {
+        Some(bytes) => skwir_core::notes::raw::replace(&target, bytes),
+        None => match std::fs::remove_file(&target) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// The step's conflict where the `.directory` could not be read.
+fn unreadable(e: std::io::Error) -> StepStatus {
+    StepStatus::Conflict {
+        reason: words!(
+            folder_icons_unreadable = "{ $name } could not be read: { $error }",
+            name = Name(directory::FILE.to_owned()),
+            error = Words::of_error(e.into()),
+            note = "Why a step that sets a folder's icon cannot run. name: the .directory file. error: what went wrong."
+        ),
+    }
+}
+
+/// The folder a step acts on, or why it cannot.
+fn folder_of(entry: &EntryRef) -> Result<std::path::PathBuf, StepStatus> {
+    let path = entry
+        .resolve()
+        .map_err(|e| StepStatus::Conflict { reason: e.words() })?;
+    if !path.is_dir() {
+        return Err(StepStatus::Conflict {
+            reason: words!(
+                folder_icons_not_folder = "{ $name } is no folder",
+                name = Name::of(&path),
+                note = "Why a step that sets a folder's icon cannot run."
+            ),
+        });
+    }
+    Ok(path)
+}
+
+/// Tell what shows `folder` to read it again: the folder is shown by what
+/// holds it, whose watch sees nothing of a file written inside it.
+fn changed(ctx: &StepContext, folder: &Path) {
+    if let Some(parent) = folder.parent() {
+        ctx.changed_beside(parent);
     }
 }
 
@@ -396,55 +534,94 @@ impl skwir_core::op::Effect for SetFolderIcon {
         }
     }
     fn check(&self, _ctx: &StepContext) -> StepStatus {
-        let path = match self.entry.resolve() {
-            Ok(path) => path,
-            Err(e) => return StepStatus::Conflict { reason: e.words() },
+        let folder = match folder_of(&self.entry) {
+            Ok(folder) => folder,
+            Err(status) => return status,
         };
-        if !path.is_dir() {
-            return StepStatus::Conflict {
-                reason: words!(
-                    folder_icons_not_folder = "{ $name } is no folder",
-                    name = Name::of(&path),
-                    note = "Why a step that sets a folder's icon cannot run."
-                ),
-            };
-        }
-        match Self::current(&path) {
-            Ok(text) if folder_icon::icon_in(&text) == self.to => StepStatus::AlreadyDone,
+        match bytes_in(&folder).and_then(|bytes| text_of(bytes.as_deref())) {
+            Ok(text) if directory::icon_in(&text) == self.to => StepStatus::AlreadyDone,
             Ok(_) => StepStatus::Pending { reversible: true },
-            Err(e) => StepStatus::Conflict {
-                reason: words!(
-                    folder_icons_unreadable = "{ $name } could not be read: { $error }",
-                    name = Name(folder_icon::FILE.to_owned()),
-                    error = Words::of_error(e.into()),
-                    note = "Why a step that sets a folder's icon cannot run. name: the .directory file. error: what went wrong."
-                ),
-            },
+            Err(e) => unreadable(e),
         }
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let folder = self.entry.resolve()?;
-        let text = Self::current(&folder)?;
-        let before = folder_icon::icon_in(&text);
-        let target = folder.join(folder_icon::FILE);
-        let written = folder_icon::with_icon(&text, self.to.as_deref());
-        if written.is_empty() {
-            match std::fs::remove_file(&target) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-                _ => {}
-            }
-        } else {
-            skwir_core::notes::raw::replace(&target, written.as_bytes())?;
-        }
-        // The folder is shown by what holds it, whose watch sees nothing
-        // of a file written inside it: read there again.
-        if let Some(parent) = folder.parent() {
-            ctx.changed_beside(parent);
-        }
-        Ok(Some(Box::new(SetFolderIcon {
+        let was = bytes_in(&folder)?;
+        let text = text_of(was.as_deref())?;
+        let written = directory::with_icon(&text, self.to.as_deref());
+        let left = (!written.is_empty()).then(|| written.into_bytes());
+        write_back(&folder, left.as_deref())?;
+        changed(ctx, &folder);
+        Ok(Some(Box::new(PutBack {
             entry: self.entry.clone(),
-            to: before,
+            icon: directory::icon_in(&text),
+            was,
+            left,
         })))
+    }
+}
+
+/// The inverse of [`SetFolderIcon`]: the folder's `.directory` put back
+/// byte for byte as the step found it (`was`; `None`, there was none),
+/// where the file is still as the step left it (`left`). Changed since,
+/// by Dolphin or by hand, only the icon goes back (`icon`), what was
+/// written since kept. Its own inverse sets the icon the step had set.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct PutBack {
+    entry: EntryRef,
+    was: Option<Vec<u8>>,
+    left: Option<Vec<u8>>,
+    icon: Option<String>,
+}
+
+impl skwir_core::op::Kind for PutBack {
+    const KIND: &'static str = PUT_BACK;
+}
+
+impl PutBack {
+    /// The step that undoes this one: the icon the step had set, again.
+    fn again(&self) -> SetFolderIcon {
+        SetFolderIcon {
+            entry: self.entry.clone(),
+            to: text_of(self.left.as_deref())
+                .ok()
+                .and_then(|text| directory::icon_in(&text)),
+        }
+    }
+}
+
+impl skwir_core::op::Effect for PutBack {
+    fn file(&self) -> Option<FileId> {
+        Some(self.entry.id)
+    }
+    fn describe(&self) -> Change {
+        skwir_core::op::Effect::describe(&SetFolderIcon {
+            entry: self.entry.clone(),
+            to: self.icon.clone(),
+        })
+    }
+    fn check(&self, _ctx: &StepContext) -> StepStatus {
+        let folder = match folder_of(&self.entry) {
+            Ok(folder) => folder,
+            Err(status) => return status,
+        };
+        match bytes_in(&folder) {
+            Ok(now) if now == self.was => StepStatus::AlreadyDone,
+            Ok(_) => StepStatus::Pending { reversible: true },
+            Err(e) => unreadable(e),
+        }
+    }
+    fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        let folder = self.entry.resolve()?;
+        let now = bytes_in(&folder)?;
+        if now == self.left {
+            write_back(&folder, self.was.as_deref())?;
+        } else {
+            let written = directory::with_icon(&text_of(now.as_deref())?, self.icon.as_deref());
+            write_back(&folder, (!written.is_empty()).then_some(written.as_bytes()))?;
+        }
+        changed(ctx, &folder);
+        Ok(Some(Box::new(self.again())))
     }
 }
 
@@ -466,7 +643,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("a b");
         std::fs::create_dir(&folder).unwrap();
-        let file = folder.join(folder_icon::FILE);
+        let file = folder.join(directory::FILE);
         std::fs::write(&file, "[Dolphin]\nViewMode=1\n").unwrap();
         let entry = EntryRef::from_path(&folder).unwrap();
         let ctx = StepContext::detached();
@@ -479,7 +656,7 @@ mod tests {
             StepStatus::Pending { .. }
         ));
         let undo = skwir_core::op::Effect::apply(&set, &ctx).unwrap().unwrap();
-        assert_eq!(folder_icon::read(&folder).as_deref(), Some("folder-cloud"));
+        assert_eq!(directory::read(&folder).as_deref(), Some("folder-cloud"));
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
@@ -490,12 +667,61 @@ mod tests {
             StepStatus::AlreadyDone
         ));
         undo.apply(&ctx).unwrap();
-        assert_eq!(folder_icon::read(&folder), None);
+        assert_eq!(directory::read(&folder), None);
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             "[Dolphin]\nViewMode=1\n",
             "what Dolphin wrote is kept"
         );
+    }
+
+    /// Undo puts the file back as it was, byte for byte: KDE's
+    /// `Icon[$e]` and Windows' line ends included.
+    #[test]
+    fn undo_puts_the_file_back_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(directory::FILE);
+        let was = "[Desktop Entry]\r\nIcon[$e]=~/x.svg\r\n\r\n[Dolphin]\r\nViewMode=1\r\n";
+        std::fs::write(&file, was).unwrap();
+        let entry = EntryRef::from_path(dir.path()).unwrap();
+        let ctx = StepContext::detached();
+        let set = SetFolderIcon {
+            entry,
+            to: Some("folder-git".into()),
+        };
+        let undo = skwir_core::op::Effect::apply(&set, &ctx).unwrap().unwrap();
+        assert_eq!(directory::read(dir.path()).as_deref(), Some("folder-git"));
+        let redo = undo.apply(&ctx).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), was);
+        redo.apply(&ctx).unwrap();
+        assert_eq!(directory::read(dir.path()).as_deref(), Some("folder-git"));
+    }
+
+    /// Changed since the step, the file keeps what was written since; the
+    /// icon alone goes back.
+    #[test]
+    fn undo_after_another_change_puts_back_the_icon_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(directory::FILE);
+        std::fs::write(&file, "[Desktop Entry]\nIcon=folder-red\n").unwrap();
+        let entry = EntryRef::from_path(dir.path()).unwrap();
+        let ctx = StepContext::detached();
+        let undo = skwir_core::op::Effect::apply(
+            &SetFolderIcon {
+                entry,
+                to: Some("folder-git".into()),
+            },
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        text.push_str("\n[Dolphin]\nViewMode=2\n");
+        std::fs::write(&file, &text).unwrap();
+        undo.apply(&ctx).unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(directory::icon_in(&now).as_deref(), Some("folder-red"));
+        assert!(now.contains("ViewMode=2"), "what was written since is kept");
     }
 
     #[test]
@@ -512,8 +738,8 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert!(dir.path().join(folder_icon::FILE).exists());
+        assert!(dir.path().join(directory::FILE).exists());
         undo.apply(&ctx).unwrap();
-        assert!(!dir.path().join(folder_icon::FILE).exists());
+        assert!(!dir.path().join(directory::FILE).exists());
     }
 }

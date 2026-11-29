@@ -257,8 +257,7 @@ impl Group {
                     "GPS tracks on maps, 3D models and prints, circuit boards"
             ),
             Group::TagsNotes => words!(
-                plugins_group_tags_notes_line =
-                    "Tag, rate and comment files, as photo applications and TagSpaces do"
+                plugins_group_tags_notes_line = "Tag, rate and comment files, as photo applications and TagSpaces do, and give folders icons of their own"
             ),
             Group::Remote => words!(
                 plugins_group_remote_line = "Servers, cloud remotes, phones and cameras as folders"
