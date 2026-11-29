@@ -1267,16 +1267,26 @@ pub struct Pane {
     /// Folders the Folders pane had open, waiting for the user to open the
     /// one above them (a drive's, a server's, ADR-154, 10): opened then.
     waiting: Vec<PathBuf>,
+    /// The folders opened in place for an agent's call, not listed yet:
+    /// each is opened as that call (`App::open_expanded`), whenever it is
+    /// (a walk goes on at the pumps after the call). Taken as it opens.
+    opened_as: HashMap<Location, crate::permissions::Privacy>,
+    /// The agent's call the walk taken now goes on for (`advance_walks`):
+    /// what it opens and releases is that call's.
+    walking_as: Option<crate::permissions::Privacy>,
 }
 
 /// A walk of the Folders pane down to a folder (ADR-154): the root holding
 /// it, then each folder on the way, opened in place as the listing of the
 /// one above has it; the last selected (the folder the files show) or
 /// opened in place (as it was left).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub(crate) struct Walk {
     pub(crate) to: PathBuf,
     pub(crate) select: bool,
+    /// The agent's call it goes on for, queued in that call or released by
+    /// a folder that call opened: what it opens is opened as that call.
+    pub(crate) asked_by: Option<crate::permissions::Privacy>,
 }
 
 /// What of `waiting` opening `folder` in place releases (ADR-154, 10), and
@@ -2308,6 +2318,8 @@ impl Pane {
             folders: false,
             walks: Vec::new(),
             waiting: Vec::new(),
+            opened_as: HashMap::new(),
+            walking_as: None,
         }
     }
 
@@ -3696,6 +3708,35 @@ impl Pane {
             .collect()
     }
 
+    /// `unopened`, each with the agent's call it is to be opened as, if
+    /// one opened it in place (taken: opened once as that call).
+    pub(crate) fn take_unopened(&mut self) -> Vec<(Location, Option<crate::permissions::Privacy>)> {
+        self.unopened()
+            .into_iter()
+            .map(|location| {
+                let asker = self.opened_as.remove(&location);
+                (location, asker)
+            })
+            .collect()
+    }
+
+    /// Close `location`, opened in place for an agent's call that may not
+    /// open it: shown open, it would be listed as the user's own at the
+    /// next opening of what is unopened.
+    pub(crate) fn refused_in_place(&mut self, location: &Location) {
+        self.close_where(|o| &o.location == location);
+        // The agent's walks through it end there; what it released of the
+        // folders kept from the last start waits again, for the user.
+        let Some(path) = location.path() else {
+            return;
+        };
+        let (through, rest): (Vec<Walk>, Vec<Walk>) = std::mem::take(&mut self.walks)
+            .into_iter()
+            .partition(|w| w.asked_by.is_some() && w.to.starts_with(&path));
+        self.walks = rest;
+        self.wait_for(through.into_iter().filter(|w| !w.select).map(|w| w.to));
+    }
+
     /// Every listing the pane holds: whether companions are shown changed.
     pub(crate) fn companions_changed(&mut self) {
         self.listing.companions_changed();
@@ -4567,6 +4608,15 @@ impl Pane {
                 None => return false,
             }
         };
+        // Opened for an agent's call (a walk it asked, its `expand`), it
+        // is opened as that call, and so is what it releases.
+        let asker = self
+            .walking_as
+            .clone()
+            .or_else(crate::permissions::agent_call);
+        if let Some(asker) = &asker {
+            self.opened_as.insert(location.clone(), asker.clone());
+        }
         // What the Folders pane had open below it on its volume, waiting
         // for it.
         if self.folders
@@ -4574,8 +4624,11 @@ impl Pane {
         {
             let (below, rest) = released_by(std::mem::take(&mut self.waiting), &folder);
             self.waiting = rest;
-            self.walks
-                .extend(below.into_iter().map(|to| Walk { to, select: false }));
+            self.walks.extend(below.into_iter().map(|to| Walk {
+                to,
+                select: false,
+                asked_by: asker.clone(),
+            }));
         }
         self.expanded.push(Opened {
             location,
@@ -4594,7 +4647,11 @@ impl Pane {
             self.walks.retain(|w| !w.select);
         }
         if !self.walks.iter().any(|w| w.to == to && w.select == select) {
-            self.walks.push(Walk { to, select });
+            self.walks.push(Walk {
+                to,
+                select,
+                asked_by: crate::permissions::agent_call(),
+            });
         }
     }
 
@@ -4639,7 +4696,10 @@ impl Pane {
         let mut opened = std::collections::HashSet::new();
         let mut left = Vec::new();
         for walk in std::mem::take(&mut self.walks) {
-            match self.walk(&walk, &mut opened) {
+            self.walking_as.clone_from(&walk.asked_by);
+            let walked = self.walk(&walk, &mut opened);
+            self.walking_as = None;
+            match walked {
                 Walked::Wait => left.push(walk),
                 Walked::Rootless if !walk.select => self.waiting.push(walk.to),
                 // The folder the files show, not reached: the tree marks

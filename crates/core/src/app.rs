@@ -4190,12 +4190,21 @@ impl App {
     /// Open the listings of the folders `pane` opened in place that are not
     /// open yet. Opening only enqueues, like `open_location`.
     pub fn open_expanded(&self, pane: PaneId) {
-        let missing = match self.workspace.read().pane(pane) {
-            Some(p) => p.unopened(),
+        let missing = match self.workspace.write().pane_mut(pane) {
+            Some(p) => p.take_unopened(),
             None => return,
         };
-        for location in missing {
-            match self.open_for(pane, &location) {
+        for (location, asker) in missing {
+            // Opened for an agent's call (a walk of the Folders pane goes on
+            // after it): opened as that call, which checks what it opens.
+            let agents = asker.is_some();
+            let opened = match asker {
+                Some(asker) => {
+                    crate::permissions::as_agent(asker, || self.open_for(pane, &location))
+                }
+                None => self.open_for(pane, &location),
+            };
+            match opened {
                 Ok(open) => {
                     let listing = self.new_listing(&location);
                     let mut ws = self.workspace.write();
@@ -4205,7 +4214,14 @@ impl App {
                         p.add_kept(open, listing, order);
                     }
                 }
-                Err(error) => tracing::warn!(%location, "cannot open in place: {error:#}"),
+                Err(error) => {
+                    tracing::warn!(%location, "cannot open in place: {error:#}");
+                    // Refused to an agent: closed, not opened later as the
+                    // user's.
+                    if agents && let Some(p) = self.workspace.write().pane_mut(pane) {
+                        p.refused_in_place(&location);
+                    }
+                }
             }
         }
     }
@@ -6270,18 +6286,10 @@ mod builtin {
                 let window = a
                     .window
                     .unwrap_or_else(|| app.workspace.read().active_window_id());
-                let folder = a.folder.as_ref().map(|f| f.0.as_path());
-                // The walk goes on at the pumps after this call, where
-                // nothing checks what it opens as an agent's: every folder
-                // on the way is checked now, as opening each in this call
-                // would be (commands.md: what an agent's call opens).
-                if let (Some(folder), Some(privacy)) = (folder, crate::permissions::agent_call()) {
-                    let mut check = privacy.checker();
-                    for on_the_way in folder.ancestors() {
-                        check.admits(on_the_way)?;
-                    }
-                }
-                app.reveal_in_folders(window, folder);
+                // An agent's walk goes on at the pumps after its call,
+                // opening each folder on the way as that call
+                // (`Pane::walk_to`, `App::open_expanded`).
+                app.reveal_in_folders(window, a.folder.as_ref().map(|f| f.0.as_path()));
                 Ok(Outcome::Done)
             },
         )
