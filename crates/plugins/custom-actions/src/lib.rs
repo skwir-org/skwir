@@ -150,6 +150,10 @@ struct State {
     /// The types the desktop knows, read on a worker once: what the types
     /// field offers as it is typed.
     known: std::sync::OnceLock<Vec<String>>,
+    /// Each action's submenu and its icon as the list last held them, by
+    /// id: which changed tells whose icon the submenu takes
+    /// (`keep_submenu_icons`). `None` before the list was first read.
+    submenu_icons: parking_lot::Mutex<Option<std::collections::HashMap<String, (String, String)>>>,
 }
 
 impl Default for State {
@@ -160,6 +164,7 @@ impl Default for State {
             source: RecordSource::new(FOUND_LIST, "", "", ""),
             dirs: None,
             known: std::sync::OnceLock::new(),
+            submenu_icons: parking_lot::Mutex::new(None),
         }
     }
 }
@@ -187,6 +192,94 @@ impl State {
 
     /// The menus' items and the command's forms, made from what may run
     /// as it stands, in place of those before.
+    /// A submenu's icon is the submenu's: every action naming one of the
+    /// user's submenus holds the same. One changed in an action's form
+    /// (its submenu the same) is the submenu's now; else the first held
+    /// stays it, which an action put in the submenu takes. Where actions
+    /// differ, the list is written again so (on a worker, the next change
+    /// finding it alike).
+    fn keep_submenu_icons(&self, app: &App) {
+        let Some(toml::Value::Array(mut records)) = app.settings.get::<toml::Value>(ACTIONS_KEY)
+        else {
+            return;
+        };
+        let text = |record: &toml::Value, key: &str| {
+            record
+                .get(key)
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
+        let held: Vec<(String, String, String)> = records
+            .iter()
+            .map(|record| {
+                (
+                    text(record, "id"),
+                    text(record, "submenu"),
+                    text(record, "submenu_icon"),
+                )
+            })
+            .collect();
+        let mut seen = self.submenu_icons.lock();
+        let own = |submenu: &str| {
+            !submenu.is_empty() && skwir_core::settings::submenu_of(submenu).is_none()
+        };
+        let mut chosen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+        if let Some(before) = seen.as_ref() {
+            for (id, submenu, icon) in &held {
+                // Changed in a form: given or taken off where it was, or
+                // given as it was put in the submenu (one put there with
+                // none takes the submenu's).
+                let changed = match before.get(id) {
+                    Some((was_in, was)) if was_in == submenu => was != icon,
+                    _ => !icon.is_empty(),
+                };
+                if own(submenu) && changed {
+                    chosen.entry(submenu.as_str()).or_insert(icon.as_str());
+                }
+            }
+        }
+        for (_, submenu, icon) in &held {
+            if own(submenu) && !icon.is_empty() {
+                chosen.entry(submenu.as_str()).or_insert(icon.as_str());
+            }
+        }
+        let mut rewritten = false;
+        for (record, (_, submenu, icon)) in records.iter_mut().zip(&held) {
+            let wanted = if own(submenu) {
+                chosen.get(submenu.as_str()).copied().unwrap_or_default()
+            } else {
+                ""
+            };
+            if wanted != icon
+                && let Some(table) = record.as_table_mut()
+            {
+                if wanted.is_empty() {
+                    table.remove("submenu_icon");
+                } else {
+                    table.insert("submenu_icon".into(), wanted.into());
+                }
+                rewritten = true;
+            }
+        }
+        *seen = Some(
+            records
+                .iter()
+                .map(|record| {
+                    (
+                        text(record, "id"),
+                        (text(record, "submenu"), text(record, "submenu_icon")),
+                    )
+                })
+                .collect(),
+        );
+        drop(seen);
+        if rewritten {
+            app.settings.set(ACTIONS_KEY, toml::Value::Array(records));
+        }
+    }
+
     fn publish(&self, app: &App) {
         let actions = self.all(app);
         // The plugin's items are put in place whole: its own among them.
@@ -386,7 +479,7 @@ impl Plugin for CustomActionsPlugin {
                 LIST,
                 words!(custom_actions_list = "List the custom actions"),
                 words!(
-                    custom_actions_list_description = "The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, operation, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` (a name of yours, or `@` and the id of one the menu has: `@open_with`) and whether it is `enabled`"
+                    custom_actions_list_description = "The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, operation, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` (a name of yours, or `@` and the id of one the menu has: `@open_with`), its `icon` and its submenu's (`submenu_icon`), each one of Skwir's own by name (`archive`) or `theme:` and a name of the desktop's icon theme, and whether it is `enabled`"
                 ),
                 move |_, app| Ok(Outcome::Value(listed(&state.all(app)))),
             )
@@ -476,6 +569,7 @@ impl Plugin for CustomActionsPlugin {
                 )
                 .keeps();
         }
+        self.state.keep_submenu_icons(app);
         self.state.publish(app);
         self.state.read_others(app);
     }
@@ -484,6 +578,9 @@ impl Plugin for CustomActionsPlugin {
             .iter()
             .any(|key| [ACTIONS_KEY, HIDDEN_KEY, OFF_KEY].contains(&key.as_str()))
         {
+            if keys.iter().any(|key| key == ACTIONS_KEY) {
+                self.state.keep_submenu_icons(app);
+            }
             self.state.publish(app);
             self.state.source.changed();
         }
@@ -653,6 +750,8 @@ fn listed(actions: &[Action]) -> serde_json::Value {
                     "ends": if a.keeps_terminal { "keep" } else { "close" },
                     "group": stored(&a.group, &Group::ALL, &values::GROUP),
                     "submenu": a.submenu,
+                    "icon": a.icon.as_ref().map(skwir_core::registry::Icon::named),
+                    "submenu_icon": a.submenu_icon.as_ref().map(skwir_core::registry::Icon::named),
                     "enabled": a.enabled,
                 })
             })
@@ -763,6 +862,16 @@ fn setting(state: &Arc<State>) -> SettingSpec {
         ),
     ];
     let fields = vec![
+        // Drawn inside Name: the icon beside the name it shows.
+        RecordField::icon(
+            "icon",
+            words!(
+                custom_actions_field_icon = "Icon",
+                note = "The button at the start of a custom action's Name: the icon its menu shows beside it, none by default."
+            ),
+            Words::default(),
+        )
+        .inside("label"),
         RecordField::text(
             "label",
             words!(custom_actions_field_label = "Name", note = "A custom action's name, as its menu shows it."),
@@ -891,6 +1000,17 @@ fn setting(state: &Arc<State>) -> SettingSpec {
             ],
         )
         .of_menu_groups(|value| action::Group::of(value).map(action::Group::order)),
+        // Drawn inside Submenu while it names one of the user's: its icon.
+        RecordField::icon(
+            "submenu_icon",
+            words!(
+                custom_actions_field_submenu_icon = "Submenu icon",
+                note = "The button at the start of a custom action's Submenu, while it names one of the user's: the icon the submenu shows, the same for every action in it."
+            ),
+            Words::default(),
+        )
+        .inside("submenu")
+        .shown_when_written("submenu"),
         RecordField::text(
             "submenu",
             words!(custom_actions_field_submenu = "Submenu", note = "The submenu a custom action is in, named by the user."),

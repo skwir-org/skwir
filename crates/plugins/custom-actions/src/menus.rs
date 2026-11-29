@@ -72,8 +72,25 @@ fn submenu(name: &str) -> Submenu {
 /// The items of the actions on, in the list's order: each in the context
 /// menu, and a file's in the preview's too.
 pub fn items(actions: &[Action]) -> Vec<MenuItem> {
+    // A submenu of the user's shows the icon its actions give it, the
+    // first's (the list keeps them alike).
+    let mut submenu_icons: std::collections::HashMap<&str, &skwir_core::registry::Icon> =
+        std::collections::HashMap::new();
+    for action in actions.iter().filter(|a| a.enabled) {
+        if let (Some(name), Some(icon)) = (&action.submenu, &action.submenu_icon) {
+            submenu_icons.entry(name.as_str()).or_insert(icon);
+        }
+    }
+    let submenu_of = |name: &str| {
+        let made = submenu(name);
+        match submenu_icons.get(name) {
+            Some(icon) if skwir_core::settings::submenu_of(name).is_none() => made.with_icon(icon),
+            _ => made,
+        }
+    };
     let mut items = Vec::new();
     for action in actions.iter().filter(|a| a.enabled) {
+        let icon = action.icon.as_ref().map(skwir_core::registry::Icon::named);
         let title = Words::name_alone(action.label.clone());
         let invocation = Invocation::new(crate::RUN).with("action", action.id.as_str());
         let mut item = MenuItem::new(
@@ -84,8 +101,9 @@ pub fn items(actions: &[Action]) -> Vec<MenuItem> {
             invocation,
         )
         .when(&when(action));
+        item.icon.clone_from(&icon);
         if let Some(name) = &action.submenu {
-            item = item.submenu(submenu(name));
+            item = item.submenu(submenu_of(name));
         }
         items.push(item);
         if let Some(shown) = when_shown(action) {
@@ -96,8 +114,9 @@ pub fn items(actions: &[Action]) -> Vec<MenuItem> {
             if !shown.is_empty() {
                 item = item.when(&shown);
             }
+            item.icon.clone_from(&icon);
             if let Some(name) = &action.submenu {
-                item = item.submenu(submenu(name));
+                item = item.submenu(submenu_of(name));
             }
             items.push(item);
         }
@@ -173,6 +192,8 @@ mod tests {
             keeps_terminal: false,
             group: Group::Make,
             submenu: None,
+            icon: None,
+            submenu_icon: None,
             enabled: true,
             from: None,
         }

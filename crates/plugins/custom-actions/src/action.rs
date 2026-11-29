@@ -1,6 +1,7 @@
 //! A custom action as its record says it, read and checked.
 
 use crate::others::Manager;
+use skwir_core::registry::Icon;
 use skwir_core::words;
 use skwir_core::words::{Named, Words};
 use skwir_platform::exec::Line;
@@ -169,6 +170,11 @@ pub struct Action {
     pub keeps_terminal: bool,
     pub group: Group,
     pub submenu: Option<String>,
+    /// The icon its row shows: none by default.
+    pub icon: Option<Icon>,
+    /// The icon its submenu shows, one of the user's: the same in every
+    /// action naming it, the list keeps them so (`State::keep_submenu_icons`).
+    pub submenu_icon: Option<Icon>,
     pub enabled: bool,
     /// The file manager that keeps it (ADR-152, 7), `None` for one of the
     /// user's: named beside it in the palette, and what its runs are told
@@ -282,6 +288,8 @@ impl Action {
             keeps_terminal,
             group,
             submenu,
+            icon: Icon::read(text("icon")),
+            submenu_icon: Icon::read(text("submenu_icon")),
             enabled: record
                 .get("enabled")
                 .and_then(toml::Value::as_bool)

@@ -169,8 +169,13 @@ fn made(
     shown: (Applies, Count, Vec<String>),
     runs: Runs,
     submenu: Option<String>,
+    icon: Option<String>,
 ) -> Found {
     let (applies, count, types) = shown;
+    // Its file manager's icon, a name of the desktop's theme; a path or
+    // anything else is left (a theme looks a path up as that file).
+    let icon =
+        icon.and_then(|name| skwir_core::registry::Icon::read(&format!("theme:{}", name.trim())));
     let action = Line::imported(exec)
         .map_err(Words::of_error)
         .and_then(|line| {
@@ -227,6 +232,8 @@ fn made(
                 // A name of its file manager's, never the id of one of the
                 // menu's (`@Tools` is kept as `@@Tools`).
                 submenu: submenu.map(|name| skwir_core::settings::submenu_typed(&name)),
+                icon,
+                submenu_icon: None,
                 enabled: true,
                 from: Some(manager),
             })
@@ -400,6 +407,10 @@ fn dolphin(path: &Path) -> Vec<Found> {
                 (applies, count, types),
                 Runs::Background,
                 submenu.clone(),
+                groups
+                    .get(&format!("Desktop Action {name}"))
+                    .and_then(|a| a.get("Icon"))
+                    .cloned(),
             )
         })
         .collect()
@@ -540,6 +551,7 @@ fn nemo(path: &Path) -> Option<Found> {
         (applies, count, types),
         runs,
         None,
+        action.get("Icon-Name").cloned(),
     ))
 }
 
@@ -704,6 +716,7 @@ fn thunar(path: &Path) -> Vec<Found> {
             (applies, count, types),
             Runs::Background,
             child("submenu").filter(|s| !s.is_empty()),
+            child("icon").filter(|s| !s.is_empty()),
         ));
     }
     found
@@ -736,6 +749,7 @@ fn nautilus(dir: &Path) -> Vec<Found> {
             (Applies::Both, Count::Any, Vec::new()),
             Runs::Background,
             submenu,
+            None,
         ));
     };
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -826,7 +840,7 @@ mod tests {
         let menus = dirs.data.join("kio/servicemenus");
         write(
             &menus.join("convert.desktop"),
-            "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;backup;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n\n[Desktop Action backup]\nName=Back up\nExec=true %F \"$HOME/Backups\" '$1' \"\\\\$ kept\"\n",
+            "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;backup;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nIcon=transform-scale\nExec=true %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n\n[Desktop Action backup]\nName=Back up\nExec=true %F \"$HOME/Backups\" '$1' \"\\\\$ kept\"\n",
             true,
         );
         // One of the same name in KDE's older folder, holding an action
@@ -849,7 +863,7 @@ mod tests {
         let actions = dirs.data.join("nemo/actions");
         write(
             &actions.join("count.nemo_action"),
-            "[Nemo Action]\nName=Count lines\nExec=wc -l %F\nSelection=m\nExtensions=txt;md;\n",
+            "[Nemo Action]\nName=Count lines\nIcon-Name=accessories-text-editor\nExec=wc -l %F\nSelection=m\nExtensions=txt;md;\n",
             false,
         );
         write(
@@ -870,7 +884,7 @@ mod tests {
         );
         write(
             &dirs.config.join("Thunar/uca.xml"),
-            "<?xml version=\"1.0\"?>\n<actions>\n<action><name>Edit in GIMP</name><unique-id>1-1</unique-id><command>true %F</command><patterns>*</patterns><image-files/><directories/></action>\n<action><name>Here</name><unique-id>2-2</unique-id><command>true %d</command><patterns>*</patterns><other-files/></action>\n<action><name>Texts</name><unique-id>3-3</unique-id><command>wc %f</command><patterns>*.txt;*.md</patterns><text-files/><range>1-1</range></action>\n<action><name>Open Terminal Here</name><unique-id>4-4</unique-id><command>skwir-no-such-exo-open --working-directory %f --launch TerminalEmulator</command><patterns>*</patterns><directories/></action>\n<action><name>First</name><unique-id>5-5</unique-id><command>true %f</command><patterns>*</patterns><other-files/></action>\n<action><name>Pair</name><unique-id>6-6</unique-id><command>true %u</command><patterns>*</patterns><other-files/><range>2-*</range></action>\n</actions>\n",
+            "<?xml version=\"1.0\"?>\n<actions>\n<action><icon>/usr/share/icons/gimp.png</icon><name>Edit in GIMP</name><unique-id>1-1</unique-id><command>true %F</command><patterns>*</patterns><image-files/><directories/></action>\n<action><name>Here</name><unique-id>2-2</unique-id><command>true %d</command><patterns>*</patterns><other-files/></action>\n<action><name>Texts</name><unique-id>3-3</unique-id><command>wc %f</command><patterns>*.txt;*.md</patterns><text-files/><range>1-1</range></action>\n<action><name>Open Terminal Here</name><unique-id>4-4</unique-id><command>skwir-no-such-exo-open --working-directory %f --launch TerminalEmulator</command><patterns>*</patterns><directories/></action>\n<action><name>First</name><unique-id>5-5</unique-id><command>true %f</command><patterns>*</patterns><other-files/></action>\n<action><name>Pair</name><unique-id>6-6</unique-id><command>true %u</command><patterns>*</patterns><other-files/><range>2-*</range></action>\n</actions>\n",
             false,
         );
         let scripts = dirs.data.join("nautilus/scripts");
@@ -913,6 +927,11 @@ mod tests {
 
         let small = get("Make smaller").unwrap();
         assert_eq!(small.id, "dolphin:convert#small");
+        // Its file manager's icon, a name of the desktop's theme.
+        assert_eq!(
+            small.icon,
+            Some(skwir_core::registry::Icon::Theme("transform-scale".into()))
+        );
         assert_eq!(
             (small.applies, small.types.clone()),
             (
@@ -949,6 +968,12 @@ mod tests {
 
         let count = get("Count lines").unwrap();
         assert_eq!(
+            count.icon,
+            Some(skwir_core::registry::Icon::Theme(
+                "accessories-text-editor".into()
+            ))
+        );
+        assert_eq!(
             (count.applies, count.count, count.types.clone()),
             (
                 Applies::Files,
@@ -970,6 +995,7 @@ mod tests {
 
         let gimp = get("Edit in GIMP").unwrap();
         assert_eq!(gimp.id, "thunar:1-1");
+        assert_eq!(gimp.icon, None, "a path is no theme's name");
         assert_eq!(
             (gimp.applies, gimp.types.clone()),
             (Applies::Both, vec!["image".into(), "folder".into()])

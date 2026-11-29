@@ -1149,3 +1149,119 @@ fn a_command_line_says_what_it_runs_or_why_it_cannot() {
     assert!(refused.ends_with("is not installed"), "{refused}");
     assert!(say("a 'b %F", &[]).is_err());
 }
+
+/// A submenu's icon is the submenu's: given in one action's form, every
+/// action naming it holds it; one put in the submenu takes it; taken off
+/// in one, gone from all. An action's own icon, and the submenu's, show
+/// in the menu; none shows by default.
+#[test]
+fn a_submenu_s_icon_is_the_same_in_every_action_naming_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    let icons = |app: &App| -> Vec<(String, String)> {
+        let Some(toml::Value::Array(records)) = app.settings.get::<toml::Value>(ACTIONS_KEY) else {
+            return Vec::new();
+        };
+        records
+            .iter()
+            .map(|r| {
+                let text = |key: &str| {
+                    r.get(key)
+                        .and_then(toml::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                (text("id"), text("submenu_icon"))
+            })
+            .collect()
+    };
+    let a = |icon: &str| {
+        record(
+            "a1",
+            "Play",
+            "true %F",
+            &[
+                ("submenu", "Media"),
+                ("submenu_icon", icon),
+                ("icon", "play"),
+            ],
+        )
+    };
+    let b = |icon: &str| {
+        record(
+            "b2",
+            "Cut",
+            "true %F",
+            &[("submenu", "Media"), ("submenu_icon", icon)],
+        )
+    };
+    let c = record("c3", "Alone", "true %F", &[]);
+    with_actions(&app, &plugin, vec![a("music"), b(""), c.clone()]);
+    assert_eq!(
+        icons(&app),
+        [
+            ("a1".into(), "music".into()),
+            ("b2".into(), "music".into()),
+            ("c3".into(), String::new())
+        ]
+    );
+
+    // Changed in the second's form: the submenu's now, the first's too.
+    with_actions(
+        &app,
+        &plugin,
+        vec![a("music"), b("theme:folder-music"), c.clone()],
+    );
+    assert_eq!(icons(&app)[0].1, "theme:folder-music");
+
+    // One put in the submenu takes its icon.
+    let d = record("d4", "Join", "true %F", &[("submenu", "Media")]);
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            a("theme:folder-music"),
+            b("theme:folder-music"),
+            c.clone(),
+            d,
+        ],
+    );
+    assert_eq!(icons(&app)[3].1, "theme:folder-music");
+
+    // The menu shows the action's icon and the submenu's; none by default.
+    let items = app.registry.menus.all();
+    let of = |title: &str| {
+        items
+            .iter()
+            .find(|i| i.menu == "context" && i.title.english() == title)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(of("Play").icon.as_deref(), Some("play"));
+    assert_eq!(
+        of("Play").submenu.and_then(|s| s.icon).as_deref(),
+        Some("theme:folder-music")
+    );
+    assert_eq!(of("Alone").icon, None);
+
+    // Taken off in one: gone from all.
+    let records = vec![
+        a(""),
+        b("theme:folder-music"),
+        c,
+        record(
+            "d4",
+            "Join",
+            "true %F",
+            &[("submenu", "Media"), ("submenu_icon", "theme:folder-music")],
+        ),
+    ];
+    with_actions(&app, &plugin, records);
+    assert!(
+        icons(&app).iter().all(|(_, icon)| icon.is_empty()),
+        "{:?}",
+        icons(&app)
+    );
+}

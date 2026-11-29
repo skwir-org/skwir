@@ -68,6 +68,9 @@ custom_actions_field_group = Menu group
 # What the choice of a custom action's group of the menu means: each choice names the menu's first items in it.
 custom_actions_field_group_description = The part of the menu it stands in, among the items named.
 
+# The button at the start of a custom action's Name: the icon its menu shows beside it, none by default.
+custom_actions_field_icon = Icon
+
 # A custom action's name, as its menu shows it.
 custom_actions_field_label = Name
 
@@ -91,6 +94,9 @@ custom_actions_field_submenu = Submenu
 
 # What a custom action's submenu is: one the user names, shared by the actions naming it, or one the menu already has (Open With).
 custom_actions_field_submenu_description = One of yours, where actions naming it meet, or one the menu has.
+
+# The button at the start of a custom action's Submenu, while it names one of the user's: the icon the submenu shows, the same for every action in it.
+custom_actions_field_submenu_icon = Submenu icon
 
 # What the field of a custom action's submenu shows while empty: it is in none.
 custom_actions_field_submenu_placeholder = None
@@ -250,7 +256,7 @@ custom_actions_line_writing = Writing
 
 custom_actions_list = List the custom actions
 
-custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, operation, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` (a name of yours, or `@` and the id of one the menu has: `@open_with`) and whether it is `enabled`
+custom_actions_list_description = The custom actions that may run, in their order, yours first, then those other file managers keep: each one's `id`, `label`, command `line`, what it `applies` to (files, folders, both, here), `count` (any, one, several), `types`, how it `runs` (background, operation, terminal, output), what its terminal does once it `ends` (close, keep), menu `group`, `submenu` (a name of yours, or `@` and the id of one the menu has: `@open_with`), its `icon` and its submenu's (`submenu_icon`), each one of Skwir's own by name (`archive`) or `theme:` and a name of the desktop's icon theme, and whether it is `enabled`
 
 # An error in a custom action's command, which is for files or folders. %F and %f are field codes: keep them as written.
 custom_actions_names_no_files = the command names no files: add %F for all of them, or %f to run it once for each
