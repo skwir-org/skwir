@@ -4954,6 +4954,22 @@ impl Pane {
         })
     }
 
+    /// The folder what is asked of it happens in (a paste, a new folder, a
+    /// terminal, a command of the folder's background): the one it shows,
+    /// and in the Folders pane, which shows its roots, the folder under its
+    /// cursor, else its one row selected (ADR-154, 7).
+    pub fn works_in(&self) -> Option<Location> {
+        if !self.folders {
+            return self.location().cloned();
+        }
+        let at = self.selection.cursor.or_else(|| {
+            let mut chosen = self.selection.iter();
+            let one = chosen.next()?;
+            chosen.next().is_none().then_some(one)
+        })?;
+        self.leads_to(at)
+    }
+
     /// How many opened folders deep entry `id` is: 0 for the shown
     /// listing's own entries.
     pub fn depth(&self, id: EntryId) -> usize {

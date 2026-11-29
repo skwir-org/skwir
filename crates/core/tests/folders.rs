@@ -281,3 +281,40 @@ fn a_root_hidden_from_its_own_menu() {
         Some(false)
     );
 }
+
+/// What the Folders pane is asked to make or paste goes in the folder under
+/// its cursor (ADR-154, 7): it shows its roots, which are no folder, and
+/// the folder its selection is in is the one above.
+#[test]
+fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    app.reveal_in_folders(window, Some(&dir.path().join("a")));
+    wait(&app, pane, "the walk to a", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "a")
+    });
+    let a = dir.path().join("a");
+    assert_eq!(app.pane_dir(pane).expect("a folder"), a);
+    assert_eq!(app.work_dir(pane).expect("a folder"), a, "not its parent");
+    let made = plan(
+        &app,
+        "mkdir",
+        serde_json::json!({ "name": "l'été 2", "pane": pane }),
+    );
+    apply(&app, &made);
+    assert!(a.join("l'été 2").is_dir(), "made under the cursor");
+    // Its root's row leads to the root's folder.
+    let row = skwir_core::roots::row_id("disk");
+    app.dispatch(&Invocation::with_args(
+        "select",
+        &serde_json::json!({ "ids": [row], "pane": pane }),
+    ))
+    .expect("select");
+    assert_eq!(app.pane_dir(pane).expect("the root"), dir.path());
+}

@@ -362,6 +362,9 @@ pub struct Asked {
     pub pane: PaneId,
     selection: Arc<Selection>,
     location: Option<Location>,
+    /// The folder it works in (`Pane::works_in`): the one shown, the
+    /// Folders pane's under its cursor (ADR-154, 7).
+    works_in: Option<Location>,
 }
 
 thread_local! {
@@ -4427,19 +4430,22 @@ impl App {
         self.workspace.read().pane(pane)?.location().cloned()
     }
 
-    /// The directory a pane shows (as `pane_location` reads it), or an
-    /// error a command can return as is.
+    /// The directory a pane works in (`Pane::works_in`: the one it shows;
+    /// the Folders pane's under its cursor, ADR-154, 7), as it stood when a
+    /// command running as asked was asked of it, or an error a command can
+    /// return as is.
     pub fn pane_dir(&self, pane: PaneId) -> anyhow::Result<PathBuf> {
         if let Some(asked) = asked_now().filter(|asked| asked.pane == pane) {
             return asked
-                .location
+                .works_in
                 .as_ref()
                 .and_then(Location::path)
                 .ok_or_else(|| no_directory().into());
         }
         let ws = self.workspace.read();
         let p = ws.pane(pane).ok_or_else(no_pane)?;
-        p.location()
+        p.works_in()
+            .as_ref()
             .and_then(Location::path)
             .ok_or_else(|| no_directory().into())
     }
@@ -4456,13 +4462,15 @@ impl App {
             pane,
             selection: Arc::new(p.map(|p| p.selection.clone()).unwrap_or_default()),
             location: p.and_then(|p| p.location().cloned()),
+            works_in: p.and_then(crate::workspace::Pane::works_in),
         }
     }
 
     /// The folder work on `pane` happens in (a terminal, a command): the
-    /// one it shows, else, for a search or the shelf, the one holding the
-    /// selected entries (the nearest folder they share). An error a
-    /// command can return as is when there is neither.
+    /// one it shows (the Folders pane's under its cursor, `pane_dir`),
+    /// else, for a search or the shelf, the one holding the selected
+    /// entries (the nearest folder they share). An error a command can
+    /// return as is when there is neither.
     pub fn work_dir(&self, pane: PaneId) -> anyhow::Result<PathBuf> {
         if let Ok(dir) = self.pane_dir(pane) {
             return Ok(dir);

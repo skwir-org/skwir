@@ -234,6 +234,8 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     ("f2", "ui.rename_prompt", Some("pane single !restores")),
     // Into the folder shown, like Ctrl+V: a search or the shelf has none.
     ("secondary-shift-n", "ui.mkdir_prompt", Some("pane folder")),
+    // In the Folders pane, in the folder under the cursor (ADR-154, 7).
+    ("secondary-shift-n", "ui.mkdir_prompt", Some("pane folders")),
     // A new place where the location makes them (a tag's: a tag in it).
     ("secondary-shift-n", "ui.create_here", Some("pane creates")),
     ("secondary-l", "ui.focus_address", None),

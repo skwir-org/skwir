@@ -437,6 +437,8 @@ const BINDINGS: &[(&str, &str, Option<&str>)] = &[
     // Into the folder shown, or a place that takes files (a tag gives
     // them itself): a search has neither.
     ("secondary-v", "clipboard_paste", Some("pane folder|drops")),
+    // In the Folders pane, into the folder under the cursor (ADR-154, 7).
+    ("secondary-v", "clipboard_paste", Some("pane folders")),
     ("secondary-z", "undo", None),
     ("secondary-shift-z", "redo", None),
     ("ctrl-y", "redo", None),
@@ -492,6 +494,20 @@ fn copy_path() -> Words {
     words!(
         ops_basic_menu_copy_path = "Copy Path",
         note = "A context menu's item: copies the file's path (or the folder's) as text."
+    )
+}
+
+fn paste_item() -> Words {
+    words!(
+        ops_basic_menu_paste = "Paste",
+        note = "A context menu's item, on a folder's background: puts what was cut or copied in the folder."
+    )
+}
+
+fn new_folder_item() -> Words {
+    words!(
+        ops_basic_menu_new_folder = "New Folder",
+        note = "A context menu's item, on a folder's background: makes a folder in it, asking its name."
     )
 }
 
@@ -594,23 +610,33 @@ fn menu() -> Vec<MenuRow> {
         // The folder's own menu, on its background: Paste puts what was cut or
         // copied in the folder shown, never in a file right-clicked.
         (
-            words!(
-                ops_basic_menu_paste = "Paste",
-                note = "A context menu's item, on a folder's background: puts what was cut or copied in the folder."
-            ),
+            paste_item(),
             "clipboard_paste",
             Some("empty folder|drops"),
             130,
             "paste",
         ),
+        // In the Folders pane, the folder right-clicked's own: what is pasted
+        // or made goes in the folder under the cursor (ADR-154, 7).
+        (
+            paste_item(),
+            "clipboard_paste",
+            Some("folders single"),
+            130,
+            "paste",
+        ),
         // The folder's own menu, on its background.
         (
-            words!(
-                ops_basic_menu_new_folder = "New Folder",
-                note = "A context menu's item, on a folder's background: makes a folder in it, asking its name."
-            ),
+            new_folder_item(),
             "ui.mkdir_prompt",
             Some("empty folder"),
+            300,
+            "folder-plus",
+        ),
+        (
+            new_folder_item(),
+            "ui.mkdir_prompt",
+            Some("folders single"),
             300,
             "folder-plus",
         ),
