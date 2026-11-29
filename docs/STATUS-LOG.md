@@ -25510,3 +25510,54 @@ out, passed too.
 **Not checked:** a dialog's picture in a window (its lookup is
 unit-tested); macOS and Windows (compiled only); the reporter has not
 tried it.
+
+## 2026-11-29, afternoon: the review's choices, built
+
+The user chose as recommended for the five points the night's review
+left (PLAN, "Review fixes since 0.7.2"), and asked for the signal a
+waiting save lacked; built once issue #20 had landed (4abea07f), two
+agents at once, each step a commit of its own:
+
+- **A read-only settings file keeps `core.later_plugins`** (PG-1,
+  0c776428; ADR-153 amended): a later version's additions decided in
+  memory at each start, against the `core.plugins_known` declared,
+  nothing written; recorded by the first start that can write. Tested
+  with a 0444 file over four starts, then a writable one.
+- **A folder open under one root moves to another opened** (FP-4,
+  03f15521, 63d5a7cc; ADR-154 amended): `Pane::expand` moves it with
+  what is open inside and folds the other copy, in every pane (a tag's
+  place whose folders hold each other had it too); a reveal moves it,
+  folders reopened from the last session open under the copy the user
+  opened (R4-1). Seen on headless sway: `/` → … → a folder → Documents,
+  then Home's disclosure moved it with Documents open; back again; a
+  double click in the files moved it under Home.
+- **A found action's palette entry names its file manager** (CA-11,
+  2983e767; ADR-152 amended): "Run “Count Lines” (Nemo)", the menus'
+  labels as written; two of the user's own that would read alike
+  refused, saying why; `Action::from` in place of `told`, Nautilus's
+  variables to Nautilus's scripts alone. Seen on headless sway: a
+  Thunar's and a Nemo's "Count Lines", two palette lines.
+- **No secret read for a record added** (R3B-4, db450432): an edit
+  alone reads the one it replaces.
+- **A save's end told to who waits** (348b1fb0): `Settings::wait_saved`
+  on a condition each save notifies as it ends, in place of e2fe82d0's
+  10 ms look.
+- **An SMB share's `._` files stay the system's** (R3A-3, 388fa657,
+  ADR-028): the safe rule kept until checked on a Mac.
+- Their three new messages drafted in French, Italian and Simplified
+  Chinese (88deebf2).
+
+A fresh reader of the commits made two findings: R4-1 (above, fixed)
+and R4-2 (two found actions of one file manager and one label still
+read alike: PLAN, What is left).
+
+**Checked:** per step, rustfmt, clippy `-D warnings` and the tests of
+the crates touched (core's also for Windows and macOS), each new test
+failing without its change; skwir-ui's two keyring tests in a private
+gnome-keyring; at the end, on 63d5a7cc: `just lint-all` green, the
+default members' tests 4,574 passed, 43 skipped, and the media helper's
+16 (on 88deebf2).
+
+**Not checked:** a real Home Manager link; KeePassXC; the Settings
+form's refusal of two alike actions in a window (its check is tested
+through `settings.apply`); `release-check`.

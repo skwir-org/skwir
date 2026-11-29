@@ -1320,11 +1320,14 @@ record no list could mend), all fixed (b6f14451..7b9916c1). Two readers
 of those made 11, two medium (a kept folder refused to an agent
 forgotten; a copied record claiming a secret it had not), fixed
 (87fa3201..e2fe82d0, the last a record saved as Settings closed, found
-meanwhile). Left, for the user's choice: a read-only settings file
-and `core.later_plugins` (PG-1), the same folder open under two roots
-(FP-4), two actions that read alike in the palette (CA-11), which
-volumes keep a Mac's attributes of their own (R3A-3), and whether a
-save reads the secret it replaces (R3B-4); below, under the features.
+meanwhile). Left for the user's choice, then chosen as recommended
+and built the next afternoon (0c776428..): a read-only settings file
+keeps `core.later_plugins` (PG-1); a folder open under one root moves
+to another opened (FP-4); a found action's palette entry names its file
+manager, two of the user's that would read alike refused (CA-11); a
+Mac's SMB shares keep their `._` files the system's (R3A-3, kept); no
+secret read for a record being added (R3B-4); and a save's end told to
+who waits for it, in place of a loop that looked.
 The drafts of the night's words are in French, Italian and Simplified
 Chinese (ed856e12). Checks in `docs/STATUS-LOG.md` (2026-11-29, night).
 
@@ -1545,10 +1548,7 @@ reopening its folders with `ui.folders_reopen_everywhere`; the folders
 on the way to one shown inside a hidden folder shown, dimmed, while
 hidden files are not; the drafts of its words in French, Italian and
 Simplified Chinese (drafted 2026-11-29); tried on Windows (Wine) and
-macOS; `a11y-check`; the same folder open under two roots at once (`/`
-and Home, both roots by default: one place only today; for the user,
-FP-4: recommended, opening it moves it there with what is open inside);
-folders opened in place on a server read again when the window comes
+macOS; `a11y-check`; folders opened in place on a server read again when the window comes
 back (`refresh_remote` reads only what a pane shows, not the Tree view's
 nor this pane's folders, since 2026-10-29); the roots' rows sent under
 their lock (3f04723a) have no test of the race.
@@ -1563,11 +1563,10 @@ on Linux 2026-11-29 and seen in a window; amended as built). Left:
 - the release notes saying current users who never chose a plugin are
   asked once, and that the Plugins page is by group;
 - a group's lack naming its package once the packages are split;
-- for the user (PG-1): where the settings file cannot be written (Home
-  Manager), a later version's plugins are never decided, so a declared
-  `core.later_plugins = false` does not keep them off (recommended:
-  decide them in memory at each start while the file cannot be
-  written);
+- where the settings file cannot be written (Home Manager), a later
+  version's additions held off in memory are marked New at every start
+  until a start that can write records them (PG-1, 0c776428); tried
+  with a read-only file, not a Home Manager link;
 - `plugins_toggle`'s `a_group_switched_off_withdraws_its_plugins_without_a_trace`
   failed once under a whole run's load (2026-11-29: with Maps and models
   switched off the app held the tags plugin's sidebar place, the app
@@ -1599,10 +1598,9 @@ helper may start it is to be settled).
 - other file managers' actions: their names in the reader's language
   (`Name[fr]`), Nemo's and Thunar's own codes (left out), and their list
   in Settings looked at in a window;
-- two actions whose palette entries read alike (one in Open With and one
-  outside it, or two file managers' of one name): for the user (CA-11;
-  recommended: a found action's entry names its file manager, and two of
-  the user's that would read alike refused);
+- two found actions of one file manager with one label in one submenu
+  (Thunar's and Nemo's files allow it) still read alike in the palette
+  (R4-2): the file manager named tells others apart, not those;
 - Windows: kept open in a terminal, the command line goes inside
   PowerShell's encoded command, about 2.7 times its length, so a `%F`
   over a few hundred paths fails where the same action closed with its
@@ -1612,15 +1610,13 @@ helper may start it is to be settled).
   (a423886b), never tried against a server that stopped answering;
 - a secret forgotten in a form deleted from a real keyring (the test
   window has none);
-- for the user (R3B-4): a Save that changes a record's secret reads the
-  one it replaces first, to put it back if the record is not kept, so a
-  keyring confirming each read (KeePassXC's option) asks once more
-  (recommended: read only for a record edited, never one added);
+- an edit's Save that changes a secret reads the one it replaces, to
+  put it back if the record is not kept: a keyring confirming each read
+  (KeePassXC's option) asks once more there, not for a record added
+  (db450432); KeePassXC itself not tried;
 - a record the keyring answers after Settings closed waits for a save
-  under way by looking every 10 ms, 5 s at most, then is refused and
-  said (e2fe82d0): core has no signal for a save ended
-  (`Settings::wait_saved`, a condition notified as one ends, would
-  replace the loop).
+  under way (`Settings::wait_saved`, 348b1fb0), 5 s at most; another
+  save begun between that wait and its own is refused and said.
 
 **A file's preview from a terminal** (ADR-151, built 2026-11-25:
 `skwir view`, `skw`; amended 2026-11-26: a Skwir running shows the files
