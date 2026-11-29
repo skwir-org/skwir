@@ -320,13 +320,13 @@ fn carried(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<Opt
         }
         Runs::Output => {
             let task = app.tasks.start(working(asked), cancel.clone());
-            output(asked, runs, &told, &task)
+            output(app, asked, runs, &told, &task)
                 .map(Some)
                 .map_err(|error| stopped(asked, &task, error))
         }
         Runs::Operation => {
             let task = app.tasks.start(working(asked), cancel.clone());
-            until_ended(asked, &runs, &told, &task)
+            until_ended(app, asked, &runs, &told, &task)
                 .map(|()| None)
                 .map_err(|error| stopped(asked, &task, error))
         }
@@ -392,6 +392,7 @@ fn at_once() -> usize {
 /// failing stops none of the others; it is said once all ended, with how
 /// many did.
 fn until_ended(
+    app: &App,
     asked: &Asked,
     runs: &[Vec<OsString>],
     told: &[(&'static str, OsString)],
@@ -413,6 +414,11 @@ fn until_ended(
             let Some(argv) = runs.get(at) else {
                 return;
             };
+            // Each start waits for the folder to answer, in its lane: a
+            // server that stopped answering since holds no thread here.
+            if reached(app, &asked.dir, cancel).is_err() {
+                return;
+            }
             if let Err(error) = run_to_end(&asked.dir, argv, told, cancel) {
                 if cancel.is_cancelled() {
                     return;
@@ -426,6 +432,8 @@ fn until_ended(
             }
         }
     };
+    // Before a thread more is started for its runs.
+    reached(app, &asked.dir, cancel)?;
     std::thread::scope(|scope| {
         let worker = &worker;
         let started = (0..at_once().min(total))
@@ -466,6 +474,47 @@ fn until_ended(
 /// more does not (131,072 in all). Larger pages allow more: the smallest
 /// stands for every system.
 const ONE_VARIABLE: usize = 32 * 4096;
+
+/// Wait until the folder `dir` answers, where it is on a remote
+/// (`fs::reach`), asked by a job of its lane: a server that stopped
+/// answering holds that job (a lane runs two of its jobs at once), never a
+/// thread of its own, as the start that follows would, a child's `chdir`
+/// holding its parent until its program starts. The wait ends at once
+/// once `cancel` is: Cancel in Activity stops it there. On this machine,
+/// at once.
+fn reached(app: &App, dir: &Path, cancel: &CancelToken) -> anyhow::Result<()> {
+    use std::sync::mpsc::RecvTimeoutError;
+    if skwir_core::fs::reach::of(dir).is_none() {
+        return Ok(());
+    }
+    let (answered, answer) = std::sync::mpsc::channel::<bool>();
+    let stopped = answered.clone();
+    let _hook = cancel.on_cancel(move || {
+        let _ = stopped.send(false);
+    });
+    let asked = dir.to_path_buf();
+    app.scheduler.spawn_in(
+        skwir_core::fs::reach::lane(dir),
+        skwir_core::scheduler::Priority::Visible,
+        "custom-actions.reached",
+        cancel.clone(),
+        move || {
+            // Whatever it found: what starts there says what is wrong.
+            let _ = std::fs::metadata(&asked);
+            let _ = answered.send(true);
+        },
+    );
+    loop {
+        match answer.recv_timeout(Duration::from_secs(1)) {
+            Ok(true) => return Ok(()),
+            Err(RecvTimeoutError::Timeout) if !cancel.is_cancelled() => {}
+            // Never while the hook holds its end; were it let go of, start.
+            Err(RecvTimeoutError::Disconnected) if !cancel.is_cancelled() => return Ok(()),
+            // Told by the hook, or a look found it cancelled.
+            Ok(false) | Err(_) => anyhow::bail!("cancelled"),
+        }
+    }
+}
 
 /// What an action's runs are told beside their arguments (`Action::told`):
 /// Nautilus's variables, as Nautilus sets them for its scripts, each path
@@ -680,6 +729,7 @@ fn ended_with(status: std::process::ExitStatus, errors: &str) -> anyhow::Error {
 /// they take until the task is cancelled, and give what they wrote,
 /// joined.
 fn output(
+    app: &App,
     asked: &Asked,
     runs: Vec<Vec<OsString>>,
     told: &[(&'static str, OsString)],
@@ -698,6 +748,7 @@ fn output(
             #[allow(clippy::cast_precision_loss, reason = "a fraction shown")]
             task.went(done as f64 / total as f64);
         }
+        reached(app, &asked.dir, cancel)?;
         let mut command = command_of(program, args, &asked.dir, told);
         // Each run within the bound, its errors too (what it says of its
         // work on the way); what is copied within it in all, counted here:
