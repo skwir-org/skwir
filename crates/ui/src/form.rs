@@ -2585,9 +2585,15 @@ fn list_of(
         }
         let highlighted = chosen_row == Some(row);
         let named = shell.a11y.then(|| SharedString::from(choice.title.clone()));
+        // What it says after its title, heard as it is described once
+        // chosen in its dropdown (`controls::dropdown_aside`).
+        let aside = SharedString::from(choice.aside.clone());
         let item = div()
             // Known by its choice: filtered, another stands at its row.
             .id(crate::elements::known_by("form-option", (at, choice.id)))
+            .when(shell.a11y && !aside.is_empty(), |d| {
+                d.aria_description(aside)
+            })
             .px_2()
             .py_1()
             .mx_1()

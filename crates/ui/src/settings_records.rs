@@ -2153,8 +2153,12 @@ fn record_form(
                     text
                 };
                 // As the dialog's own choices: buttons for a few, a
-                // dropdown for more.
-                if choices.len() <= crate::settings_view::SEGMENTED_MAX {
+                // dropdown for more, or for a value none of them is (a
+                // file's from a newer Skwir), which a row of buttons would
+                // put the first in place of: the dropdown shows it, kept
+                // until another is chosen.
+                let known = choices.iter().any(|c| c.value == value);
+                if known && choices.len() <= crate::settings_view::SEGMENTED_MAX {
                     (Kind::Row { choices }, value)
                 } else {
                     (

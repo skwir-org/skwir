@@ -446,7 +446,9 @@ impl Field {
     }
 
     /// Why `text`, typed in it, is no answer, as words; `None` when it is
-    /// one.
+    /// one. A choice's value none of its choices is passes where it is the
+    /// asker's own, given back as it was given (a record's from a newer
+    /// Skwir, kept until another is chosen).
     pub fn refusal_words(&self, text: &str) -> Option<Words> {
         if text.is_empty() {
             let kept = matches!(self.kind, Kind::Secret { kept: true });
@@ -474,7 +476,9 @@ impl Field {
                 open: false,
             }
             | Kind::Pick { choices }
-            | Kind::Row { choices } => (!choices.iter().any(|c| c.value == text)).then(|| {
+            | Kind::Row { choices } => (text != self.value
+                && !choices.iter().any(|c| c.value == text))
+            .then(|| {
                 crate::words!(
                     form_one_of_choices = "{ $field } is one of its choices",
                     field = self.title.clone(),
@@ -752,6 +756,18 @@ mod tests {
         );
         assert_eq!(
             refused(&form, &values(&[("name", "n"), ("kind", "b2")])).as_deref(),
+            Some("Kind is one of its choices")
+        );
+        // The asker's own value, none of its choices (a newer Skwir's), is
+        // given back as it was given; another is refused still.
+        let mut kept = form.clone();
+        kept.fields[3].value = "teleport".into();
+        assert_eq!(
+            refused(&kept, &values(&[("name", "n"), ("kind", "teleport")])),
+            None
+        );
+        assert_eq!(
+            refused(&kept, &values(&[("name", "n"), ("kind", "b2")])).as_deref(),
             Some("Kind is one of its choices")
         );
     }
