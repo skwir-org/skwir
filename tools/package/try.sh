@@ -370,6 +370,20 @@ else
     esac
     echo "== $distribution: skwir, updated from $previous"
     enter "$update" 0 /tools/package/linux/check.sh tier=skwir ${fonts:+"$fonts"} "channel=$channel"
+    # The packages merged into another are gone, not left installed with
+    # files another package took.
+    for package in skwir-djvulibre skwir-mermaid skwir-math; do
+        case "$distribution" in
+        debian | ubuntu) query="dpkg-query -W -f='\${db:Status-Status}' $package 2>/dev/null | grep -qx installed" ;;
+        fedora) query="rpm -q $package >/dev/null 2>&1" ;;
+        arch) query="pacman -Q $package >/dev/null 2>&1" ;;
+        esac
+        if enter "$update" 0 sh -c "$query"; then
+            echo "$distribution: $package still installed after the update" >&2
+            exit 1
+        fi
+    done
+    echo "ok: $distribution: skwir-djvulibre, skwir-mermaid and skwir-math gone with the update"
     chmod -R u+rwX "$update"
     rm -rf "${update:?}"
 fi
