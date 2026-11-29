@@ -16,8 +16,9 @@
 //! changed, are told as rows added and removed (`App::roots_changed`), never
 //! by opening the location again, so no folder opened under a root folds.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use crossbeam_channel::Receiver;
@@ -205,6 +206,7 @@ impl LocationProvider for Provider {
             window,
             sink,
             events,
+            asked: AtomicU64::new(0),
             rows: Mutex::default(),
         });
         self.live.open.lock().push(Arc::downgrade(&open));
@@ -232,30 +234,50 @@ pub struct Open {
     window: WindowId,
     sink: EventSink,
     events: Receiver<ListingEvent>,
-    /// The rows sent, by id.
-    rows: Mutex<HashMap<EntryId, Root>>,
+    /// How many times what it shows was asked (`show`): each asking's
+    /// ticket, taken before it reads the places.
+    asked: AtomicU64,
+    /// The rows sent.
+    rows: Mutex<Rows>,
+}
+
+/// The rows a roots location sent, and the ticket of the asking they are.
+#[derive(Default)]
+struct Rows {
+    by_id: HashMap<EntryId, Root>,
+    ticket: u64,
 }
 
 impl Open {
     /// Send what changed of the rows: those that came, went or changed.
+    /// Of two askings at once (a pump's and an agent's choice), the one
+    /// begun later stands: an older one read the places before it, and
+    /// what changed after that later one read asks again.
     fn show(&self, app: &App) {
+        let ticket = self.asked.fetch_add(1, Ordering::AcqRel) + 1;
         let now = shown(app, self.window);
         let mut rows = self.rows.lock();
+        if ticket < rows.ticket {
+            return;
+        }
+        rows.ticket = ticket;
+        let shown_now: HashSet<EntryId> = now.iter().map(|r| r.id).collect();
         let gone: Vec<EntryId> = rows
+            .by_id
             .keys()
-            .filter(|id| !now.iter().any(|r| r.id == **id))
+            .filter(|id| !shown_now.contains(id))
             .copied()
             .collect();
         let came: Vec<Entry> = now
             .iter()
-            .filter(|r| rows.get(&r.id) != Some(r))
+            .filter(|r| rows.by_id.get(&r.id) != Some(r))
             .map(entry_of)
             .collect();
         for id in &gone {
-            rows.remove(id);
+            rows.by_id.remove(id);
         }
         for root in now {
-            rows.insert(root.id, root);
+            rows.by_id.insert(root.id, root);
         }
         drop(rows);
         if !gone.is_empty() {
@@ -268,7 +290,7 @@ impl Open {
 
     /// The root of row `id`.
     pub fn root(&self, id: EntryId) -> Option<Root> {
-        self.rows.lock().get(&id).cloned()
+        self.rows.lock().by_id.get(&id).cloned()
     }
 }
 
@@ -308,6 +330,7 @@ impl OpenLocation for Open {
     fn location_of(&self, id: EntryId) -> Option<Location> {
         self.rows
             .lock()
+            .by_id
             .get(&id)
             .map(|root| Location::from_path(&root.folder))
     }

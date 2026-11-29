@@ -617,8 +617,10 @@ pub struct App {
     /// The windows' roots open now (ADR-154), told when the places they
     /// show change.
     roots: Arc<crate::roots::Live>,
-    /// The places' revision the roots were last told of.
-    roots_places: std::sync::atomic::AtomicU64,
+    /// What the roots were last told of: the places' revision, the names
+    /// the user gave them, and what is said (a language), each of which
+    /// changes a root's row.
+    roots_seen: parking_lot::Mutex<Option<(u64, u64, u64)>>,
 }
 
 /// What the rules were made from: the settings' revision and what the
@@ -715,7 +717,7 @@ impl App {
             index_services: config.index_services,
             lifetime,
             roots: Arc::default(),
-            roots_places: std::sync::atomic::AtomicU64::new(u64::MAX),
+            roots_seen: parking_lot::Mutex::new(None),
         });
         app.register_provider("core", Arc::new(PathProvider));
         app.register_provider(
@@ -2426,11 +2428,15 @@ impl App {
     /// since, and their walks taken as far as their listings have their
     /// folders, what they open in place opened.
     fn follow_roots(&self) {
-        let places = self.registry.places.revision();
-        let seen = self
-            .roots_places
-            .swap(places, std::sync::atomic::Ordering::AcqRel);
-        if seen != places {
+        // A place come or gone, a place renamed by the user, another
+        // language: a root's row changes (ADR-154, 3).
+        let now = (
+            self.registry.places.revision(),
+            self.registry.place_titles_revision(),
+            crate::words::revision(),
+        );
+        let seen = self.roots_seen.lock().replace(now);
+        if seen != Some(now) {
             self.roots.changed(self);
         }
         let opened: Vec<PaneId> = self

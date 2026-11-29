@@ -361,3 +361,26 @@ fn an_agent_reveals_in_the_tree_only_what_it_may_open() {
             .is_some_and(|e| e.name_str() == "b")
     });
 }
+
+/// A root renamed in the sidebar is renamed in the tree (ADR-154, 3): the
+/// roots follow the names the user gives places, not only places that
+/// come and go.
+#[test]
+fn a_root_renamed_in_the_sidebar_is_renamed_in_the_tree() {
+    let dir = home_tempdir();
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (_, pane) = folders(&app);
+    assert_eq!(drawn(&app, pane), ["Disk"]);
+    app.registry.set_place_titles(
+        [(
+            ("devices".to_owned(), "disk".to_owned()),
+            "L'été".to_owned(),
+        )]
+        .into(),
+    );
+    wait(&app, pane, "the root renamed", |p| {
+        p.listing.iter().any(|e| e.name_str() == "L'été")
+    });
+    assert_eq!(drawn(&app, pane), ["L'été"]);
+}
