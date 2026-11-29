@@ -1300,6 +1300,34 @@ windows (ADR-145, after what GTK, KDE, COSMIC Files and Windows do); a
 skwir the bus starts reaches no display until it is asked. Checks in
 `docs/STATUS-LOG.md` (2026-11-21).
 
+## Review fixes since 0.7.2 (2026-11-29)
+
+The user asked for the usual review of everything since 0.7.2
+(f616dc9f..d9b05103: custom actions, ADR-152; pull request #18's reveal
+on macOS; a Mac's own `._` files; the Folders pane, ADR-154; plugins in
+groups, ADR-153), once the night's last sessions had finished, then a
+review of the fixes. Six readers made 71 findings, two high: the
+Folders pane read folders on other drives and servers at the start
+whenever `/` was left open, and Open in New Tab, Open in New Window,
+Ctrl+Enter and Show in Folder from the tree acted on the files' selection.
+Five fixers fixed all but four (593b6f42..d5b38b21), and built what
+ADR-154 decided and the pane lacked: Paste and New Folder in the folder
+under the tree's cursor. Three readers of the fixes made 20 more, six
+medium (a program kept open on Windows looked for in the files' folder;
+issue #19's failure back on FUSE and network mounts; Ctrl+E and F5 in
+the tree; a Nautilus script's variables past what one may hold; a copied
+record no list could mend), all fixed (b6f14451..7b9916c1). Two readers
+of those made 11, two medium (a kept folder refused to an agent
+forgotten; a copied record claiming a secret it had not), fixed
+(87fa3201..e2fe82d0, the last a record saved as Settings closed, found
+meanwhile). Left, for the user's choice: a read-only settings file
+and `core.later_plugins` (PG-1), the same folder open under two roots
+(FP-4), two actions that read alike in the palette (CA-11), which
+volumes keep a Mac's attributes of their own (R3A-3), and whether a
+save reads the secret it replaces (R3B-4); below, under the features.
+The drafts of the night's words are in French, Italian and Simplified
+Chinese (ed856e12). Checks in `docs/STATUS-LOG.md` (2026-11-29, night).
+
 ## Review fixes before 0.7.0 (2026-11-25)
 
 The user asked for the usual review rounds over what came since the
@@ -1516,7 +1544,14 @@ kept still names them (`FileId::kept_as`); a drive plugged in later
 reopening its folders with `ui.folders_reopen_everywhere`; the folders
 on the way to one shown inside a hidden folder shown, dimmed, while
 hidden files are not; the drafts of its words in French, Italian and
-Simplified Chinese; tried on Windows (Wine) and macOS; `a11y-check`.
+Simplified Chinese (drafted 2026-11-29); tried on Windows (Wine) and
+macOS; `a11y-check`; the same folder open under two roots at once (`/`
+and Home, both roots by default: one place only today; for the user,
+FP-4: recommended, opening it moves it there with what is open inside);
+folders opened in place on a server read again when the window comes
+back (`refresh_remote` reads only what a pane shows, not the Tree view's
+nor this pane's folders, since 2026-10-29); the roots' rows sent under
+their lock (3f04723a) have no test of the race.
 
 **Plugins in groups, asked once** (ADR-153, accepted 2026-11-28, built
 on Linux 2026-11-29 and seen in a window; amended as built). Left:
@@ -1527,7 +1562,17 @@ on Linux 2026-11-29 and seen in a window; amended as built). Left:
   `just check-cross` passed after it);
 - the release notes saying current users who never chose a plugin are
   asked once, and that the Plugins page is by group;
-- a group's lack naming its package once the packages are split.
+- a group's lack naming its package once the packages are split;
+- for the user (PG-1): where the settings file cannot be written (Home
+  Manager), a later version's plugins are never decided, so a declared
+  `core.later_plugins = false` does not keep them off (recommended:
+  decide them in memory at each start while the file cannot be
+  written);
+- `plugins_toggle`'s `a_group_switched_off_withdraws_its_plugins_without_a_trace`
+  failed once under a whole run's load (2026-11-29: with Maps and models
+  switched off the app held the tags plugin's sidebar place, the app
+  built without that group not yet), then passed alone five times and in
+  the next whole run: why the place came late there is not found.
 
 **Packages by group, in three tiers** (ADR-041 amended 2026-11-28, with
 ADR-040 and ADR-124; not built). Left: all of it: `skwir-minimal`, the
@@ -1552,12 +1597,25 @@ helper may start it is to be settled).
   it ended) and Windows' kept open on PowerShell are compiled and their
   parts tested on Linux, never run (no Mac; Wine has no PowerShell);
 - other file managers' actions: their names in the reader's language
-  (`Name[fr]`), Nautilus's variables (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`
-  and its kin, not set), Thunar's `%f` (one run per file in Skwir, the
-  first file alone in Thunar), Nemo's and Thunar's own codes (left out),
-  and their list in Settings looked at in a window;
+  (`Name[fr]`), Nemo's and Thunar's own codes (left out), and their list
+  in Settings looked at in a window;
+- two actions whose palette entries read alike (one in Open With and one
+  outside it, or two file managers' of one name): for the user (CA-11;
+  recommended: a found action's entry names its file manager, and two of
+  the user's that would read alike refused);
+- Windows: kept open in a terminal, the command line goes inside
+  PowerShell's encoded command, about 2.7 times its length, so a `%F`
+  over a few hundred paths fails where the same action closed with its
+  program runs (PL-7: the arguments carried by the environment instead);
+  the program kept open is looked for as std looks, never run there;
+- an operation's start in a folder on a server checked first in its lane
+  (a423886b), never tried against a server that stopped answering;
 - a secret forgotten in a form deleted from a real keyring (the test
-  window has none).
+  window has none);
+- for the user (R3B-4): a Save that changes a record's secret reads the
+  one it replaces first, to put it back if the record is not kept, so a
+  keyring confirming each read (KeePassXC's option) asks once more
+  (recommended: read only for a record edited, never one added).
 
 **A file's preview from a terminal** (ADR-151, built 2026-11-25:
 `skwir view`, `skw`; amended 2026-11-26: a Skwir running shows the files
@@ -2357,11 +2415,18 @@ carry no DOS attributes but for what Skwir makes.
 **A Mac's own `._` files** (ADR-028 amended, 2026-11-29, issue #19): on
 macOS a copy onto a FAT stick failed for every file with attributes,
 Skwir moving the `._` file the kernel had already moved with the copy.
-Where macOS keeps attributes, a `._x` is now the system's: no operation
-carries it, no copy reads it (`companions::system_keeps_attributes`).
-Left: its test on a FAT image (`crates/core/tests/macos_apple_double.rs`)
-is compiled only; it runs in the full workflow's macOS job, not run yet,
-and the reporter has not tried the fix.
+Where macOS keeps attributes in its own `._` files, a `._x` is now the
+system's: no operation carries it, no copy reads it
+(`companions::system_keeps_attributes`); on a local APFS or HFS+ disk,
+which keeps them itself (`xattr::native_in`), a stray `._x` another
+system left is Skwir's again, its attributes taken in by a copy (the
+review's PL-5, R2PP-2). Left: its tests on a FAT image and the Mac's
+disk (`crates/core/tests/macos_apple_double.rs`) are compiled only;
+they run in the full workflow's macOS job, not run yet, and the
+reporter has not tried the fix. For the user: an SMB share keeping
+attributes as streams counts as the system's too, so a stray `._x`
+there is skipped by a folder copy (R3A-3); counting such a share
+native, macFUSE never, needs a Mac to check smbfs's fallback.
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095); [Grammars and

@@ -25376,3 +25376,95 @@ machine's GStreamer has every set); anything run on macOS or Windows.
 Words in French, Italian and Chinese are drafts.
 Found meanwhile and left to its session: 19 messages of the Folders pane
 (ADR-154) have no draft yet, so `just words --release` warns.
+
+## 2026-11-29, night: a review of everything since 0.7.2, three rounds
+
+On the user's answers before sleeping: once the Folders pane (ADR-154)
+and plugins in groups (ADR-153) were done, a review of everything since
+0.7.2 (f616dc9f..d9b05103, pull request #18's commits included), fixes,
+then a review of the fixes. Clear bugs fixed, what needs the user's
+choice left with options (PLAN, "Review fixes since 0.7.2"). 79 commits
+(593b6f42 to this record), none pushed.
+
+- **First round**: six readers by area (custom actions, platform and
+  macOS, forms and Settings, the Folders pane, plugin groups and the
+  player, what falls between them and the docs) made 71 findings: 2
+  high, about 19 medium, the rest low. The highs: the Folders pane read
+  every folder left open on other drives and servers at the start once
+  `/` was open (2728f90b: released by volume, from the mount table in
+  memory); and the tree's Open in New Tab, Open in New Window,
+  Ctrl+Enter and Show in Folder acted on the files' selection (db289f60).
+  Among the mediums: background custom actions sharing one limit of 16
+  held until their windows closed (96664a67); operations holding their
+  server's lane for their whole run (adfd181d); an agent's action run in
+  a private folder (e2bad515); Thunar's `%f` run once a file and
+  Nautilus scripts told nothing (48c1b982, d839e73b); a program kept open
+  on Windows going through PowerShell's own commands and cmd's reading
+  of `&` (5595162e); Homebrew's programs found but not started on a Mac
+  (34d3a662); a backslash of a Windows path eaten (7651ade7); a stray
+  `._x` on a Mac's own disk lost by a copy (f2f3fec7); a keyring's late
+  answer writing back a stale list (593b6f42); one record of a newer
+  Skwir locking its whole list (c831453e); every command let through
+  above Settings (6070f70b); an agent's `folders.reveal` opening what it
+  may not (0a31d24e); Paste and New Folder missing from the tree, which
+  ADR-154 decided (098fefce). Five fixers, one tree, each step committed
+  once its own clippy and tests passed.
+- **Second round**, of the fixes: three readers, 20 findings, six
+  medium, all fixed (b6f14451..7b9916c1): the program kept open on
+  Windows looked for in the files' folder when not found (now as std
+  looks, else not kept open); issue #19's failure back on FUSE and
+  network mounts (only a local APFS or HFS+ disk counts as keeping its
+  own attributes); Ctrl+E and F5 in the tree (`pane_dir` kept for the
+  folder shown, `App::works_in` for the tree's cursor folder); a
+  Nautilus variable past what one may hold (131,072 bytes measured
+  here); a record copied by hand with its id, which no edit could mend
+  (its own stable id now).
+- **Third round**: two readers, 11 findings, two medium (a kept folder
+  refused to an agent forgotten, 9162ad81; a copied record claiming a
+  secret it had not, 7367c57d), the lows fixed alongside: a record's
+  keyring work in the order asked, a secret unread kept all the same
+  (c40b28ca); found meanwhile, a record the keyring answered after
+  Settings closed was lost, its secret left (e2fe82d0).
+- **Words**: the Folders pane's messages and the night's new ones drafted
+  in French, Italian and Simplified Chinese, three reworded ones
+  redrafted (ed856e12): each language 7,335 of 7,335 translated, drafts.
+
+**Seen in a window** (debug builds on headless sway with Mesa's
+lavapipe, scratch XDG folders, by the fixers): above Settings, Ctrl+T
+opened no tab while a record's form showed; a form's list folding as
+Tab leaves its field, and in the frame Tab moves (a press on Add right
+after no longer chose the list's row); a form scrolled to the field Tab
+reached; a submenu typed `@Work` kept as written and "Open With" joined
+to the menu's own; a newer Skwir's choice shown and kept; from the
+tree, Open in New Tab and Ctrl+Enter opening the tree's folder, Ctrl+F
+searching in the files, Paste and New Folder in the row's folder, the
+tree's folders reopened after the first frame; the Plugins page's
+groups saying what they lack.
+
+**Checked:** per step, rustfmt, clippy `-D warnings` and the tests of the
+crates touched, and Windows' clippy for Windows code (zigbuild), macOS's
+for macOS code; `just lint` after the second round; skwir-ui's keyring
+tests in a private gnome-keyring (now in `remote-check`, cd336c2c);
+`tools/words/extract.py --check` and `--release` clean. At the end, on
+0aeeb956: `just lint-all` green (every crate, the workers, Windows and
+macOS); the default members' tests, 4,564 passed, 43 skipped, and the
+media helper's 16. The first whole run stopped on one failure,
+`plugins_toggle`'s group test (the tags plugin's sidebar place late in
+one of its two apps, under the run's load): passed alone five times and
+in the next whole run, its cause not found (PLAN, What is left).
+
+**Not checked:** `release-check` (the user's, before a release: Wine,
+smoke, a11y, the readers, the bench); anything run on macOS (the `._`
+rules, the terminal's script, the Homebrew start: compiled only) or on
+Windows (the program kept open: its command lines tested everywhere,
+its script run by pwsh 7.6.9 on Linux, never by Windows PowerShell 5.1);
+a server that stopped answering under an operation's start; KeePassXC's
+keyring asking before each read.
+
+**Incidents:** a fixer ran `target/debug/skwir --help` once in its own
+shell (nothing written: the state and settings files untouched); a
+window check's Ctrl+V landed on the test window's real `/home` root and
+was refused by the system, nothing written; the usage limit stopped
+every agent mid-step once, and a reboot (the machine had slowed to a
+stop) ended the in-process agents, whose last steps were finished from
+the tree.
