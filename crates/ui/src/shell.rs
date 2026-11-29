@@ -531,6 +531,10 @@ pub struct Shell {
     /// Whether the Folders pane is to follow the files at the next sync,
     /// whatever it followed before (it was just shown).
     pub(crate) folders_follow: bool,
+    /// What of the Folders pane the window's shape last kept: the folders
+    /// it had open (their version) and the roots chosen. Kept again once
+    /// either changes, by whatever changed it (ADR-154, 10).
+    pub(crate) folders_kept: Option<(u64, skwir_core::roots::Choice)>,
     /// Whether the last command asked from the Folders pane was a move of
     /// its cursor: moves following one another are one step of the files'
     /// history (ADR-154, 7).
@@ -984,6 +988,7 @@ impl Shell {
             folders_folded: false,
             folders_followed: None,
             folders_follow: false,
+            folders_kept: None,
             folders_walking: false,
             split_share: SPLIT_SHARE,
             thumbs: ThumbCache::default(),
@@ -1609,15 +1614,26 @@ impl Shell {
         let Some(folders) = self.folders_id() else {
             return;
         };
-        let (shown, hidden, hidden_here) = {
+        let (shown, hidden, hidden_here, kept) = {
             let ws = self.app.workspace.read();
             let files = ws.pane(self.window_pane_of(&ws));
+            let here = ws.pane(folders);
             (
                 files.and_then(|p| p.location().cloned()),
                 files.is_some_and(|p| p.sort.show_hidden),
-                ws.pane(folders).is_some_and(|p| p.sort.show_hidden),
+                here.is_some_and(|p| p.sort.show_hidden),
+                here.map(skwir_core::workspace::Pane::expanded_version).zip(
+                    ws.window(self.window_id)
+                        .map(|w| w.folders_choice().clone()),
+                ),
             )
         };
+        // What it has open and the roots chosen, kept with the window's
+        // shape as they change (a command's, the tree's, a walk's).
+        if kept.is_some() && kept != self.folders_kept {
+            self.folders_kept = kept;
+            self.remember_session();
+        }
         // Hidden folders show as the files show hidden files (ADR-154, 5).
         if hidden != hidden_here {
             self.app.set_hidden_shown(folders, hidden);
@@ -3390,6 +3406,21 @@ impl Shell {
                 map.insert("pane".into(), serde_json::json!(files));
             }
             return false;
+        }
+        // How the files are shown is the files' own: the tree is the Tree
+        // view and no other (ADR-154, 6).
+        if matches!(
+            name,
+            "ui.view" | "ui.view_button" | "ui.columns" | "ui.columns_reset"
+        ) {
+            let files = self.window_pane();
+            let args = args.clone();
+            self.with_pane(files, |this| {
+                if this.admit(name, &args, window, cx) {
+                    this.carry_out(name, args, window, cx);
+                }
+            });
+            return true;
         }
         if name.starts_with("ui.") {
             let moves = name == "ui.cursor";
