@@ -2885,7 +2885,7 @@ pub fn declare_all(app: &App) {
         Topic::View,
         "ui.toggle_folders",
         words!(
-            commands_toggle_folders = "Toggle folders",
+            commands_toggle_folders = "Toggle Folders pane",
             note = "An action's name: show or hide the Folders pane, the tree of folders under the sidebar's places (ADR-154)."
         ),
         words!(

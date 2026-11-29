@@ -2075,7 +2075,7 @@ commands_timeline_subtree = Timeline: folders inside
 commands_timeline_subtree_description = Count the files of the folders inside too
 
 # An action's name: show or hide the Folders pane, the tree of folders under the sidebar's places (ADR-154).
-commands_toggle_folders = Toggle folders
+commands_toggle_folders = Toggle Folders pane
 
 commands_toggle_folders_description = Show or hide the tree of folders under the places
 
@@ -4818,7 +4818,7 @@ palette_text_size_files_reset = Files text: 100%
 palette_timeline = Timeline
 
 # The palette's entry that shows or hides the Folders pane, the tree of folders under the places (ADR-154).
-palette_toggle_folders = Toggle folders
+palette_toggle_folders = Toggle Folders pane
 
 palette_toggle_preview = Toggle preview
 
