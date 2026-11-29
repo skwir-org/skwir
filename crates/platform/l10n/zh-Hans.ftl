@@ -550,7 +550,7 @@ open_not_web_or_mail = 此处只能打开网页链接和邮件链接
 open_path_failed = 无法打开 { $path }：{ $error }
 
 # draft
-open_terminal_program_not_yet = { $system } 暂不支持在终端中运行程序
+open_terminal_never_ran = 终端未运行该命令
 
 # draft
 places_bitlocker_asks = Windows 会自行询问 BitLocker 驱动器的密码：请打开该驱动器

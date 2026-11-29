@@ -556,7 +556,7 @@ open_not_web_or_mail = da qui si aprono solo collegamenti web e di posta
 open_path_failed = apertura di { $path }: { $error }
 
 # draft
-open_terminal_program_not_yet = Un terminale che esegue un programma non è ancora disponibile su { $system }
+open_terminal_never_ran = il terminale non ha eseguito il comando
 
 # draft
 places_bitlocker_asks = Windows chiede da sé la password di un’unità BitLocker: apri l’unità

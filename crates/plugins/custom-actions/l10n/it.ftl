@@ -304,6 +304,12 @@ custom_actions_run_description = Esegue l’azione personalizzata `action` (il s
 custom_actions_runs_background = In background
 
 # draft
+custom_actions_runs_failed = { $failed ->
+        [one] { $failed } esecuzione su { $count } non è riuscita: { $error }
+       *[other] { $failed } esecuzioni su { $count } non sono riuscite: { $error }
+    }
+
+# draft
 custom_actions_runs_operation = Come operazione
 
 # draft
@@ -335,9 +341,6 @@ custom_actions_setting_description_more = Un comando è un programma con i suoi 
 
 # draft
 custom_actions_stopped = L’azione { $action } è stata interrotta
-
-# draft
-custom_actions_terminal_not_yet = L’esecuzione di un’azione in un terminale non è ancora disponibile su { $system }
 
 # draft
 custom_actions_terminal_once = in un terminale, un’azione riceve i suoi file tutti insieme: usa %F o %U

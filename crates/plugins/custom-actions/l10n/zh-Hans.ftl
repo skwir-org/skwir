@@ -304,6 +304,9 @@ custom_actions_run_description = 对 `entries`（否则为窗格中的所选项�
 custom_actions_runs_background = 在后台
 
 # draft
+custom_actions_runs_failed = { $count } 次运行中有 { $failed } 次失败：{ $error }
+
+# draft
 custom_actions_runs_operation = 作为操作
 
 # draft
@@ -335,9 +338,6 @@ custom_actions_setting_description_more = 命令由程序及其参数组成，�
 
 # draft
 custom_actions_stopped = { $action }已被停止
-
-# draft
-custom_actions_terminal_not_yet = { $system } 暂不支持在终端中运行动作
 
 # draft
 custom_actions_terminal_once = 在终端中，动作会一次性获得所有文件：请使用 %F 或 %U

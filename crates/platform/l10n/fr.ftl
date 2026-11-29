@@ -557,7 +557,7 @@ open_not_web_or_mail = seuls les liens web et de courriel s’ouvrent d’ici
 open_path_failed = ouvrir { $path } : { $error }
 
 # draft
-open_terminal_program_not_yet = Lancer un programme dans un terminal n’est pas encore disponible sous { $system }
+open_terminal_never_ran = le terminal n’a pas exécuté la commande
 
 # draft
 places_bitlocker_asks = Windows demande lui-même le mot de passe d’un disque BitLocker : ouvrez le disque
