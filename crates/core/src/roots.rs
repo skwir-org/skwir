@@ -272,9 +272,19 @@ impl Open {
     }
 }
 
-/// A root's row: a place shown as a folder, named as its place.
+/// A root's row: a place shown as a folder, named and drawn as its place.
 fn entry_of(root: &Root) -> Entry {
-    Entry::new(root.id, root.title.clone(), EntryKind::Directory)
+    let mut entry = Entry::new(root.id, root.title.clone(), EntryKind::Directory);
+    if let Some(icon) = &root.icon {
+        entry.metadata.set(
+            crate::entry::keys::ICON,
+            crate::entry::Value::Text(icon.as_str().into()),
+            crate::entry::Provenance::Plugin {
+                name: "core".into(),
+            },
+        );
+    }
+    entry
 }
 
 impl OpenLocation for Open {

@@ -1606,11 +1606,22 @@ impl Shell {
         if !self.folders_shown {
             return;
         }
-        let shown = {
-            let ws = self.app.workspace.read();
-            ws.pane(self.window_pane_of(&ws))
-                .and_then(|p| p.location().cloned())
+        let Some(folders) = self.folders_id() else {
+            return;
         };
+        let (shown, hidden, hidden_here) = {
+            let ws = self.app.workspace.read();
+            let files = ws.pane(self.window_pane_of(&ws));
+            (
+                files.and_then(|p| p.location().cloned()),
+                files.is_some_and(|p| p.sort.show_hidden),
+                ws.pane(folders).is_some_and(|p| p.sort.show_hidden),
+            )
+        };
+        // Hidden folders show as the files show hidden files (ADR-154, 5).
+        if hidden != hidden_here {
+            self.app.set_hidden_shown(folders, hidden);
+        }
         if !self.folders_follow && self.folders_followed == shown {
             return;
         }
@@ -3356,11 +3367,15 @@ impl Shell {
             self.show_from_folders(folders, false, window, cx);
             return true;
         }
-        let goes = self
-            .app
-            .commands
-            .get(name)
-            .is_some_and(|spec| spec.topic == skwir_core::command::Topic::Go);
+        // Hidden files are the files' to show, which the Folders pane
+        // follows (ADR-154, 5).
+        let files_own = matches!(name, "toggle_hidden" | "show_companions");
+        let goes = files_own
+            || self
+                .app
+                .commands
+                .get(name)
+                .is_some_and(|spec| spec.topic == skwir_core::command::Topic::Go);
         if goes {
             // In the files: the window's active pane.
             self.folders_walking = false;

@@ -338,6 +338,14 @@ impl Want {
     /// application, a shortcut), read from the file at `path`, which is
     /// asked for only then.
     fn of_entry(e: &Entry, path: impl FnOnce() -> Option<PathBuf>) -> Want {
+        // A place drawn as its place is (a root of the Folders pane).
+        if let Some(icon) = e
+            .metadata
+            .value(skwir_core::entry::keys::ICON)
+            .and_then(skwir_core::Value::as_str)
+        {
+            return Want::Named(icon.to_owned());
+        }
         if system_icons::AVAILABLE {
             return Want::System(match path() {
                 Some(path) => system_icons::for_file(&path, e.type_name(), e.is_dir()),

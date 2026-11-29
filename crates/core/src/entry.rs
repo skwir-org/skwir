@@ -445,6 +445,10 @@ pub mod keys {
     /// which a listing keeps of an entry while its file stays the same: as
     /// the file says it, or `Value::Bool(false)` where it says nothing.
     pub const READ_ON_DEMAND: [&str; 3] = [TAKEN, DIMENSIONS, DURATION];
+    /// The theme icon a place's row is drawn with (`EntryId::is_place`),
+    /// `Value::Text`: a root of the Folders pane, its place's (Home's, a
+    /// drive's, a server's; ADR-154).
+    pub const ICON: &str = "icon";
     /// How many files a place holds (`EntryId::is_place`), `Value::UInt`:
     /// what its row says where a folder's size would be, and what sorting
     /// by size orders places by. A place's is known when it is listed.

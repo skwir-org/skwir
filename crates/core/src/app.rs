@@ -2513,6 +2513,21 @@ impl App {
         }
     }
 
+    /// Show hidden files in `pane` or not, as `toggle_hidden` toggles
+    /// them: the Folders pane following its window's files (ADR-154, 5).
+    pub fn set_hidden_shown(&self, pane: PaneId, shown: bool) {
+        let changed = self
+            .workspace
+            .write()
+            .pane_mut(pane)
+            .filter(|p| p.sort.show_hidden != shown)
+            .map(|p| p.set_show_hidden(shown))
+            .is_some();
+        if changed {
+            self.wake();
+        }
+    }
+
     /// Show or hide root `key` in the Folders pane of `window` (ADR-154, 4).
     pub fn choose_root(&self, window: WindowId, key: &str, shown: bool) {
         let chose = self
