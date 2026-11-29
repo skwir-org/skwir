@@ -219,3 +219,18 @@ At the user's asking, what was left for later:
   `action::command_line`) and a program not installed. A form's field
   may now do so (ADR-137, 5, amended).
 
+### 2026-11-29 (later): a Mac's terminal, operations a few at once
+
+- **macOS** runs an action in a terminal too, and so do Run Command and
+  an application's `Terminal=true`: a Mac's terminal applications hand a
+  command to a window and return at once, so it runs from a script the
+  terminal opens (`open -a`), which says its process as it starts and
+  its status as it ends; a thread waits for that process, so Bulk
+  Rename's text edit, which waits for its editor, works there too.
+  Compiled; the script's path is tried on Linux with a shell for the
+  terminal.
+- **An operation's runs** (`%f`, one a file) go as many at once as the
+  processors, two at least, eight at most, in order. One failing stops
+  none of the others; once all ended, it says how many failed and why
+  the first did.
+

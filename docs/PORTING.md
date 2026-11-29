@@ -307,8 +307,11 @@ Done:
 - Keyring: Windows' Credential Manager (under Wine's); macOS's Keychain
   (compiled only).
 - The terminal to open: on Windows, Windows Terminal or a console of its
-  own, and a program run in a console that ends with it; on macOS `open -a`,
-  which runs no program in it yet **(n)**.
+  own, and a program run in a console that ends with it (kept open,
+  PowerShell given it encoded); on macOS `open -a`, a program run from a
+  script the terminal opens, which says its process and status so that
+  its end is waited for (`open::script`, tried on Linux with a shell for
+  the terminal; compiled for macOS) **(5b)**.
 - First weekday from the locale: Windows' `GetLocaleInfoEx` (under Wine),
   macOS's `NSCalendar` (compiled only).
 - Types (ADR-037): the system's registry first (`platform/mime/uttype.rs`,

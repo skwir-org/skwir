@@ -395,7 +395,8 @@ configuration names is run, and nothing is written to it.
   (`"$@"`, `$1`…, `$argv` in fish); the line under the field shows what
   will run as you type, and `?` or `F1` lists examples. On the folder's
   background, Open Folder With › Run Command… runs it in the folder,
-  with no paths. On Linux only, for now.
+  with no paths. On Linux and macOS (not yet on Windows, which has no
+  such shell).
 - **Custom actions** are commands of your own in the menus: Open With ›
   Add Custom Action… starts one for what is selected, its types filled
   in; Settings › Custom actions lists them, Add action. Each has a
@@ -408,7 +409,7 @@ configuration names is run, and nothing is written to it.
   as you type, or why it cannot ("ffmpeg is not installed"). It runs in
   the background (a program with its own window, an editor), as an
   operation (shown in Activity until it ends, with Cancel: a conversion),
-  in a terminal (on Linux and Windows), or with what it writes copied
+  in a terminal, or with what it writes copied
   (shown in Activity too). Submenu offers your own submenus and the
   menu's (Open With, Compress…). In a terminal, When it ends
   closes the terminal

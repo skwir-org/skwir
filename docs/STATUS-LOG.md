@@ -25024,3 +25024,22 @@ submenu the menu has, not Open With alone.
 Not done: macOS's terminal; an operation's `%f` runs a pool at once.
 Checks: clippy on the crates touched, their tests, `just check-cross`,
 `just words --check`/`--release` with the drafts.
+
+Later still, the two left: a Mac's terminal runs a command, and an
+operation's runs go a few at once.
+
+- **macOS.** `open::open_terminal_watched` runs the command from a
+  script the terminal opens (`open -a`, Terminal or `$TERMINAL`), in a
+  private temporary folder: it writes its process id as it starts and
+  its status as it ends, each word single-quoted, and a thread waits for
+  that process (a hang-up's status where the window closed under it).
+  Custom actions in a terminal, Run Command and an application's
+  `Terminal=true` now run there, and Bulk Rename's text edit, which
+  waits for its editor, can. Tried on Linux with `sh` standing in for
+  the terminal (a test: status 3 waited for; a quote, `$(touch x)` and
+  spaces given whole, nothing made); `just check-cross`. No Mac to run
+  it.
+- **Operations a few at once.** `%f`'s runs go `available_parallelism`
+  at once, two at least, eight at most, in order; one failing stops none
+  ("1 of 3 runs failed: it ended with status 4: broken"). A test whose
+  runs each wait until another started (one after another never would).

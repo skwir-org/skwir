@@ -1454,11 +1454,9 @@ closes an item removes its line; work that leaves one adds it here.
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;
-- a terminal on macOS (none runs a command yet); Windows' kept open on
-  PowerShell is compiled and its call tested, never run (Wine has no
-  PowerShell);
-- an operation of `%f` runs them one after another: a pool of a few at
-  once would be faster on many files;
+- a terminal on macOS (a script `open -a` hands Terminal, saying when
+  it ended) and Windows' kept open on PowerShell are compiled and their
+  parts tested on Linux, never run (no Mac; Wine has no PowerShell);
 - other file managers' actions: their names in the reader's language
   (`Name[fr]`), Nautilus's variables (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`
   and its kin, not set), Thunar's `%f` (one run per file in Skwir, the
