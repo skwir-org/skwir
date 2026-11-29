@@ -6788,9 +6788,6 @@ records_keyring_not_forgotten = Le trousseau n’a pas oublié le secret : { $e
 records_keyring_not_given_back = Le trousseau a gardé un secret d’un enregistrement non sauvegardé : { $error }
 
 # draft
-records_keyring_unread = Le trousseau n’a pas dit ce qu’il garde : { $error }
-
-# draft
 records_none_found = Rien de trouvé
 
 # draft

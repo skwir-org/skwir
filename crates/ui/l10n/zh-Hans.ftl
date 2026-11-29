@@ -6533,9 +6533,6 @@ records_keyring_not_forgotten = 密钥环未删除该密钥：{ $error }
 records_keyring_not_given_back = 密钥环仍保留着未保存记录的密钥：{ $error }
 
 # draft
-records_keyring_unread = 密钥环未告知其保存的内容：{ $error }
-
-# draft
 records_none_found = 未找到
 
 # draft

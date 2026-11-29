@@ -6795,9 +6795,6 @@ records_keyring_not_forgotten = Il portachiavi non ha dimenticato il segreto: { 
 records_keyring_not_given_back = Il portachiavi ha conservato un segreto di un record non salvato: { $error }
 
 # draft
-records_keyring_unread = Il portachiavi non ha detto cosa conserva: { $error }
-
-# draft
 records_none_found = Nessuno trovato
 
 # draft
