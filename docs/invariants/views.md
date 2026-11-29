@@ -291,9 +291,14 @@ around the views is in [shell.md](shell.md).
   (`Pane::walk_to`, `advance_walks` at each pump): each folder on the way
   opened in place as the listing above has it, the last selected or
   opened; what it had open waits for the folder above it to be opened
-  (`Pane::wait_for`). A handler drawn for a pane takes that pane, never
-  the shell's at the time of the press (`disclosure`): the Folders pane
-  is never the active one.
+  (`Pane::wait_for`). A location is open once in a pane, its listing kept
+  once, each of its entries one row: opened at another entry (a folder
+  under two roots, Home under `/`), it moves there with what is open
+  inside it (`Pane::expand`, `reopen_at`), the entry it left folds, and a
+  walk opens it under the deepest root; whether a row is open is asked
+  of the row (`Pane::is_open_at`), never of its location. A handler
+  drawn for a pane takes that pane, never the shell's at the time of the
+  press (`disclosure`): the Folders pane is never the active one.
 - **A folder that moves is shown where it went.** Its listing follows it
   and says so (`ListingEvent::Moved`); a path location is then reached at
   its new address (`Listing::address`, which `Pane::location` and `Kept`

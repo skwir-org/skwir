@@ -45,12 +45,17 @@ fn drawn(app: &App, pane: PaneId) -> Vec<String> {
 
 /// `root` offered as a root place, keyed `disk`, named "Disk".
 fn offer_root(app: &App, root: &Path) {
+    offer(app, "disk", "Disk", root);
+}
+
+/// `root` offered as a root place, keyed `key`, named `name`.
+fn offer(app: &App, key: &str, name: &str, root: &Path) {
     let place = Place {
-        key: Some("disk".to_owned()),
+        key: Some(key.to_owned()),
         root: true,
         ..Place::new(
             "devices",
-            Words::name_alone("Disk".to_owned()),
+            Words::name_alone(name.to_owned()),
             "drive-harddisk",
             Location::from_path(root),
         )
@@ -325,6 +330,94 @@ fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
     ))
     .expect("select");
     assert_eq!(app.works_in(pane).expect("the root"), dir.path());
+}
+
+/// A folder under two roots (Home under `/`) is open once in the tree,
+/// where it was opened last (ADR-154, 6): opened under the other root, it
+/// moves there with what is open inside it, listed once, and the row it
+/// left folds; closing that row leaves it open. A walk to a folder inside
+/// lands under the deepest root holding it, moving it there.
+#[test]
+fn a_folder_under_two_roots_opens_where_it_is_opened() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    std::fs::create_dir_all(dir.path().join("a/x/deep")).unwrap();
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    offer(&app, "inner", "Inner", &dir.path().join("a"));
+    let (window, pane) = folders(&app);
+    assert_eq!(drawn(&app, pane), ["Disk", "Inner"]);
+    let a = Location::from_path(dir.path().join("a"));
+    let expand = |id: skwir_core::EntryId, mode: &str| {
+        app.dispatch(&Invocation::with_args(
+            "expand",
+            &serde_json::json!({ "ids": [id], "mode": mode, "pane": pane }),
+        ))
+        .expect("expand");
+    };
+    // The row of `name` in the listing of `folder`, once listed.
+    let row = |folder: &Path, name: &str| {
+        let at = Location::from_path(folder);
+        wait(&app, pane, name, |p| {
+            p.kept(&at)
+                .is_some_and(|l| l.find_by_name(name.as_ref()).is_some())
+        });
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).expect("pane");
+        p.kept(&at)
+            .and_then(|l| l.find_by_name(name.as_ref()))
+            .map(|e| e.id)
+            .expect("listed")
+    };
+    // Disk, then `a` under it, then `x` inside `a`.
+    expand(skwir_core::roots::row_id("disk"), "toggle");
+    let a_under_disk = row(dir.path(), "a");
+    expand(a_under_disk, "toggle");
+    expand(row(&dir.path().join("a"), "x"), "toggle");
+    row(&dir.path().join("a/x"), "deep");
+    let under_disk = ["Disk", "  a", "    x", "      deep", "  b", "Inner"];
+    assert_eq!(drawn(&app, pane), under_disk);
+    let under_inner = ["Disk", "  a", "  b", "Inner", "  x", "    deep"];
+    let once = |p: &Pane| p.expanded().iter().filter(|o| o.location == a).count() == 1;
+
+    expand(skwir_core::roots::row_id("inner"), "toggle");
+    assert_eq!(
+        drawn(&app, pane),
+        under_inner,
+        "moved under Inner with what is open inside it"
+    );
+    {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).expect("pane");
+        assert!(once(p), "open once");
+        assert!(!p.is_open_at(a_under_disk), "the row it left folds");
+        assert!(
+            p.kept(&a).is_some_and(Listing::is_complete),
+            "listed once, as it was"
+        );
+    }
+    expand(a_under_disk, "collapse");
+    assert_eq!(
+        drawn(&app, pane),
+        under_inner,
+        "the row it left closes nothing"
+    );
+
+    expand(a_under_disk, "toggle");
+    assert_eq!(drawn(&app, pane), under_disk, "moved back");
+    assert!(once(app.workspace.read().pane(pane).expect("pane")));
+
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x/deep")));
+    wait(&app, pane, "the walk to deep", |p| {
+        p.selection.cursor.is_some_and(|id| {
+            p.entry(id).is_some_and(|e| e.name_str() == "deep") && p.depth(id) == 2
+        })
+    });
+    assert_eq!(
+        drawn(&app, pane),
+        under_inner,
+        "the walk took the deepest root"
+    );
 }
 
 /// An agent's call opens in the tree only what it may open: its walk goes

@@ -15,7 +15,9 @@ decided here, and what is left, is in `docs/PLAN.md`. Amended the same
 day, after a review: what is asked from the tree is carried out where a
 rule says rather than kept out by `!folders` bindings (2), and the
 folders waiting for the next start are released by a folder on their own
-volume alone (10).
+volume alone (10). Amended again, on the user's answer to the review: a
+folder under two roots (Home under `/`) is open once, where it was
+opened last, with what is open inside it (6).
 
 ## Context
 
@@ -114,7 +116,12 @@ volume alone (10).
    the name alone, no header, one look per entry: icon, tags, Git marks,
    cut entries dimmed as in the files. It is not one of the view buttons'
    views. Its rows' disclosure, Right and Left open and close folders as
-   the Tree view's.
+   the Tree view's. A folder is open once in the tree, its listing kept
+   once, each of its folders one row (an entry is one row, ADR-049):
+   opened under another root that holds it too (Home under `/`, a drive
+   mounted below `/`), it moves there with what is open inside it, and
+   the row it left folds; closing that row leaves it open where it is. A
+   walk (8) opens it under the deepest root holding it, moving it there.
 7. **What its rows do.** A click or Enter shows the folder in the window's
    files pane (the active tab pane, named when the click is taken); the
    middle button and Ctrl+Enter a background tab. A move of the arrows
@@ -202,4 +209,10 @@ while it has the keyboard (`set_active` refuses a pane outside a tab, and
 the new tab, new window, split and startup paths would take it for the
 files); a `folders:` location wrapping the folders' (the trash's way):
 the tree's folders would no longer be the files' locations, which
-following, reopening a volume's folders and Back compare.
+following, reopening a volume's folders and Back compare; rows keyed by
+where they are in the tree (the row above and the entry), so that a
+folder under two roots opens under both, as Explorer's pane does (the
+selection, the cursor, renames followed, reveals and the screen reader's
+tree key on the entry: a rework of the Tree view of its own, 6); a root
+inside another root shown not offered (it hides the folder opened once,
+and `/` chosen brings it back).

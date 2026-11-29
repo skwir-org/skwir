@@ -4615,9 +4615,14 @@ impl Pane {
 
     /// Open `location` in place, the folder (or place) that is entry `at`
     /// of the one shown or of one already opened. Returns whether it was
-    /// not open. Its listing is opened by the caller (`App::open_expanded`).
+    /// not open there. Its listing is opened by the caller
+    /// (`App::open_expanded`). Open at another entry of the pane (a folder
+    /// under two roots of the Folders pane, Home under `/`), it moves
+    /// there with what is open inside it, and the entry it left folds: a
+    /// location is open once in a pane, its listing kept once, each of its
+    /// entries one row (ADR-154, 6).
     pub(crate) fn expand(&mut self, location: Location, at: EntryId) -> bool {
-        if self.location().is_none() || self.is_expanded(&location) || self.is_open_at(at) {
+        if self.location().is_none() || self.is_open_at(at) {
             return false;
         }
         let within = if self.listing.get(at).is_some() {
@@ -4628,6 +4633,9 @@ impl Pane {
                 None => return false,
             }
         };
+        if let Some(i) = self.expanded.iter().position(|o| o.location == location) {
+            return self.reopen_at(i, at, within);
+        }
         // Opened for an agent's call (a walk it asked, its `expand`), it
         // is opened as that call, and so is what it releases.
         let asker = self
@@ -4658,6 +4666,57 @@ impl Pane {
             at,
             within,
         });
+        self.expanded_changed();
+        true
+    }
+
+    /// Move the folder `expanded[i]` opens in place to entry `at`, held by
+    /// the listing of `within` (`None`: the shown one's), with every folder
+    /// opened inside it: nothing is listed again, nothing inside folds.
+    /// They go last, in the order they were opened, so each stays after
+    /// the one holding it. Refused where `at` is inside it, which would
+    /// hold itself.
+    fn reopen_at(&mut self, i: usize, at: EntryId, within: Option<Location>) -> bool {
+        // It and what is opened inside it, found by the folder holding
+        // each: one pass, however deep.
+        let inside = {
+            let mut held: HashMap<&Location, Vec<usize>> = HashMap::new();
+            for (j, o) in self.expanded.iter().enumerate() {
+                if let Some(w) = &o.within {
+                    held.entry(w).or_default().push(j);
+                }
+            }
+            let mut inside = vec![false; self.expanded.len()];
+            let mut next = vec![i];
+            while let Some(j) = next.pop() {
+                if !std::mem::replace(&mut inside[j], true) {
+                    next.extend(held.get(&self.expanded[j].location).into_iter().flatten());
+                }
+            }
+            inside
+        };
+        if let Some(w) = &within
+            && self
+                .expanded
+                .iter()
+                .zip(&inside)
+                .any(|(o, inside)| *inside && &o.location == w)
+        {
+            return false;
+        }
+        self.expanded[i].at = at;
+        self.expanded[i].within = within;
+        let mut stay = Vec::with_capacity(inside.len());
+        let mut moved = Vec::new();
+        for (o, inside) in std::mem::take(&mut self.expanded).into_iter().zip(inside) {
+            if inside {
+                moved.push(o);
+            } else {
+                stay.push(o);
+            }
+        }
+        stay.append(&mut moved);
+        self.expanded = stay;
         self.expanded_changed();
         true
     }
@@ -4767,7 +4826,9 @@ impl Pane {
             .unwrap_or_default();
         for name in names {
             let location = Location::from_path(&folder);
-            if !self.is_expanded(&location) && self.expand(location.clone(), at) {
+            // Open under another root (`/` holding Home), it moves to this
+            // one, the deepest: the walk lands on the copy it opens.
+            if self.expand(location.clone(), at) {
                 opened.insert(location.clone());
             }
             // Opened by this pass, it is listed once the caller opens it
@@ -4795,7 +4856,7 @@ impl Pane {
             self.selection.set([at]);
         } else {
             let location = Location::from_path(&folder);
-            if !self.is_expanded(&location) && self.expand(location.clone(), at) {
+            if self.expand(location.clone(), at) {
                 opened.insert(location);
             }
         }

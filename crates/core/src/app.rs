@@ -6200,7 +6200,10 @@ mod builtin {
                         .pane_mut(pane)
                         .ok_or_else(no_pane)?;
                     for (at, location) in leads {
-                        let open = p.is_expanded(&location);
+                        // Open at this row: one open at another (the same
+                        // folder under another root) moves here when
+                        // opened, and stays where it is when this closes.
+                        let open = p.is_open_at(at);
                         match a.mode {
                             ExpandMode::Expand | ExpandMode::Toggle if !open => {
                                 p.expand(location, at);
