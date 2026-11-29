@@ -136,7 +136,9 @@ binding, like `AGENTS.md`. Measurements and checks: `docs/video-playback.md`.
   `Missing { what, carried }` before an `Error` that is about a plugin
   it lacks (`CoreError::MissingPlugin`, `StreamError::CodecNotFound`):
   one missing earlier was done without, and a later error of another
-  kind is said as it is. The platform says it, naming the bad and ugly
+  kind is said as it is. What a file lacked is said for that file alone
+  (`Lacked`): the next file, handed over and not yet started, has its
+  own, and what the one playing lacked goes once the next goes on. The platform says it, naming the bad and ugly
   sets that bring most formats where the system's GStreamer plays, and
   none where a package carries its own beside the helper (`carried`:
   Windows, macOS, the AppImage, the tarball), to which the user adds

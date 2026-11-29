@@ -62,10 +62,11 @@ struct Player {
     /// Whether frames are sent (`Control::Frames`): not while the window
     /// is not shown. The sink drops what is not pulled.
     frames: bool,
-    /// What `GStreamer` said it lacks to play the file (its missing-plugin
-    /// messages): said, in place of an error that is about a plugin it
-    /// lacks, as what would play it (ADR-041, amended 2026-11-28).
-    missing: Vec<String>,
+    /// What `GStreamer` said it lacks (its missing-plugin messages), by the
+    /// file it was said for: said, in place of an error that is about a
+    /// plugin it lacks, as what would play it (ADR-041, amended
+    /// 2026-11-28).
+    missing: Lacked,
     /// Whether the `GStreamer` played with is the one carried beside this
     /// helper (`carried_gstreamer`), to which the user adds nothing.
     carried: bool,
@@ -76,6 +77,15 @@ impl Drop for Player {
     }
 }
 impl Player {
+    /// Whether the next file was handed to playbin and its stream has not
+    /// started: what is said missing meanwhile is that file's.
+    fn handing(&self) -> bool {
+        self.handed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
     /// Builds the pipeline and wires its bus and sink to `events` before any
     /// state change, so no message can be queued where the loop cannot see it.
     fn new(path: &std::path::Path, events: &Arc<Events>, carried: bool) -> anyhow::Result<Self> {
@@ -158,10 +168,11 @@ impl Player {
                     values[0].get::<gst::Element>(),
                     gst::glib::filename_to_uri(&path, None),
                 ) {
-                    // Before its collection can be posted (`hand_over`).
+                    // Before its collection can be posted (`hand_over`),
+                    // and before what it lacks can be said (`Lacked`).
                     hand_over(&wanted);
-                    pipeline.set_property("uri", uri.as_str());
                     *handed.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.clone());
+                    pipeline.set_property("uri", uri.as_str());
                     // Open from now on: the manager keeps it so, for a plan
                     // that would take it (ADR-136).
                     let _ = told.tx.send(Event::Handing(path));
@@ -243,7 +254,7 @@ impl Player {
             events: Arc::clone(events),
             fences: 0,
             frames: true,
-            missing: Vec::new(),
+            missing: Lacked::default(),
             carried,
         };
         player.pipeline.set_state(gst::State::Paused)?;
@@ -988,6 +999,42 @@ fn missing_plugin(s: &gst::StructureRef) -> Option<String> {
         })
 }
 
+/// What `GStreamer` said it lacks, by the file it was said for: the one
+/// playing, or the next, handed to playbin to go on with and not yet
+/// started (ADR-136), whose demuxer or decoder may be found missing before
+/// its stream starts. A queued file going on drops what the one before
+/// lacked, so a later file's error never names it.
+#[derive(Debug, Default)]
+struct Lacked {
+    playing: Vec<String>,
+    next: Vec<String>,
+}
+
+impl Lacked {
+    /// `what` was said missing while the next file was handed over
+    /// (`next`), or else for the one playing; each once.
+    fn said(&mut self, what: String, next: bool) {
+        let of = if next {
+            &mut self.next
+        } else {
+            &mut self.playing
+        };
+        if !of.contains(&what) {
+            of.push(what);
+        }
+    }
+
+    /// The next file has started: what it lacked is the file playing's.
+    fn advanced(&mut self) {
+        self.playing = std::mem::take(&mut self.next);
+    }
+
+    /// What the next file lacks (`next`), or the one playing.
+    fn of(&self, next: bool) -> &[String] {
+        if next { &self.next } else { &self.playing }
+    }
+}
+
 /// Whether `error` is `GStreamer` saying it lacks a plugin: an element
 /// (`CoreError::MissingPlugin`, as decodebin3 and playbin3 say it) or a
 /// decoder (`StreamError::CodecNotFound`, as decodebin says it).
@@ -1008,9 +1055,12 @@ fn handle_message(
             // What it lacks is said only for an error about a plugin it
             // lacks: one missing earlier did without (a film's sound played
             // alone), and a later error (its drive gone) is said as it is.
-            if !player.missing.is_empty() && lacks_a_plugin(&error.error()) {
+            // The file handed over and not yet started is the one failing
+            // while it waits; what the one playing lacked is not its.
+            let what = player.missing.of(player.handing());
+            if !what.is_empty() && lacks_a_plugin(&error.error()) {
                 reply(&Reply::Missing {
-                    what: player.missing.clone(),
+                    what: what.to_vec(),
                     carried: player.carried,
                 })?;
             }
@@ -1030,6 +1080,8 @@ fn handle_message(
                 .unwrap_or_else(PoisonError::into_inner)
                 .take();
             if let Some(path) = handed {
+                // What the file left lacked is not this one's.
+                player.missing.advanced();
                 player.state.position = 0.;
                 player.state.title.clear();
                 player.state.artist.clear();
@@ -1150,10 +1202,9 @@ fn handle_message(
                 .structure()
                 .is_some_and(|s| s.name() == "missing-plugin") =>
         {
-            if let Some(said) = message.structure().and_then(missing_plugin)
-                && !player.missing.contains(&said)
-            {
-                player.missing.push(said);
+            if let Some(said) = message.structure().and_then(missing_plugin) {
+                let next = player.handing();
+                player.missing.said(said, next);
             }
         }
         gst::MessageView::Element(message) => {
@@ -1406,6 +1457,26 @@ mod tests {
             .field("detail", "tsdemux")
             .build();
         assert_eq!(super::missing_plugin(&element).as_deref(), Some("tsdemux"));
+    }
+
+    /// What a file lacked is said for that file alone: what the next one,
+    /// handed over and not yet started, lacks is its own (said before its
+    /// stream starts, it is kept as it goes on), and what the one playing
+    /// lacked goes once the next goes on, so a later file's error never
+    /// names it.
+    #[test]
+    fn what_a_file_lacked_is_said_for_that_file_alone() {
+        let mut lacked = super::Lacked::default();
+        lacked.said("H.265 decoder".to_owned(), false);
+        lacked.said("H.265 decoder".to_owned(), false);
+        assert_eq!(lacked.of(false), ["H.265 decoder"], "said once");
+        lacked.said("ASF demuxer".to_owned(), true);
+        assert_eq!(lacked.of(true), ["ASF demuxer"], "the next file's own");
+        lacked.advanced();
+        assert_eq!(lacked.of(false), ["ASF demuxer"], "kept as it goes on");
+        assert!(lacked.of(true).is_empty());
+        lacked.advanced();
+        assert!(lacked.of(false).is_empty(), "gone with its file");
     }
 
     /// What `GStreamer` lacks is said only for an error that is about a
