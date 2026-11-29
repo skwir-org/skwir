@@ -205,7 +205,9 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
 - **Asked only.** A command run only where it is asked for, with the
   arguments that place makes (a question's buttons, `updates.answer`;
   the Settings window's save, `settings.apply`; its Plugins page's
-  switch, `plugins.set_enabled`), is declared `.asked_only()`: the
+  switches, `plugins.set_enabled` and `plugins.set_group`; the question
+  of how much of Skwir to use, `plugins.answer`), is declared
+  `.asked_only()`: the
   palette and the Keyboard page leave it out, as they would run it
   without them. No list of actions names a command to leave out.
 

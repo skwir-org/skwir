@@ -7,7 +7,11 @@ current users too where they never chose a plugin, Everything said to be
 what they had, what later versions add turned on or left off as the
 answer said, a switch of its own, a group saying what it lacks rather
 than what is installed answering for the user, and the question asked in
-a toast that stays, as the updates question is). Designed, not built. Amends ADR-010
+a toast that stays, as the updates question is). Built on Linux
+2026-11-29, seen in a window on an X display of its own; compiled for
+Windows and, but the window, macOS (`just check-cross`), run on
+neither. Amended as built the same day (below): the state's keys,
+questions that wait their turn, what a group lacks. Amends ADR-010
 (the Plugins page's headings) and ADR-045 (where a plugin from outside is
 listed). The helpers in packages of their own, which this asks for, are
 ADR-040's and ADR-041's amendment of the same day.
@@ -239,3 +243,41 @@ Rejected:
 - How much is installed is the packages' (ADR-041's amendment of
   2026-11-28: `skwir-minimal`, `skwir`, `skwir-full`, and a package by
   group); how much of the window is the user's, here.
+
+## Amendments
+
+### 2026-11-29: as built
+
+- **Keys.** What the starts found is `core.plugins_known` and whether
+  the question was asked `core.plugins_asked`, both in the state file,
+  in place of `plugins.known` and `plugins.asked`: `plugins.<id>` is a
+  plugin's, as this ADR rejects for the switch. The switch is
+  `plugin_groups.<group>.enabled` as decided, undeclared like a tick,
+  followed when changed by hand (`plugin::is_choice_key`,
+  `PluginHost::settle`) and held by `settings.check`.
+- **Questions wait their turn** (rule 5). The window held one question
+  that stays, which another owner's replaced: asked once, this one would
+  have been lost to the updates question or a drive's. The toasts now
+  keep a queue (`ToastState::standing`): an owner asking again replaces
+  its own where it waits, another's stands behind the one drawn. Seen in
+  a window: the question stood once the draft translation's notice was
+  closed.
+- **What a group lacks** (rule 8) is its plugins' helpers of skwir's own
+  not found (`Requirement::helper`, which `process::Worker::requirement`
+  sets), each once with what stops; an engine another of its plugin's
+  stands in for (`Requirement::alternative`: the PDF and DjVu engines,
+  MuPDF beside the built-in books' engine) only where its plugin names
+  others and none is found. A program of the system's that skwir uses
+  where installed (LibreOffice, ImageMagick, ffmpeg, GStreamer's bad and
+  ugly sets) is said on its plugin's row alone: on every group's line it
+  would stand for nearly everyone. Until the packages are split
+  (ADR-041), a lack names the helper's program, not its package.
+- **Only the window's start** takes stock and asks: `take_stock` before
+  its plugins are added, `found_all` after; `skwir view` and `skwir cmd`
+  add theirs without either. A tool that starts a window over empty
+  settings to measure or picture it (`idle-pss.py`, `startup_order.py`,
+  `readme.py`) seeds `core.plugins_asked`.
+- **Not built:** Changed by you listing the groups switched off with a
+  way back. The New mark is tested, not seen in a window (it needs a
+  later version's start).
+

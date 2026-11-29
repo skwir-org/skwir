@@ -167,4 +167,4 @@ first, the groups by name, From outside Skwir last, each heading with its
 switch (none for Essentials and From outside Skwir), its line, a count and
 folded when the page opens, as the Exclusions page's categories are; the
 page begins with Turn on what later versions add. A plugin is on when its
-group's switch and its own tick both are. Designed, not built.
+group's switch and its own tick both are. Built 2026-11-29.

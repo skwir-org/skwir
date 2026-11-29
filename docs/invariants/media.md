@@ -130,6 +130,14 @@ binding, like `AGENTS.md`. Measurements and checks: `docs/video-playback.md`.
   generation, never `Error`: a transient notice, and the session goes on.
 - Only decoder errors and a lost runtime end a session; the UI then
   withdraws the controls and returns focus.
+- **A plugin GStreamer lacks is said as what would play the file**
+  (ADR-041, amended 2026-11-28): the helper keeps what its missing-plugin
+  messages describe (`name`, else the caps or element asked) and replies
+  `Missing { what }` before the `Error`; the platform says it, naming the
+  bad and ugly sets that bring most formats. No list of formats or
+  packages is kept. Where it can play, `--probe` says which of those sets
+  are there (`set bad|ugly yes|no`, by `tsdemux` and `asfdemux`), which
+  the media plugin lists beside its helper, one probe a pass.
 - The UI gates seek and rate on reported seekability, and skips the
   position restore after a track change on a non-seekable stream.
 

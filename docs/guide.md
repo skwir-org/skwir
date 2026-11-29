@@ -1040,11 +1040,25 @@ Settings are grouped by subject, whichever plugin brings them:
 | Privacy | What leaves the machine: whether a copy downloaded from the website asks it for new versions (Updates); what agents never see is on Exclusions |
 | Index | skwird's index of names: whether a search starts it, the folders it keeps live, and the removable drives it indexes |
 | Exclusions | The files and folders skwir leaves out, by kind: of searches and tag counts, of what agents see |
-| Plugins | Every plugin, on or off, what it may do and what it needs |
+| Plugins | Every plugin by group, each group with its switch; what each may do and needs; whether what later versions add turns on |
 | Keyboard | Every action and its keys, changed where they are listed |
 
 A plugin from outside Skwir with options of its own has a page of its
 own, listed under the others.
+
+**Plugins come in groups**: Essentials, always on (browsing, searching,
+copying, moving, renaming, the Trash, opening files, archives, pictures'
+thumbnails), then Documents and reading, Audio and video, Maps, 3D and
+circuits, Tags and notes, Remote folders, Finding and overview, and Power
+tools, each with a switch on the Plugins page. A plugin is on when its
+group's switch and its own switch both are: a group turned off keeps
+what you chose for each of its plugins, and brings them back as they
+were. A group says which of Skwir's helper programs it lacks, if any.
+At its first start, Skwir asks once whether
+to keep everything, start from the essentials only, or choose on the
+Plugins page; you can change your answer there at any time. With **Turn
+on what later versions add** off, an update turns nothing on by itself:
+what it adds waits there, marked New.
 
 **Exclusions** lists the files and folders Skwir leaves out, in
 categories (Secrets, Version control, Build output, Toolchains…), for

@@ -25311,3 +25311,68 @@ night in the main tree, after the session working on issue #19.
   folder, not the roots.
 - **Not run:** `release-check`, the Wine tests, `a11y-check`; macOS and
   Windows compiled only.
+
+## 2026-11-29: plugins in groups, asked once, built (ADR-153)
+
+Built overnight, after the Folders pane's session finished, as the user
+chose before sleeping: ADR-153 in full and, of ADR-041's amendment, what
+a format GStreamer lacks says and the probe's plugin sets; the package
+split waits for a session with the user. Nine commits, each checked on
+its own (53b2ae9e to 5a6bf9c9), and this record.
+
+- **Groups** (`Plugin::group` in place of `Category`): the 46 plugins as
+  ADR-153's table lists them, a test holding each; plugins from outside
+  under From outside Skwir. `plugins.list` gives `group` (breaking, the
+  commit says so).
+- **The switch and the tick**: a plugin on when both are; `set_group`,
+  `settle` for hand edits, `settings.check` for the file; every group
+  switched off withdraws its plugins without a trace and brings them
+  back (`plugins_toggle`, against an app built without them; back, in
+  another order, as a plugin turned on again is).
+- **Questions that stay wait their turn** (`ToastState::standing`, a
+  queue): the question would otherwise have been lost to the updates
+  question or a drive's.
+- **What later versions add**: `core.plugins_known` (state), decided by
+  the window's start alone, ADR-153's table row by row in tests, the
+  first record adding nothing, a read-only settings file deciding
+  nothing.
+- **The question asked once**, in a toast that stays, `plugins.answer`;
+  the three tools that start a window over empty settings seed
+  `core.plugins_asked`.
+- **`plugins.groups` and what a group lacks**: skwir's own helpers only
+  (`Requirement::helper`), alternatives (`Requirement::alternative`)
+  only where none of their plugin's is found.
+- **The Plugins page by group**: headings with fold, count, New, line,
+  lacks and switch; rows of an off group dimmed, "comes on with its
+  group".
+- **The player**: `Reply::Missing` from GStreamer's missing-plugin
+  messages (read from their fields, no `gstreamer-pbutils`), said as what
+  would play the file; `--probe` says `set bad|ugly yes|no`, the media
+  plugin's needs on its row (here: both yes).
+
+**Seen in a window** (the debug build, an X display of its own from :90,
+Mesa's lavapipe, a fake home, scratch XDG folders, no session bus, the
+window in French as the system's language): at the first look the
+question waited behind the draft translation's notice and stood once
+that was closed; Essentials only wrote every switch and
+`core.later_plugins` off, the sidebar lost the shelf, recent files, tags
+and network, and its notice offered Undo; Settings › Plugins showed the
+later switch, then every group folded with its count, line and switch;
+Documents and reading unfolded showed its rows dimmed, ticked, "comes on
+with its group"; switched on, it read 10 of 10, its rows and DjVu's
+Settings button back. Idle CPU about 1 % afterwards (debug, software
+Vulkan over X11). No group showed a lack: every helper was built.
+
+**Checked:** per commit, rustfmt, `just words --check`, clippy
+`-D warnings` on the crates touched (the workspace for the first) and
+their tests through nextest (15 to 166 a step); at the end, `just lint`
+and `just test` (4,526 tests passed, 41 skipped) and `just check-cross`
+(Windows whole; macOS all but the window and the binary, as it does).
+
+**Not checked:** the full `release-check` (the user's, before a
+release: Wine, smoke, the readers' checks, the bench); the New mark in a
+window; a file GStreamer lacks a plugin for, in a window (this
+machine's GStreamer has every set); anything run on macOS or Windows.
+Words in French, Italian and Chinese are drafts.
+Found meanwhile and left to its session: 19 messages of the Folders pane
+(ADR-154) have no draft yet, so `just words --release` warns.

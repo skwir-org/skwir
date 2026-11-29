@@ -1518,15 +1518,16 @@ on the way to one shown inside a hidden folder shown, dimmed, while
 hidden files are not; the drafts of its words in French, Italian and
 Simplified Chinese; tried on Windows (Wine) and macOS; `a11y-check`.
 
-**Plugins in groups, asked once** (ADR-153, accepted 2026-11-28, from
-issue #15; not built). Left: all of it: `plugin::Group` in place of
-`Category`, each plugin's group, the switch and tick rule in the plugin
-host, what later versions add (`core.later_plugins`, `plugins.known` in
-the state file, New), what a group lacks (from its plugins'
-requirements), the commands, the Plugins page headed by group, the
-question's toast, the words, `plugins_toggle.rs`'s and core's
-checks, rules 2, 3, 5 and 8 in `docs/invariants/settings.md`, a line in
-the release notes for current users.
+**Plugins in groups, asked once** (ADR-153, accepted 2026-11-28, built
+on Linux 2026-11-29 and seen in a window; amended as built). Left:
+- Changed by you listing the groups switched off, with a way back;
+- the New mark seen in a window (it is tested, a version later's start
+  needs a second build to show it);
+- the full `release-check` (`just lint`, `just test` and
+  `just check-cross` passed after it);
+- the release notes saying current users who never chose a plugin are
+  asked once, and that the Plugins page is by group;
+- a group's lack naming its package once the packages are split.
 
 **Packages by group, in three tiers** (ADR-041 amended 2026-11-28, with
 ADR-040 and ADR-124; not built). Left: all of it: `skwir-minimal`, the
@@ -1538,10 +1539,12 @@ and the AUR's three bases (`skwir-bin` made of the release's Arch
 packages, every package uploaded), the move of the program to
 `skwir-minimal` checked in `just package-try`'s roots, Nix's flags by
 package and its new `minimal`, `tools/package/optional`, the notices, a
-missing helper naming its package (or its flag on Nix), a format
-GStreamer lacks saying what would play it (the missing-plugin message,
-Install… through `gst-install-plugins-helper`, the sets in the media
-helper's `--probe`), `release-tools-check`.
+missing helper naming its package (or its flag on Nix),
+`release-tools-check`. What a format GStreamer lacks says and the
+probe's plugin sets are built (2026-11-29); left of that bullet: its
+words naming `skwir-full` and, on Nix, `gstPlugins`, and Install…
+through the system's `gst-install-plugins-helper` (whether the isolated
+helper may start it is to be settled).
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;

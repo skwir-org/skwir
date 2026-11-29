@@ -5,7 +5,8 @@ ADR-040; builds on ADR-004 (PDFium), ADR-005 (Poppler), ADR-014
 (MuPDF). Built on Linux; macOS and Windows compiled only. Amended
 2026-11-28 (ADR-153): packages by group in three tiers, `skwir-minimal`,
 `skwir` and `skwir-full`, the same in every format; `skwir-bin` made of
-the release's Arch packages; designed, not built.
+the release's Arch packages; designed, not built, but what a format
+GStreamer lacks says and the probe's plugin sets, built 2026-11-29.
 
 ## Context
 
@@ -217,3 +218,15 @@ features.
       element of each: `tsdemux` for bad, `asfdemux` for ugly), so that
       Audio and video says on the Plugins page what it lacks for more
       formats (ADR-153, 8), an optional need that never switches it.
+    - **Built 2026-11-29**, the package split aside: the message, read
+      from the missing-plugin messages' own fields (`name`, else the
+      caps or element asked) rather than through `gstreamer-pbutils`,
+      a dependency for what the message holds; `Reply::Missing` before
+      the `Error`. Its words name the bad and ugly sets alone (no
+      `skwir-full` before the split, no Nix flag before a build marker).
+      The probe's `set bad|ugly yes|no`, listed as the media plugin's
+      needs on its row, not as a line of its group's: they are the
+      system's packages, and with the sets out of the default tier a
+      group's line would stand for nearly everyone (ADR-153's amendment).
+      Install… is not built: the helper runs isolated, and whether it
+      may start the system's installer is to be settled.

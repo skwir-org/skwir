@@ -119,5 +119,5 @@ off, and a switch about what later versions add. A plugin from outside
 belongs to none: it is listed under a heading of its own, From outside
 Skwir, its tick alone, off until the user turns it on, never turned on by
 a group or by what a later version adds. The manifest's `category` is
-still read, the protocol unchanged, and no longer shown. Designed, not
-built.
+still read, the protocol unchanged, and no longer shown. Built
+2026-11-29.
