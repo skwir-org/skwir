@@ -25561,3 +25561,37 @@ default members' tests 4,574 passed, 43 skipped, and the media helper's
 **Not checked:** a real Home Manager link; KeePassXC; the Settings
 form's refusal of two alike actions in a window (its check is tested
 through `settings.apply`); `release-check`.
+
+## 2026-11-29: icons for custom actions, of the user's choosing
+
+At the user's asking: no icon by default (each action showed the
+command icon, a terminal's), and a choice of one for an action and for
+a submenu of the user's, from Skwir's icons and the desktop's theme, in
+a grid with a filter, the buttons inside Name and Submenu (the user's
+choices).
+
+- Platform: `icons::names`, every name of the theme in use, its parents
+  and hicolor, from a listed folder or GTK's cache read whole once
+  (tests of both, a cycle of parents read once).
+- Core: `registry::Icon` (`archive`, `theme:gimp`; never a path, a test),
+  `Submenu::icon`; a form's `Kind::Icon`, `Field::inside`,
+  `Field::when_written`, `Choice::sets`; a list's `FieldKind::Icon`.
+- Window: menus, toolbar popups and the preview's More draw a theme's
+  icon and a submenu's own, found as a frame begins
+  (`Shell::named_icons`); the form's icon button and its grid
+  (`form/icons.rs`: 55 of Skwir's icons named, six drawn for this:
+  picture, music, video, document, mail, web), Left and Right along its
+  rows (`ui.list_move` `across`), typing to its filter.
+- Plugin: no icon by default; `icon` and `submenu_icon`, the submenu's
+  kept alike in every action naming it (`keep_submenu_icons`: changed in
+  a form, it is the submenu's; one put there takes it; tests); Dolphin's,
+  Nemo's and Thunar's icons where a theme's name (a test).
+
+Checked in a window on Xvfb: the grid under Name and above Submenu near
+the window's foot, typed "mus" filtering to Music, the arrows (Right,
+Right, Down to Code), Enter, saved as `icon = "music"` and
+`submenu_icon = "tag"`; the menu's Recorders with its tag, Record names
+in it with its music note, Slow work with none. The test display's
+theme is hicolor alone (a few applications' icons, drawn in their
+colors). Not checked: a theme with a GTK cache in a window (tested),
+the list's rows, which show no icon.

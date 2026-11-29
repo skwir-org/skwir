@@ -1592,6 +1592,8 @@ helper may start it is to be settled).
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;
+- the list in Settings shows no icon beside an action's name (its form
+  and the menus do);
 - a terminal on macOS (a script `open -a` hands Terminal, saying when
   it ended) and Windows' kept open on PowerShell are compiled and their
   parts tested on Linux, never run (no Mac; Wine has no PowerShell);

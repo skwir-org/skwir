@@ -1033,7 +1033,13 @@ asks the direction.
   action put in Open With): the menu says it as an item naming it does
   (`menu::merge`), and where none of the menu's items does (its owner
   turned off) the item stands in the menu itself, never under a row of
-  no words.
+  no words. An item's `icon` names one of Skwir's own, or one of the
+  desktop's icon theme as `theme:` and its name (`registry::Icon`, never
+  a path: a theme looks one up as that file), drawn as a place's is; a
+  submenu may have its own (`Submenu::icon`), else its first item's.
+  Menus draw while holding the window: the icons the open ones name are
+  found as a frame begins (`Shell::named_icons`, a theme's asked of a
+  worker the first time), never in a row's drawing.
 - **State is said, never written into a title.** An item that is on or
   off sets `MenuItem::checked`; the values of one setting set `choice`
   (`registry::Choice`). A choice is one row where its values allow it
@@ -1802,7 +1808,18 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   says may read them all, `form_describe_all`), given the text and the
   form's values but its secrets, never a secret's own, its words under the
   field in place of its help, its error in the error's color, a polite
-  status to a screen reader; it holds no answer back. A choice may say
+  status to a screen reader; it holds no answer back. An icon field
+  (`form::Kind::Icon`) is a button, inside the text field whose name it
+  decorates where it says so (`Field::inside`, before its text, shown
+  while that field holds text as written, `Field::when_written`); it
+  unfolds a grid under that field, Skwir's icons each named in the
+  reader's language, then the desktop theme's by their names (read on a
+  worker once), filtered by what is typed, matched against those names.
+  The keyboard is on the grid: what is typed and Backspace go to its
+  filter, the arrows step it (Left and Right along a row, `ui.list_move`
+  `across`, bound while the form `lists`), Enter chooses, Escape folds
+  it back to its button. A choice may bring other fields' values along
+  (`Choice::sets`: one of the user's submenus, its icon). A choice may say
   something after its title, muted (`form::Choice::aside`: a menu
   group's first rows), in its list and in its dropdown once chosen
   (`controls::dropdown_aside`, cut where room is short, a screen reader

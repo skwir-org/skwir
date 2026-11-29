@@ -293,3 +293,22 @@ alike are no more:
 Rejected: leaving out a found action one of the user's, or an earlier
 one, already names (it would hide what another file manager offers);
 leaving both alike.
+
+### 2026-11-29 (evening): icons of the user's choosing
+
+The command icon every action showed, a terminal's, said nothing of what
+it does and made the user's own look like Skwir's: an action has no icon
+unless given one. Its form offers one, and one for a submenu of the
+user's, at the users' asking from both sources: Skwir's own icons
+(symbolic, drawn in the menu's ink, on every system; six added for what
+actions work on: picture, music, video, document, mail, web) and the
+desktop's icon theme (Linux; any name of the theme in use, its parents
+and hicolor, drawn as places' icons are), kept as `registry::Icon`
+names them (`archive`, `theme:gimp`, never a path). They are chosen in
+a grid under the field, filtered by what is typed, from a button inside
+Name and inside Submenu (no new row: the form was found too long). A
+submenu's icon is the submenu's: given in one action's form, every
+action naming it holds it; one put there takes it. Other file managers'
+actions bring theirs where it is a theme's name (Dolphin's `Icon`,
+Nemo's `Icon-Name`, Thunar's `<icon>`; a path is left).
+

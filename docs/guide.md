@@ -424,7 +424,11 @@ configuration names is run, and nothing is written to it.
   operation (shown in Activity until it ends, with Cancel: a conversion),
   in a terminal, or with what it writes copied
   (shown in Activity too). Submenu offers your own submenus and the
-  menu's (Open With, Compress…). In a terminal, When it ends
+  menu's (Open With, Compress…). An action has no icon unless you give
+  it one: the button at the start of Name opens a grid of Skwir's icons
+  and your icon theme's, which typing filters; the one at the start of
+  Submenu, while it names one of yours, gives the submenu its icon, the
+  same for every action in it. In a terminal, When it ends
   closes the terminal
   with the program (`vim %F`: quit Vim, the terminal goes) or keeps it
   open on your shell, to read what it wrote. The command is a program and its arguments, as

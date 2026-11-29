@@ -382,7 +382,12 @@ The key is the owner's; the page is the subject's (ADR-072).
   and off as a switch (`RecordField::toggle`). A text field may say
   what it takes (`RecordField::reference_with`: its `?` and F1, offers
   as it is typed, ADR-137) or suggest the values the
-  list's other records hold (`suggesting`: a submenu's name); one naming
+  list's other records hold (`suggesting`: a submenu's name, chosen with
+  the icon a record holding it has, `Choice::sets`); an icon
+  (`RecordField::icon`, `FieldKind::Icon`) is kept by its name
+  (`registry::Icon`), drawn inside a text field where it says so
+  (`inside`), shown while that field holds text as written
+  (`shown_when_written`); one naming
   a submenu suggests the context menu's too (`suggesting_submenus`: Open
   With, Compress), said by the menu's words and kept by its id
   (`settings::submenu_kept`, `@open_with`), the field showing the words
