@@ -4826,9 +4826,12 @@ impl Pane {
             .unwrap_or_default();
         for name in names {
             let location = Location::from_path(&folder);
-            // Open under another root (`/` holding Home), it moves to this
-            // one, the deepest: the walk lands on the copy it opens.
-            if self.expand(location.clone(), at) {
+            // Open under another root (`/` holding Home), a reveal moves it
+            // to this one, the deepest, and lands on the copy it opens; a
+            // walk that reopens what was left open (a start's, one an
+            // opening released) goes through it where it is, never folding
+            // the row the user just opened (ADR-154, 6).
+            if (walk.select || !self.is_expanded(&location)) && self.expand(location.clone(), at) {
                 opened.insert(location.clone());
             }
             // Opened by this pass, it is listed once the caller opens it
@@ -4855,8 +4858,9 @@ impl Pane {
         if walk.select {
             self.selection.set([at]);
         } else {
+            // Open already, it stays where it is.
             let location = Location::from_path(&folder);
-            if self.expand(location.clone(), at) {
+            if !self.is_expanded(&location) && self.expand(location.clone(), at) {
                 opened.insert(location);
             }
         }

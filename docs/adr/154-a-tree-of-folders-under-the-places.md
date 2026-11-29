@@ -121,7 +121,10 @@ opened last, with what is open inside it (6).
    opened under another root that holds it too (Home under `/`, a drive
    mounted below `/`), it moves there with what is open inside it, and
    the row it left folds; closing that row leaves it open where it is. A
-   walk (8) opens it under the deepest root holding it, moving it there.
+   reveal (8) opens it under the deepest root holding it, moving it there;
+   a walk reopening what was left open (10), at a start or released by an
+   opening, goes through it where it is open, so the row the user just
+   opened stays open.
 7. **What its rows do.** A click or Enter shows the folder in the window's
    files pane (the active tab pane, named when the click is taken); the
    middle button and Ctrl+Enter a background tab. A move of the arrows

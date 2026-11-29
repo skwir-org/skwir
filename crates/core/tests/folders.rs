@@ -420,6 +420,60 @@ fn a_folder_under_two_roots_opens_where_it_is_opened() {
     );
 }
 
+/// A folder left open that waits for the one above it reopens under the
+/// copy the user opened, even where a deeper root holds it too (ADR-154,
+/// 6 and 10): the walk the opening releases goes through what is open
+/// where it is, and never moves the row just opened to another root.
+#[test]
+fn what_an_opening_releases_reopens_under_the_copy_opened() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    offer(&app, "inner", "Inner", &dir.path().join("a"));
+    let (window, pane) = folders(&app);
+    let expand = |id: skwir_core::EntryId| {
+        app.dispatch(&Invocation::with_args(
+            "expand",
+            &serde_json::json!({ "ids": [id], "mode": "toggle", "pane": pane }),
+        ))
+        .expect("expand");
+    };
+    expand(skwir_core::roots::row_id("disk"));
+    let disk = Location::from_path(dir.path());
+    wait(&app, pane, "Disk listed", |p| {
+        p.kept(&disk)
+            .is_some_and(|l| l.find_by_name("a".as_ref()).is_some())
+    });
+    // Left open last time, on no mount a start reads: it waits for the
+    // folder above it.
+    let x = dir.path().join("a/x");
+    app.restore_folders(window, vec![x.clone()], None, None, false);
+    app.pump();
+    assert_eq!(drawn(&app, pane), ["Disk", "  a", "  b", "Inner"]);
+    let a_under_disk = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).expect("pane");
+        p.kept(&disk)
+            .and_then(|l| l.find_by_name("a".as_ref()))
+            .map(|e| e.id)
+            .expect("a")
+    };
+    expand(a_under_disk);
+    wait(&app, pane, "x reopened", |p| {
+        p.is_expanded(&Location::from_path(&x))
+    });
+    assert_eq!(
+        drawn(&app, pane),
+        ["Disk", "  a", "    x", "  b", "Inner"],
+        "under the copy opened, Inner folded"
+    );
+    let ws = app.workspace.read();
+    let p = ws.pane(pane).expect("pane");
+    assert!(p.is_open_at(a_under_disk), "the row opened stays open");
+    assert!(!p.is_open_at(skwir_core::roots::row_id("inner")));
+}
+
 /// An agent's call opens in the tree only what it may open: its walk goes
 /// on at the pumps after the call, each folder on the way opened as that
 /// call, and so does what an opening releases of the folders kept from the
