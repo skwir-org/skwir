@@ -2528,6 +2528,9 @@ settings_expected_whole_number = 应为整数
 settings_field_choice = { $title }应为{ $choices }之一
 
 # draft
+settings_field_icon = { $title }不是图标名称
+
+# draft
 settings_field_name_value_pairs = { $title }应为由名称和值组成的配对列表
 
 # draft

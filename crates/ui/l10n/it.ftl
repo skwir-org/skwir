@@ -1581,6 +1581,9 @@ commands_key_inspect_start = Scorri all’inizio
 commands_key_inspect_unfold = Espandi la cartella
 
 # draft
+commands_key_list_left = Precedente nella riga
+
+# draft
 commands_key_list_next = Successivo nell’elenco
 
 # draft
@@ -1591,6 +1594,9 @@ commands_key_list_page_up = Una pagina in su nell’elenco
 
 # draft
 commands_key_list_previous = Precedente nell’elenco
+
+# draft
+commands_key_list_right = Successivo nella riga
 
 # draft
 commands_key_map_down = Mappa: sposta in giù
@@ -3492,6 +3498,189 @@ form_fewer_options = Meno opzioni
 
 # draft
 form_folders = Cartelle
+
+# draft
+form_icon_archive = Archivio
+
+# draft
+form_icon_bookmark = Segnalibro
+
+# draft
+form_icon_calendar = Calendario
+
+# draft
+form_icon_code = Codice
+
+# draft
+form_icon_comment = Commento
+
+# draft
+form_icon_copy = Copia
+
+# draft
+form_icon_crop = Ritaglia
+
+# draft
+form_icon_cube = Modello 3D
+
+# draft
+form_icon_cut = Taglia
+
+# draft
+form_icon_document = Documento
+
+# draft
+form_icon_external = Apri altrove
+
+# draft
+form_icon_eye = Visualizza
+
+# draft
+form_icon_file_plus = Nuovo file
+
+# draft
+form_icon_filter = Filtra
+
+# draft
+form_icon_folder = Cartella
+
+# draft
+form_icon_folder_plus = Nuova cartella
+
+# draft
+form_icon_globe = Web
+
+# draft
+form_icon_grid = Griglia
+
+# draft
+form_icon_history = Cronologia
+
+# draft
+form_icon_home = Cartella personale
+
+# draft
+form_icon_image = Immagine
+
+# draft
+form_icon_info = Informazioni
+
+# draft
+form_icon_keyboard = Tastiera
+
+# draft
+form_icon_layers = Livelli
+
+# draft
+form_icon_link = Collegamento
+
+# draft
+form_icon_lock = Blocco
+
+# draft
+form_icon_mail = Posta
+
+# draft
+form_icon_map = Mappa
+
+# draft
+form_icon_move = Sposta
+
+# draft
+form_icon_music = Musica
+
+# draft
+form_icon_network = Rete
+
+# draft
+form_icon_none = Nessuna icona
+
+# draft
+form_icon_open = Apri
+
+# draft
+form_icon_paste = Incolla
+
+# draft
+form_icon_pin = Fissa
+
+# draft
+form_icon_play = Riproduci
+
+# draft
+form_icon_plugin = Plugin
+
+# draft
+form_icon_power = Alimentazione
+
+# draft
+form_icon_printer = Stampante
+
+# draft
+form_icon_reading = Lettura
+
+# draft
+form_icon_refresh = Aggiorna
+
+# draft
+form_icon_rename = Rinomina
+
+# draft
+form_icon_search = Cerca
+
+# draft
+form_icon_settings = Impostazioni
+
+# draft
+form_icon_shelf = Mensola
+
+# draft
+form_icon_shuffle = Casuale
+
+# draft
+form_icon_sliders = Regola
+
+# draft
+form_icon_sort = Ordina
+
+# draft
+form_icon_star = Stella
+
+# draft
+form_icon_tag = Etichetta
+
+# draft
+form_icon_terminal = Terminale
+
+# draft
+form_icon_trash = Cestino
+
+# draft
+form_icon_usage = Occupazione del disco
+
+# draft
+form_icon_video = Video
+
+# draft
+form_icon_volume = Audio
+
+# draft
+form_icon_warning = Avviso
+
+# draft
+form_icons = Icone
+
+# draft
+form_icons_filter = Filtra icone
+
+# draft
+form_icons_filter_label = Filtra le icone
+
+# draft
+form_icons_own = Di Skwir
+
+# draft
+form_icons_theme = Del desktop
 
 # draft
 form_keys = Invio per confermare, Esc per annullare

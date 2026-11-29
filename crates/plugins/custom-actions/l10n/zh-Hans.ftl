@@ -79,6 +79,9 @@ custom_actions_field_group = 菜单分组
 custom_actions_field_group_description = 它在菜单中所处的部分，位于所列的菜单项之间。
 
 # draft
+custom_actions_field_icon = 图标
+
+# draft
 custom_actions_field_label = 名称
 
 # draft
@@ -101,6 +104,9 @@ custom_actions_field_submenu = 子菜单
 
 # draft
 custom_actions_field_submenu_description = 您自己的子菜单（指定它的动作会集中在其中），或菜单中已有的子菜单。
+
+# draft
+custom_actions_field_submenu_icon = 子菜单图标
 
 # draft
 custom_actions_field_submenu_placeholder = 无
@@ -274,7 +280,7 @@ custom_actions_line_writing = 写法
 custom_actions_list = 列出自定义动作
 
 # draft
-custom_actions_list_description = 可以运行的自定义动作，按其顺序排列，先是您的，然后是其他文件管理器保存的：每个动作的 `id`、`label`、命令 `line`、适用对象 `applies`（files、folders、both、here）、`count`（any、one、several）、`types`、运行方式 `runs`（background、operation、terminal、output）、结束后其终端的处理方式 `ends`（close、keep）、菜单分组 `group`、`submenu`（您自己的名称，或 `@` 加菜单已有子菜单的 ID：`@open_with`）以及是否启用 `enabled`
+custom_actions_list_description = 可以运行的自定义动作，按其顺序排列，先是您的，然后是其他文件管理器保存的：每个动作的 `id`、`label`、命令 `line`、适用对象 `applies`（files、folders、both、here）、`count`（any、one、several）、`types`、运行方式 `runs`（background、operation、terminal、output）、结束后其终端的处理方式 `ends`（close、keep）、菜单分组 `group`、`submenu`（您自己的名称，或 `@` 加菜单已有子菜单的 ID：`@open_with`）、其图标 `icon` 及其子菜单的图标 `submenu_icon`（均为 Skwir 自带图标的名称，如 `archive`，或 `theme:` 加桌面图标主题中的名称）以及是否启用 `enabled`
 
 # draft
 custom_actions_names_no_files = 该命令未指定任何文件：添加 %F 传入全部文件，或添加 %f 为每个文件各运行一次

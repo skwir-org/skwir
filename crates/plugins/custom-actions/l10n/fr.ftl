@@ -79,6 +79,9 @@ custom_actions_field_group = Groupe du menu
 custom_actions_field_group_description = La partie du menu où elle se trouve, parmi les éléments nommés.
 
 # draft
+custom_actions_field_icon = Icône
+
+# draft
 custom_actions_field_label = Nom
 
 # draft
@@ -101,6 +104,9 @@ custom_actions_field_submenu = Sous-menu
 
 # draft
 custom_actions_field_submenu_description = L’un des vôtres, où se retrouvent les actions qui le nomment, ou l’un de ceux du menu.
+
+# draft
+custom_actions_field_submenu_icon = Icône du sous-menu
 
 # draft
 custom_actions_field_submenu_placeholder = Aucun
@@ -274,7 +280,7 @@ custom_actions_line_writing = Écriture
 custom_actions_list = Lister les actions personnalisées
 
 # draft
-custom_actions_list_description = Les actions personnalisées qui peuvent s’exécuter, dans leur ordre, les vôtres d’abord, puis celles que gardent d’autres gestionnaires de fichiers : pour chacune son `id`, son `label`, sa `line` de commande, ce à quoi elle s’applique (`applies` : files, folders, both, here), son `count` (any, one, several), ses `types`, sa façon de s’exécuter (`runs` : background, operation, terminal, output), ce que fait son terminal une fois qu’elle se termine (`ends` : close, keep), son `group` de menu, son `submenu` (un nom à vous, ou `@` suivi de l’identifiant d’un sous-menu du menu : `@open_with`) et si elle est activée (`enabled`)
+custom_actions_list_description = Les actions personnalisées qui peuvent s’exécuter, dans leur ordre, les vôtres d’abord, puis celles que gardent d’autres gestionnaires de fichiers : pour chacune son `id`, son `label`, sa `line` de commande, ce à quoi elle s’applique (`applies` : files, folders, both, here), son `count` (any, one, several), ses `types`, sa façon de s’exécuter (`runs` : background, operation, terminal, output), ce que fait son terminal une fois qu’elle se termine (`ends` : close, keep), son `group` de menu, son `submenu` (un nom à vous, ou `@` suivi de l’identifiant d’un sous-menu du menu : `@open_with`), son `icon` et celle de son sous-menu (`submenu_icon`), chacune l’une des icônes de Skwir par son nom (`archive`) ou `theme:` suivi d’un nom du thème d’icônes du bureau, et si elle est activée (`enabled`)
 
 # draft
 custom_actions_names_no_files = la commande ne nomme aucun fichier : ajoutez %F pour tous, ou %f pour la lancer une fois pour chacun

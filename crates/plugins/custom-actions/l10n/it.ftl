@@ -79,6 +79,9 @@ custom_actions_field_group = Gruppo del menu
 custom_actions_field_group_description = La parte del menu in cui si trova, tra le voci indicate.
 
 # draft
+custom_actions_field_icon = Icona
+
+# draft
 custom_actions_field_label = Nome
 
 # draft
@@ -101,6 +104,9 @@ custom_actions_field_submenu = Sottomenu
 
 # draft
 custom_actions_field_submenu_description = Uno dei tuoi, dove si ritrovano le azioni che lo indicano, o uno di quelli del menu.
+
+# draft
+custom_actions_field_submenu_icon = Icona del sottomenu
 
 # draft
 custom_actions_field_submenu_placeholder = Nessuno
@@ -274,7 +280,7 @@ custom_actions_line_writing = Scrittura
 custom_actions_list = Elenca le azioni personalizzate
 
 # draft
-custom_actions_list_description = Le azioni personalizzate che possono essere eseguite, nel loro ordine, prima le tue, poi quelle conservate da altri gestori di file: per ognuna `id`, `label`, la `line` di comando, a cosa si applica (`applies`: files, folders, both, here), `count` (any, one, several), `types`, come viene eseguita (`runs`: background, operation, terminal, output), cosa fa il suo terminale quando termina (`ends`: close, keep), il `group` del menu, il `submenu` (un nome tuo, o `@` seguito dall’id di uno del menu: `@open_with`) e se è attiva (`enabled`)
+custom_actions_list_description = Le azioni personalizzate che possono essere eseguite, nel loro ordine, prima le tue, poi quelle conservate da altri gestori di file: per ognuna `id`, `label`, la `line` di comando, a cosa si applica (`applies`: files, folders, both, here), `count` (any, one, several), `types`, come viene eseguita (`runs`: background, operation, terminal, output), cosa fa il suo terminale quando termina (`ends`: close, keep), il `group` del menu, il `submenu` (un nome tuo, o `@` seguito dall’id di uno del menu: `@open_with`), la sua `icon` e quella del suo sottomenu (`submenu_icon`), ciascuna una delle icone di Skwir per nome (`archive`) o `theme:` seguito da un nome del tema di icone del desktop, e se è attiva (`enabled`)
 
 # draft
 custom_actions_names_no_files = il comando non indica alcun file: aggiungi %F per tutti, o %f per eseguirlo una volta per ciascuno

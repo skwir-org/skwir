@@ -2581,6 +2581,9 @@ settings_expected_whole_number = nombre entier attendu
 settings_field_choice = { $title } prend l’une de ces valeurs : { $choices }
 
 # draft
+settings_field_icon = { $title } ne désigne aucune icône
+
+# draft
 settings_field_name_value_pairs = { $title } est une liste de paires nom et valeur
 
 # draft

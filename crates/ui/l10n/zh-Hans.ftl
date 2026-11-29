@@ -1514,6 +1514,9 @@ commands_key_inspect_start = 滚动到开头
 commands_key_inspect_unfold = 展开文件夹
 
 # draft
+commands_key_list_left = 本行中的上一项
+
+# draft
 commands_key_list_next = 列表中的下一项
 
 # draft
@@ -1524,6 +1527,9 @@ commands_key_list_page_up = 在列表中向上翻一页
 
 # draft
 commands_key_list_previous = 列表中的上一项
+
+# draft
+commands_key_list_right = 本行中的下一项
 
 # draft
 commands_key_map_down = 地图：向下移动
@@ -3328,6 +3334,189 @@ form_fewer_options = 收起选项
 
 # draft
 form_folders = 文件夹
+
+# draft
+form_icon_archive = 压缩文件
+
+# draft
+form_icon_bookmark = 书签
+
+# draft
+form_icon_calendar = 日历
+
+# draft
+form_icon_code = 代码
+
+# draft
+form_icon_comment = 注释
+
+# draft
+form_icon_copy = 复制
+
+# draft
+form_icon_crop = 裁剪
+
+# draft
+form_icon_cube = 3D 模型
+
+# draft
+form_icon_cut = 剪切
+
+# draft
+form_icon_document = 文档
+
+# draft
+form_icon_external = 在外部打开
+
+# draft
+form_icon_eye = 查看
+
+# draft
+form_icon_file_plus = 新建文件
+
+# draft
+form_icon_filter = 筛选
+
+# draft
+form_icon_folder = 文件夹
+
+# draft
+form_icon_folder_plus = 新建文件夹
+
+# draft
+form_icon_globe = 网页
+
+# draft
+form_icon_grid = 网格
+
+# draft
+form_icon_history = 历史记录
+
+# draft
+form_icon_home = 主文件夹
+
+# draft
+form_icon_image = 图片
+
+# draft
+form_icon_info = 信息
+
+# draft
+form_icon_keyboard = 键盘
+
+# draft
+form_icon_layers = 图层
+
+# draft
+form_icon_link = 链接
+
+# draft
+form_icon_lock = 锁
+
+# draft
+form_icon_mail = 邮件
+
+# draft
+form_icon_map = 地图
+
+# draft
+form_icon_move = 移动
+
+# draft
+form_icon_music = 音乐
+
+# draft
+form_icon_network = 网络
+
+# draft
+form_icon_none = 无图标
+
+# draft
+form_icon_open = 打开
+
+# draft
+form_icon_paste = 粘贴
+
+# draft
+form_icon_pin = 固定
+
+# draft
+form_icon_play = 播放
+
+# draft
+form_icon_plugin = 插件
+
+# draft
+form_icon_power = 电源
+
+# draft
+form_icon_printer = 打印机
+
+# draft
+form_icon_reading = 阅读
+
+# draft
+form_icon_refresh = 刷新
+
+# draft
+form_icon_rename = 重命名
+
+# draft
+form_icon_search = 搜索
+
+# draft
+form_icon_settings = 设置
+
+# draft
+form_icon_shelf = 暂存架
+
+# draft
+form_icon_shuffle = 随机播放
+
+# draft
+form_icon_sliders = 调节
+
+# draft
+form_icon_sort = 排序
+
+# draft
+form_icon_star = 星标
+
+# draft
+form_icon_tag = 标签
+
+# draft
+form_icon_terminal = 终端
+
+# draft
+form_icon_trash = 回收站
+
+# draft
+form_icon_usage = 磁盘占用
+
+# draft
+form_icon_video = 视频
+
+# draft
+form_icon_volume = 声音
+
+# draft
+form_icon_warning = 警告
+
+# draft
+form_icons = 图标
+
+# draft
+form_icons_filter = 筛选图标
+
+# draft
+form_icons_filter_label = 筛选图标
+
+# draft
+form_icons_own = Skwir 自带
+
+# draft
+form_icons_theme = 桌面主题
 
 # draft
 form_keys = 按 Enter 确认，按 Esc 取消
