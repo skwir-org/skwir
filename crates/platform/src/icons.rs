@@ -163,6 +163,29 @@ pub fn lookup(name: &str, size: u16) -> Option<PathBuf> {
     found
 }
 
+/// Every icon name of the theme in use, its parents and hicolor, sorted:
+/// what a picker of icons offers (a custom action's). Read once a theme,
+/// then from memory. Reads the themes on a cache miss: a worker's. Empty
+/// where the system draws its own icons (macOS, Windows).
+pub fn names() -> std::sync::Arc<[Box<str>]> {
+    type Kept = Option<(u64, String, std::sync::Arc<[Box<str>]>)>;
+    static NAMES: Mutex<Kept> = Mutex::new(None);
+    let generation = GENERATION.load(Ordering::SeqCst);
+    let theme = theme_name();
+    if let Ok(kept) = NAMES.lock()
+        && let Some((at, of, names)) = kept.as_ref()
+        && *at == generation
+        && *of == theme
+    {
+        return std::sync::Arc::clone(names);
+    }
+    let names: std::sync::Arc<[Box<str>]> = imp::names().into();
+    if let Ok(mut kept) = NAMES.lock() {
+        *kept = Some((generation, theme, std::sync::Arc::clone(&names)));
+    }
+    names
+}
+
 /// Icon for a MIME type: specific, then generic, then a last resort.
 /// Blocks like [`lookup`].
 pub fn for_mime(mime: &Mime, size: u16) -> Option<PathBuf> {
@@ -354,6 +377,11 @@ mod imp {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
+    /// Every name of the theme in use, its parents and hicolor.
+    pub fn names() -> Vec<Box<str>> {
+        index().names(&super::theme_name())
+    }
+
     /// `name` from the theme in use, its parents and hicolor, else from
     /// the themes most desktops have.
     pub fn lookup(name: &str, size: u16) -> Option<PathBuf> {
@@ -383,6 +411,9 @@ mod imp {
     }
     pub fn lookup(_name: &str, _size: u16) -> Option<PathBuf> {
         None
+    }
+    pub fn names() -> Vec<Box<str>> {
+        Vec::new()
     }
     pub fn forget_themes() {}
 }

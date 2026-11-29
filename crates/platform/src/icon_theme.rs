@@ -112,6 +112,38 @@ impl Index {
             .find_map(|parent| self.find_in(parent, name, size, visited))
     }
 
+    /// Every icon name of the theme `theme`, its parents (and theirs) and
+    /// hicolor, each once, sorted: what a picker of icons offers. Reads
+    /// each theme's names whole: a worker's.
+    pub fn names(&self, theme: &str) -> Vec<Box<str>> {
+        let mut all = std::collections::BTreeSet::new();
+        let mut visited = Vec::new();
+        self.names_in(theme, &mut all, &mut visited);
+        self.names_in("hicolor", &mut all, &mut visited);
+        all.into_iter().collect()
+    }
+
+    fn names_in(
+        &self,
+        theme: &str,
+        all: &mut std::collections::BTreeSet<Box<str>>,
+        visited: &mut Vec<String>,
+    ) {
+        if visited.iter().any(|t| t == theme) {
+            return;
+        }
+        visited.push(theme.to_owned());
+        let Some(read) = self.theme(theme) else {
+            return;
+        };
+        for (_, names) in &read.copies {
+            names.all(all);
+        }
+        for parent in &read.parents {
+            self.names_in(parent, all, visited);
+        }
+    }
+
     /// The theme `name`, read the first time it is asked for.
     fn theme(&self, name: &str) -> Option<Arc<Theme>> {
         if let Some(known) = self.themes.lock().ok()?.get(name) {
@@ -387,6 +419,14 @@ impl Names {
         Names::Listed { names, places }
     }
 
+    /// Every name it holds, into `all`.
+    fn all(&self, all: &mut std::collections::BTreeSet<Box<str>>) {
+        match self {
+            Names::Cache(cache) => cache.all(all),
+            Names::Listed { names, .. } => all.extend(names.keys().cloned()),
+        }
+    }
+
     /// Each folder holding `name`, with the extensions it has there.
     fn of(&self, name: &str, found: &mut dyn FnMut(u16, u8)) {
         match self {
@@ -498,6 +538,55 @@ impl GtkCache {
         self.read_at(u64::from(offset), &mut buf).is_some()
             && buf[..name.len()] == *name.as_bytes()
             && buf[name.len()] == 0
+    }
+
+    /// Every name of the cache, into `all`: the file read whole once (a
+    /// theme's is a few megabytes), each bucket's chain walked in memory.
+    fn all(&self, all: &mut std::collections::BTreeSet<Box<str>>) {
+        /// No cache is larger: one that says so is broken.
+        const LARGEST: u64 = 64 << 20;
+        if self.len > LARGEST {
+            return;
+        }
+        let Ok(len) = usize::try_from(self.len) else {
+            return;
+        };
+        let mut bytes = vec![0; len];
+        if self.read_at(0, &mut bytes).is_none() {
+            return;
+        }
+        let u32_at = |at: u32| -> Option<u32> {
+            let at = usize::try_from(at).ok()?;
+            Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+        };
+        let name_at = |at: u32| -> Option<&str> {
+            let rest = bytes.get(usize::try_from(at).ok()?..)?;
+            let end = rest.iter().take(4096).position(|&b| b == 0)?;
+            std::str::from_utf8(&rest[..end]).ok()
+        };
+        for bucket in 0..self.buckets {
+            let Some(mut chain) = self
+                .hash
+                .checked_add(4)
+                .and_then(|at| at.checked_add(bucket.checked_mul(4)?))
+                .and_then(u32_at)
+            else {
+                continue;
+            };
+            for _ in 0..CHAIN_MAX {
+                if chain == u32::MAX {
+                    break;
+                }
+                let (Some(next), Some(name)) = (
+                    u32_at(chain),
+                    chain.checked_add(4).and_then(u32_at).and_then(name_at),
+                ) else {
+                    break;
+                };
+                all.insert(name.into());
+                chain = next;
+            }
+        }
     }
 
     fn of(&self, name: &str, found: &mut dyn FnMut(u16, u8)) {
@@ -619,6 +708,40 @@ mod tests {
             Some(t.join("48/places/big.svg"))
         );
         assert_eq!(index.find(&["T"], "absent", 16), None);
+    }
+
+    /// Every name of a theme, its parents and hicolor, once each, in
+    /// order: a theme that inherits itself through another is read once.
+    #[test]
+    fn a_theme_s_names_are_its_parents_and_hicolor_s_too() {
+        let root = tempfile::tempdir().unwrap();
+        theme(
+            root.path(),
+            "T",
+            SIZES,
+            &["16/places/own.png", "48/places/own.svg"],
+        );
+        theme(
+            root.path(),
+            "Parent",
+            "[Icon Theme]\nInherits=T\nDirectories=16\n[16]\nSize=16\n",
+            &["16/inherited.svg"],
+        );
+        theme(
+            root.path(),
+            "hicolor",
+            "[Icon Theme]\nDirectories=16\n[16]\nSize=16\n",
+            &["16/app.png", "16/own.png"],
+        );
+        theme(
+            root.path(),
+            "Other",
+            "[Icon Theme]\nDirectories=16\n[16]\nSize=16\n",
+            &["16/elsewhere.png"],
+        );
+        let index = Index::new(vec![root.path().to_owned()], Vec::new());
+        let names: Vec<String> = index.names("T").iter().map(ToString::to_string).collect();
+        assert_eq!(names, ["app", "inherited", "own"]);
     }
 
     #[test]
@@ -758,6 +881,8 @@ mod tests {
             None,
             "read from the cache alone"
         );
+        // Every name the cache holds: what a picker lists.
+        assert_eq!(index.names("T"), vec![Box::from("cached")]);
 
         // Older than its folder: the folder is listed.
         let older =
