@@ -411,6 +411,15 @@ fn drawn_of(items: &[MenuItem], rows: &[Row]) -> Vec<(Row, bool)> {
 /// runs a command of `owner`'s is left out: the list asking is `owner`'s,
 /// and its own records are no example.
 pub fn group_examples(items: &[MenuItem], owner: &str) -> BTreeMap<i32, Vec<Words>> {
+    // Each row once in its group's examples: a submenu or a choice by its
+    // id, an item by its words as data (one message and its arguments),
+    // never by what they say.
+    #[derive(PartialEq, Eq, Hash)]
+    enum Seen<'a> {
+        Submenu(&'a str),
+        Choice(&'a str),
+        Item(&'a Words),
+    }
     let background = SelectionCtx {
         folder: true,
         drops: true,
@@ -444,13 +453,13 @@ pub fn group_examples(items: &[MenuItem], owner: &str) -> BTreeMap<i32, Vec<Word
     let mut examples: BTreeMap<i32, Vec<Words>> = BTreeMap::new();
     let mut said = HashSet::new();
     for item in shown {
-        let (id, title) = match (&item.submenu, &item.choice) {
-            (Some(submenu), _) => (format!("submenu {}", submenu.id), &submenu.title),
-            (None, Some(choice)) => (format!("choice {}", choice.id), &choice.name),
-            (None, None) => (format!("item {}", item.title.say()), &item.title),
+        let (seen, title) = match (&item.submenu, &item.choice) {
+            (Some(submenu), _) => (Seen::Submenu(&submenu.id), &submenu.title),
+            (None, Some(choice)) => (Seen::Choice(&choice.id), &choice.name),
+            (None, None) => (Seen::Item(&item.title), &item.title),
         };
         let group = examples.entry(item.order.div_euclid(100)).or_default();
-        if group.len() < 2 && said.insert(id) {
+        if group.len() < 2 && said.insert(seen) {
             group.push(title.clone());
         }
     }
