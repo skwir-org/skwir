@@ -663,7 +663,8 @@ fn listed(actions: &[Action]) -> serde_json::Value {
 /// What the command line `text` runs, for an action whose other fields
 /// hold `values`: said under its field as it is typed. Its error is the
 /// list's own (`action::command_line`), or that the program is not
-/// installed. Read on a worker: it looks for the program.
+/// installed. Read on a worker: it looks for the program, unless its path
+/// is on a remote (`fs::reach`).
 fn described(
     text: &str,
     values: &std::collections::BTreeMap<String, String>,
@@ -686,7 +687,12 @@ fn described(
         .program()
         .map(|program| program.to_string_lossy().into_owned())
         .unwrap_or_default();
-    skwir_platform::process::required(&program)?;
+    // Asked at each key, on a worker of the shared lane: a program written
+    // by its path on a remote is not looked for there, where a server that
+    // stopped answering would hold a worker for each key typed.
+    if skwir_core::fs::reach::of(std::path::Path::new(&program)).is_none() {
+        skwir_platform::process::required(&program)?;
+    }
     // By its name: a path written whole is long under the field.
     let program = skwir_core::words::Name(std::path::Path::new(&program).file_name().map_or_else(
         || program.clone(),
