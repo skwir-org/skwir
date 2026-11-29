@@ -1615,7 +1615,12 @@ helper may start it is to be settled).
 - for the user (R3B-4): a Save that changes a record's secret reads the
   one it replaces first, to put it back if the record is not kept, so a
   keyring confirming each read (KeePassXC's option) asks once more
-  (recommended: read only for a record edited, never one added).
+  (recommended: read only for a record edited, never one added);
+- a record the keyring answers after Settings closed waits for a save
+  under way by looking every 10 ms, 5 s at most, then is refused and
+  said (e2fe82d0): core has no signal for a save ended
+  (`Settings::wait_saved`, a condition notified as one ends, would
+  replace the loop).
 
 **A file's preview from a terminal** (ADR-151, built 2026-11-25:
 `skwir view`, `skw`; amended 2026-11-26: a Skwir running shows the files
