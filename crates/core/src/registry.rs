@@ -641,6 +641,8 @@ pub struct MenuItem {
     pub command: Invocation,
     pub when: Option<String>,
     pub order: i32,
+    /// The icon its row shows, named as [`Icon`] reads it: one of Skwir's
+    /// own, or `theme:` and a name of the desktop's icon theme.
     pub icon: Option<String>,
     /// The submenu it is folded into, which opens beside its row.
     pub submenu: Option<Submenu>,
@@ -672,6 +674,10 @@ pub struct Submenu {
     pub id: Cow<'static, str>,
     /// What its row says, said where it is drawn.
     pub title: Words,
+    /// The icon its row shows, named as [`Icon`] reads it; without one,
+    /// that of its first item that has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 impl Submenu {
@@ -680,7 +686,15 @@ impl Submenu {
         Submenu {
             id: id.into(),
             title: title.into(),
+            icon: None,
         }
+    }
+
+    /// Its row shows `icon` (see [`Submenu::icon`]).
+    #[must_use]
+    pub fn with_icon(mut self, icon: &Icon) -> Self {
+        self.icon = Some(icon.named());
+        self
     }
 
     /// The submenu `id` others fill and name, joined by an item that has
@@ -692,6 +706,53 @@ impl Submenu {
         Submenu {
             id: id.into(),
             title: Words::default(),
+            icon: None,
+        }
+    }
+}
+
+/// An icon a menu's row or a submenu's shows, as its `icon` names it: one
+/// of Skwir's own, bundled and symbolic, drawn in the menu's ink, by its
+/// name (`archive`); or one of the desktop's icon theme, as a place's is
+/// (`theme:` and its name, `theme:gimp`), drawn where the system has such
+/// themes. A user's choice (a custom action's) is kept so too.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Icon {
+    Own(String),
+    Theme(String),
+}
+
+impl Icon {
+    const THEME: &'static str = "theme:";
+
+    /// The icon `named` names, if it names one: a theme's name is letters,
+    /// digits and `.`, `_`, `-`, `+` (no path: a theme looks a path up as
+    /// that file), as is one of Skwir's own.
+    pub fn read(named: &str) -> Option<Icon> {
+        let named = named.trim();
+        let (name, theme) = match named.strip_prefix(Self::THEME) {
+            Some(name) => (name, true),
+            None => (named, false),
+        };
+        let valid = !name.is_empty()
+            && !name.starts_with('.')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b));
+        valid.then(|| {
+            if theme {
+                Icon::Theme(name.to_owned())
+            } else {
+                Icon::Own(name.to_owned())
+            }
+        })
+    }
+
+    /// How it is named, as [`Icon::read`] reads it.
+    pub fn named(&self) -> String {
+        match self {
+            Icon::Own(name) => name.clone(),
+            Icon::Theme(name) => format!("{}{name}", Self::THEME),
         }
     }
 }
@@ -1435,6 +1496,30 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
+    /// An icon is one of Skwir's own or a theme's, by a name that is no
+    /// path: a theme looks a path up as that file.
+    #[test]
+    fn an_icon_is_skwir_s_own_or_a_theme_s_and_never_a_path() {
+        use super::Icon;
+        assert_eq!(Icon::read("archive"), Some(Icon::Own("archive".into())));
+        assert_eq!(
+            Icon::read(" theme:org.gimp.GIMP "),
+            Some(Icon::Theme("org.gimp.GIMP".into()))
+        );
+        assert_eq!(Icon::Theme("gimp".into()).named(), "theme:gimp");
+        for refused in [
+            "",
+            "theme:",
+            "theme:/etc/passwd",
+            "../x",
+            "a/b",
+            "theme:.hidden",
+            "a b",
+        ] {
+            assert_eq!(Icon::read(refused), None, "{refused}");
+        }
+    }
+
     use super::*;
 
     #[test]

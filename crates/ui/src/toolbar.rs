@@ -222,6 +222,9 @@ pub struct Button {
     beside: Option<bool>,
     /// What a setting's row says it is set to, at its end (`value`).
     value: Option<Words>,
+    /// A theme's icon in its icon's place, in a popup's row (a custom
+    /// action's, `picture`).
+    picture: Option<crate::icons::Pic>,
     /// What it is called, without what its title says of its state
     /// (`named`, `menu_named`).
     name: Option<Words>,
@@ -309,6 +312,7 @@ impl Button {
             now: false,
             beside: None,
             value: None,
+            picture: None,
             name: None,
             stop: true,
         }
@@ -394,6 +398,14 @@ impl Button {
     /// screen reader.
     pub fn value(mut self, value: impl Into<Words>) -> Self {
         self.value = Some(value.into());
+        self
+    }
+
+    /// A popup's row showing a theme's icon in its icon's place (see
+    /// [`Button::picture`]).
+    #[must_use]
+    pub fn picture(mut self, picture: Option<crate::icons::Pic>) -> Self {
+        self.picture = picture;
         self
     }
     /// A value of a setting whose row is the one keyboard stop (a
@@ -710,13 +722,23 @@ impl Button {
             })
             // A menu row without an icon keeps its slot, so labels line up,
             // and says it is on with a check there.
-            .when(menu && self.icon.is_empty(), |d| {
-                d.child(if self.active {
-                    menu_glyph("check", &theme).size(px(16.)).into_any_element()
-                } else {
-                    div().size(px(16.)).flex_none().into_any_element()
-                })
+            .when_some(self.picture.clone().filter(|_| menu), |d, pic| {
+                d.child(crate::icons::element(
+                    &pic,
+                    16.,
+                    crate::icons::Ink::beside(&theme, false),
+                ))
             })
+            .when(
+                menu && self.icon.is_empty() && self.picture.is_none(),
+                |d| {
+                    d.child(if self.active {
+                        menu_glyph("check", &theme).size(px(16.)).into_any_element()
+                    } else {
+                        div().size(px(16.)).flex_none().into_any_element()
+                    })
+                },
+            )
             .when(!self.icon.is_empty(), |d| {
                 d.child(if menu {
                     menu_glyph(&self.icon, &theme).size(px(16.))
@@ -1246,16 +1268,22 @@ impl Shell {
 /// on its first row; the pointer resting on it opens it too, and resting
 /// on another row of the popup closes it (`Shell::popup_sub_rest`). Lit
 /// while open, as the context menu's.
+#[allow(clippy::too_many_arguments)] // a row and what it says and shows
 pub fn submenu_row(
     popup: &Popup,
     id: String,
     name: &str,
-    icon: impl Into<SharedString>,
+    icon: Option<crate::icons::Named>,
     label: SharedString,
     value: Option<SharedString>,
     shell: &Shell,
     cx: &mut Context<Shell>,
 ) -> gpui::AnyElement {
+    let (icon, picture) = match icon {
+        Some(crate::icons::Named::Own(name)) => (SharedString::from(name), None),
+        Some(crate::icons::Named::Pic(pic)) => (SharedString::default(), Some(pic)),
+        None => (SharedString::default(), None),
+    };
     let theme = cx.global::<Theme>().clone();
     let open = popup.sub.open.as_deref() == Some(name);
     // Said as the menu's parts were made, this frame (`MenuPart::Sub`).
@@ -1263,6 +1291,7 @@ pub fn submenu_row(
     let mut button = Button::new(id, icon, label.clone(), "ui.toolbar_submenu")
         .args(serde_json::json!({ "open": name }))
         .label(label)
+        .picture(picture)
         .opens_beside(open);
     if let Some(value) = value {
         button = button.value(Words::as_written(value.to_string()));
@@ -1602,7 +1631,7 @@ pub fn menu_part_elements(
                     popup,
                     format!("popup-submenu-{name}"),
                     &name,
-                    "",
+                    None,
                     label,
                     value,
                     shell,

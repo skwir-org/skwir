@@ -904,7 +904,7 @@ fn entry_rows(popup: &toolbar::Popup, shell: &Shell, cx: &mut Context<Shell>) ->
     let mut rows = Vec::new();
     for item in items {
         match item.submenu_id() {
-            None => rows.push(menu_row(item_button(item), shell, cx)),
+            None => rows.push(menu_row(item_button(item, shell), shell, cx)),
             Some(name) if !parents.contains(&name) => {
                 parents.push(name);
                 rows.push(submenu_row(popup, name, shell, cx));
@@ -915,16 +915,27 @@ fn entry_rows(popup: &toolbar::Popup, shell: &Shell, cx: &mut Context<Shell>) ->
     rows
 }
 
-/// A menu's item as a popup's button: what it runs, checked while on.
-fn item_button(item: &MenuItem) -> Button {
+/// A menu's item as a popup's button: what it runs, checked while on, its
+/// icon as it names it (`Shell::named_icons`).
+fn item_button(item: &MenuItem, shell: &Shell) -> Button {
+    let named = item
+        .icon
+        .as_ref()
+        .and_then(|icon| shell.named_icons.get(icon));
+    let (icon, picture) = match named {
+        Some(crate::icons::Named::Own(name)) => (name.clone(), None),
+        Some(crate::icons::Named::Pic(pic)) => (String::new(), Some(pic.clone())),
+        None => (String::new(), None),
+    };
     Button::new(
         // Its element's id, the same in every language.
         format!("preview-entry-{}", item.title.english()),
-        item.icon.clone().unwrap_or_default(),
+        icon,
         item.title.clone(),
         item.command.name.to_string(),
     )
     .args(item.command.args.clone())
+    .picture(picture)
     .active(item.is_on())
 }
 
@@ -936,11 +947,17 @@ fn submenu_row(
     shell: &Shell,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let icon = shell
-        .preview_sub_items(name)
-        .into_iter()
-        .find_map(|item| item.icon.clone().filter(|icon| !icon.is_empty()))
-        .unwrap_or_default();
+    // Its own icon, else that of its first item that has one drawn.
+    let items = shell.preview_sub_items(name);
+    let drawn = |icon: &String| shell.named_icons.get(icon).cloned();
+    let icon = items
+        .iter()
+        .find_map(|item| item.submenu.as_ref()?.icon.as_ref().and_then(drawn))
+        .or_else(|| {
+            items
+                .iter()
+                .find_map(|item| item.icon.as_ref().and_then(drawn))
+        });
     let title = crate::menu::submenu_title(&shell.preview.menu_entry, name);
     toolbar::submenu_row(
         popup,
@@ -960,7 +977,7 @@ pub(crate) fn sub_rows(shell: &Shell, name: &str) -> Vec<toolbar::FlyRow> {
         .preview_sub_items(name)
         .into_iter()
         .map(|item| {
-            let button = item_button(item);
+            let button = item_button(item, shell);
             let title = button.title().clone();
             toolbar::FlyRow::Row(button.label(title))
         })

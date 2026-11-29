@@ -2071,7 +2071,8 @@ fn row_element(
             };
             (title, icon, keys)
         }
-        // A submenu's row: the icon of its first item that has one.
+        // A submenu's row: its own icon, else that of its first item
+        // that has one drawn.
         Row::Parent(name) => {
             let mut own: Vec<&MenuItem> = menu
                 .items
@@ -2079,9 +2080,11 @@ fn row_element(
                 .filter(|item| item.submenu_id() == Some(name))
                 .collect();
             own.sort_by_key(|item| item.order);
+            let drawn = |icon: &String| shell.named_icons.contains_key(icon);
             let icon = own
                 .iter()
-                .find_map(|item| item.icon.clone().filter(|icon| bundled(icon)));
+                .find_map(|item| item.submenu.as_ref()?.icon.clone().filter(drawn))
+                .or_else(|| own.iter().find_map(|item| item.icon.clone().filter(drawn)));
             (submenu_title(&menu.items, name), icon, None)
         }
         Row::Choice(first) => return choice_element(shell, menu, *first, at, theme, cx),
@@ -2109,9 +2112,13 @@ fn row_element(
             .map(|check| (check, menu.items[*index].choice.is_some())),
         _ => None,
     };
-    let icon = icon.filter(|name| bundled(name));
     // The row the submenu opens from stays highlighted while it is open.
     let lit = at.highlighted || open;
+    // A check or a value's mark is Skwir's own; an item's, as it names it.
+    let icon = icon.and_then(|name| match shell.named_icons.get(&name) {
+        Some(named) => Some(named.clone()),
+        None => bundled(&name).then_some(crate::icons::Named::Own(name)),
+    });
     let Spot { row: i, sub, .. } = at;
     div()
         .id((if sub { "submenu" } else { "menu" }, i))
@@ -2186,11 +2193,9 @@ fn row_element(
             this.menu_activate(&row, window, cx);
         }))
         // An icon column, empty where an item has none, keeps titles aligned.
-        .child(
-            div().size(px(16.)).flex_none().children(
-                icon.map(|name| crate::sides::symbol(&name).size(px(16.)).text_color(muted)),
-            ),
-        )
+        .child(div().size(px(16.)).flex_none().children(
+            icon.map(|named| named.element(16., muted, crate::icons::Ink::beside(theme, lit))),
+        ))
         .child(match chip {
             Some(color) => div()
                 .flex_1()
@@ -2694,9 +2699,11 @@ mod tests {
             when: None,
             order: 0,
             icon: None,
-            submenu: submenu.map(|name| skwir_core::registry::Submenu {
-                id: name.to_owned().into(),
-                title: Words::as_written(name.to_owned()),
+            submenu: submenu.map(|name| {
+                skwir_core::registry::Submenu::new(
+                    name.to_owned(),
+                    Words::as_written(name.to_owned()),
+                )
             }),
             checked: None,
             choice: None,

@@ -548,6 +548,11 @@ pub struct Shell {
     pub split_share: f32,
     pub thumbs: ThumbCache,
     pub icons: IconCache,
+    /// The icons the menus open name (`MenuItem::icon`, `Submenu::icon`),
+    /// as far as they are drawn this frame (`gather_named_icons`): menus
+    /// draw while holding the window, and a theme's icon is asked of a
+    /// worker the first time.
+    pub named_icons: HashMap<String, crate::icons::Named>,
     pub type_names: crate::typenames::TypeNames,
     /// Switches of the settings, resolved when their revision changes.
     pub prefs: Preferences,
@@ -998,6 +1003,7 @@ impl Shell {
             split_share: SPLIT_SHARE,
             thumbs: ThumbCache::default(),
             icons: IconCache::default(),
+            named_icons: HashMap::new(),
             type_names: crate::typenames::TypeNames::default(),
             prefs: Preferences::default(),
             unsaved: std::collections::BTreeMap::new(),
@@ -5708,6 +5714,33 @@ fn split_gutter(stacked: bool, cx: &mut Context<Shell>) -> gpui::AnyElement {
     .into_any_element()
 }
 
+impl Shell {
+    /// The icons the menus open name, for this frame (`named_icons`): the
+    /// context menu's and the preview's More's, items and submenus.
+    fn gather_named_icons(&mut self) {
+        let mut wanted: Vec<String> = Vec::new();
+        let mut add = |items: &[skwir_core::registry::MenuItem]| {
+            for item in items {
+                wanted.extend(item.icon.iter().cloned());
+                wanted.extend(item.submenu.iter().filter_map(|s| s.icon.clone()));
+            }
+        };
+        if let Some(menu) = &self.menu {
+            add(&menu.items);
+        }
+        add(&self.preview.menu_entry);
+        let mut named = HashMap::new();
+        for name in wanted {
+            if !named.contains_key(&name)
+                && let Some(icon) = crate::icons::Named::of(&mut self.icons, &name, 16)
+            {
+                named.insert(name, icon);
+            }
+        }
+        self.named_icons = named;
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(first) = self.first_frame.take() {
@@ -5774,6 +5807,7 @@ impl Render for Shell {
         }
         // Files' own icons (an application's, a shortcut's) drawn no more.
         crate::icons::let_go(self.icons.begin_frame(), window, cx);
+        self.gather_named_icons();
         // A viewer's window draws the file's preview alone (ADR-151, 3).
         if self.viewer.is_some() {
             return self.render_viewer(window, cx);

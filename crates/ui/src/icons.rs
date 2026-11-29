@@ -780,6 +780,44 @@ impl IconCache {
 /// Render an icon at `size` px: a theme's file in its own colors or in
 /// `ink` (KDE's color scheme filled, a shape in its text's color), the
 /// system's picture.
+/// An icon as a menu's item or a submenu names it
+/// (`skwir_core::registry::Icon`): one of Skwir's own, by its name, or a
+/// theme's, as its picture once a worker found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Named {
+    Own(String),
+    Pic(Pic),
+}
+
+impl Named {
+    /// What `named` names, as far as it is drawn now: an own icon Skwir
+    /// has, or a theme's the cache found (asked of a worker, and drawn
+    /// once found, until then none).
+    pub fn of(cache: &mut IconCache, named: &str, size: u16) -> Option<Named> {
+        match skwir_core::registry::Icon::read(named)? {
+            skwir_core::registry::Icon::Own(name) => {
+                crate::toolbar::asset(&format!("toolbar/{name}.svg"))
+                    .is_some()
+                    .then_some(Named::Own(name))
+            }
+            skwir_core::registry::Icon::Theme(name) => cache.named(&name, size).map(Named::Pic),
+        }
+    }
+
+    /// Drawn `size` px: an own icon in `color` (mirrored where it points,
+    /// `sides::symbol`), a theme's in `ink`.
+    pub fn element(&self, size: f32, color: Hsla, ink: Ink) -> AnyElement {
+        match self {
+            Named::Own(name) => crate::sides::symbol(name)
+                .size(px(size))
+                .flex_none()
+                .text_color(color)
+                .into_any_element(),
+            Named::Pic(pic) => element(pic, size, ink),
+        }
+    }
+}
+
 pub fn element(pic: &Pic, size: f32, ink: Ink) -> AnyElement {
     match pic {
         Pic::Theme(path) => file_element(path, size),
