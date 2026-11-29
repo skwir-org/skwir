@@ -555,8 +555,8 @@ open_not_web_or_mail = only web and mail links open from here
 # The desktop's default application could not be started for a file. path: the file; error: why.
 open_path_failed = open { $path }: { $error }
 
-# Why a program is not run in a terminal window. system: the system's name (macOS).
-open_terminal_program_not_yet = A terminal running a program is not available on { $system } yet
+# Why a program run in a terminal window was not waited for: the terminal application never started it.
+open_terminal_never_ran = the terminal did not run the command
 
 # BitLocker is Windows' encryption of drives (a name).
 places_bitlocker_asks = Windows asks for a BitLocker drive's password itself: open the drive

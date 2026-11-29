@@ -76,14 +76,156 @@ pub fn open_path(path: &Path) -> anyhow::Result<()> {
 /// Open a terminal in `dir` running `argv`, and call `on_exit` once the
 /// program, and so the terminal, has ended (on the reaper thread, see
 /// [`crate::process::OnExit`]). Terminals that would hand the command to an
-/// already running instance and return at once are asked to wait for it.
+/// already running instance and return at once are asked to wait for it;
+/// a Mac's, which all do, run it from a script that says when it ended
+/// (`script::watched`).
 pub fn open_terminal_watched<S: AsRef<OsStr>>(
     dir: &Path,
     argv: &[S],
     on_exit: impl FnOnce(std::io::Result<std::process::ExitStatus>) + Send + 'static,
 ) -> anyhow::Result<()> {
-    let mut command = imp::terminal_with(dir, argv)?;
-    crate::process::spawn_watched(&mut command, on_exit).map_err(|e| launch_failed(&command, e))
+    #[cfg(target_os = "macos")]
+    {
+        imp::watched(dir, argv, on_exit)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut command = imp::terminal_with(dir, argv)?;
+        crate::process::spawn_watched(&mut command, on_exit).map_err(|e| launch_failed(&command, e))
+    }
+}
+
+/// A command a terminal application runs and returns from at once (a
+/// Mac's hand it to a window): written into a script it opens, which says
+/// its process as it starts and its status as it ends, in a private
+/// folder of its own; a thread waits for that process to end, so that
+/// what waits for the program (an editor's buffer read back) waits for it
+/// there as anywhere. Unix's alone; tried on Linux with a shell standing
+/// in for the terminal.
+#[cfg(unix)]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "a Mac's, tried on Linux")
+)]
+mod script {
+    use std::ffi::OsStr;
+    use std::io;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::ExitStatusExt;
+    use std::path::Path;
+    use std::process::ExitStatus;
+    use std::time::{Duration, Instant};
+
+    /// How long a terminal may take to run the script before it is said
+    /// not to have: a terminal application starting cold.
+    const STARTS: Duration = Duration::from_secs(60);
+    /// How often the script's process is looked for while it runs.
+    const LOOK_EVERY: Duration = Duration::from_millis(250);
+
+    /// Run `argv` in `dir` from a script `open` hands the terminal, and
+    /// call `on_exit` with its status once its process ended.
+    pub(super) fn watched<S: AsRef<OsStr>>(
+        dir: &Path,
+        argv: &[S],
+        open: impl FnOnce(&Path) -> anyhow::Result<()>,
+        on_exit: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
+    ) -> anyhow::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        // In the user's own temporary folder, readable by them alone.
+        let folder = tempfile::Builder::new()
+            .prefix("skwir-terminal-")
+            .tempdir()?;
+        let path = folder.path().join("run.command");
+        std::fs::write(&path, script(folder.path(), dir, argv))?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
+        open(&path)?;
+        std::thread::Builder::new()
+            .name("skwir-terminal-wait".into())
+            .spawn(move || {
+                let status = wait(folder.path());
+                drop(folder);
+                on_exit(status);
+            })?;
+        Ok(())
+    }
+
+    /// The script: it says its process, runs `argv` in `dir`, then says
+    /// its status, each file written whole (beside, then renamed). Every
+    /// word a literal, single-quoted: no shell reads a name.
+    pub(super) fn script<S: AsRef<OsStr>>(folder: &Path, dir: &Path, argv: &[S]) -> Vec<u8> {
+        let at = |name: &str| quoted(folder.join(name).as_os_str());
+        let mut script = b"#!/bin/sh\n".to_vec();
+        script.extend_from_slice(b"echo $$ > ");
+        script.extend(at("pid.part"));
+        script.extend_from_slice(b" && mv ");
+        script.extend(at("pid.part"));
+        script.push(b' ');
+        script.extend(at("pid"));
+        script.extend_from_slice(b"\ncd ");
+        script.extend(quoted(dir.as_os_str()));
+        script.extend_from_slice(b" || exit 1\n");
+        for (at_word, word) in argv.iter().enumerate() {
+            if at_word > 0 {
+                script.push(b' ');
+            }
+            script.extend(quoted(word.as_ref()));
+        }
+        script.extend_from_slice(b"\necho $? > ");
+        script.extend(at("status.part"));
+        script.extend_from_slice(b" && mv ");
+        script.extend(at("status.part"));
+        script.push(b' ');
+        script.extend(at("status"));
+        script.push(b'\n');
+        script
+    }
+
+    /// `word` as the shell reads it literally: single-quoted, a quote in
+    /// it closed, escaped and opened again.
+    fn quoted(word: &OsStr) -> Vec<u8> {
+        let mut quoted = vec![b'\''];
+        for &byte in word.as_bytes() {
+            if byte == b'\'' {
+                quoted.extend_from_slice(b"'\\''");
+            } else {
+                quoted.push(byte);
+            }
+        }
+        quoted.push(b'\'');
+        quoted
+    }
+
+    /// Wait for the script to start, then for its process to end: its
+    /// status, or a hang-up's where it said none (its window closed).
+    fn wait(folder: &Path) -> io::Result<ExitStatus> {
+        let begun = Instant::now();
+        let pid = loop {
+            if let Some(pid) = std::fs::read_to_string(folder.join("pid"))
+                .ok()
+                .and_then(|pid| pid.trim().parse::<i32>().ok())
+                .and_then(rustix::process::Pid::from_raw)
+            {
+                break pid;
+            }
+            if begun.elapsed() > STARTS {
+                return Err(io::Error::other(skwir_core::words!(
+                    open_terminal_never_ran = "the terminal did not run the command",
+                    note = "Why a program run in a terminal window was not waited for: the terminal application never started it."
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        while rustix::process::test_kill_process(pid).is_ok() {
+            std::thread::sleep(LOOK_EVERY);
+        }
+        let said = std::fs::read_to_string(folder.join("status"))
+            .ok()
+            .and_then(|status| status.trim().parse::<i32>().ok());
+        // A wait status: the code in its second byte, else a signal's.
+        Ok(ExitStatus::from_raw(
+            said.map_or(1, |code| (code & 0xff) << 8),
+        ))
+    }
 }
 
 /// `argv` as a terminal runs it to stay open once it ends, on the user's
@@ -302,17 +444,33 @@ mod imp {
         Ok(c)
     }
 
-    /// A Mac's terminal applications hand a command to a window and return
-    /// at once: nothing waits for the program yet.
-    pub fn terminal_with<S: AsRef<OsStr>>(_dir: &Path, _argv: &[S]) -> anyhow::Result<Command> {
-        Err(skwir_core::system::not_yet_words(skwir_core::words!(
-            open_terminal_program_not_yet =
-                "A terminal running a program is not available on { $system } yet",
-            system = skwir_core::system::named(),
-            note =
-                "Why a program is not run in a terminal window. system: the system's name (macOS)."
-        ))
-        .into())
+    /// Run `argv` in `dir` in the terminal application, waited for: it
+    /// hands the command to a window and returns at once, so the command
+    /// runs from a script that says when it ended (`script::watched`).
+    /// Compiled, never run (ADR-035).
+    pub fn watched<S: AsRef<OsStr>>(
+        dir: &Path,
+        argv: &[S],
+        on_exit: impl FnOnce(std::io::Result<std::process::ExitStatus>) + Send + 'static,
+    ) -> anyhow::Result<()> {
+        let app = std::env::var_os("TERMINAL")
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| OsString::from("Terminal"));
+        super::script::watched(
+            dir,
+            argv,
+            |script| {
+                let mut c = crate::process::command("/usr/bin/open");
+                c.arg("-a").arg(&app).arg(script);
+                crate::process::run(
+                    &mut c,
+                    &skwir_core::CancelToken::new(),
+                    std::time::Duration::from_secs(30),
+                )
+                .map(drop)
+            },
+            on_exit,
+        )
     }
 }
 
@@ -365,6 +523,49 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::{encoded_command, is_mail_uri, is_web_uri, powershell_call};
+
+    /// A command a terminal hands to a window and returns from (a Mac's)
+    /// is waited for through the script it runs: its status once it
+    /// ended, each word and the folder as given, a quote, a `$(…)` and a
+    /// space among them. A shell stands in for the terminal.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_handed_to_a_window_is_waited_for_by_its_script() {
+        use std::time::Duration;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("it's here");
+        std::fs::create_dir(&dir).unwrap();
+        let out = tmp.path().join("said");
+        let out_said = out.to_str().unwrap().to_owned();
+        let argv = [
+            "sh",
+            "-c",
+            "printf '%s\\n' \"$1\" > \"$2\"; pwd >> \"$2\"; exit 3",
+            "sh",
+            "a 'b' $(touch x)",
+            out_said.as_str(),
+        ];
+        let open = |script: &std::path::Path| -> anyhow::Result<()> {
+            let mut child = crate::process::command("sh")
+                .arg(script)
+                .stdin(std::process::Stdio::null())
+                .spawn()?;
+            std::thread::spawn(move || drop(child.wait()));
+            Ok(())
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        super::script::watched(&dir, &argv, open, move |status| {
+            tx.send(status.map(|status| status.code()).ok()).unwrap();
+        })
+        .unwrap();
+        let code = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(code, Some(Some(3)));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            format!("a 'b' $(touch x)\n{}\n", dir.display())
+        );
+        assert!(!dir.join("x").exists() && !tmp.path().join("x").exists());
+    }
 
     /// What PowerShell is given to stay open after a program (Windows'
     /// terminal kept open): each argument a literal string, any quote in

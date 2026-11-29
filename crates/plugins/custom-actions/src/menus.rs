@@ -71,7 +71,7 @@ fn submenu(name: &str) -> Submenu {
 /// menu, and a file's in the preview's too.
 pub fn items(actions: &[Action]) -> Vec<MenuItem> {
     let mut items = Vec::new();
-    for action in actions.iter().filter(|a| a.enabled && a.runs_here()) {
+    for action in actions.iter().filter(|a| a.enabled) {
         let title = Words::name_alone(action.label.clone());
         let invocation = Invocation::new(crate::RUN).with("action", action.id.as_str());
         let mut item = MenuItem::new(
@@ -114,7 +114,7 @@ pub fn items(actions: &[Action]) -> Vec<MenuItem> {
 pub fn forms(actions: &[Action]) -> Vec<Form> {
     actions
         .iter()
-        .filter(|a| a.enabled && a.runs_here())
+        .filter(|a| a.enabled)
         .map(|action| {
             let args = serde_json::json!({ "action": action.id });
             // One of the menu's has no words here: the action alone says it.

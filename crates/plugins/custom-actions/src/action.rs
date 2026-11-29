@@ -106,11 +106,6 @@ impl Group {
     }
 }
 
-/// Whether a terminal runs a command on this system: a Mac's terminal
-/// applications hand a command to a window and return at once, so nothing
-/// would wait for it (`open::open_terminal_watched`).
-pub const TERMINAL_RUNS: bool = !cfg!(target_os = "macos");
-
 /// The values each choice of a record takes, as stored.
 pub mod values {
     pub const APPLIES: [&str; 4] = ["files", "folders", "both", "here"];
@@ -261,11 +256,6 @@ impl Action {
     /// Its name, quoted as a name is where it is said.
     pub fn named(&self) -> Named {
         Named(Words::name_alone(self.label.clone()))
-    }
-
-    /// Whether it can run on this system.
-    pub fn runs_here(&self) -> bool {
-        self.runs != Runs::Terminal || TERMINAL_RUNS
     }
 }
 

@@ -19,7 +19,7 @@ mod others;
 mod references;
 mod run;
 
-use action::{Action, TERMINAL_RUNS};
+use action::Action;
 use others::{Found, Manager};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
@@ -756,7 +756,7 @@ fn described(
 /// The list setting, on Settings' Custom actions page.
 fn setting(state: &Arc<State>) -> SettingSpec {
     let known = Arc::clone(state);
-    let mut runs = vec![
+    let runs = vec![
         (
             "background",
             words!(
@@ -771,23 +771,21 @@ fn setting(state: &Arc<State>) -> SettingSpec {
                 note = "A custom action's way to run: shown in the window's Activity panel, which can cancel it, until it ends (a conversion)."
             ),
         ),
-    ];
-    if TERMINAL_RUNS {
-        runs.push((
+        (
             "terminal",
             words!(
                 custom_actions_runs_terminal = "In a terminal",
                 note = "A custom action's way to run: in a terminal."
             ),
-        ));
-    }
-    runs.push((
-        "output",
-        words!(
-            custom_actions_runs_output = "Copy its output",
-            note = "A custom action's way to run: to its end, what it writes put on the clipboard."
         ),
-    ));
+        (
+            "output",
+            words!(
+                custom_actions_runs_output = "Copy its output",
+                note = "A custom action's way to run: to its end, what it writes put on the clipboard."
+            ),
+        ),
+    ];
     let fields = vec![
         RecordField::text(
             "label",

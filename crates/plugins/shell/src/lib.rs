@@ -328,9 +328,9 @@ fn program(app: &App) -> String {
 }
 
 /// Whether this system runs a command in a terminal: Linux's terminals
-/// do; a Mac's hand it to a window and return at once
-/// (`open::terminal_with`), and Windows has no POSIX shell to give it.
-const RUNS: bool = !cfg!(any(target_os = "macos", windows));
+/// do, and a Mac's run it from a script that says when it ended
+/// (`open::open_terminal_watched`); Windows has no POSIX shell to give it.
+const RUNS: bool = !cfg!(windows);
 
 /// [`RUNS`], or the error that names the system.
 fn runs_here() -> anyhow::Result<()> {
@@ -760,10 +760,13 @@ impl Plugin for ShellPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // What the tests run in a terminal read: Linux's, a stand-in on `$TERMINAL`
+    // (a Mac's terminal is an application `open` starts), and Windows' none.
+    #[cfg(not(target_os = "macos"))]
     use skwir_core::app::AppConfig;
-    // What the tests run in a terminal read (not on a Mac, where none runs).
     #[cfg(all(unix, not(target_os = "macos")))]
     use skwir_core::location::Location;
+    #[cfg(not(target_os = "macos"))]
     use std::sync::Arc;
     #[cfg(all(unix, not(target_os = "macos")))]
     use std::time::Duration;
@@ -1089,7 +1092,7 @@ mod tests {
 
     /// Where no terminal runs a command yet, neither is run nor said, and
     /// the menu offers neither.
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(windows)]
     #[test]
     fn elsewhere_no_command_runs_yet() {
         let tmp = tempfile::tempdir().unwrap();

@@ -307,9 +307,6 @@ custom_actions_setting_description_more = A command is a program and its argumen
 # A custom action under way was stopped with Cancel in the window's Activity panel: what an agent or a script that ran it is told. action: its name, as the user wrote it.
 custom_actions_stopped = { $action } was stopped
 
-# system: Linux, macOS or Windows.
-custom_actions_terminal_not_yet = Running an action in a terminal is not available on { $system } yet
-
 # An error in a custom action that runs in a terminal and names its files one by one (%f). %F and %U are field codes: keep them as written.
 custom_actions_terminal_once = in a terminal, an action is given its files at once: use %F or %U
 

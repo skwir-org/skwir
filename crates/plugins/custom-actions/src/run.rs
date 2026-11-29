@@ -65,15 +65,6 @@ pub fn run(
             note = "A key or a script ran a custom action the user turned off in its list."
         )
     );
-    if !action.runs_here() {
-        return Err(skwir_core::system::not_yet_words(words!(
-            custom_actions_terminal_not_yet =
-                "Running an action in a terminal is not available on { $system } yet",
-            system = skwir_core::system::named(),
-            note = "system: Linux, macOS or Windows."
-        ))
-        .into());
-    }
     let asked = gather(app, action, app.pane_or_active(pane), entries)?;
     // What Cancel in Operations stops: this run alone.
     let stop = lifetime.child();
