@@ -284,7 +284,7 @@ around the views is in [shell.md](shell.md).
   and says so (`ListingEvent::Moved`); a path location is then reached at
   its new address (`Listing::address`, which `Pane::location` and `Kept`
   read): the folder shown in its step of the history, so a paste or a new
-  folder goes there (`App::pane_dir`), a folder opened in place under its
+  folder goes there (`App::works_in`), a folder opened in place under its
   new name, with what is open inside it (`Pane::follow_moves`: a watch
   sees only its own folder move). The folder shown is not followed when a
   folder above it moves: nothing watches its parents. On a volume the

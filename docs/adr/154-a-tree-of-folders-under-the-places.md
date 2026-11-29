@@ -123,9 +123,13 @@ volume alone (10).
    that pane's history (the first pushes, the next replace it), a click or
    Enter its own. Ctrl+arrows, Ctrl+click and Space select without
    showing. F2, Delete, Copy, Cut and Properties act on the tree's
-   selection; Paste and New Folder act in the folder under the cursor
-   (`Pane::works_in`, which `App::pane_dir`, and so `work_dir`, answers
-   for this pane, not the selection's parent). A right-click rings the row it acts on and shows nothing.
+   selection; Paste and New Folder (and New File, a terminal here, a
+   custom action of the folder's background) act in the folder under the
+   cursor (`App::works_in`, from `Pane::works_in`; amended: `pane_dir`,
+   what reads the folder shown, answers none there, and `work_dir`, where
+   a command on the selection runs, the selection's parent). A
+   right-click rings the row it acts on, puts the cursor there (the
+   selection as it is) and shows nothing.
    Rows take drops and are dragged as the files' rows are.
 8. **It follows the files** (`folders.reveal`: a pane, a path, a core
    command). When the window's files pane shows another folder, by any

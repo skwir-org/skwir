@@ -258,7 +258,9 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   and cursor, the location it showed). So a command reads the pane, the
   selection and the folder only through the seam that answers it:
   `App::pane_or_active`, `targets`, `selected_refs`, `selected_typed`,
-  `pane_location`, `pane_dir`, `work_dir`, and, under the workspace's
+  `pane_location`, `pane_dir`, `works_in` (where a paste or a new folder
+  goes: the Folders pane's folder under its cursor), `work_dir`, and,
+  under the workspace's
   guard, `app::chosen(pane)` for a pane's selection and
   `app::asked_or_active(&ws)` for the active pane; never
   `Pane::selection` or `Workspace::active_id` directly, which are what

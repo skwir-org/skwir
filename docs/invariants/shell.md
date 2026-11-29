@@ -1770,12 +1770,13 @@ asks the direction.
   (`with_pane`), a core one given it as its `pane`. A key or a menu item
   that means nothing there says `!folders`; one of the tree's own,
   `folders` (Paste and New Folder, in the folder under its cursor:
-  `Pane::works_in`, which `App::pane_dir` answers). What it draws acts as
-  drawn for it (a row's press, its disclosure, `MenuState::pane`), never
-  as the active pane at the time; a command chosen for it runs whatever
-  the tabs did meanwhile (`follow_tabs`), and a menu's item for a pane
-  gone runs nowhere. It follows the files (`follow_in_folders`,
-  `App::reveal_in_folders`) and their hidden files; the window remembers
+  `App::works_in`; `pane_dir` answers none there, `work_dir` the
+  selection's parent; a right-click puts the cursor on its row). What it
+  draws acts as drawn for it (a row's press, its disclosure,
+  `MenuState::pane`), never as the active pane at the time; a command
+  chosen for it runs whatever the tabs did meanwhile (`follow_tabs`), and
+  a menu's item for a pane gone runs nowhere. It follows the files
+  (`follow_in_folders`, `App::reveal_in_folders`) and their hidden files; the window remembers
   it (`Session::folders*`), what it had open reopened once the first
   frame is drawn as a start allows (`folders_reopen`,
   `ui.folders_reopen_everywhere`). F6 goes round it after the places.
