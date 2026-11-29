@@ -25645,3 +25645,36 @@ its heading's menu (Fold, Move Up and Down, the roots' checklist, Fold
 All, the sections, Show Folders saying In a Section); back under the
 places. Not checked: `a11y-check`, Windows (Wine) and macOS, a drag onto
 a folder in the sidebar, the section moved by its heading's drag.
+
+## 2026-11-29: a dialog goes to the folder of your window (ADR-157)
+
+Asked in skwir-org/skwir#21, built on the design given there.
+
+- Core: `Workspace::own_uses`, how many times one of the user's own
+  windows was made the active one (`make_active`); a dialog's or a
+  viewer's window is no use. Tested in `crates/core/tests/windows.rs`.
+- Shell: `ui.chooser_last_window`, Ctrl+G in `choosing` (a keymap test
+  covers the files, the address and the sidebar of a dialog's window, and
+  none of the user's own), going to the first of `tab_locations`. As a
+  dialog's window gets the focus (`chooser_looked_at`), it follows the
+  user there where `ui.dialog_follows` is on, one of their windows was
+  used since it last got the focus (the count kept as it gets it: the
+  window gone to may be told active before the dialog's is told it is
+  not, as Wayland told it here), and the dialog still shows the folder it
+  was put in, with nothing selected but what it was put with and no
+  filter (`Placed`, set as it first shows a folder and as it follows).
+- Settings: `ui.dialog_follows`, General, beside Open and save dialogs,
+  off by default.
+- Words: 5 new, not drafted yet in French, Italian and Simplified
+  Chinese.
+
+Checked in a headless Umbriel (debug build, Wayland, a virtual keyboard
+kept), a home of its own, a window of the user's own on Projects and an
+Open dialog asked of the FileChooser back end over the session bus: the
+dialog opened in Home; the user's window clicked, then the dialog: it
+went to Projects, Back lit; Back to Home; the user's window and the
+dialog again: it stayed in Home (a folder gone to in the dialog); Ctrl+G:
+Projects. Also under XWayland, the first switch. Not checked: the setting
+off in a window, a filter typed, a Save dialog with a file the program
+filled in, `a11y-check`.
+

@@ -879,6 +879,9 @@ impl Shell {
                 // The window used last is where commands that name no pane
                 // act (ADR-122), whose shape a new window takes.
                 this.app.workspace.write().set_active_window(this.window_id);
+                // A dialog's window follows the user to the window they
+                // went to meanwhile, where they asked it to (ADR-157).
+                this.chooser_looked_at(cx);
                 crate::finishing::raised(cx, this.window_id);
                 // The default for folders, as the system's lists say it.
                 crate::finishing::looked_at(cx);
@@ -4087,6 +4090,7 @@ impl Shell {
         match name {
             "chooser_accept"
             | "chooser_cancel"
+            | "chooser_last_window"
             | "chooser_filter"
             | "chooser_choice"
             | "chooser_forget_folders" => {

@@ -971,6 +971,10 @@ commands_chooser_forget_folders = Forget where the program chose
 
 commands_chooser_forget_folders_description = In a window answering another program's dialog: take `folder` out of the folders that program last chose in, or every one without it (with none left, its next dialog starts as one that chose nowhere would); with `restore`, put back the folders given, newest first, and when it last chose (`used`), as the Undo of taking out `folder` (or every one) does, its Redo taking it out again; `undo` says it is an Undo, said with Redo
 
+commands_chooser_last_window = Go to the last window's folder
+
+commands_chooser_last_window_description = In a window answering another program's Open or Save dialog: go to the folder of the window used last, the first of Skwir Tabs in the sidebar; Back goes to where it was
+
 commands_close_window = Close window
 
 commands_close_window_description = Close this window and its tabs, which Reopen closed tab brings back; the last window closes as its close button does, what runs going on without it
@@ -6716,6 +6720,15 @@ settings_dates_iso = ISO 8601
 
 # What the settings dialog is named to a screen reader.
 settings_dialog = Settings
+
+# A setting's title on the General page, under Open and save dialogs.
+settings_dialog_follows = Dialogs follow your windows
+
+# Open and Save are what programs call their dialogs for choosing a file.
+settings_dialog_follows_description = When you come back to an Open or Save dialog from one of Skwir's windows, the dialog goes to that window's folder, if you did nothing in it yet.
+
+# What a setting's description says after its first sentence, in its tooltip. Ctrl+G is a key; Back is a command's name.
+settings_dialog_follows_description_more = Back goes to where the dialog was. Ctrl+G goes there whether this is on or off.
 
 # Beside Restore all: count is how many settings it gives back their defaults.
 settings_differ = { $count ->

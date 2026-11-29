@@ -23,7 +23,8 @@ forms makes no extension the program's), 7 (KConfig's locks read) and
 10 (saving several files, a dropped file's name is not taken). Decision
 4 amended 2026-11-23, on the user's asking: a size the user drags a
 dialog to is kept whatever the compositor says of tiling (Hyprland says
-every window is tiled).
+every window is tiled). Decision 8 amended by ADR-157 (Ctrl+G goes to
+the first of Skwir Tabs; a dialog may follow the user there by itself).
 
 ## Context
 

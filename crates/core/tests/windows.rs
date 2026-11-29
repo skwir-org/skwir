@@ -429,6 +429,31 @@ fn a_dialog_s_window_goes_from_the_core_the_last_one_too() {
     assert_eq!(windows(&app).len(), 2, "nothing more: no dialog's window");
 }
 
+/// A dialog's window tells whether the user went to one of their windows
+/// since it last had the focus (ADR-157): the uses of the user's own
+/// windows are counted, a dialog's not.
+#[test]
+fn the_uses_of_the_user_s_own_windows_are_counted() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    navigate(&app, dir.path());
+    let own = active_window(&app);
+    let (dialog, _, _) = app.open_window(Location::from_path(dir.path())).unwrap();
+    app.workspace
+        .write()
+        .set_kind(dialog, skwir_core::workspace::WindowKind::Chooser);
+    let mut ws = app.workspace.write();
+    ws.set_active_window(dialog);
+    let before = ws.own_uses();
+    ws.set_active_window(own);
+    assert_eq!(ws.own_uses(), before + 1, "the user's window used");
+    ws.set_active_window(own);
+    assert_eq!(ws.own_uses(), before + 1, "still the same window: no use");
+    ws.set_active_window(dialog);
+    assert_eq!(ws.own_uses(), before + 1, "a dialog's window is no use");
+}
+
 /// A viewer's window (ADR-151, 2) is the program's, not the user's own: its
 /// pane shows the file's folder, it holds one tab, it is neither listed nor
 /// kept for the next start, and closed it is not reopened.

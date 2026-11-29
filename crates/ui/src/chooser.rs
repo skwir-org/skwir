@@ -584,7 +584,25 @@ pub(crate) struct Chooser {
     /// Counts the answers looked into (whether names are taken): one
     /// answered after another was asked is dropped.
     asking: u64,
+    /// Where the dialog was put (ADR-157): as it first showed a folder,
+    /// or as it last followed the user; none until its pane shows one.
+    placed: Option<Placed>,
+    /// The workspace's count of uses of the user's own windows as the
+    /// dialog's window last got the focus, or as it opened (ADR-157). Not
+    /// as it lost it: the window the user goes to may be told active
+    /// before the dialog's is told it is not.
+    uses_seen: u64,
     _name_events: Option<Subscription>,
+}
+
+/// Where a dialog was put, to tell as it gets the focus whether the user
+/// did anything in it since that the dialog following them would undo
+/// (ADR-157): a folder gone to, files selected.
+struct Placed {
+    /// The location its pane showed.
+    shown: Location,
+    /// Its selection's revision then.
+    selection: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -925,6 +943,8 @@ impl Shell {
             cancel_focus: cx.focus_handle(),
             accept_focus: cx.focus_handle(),
             asking: 0,
+            placed: None,
+            uses_seen: self.app.workspace.read().own_uses(),
             given,
             _name_events: events,
         });
@@ -976,6 +996,16 @@ impl Shell {
             }
             here
         });
+        // Where it was put, as it first shows a folder (ADR-157).
+        if chooser.placed.is_none()
+            && let Some(shown) = ws.pane(pane)
+            && let Some(location) = shown.shown()
+        {
+            chooser.placed = Some(Placed {
+                shown: location.clone(),
+                selection: shown.selection.revision(),
+            });
+        }
     }
 
     /// The window answers `answer` (unless it did) and goes from the
@@ -1786,6 +1816,77 @@ impl Shell {
         }
     }
 
+    /// `ui.chooser_last_window` (ADR-157): the dialog goes to the folder
+    /// of the user's window used last, the first of Skwir Tabs.
+    fn chooser_last_window(&mut self, cx: &mut Context<Self>) {
+        if self.chooser.is_none() {
+            return;
+        }
+        if let Some(location) = self.tab_locations().into_iter().next() {
+            let _ = self.app.navigate(self.pane, &location);
+            cx.notify();
+        }
+    }
+
+    /// The dialog's window gets the focus (ADR-157): where one of the
+    /// user's own windows was used since it last had it, and the user did
+    /// nothing in the dialog since it was put where it is (the same
+    /// folder, nothing selected but what it was put with, no filter), it
+    /// follows them to the folder of the window used last, if they asked
+    /// it to (`DIALOG_FOLLOWS_KEY`). Back goes to where it was.
+    pub(crate) fn chooser_looked_at(&mut self, cx: &mut Context<Self>) {
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+        let (uses, shown, selection, selected, filtered) = {
+            let ws = self.app.workspace.read();
+            let pane = ws.pane(self.pane);
+            (
+                ws.own_uses(),
+                pane.and_then(|pane| pane.shown()).cloned(),
+                pane.map_or(0, |pane| pane.selection.revision()),
+                pane.is_some_and(|pane| !pane.selection.is_empty()),
+                pane.is_some_and(skwir_core::workspace::Pane::is_filtered),
+            )
+        };
+        let went_away = uses > chooser.uses_seen;
+        chooser.uses_seen = uses;
+        let untouched = chooser.placed.as_ref().is_some_and(|placed| {
+            shown.as_ref() == Some(&placed.shown)
+                && (!selected || selection == placed.selection)
+                && !filtered
+        });
+        if !(went_away
+            && untouched
+            && self
+                .app
+                .settings
+                .get::<bool>(crate::settings::DIALOG_FOLLOWS_KEY)
+                .unwrap_or(false))
+        {
+            return;
+        }
+        let Some(location) = self.tab_locations().into_iter().next() else {
+            return;
+        };
+        if shown.as_ref() == Some(&location) || self.app.navigate(self.pane, &location).is_err() {
+            return;
+        }
+        let selection = self
+            .app
+            .workspace
+            .read()
+            .pane(self.pane)
+            .map_or(0, |pane| pane.selection.revision());
+        if let Some(chooser) = &mut self.chooser {
+            chooser.placed = Some(Placed {
+                shown: location,
+                selection,
+            });
+        }
+        cx.notify();
+    }
+
     /// The carrying out of `ui.chooser_*`.
     pub(crate) fn run_chooser(
         &mut self,
@@ -1797,6 +1898,7 @@ impl Shell {
         match name {
             "chooser_accept" => self.chooser_accept(window, cx),
             "chooser_cancel" => self.chooser_cancel(window, cx),
+            "chooser_last_window" => self.chooser_last_window(cx),
             "chooser_filter" => {
                 let index = args["index"]
                     .as_u64()
