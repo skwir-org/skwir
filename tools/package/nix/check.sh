@@ -1,18 +1,19 @@
 #!/bin/sh
-# What the Nix package's variants must hold (ADR-124), each built from the
-# git tree: `minimal` and `default` built, `full` evaluated. In each built
-# one, every helper it carries is in libexec/skwir, answers `--build` as
-# skwir's own build and `--probe` (the PDFium helper with the library
-# skwir's wrapper names, the player with the plugins its own wrapper
-# names); one that needs FUSE (tools/package/fuse) may say this system has
-# none once it has answered `--build`. No path of the
-# Rust toolchain is in its closure, nor a library of a helper it leaves
-# out; skwir opens the window's libraries through its own search path,
-# not LD_LIBRARY_PATH, and names no GStreamer plugins for what it starts;
-# `skw` is a link to it (ADR-151); its fonts, notices, icon, desktop
-# entries and metainfo (in every language translated) are there, and no
-# word of how the copy came (ADR-142); and it checks a settings file
-# without a window.
+# What the Nix package's variants must hold (ADR-124, ADR-041 amended),
+# each built from the git tree: `minimal` and `default` built, `full`
+# evaluated. In each built one, every helper it carries is in
+# libexec/skwir, answers `--build` as skwir's own build and `--probe` (the
+# PDFium helper with the library skwir's wrapper names, the player with
+# the plugins its own wrapper names); one that needs FUSE
+# (tools/package/fuse) may say this system has none once it has answered
+# `--build`. No path of the Rust toolchain is in its closure, nor a
+# library of a helper it leaves out, nor, but in `full`, GStreamer's bad
+# and ugly plugins; skwir opens the window's libraries through its own
+# search path, not LD_LIBRARY_PATH, and names no GStreamer plugins for
+# what it starts; `skw` is a link to it (ADR-151); its fonts, notices,
+# icon, desktop entries and metainfo (in every language translated) are
+# there, and no word of how the copy came (ADR-142); and it checks a
+# settings file without a window.
 # Each closure's size is printed, for the STATUS-LOG.
 #
 #     tools/package/nix/check.sh [variant…]    (default: minimal default)
@@ -61,6 +62,11 @@ for variant in "$@"; do
 
     if printf '%s\n' "$closure" | grep -E -- '-rust-(minimal|default|std|src|docs)-|-rustc-[0-9]|-cargo-[0-9]'; then
         echo "the toolchain is in the closure"
+        failed=1
+    fi
+    # GStreamer's bad and ugly plugin sets are `full`'s (ADR-041 amended).
+    if [ "$variant" != full ] && printf '%s\n' "$closure" | grep -E -- '-gst-plugins-(bad|ugly)-[0-9]'; then
+        echo "GStreamer's bad or ugly plugins are in the closure"
         failed=1
     fi
 

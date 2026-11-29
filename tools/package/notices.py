@@ -19,11 +19,11 @@ cli cargo-about` elsewhere: its program is behind `cli` since 0.9). It
 fetches every platform's crates, then reads them offline: online, cargo-about
 would look for a licence a crate leaves out on the network, and the notices
 would depend on what it found that day. Which programs a package ships is
-tools/package/programs: the ones shipped apart (tools/package/optional) each
-a package of its own (`skwir-<name>-worker` in `skwir-<name>`), the others
-`skwir`'s, as Debian's, Fedora's and the AppImage's packages hold them.
-Arch's keeps apart only the packages its PKGBUILD names, so its `skwir`
-has notices of its own (arch/skwir). Windows' package holds the programs
+tools/package/packages, one list for Debian's, Fedora's and Arch's
+packages alike (ADR-041, amended 2026-11-28): each package's notices name
+what its programs link, and the AppImage's and the tarball's, which hold
+them all, carry every one. Nix's package carries those of each package it
+builds a program of. Windows' package holds the programs
 tools/package/windows/programs lists, built for Windows, whose crates
 differ (windows/skwir, ADR-074); macOS's those of
 tools/package/macos/programs, built for Apple silicon (macos/skwir,
@@ -39,15 +39,15 @@ pins, which tools/package/skwird.py carries beside it as they are
 import functools
 import json
 import pathlib
-import re
 import subprocess
 import sys
 import textwrap
 
+import packages
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "tools/package/about.toml"
 OUT = ROOT / "tools/package/notices"
-PKGBUILD = ROOT / "tools/package/aur/PKGBUILD"
 NAME = "THIRD-PARTY-NOTICES"
 # What Windows' and macOS's packages are built for (tools/package/windows.sh,
 # tools/package/macos.sh).
@@ -60,41 +60,15 @@ def lines(name):
     return [l.strip() for l in text.splitlines() if l.strip() and not l.startswith("#")]
 
 
-def packages(apart):
-    out = {"skwir": []}
-    for program in lines("programs"):
-        if program in apart:
-            name = program.removesuffix("-worker")
-            out.setdefault(name, []).append(program)
-        else:
-            out["skwir"].append(program)
-    return out
-
-
-def arch_apart():
-    """The programs Arch's packages hold apart from `skwir`: a
-    `skwir-<name>-worker` for each `skwir-<name>` its PKGBUILD's pkgname
-    lists."""
-    names = re.search(r"^pkgname=\(([^)]*)\)$", PKGBUILD.read_text(), re.M)
-    if not names:
-        sys.exit(f"no pkgname in {PKGBUILD}")
-    apart = {f"{name}-worker" for name in names[1].split() if name != "skwir"}
-    if missing := apart - set(lines("programs")):
-        sys.exit(f"{PKGBUILD} names packages of no program: {', '.join(sorted(missing))}")
-    return apart
-
-
 def files():
     """Each notices file, under OUT, and the package, programs and target
-    it is for (`None`: about.toml's, Linux's): the packages Debian, Fedora
-    and the AppImage ship, then those of Arch's that hold other programs,
-    under arch/, then Windows' and macOS's packages, under windows/ and
+    it is for (`None`: about.toml's, Linux's): each Linux package that
+    holds programs, then Windows' and macOS's packages, under windows/ and
     macos/."""
-    split = packages(set(lines("optional")))
-    out = {pathlib.Path(name) / NAME: (name, programs, None) for name, programs in split.items()}
-    for name, programs in packages(arch_apart()).items():
-        if split.get(name) != programs:
-            out[pathlib.Path("arch") / name / NAME] = (name, programs, None)
+    held = packages.packages()
+    if set(lines("programs")) != {p for programs in held.values() for p in programs}:
+        sys.exit("tools/package/packages and tools/package/programs name other programs")
+    out = {pathlib.Path(name) / NAME: (name, programs, None) for name, programs in held.items()}
     out[pathlib.Path("windows/skwir") / NAME] = (
         "skwir for Windows", lines("windows/programs"), WINDOWS)
     out[pathlib.Path("macos/skwir") / NAME] = (
@@ -257,7 +231,7 @@ def main():
         (OUT / path).parent.mkdir(parents=True, exist_ok=True)
         (OUT / path).write_bytes(text.encode())
         print(f"{(OUT / path).relative_to(ROOT)}: {len(wanted[path][1])} programs")
-    # A package no longer made, or no longer Arch's own.
+    # A package no longer made.
     for path in kept - made.keys():
         (OUT / path).unlink()
         if not any((OUT / path).parent.iterdir()):

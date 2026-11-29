@@ -1,0 +1,47 @@
+# What each of skwir's Linux packages holds (ADR-041, amended 2026-11-28),
+# the same names in Debian's, Fedora's and Arch's: the one list the
+# packages are held to (tools/release/test_packages.py, in
+# release-tools-check), their notices made from (tools/package/notices.py),
+# their installation checked against (tools/package/linux/check.sh), and
+# the window names a missing helper's package from (skwir_platform's
+# `process::brings`, in a build its packages made, SKWIR_PACKAGES).
+#
+# A program and the package that holds it, and the flag of Nix's package
+# that builds it (tools/package/nix/package.nix; `-` for skwir itself). The
+# core is the program and what Essentials needs; a helper one group of
+# plugins uses is in that group's package (`skwir-<group id>`, ADR-153); one
+# two groups use, or none, is a package of its own. Every program of
+# tools/package/programs is here, once.
+#
+# program                   package              Nix's flag
+skwir                       skwir-minimal        -
+skwir-archive-worker        skwir-minimal        withArchive
+skwir-pdf-worker            skwir-documents      withPdfium
+skwir-djvu-worker           skwir-documents      withDjvu
+skwir-djvulibre-worker      skwir-documents      withDjvulibre
+skwir-mermaid-worker        skwir-documents      withMermaid
+skwir-math-worker           skwir-documents      withMath
+skwir-media-worker          skwir-media          withMedia
+skwir-model-worker          skwir-maps-models    withModels
+skwir-kmtp-worker           skwir-remote         withPhones
+skwir-git-worker            skwir-tools          withGit
+skwir-print-worker          skwir-print          withPrint
+skwir-heif-worker           skwir-heif           withHeif
+skwir-tree-sitter-worker    skwir-tree-sitter    withTreeSitter
+skwir-module-worker         skwir-wasm           withWasm
+skwir-poppler-worker        skwir-poppler        withPoppler
+skwir-mupdf-worker          skwir-mupdf          withMupdf
+#
+# What a package needs of skwir's others beside skwir-minimal, which every
+# one needs: the print helper serves Documents (printing) and Tools
+# (Smaller copies).
+needs skwir-documents       skwir-print
+needs skwir-tools           skwir-print
+#
+# The tiers, each a package holding nothing that depends on the packages
+# it names: skwir-minimal alone; `skwir`, every feature that shows with
+# nothing added; `skwir-full`, `skwir` with the other PDF engines, the
+# helper only plugins from outside use, and (named by each distribution's
+# own) GStreamer's bad and ugly plugin sets.
+tier skwir                  skwir-minimal skwir-documents skwir-media skwir-maps-models skwir-remote skwir-tools skwir-print skwir-heif skwir-tree-sitter
+tier skwir-full             skwir skwir-wasm skwir-poppler skwir-mupdf

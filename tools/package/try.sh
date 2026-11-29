@@ -156,26 +156,21 @@ if [ -d "$builder/src" ]; then
 fi
 mkdir -p "$builder/src"
 (cd "$tree" && git ls-files -co --exclude-standard -z | tar --null -T - -cf -) | tar -xf - -C "$builder/src"
-# The packages made: skwir, and those of its own a package of its own
-# holds (skwir-media, skwir-poppler… on Debian and Fedora; skwir-mermaid,
-# skwir-math and skwir-mupdf on Arch), by names of the tools' own making.
+# The packages made: every one tools/package/packages names (ADR-041
+# amended), by names of the tools' own making.
 case "$distribution" in
 debian | ubuntu)
     # Keep Cargo's compiled dependencies, but never reuse old packages.
     rm -rf "$builder/build/target/debian"
     enter "$builder" 0 env CARGO_TARGET_DIR=/build/target sh -c 'cd /src && tools/package/deb.sh'
     made="$builder/build/target/debian"
-    main='skwir_*.deb'
-    extra='skwir-*_*.deb'
     ;;
 fedora)
     rm -rf "$builder/build/target/generate-rpm"
     enter "$builder" 0 env CARGO_TARGET_DIR=/build/target sh -c 'cd /src && tools/package/rpm.sh'
     made="$builder/build/target/generate-rpm"
-    main='skwir-[0-9]*.rpm'
-    extra='skwir-[a-z]*.rpm'
     if [ -n "${SKWIR_RPM_KEY:-}" ]; then
-        "$tree/tools/package/rpm-sign.sh" "$SKWIR_RPM_KEY" "$made"/skwir-*.rpm
+        "$tree/tools/package/rpm-sign.sh" "$SKWIR_RPM_KEY" "$made"/skwir*.rpm
     else
         echo "fedora: the packages unsigned (no SKWIR_RPM_KEY)"
     fi
@@ -183,59 +178,85 @@ fedora)
 arch)
     enter "$builder" 1000 sh -c 'cd /src && tools/package/aur/build.sh'
     made="$builder/src/target/aur"
-    main='skwir-[0-9]*.pkg.tar.zst'
-    extra='skwir-[a-z]*.pkg.tar.zst'
     ;;
 esac
-
-# A fresh root installs skwir alone, without what it only recommends,
-# and checks it; then the others, with what they recommend (and on Arch
-# the libraries skwir's helpers may go without, and skwir's own fonts:
-# the AUR's source package carries none, ADR-118), and checks them all.
+# A package's file in the root's /package, by the tools' names for it
+# (skwir_0.8.0-1_amd64.deb, skwir-0.8.0-1.x86_64.rpm,
+# skwir-0.8.0-1-x86_64.pkg.tar.zst: the name, then its version).
+file_of() {
+    case "$distribution" in
+    debian | ubuntu) echo "/package/new/$1_*.deb" ;;
+    fedora) echo "/package/new/$1-[0-9]*.rpm" ;;
+    arch) echo "/package/new/$1-[0-9]*.pkg.tar.zst" ;;
+    esac
+}
+# The files of the packages installing $1 installs: a tier and what it
+# depends on of skwir's, which no repository holds here.
+files_of() {
+    for package in $(python3 "$tree/tools/package/packages.py" closure "$1"); do
+        file_of "$package"
+    done
+}
+# What a fresh root holds before skwir: the made packages, and the
+# root's own users and repositories.
+fresh_root() {
+    unpack "$1"
+    rootless "$1"
+    mkdir -p "$1/package/new"
+    for package in "$made"/*; do
+        case "$package" in
+        *-debug-* | *-dbgsym*) continue ;;
+        *.deb | *.rpm | *.pkg.tar.zst) cp "$package" "$1/package/new/" ;;
+        esac
+    done
+    if [ "$distribution" = arch ]; then
+        enter "$1" 0 sh -c 'pacman-key --init && pacman-key --populate archlinux && pacman -Syu --noconfirm' >/dev/null
+    fi
+}
+# Fedora's packages, signed, each say so to Fedora's own rpm, which has
+# the key alone.
+signed() {
+    cp "$SKWIR_RPM_KEY" "$1/package/key.asc"
+    # shellcheck disable=SC2016 # expanded in the root
+    enter "$1" 0 sh -c 'rpmkeys --import /package/key.asc &&
+        for package in /package/new/*.rpm; do
+            said="$(LC_ALL=C rpmkeys --checksig "$package")"
+            case "$said" in
+            *" signatures OK") ;;
+            *) echo "not signed by the key: $said" >&2; exit 1 ;;
+            esac
+        done'
+    echo "== fedora: every package signed by the key of $SKWIR_RPM_KEY, as Fedora's rpm reads it"
+}
+# Install a tier from the files, with what it depends on from the
+# distribution's repositories: skwir-minimal without what it only
+# recommends, the others with it (and on Arch skwir's own fonts, which the
+# AUR's source package carries none of, ADR-118).
+install_tier() {
+    files="$(files_of "$2")"
+    case "$distribution" in
+    debian | ubuntu)
+        weak=""
+        [ "$2" = skwir-minimal ] && weak=--no-install-recommends
+        enter "$1" 0 sh -c "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q $weak $files" >/dev/null
+        ;;
+    fedora)
+        weak=""
+        [ "$2" = skwir-minimal ] && weak=--setopt=install_weak_deps=False
+        enter "$1" 0 sh -c "dnf -y -q install $weak $files" >/dev/null
+        ;;
+    arch)
+        if [ "$2" != skwir-minimal ]; then
+            enter "$1" 0 sh -c 'pacman -S --noconfirm --needed inter-font ttf-jetbrains-mono' >/dev/null
+        fi
+        enter "$1" 0 sh -c "pacman -U --noconfirm $files" >/dev/null
+        ;;
+    esac
+}
 fonts=""
 if [ "$distribution" = arch ]; then
     fonts=system-fonts
 fi
-fresh="$roots/$distribution-try"
-unpack "$fresh"
-rootless "$fresh"
-mkdir -p "$fresh/package/main" "$fresh/package/extra"
-# shellcheck disable=SC2086 # the names are patterns
-for package in "$made"/$main; do
-    cp "$package" "$fresh/package/main/"
-done
-# shellcheck disable=SC2086 # the names are patterns
-for package in "$made"/$extra; do
-    case "$package" in
-    *-debug-*) continue ;;
-    esac
-    cp "$package" "$fresh/package/extra/"
-done
-case "$distribution" in
-debian | ubuntu)
-    enter "$fresh" 0 sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends /package/main/*.deb' >/dev/null
-    ;;
-fedora)
-    # Signed, each says so to Fedora's own rpm, which has the key alone.
-    if [ -n "${SKWIR_RPM_KEY:-}" ]; then
-        cp "$SKWIR_RPM_KEY" "$fresh/package/key.asc"
-        # shellcheck disable=SC2016 # expanded in the root
-        enter "$fresh" 0 sh -c 'rpmkeys --import /package/key.asc &&
-            for package in /package/main/*.rpm /package/extra/*.rpm; do
-                said="$(LC_ALL=C rpmkeys --checksig "$package")"
-                case "$said" in
-                *" signatures OK") ;;
-                *) echo "not signed by the key: $said" >&2; exit 1 ;;
-                esac
-            done'
-        echo "== fedora: every package signed by the key of $SKWIR_RPM_KEY, as Fedora's rpm reads it"
-    fi
-    enter "$fresh" 0 sh -c 'dnf -y -q install --setopt=install_weak_deps=False /package/main/*.rpm' >/dev/null
-    ;;
-arch)
-    enter "$fresh" 0 sh -c 'pacman-key --init && pacman-key --populate archlinux && pacman -Syu --noconfirm && pacman -U --noconfirm /package/main/*.pkg.tar.zst' >/dev/null
-    ;;
-esac
 # How the copy came (ADR-142): what skwir's .deb and .rpm write, none in
 # the AUR's.
 case "$distribution" in
@@ -243,43 +264,110 @@ debian | ubuntu) channel=deb ;;
 fedora) channel=rpm ;;
 arch) channel=none ;;
 esac
-echo "== $distribution: skwir alone"
-enter "$fresh" 0 /tools/package/linux/check.sh minimal ${fonts:+"$fonts"} "channel=$channel"
-case "$distribution" in
-debian | ubuntu)
-    enter "$fresh" 0 sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -q /package/extra/*.deb' >/dev/null
-    ;;
-fedora)
-    enter "$fresh" 0 sh -c 'dnf -y -q install /package/extra/*.rpm' >/dev/null
-    ;;
-arch)
-    # pacman installs no optdepends: these are the ones a helper of skwir's
-    # links (GStreamer, Poppler, DjVuLibre, libheif) and its fonts, which
-    # Debian's and Fedora's packages recommend. A new helper's library is
-    # named here too, or the check below finds it not working.
-    enter "$fresh" 0 sh -c 'pacman -S --noconfirm --needed gst-plugins-base poppler-glib djvulibre libheif inter-font ttf-jetbrains-mono && pacman -U --noconfirm /package/extra/*.pkg.tar.zst' >/dev/null
-    ;;
-esac
-echo "== $distribution: with the others and what they recommend"
-enter "$fresh" 0 /tools/package/linux/check.sh ${fonts:+"$fonts"} "channel=$channel"
-# Fedora's `skw` is made by skwir's scriptlets (crates/skwir/Cargo.toml:
+# A fresh root installs each tier in turn, the smallest first, and checks
+# what it holds: its programs, working, and none of the others'.
+fresh="$roots/$distribution-try"
+fresh_root "$fresh"
+if [ "$distribution" = fedora ] && [ -n "${SKWIR_RPM_KEY:-}" ]; then
+    signed "$fresh"
+fi
+for tier in skwir-minimal skwir skwir-full; do
+    install_tier "$fresh" "$tier"
+    echo "== $distribution: $tier"
+    enter "$fresh" 0 /tools/package/linux/check.sh "tier=$tier" ${fonts:+"$fonts"} "channel=$channel"
+done
+# Fedora's `skw` is made by skwir-minimal's scriptlets (crates/skwir/Cargo.toml:
 # cargo-generate-rpm 0.21.1 puts no link in a package, nor a %ghost, so
 # no package owns it): kept through a reinstall, where the old package's
-# %postun runs once the new one's skwir is in place, and gone with skwir,
-# whatever erases the others first (ADR-151).
+# %postun runs once the new one's skwir is in place, and gone with
+# skwir-minimal, whatever erases the others first (ADR-151).
 if [ "$distribution" = fedora ]; then
-    enter "$fresh" 0 sh -c 'dnf -y -q reinstall /package/main/*.rpm /package/extra/*.rpm' >/dev/null
+    enter "$fresh" 0 sh -c 'dnf -y -q reinstall /package/new/*.rpm' >/dev/null
     # shellcheck disable=SC2016 # expanded in the root
     enter "$fresh" 0 sh -c '[ -L /usr/bin/skw ] && [ "$(readlink /usr/bin/skw)" = skwir ]' ||
         { echo "fedora: /usr/bin/skw, a link to skwir, lost to a reinstall" >&2; exit 1; }
     echo "ok: fedora: /usr/bin/skw kept through a reinstall"
-    enter "$fresh" 0 sh -c 'dnf -y -q remove skwir' >/dev/null
-    enter "$fresh" 0 sh -c '! rpm -q skwir >/dev/null && [ ! -e /usr/bin/skw ] && [ ! -L /usr/bin/skw ]' ||
-        { echo "fedora: /usr/bin/skw left once skwir was removed" >&2; exit 1; }
-    echo "ok: fedora: /usr/bin/skw gone with skwir"
+    enter "$fresh" 0 sh -c 'dnf -y -q remove skwir-minimal' >/dev/null
+    enter "$fresh" 0 sh -c '! rpm -q skwir-minimal >/dev/null && [ ! -e /usr/bin/skw ] && [ ! -L /usr/bin/skw ]' ||
+        { echo "fedora: /usr/bin/skw left once skwir-minimal was removed" >&2; exit 1; }
+    echo "ok: fedora: /usr/bin/skw gone with skwir-minimal"
 fi
-# Only packages that passed both installations leave the test root.
-for package in "$fresh"/package/main/* "$fresh"/package/extra/*; do
+# An update from the last release (git's last tag before this commit), as
+# someone who has `skwir` and what it recommended, and the packages merged
+# since into another (skwir-djvulibre, skwir-mermaid, skwir-math), gets it
+# from a repository: the old packages installed from the release's files,
+# then the new ones in a repository of the root's own, and the system
+# updated as its package manager updates it (apt's full-upgrade, dnf's
+# upgrade, pacman's -Syu). It ends with `skwir`'s tier, the files that
+# moved between packages taken by the new ones and the packages merged
+# away gone.
+previous="$(git -C "$tree" describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+if [ -z "$previous" ]; then
+    echo "== $distribution: no release before this commit to update from"
+else
+    version="${previous#v}"
+    olds="$roots/previous/$previous/$distribution"
+    mkdir -p "$olds"
+    case "$distribution" in
+    debian) suffix="-1_amd64.deb" separator=_ ;;
+    ubuntu) suffix="-1ubuntu24.04_amd64.deb" separator=_ ;;
+    fedora) suffix="-1.x86_64.rpm" separator=- ;;
+    arch) suffix="-1-x86_64.pkg.tar.zst" separator=- ;;
+    esac
+    # The release's files, as GitHub lists them, once.
+    assets="$roots/previous/$previous/assets"
+    if [ ! -s "$assets" ]; then
+        curl -fsSL "https://api.github.com/repos/skwir-org/skwir/releases/tags/$previous" |
+            python3 -c 'import json, sys; print("\n".join(a["name"] for a in json.load(sys.stdin)["assets"]))' \
+            > "$assets.part"
+        mv "$assets.part" "$assets"
+    fi
+    # What `skwir` installed then, by the names it had then or has now,
+    # where the release made a package of that name for this system.
+    for package in $(python3 "$tree/tools/package/packages.py" closure skwir) skwir-djvulibre skwir-mermaid skwir-math; do
+        name="$package$separator$version$suffix"
+        if grep -qxF "$name" "$assets" && [ ! -f "$olds/$name" ]; then
+            curl -fsSL -o "$olds/$name.part" "https://github.com/skwir-org/skwir/releases/download/$previous/$name"
+            mv "$olds/$name.part" "$olds/$name"
+        fi
+    done
+    update="$roots/$distribution-update"
+    fresh_root "$update"
+    mkdir -p "$update/package/old"
+    cp "$olds"/* "$update/package/old/"
+    said=""
+    for package in "$update"/package/old/*; do
+        said="$said ${package##*/}"
+    done
+    echo "== $distribution: updating from $previous's$said"
+    case "$distribution" in
+    debian | ubuntu)
+        enter "$update" 0 sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q /package/old/*.deb apt-utils &&
+            cd /package/new && apt-ftparchive packages . > Packages &&
+            echo "deb [trusted=yes] file:/package/new ./" > /etc/apt/sources.list.d/skwir-new.list &&
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y -q' >/dev/null
+        ;;
+    fedora)
+        enter "$update" 0 sh -c 'dnf -y -q install /package/old/*.rpm createrepo_c &&
+            createrepo_c -q /package/new &&
+            printf "[skwir-new]\nname=skwir-new\nbaseurl=file:///package/new\ngpgcheck=0\n" > /etc/yum.repos.d/skwir-new.repo &&
+            dnf -y -q upgrade' >/dev/null
+        ;;
+    arch)
+        enter "$update" 0 sh -c 'pacman -U --noconfirm /package/old/*.pkg.tar.zst &&
+            pacman -S --noconfirm --needed inter-font ttf-jetbrains-mono &&
+            repo-add -q /package/new/skwir-new.db.tar.gz /package/new/*.pkg.tar.zst &&
+            printf "[skwir-new]\nSigLevel = Never\nServer = file:///package/new\n" >> /etc/pacman.conf &&
+            pacman -Syu --noconfirm' >/dev/null
+        ;;
+    esac
+    echo "== $distribution: skwir, updated from $previous"
+    enter "$update" 0 /tools/package/linux/check.sh tier=skwir ${fonts:+"$fonts"} "channel=$channel"
+    chmod -R u+rwX "$update"
+    rm -rf "${update:?}"
+fi
+# Only packages that passed every installation leave the test root.
+for package in "$fresh"/package/new/*; do
     cp "$package" "$out/"
     echo "built and checked: $out/$(basename "$package")"
 done

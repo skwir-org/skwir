@@ -1,0 +1,38 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: skwir
+Source: https://skwir.org/source
+Comment: skwir's own code is under the Apache License 2.0. This package
+ carries PDFium (usr/lib/skwir/libpdfium.so, ADR-041), a build of
+ bblanchon's pdfium-binaries under PDFium's licence (BSD-3-Clause) with
+ those of what it includes (FreeType, HarfBuzz, ICU, libjpeg-turbo,
+ OpenJPEG, libpng, LittleCMS, zlib, Abseil and others, all permissive):
+ their texts are in /usr/share/doc/skwir-documents/pdfium. The DjVuLibre
+ reader (usr/lib/skwir/skwir-djvulibre-worker), skwir's own code, links
+ DjVuLibre, under the GPL version 2 or later: code under the Apache
+ License can join it only under the GPL version 3, so that program is
+ distributed under it (ADR-042, ADR-061), its source being skwir's
+ repository and DjVuLibre's. skwir itself links neither: it speaks to
+ its helpers over their protocol, and reads DjVu without DjVuLibre
+ through djvu-rs (usr/lib/skwir/skwir-djvu-worker).
+
+Files: *
+Copyright: The skwir authors
+License: Apache-2.0
+
+Files: usr/lib/skwir/skwir-djvulibre-worker
+Copyright: The skwir authors; the DjVuLibre developers
+License: GPL-3
+
+Files: usr/lib/skwir/libpdfium.so
+Copyright: The PDFium authors, and those of what it includes
+License: BSD-3-Clause
+ Its text, and those of what PDFium includes, are in
+ /usr/share/doc/skwir-documents/pdfium.
+
+License: Apache-2.0
+ On Debian systems, the full text is in
+ /usr/share/common-licenses/Apache-2.0.
+
+License: GPL-3
+ On Debian systems, the full text of the GNU General Public License
+ version 3 is in /usr/share/common-licenses/GPL-3.

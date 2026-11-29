@@ -1,0 +1,145 @@
+"""The Linux packages are the ones tools/package/packages lists (ADR-041,
+amended 2026-11-28), in each format that makes them: Debian's and Fedora's
+(crates/skwir/Cargo.toml's metadata, the `skwir` tier its base) and the
+AUR's release PKGBUILD (skwir-git's and skwir-bin's follow it,
+test_pkgbuilds.py). Each package installs the programs the table gives it,
+and depends on the packages of skwir's the table says, no more; the tiers
+on their tier's packages."""
+
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/package"))
+import packages  # noqa: E402
+
+PKGBUILD = ROOT / "tools/package/aur/PKGBUILD"
+
+
+def listed(name):
+    text = (ROOT / "tools/package" / name).read_text()
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")}
+
+
+def ours(names):
+    """Of the packages named, skwir's."""
+    return {name for name in names if name in packages.names()}
+
+
+def relation(text):
+    """The package names a Debian relation field gives (`a, b (>= 1)`)."""
+    return [item.split()[0] for item in text.split(",") if item.strip() and item.strip() != "$auto"]
+
+
+def metadata(key):
+    """{package: its config} of a format in Cargo.toml's metadata: the
+    base by its name (the crate's), each variant by its key."""
+    package = tomllib.loads((ROOT / "crates/skwir/Cargo.toml").read_text())["package"]
+    config = package["metadata"][key]
+    out = {config.get("name", package["name"]): config}
+    for key_, variant in config.get("variants", {}).items():
+        out[key_] = variant
+    return out
+
+
+def programs_of(assets):
+    """The programs among assets, by the build's file they come from."""
+    found = []
+    for asset in assets:
+        source = asset[0] if isinstance(asset, list) else asset.get("source", "")
+        if match := re.fullmatch(r"target/release/(skwir(?:-[a-z]+)*)", source):
+            found.append(match[1])
+    return found
+
+
+def bash(script):
+    return subprocess.run(["bash", "-c", f'. "$1" && {script}', "_", str(PKGBUILD)],
+                          check=True, capture_output=True, text=True).stdout
+
+
+class Table(unittest.TestCase):
+    def test_every_program_is_in_one_package(self):
+        self.assertEqual(set(packages.programs()), listed("programs"))
+
+    def test_a_package_needs_only_packages_of_the_table(self):
+        for name in packages.names():
+            with self.subTest(name):
+                self.assertLessEqual(set(packages.needs(name)), set(packages.names()))
+
+    def test_the_tiers_grow(self):
+        minimal = set(packages.holds("skwir-minimal"))
+        default = set(packages.holds("skwir"))
+        full = set(packages.holds("skwir-full"))
+        self.assertLess(minimal, default)
+        self.assertLess(default, full)
+        self.assertEqual(full, set(packages.programs()), "the full tier holds every program")
+
+
+class Formats(unittest.TestCase):
+    def check(self, made, programs, depends):
+        """`made`: the format's package names; `programs(name)` and
+        `depends(name)` its programs and relations for one."""
+        self.assertEqual(sorted(made), sorted(packages.names()))
+        held = packages.packages()
+        for name in packages.names():
+            with self.subTest(package=name):
+                self.assertEqual(sorted(programs(name)), sorted(held.get(name, [])), "programs")
+                self.assertEqual(ours(depends(name)), set(packages.needs(name)), "skwir's packages it needs")
+
+    def test_debian(self):
+        made = metadata("deb")
+        for key, config in made.items():
+            self.assertEqual(config.get("name", key), key, "a variant is named by its key")
+        self.check(made, lambda n: programs_of(made[n]["assets"]), lambda n: relation(made[n]["depends"]))
+
+    def test_rpm(self):
+        made = metadata("generate-rpm")
+        for key, config in made.items():
+            self.assertEqual(config.get("name", key), key, "a variant is named by its key")
+        base = made["skwir"]
+        self.check(made, lambda n: programs_of(made[n]["assets"]),
+                   lambda n: made[n].get("requires", base["requires"]))
+
+    def test_arch(self):
+        names = bash('printf "%s\\n" "${pkgname[@]}"').split()
+        self.assertEqual(names, packages.names(), "in the table's order")
+
+        def programs(name):
+            body = bash(f"declare -f package_{name}")
+            found = re.findall(r"target/dist/(skwir(?:-[a-z]+)*)\b", body)
+            for loop in re.findall(r"for program in ([^;\n]*);", body):
+                found += loop.split()
+            return found
+
+        self.check(names, programs, self.arch_depends)
+
+    def arch_depends(self, name):
+        """A package's depends, as its function sets them, read from its
+        text: running it would install files."""
+        body = bash(f"declare -f package_{name}")
+        match = re.search(r"\bdepends=\(([^)]*)\)", body)
+        return [word.strip("'\"") for word in match[1].split()] if match else []
+
+    def test_each_arch_package_keeps_its_licences_by_its_name(self):
+        for name in packages.names():
+            with self.subTest(name):
+                self.assertIn(f"_licences {name}\n", bash(f"declare -f package_{name}"))
+
+    def test_pdfium_is_where_the_pdf_helper_is(self):
+        holder = packages.programs()["skwir-pdf-worker"][0]
+        for key in ("deb", "generate-rpm"):
+            for name, config in metadata(key).items():
+                with self.subTest(format=key, package=name):
+                    carries = any("libpdfium" in str(asset) for asset in config["assets"])
+                    self.assertEqual(carries, name == holder)
+        for name in packages.names():
+            with self.subTest(format="arch", package=name):
+                self.assertEqual("libpdfium.so" in bash(f"declare -f package_{name}"), name == holder)
+
+
+if __name__ == "__main__":
+    unittest.main()

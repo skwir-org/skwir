@@ -214,8 +214,8 @@
           patchShebangs tools/build/link-ordered
         '';
       });
-      # Every flag the package has, on or off.
-      skwirWith = on: skwir.override (lib.genAttrs skwir.passthru.features (_: on));
+      # Every flag the package has, on or off, and what else differs.
+      skwirWith = on: extra: skwir.override (lib.genAttrs skwir.passthru.features (_: on) // extra);
     in {
       devShells.default = pkgs.mkShell {
         inherit buildInputs;
@@ -251,12 +251,15 @@
         SKWIR_PDFIUM_LIBRARY = "${pkgs.pdfium}/lib/libpdfium${stdenv.hostPlatform.extensions.sharedLibrary}";
       });
       # skwir and its helpers as nixpkgs would build them (ADR-124,
-      # tools/package/nix/package.nix): the default, with the reader `auto`
-      # uses for each kind of file and the player; `minimal`, every flag
-      # off; `full`, every flag on.
+      # tools/package/nix/package.nix), in the tiers the Linux packages
+      # have (ADR-041 amended): the default, every feature that shows with
+      # nothing added; `minimal`, the program and its archives alone;
+      # `full`, every flag on and GStreamer's every plugin set.
       packages.default = skwir;
-      packages.minimal = skwirWith false;
-      packages.full = skwirWith true;
+      packages.minimal = skwirWith false { withArchive = true; };
+      packages.full = skwirWith true {
+        gstPlugins = ps: with ps; [ gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav ];
+      };
 
       # For running the Windows build's tests under Wine (Phase 5), and
       # making its package on Linux (ADR-074): llvm-rc embeds skwir.exe's

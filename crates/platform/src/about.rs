@@ -23,15 +23,26 @@ pub fn licences() -> Option<PathBuf> {
 /// [`licences`] for a program in `bin`. Where each package puts them
 /// (`tools/package`): Windows' beside the program, a Mac's bundle in its
 /// resources, Fedora's and Arch's under `share/licenses`, Debian's and
-/// Ubuntu's with the package's documentation.
+/// Ubuntu's with the package's documentation; the Linux packages' in
+/// `skwir-minimal`'s, which holds the program (`tools/package/packages`,
+/// ADR-041 amended), Nix's, the `AppImage`'s and the tarball's in
+/// `skwir`'s, one package. `skwir-minimal`'s first: a system that had
+/// `skwir` before it still has the folder of the tier named so, which
+/// holds only its copyright.
 pub(crate) fn licences_beside(bin: &Path) -> Option<PathBuf> {
     let prefix = bin.parent();
+    let packaged = ["skwir-minimal", "skwir"].into_iter().flat_map(|package| {
+        [
+            prefix.map(|p| p.join("share").join("licenses").join(package)),
+            prefix.map(|p| p.join("share").join("doc").join(package)),
+        ]
+    });
     let folders = [
         Some(bin.join("licenses")),
         prefix.map(|p| p.join("Resources").join("licenses")),
-        prefix.map(|p| p.join("share").join("licenses").join("skwir")),
-        prefix.map(|p| p.join("share").join("doc").join("skwir")),
-    ];
+    ]
+    .into_iter()
+    .chain(packaged);
     let folder = folders
         .into_iter()
         .flatten()
@@ -64,6 +75,13 @@ mod tests {
             licences_beside(&bin),
             Some(fedora),
             "the licences' own folder first"
+        );
+        let minimal = tmp.path().join("share/doc/skwir-minimal");
+        std::fs::create_dir_all(&minimal).unwrap();
+        assert_eq!(
+            licences_beside(&bin),
+            Some(minimal),
+            "the program's package's before the tier's"
         );
         let mac = tmp.path().join("Contents");
         let resources = mac.join("Resources/licenses");

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Prepare and publish a verified Linux release's AUR packages: skwir,
-built from the release's source; skwir-bin, its portable tarball; and
-skwir-git, built from main, published again with each release."""
+built from the release's source; skwir-bin, the Arch packages that one
+built for the release; and skwir-git, built from main, published again
+with each release."""
 
 import argparse
 import fcntl
@@ -79,33 +80,34 @@ def download(work, url):
 
 def fill(template, tag, commit, version, bundle, work):
     """The PKGBUILD and .SRCINFO a template makes for this release: its
-    source's checksum, the release's own; for a package built from main,
-    the version the release's commit gives it."""
+    sources' checksums, the release's own (its source's, or each asset's
+    the base unpacks, skwir-bin's packages); for a package built from
+    main, the version the release's commit gives it."""
     with tempfile.TemporaryDirectory(prefix=".prepare-", dir=work) as work:
         work = Path(work)
         (work / "PKGBUILD").write_text(template)
         info = run(work, "makepkg", "--printsrcinfo")
         sources = re.findall(r"^\s+source = (.+)$", info, re.M)
-        release.require(len(sources) == 1, "Expected one release source")
-        url = sources[0].split("::", 1)[-1]
+        release.require(sources, "Expected a release source")
         sums = re.search(r"^sha256sums=\(([^\n]*)\)$", template, re.M)
         release.require(sums, "Expected a one-line sha256sums array")
-        archive = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/archive/"
-                               + re.escape(tag) + r"\.tar\.gz", url)
-        asset = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/releases/download/"
-                             + re.escape(tag) + r"/([\w.+-]+)", url)
-        main = re.fullmatch(r"git\+https://github\.com/([\w.-]+/[\w.-]+)\.git", url)
-        release.require(archive or asset or main,
-                        "PKGBUILD source must name this GitHub release tag, one of its assets or main")
-        repo = (archive or asset or main)[1]
-        release.require(release.remote_commit(repo, tag) == commit,
-                        "Push the exact release tag first; remote commit disagrees")
-        if main:
-            release.require(shlex.split(sums[1]) == ["SKIP"], "A Git source's checksum is SKIP")
-            describe = f"{version}.r0.g{commit[:7]}"
-            pkgbuild = re.sub(r"^pkgver=.*$", f"pkgver={describe}", template, count=1, flags=re.M)
-            pkgbuild = re.sub(r"^pkgrel=.*$", "pkgrel=1", pkgbuild, count=1, flags=re.M)
-        else:
+        given = shlex.split(sums[1])
+        release.require(len(given) == len(sources), "Expected one checksum per release source")
+        checksums, repos, main = [], set(), False
+        for url, said in zip((s.split("::", 1)[-1] for s in sources), given):
+            archive = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/archive/"
+                                   + re.escape(tag) + r"\.tar\.gz", url)
+            asset = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/releases/download/"
+                                 + re.escape(tag) + r"/([\w.+-]+)", url)
+            git = re.fullmatch(r"git\+https://github\.com/([\w.-]+/[\w.-]+)\.git", url)
+            release.require(archive or asset or git,
+                            "PKGBUILD source must name this GitHub release tag, one of its assets or main")
+            repos.add((archive or asset or git)[1])
+            if git:
+                release.require(said == "SKIP", "A Git source's checksum is SKIP")
+                main = True
+                checksums.append("SKIP")
+                continue
             if archive:
                 checksum = download(work, url)
             else:
@@ -114,9 +116,19 @@ def fill(template, tag, commit, version, bundle, work):
                 checksum = release.digest(bundle / asset[2])
                 release.require(download(work, url) == checksum,
                                 f"GitHub's {asset[2]} is not the release bundle's; publish the release first")
-            release.require(shlex.split(sums[1]) in (["SKIP"], [checksum]),
-                            "Release source checksum disagrees with PKGBUILD")
-            pkgbuild = template[:sums.start()] + f"sha256sums=('{checksum}')" + template[sums.end():]
+            release.require(said in ("SKIP", checksum), "Release source checksum disagrees with PKGBUILD")
+            checksums.append(checksum)
+        for repo in repos:
+            release.require(release.remote_commit(repo, tag) == commit,
+                            "Push the exact release tag first; remote commit disagrees")
+        if main:
+            release.require(len(sources) == 1, "A package built from main has one source")
+            describe = f"{version}.r0.g{commit[:7]}"
+            pkgbuild = re.sub(r"^pkgver=.*$", f"pkgver={describe}", template, count=1, flags=re.M)
+            pkgbuild = re.sub(r"^pkgrel=.*$", "pkgrel=1", pkgbuild, count=1, flags=re.M)
+        else:
+            filled = " ".join(f"'{c}'" for c in checksums)
+            pkgbuild = template[:sums.start()] + f"sha256sums=({filled})" + template[sums.end():]
         (work / "PKGBUILD").write_text(pkgbuild)
         info = run(work, "makepkg", "--printsrcinfo") + "\n"
         sources = re.findall(r"^\s+source(?:_\w+)? = (.+)$", info, re.M)

@@ -1,16 +1,19 @@
 """The Nix package (tools/package/nix/package.nix, ADR-124) builds what
-every package ships: each program of tools/package/programs, those every
-build carries in its list of helpers, and each other one under a flag of
-its own, the helpers a package of their own holds elsewhere
-(tools/package/optional) among them; and the notices it installs are the
-source's. Written as nixpkgs writes a package, it names them itself rather
-than reading the lists, so this keeps them alike."""
+the Linux packages ship: each helper of tools/package/programs under the
+flag tools/package/packages names for it, on by default where the `skwir`
+tier holds it (ADR-041 amended 2026-11-28), with the notices of the
+package that holds it, the source's. Written as nixpkgs writes a package,
+it names them itself rather than reading the lists, so this keeps them
+alike."""
 
 from pathlib import Path
 import re
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/package"))
+import packages  # noqa: E402
 PACKAGE = ROOT / "tools/package/nix/package.nix"
 
 
@@ -32,19 +35,18 @@ def quoted(text):
 class Package(unittest.TestCase):
     def setUp(self):
         self.text = PACKAGE.read_text()
-        # `features = { withX = { … programs = [ … ]; … }; … };`, then
-        # the helpers every build carries.
+        # `features = { withX = { on = …; programs = [ … ]; … package = "…"; }; … };`
         self.features = between(self.text, "features = {", "enabled =")
-        self.always = quoted(between(self.text, "helpers = [", "]")) | set(
-            re.findall(r'lib\.optional stdenv\.hostPlatform\.isLinux "([a-z0-9-]+)"', self.text)
-        )
-        self.flagged = set()
-        for programs in re.findall(r"programs = \[([^\]]*)\]", self.features):
-            self.flagged |= quoted(programs)
+        self.flags = {}
+        for flag, body in re.findall(r"^    (with[A-Z]\w*) = \{(.*?)^    \};", self.features, re.M | re.S):
+            programs = quoted(between(body, "programs = [", "]"))
+            package = re.search(r'package = "([a-z0-9-]+)";', body)
+            self.flags[flag] = (programs, package[1] if package else None)
+        self.flagged = {p for programs, _ in self.flags.values() for p in programs}
 
     def test_it_builds_every_program_shipped(self):
         self.assertIn('[ "skwir" ] ++ helpers', self.text, "skwir itself")
-        self.assertEqual(self.always | self.flagged | {"skwir"}, listed("programs"))
+        self.assertEqual(self.flagged | {"skwir"}, listed("programs"))
 
     def test_the_flake_lays_out_what_a_start_runs_and_the_package_does_not(self):
         flake = (ROOT / "flake.nix").read_text()
@@ -60,28 +62,41 @@ class Package(unittest.TestCase):
                 self.assertEqual(wrapped[0], "$out/libexec/skwir/skwir-media-worker")
         self.assertIn("skwir-media-worker --set-default GST_PLUGIN_SYSTEM_PATH_1_0", fixup)
 
-    def test_a_program_is_either_always_built_or_under_one_flag(self):
-        self.assertFalse(self.always & self.flagged)
-        found = [quoted(p) for p in re.findall(r"programs = \[([^\]]*)\]", self.features)]
-        self.assertEqual(sum(len(p) for p in found), len(self.flagged), "one flag each")
+    def test_each_helper_is_under_the_flag_the_table_names(self):
+        named = {flag: program for program, (_, flag) in packages.programs().items() if flag}
+        self.assertEqual({flag: programs for flag, (programs, _) in self.flags.items()},
+                         {flag: {program} for flag, program in named.items()})
 
-    def test_what_a_package_of_its_own_holds_elsewhere_is_under_a_flag(self):
-        self.assertLessEqual(listed("optional"), self.flagged)
-
-    def test_every_flag_is_an_argument_with_its_default(self):
-        flags = re.findall(r"^    (with[A-Z][A-Za-z]*) = \{", self.features, re.M)
-        self.assertTrue(flags)
-        for flag in flags:
+    def test_a_flag_holds_its_package_notices(self):
+        for flag, (programs, package) in self.flags.items():
             with self.subTest(flag):
-                self.assertRegex(self.text, rf"\n  {flag} \? (true|false),")
+                (program,) = programs
+                self.assertEqual(package, packages.programs()[program][0])
+                self.assertTrue((ROOT / "tools/package/notices" / package / "THIRD-PARTY-NOTICES").is_file())
+        self.assertIn('lib.unique ([ "skwir-minimal" ] ++ map (feature: feature.package) enabled)', self.text,
+                      "skwir-minimal's notices, which hold the program's")
 
-    def test_the_notices_installed_are_the_sources(self):
-        names = set()
-        for notices in re.findall(r"notices = \[([^\]]*)\]", self.features):
-            names |= quoted(notices)
-        for name in names | {"skwir"}:
-            with self.subTest(name):
-                self.assertTrue((ROOT / "tools/package/notices" / name / "THIRD-PARTY-NOTICES").is_file())
+    def test_every_flag_is_an_argument_with_the_skwir_tiers_default(self):
+        default = set(packages.holds("skwir"))
+        self.assertTrue(self.flags)
+        for flag, (programs, _) in self.flags.items():
+            with self.subTest(flag):
+                (program,) = programs
+                if program == "skwir-kmtp-worker":
+                    # Linux's alone (ADR-097).
+                    self.assertRegex(self.text, rf"\n  {flag} \? stdenv\.hostPlatform\.isLinux,")
+                    continue
+                self.assertRegex(self.text, rf"\n  {flag} \? {str(program in default).lower()},")
+
+    def test_the_bad_and_ugly_plugins_are_full_s(self):
+        plugins = between(self.text, "gstPlugins ? (", "),")
+        self.assertNotIn("gst-plugins-bad", plugins)
+        self.assertNotIn("gst-plugins-ugly", plugins)
+        flake = (ROOT / "flake.nix").read_text()
+        full = between(flake, "packages.full = skwirWith true {", "};")
+        self.assertIn("gst-plugins-bad", full)
+        self.assertIn("gst-plugins-ugly", full)
+        self.assertIn("packages.minimal = skwirWith false { withArchive = true; };", flake)
 
 
 if __name__ == "__main__":

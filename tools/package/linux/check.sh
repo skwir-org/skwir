@@ -1,48 +1,65 @@
 #!/bin/sh
 # What installed Linux packages must hold (ADR-040, ADR-041), checked on
-# the system they were installed on. Every program skwir always has
-# (tools/package/programs, but those tools/package/optional lists) is
-# where skwir finds it and works: skwir finds its libraries, each helper
-# answers `--build` as skwir's own build and `--probe` (the PDFium helper
-# finding the library the package carries). An optional one is absent, or
-# there and working; installed `minimal` (without what the packages only
-# recommend), it may be there with its libraries absent, which its probe
-# says, as skwir's settings do. One that needs FUSE (tools/package/fuse)
+# the system they were installed on, after the tier named was installed
+# (tools/package/packages: skwir-minimal, skwir or skwir-full). Every
+# program the tier holds is where skwir finds it and works: skwir finds
+# its libraries, each helper answers `--build` as skwir's own build and
+# `--probe` (the PDFium helper finding the library its package carries);
+# every other program is absent. One that needs FUSE (tools/package/fuse)
 # may say it cannot work where the system has none, as a test root has
-# not. skwir's licence and PDFium's notices are installed, and the
-# libraries skwir opens at run time are there, and so are `skw`, a link
-# to skwir (ADR-151), the desktop entries (the file manager's and the
-# viewer's) and the metainfo, in every language translated, and the icon.
-# Skwir's own fonts are where skwir finds those a
-# package carries (ADR-118); with `system-fonts`, for a package that
-# carries none (the AUR's source package), they are the system's optional
-# packages instead: found through fontconfig once what skwir recommends is
-# installed, and not asked of skwir alone. How the copy came is the word
-# its package wrote (ADR-142, tools/package/channel), `channel=deb` or
-# `channel=rpm`, or none at all for a package a package manager updates
-# (`channel=none`, the AUR's).
+# not. Each package's licences are installed (skwir-minimal's and the
+# crates' notices, and PDFium's with the PDF helper), and the libraries
+# skwir opens at run time are there, and so are `skw`, a link to skwir
+# (ADR-151), the desktop entries (the file manager's and the viewer's)
+# and the metainfo, in every language translated, and the icon. Skwir's
+# own fonts are where skwir finds those a package carries (ADR-118); with
+# `system-fonts`, for a package that carries none (the AUR's source
+# package), they are the system's optional packages instead: found
+# through fontconfig once installed beside a tier, and not asked of
+# skwir-minimal alone. How the copy came is the word its package wrote
+# (ADR-142, tools/package/channel), `channel=deb` or `channel=rpm`, or
+# none at all for a package a package manager updates (`channel=none`,
+# the AUR's).
 #
-#     tools/package/linux/check.sh [minimal] [system-fonts] [channel=WORD|none]
+#     tools/package/linux/check.sh tier=NAME [system-fonts] [channel=WORD|none]
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
-minimal=""
+tier=""
 fonts=carried
 channel=""
 for argument in "$@"; do
     case "$argument" in
-    minimal) minimal=minimal ;;
+    tier=*) tier="${argument#tier=}" ;;
     system-fonts) fonts=system ;;
     channel=*) channel="${argument#channel=}" ;;
     *)
-        echo "usage: $0 [minimal] [system-fonts] [channel=WORD|none]" >&2
+        echo "usage: $0 tier=NAME [system-fonts] [channel=WORD|none]" >&2
         exit 2
         ;;
     esac
 done
-failed=0
-optional() {
-    grep -qx "$1" "$here/optional"
+# The packages a tier installs, itself and skwir-minimal included, as
+# tools/package/packages names them (tools/package/packages.py's
+# `closure`, read without Python, which the system may not have).
+installs() {
+    echo "$1"
+    # shellcheck disable=SC2013 # the words of a line, package names
+    for package in $(awk -v p="$1" '($1 == "tier" || $1 == "needs") && $2 == p { $1 = ""; $2 = ""; print }' "$here/packages"); do
+        installs "$package"
+    done
 }
+if [ -z "$tier" ] || ! awk -v t="$tier" '$1 == "tier" && $2 == t { found = 1 } END { exit !found }' "$here/packages" &&
+    [ "$tier" != skwir-minimal ]; then
+    echo "not a tier of tools/package/packages: ${tier:-none named}" >&2
+    exit 2
+fi
+packages="$( { echo skwir-minimal; installs "$tier"; } | sort -u)"
+# Whether the tier installs a program: its package is one of them.
+held() {
+    package="$(awk -v p="$1" '$1 == p && NF == 3 { print $2 }' "$here/packages")"
+    echo "$packages" | grep -qx "$package"
+}
+failed=0
 fuse() {
     grep -qx "$1" "$here/fuse"
 }
@@ -63,12 +80,15 @@ while read -r program; do
         fi
     done
     if [ -z "$found" ]; then
-        if optional "$program"; then
-            echo "absent, optional: $program"
-        else
+        if held "$program"; then
             echo "missing: $program"
             failed=1
+        else
+            echo "absent, as $tier holds none: $program"
         fi
+    elif ! held "$program"; then
+        echo "found, though $tier holds none: $found"
+        failed=1
     elif [ "$program" = skwir ]; then
         if ldd "$found" | grep -q "not found"; then
             echo "$found lacks:"
@@ -85,8 +105,6 @@ while read -r program; do
             echo "not skwir's build ($build): $found"
             failed=1
         fi
-    elif [ "$minimal" = minimal ] && optional "$program"; then
-        echo "not working without what is only recommended: $found ($(head -c 120 "$said" | head -1))"
     elif fuse "$program" && ! fuse_here && [ "$("$found" --build 2>/dev/null)" = "$build" ]; then
         echo "starts, but this system has no FUSE, as it says: $found ($(head -c 120 "$said" | head -1))"
     else
@@ -95,24 +113,41 @@ while read -r program; do
     fi
 done < "$here/programs"
 rm -f "$said"
-# skwir's licence, PDFium's notices (ADR-041, ADR-042) and those of the
-# crates its programs link: Debian's in its copyright file and the
-# package's documents, the others' in the licences' folder.
-if [ -f /usr/share/doc/skwir/copyright ] && [ -f /usr/share/doc/skwir/pdfium/LICENSE ] &&
-    [ -s /usr/share/doc/skwir/THIRD-PARTY-NOTICES ]; then
-    echo "ok: the licences, in /usr/share/doc/skwir"
-elif [ -f /usr/share/licenses/skwir/LICENSE ] && [ -f /usr/share/licenses/skwir/pdfium/LICENSE ] &&
-    [ -s /usr/share/licenses/skwir/THIRD-PARTY-NOTICES ]; then
-    echo "ok: the licences, in /usr/share/licenses/skwir"
-else
-    echo "missing: skwir's licence, PDFium's notices or the crates' notices"
+# Each package's licences (ADR-041, ADR-042) where its package manager
+# keeps them: Debian's in its copyright file and the package's documents,
+# the others' in the licences' folder; skwir-minimal's with the crates'
+# notices and the fonts' licences, which About shows
+# (skwir_platform::about::licences), and the PDF helper's with PDFium's.
+licences() {
+    for folder in "/usr/share/doc/$1" "/usr/share/licenses/$1"; do
+        if [ -f "$folder/copyright" ] || [ -f "$folder/LICENSE" ]; then
+            echo "$folder"
+            return
+        fi
+    done
+}
+for package in $packages; do
+    folder="$(licences "$package")"
+    if [ -z "$folder" ]; then
+        echo "missing: $package's licence"
+        failed=1
+    elif awk -v p="$package" '$2 == p && NF == 3 { found = 1 } END { exit !found }' "$here/packages" &&
+        [ ! -s "$folder/THIRD-PARTY-NOTICES" ]; then
+        echo "missing: $package's crates' notices, in $folder"
+        failed=1
+    else
+        echo "ok: $package's licences, in $folder"
+    fi
+done
+if held skwir-pdf-worker && [ ! -f "$(licences skwir-documents)/pdfium/LICENSE" ]; then
+    echo "missing: PDFium's notices, with skwir-documents's"
     failed=1
 fi
 # Skwir's own fonts where skwir finds them, and their licences (ADR-118);
 # or the system's, where the package carries none.
 if [ "$fonts" = system ]; then
-    if [ "$minimal" = minimal ]; then
-        echo "ok: skwir's own fonts are the system's optional packages, not installed alone"
+    if [ "$tier" = skwir-minimal ]; then
+        echo "ok: skwir's own fonts are the system's optional packages, not installed with skwir-minimal alone"
     elif fc-list 'Inter' family | grep -q . && fc-list 'JetBrains Mono' family | grep -q .; then
         echo "ok: skwir's own fonts, Inter and JetBrains Mono, from the system's packages"
     else
@@ -122,8 +157,7 @@ if [ "$fonts" = system ]; then
 elif [ -f /usr/share/skwir/fonts/Inter-Regular.ttf ] &&
     [ -f /usr/share/skwir/fonts/Inter-Bold.ttf ] &&
     [ -f /usr/share/skwir/fonts/JetBrainsMono-Regular.ttf ] &&
-    { [ -f /usr/share/doc/skwir/fonts/Inter/LICENSE.txt ] ||
-        [ -f /usr/share/licenses/skwir/fonts/Inter/LICENSE.txt ]; }; then
+    [ -f "$(licences skwir-minimal)/fonts/Inter/LICENSE.txt" ]; then
     echo "ok: skwir's own fonts, in /usr/share/skwir/fonts"
 else
     echo "missing: skwir's own fonts or their licences"

@@ -5,9 +5,9 @@
 # own fonts fetched (tools/package/pdfium.sh, fonts.py), the desktop
 # entry and the metainfo merged with their translations
 # (tools/package/linux/l10n.sh), then cargo-generate-rpm, from
-# crates/skwir/Cargo.toml's [package.metadata.generate-rpm]: skwir, and
-# skwir-media, skwir-poppler, skwir-djvulibre, skwir-heif, skwir-mermaid,
-# skwir-math and skwir-mupdf (its variants).
+# crates/skwir/Cargo.toml's [package.metadata.generate-rpm]: every
+# package tools/package/packages names (ADR-041 amended), the `skwir`
+# tier its base and the others its variants, each by its name.
 #
 #     tools/package/rpm.sh        # into target/generate-rpm/
 #
@@ -38,6 +38,6 @@ python3 tools/package/fonts.py target/fonts
 # (ADR-139), merged where the package's assets take them.
 tools/package/linux/l10n.sh merge target/l10n
 cargo generate-rpm -p crates/skwir --profile dist
-for variant in media poppler djvulibre heif mermaid math mupdf; do
+for variant in $(python3 tools/package/packages.py names | grep -vx skwir); do
     cargo generate-rpm -p crates/skwir --profile dist --variant "$variant"
 done

@@ -307,7 +307,8 @@ def patterns(version):
         result[distro] = [template.format(re.escape(n), version=re.escape(version))
                           for n in names]
     pkgbuild = (ROOT / "tools/package/aur/PKGBUILD").read_text()
-    name_match = re.search(r"^pkgname=\(([^\n]*)\)$", pkgbuild, re.M)
+    # A literal array, on one line or several.
+    name_match = re.search(r"^pkgname=\(([^)]*)\)$", pkgbuild, re.M)
     revision_match = re.search(r"^pkgrel=([0-9]+)$", pkgbuild, re.M)
     require(name_match and revision_match, "Expected literal pkgname array and numeric pkgrel in PKGBUILD")
     names = shlex.split(name_match[1])

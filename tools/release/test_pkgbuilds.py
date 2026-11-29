@@ -1,6 +1,7 @@
 """The AUR's PKGBUILDs agree (tools/package/aur): skwir-git builds and
-installs what the release's PKGBUILD does, skwir-bin stands for the
-packages that one makes, and each .SRCINFO is makepkg's own."""
+installs what the release's PKGBUILD does, skwir-bin unpacks the packages
+that one makes, each with the release's dependencies, and each .SRCINFO
+is makepkg's own."""
 
 from pathlib import Path
 import re
@@ -33,7 +34,7 @@ def function(pkgbuild, name):
         if re.match(r"\s*(provides|conflicts)=", line):
             continue
         line = line.replace('cd "$pkgbase-$pkgver"', "cd skwir")
-        body.append(re.sub(r"\b(skwir(?:-[a-z]+)?)-git\b", r"\1", line))
+        body.append(re.sub(r"\b(skwir(?:-[a-z]+)*)-git\b", r"\1", line))
     return body
 
 
@@ -49,33 +50,58 @@ def srcinfo(pkgbuild, package, key):
     return sections[package].get(key, base.get(key, []))
 
 
+def plain(name, suffix):
+    """A package's name without the base's suffix, where it has it."""
+    return name.removesuffix(suffix)
+
+
 class Pkgbuilds(unittest.TestCase):
     def test_git_builds_and_installs_as_the_release(self):
         names = array(RELEASE, "pkgname")
         self.assertEqual(array(GIT, "pkgname"), [f"{name}-git" for name in names])
-        for name in ("build", *(f"package_{n}" for n in names)):
-            twin = name if name == "build" else f"{name}-git"
+        for name in ("build", "_licences", *(f"package_{n}" for n in names)):
+            twin = name if name in ("build", "_licences") else f"{name}-git"
             with self.subTest(function=name):
                 self.assertEqual(function(GIT, twin), function(RELEASE, name))
-            if name != "build":
-                text = shell(GIT, f"declare -f {twin}")
+            if name.startswith("package_"):
                 package = name.removeprefix("package_")
+                text = shell(GIT, f"declare -f {twin}")
                 self.assertIn(f'provides=("{package}=$pkgver");', text)
-                self.assertIn(f"conflicts=('{package}');", text)
+                # Read from its text: a package function installs files.
+                conflicts = re.search(r"conflicts=\(([^)]*)\)", text)
+                self.assertTrue(conflicts, twin)
+                self.assertIn(f"'{package}'", conflicts[1].split())
         self.assertEqual(array(GIT, "makedepends"), ["git", *array(RELEASE, "makedepends")])
         for name in ("arch", "options", "_pdfium", "source_x86_64", "source_aarch64",
                      "sha256sums_x86_64", "sha256sums_aarch64"):
             with self.subTest(variable=name):
                 self.assertEqual(array(GIT, name), array(RELEASE, name))
 
-    def test_bin_stands_for_the_release_packages(self):
+    def test_bin_unpacks_the_release_packages(self):
         names = array(RELEASE, "pkgname")
-        self.assertEqual(array(BIN, "conflicts"), names)
-        self.assertEqual(array(BIN, "provides"), [f"{name}={array(RELEASE, 'pkgver')[0]}" for name in names])
+        self.assertEqual(array(BIN, "pkgname"), [f"{name}-bin" for name in names])
         self.assertEqual(array(BIN, "pkgver"), array(RELEASE, "pkgver"))
-        # What it leaves to the system reads as the release's skwir says it.
-        self.assertLessEqual(set(srcinfo(BIN, "skwir-bin", "optdepends")),
-                             set(srcinfo(RELEASE, "skwir", "optdepends")))
+        self.assertEqual(array(BIN, "_rel"), array(RELEASE, "pkgrel"))
+        files = [f"{name}-{array(RELEASE, 'pkgver')[0]}-{array(RELEASE, 'pkgrel')[0]}-x86_64.pkg.tar.zst"
+                 for name in names]
+        self.assertEqual([s.split("::")[0] for s in srcinfo(BIN, f"{names[0]}-bin", "source")], files)
+        self.assertEqual(srcinfo(BIN, f"{names[0]}-bin", "noextract"), files)
+        for name in names:
+            with self.subTest(package=name):
+                ours = set(names)
+                for key in ("depends", "optdepends"):
+                    # skwir's own packages by the base's names, the
+                    # system's alike.
+                    released = [re.sub(r"^(skwir(?:-[a-z]+)*)(?=$|:)",
+                                       lambda m: m[1] + "-bin" if m[1] in ours else m[1], d)
+                                for d in srcinfo(RELEASE, name, key)]
+                    self.assertEqual(srcinfo(BIN, f"{name}-bin", key), released, key)
+                self.assertEqual(srcinfo(BIN, f"{name}-bin", "license"), srcinfo(RELEASE, name, "license"))
+                self.assertEqual(srcinfo(BIN, f"{name}-bin", "provides"), [f"{name}={array(RELEASE, 'pkgver')[0]}"])
+                self.assertIn(name, srcinfo(BIN, f"{name}-bin", "conflicts"))
+                self.assertLessEqual(set(srcinfo(RELEASE, name, "conflicts")),
+                                     set(srcinfo(BIN, f"{name}-bin", "conflicts")))
+                self.assertIn(f"_unpack {name}", shell(BIN, f"declare -f package_{name}-bin"))
 
     @unittest.skipUnless(shutil.which("makepkg"), "makepkg is available in the Linux Nix shell")
     def test_srcinfo_is_makepkg_own(self):

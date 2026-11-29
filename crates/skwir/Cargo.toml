@@ -126,21 +126,34 @@ skwird-client.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
-# The Linux packages (ADR-040, ADR-041): skwir in /usr/bin, and `skw`
-# beside it, a link to it (started under that name, skwir is `skwir
-# view`, ADR-151), its helpers where a distribution keeps a program's own
-# (`process::helper_folders`), PDFium beside its helper, the desktop
-# entries (the file manager's and the viewer's), the metainfo and the
-# icon (the UI's own, crates/ui/assets/org.skwir.skwir.svg). Built on
-# the distribution each is for, whose libraries they depend on:
-# tools/package/deb.sh, rpm.sh, and the AUR's tools/package/aur/PKGBUILD,
-# which lists the same files. A helper whose libraries most systems do
-# not need (GStreamer, Poppler), or that few want (Mermaid, MuPDF), is a
-# package of its own, recommended or suggested: the tools find what each
-# program links, so no list of library packages is kept by hand.
+# The Linux packages (ADR-040, ADR-041 amended 2026-11-28): by group of
+# plugins, in three tiers, as tools/package/packages lists them, one list
+# for these and the AUR's (tools/package/aur/PKGBUILD), held to it by
+# tools/release/test_packages.py. skwir-minimal is the program in
+# /usr/bin, `skw` beside it, a link to it (started under that name, skwir
+# is `skwir view`, ADR-151), the archive helper where a distribution keeps
+# a program's own (`process::helper_folders`), skwir's fonts, the desktop
+# entries (the file manager's and the viewer's), the metainfo, the
+# portal's files and the icon (the UI's own,
+# crates/ui/assets/org.skwir.skwir.svg). The others each hold a group's
+# helpers, or one two groups use, and depend on skwir-minimal and what
+# their helpers link and run; `skwir` and `skwir-full` hold nothing and
+# depend on their tier's packages. Built on the distribution each is for,
+# whose libraries they depend on: tools/package/deb.sh, rpm.sh, which make
+# every variant the table names. The tools find what each program links,
+# so no list of library packages is kept by hand. A package is named by
+# its variant's key, `--variant skwir-documents`.
+#
+# Packages named apart before (skwir's own up to 0.7.2, which held most
+# helpers, skwir-djvulibre, skwir-mermaid, skwir-math) are replaced by
+# those holding their files now: `Replaces` and `Breaks` the versions
+# before 0.7.3, the first that can be split (0.7.3~ sorts before any
+# 0.7.3 and after every 0.7.2), so that apt takes them out as it brings
+# these in.
 
-# Debian and Ubuntu (cargo-deb). Beside what the programs link ($auto),
-# what skwir opens at run time: the Vulkan loader and fontconfig.
+# Debian and Ubuntu (cargo-deb). The base is the `skwir` tier, which holds
+# nothing a variant could inherit: no relation of its own but its tier's,
+# no asset; every variant says its own.
 [package.metadata.deb]
 maintainer = "The skwir authors"
 copyright = "The skwir authors"
@@ -151,91 +164,155 @@ extended-description = """\
 An augmented file manager, built to be driven by humans and agents \
 alike: lists, grids and columns that stay responsive on very large \
 folders, previews of documents, pictures, music, films, archives and \
-maps, tags kept on the files themselves, and every change undoable."""
-depends = "$auto, libvulkan1, libfontconfig1"
+maps, tags kept on the files themselves, and every change undoable. \
+This package installs every feature that shows with nothing added; \
+skwir-minimal is the program alone, skwir-full adds the other PDF \
+engines, plugins from outside run as WebAssembly and GStreamer's bad and \
+ugly plugin sets."""
+depends = "skwir-minimal, skwir-documents, skwir-media, skwir-maps-models, skwir-remote, skwir-tools, skwir-print, skwir-heif, skwir-tree-sitter"
 # skwird, skwir's index of names (ADR-050), from skwir's own repository,
 # which lists its release's packages (ADR-142); installed, it makes its
 # system service's user (`skwird`) and installs its units, enabling none,
 # and its engine starts at skwir's first search. Where no repository has
 # it, apt installs skwir without it, which walks instead.
-recommends = "skwird, skwir-media, skwir-heif, mesa-vulkan-drivers, bubblewrap, udisks2"
-# Beside the other readers and what previews use: the tools remote
-# folders mount through (ADR-077), the FUSE rclone and the phone helper
-# need, rsync for copies over sftp, and what finds servers nearby
-# (ADR-084).
-suggests = "skwir-poppler, skwir-djvulibre, skwir-mermaid, skwir-math, skwir-mupdf, poppler-utils, libreoffice-writer, libreoffice-calc, libreoffice-impress, pandoc, imagemagick, ffmpeg, libimage-exiftool-perl, plocate, sshfs, rclone, gvfs-fuse, gvfs-backends, kio-fuse, rsync, fuse3, avahi-daemon, wsdd"
+recommends = "skwird"
+suggests = "skwir-full"
+assets = []
+
+[package.metadata.deb.variants.skwir-minimal]
+name = "skwir-minimal"
+extended-description = """\
+skwir, an augmented file manager, alone: the program, the archive helper \
+and what the essentials need (the places, the views, copies and the \
+Trash, searches, thumbnails). Each group of features is a package of its \
+own (skwir-documents, skwir-media…); `skwir` installs them all."""
+# Beside what the programs link ($auto), what skwir opens at run time: the
+# Vulkan loader and fontconfig.
+depends = "$auto, libvulkan1, libfontconfig1"
+recommends = "mesa-vulkan-drivers, bubblewrap, udisks2"
+suggests = "skwir, imagemagick, ffmpeg, plocate"
+breaks = "skwir (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~)"
 assets = [
     ["target/release/skwir", "usr/bin/", "755"],
     # A link, as cargo-deb writes one from `dest` and `link_name` (relative,
     # as Debian's policy has links within a folder).
     { dest = "usr/bin/skw", link_name = "skwir" },
-    ["target/release/skwir-pdf-worker", "usr/lib/skwir/", "755"],
-    ["target/release/skwir-djvu-worker", "usr/lib/skwir/", "755"],
     ["target/release/skwir-archive-worker", "usr/lib/skwir/", "755"],
-    ["target/release/skwir-model-worker", "usr/lib/skwir/", "755"],
-    ["target/release/skwir-git-worker", "usr/lib/skwir/", "755"],
-    ["target/release/skwir-module-worker", "usr/lib/skwir/", "755"],
-    ["target/release/skwir-kmtp-worker", "usr/lib/skwir/", "755"],
-    ["target/release/skwir-tree-sitter-worker", "usr/lib/skwir/", "755"],
-    ["target/release/skwir-print-worker", "usr/lib/skwir/", "755"],
-    ["../../target/pdfium/libpdfium.so", "usr/lib/skwir/", "644"],
-    ["../../target/pdfium/licenses/pdfium/*", "usr/share/doc/skwir/pdfium/", "644"],
     ["../../target/fonts/fonts/*", "usr/share/skwir/fonts/", "644"],
     # How the copy came (ADR-142): the release's word. A package built for
     # a repository of its own leaves this line out (tools/package/channel).
     ["../../tools/package/channel/deb", "usr/share/skwir/channel", "644"],
-    ["../../target/fonts/licenses/fonts/Inter/*", "usr/share/doc/skwir/fonts/Inter/", "644"],
-    ["../../target/fonts/licenses/fonts/JetBrainsMono/*", "usr/share/doc/skwir/fonts/JetBrainsMono/", "644"],
+    ["../../target/fonts/licenses/fonts/Inter/*", "usr/share/doc/skwir-minimal/fonts/Inter/", "644"],
+    ["../../target/fonts/licenses/fonts/JetBrainsMono/*", "usr/share/doc/skwir-minimal/fonts/JetBrainsMono/", "644"],
     ["../../target/l10n/applications/org.skwir.skwir.desktop", "usr/share/applications/", "644"],
     ["../../target/l10n/applications/org.skwir.skwir.view.desktop", "usr/share/applications/", "644"],
     ["../../target/l10n/metainfo/org.skwir.skwir.metainfo.xml", "usr/share/metainfo/", "644"],
     ["../../tools/package/linux/skwir.portal", "usr/share/xdg-desktop-portal/portals/", "644"],
     ["../../tools/package/linux/org.freedesktop.impl.portal.desktop.skwir.service", "usr/share/dbus-1/services/", "644"],
     ["../../crates/ui/assets/org.skwir.skwir.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
-    ["../../tools/package/linux/copyright", "usr/share/doc/skwir/copyright", "644"],
-    ["../../tools/package/notices/skwir/THIRD-PARTY-NOTICES", "usr/share/doc/skwir/", "644"],
-    ["../../README.md", "usr/share/doc/skwir/", "644"],
+    ["../../tools/package/linux/copyright", "usr/share/doc/skwir-minimal/copyright", "644"],
+    ["../../tools/package/notices/skwir-minimal/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-minimal/", "644"],
+    ["../../README.md", "usr/share/doc/skwir-minimal/", "644"],
 ]
 
-[package.metadata.deb.variants.media]
+[package.metadata.deb.variants.skwir-documents]
+name = "skwir-documents"
+extended-description = "skwir's documents and reading: PDFs through the PDFium it carries, DjVu through DjVuLibre and djvu-rs, Mermaid diagrams and formulas."
+depends = "$auto, skwir-minimal, skwir-print"
+recommends = ""
+# What previews of documents use where it is installed (docs/previews.md).
+suggests = "poppler-utils, libreoffice-writer, libreoffice-calc, libreoffice-impress, pandoc"
+breaks = "skwir (<< 0.7.3~), skwir-djvulibre (<< 0.7.3~), skwir-mermaid (<< 0.7.3~), skwir-math (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~), skwir-djvulibre (<< 0.7.3~), skwir-mermaid (<< 0.7.3~), skwir-math (<< 0.7.3~)"
+assets = [
+    ["target/release/skwir-pdf-worker", "usr/lib/skwir/", "755"],
+    ["target/release/skwir-djvu-worker", "usr/lib/skwir/", "755"],
+    ["target/release/skwir-djvulibre-worker", "usr/lib/skwir/", "755"],
+    ["target/release/skwir-mermaid-worker", "usr/lib/skwir/", "755"],
+    ["target/release/skwir-math-worker", "usr/lib/skwir/", "755"],
+    ["../../target/pdfium/libpdfium.so", "usr/lib/skwir/", "644"],
+    ["../../target/pdfium/licenses/pdfium/*", "usr/share/doc/skwir-documents/pdfium/", "644"],
+    ["../../tools/package/linux/copyright-documents", "usr/share/doc/skwir-documents/copyright", "644"],
+    ["../../tools/package/notices/skwir-documents/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-documents/", "644"],
+]
+
+[package.metadata.deb.variants.skwir-media]
 name = "skwir-media"
 extended-description = "skwir's audio and video player, through GStreamer."
-depends = "$auto, skwir"
-recommends = "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good"
-suggests = "gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav"
+# Its probe asks for GStreamer's playback (base); good and libav play
+# most files. The bad and ugly sets, for the rest, are skwir-full's: the
+# player says when a file needs them (ADR-041 amended).
+depends = "$auto, skwir-minimal, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav"
+recommends = ""
+suggests = "gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly"
 assets = [
     ["target/release/skwir-media-worker", "usr/lib/skwir/", "755"],
     ["../../tools/package/notices/skwir-media/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-media/", "644"],
 ]
 
-[package.metadata.deb.variants.poppler]
-name = "skwir-poppler"
-extended-description = "skwir's PDF reader through Poppler, beside the PDFium one skwir carries."
-depends = "$auto, skwir"
+[package.metadata.deb.variants.skwir-maps-models]
+name = "skwir-maps-models"
+extended-description = "skwir's 3D models: meshes, STEP and IGES, DXF drawings and G-code drawn in its previews."
+depends = "$auto, skwir-minimal"
 recommends = ""
-suggests = ""
+# Writing and removing pictures' locations, on the map.
+suggests = "libimage-exiftool-perl"
+breaks = "skwir (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~)"
 assets = [
-    ["target/release/skwir-poppler-worker", "usr/lib/skwir/", "755"],
-    ["../../tools/package/linux/copyright-poppler", "usr/share/doc/skwir-poppler/copyright", "644"],
-    ["../../tools/package/notices/skwir-poppler/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-poppler/", "644"],
+    ["target/release/skwir-model-worker", "usr/lib/skwir/", "755"],
+    ["../../tools/package/linux/copyright-maps-models", "usr/share/doc/skwir-maps-models/copyright", "644"],
+    ["../../tools/package/notices/skwir-maps-models/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-maps-models/", "644"],
 ]
 
-[package.metadata.deb.variants.djvulibre]
-name = "skwir-djvulibre"
-extended-description = "skwir's DjVu reader through DjVuLibre, beside the djvu-rs one skwir carries."
-depends = "$auto, skwir"
+[package.metadata.deb.variants.skwir-remote]
+name = "skwir-remote"
+extended-description = "skwir's remote folders: servers opened by their address through sshfs and GVfs (ADR-077), and the phones KDE's kmtpd holds."
+# What remote folders mount through: sshfs for sftp://, GVfs for SMB and
+# the other addresses, and the FUSE the phone helper needs. The other
+# tools (ADR-077), rsync for copies over sftp, and what finds servers
+# nearby (ADR-084) are suggested.
+depends = "$auto, skwir-minimal, fuse3, sshfs, gvfs-fuse, gvfs-backends"
 recommends = ""
-suggests = ""
+suggests = "rclone, kio-fuse, rsync, avahi-daemon, wsdd"
+breaks = "skwir (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~)"
 assets = [
-    ["target/release/skwir-djvulibre-worker", "usr/lib/skwir/", "755"],
-    ["../../tools/package/linux/copyright-djvulibre", "usr/share/doc/skwir-djvulibre/copyright", "644"],
-    ["../../tools/package/notices/skwir-djvulibre/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-djvulibre/", "644"],
+    ["target/release/skwir-kmtp-worker", "usr/lib/skwir/", "755"],
+    ["../../tools/package/notices/skwir-remote/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-remote/", "644"],
 ]
 
-[package.metadata.deb.variants.heif]
+[package.metadata.deb.variants.skwir-tools]
+name = "skwir-tools"
+extended-description = "skwir's tools: Git's state and histories beside the files (ADR-133, ADR-134)."
+depends = "$auto, skwir-minimal, skwir-print"
+recommends = ""
+suggests = ""
+breaks = "skwir (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~)"
+assets = [
+    ["target/release/skwir-git-worker", "usr/lib/skwir/", "755"],
+    ["../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-tools/", "644"],
+]
+
+[package.metadata.deb.variants.skwir-print]
+name = "skwir-print"
+extended-description = "skwir's printing, booklets and Smaller copies."
+depends = "$auto, skwir-minimal"
+recommends = ""
+suggests = ""
+breaks = "skwir (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~)"
+assets = [
+    ["target/release/skwir-print-worker", "usr/lib/skwir/", "755"],
+    ["../../tools/package/notices/skwir-print/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-print/", "644"],
+]
+
+[package.metadata.deb.variants.skwir-heif]
 name = "skwir-heif"
 extended-description = "HEIC and AVIF pictures read by libheif, shown sharp at any size in skwir (ADR-148)."
-depends = "$auto, skwir"
+depends = "$auto, skwir-minimal"
 # Debian's and Ubuntu's libheif decode through plugins of their own.
 recommends = "libheif-plugin-libde265, libheif-plugin-dav1d"
 suggests = ""
@@ -244,32 +321,48 @@ assets = [
     ["../../tools/package/notices/skwir-heif/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-heif/", "644"],
 ]
 
-[package.metadata.deb.variants.mermaid]
-name = "skwir-mermaid"
-extended-description = "Mermaid diagrams drawn in skwir's Markdown previews."
-depends = "$auto, skwir"
+[package.metadata.deb.variants.skwir-tree-sitter]
+name = "skwir-tree-sitter"
+extended-description = "Code colored in skwir by the tree-sitter grammars editors installed (ADR-110)."
+depends = "$auto, skwir-minimal"
+recommends = ""
+suggests = ""
+breaks = "skwir (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~)"
+assets = [
+    ["target/release/skwir-tree-sitter-worker", "usr/lib/skwir/", "755"],
+    ["../../tools/package/notices/skwir-tree-sitter/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-tree-sitter/", "644"],
+]
+
+[package.metadata.deb.variants.skwir-wasm]
+name = "skwir-wasm"
+extended-description = "skwir's plugins from outside that run as WebAssembly modules (ADR-046)."
+depends = "$auto, skwir-minimal"
+recommends = ""
+suggests = ""
+breaks = "skwir (<< 0.7.3~)"
+replaces = "skwir (<< 0.7.3~)"
+assets = [
+    ["target/release/skwir-module-worker", "usr/lib/skwir/", "755"],
+    ["../../tools/package/notices/skwir-wasm/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-wasm/", "644"],
+]
+
+[package.metadata.deb.variants.skwir-poppler]
+name = "skwir-poppler"
+extended-description = "skwir's PDF reader through Poppler, beside the PDFium one skwir-documents carries."
+depends = "$auto, skwir-minimal"
 recommends = ""
 suggests = ""
 assets = [
-    ["target/release/skwir-mermaid-worker", "usr/lib/skwir/", "755"],
-    ["../../tools/package/notices/skwir-mermaid/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-mermaid/", "644"],
+    ["target/release/skwir-poppler-worker", "usr/lib/skwir/", "755"],
+    ["../../tools/package/linux/copyright-poppler", "usr/share/doc/skwir-poppler/copyright", "644"],
+    ["../../tools/package/notices/skwir-poppler/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-poppler/", "644"],
 ]
 
-[package.metadata.deb.variants.math]
-name = "skwir-math"
-extended-description = "Formulas typeset in skwir's Markdown, notebook and HTML previews."
-depends = "$auto, skwir"
-recommends = ""
-suggests = ""
-assets = [
-    ["target/release/skwir-math-worker", "usr/lib/skwir/", "755"],
-    ["../../tools/package/notices/skwir-math/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-math/", "644"],
-]
-
-[package.metadata.deb.variants.mupdf]
+[package.metadata.deb.variants.skwir-mupdf]
 name = "skwir-mupdf"
 extended-description = "skwir's MuPDF engine: PDFs, and books laid out into pages."
-depends = "$auto, skwir"
+depends = "$auto, skwir-minimal"
 recommends = ""
 suggests = ""
 assets = [
@@ -278,65 +371,47 @@ assets = [
     ["../../tools/package/notices/skwir-mupdf/THIRD-PARTY-NOTICES", "usr/share/doc/skwir-mupdf/", "644"],
 ]
 
-# Fedora, openSUSE and the others that install RPMs (cargo-generate-rpm):
-# helpers, and PDFium beside its own, in /usr/libexec/skwir. Beside what
-# the programs link (auto-req), what skwir opens at run time: the Vulkan
-# loader and fontconfig.
+[package.metadata.deb.variants.skwir-full]
+name = "skwir-full"
+extended-description = "skwir with everything it can use: every feature `skwir` installs, the Poppler and MuPDF PDF engines, plugins from outside run as WebAssembly, and GStreamer's bad and ugly plugin sets for more audio and video formats."
+depends = "skwir, skwir-wasm, skwir-poppler, skwir-mupdf, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly"
+recommends = "skwird"
+suggests = ""
+assets = []
+
+# Fedora, openSUSE and the others that install RPMs (cargo-generate-rpm),
+# the same packages: helpers, and PDFium beside its own, in
+# /usr/libexec/skwir. The base is the `skwir` tier, as Debian's; a
+# variant replaces what it sets (a table whole), so each sets its
+# relations, `{}` for none. The licences are plain files, not documents,
+# so a system installed without documents (`tsflags=nodocs`, as container
+# images are) keeps them: cargo-generate-rpm cannot mark a file %license.
+# Fedora keeps no common licence texts, so each package holds its own:
+# skwir's, and the GPL's or the AGPL's for the readers that link Poppler,
+# DjVuLibre or MuPDF (the FSF's texts, tools/package/licenses). The
+# packages named apart before (skwir-djvulibre, skwir-mermaid,
+# skwir-math) are obsoleted by skwir-documents, which holds their files;
+# files skwir's own held move with its update, which the transaction
+# brings with them.
 [package.metadata.generate-rpm]
-# skwir's own, and PDFium's (its parts' notices in
-# /usr/share/licenses/skwir/pdfium). The licences are plain files, not
-# documents, so a system installed without documents (`tsflags=nodocs`,
-# as container images are) keeps them: cargo-generate-rpm cannot mark a
-# file %license. Fedora keeps no common licence texts, so each package
-# holds its own: skwir's, and the GPL's or the AGPL's for the readers
-# that link Poppler, DjVuLibre or MuPDF (the FSF's texts,
-# tools/package/licenses).
-license = "Apache-2.0 AND BSD-3-Clause AND LGPL-2.1-only"
+license = "Apache-2.0"
 url = "https://skwir.org"
 auto-req = "auto"
+summary = "An augmented file manager, for humans and agents: every feature that shows with nothing added"
 assets = [
-    { source = "target/release/skwir", dest = "/usr/bin/skwir", mode = "755" },
-    { source = "target/release/skwir-pdf-worker", dest = "/usr/libexec/skwir/skwir-pdf-worker", mode = "755" },
-    { source = "target/release/skwir-djvu-worker", dest = "/usr/libexec/skwir/skwir-djvu-worker", mode = "755" },
-    { source = "target/release/skwir-archive-worker", dest = "/usr/libexec/skwir/skwir-archive-worker", mode = "755" },
-    { source = "target/release/skwir-model-worker", dest = "/usr/libexec/skwir/skwir-model-worker", mode = "755" },
-    { source = "target/release/skwir-git-worker", dest = "/usr/libexec/skwir/skwir-git-worker", mode = "755" },
-    { source = "target/release/skwir-module-worker", dest = "/usr/libexec/skwir/skwir-module-worker", mode = "755" },
-    { source = "target/release/skwir-kmtp-worker", dest = "/usr/libexec/skwir/skwir-kmtp-worker", mode = "755" },
-    { source = "target/release/skwir-tree-sitter-worker", dest = "/usr/libexec/skwir/skwir-tree-sitter-worker", mode = "755" },
-    { source = "target/release/skwir-print-worker", dest = "/usr/libexec/skwir/skwir-print-worker", mode = "755" },
-    { source = "../../target/pdfium/libpdfium.so", dest = "/usr/libexec/skwir/libpdfium.so", mode = "755" },
-    { source = "../../target/pdfium/licenses/pdfium/*", dest = "/usr/share/licenses/skwir/pdfium/", mode = "644" },
-    { source = "../../target/fonts/fonts/*", dest = "/usr/share/skwir/fonts/", mode = "644" },
-    # How the copy came (ADR-142): the release's word. A package built for
-    # a repository of its own leaves this line out (tools/package/channel).
-    { source = "../../tools/package/channel/rpm", dest = "/usr/share/skwir/channel", mode = "644" },
-    { source = "../../target/fonts/licenses/fonts/Inter/*", dest = "/usr/share/licenses/skwir/fonts/Inter/", mode = "644" },
-    { source = "../../target/fonts/licenses/fonts/JetBrainsMono/*", dest = "/usr/share/licenses/skwir/fonts/JetBrainsMono/", mode = "644" },
-    { source = "../../target/l10n/applications/org.skwir.skwir.desktop", dest = "/usr/share/applications/org.skwir.skwir.desktop", mode = "644" },
-    { source = "../../target/l10n/applications/org.skwir.skwir.view.desktop", dest = "/usr/share/applications/org.skwir.skwir.view.desktop", mode = "644" },
-    { source = "../../target/l10n/metainfo/org.skwir.skwir.metainfo.xml", dest = "/usr/share/metainfo/org.skwir.skwir.metainfo.xml", mode = "644" },
-    { source = "../../tools/package/linux/skwir.portal", dest = "/usr/share/xdg-desktop-portal/portals/skwir.portal", mode = "644" },
-    { source = "../../tools/package/linux/org.freedesktop.impl.portal.desktop.skwir.service", dest = "/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.skwir.service", mode = "644" },
-    { source = "../../crates/ui/assets/org.skwir.skwir.svg", dest = "/usr/share/icons/hicolor/scalable/apps/org.skwir.skwir.svg", mode = "644" },
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir/LICENSE", mode = "644" },
-    { source = "../../tools/package/notices/skwir/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir/THIRD-PARTY-NOTICES", mode = "644" },
-    { source = "../../README.md", dest = "/usr/share/doc/skwir/README.md", mode = "644", doc = true },
 ]
-# `skw`, a link to skwir beside it (ADR-151). cargo-generate-rpm puts no
-# link in a package (0.21.1: an asset is a folder, or a file read whole,
-# a link's target copied), so skwir's scriptlets make it, relative as
-# Debian's, where nothing is, and take it away once it leads nowhere:
-# skwir erased, not upgraded (the old package's %postun runs once the new
-# one's skwir is in place). A variant inherits them, as it inherits what
-# it does not set; there they find skwir, which it requires, and do
-# nothing.
-post_install_script = "[ -e /usr/bin/skw ] || [ -L /usr/bin/skw ] || ln -s skwir /usr/bin/skw"
-post_uninstall_script = "if [ -L /usr/bin/skw ] && [ ! -e /usr/bin/skw ] && [ \"$(readlink /usr/bin/skw)\" = skwir ]; then rm -f /usr/bin/skw; fi"
 
 [package.metadata.generate-rpm.requires]
-vulkan-loader = "*"
-fontconfig = "*"
+skwir-minimal = "*"
+skwir-documents = "*"
+skwir-media = "*"
+skwir-maps-models = "*"
+skwir-remote = "*"
+skwir-tools = "*"
+skwir-print = "*"
+skwir-heif = "*"
+skwir-tree-sitter = "*"
 
 # skwird as Debian's recommends say: skwir's Fedora repository lists the
 # release tools/package/skwird.lock pins, its .rpm signed by the
@@ -344,57 +419,176 @@ fontconfig = "*"
 # skwir alone.
 [package.metadata.generate-rpm.recommends]
 skwird = "*"
-skwir-media = "*"
-skwir-heif = "*"
-mesa-vulkan-drivers = "*"
-bubblewrap = "*"
-udisks2 = "*"
 
 [package.metadata.generate-rpm.suggests]
-skwir-poppler = "*"
-skwir-djvulibre = "*"
-skwir-mermaid = "*"
-skwir-math = "*"
-skwir-mupdf = "*"
-poppler-utils = "*"
-libreoffice-writer = "*"
-libreoffice-calc = "*"
-libreoffice-impress = "*"
-pandoc = "*"
-ImageMagick = "*"
-ffmpeg-free = "*"
-perl-Image-ExifTool = "*"
-plocate = "*"
-# Remote folders, as Debian's suggests say.
-fuse-sshfs = "*"
-rclone = "*"
-gvfs-fuse = "*"
-gvfs-smb = "*"
-gvfs-mtp = "*"
-gvfs-gphoto2 = "*"
-gvfs-afc = "*"
-gvfs-nfs = "*"
-gvfs-afp = "*"
-kio-fuse = "*"
-rsync = "*"
-fuse3 = "*"
-avahi = "*"
-wsdd = "*"
+skwir-full = "*"
 
-[package.metadata.generate-rpm.variants.media]
+[package.metadata.generate-rpm.variants.skwir-minimal]
+name = "skwir-minimal"
+summary = "skwir, an augmented file manager, alone: the program and what the essentials need"
+license = "Apache-2.0 AND OFL-1.1"
+assets = [
+    { source = "target/release/skwir", dest = "/usr/bin/skwir", mode = "755" },
+    { source = "target/release/skwir-archive-worker", dest = "/usr/libexec/skwir/skwir-archive-worker", mode = "755" },
+    { source = "../../target/fonts/fonts/*", dest = "/usr/share/skwir/fonts/", mode = "644" },
+    # How the copy came (ADR-142): the release's word. A package built for
+    # a repository of its own leaves this line out (tools/package/channel).
+    { source = "../../tools/package/channel/rpm", dest = "/usr/share/skwir/channel", mode = "644" },
+    { source = "../../target/fonts/licenses/fonts/Inter/*", dest = "/usr/share/licenses/skwir-minimal/fonts/Inter/", mode = "644" },
+    { source = "../../target/fonts/licenses/fonts/JetBrainsMono/*", dest = "/usr/share/licenses/skwir-minimal/fonts/JetBrainsMono/", mode = "644" },
+    { source = "../../target/l10n/applications/org.skwir.skwir.desktop", dest = "/usr/share/applications/org.skwir.skwir.desktop", mode = "644" },
+    { source = "../../target/l10n/applications/org.skwir.skwir.view.desktop", dest = "/usr/share/applications/org.skwir.skwir.view.desktop", mode = "644" },
+    { source = "../../target/l10n/metainfo/org.skwir.skwir.metainfo.xml", dest = "/usr/share/metainfo/org.skwir.skwir.metainfo.xml", mode = "644" },
+    { source = "../../tools/package/linux/skwir.portal", dest = "/usr/share/xdg-desktop-portal/portals/skwir.portal", mode = "644" },
+    { source = "../../tools/package/linux/org.freedesktop.impl.portal.desktop.skwir.service", dest = "/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.skwir.service", mode = "644" },
+    { source = "../../crates/ui/assets/org.skwir.skwir.svg", dest = "/usr/share/icons/hicolor/scalable/apps/org.skwir.skwir.svg", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-minimal/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-minimal/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-minimal/THIRD-PARTY-NOTICES", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/skwir-minimal/README.md", mode = "644", doc = true },
+]
+# `skw`, a link to skwir beside it (ADR-151). cargo-generate-rpm puts no
+# link in a package (0.21.1: an asset is a folder, or a file read whole,
+# a link's target copied), so skwir-minimal's scriptlets make it, relative
+# as Debian's, where nothing is, and take it away once it leads nowhere:
+# skwir-minimal erased, not upgraded (the old package's %postun runs once
+# the new one's skwir is in place; so does skwir's of 0.7.2 and before,
+# whose program skwir-minimal took). Its own alone: the base sets none
+# for the others to inherit.
+post_install_script = "[ -e /usr/bin/skw ] || [ -L /usr/bin/skw ] || ln -s skwir /usr/bin/skw"
+post_uninstall_script = "if [ -L /usr/bin/skw ] && [ ! -e /usr/bin/skw ] && [ \"$(readlink /usr/bin/skw)\" = skwir ]; then rm -f /usr/bin/skw; fi"
+# Beside what the programs link (auto-req), what skwir opens at run time:
+# the Vulkan loader and fontconfig.
+requires = { vulkan-loader = "*", fontconfig = "*" }
+recommends = { mesa-vulkan-drivers = "*", bubblewrap = "*", udisks2 = "*" }
+suggests = { skwir = "*", ImageMagick = "*", ffmpeg-free = "*", plocate = "*" }
+
+[package.metadata.generate-rpm.variants.skwir-documents]
+name = "skwir-documents"
+summary = "skwir's documents and reading: PDFs through PDFium, DjVu, Mermaid diagrams and formulas"
+license = "Apache-2.0 AND BSD-3-Clause AND GPL-3.0-only AND OFL-1.1"
+assets = [
+    { source = "target/release/skwir-pdf-worker", dest = "/usr/libexec/skwir/skwir-pdf-worker", mode = "755" },
+    { source = "target/release/skwir-djvu-worker", dest = "/usr/libexec/skwir/skwir-djvu-worker", mode = "755" },
+    { source = "target/release/skwir-djvulibre-worker", dest = "/usr/libexec/skwir/skwir-djvulibre-worker", mode = "755" },
+    { source = "target/release/skwir-mermaid-worker", dest = "/usr/libexec/skwir/skwir-mermaid-worker", mode = "755" },
+    { source = "target/release/skwir-math-worker", dest = "/usr/libexec/skwir/skwir-math-worker", mode = "755" },
+    { source = "../../target/pdfium/libpdfium.so", dest = "/usr/libexec/skwir/libpdfium.so", mode = "755" },
+    { source = "../../target/pdfium/licenses/pdfium/*", dest = "/usr/share/licenses/skwir-documents/pdfium/", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-documents/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-documents/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-documents/THIRD-PARTY-NOTICES", mode = "644" },
+    { source = "../../tools/package/licenses/GPL-3.0", dest = "/usr/share/licenses/skwir-documents/GPL-3.0", mode = "644" },
+]
+requires = { skwir-minimal = "*", skwir-print = "*" }
+recommends = {}
+suggests = { poppler-utils = "*", libreoffice-writer = "*", libreoffice-calc = "*", libreoffice-impress = "*", pandoc = "*" }
+obsoletes = { skwir-djvulibre = "< 0.7.3", skwir-mermaid = "< 0.7.3", skwir-math = "< 0.7.3" }
+
+[package.metadata.generate-rpm.variants.skwir-media]
 name = "skwir-media"
-license = "Apache-2.0"
 summary = "skwir's audio and video player, through GStreamer"
+license = "Apache-2.0"
 assets = [
     { source = "target/release/skwir-media-worker", dest = "/usr/libexec/skwir/skwir-media-worker", mode = "755" },
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-media/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-media/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-media/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir = "*" }
-recommends = { gstreamer1-plugins-base = "*", gstreamer1-plugins-good = "*" }
-suggests = { gstreamer1-plugins-bad-free = "*", gstreamer1-plugins-ugly-free = "*", gstreamer1-plugin-libav = "*" }
+requires = { skwir-minimal = "*", gstreamer1-plugins-base = "*", gstreamer1-plugins-good = "*", gstreamer1-plugin-libav = "*" }
+recommends = {}
+suggests = { gstreamer1-plugins-bad-free = "*", gstreamer1-plugins-ugly-free = "*" }
 
-[package.metadata.generate-rpm.variants.poppler]
+[package.metadata.generate-rpm.variants.skwir-maps-models]
+name = "skwir-maps-models"
+summary = "skwir's 3D models, drawings and G-code drawn in its previews"
+license = "Apache-2.0 AND LGPL-2.1-only"
+assets = [
+    { source = "target/release/skwir-model-worker", dest = "/usr/libexec/skwir/skwir-model-worker", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-maps-models/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-maps-models/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-maps-models/THIRD-PARTY-NOTICES", mode = "644" },
+]
+requires = { skwir-minimal = "*" }
+recommends = {}
+suggests = { perl-Image-ExifTool = "*" }
+
+[package.metadata.generate-rpm.variants.skwir-remote]
+name = "skwir-remote"
+summary = "skwir's remote folders, through sshfs and GVfs, and the phones KDE holds"
+license = "Apache-2.0"
+assets = [
+    { source = "target/release/skwir-kmtp-worker", dest = "/usr/libexec/skwir/skwir-kmtp-worker", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-remote/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-remote/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-remote/THIRD-PARTY-NOTICES", mode = "644" },
+]
+requires = { skwir-minimal = "*", fuse3 = "*", fuse-sshfs = "*", gvfs-fuse = "*", gvfs-smb = "*" }
+recommends = {}
+# Remote folders, as Debian's suggests say.
+suggests = { rclone = "*", gvfs-mtp = "*", gvfs-gphoto2 = "*", gvfs-afc = "*", gvfs-nfs = "*", gvfs-afp = "*", kio-fuse = "*", rsync = "*", avahi = "*", wsdd = "*" }
+
+[package.metadata.generate-rpm.variants.skwir-tools]
+name = "skwir-tools"
+summary = "skwir's tools: Git's state and histories beside the files"
+license = "Apache-2.0"
+assets = [
+    { source = "target/release/skwir-git-worker", dest = "/usr/libexec/skwir/skwir-git-worker", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-tools/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tools/THIRD-PARTY-NOTICES", mode = "644" },
+]
+requires = { skwir-minimal = "*", skwir-print = "*" }
+recommends = {}
+suggests = {}
+
+[package.metadata.generate-rpm.variants.skwir-print]
+name = "skwir-print"
+summary = "skwir's printing, booklets and Smaller copies"
+license = "Apache-2.0"
+assets = [
+    { source = "target/release/skwir-print-worker", dest = "/usr/libexec/skwir/skwir-print-worker", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-print/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-print/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-print/THIRD-PARTY-NOTICES", mode = "644" },
+]
+requires = { skwir-minimal = "*" }
+recommends = {}
+suggests = {}
+
+[package.metadata.generate-rpm.variants.skwir-heif]
+name = "skwir-heif"
+summary = "HEIC and AVIF pictures read by libheif for skwir"
+license = "Apache-2.0"
+assets = [
+    { source = "target/release/skwir-heif-worker", dest = "/usr/libexec/skwir/skwir-heif-worker", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-heif/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-heif/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-heif/THIRD-PARTY-NOTICES", mode = "644" },
+]
+requires = { skwir-minimal = "*" }
+recommends = {}
+suggests = {}
+
+[package.metadata.generate-rpm.variants.skwir-tree-sitter]
+name = "skwir-tree-sitter"
+summary = "Code colored in skwir by the tree-sitter grammars editors installed"
+license = "Apache-2.0"
+assets = [
+    { source = "target/release/skwir-tree-sitter-worker", dest = "/usr/libexec/skwir/skwir-tree-sitter-worker", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-tree-sitter/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-tree-sitter/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tree-sitter/THIRD-PARTY-NOTICES", mode = "644" },
+]
+requires = { skwir-minimal = "*" }
+recommends = {}
+suggests = {}
+
+[package.metadata.generate-rpm.variants.skwir-wasm]
+name = "skwir-wasm"
+summary = "skwir's plugins from outside that run as WebAssembly modules"
+license = "Apache-2.0"
+assets = [
+    { source = "target/release/skwir-module-worker", dest = "/usr/libexec/skwir/skwir-module-worker", mode = "755" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-wasm/LICENSE", mode = "644" },
+    { source = "../../tools/package/notices/skwir-wasm/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-wasm/THIRD-PARTY-NOTICES", mode = "644" },
+]
+requires = { skwir-minimal = "*" }
+recommends = {}
+suggests = {}
+
+[package.metadata.generate-rpm.variants.skwir-poppler]
 name = "skwir-poppler"
 summary = "skwir's PDF reader through Poppler"
 license = "GPL-3.0-only"
@@ -404,64 +598,11 @@ assets = [
     { source = "../../tools/package/notices/skwir-poppler/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-poppler/THIRD-PARTY-NOTICES", mode = "644" },
     { source = "../../tools/package/licenses/GPL-3.0", dest = "/usr/share/licenses/skwir-poppler/GPL-3.0", mode = "644" },
 ]
-requires = { skwir = "*" }
+requires = { skwir-minimal = "*" }
 recommends = {}
 suggests = {}
 
-[package.metadata.generate-rpm.variants.djvulibre]
-name = "skwir-djvulibre"
-summary = "skwir's DjVu reader through DjVuLibre"
-license = "GPL-3.0-only"
-assets = [
-    { source = "target/release/skwir-djvulibre-worker", dest = "/usr/libexec/skwir/skwir-djvulibre-worker", mode = "755" },
-    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-djvulibre/LICENSE", mode = "644" },
-    { source = "../../tools/package/notices/skwir-djvulibre/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-djvulibre/THIRD-PARTY-NOTICES", mode = "644" },
-    { source = "../../tools/package/licenses/GPL-3.0", dest = "/usr/share/licenses/skwir-djvulibre/GPL-3.0", mode = "644" },
-]
-requires = { skwir = "*" }
-recommends = {}
-suggests = {}
-
-[package.metadata.generate-rpm.variants.heif]
-name = "skwir-heif"
-summary = "HEIC and AVIF pictures read by libheif for skwir"
-license = "Apache-2.0"
-assets = [
-    { source = "target/release/skwir-heif-worker", dest = "/usr/libexec/skwir/skwir-heif-worker", mode = "755" },
-    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-heif/LICENSE", mode = "644" },
-    { source = "../../tools/package/notices/skwir-heif/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-heif/THIRD-PARTY-NOTICES", mode = "644" },
-]
-requires = { skwir = "*" }
-recommends = {}
-suggests = {}
-
-[package.metadata.generate-rpm.variants.mermaid]
-name = "skwir-mermaid"
-license = "Apache-2.0"
-summary = "Mermaid diagrams drawn in skwir's Markdown previews"
-assets = [
-    { source = "target/release/skwir-mermaid-worker", dest = "/usr/libexec/skwir/skwir-mermaid-worker", mode = "755" },
-    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-mermaid/LICENSE", mode = "644" },
-    { source = "../../tools/package/notices/skwir-mermaid/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-mermaid/THIRD-PARTY-NOTICES", mode = "644" },
-]
-requires = { skwir = "*" }
-recommends = {}
-suggests = {}
-
-[package.metadata.generate-rpm.variants.math]
-name = "skwir-math"
-license = "Apache-2.0"
-summary = "Formulas typeset in skwir's Markdown, notebook and HTML previews"
-assets = [
-    { source = "target/release/skwir-math-worker", dest = "/usr/libexec/skwir/skwir-math-worker", mode = "755" },
-    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-math/LICENSE", mode = "644" },
-    { source = "../../tools/package/notices/skwir-math/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-math/THIRD-PARTY-NOTICES", mode = "644" },
-]
-requires = { skwir = "*" }
-recommends = {}
-suggests = {}
-
-[package.metadata.generate-rpm.variants.mupdf]
+[package.metadata.generate-rpm.variants.skwir-mupdf]
 name = "skwir-mupdf"
 summary = "skwir's MuPDF engine: PDFs, and books laid out into pages"
 license = "AGPL-3.0-or-later"
@@ -471,6 +612,17 @@ assets = [
     { source = "../../tools/package/notices/skwir-mupdf/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-mupdf/THIRD-PARTY-NOTICES", mode = "644" },
     { source = "../../tools/package/licenses/AGPL-3.0", dest = "/usr/share/licenses/skwir-mupdf/AGPL-3.0", mode = "644" },
 ]
-requires = { skwir = "*" }
+requires = { skwir-minimal = "*" }
 recommends = {}
+suggests = {}
+
+[package.metadata.generate-rpm.variants.skwir-full]
+name = "skwir-full"
+summary = "skwir with everything it can use: the other PDF engines, WebAssembly plugins, more audio and video formats"
+license = "Apache-2.0"
+assets = [
+    { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-full/LICENSE", mode = "644" },
+]
+requires = { skwir = "*", skwir-wasm = "*", skwir-poppler = "*", skwir-mupdf = "*", gstreamer1-plugins-bad-free = "*", gstreamer1-plugins-ugly-free = "*" }
+recommends = { skwird = "*" }
 suggests = {}

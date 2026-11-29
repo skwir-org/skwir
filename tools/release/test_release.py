@@ -202,10 +202,13 @@ name = "skwir-media"
                 "pkgdesc='Synthetic package'\narch=('x86_64' 'aarch64')\nlicense=('Apache-2.0')\n"
                 "source=('skwir-1.2.3.tar.gz::https://github.com/example/skwir/archive/v1.2.3.tar.gz')\n"
                 "sha256sums=('SKIP')\npackage_skwir() { :; }\npackage_skwir-mermaid() { :; }\n",
-            "tools/package/aur/skwir-bin/PKGBUILD": "pkgname=skwir-bin\npkgver=1.2.3\npkgrel=1\n"
-                "pkgdesc='Synthetic package'\narch=('x86_64')\nlicense=('Apache-2.0')\n"
+            # Release assets unpacked, a checksum each, as its packages are.
+            "tools/package/aur/skwir-bin/PKGBUILD": "pkgbase=skwir-bin\npkgname=(skwir-bin)\npkgver=1.2.3\n"
+                "pkgrel=1\npkgdesc='Synthetic package'\narch=('x86_64')\nlicense=('Apache-2.0')\n"
                 "source=('skwir-1.2.3-linux-x86_64.tar.gz::https://github.com/example/skwir/releases/download/"
-                "v1.2.3/skwir-1.2.3-linux-x86_64.tar.gz')\nsha256sums=('SKIP')\npackage() { :; }\n",
+                "v1.2.3/skwir-1.2.3-linux-x86_64.tar.gz' 'skwir-1.2.3-x86_64.AppImage::"
+                "https://github.com/example/skwir/releases/download/v1.2.3/skwir-1.2.3-x86_64.AppImage')\n"
+                "sha256sums=('SKIP' 'SKIP')\npackage_skwir-bin() { :; }\n",
             "tools/package/aur/skwir-git/PKGBUILD": "pkgbase=skwir-git\npkgname=(skwir-git skwir-mermaid-git)\n"
                 "pkgver=1.2.2.r4.g0000000\npkgrel=2\npkgdesc='Synthetic package'\narch=('x86_64' 'aarch64')\n"
                 "license=('Apache-2.0')\nsource=('skwir::git+https://github.com/example/skwir.git')\n"
@@ -300,6 +303,8 @@ if url == 'https://github.com/example/skwir/archive/v1.2.3.tar.gz':
 elif url == 'https://github.com/example/skwir/releases/download/v1.2.3/skwir-1.2.3-linux-x86_64.tar.gz':
     out.write_bytes(b'not the release' if os.getenv('WRONG_ASSET')
                     else b'synthetic skwir-1.2.3-linux-x86_64.tar.gz')
+elif url == 'https://github.com/example/skwir/releases/download/v1.2.3/skwir-1.2.3-x86_64.AppImage':
+    out.write_bytes(b'synthetic skwir-1.2.3-x86_64.AppImage')
 else:
     sys.exit('unexpected download: ' + url)
 ''',
@@ -353,9 +358,11 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.assertIn(f"sha256sums = {checksum}", info)
         self.assertIn("pkgname = skwir-mermaid", info)
         self.assertIn("SKIP", (self.root / "tools/package/aur/PKGBUILD").read_text())
-        # skwir-bin: the tarball GitHub serves, the bundle's own.
-        asset = hashlib.sha256((self.bundle / "skwir-1.2.3-linux-x86_64.tar.gz").read_bytes()).hexdigest()
-        self.assertIn(f"sha256sums=('{asset}')", (self.aur.with_name("skwir-bin") / "PKGBUILD").read_text())
+        # skwir-bin: each asset GitHub serves, the bundle's own, in order.
+        assets = [hashlib.sha256((self.bundle / name).read_bytes()).hexdigest()
+                  for name in ("skwir-1.2.3-linux-x86_64.tar.gz", "skwir-1.2.3-x86_64.AppImage")]
+        self.assertIn("sha256sums=('{}' '{}')".format(*assets),
+                      (self.aur.with_name("skwir-bin") / "PKGBUILD").read_text())
         # skwir-git: named after the release's commit; its Git source unsummed.
         info = (self.aur.with_name("skwir-git") / ".SRCINFO").read_text()
         self.assertIn(f"pkgver = 1.2.3.r0.g{self.git('rev-parse', 'HEAD')[:7]}\n\tpkgrel = 1\n", info)

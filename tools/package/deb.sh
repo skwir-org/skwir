@@ -6,9 +6,9 @@
 # entry and the metainfo merged with their translations
 # (tools/package/linux/l10n.sh), then cargo-deb, from
 # crates/skwir/Cargo.toml's
-# [package.metadata.deb]: skwir, and skwir-media, skwir-poppler,
-# skwir-djvulibre, skwir-heif, skwir-mermaid, skwir-math and skwir-mupdf
-# (its variants).
+# [package.metadata.deb]: every package tools/package/packages names
+# (ADR-041 amended), the `skwir` tier its base and the others its
+# variants, each by its name.
 #
 #     tools/package/deb.sh        # into target/debian/
 #
@@ -50,6 +50,6 @@ if [ -r /etc/os-release ]; then
     esac
 fi
 cargo deb --locked -p skwir --no-build --deb-revision "$revision"
-for variant in media poppler djvulibre heif mermaid math mupdf; do
+for variant in $(python3 tools/package/packages.py names | grep -vx skwir); do
     cargo deb --locked -p skwir --no-build --deb-revision "$revision" --variant "$variant"
 done

@@ -1,19 +1,10 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: skwir
 Source: https://skwir.org/source
-Comment: skwir's own code is under the Apache License 2.0. It carries PDFium
- (usr/lib/skwir/libpdfium.so, ADR-041), a build of bblanchon's
- pdfium-binaries under PDFium's licence (BSD-3-Clause) with those of what
- it includes (FreeType, HarfBuzz, ICU, libjpeg-turbo, OpenJPEG, libpng,
- LittleCMS, zlib, Abseil and others, all permissive): their texts are in
- /usr/share/doc/skwir/pdfium. The 3D model helper
- (usr/lib/skwir/skwir-model-worker) is built with ogeom, under the GNU
- Lesser General Public License 2.1 only (its text in
- /usr/share/common-licenses/LGPL-2.1): the source of this release, to
- build it again with ogeom changed, is at https://skwir.org/source. The
- Poppler, DjVuLibre and MuPDF readers, which link libraries under the GPL
- and the AGPL, are packages of their own (skwir-poppler, skwir-djvulibre,
- skwir-mupdf).
+Comment: skwir's own code is under the Apache License 2.0. This package
+ holds the program and the archive helper; the other helpers are in
+ packages of their own (skwir-documents, skwir-media and the others
+ /usr/share/doc/skwir-minimal/README.md lists), each with its copyright.
 
 Files: *
 Copyright: The skwir authors

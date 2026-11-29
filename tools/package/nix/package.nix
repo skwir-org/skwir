@@ -1,9 +1,13 @@
 # skwir and its helpers, built as nixpkgs builds a package (ADR-124): one
-# function, a flag for each helper that brings libraries of its own or that
-# few want, and every flag's default the one `auto` uses (PDFium for PDFs,
-# DjVuLibre for DjVu; Poppler and MuPDF only when chosen in the settings).
-# The flake makes three of it: `default`, `minimal` (every flag off) and
-# `full` (every flag on); `.override { withMedia = false; }` makes any other.
+# function, a flag for each helper (tools/package/packages names it), and
+# every flag's default the `skwir` tier's (ADR-041 amended 2026-11-28):
+# every feature that shows with nothing added, the reader `auto` takes for
+# each kind of file among them (PDFium for PDFs, DjVuLibre for DjVu);
+# Poppler and MuPDF, only when chosen in the settings, and the helper that
+# runs plugins from outside as WebAssembly, off. The flake makes three of
+# it, the tiers the Linux packages have: `default`; `minimal`, the program
+# and its archives alone; and `full`, every flag on and GStreamer's bad and
+# ugly plugin sets; `.override { withMedia = false; }` makes any other.
 #
 # Three arguments are the flake's own: `src` (its git tree), `version` (the
 # workspace's) and `cargoLock` (its Cargo.lock, with the git sources Zed
@@ -57,48 +61,151 @@
   version,
   cargoLock,
 
-  # PDFs read by PDFium, nixpkgs' (the reader `auto` takes first).
-  withPdfium ? true,
-  # Poppler's PDF reader, chosen in the settings.
-  withPoppler ? false,
-  # MuPDF's reader, chosen in the settings (AGPL, ADR-014); built from the
-  # source its crate bundles, it links no library of the system's.
-  withMupdf ? false,
-  # DjVuLibre's DjVu reader (the built-in djvu-rs one stays, ADR-061).
-  withDjvulibre ? true,
-  # HEIC and AVIF pictures read by libheif (ADR-148).
-  withHeif ? true,
   # Archives opened and extracted (libarchive).
   withArchive ? true,
+  # PDFs read by PDFium, nixpkgs' (the reader `auto` takes first).
+  withPdfium ? true,
+  # DjVu read by djvu-rs (pure Rust), beside DjVuLibre.
+  withDjvu ? true,
+  # DjVuLibre's DjVu reader (`auto`'s first, ADR-061).
+  withDjvulibre ? true,
   # Mermaid diagrams drawn (pure Rust, but large).
   withMermaid ? true,
   # Formulas typeset (pure Rust, RaTeX and KaTeX's fonts, but large).
   withMath ? true,
   # The audio and video player (GStreamer).
   withMedia ? true,
+  # 3D models, drawings and G-code drawn (pure Rust).
+  withModels ? true,
+  # The phones KDE's kmtpd holds, as a FUSE folder (ADR-097): Linux's alone.
+  withPhones ? stdenv.hostPlatform.isLinux,
+  # Git's state and histories beside the files (ADR-133, ADR-134).
+  withGit ? true,
+  # Printing, booklets and Smaller copies.
+  withPrint ? true,
+  # HEIC and AVIF pictures read by libheif (ADR-148).
+  withHeif ? true,
+  # Code colored by the tree-sitter grammars editors installed (ADR-110).
+  withTreeSitter ? true,
+  # Plugins from outside that run as WebAssembly modules (ADR-046).
+  withWasm ? false,
+  # Poppler's PDF reader, chosen in the settings.
+  withPoppler ? false,
+  # MuPDF's reader, chosen in the settings (AGPL, ADR-014); built from the
+  # source its crate bundles, it links no library of the system's.
+  withMupdf ? false,
   # The player's formats, from this package's own GStreamer; its base
   # plugins are always there: the helper links them, and plays through
-  # their `playbin`.
+  # their `playbin`. GStreamer's bad and ugly sets, for the formats fewer
+  # files are in (MPEG-TS, ASF, AV1 through dav1d), are `full`'s: 258 MiB
+  # of closure, most of it libraries no playback uses; the player says
+  # when a file needs one (ADR-041 amended).
   gstPlugins ? (
     ps: with ps; [
       gst-plugins-base
       gst-plugins-good
-      gst-plugins-bad
-      gst-plugins-ugly
       gst-libav
     ]
   ),
 }:
 
 let
-  # Each flag, what it builds and what that links: the one list the
-  # variants are made from (`passthru.features`).
+  # Each flag, what it builds, what that links and the Linux package that
+  # holds it (tools/package/packages), whose notices name what it links:
+  # the one list the variants are made from (`passthru.features`).
   features = {
+    withArchive = {
+      on = withArchive;
+      programs = [ "skwir-archive-worker" ];
+      libraries = [
+        libarchive
+      ];
+      package = "skwir-minimal";
+    };
     withPdfium = {
       on = withPdfium;
       programs = [ "skwir-pdf-worker" ];
       libraries = [ ];
-      notices = [ ];
+      package = "skwir-documents";
+    };
+    withDjvu = {
+      on = withDjvu;
+      programs = [ "skwir-djvu-worker" ];
+      libraries = [ ];
+      package = "skwir-documents";
+    };
+    withDjvulibre = {
+      on = withDjvulibre;
+      programs = [ "skwir-djvulibre-worker" ];
+      libraries = [
+        djvulibre
+      ];
+      package = "skwir-documents";
+    };
+    withMermaid = {
+      on = withMermaid;
+      programs = [ "skwir-mermaid-worker" ];
+      libraries = [ ];
+      package = "skwir-documents";
+    };
+    withMath = {
+      on = withMath;
+      programs = [ "skwir-math-worker" ];
+      libraries = [ ];
+      package = "skwir-documents";
+    };
+    withMedia = {
+      on = withMedia;
+      programs = [ "skwir-media-worker" ];
+      libraries = [
+        gst_all_1.gstreamer
+        gst_all_1.gst-plugins-base
+      ];
+      package = "skwir-media";
+    };
+    withModels = {
+      on = withModels;
+      programs = [ "skwir-model-worker" ];
+      libraries = [ ];
+      package = "skwir-maps-models";
+    };
+    withPhones = {
+      on = withPhones && stdenv.hostPlatform.isLinux;
+      programs = [ "skwir-kmtp-worker" ];
+      libraries = [ ];
+      package = "skwir-remote";
+    };
+    withGit = {
+      on = withGit;
+      programs = [ "skwir-git-worker" ];
+      libraries = [ ];
+      package = "skwir-tools";
+    };
+    withPrint = {
+      on = withPrint;
+      programs = [ "skwir-print-worker" ];
+      libraries = [ ];
+      package = "skwir-print";
+    };
+    withHeif = {
+      on = withHeif;
+      programs = [ "skwir-heif-worker" ];
+      libraries = [
+        libheif
+      ];
+      package = "skwir-heif";
+    };
+    withTreeSitter = {
+      on = withTreeSitter;
+      programs = [ "skwir-tree-sitter-worker" ];
+      libraries = [ ];
+      package = "skwir-tree-sitter";
+    };
+    withWasm = {
+      on = withWasm;
+      programs = [ "skwir-module-worker" ];
+      libraries = [ ];
+      package = "skwir-wasm";
     };
     withPoppler = {
       on = withPoppler;
@@ -108,68 +215,19 @@ let
         cairo
         glib
       ];
-      notices = [ "skwir-poppler" ];
+      package = "skwir-poppler";
     };
     withMupdf = {
       on = withMupdf;
       programs = [ "skwir-mupdf-worker" ];
       libraries = [ ];
-      notices = [ "skwir-mupdf" ];
-    };
-    withDjvulibre = {
-      on = withDjvulibre;
-      programs = [ "skwir-djvulibre-worker" ];
-      libraries = [ djvulibre ];
-      notices = [ "skwir-djvulibre" ];
-    };
-    withHeif = {
-      on = withHeif;
-      programs = [ "skwir-heif-worker" ];
-      libraries = [ libheif ];
-      notices = [ "skwir-heif" ];
-    };
-    withArchive = {
-      on = withArchive;
-      programs = [ "skwir-archive-worker" ];
-      libraries = [ libarchive ];
-      notices = [ ];
-    };
-    withMermaid = {
-      on = withMermaid;
-      programs = [ "skwir-mermaid-worker" ];
-      libraries = [ ];
-      notices = [ "skwir-mermaid" ];
-    };
-    withMath = {
-      on = withMath;
-      programs = [ "skwir-math-worker" ];
-      libraries = [ ];
-      notices = [ "skwir-math" ];
-    };
-    withMedia = {
-      on = withMedia;
-      programs = [ "skwir-media-worker" ];
-      libraries = [
-        gst_all_1.gstreamer
-        gst_all_1.gst-plugins-base
-      ];
-      notices = [ "skwir-media" ];
+      package = "skwir-mupdf";
     };
   };
   enabled = lib.filter (feature: feature.on) (lib.attrValues features);
 
-  # The helpers every build carries: no library of their own.
-  helpers = [
-    "skwir-djvu-worker"
-    "skwir-model-worker"
-    "skwir-git-worker"
-    "skwir-module-worker"
-    "skwir-tree-sitter-worker"
-    "skwir-print-worker"
-  ]
-  # KDE's kmtpd is Linux's alone (ADR-097).
-  ++ lib.optional stdenv.hostPlatform.isLinux "skwir-kmtp-worker"
-  ++ lib.concatMap (feature: feature.programs) enabled;
+  # The helpers this build carries, each under its flag.
+  helpers = lib.concatMap (feature: feature.programs) enabled;
 
   plugins = lib.unique ([ gst_all_1.gst-plugins-base ] ++ gstPlugins gst_all_1);
 
@@ -269,11 +327,13 @@ rustPlatform.buildRustPackage {
     install -Dm644 LICENSE -t $out/share/licenses/skwir
     cp -R fonts/licenses/fonts $out/share/licenses/skwir/
 
-    # The notices of what this build's programs link (ADR-063): skwir's
-    # and its built-in helpers', then each helper's this build carries.
+    # The notices of what this build's programs link (ADR-063): those of
+    # skwir-minimal, which holds the program, then of each Linux package
+    # holding a helper this build carries (naming, where it carries some of
+    # a package's helpers, what the others link too).
     cat ${
       lib.concatMapStringsSep " " (package: "tools/package/notices/${package}/THIRD-PARTY-NOTICES") (
-        [ "skwir" ] ++ lib.concatMap (feature: feature.notices) enabled
+        lib.unique ([ "skwir-minimal" ] ++ map (feature: feature.package) enabled)
       )
     } > $out/share/licenses/skwir/THIRD-PARTY-NOTICES
   ''
@@ -322,14 +382,13 @@ rustPlatform.buildRustPackage {
     homepage = "https://skwir.org";
     changelog = "https://github.com/skwir-org/skwir/blob/main/CHANGELOG.md";
     # skwir's own, with the model helper's STEP reader (ogeom) under the
-    # LGPL (and libheif, the HEIF helper's, ADR-148); Poppler's and DjVuLibre's readers link libraries under the
-    # GPL, MuPDF's under the AGPL (ADR-042, ADR-061).
+    # LGPL (and libheif, the HEIF helper's, ADR-148); Poppler's and
+    # DjVuLibre's readers link libraries under the GPL, MuPDF's under the
+    # AGPL (ADR-042, ADR-061).
     license =
       with lib.licenses;
-      [
-        asl20
-        lgpl21Only
-      ]
+      [ asl20 ]
+      ++ lib.optional withModels lgpl21Only
       ++ lib.optional withHeif lgpl3Plus
       ++ lib.optional (withPoppler || withDjvulibre) gpl3Only
       ++ lib.optional withMupdf agpl3Plus;
