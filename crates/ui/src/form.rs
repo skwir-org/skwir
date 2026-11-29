@@ -742,22 +742,46 @@ impl Shell {
                 state.accept_focus.clone()
             }
         });
-        let described: Vec<usize> = (0..state.described.len())
-            .filter(|&at| state.described[at].is_some())
-            .collect();
         self.form = Some(state);
         self.save_open(cx);
         // What the text given comes to, said before anything is typed.
-        for at in described {
-            self.form_describe(at, cx);
-        }
+        self.form_describe_all(cx);
         window.focus(&focus, cx);
         cx.notify();
     }
 
+    /// Ask again what every field that says so comes to (`Field::describe`):
+    /// what it says may read any of the form's fields (a custom action's
+    /// command line runs once for each item, or given the folder shown,
+    /// as Shows for says), so it is asked again whenever one changes.
+    fn form_describe_all(&mut self, cx: &mut Context<Self>) {
+        let described: Vec<usize> = self
+            .form
+            .as_ref()
+            .map(|form| {
+                (0..form.described.len())
+                    .filter(|&at| form.described[at].is_some())
+                    .collect()
+            })
+            .unwrap_or_default();
+        for at in described {
+            self.form_describe(at, cx);
+        }
+    }
+
+    /// What a field holds changed, other than by typing in it (a choice
+    /// chosen, a switch turned, a pair taken out): a file to write's name
+    /// follows (`save_follow`), and what fields come to is said again.
+    fn form_changed(&mut self, cx: &mut Context<Self>) {
+        self.save_follow(cx);
+        self.form_describe_all(cx);
+    }
+
     /// Ask what field `at`'s text comes to (`Field::describe`), on a
     /// worker: a data command alone, as it runs at each key before anyone
-    /// answers (ADR-137, 5). Taken by `sync_form_described`.
+    /// answers (ADR-137, 5), given what the form's fields hold but its
+    /// secrets, which no command is given as they are typed. Taken by
+    /// `sync_form_described`.
     fn form_describe(&mut self, at: usize, cx: &mut Context<Self>) {
         let app = std::sync::Arc::clone(&self.app);
         // Said in this window alone.
@@ -771,11 +795,19 @@ impl Shell {
         let Some(command) = field.describe.clone() else {
             return;
         };
-        if !app.commands.get(&command).is_some_and(|spec| spec.data) {
+        if field.secret() || !app.commands.get(&command).is_some_and(|spec| spec.data) {
             return;
         }
-        let values = form.values(cx);
+        let mut values = form.values(cx);
         let text = values.get(&field.key).trim().to_owned();
+        let secrets: std::collections::BTreeSet<&str> = form
+            .form
+            .fields
+            .iter()
+            .filter(|field| field.secret())
+            .map(|field| field.key.as_str())
+            .collect();
+        values.0.retain(|key, _| !secrets.contains(key.as_str()));
         let Some(described) = form.described.get_mut(at).and_then(Option::as_mut) else {
             return;
         };
@@ -1016,6 +1048,7 @@ impl Shell {
             window.focus(&next, cx);
         }
         form.refusal = None;
+        self.form_describe_all(cx);
         cx.notify();
     }
 
@@ -1034,7 +1067,7 @@ impl Shell {
     /// What was typed in field `at` changed: its list is filtered again
     /// (a file to write's folder read, to complete).
     fn form_typed(&mut self, at: usize, cx: &mut Context<Self>) {
-        self.form_describe(at, cx);
+        self.form_describe_all(cx);
         let Some(form) = self.form.as_mut() else {
             return;
         };
@@ -1177,7 +1210,7 @@ impl Shell {
         form.open = None;
         form.typed = false;
         form.refusal = None;
-        self.save_follow(cx);
+        self.form_changed(cx);
         cx.notify();
     }
 
@@ -1422,7 +1455,7 @@ impl Shell {
             self.form.as_mut().and_then(|f| f.controls.get_mut(at))
         {
             *on = !*on;
-            self.save_follow(cx);
+            self.form_changed(cx);
             cx.notify();
         }
     }
@@ -1434,7 +1467,7 @@ impl Shell {
         {
             value.clone_into(held);
             form.refusal = None;
-            self.save_follow(cx);
+            self.form_changed(cx);
             cx.notify();
         }
     }

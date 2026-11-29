@@ -1785,8 +1785,10 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   added and removed one at a time. Every list of the settings edits its
   records in it (`docs/invariants/settings.md`). A text field may say
   what its text comes to as it is typed (`form::Field::describe`,
-  ADR-137, 5): a data command run on a worker at each key and as the
-  form opens, given the text and the form's values, its words under the
+  ADR-137, 5): a data command run on a worker as the form opens and at
+  each change of any of its fields (a key, a choice, a switch: what it
+  says may read them all, `form_describe_all`), given the text and the
+  form's values but its secrets, never a secret's own, its words under the
   field in place of its help, its error in the error's color, a polite
   status to a screen reader; it holds no answer back. A choice may say
   something after its title, muted (`form::Choice::aside`: a menu

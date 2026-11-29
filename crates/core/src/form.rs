@@ -78,9 +78,11 @@ pub struct Field {
     /// offers to go on with what is typed where it says so.
     pub reference: Option<crate::reference::Reference>,
     /// What says what a text field's text comes to as it is typed
-    /// (ADR-137, 5, in a form): a data command run on a worker at each
-    /// key, given the text as `text` and what the form's fields hold as
-    /// `values`; its `says` drawn under the field in place of its help, an
+    /// (ADR-137, 5, in a form): a data command run on a worker as the
+    /// form opens and at each change of any of its fields, given the text
+    /// as `text` and what the form's fields hold as `values`, its secrets
+    /// left out (a secret's own text is never described); its `says`
+    /// drawn under the field in place of its help, an
     /// error there in the error's color. It holds no answer back: the
     /// asker checks what is answered as ever.
     pub describe: Option<String>,
