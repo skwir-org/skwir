@@ -69,7 +69,8 @@ macOS compiled (`just check-cross`). What is left is in `docs/PLAN.md`.
 5. **The menus.** One item per action on, its label as written, where its
    group puts it, in its submenu if named; replaced whole when the list
    changes. A file's action for one item is in the preview's menu too.
-   What cannot run on this system (a terminal off Linux) is not shown.
+   What cannot run on this system (a terminal off Linux) is not shown
+   (every system runs one since 2026-11-29: amended below).
 6. **Running.** The paths and the folder are taken when the action is
    asked, then run off the window's thread in their lane: the folder the
    paths share, else the one shown. In the background: started detached,
@@ -238,3 +239,35 @@ At the user's asking, what was left for later:
   none of the others; once all ended, it says how many failed and why
   the first did.
 
+### 2026-11-29 (night): what the review found
+
+- **In the background, in turns of its own.** A request's runs (`%f`'s)
+  go sixteen at once at most, the others as those end; no count is
+  shared between requests, as a program with a window may stay open for
+  hours. The next runs start on a worker in the folder's lane, never on
+  the thread that waits for every program skwir started.
+- **What waits does so on a thread of its own.** An operation, and an
+  output copied, hold no worker and no remote's lane while their
+  programs run: only what reads (whether the action applies to what it
+  was given) runs in the lane.
+- **An agent's folder is checked too.** The folder an action runs in
+  (the folder shown, or the one its files share) is refused to an
+  agent's call where it is private or would reach another machine
+  (`Checker::admits`), as what the agent names is.
+- **What no pane lists is typed as a listing types it** (a folder, a
+  link to one: `fs::stat_path`).
+- **One action an id.** The list's check refuses a repeated id; a list
+  read with one keeps the first, and no other file manager's action
+  takes an id one of the user's has.
+- **Other file managers, as they run them.** Thunar's `%f` and `%u` are
+  the first chosen item alone, run once: such an action is shown for one
+  item, and left out where Thunar shows it only for several. Nautilus's
+  scripts are told its variables (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`,
+  `_SELECTED_URIS`, `_CURRENT_URI`). A line holding `$` or `` ` ``
+  within double quotes, which a shell reads there (Dolphin's runner hands
+  such a line to `sh -c`), is left out, saying which.
+- **Copying the output** is bound in all its runs (1 MiB), each run's
+  errors on their own: a warning near the bound fails nothing.
+- **What a line runs** is said without looking up a program written by
+  its path on a remote (`fs::reach`), which a server that stopped
+  answering would hold at each key.

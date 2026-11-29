@@ -69,7 +69,7 @@ pub fn run(
         )
     );
     let asked = gather(app, action, app.pane_or_active(pane), entries)?;
-    // What Cancel in Operations stops: this run alone.
+    // What Cancel in Activity stops: this run alone.
     let stop = lifetime.child();
     if !skwir_core::scheduler::on_window_thread() {
         return Ok(match carry_out(app, &asked, &stop)? {
@@ -332,7 +332,7 @@ fn carried(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<Opt
 }
 
 /// `error`, or that the action was stopped where its task was cancelled
-/// (Cancel in Operations): what an agent or a script is told; the window
+/// (Cancel in Activity): what an agent or a script is told; the window
 /// says nothing more.
 fn stopped(asked: &Asked, task: &skwir_core::task::Task, error: anyhow::Error) -> anyhow::Error {
     if task.cancel_token().is_cancelled() {
@@ -346,7 +346,7 @@ fn stopped(asked: &Asked, task: &skwir_core::task::Task, error: anyhow::Error) -
     }
 }
 
-/// What Operations says an action under way does: "Convert to PNG on
+/// What Activity says an action under way does: "Convert to PNG on
 /// “photo.jpg”".
 fn working(asked: &Asked) -> Words {
     let named = |path: &Path| {
@@ -362,7 +362,7 @@ fn working(asked: &Asked) -> Words {
             custom_actions_working_one = "{ $action } on { $name }",
             action = asked.action.named(),
             name = named(one),
-            note = "What Operations says of a custom action under way on one item. action: its name, as the user wrote it; name: the file's or folder's."
+            note = "What the window's Activity panel says of a custom action under way on one item. action: its name, as the user wrote it; name: the file's or folder's."
         ),
         many => words!(
             custom_actions_working_many = "{ $count ->
@@ -371,7 +371,7 @@ fn working(asked: &Asked) -> Words {
             }",
             action = asked.action.named(),
             count = many.len(),
-            note = "What Operations says of a custom action under way on several items. action: its name, as the user wrote it; count: how many."
+            note = "What the window's Activity panel says of a custom action under way on several items. action: its name, as the user wrote it; count: how many."
         ),
     }
 }
@@ -386,7 +386,7 @@ fn at_once() -> usize {
 }
 
 /// Run each to its end, [`at_once`] at a time, in order, as long as they
-/// take until the task is cancelled: Operations shows how many ended. One
+/// take until the task is cancelled: Activity shows how many ended. One
 /// failing stops none of the others; it is said once all ended, with how
 /// many did.
 fn until_ended(
@@ -667,7 +667,7 @@ fn output(
     task: &skwir_core::task::Task,
 ) -> anyhow::Result<String> {
     let cancel = task.cancel_token();
-    // No time limit: Operations shows it, with Cancel.
+    // No time limit: Activity shows it, with Cancel.
     let left = Duration::MAX;
     let total = runs.len();
     let mut written: Vec<u8> = Vec::new();

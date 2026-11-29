@@ -349,13 +349,13 @@ custom_actions_types_reference = Types
 # A heading of what a custom action's types take: MIME types and extensions.
 custom_actions_types_types = Types and extensions
 
-# What Operations says of a custom action under way on several items. action: its name, as the user wrote it; count: how many.
+# What the window's Activity panel says of a custom action under way on several items. action: its name, as the user wrote it; count: how many.
 custom_actions_working_many = { $count ->
         [one] { $action } on { $count } item
        *[other] { $action } on { $count } items
     }
 
-# What Operations says of a custom action under way on one item. action: its name, as the user wrote it; name: the file's or folder's.
+# What the window's Activity panel says of a custom action under way on one item. action: its name, as the user wrote it; name: the file's or folder's.
 custom_actions_working_one = { $action } on { $name }
 
 # An error in a custom action: action is its name, error what is wrong.

@@ -48,9 +48,9 @@ pub enum Runs {
     /// In a terminal, closed with the program or kept open on the user's
     /// shell (`Action::keeps_terminal`).
     Terminal,
-    /// To its end, what it wrote copied; shown in Operations meanwhile.
+    /// To its end, what it wrote copied; shown in Activity meanwhile.
     Output,
-    /// To its end, shown in Operations with Cancel meanwhile: a tool that
+    /// To its end, shown in Activity with Cancel meanwhile: a tool that
     /// works and ends (a conversion), said if it fails.
     Operation,
 }

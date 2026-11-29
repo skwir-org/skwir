@@ -1,12 +1,12 @@
 //! skwir plugin: custom actions (ADR-152). The user's own programs, run on
 //! what is chosen from its menu, the preview's, the palette or a key.
 //!
-//! The actions are a list setting (`custom-actions.actions`, General ›
-//! Custom actions), each a name, a command line in the desktop's `Exec`
-//! grammar (`skwir_platform::exec::Line`: no shell reads it, `%F` every
-//! path, `%f` one run each), what it applies to, how many, which types, how
-//! it runs (in the background, in a terminal, its output copied), where in
-//! the menu and in which submenu. One command runs them all
+//! The actions are a list setting (`custom-actions.actions`, on Settings'
+//! Custom actions page), each a name, a command line in the desktop's
+//! `Exec` grammar (`skwir_platform::exec::Line`: no shell reads it, `%F`
+//! every path, `%f` one run each), what it applies to, how many, which
+//! types, how it runs (in the background, as an operation, in a terminal,
+//! its output copied), where in the menu and in which submenu. One command runs them all
 //! (`custom-actions.run { action }`), a form of it for each action on: the
 //! palette and the keys reach each by its name, and an agent is asked
 //! first, as for any command that acts. The menus' items and the forms are

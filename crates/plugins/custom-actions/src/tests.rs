@@ -372,7 +372,7 @@ esac
     );
 }
 
-/// An action run as an operation is shown in Operations while it runs,
+/// An action run as an operation is shown in Activity while it runs,
 /// as long as it takes, and gone once it ends; Cancel there stops it; a
 /// failure says what the program wrote. Copy its output is shown so too.
 #[cfg(unix)]
