@@ -2383,6 +2383,9 @@ registry_group_bookmarks = 书签
 registry_group_devices = 设备
 
 # draft
+registry_group_folders = 文件夹
+
+# draft
 registry_group_network = 网络
 
 # draft
@@ -2727,7 +2730,7 @@ settings_section_documents = 文档
 settings_section_drag_and_drop = 拖放
 
 # draft
-settings_section_folders = 文件夹面板
+settings_section_folders = 文件夹
 
 # draft
 settings_section_git = Git

@@ -2580,10 +2580,10 @@ commands_timeline_subtree = Linea temporale: cartelle al suo interno
 commands_timeline_subtree_description = Conta anche i file delle cartelle al suo interno
 
 # draft
-commands_toggle_folders = Mostra o nascondi il pannello Cartelle
+commands_toggle_folders = Mostra o nascondi le cartelle
 
 # draft
-commands_toggle_folders_description = Mostra o nascondi l’albero delle cartelle sotto le posizioni
+commands_toggle_folders_description = Mostra o nascondi le cartelle che si espandono nella barra laterale, o scegli dove si espandono: sotto le posizioni o in una sezione
 
 # draft
 commands_toggle_preview = Mostra o nascondi l’anteprima
@@ -4199,7 +4199,7 @@ keymap_flag_filtered = filtrato per nome
 keymap_flag_folder = in una cartella
 
 # draft
-keymap_flag_folders = nel pannello Cartelle
+keymap_flag_folders = nelle cartelle della barra laterale
 
 # draft
 keymap_flag_labelling = mentre i collegamenti hanno un’etichetta
@@ -5720,7 +5720,7 @@ palette_text_size_files_reset = Testo dei file: 100%
 palette_timeline = Linea del tempo
 
 # draft
-palette_toggle_folders = Attiva/disattiva pannello Cartelle
+palette_toggle_folders = Attiva/disattiva cartelle
 
 # draft
 palette_toggle_preview = Attiva/disattiva anteprima
@@ -7638,13 +7638,40 @@ settings_folder_preview_names_description = I file cercati, il primo per primo: 
 settings_folder_preview_names_description_more = Maiuscole e minuscole sono ignorate. Una cartella è mostrata tramite il file del primo nome che contiene e che Skwir può visualizzare in anteprima; un file di cui non può mostrare l’anteprima è saltato in favore del successivo trovato.
 
 # draft
+settings_folders = Mostra le cartelle
+
+# draft
+settings_folders_description = Dove la barra laterale espande un albero di cartelle.
+
+# draft
+settings_folders_description_more = Sotto le posizioni, ogni posizione che è una cartella si espande dove si trova: la cartella home, Documenti, un’unità, un server. In una sezione, una sezione Cartelle a sé contiene la cartella home, le unità e i server, ciascuno espandibile.
+
+# draft
 settings_folders_everywhere = Riapri le cartelle su altre unità e server
 
 # draft
-settings_folders_everywhere_description = All’avvio, riapri anche le cartelle lasciate aperte nel pannello Cartelle su altre unità e su server già connessi.
+settings_folders_everywhere_description = All’avvio, riapri anche le cartelle lasciate espanse nella barra laterale su altre unità e su server già connessi.
 
 # draft
 settings_folders_everywhere_description_more = Leggerle può riattivare unità in sospensione. Se disattivato, tornano compresse e si riaprono come erano state lasciate appena la loro unità o il loro server viene aperto.
+
+# draft
+settings_folders_follow = Espandi fino alla cartella mostrata
+
+# draft
+settings_folders_follow_description = Sotto le posizioni, espandi la posizione che contiene la cartella mostrata dai file, fino a quella cartella, anche quando la posizione è compressa.
+
+# draft
+settings_folders_follow_description_more = Se disattivato, le cartelle seguono i file solo sotto una posizione che hai espanso.
+
+# draft
+settings_folders_off = Nascoste
+
+# draft
+settings_folders_places = Sotto le posizioni
+
+# draft
+settings_folders_section = In una sezione
 
 # draft
 settings_font = Font
@@ -8529,10 +8556,22 @@ sidebar_eject = Espelli { FORM($place, case: "definite") }
 sidebar_fold = Comprimi
 
 # draft
-sidebar_folders = Cartelle
+sidebar_folders_fold_all = Comprimi tutto
 
 # draft
-sidebar_folders_fold_all = Comprimi tutto
+sidebar_folders_follow = Espandi fino alla cartella mostrata
+
+# draft
+sidebar_folders_in_section = In una sezione
+
+# draft
+sidebar_folders_not_shown = Nascoste
+
+# draft
+sidebar_folders_under_places = Sotto le posizioni
+
+# draft
+sidebar_folders_way = Mostra le cartelle
 
 # draft
 sidebar_hid = Hai nascosto { FORM($place, case: "definite") } dalla barra laterale
@@ -8577,6 +8616,9 @@ sidebar_root_home = Cartella personale
     .di = della Cartella personale
     .in = nella Cartella personale
     .da = dalla Cartella personale
+
+# draft
+sidebar_show_folders = Mostra le cartelle
 
 # draft
 sidebar_space = { $free } liberi su { $total }

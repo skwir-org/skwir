@@ -189,6 +189,13 @@ pub trait PaneView {
     fn restore_anchor(&mut self, anchor: (usize, f32)) {
         self.scroll_to(anchor.0);
     }
+    /// The index of the sorted order asked into view since last taken, by
+    /// a view drawn by another part of the window (the Folders pane, its
+    /// rows in the sidebar, ADR-155, 4), which scrolls for it: whether it
+    /// goes into the middle. `None` for a view that draws itself.
+    fn take_asked(&mut self) -> Option<(usize, bool)> {
+        None
+    }
     /// Index delta along the pane's order for a navigation key, which the
     /// shell moves the cursor by with the key's step (`None`: the view
     /// handles it in `nav` or ignores it, and Home and End go to the

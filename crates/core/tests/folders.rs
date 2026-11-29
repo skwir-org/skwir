@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 use common::*;
 use skwir_core::command::Invocation;
 use skwir_core::registry::Place;
+use skwir_core::roots::Unfolded;
 use skwir_core::words::Words;
-use skwir_core::workspace::{Pane, PaneId, WindowId};
+use skwir_core::workspace::{Pane, PaneId, Under, WindowId};
 use skwir_core::{App, Listing, Location};
 
 fn wait(app: &App, pane: PaneId, what: &str, done: impl Fn(&Pane) -> bool) {
@@ -71,6 +72,14 @@ fn tree(root: &Path) {
     std::fs::write(root.join("a/inside.txt"), b"i").unwrap();
 }
 
+/// Folders kept from the last start, under no root open.
+fn waiting(folders: Vec<std::path::PathBuf>) -> Unfolded {
+    Unfolded {
+        folders,
+        roots: Vec::new(),
+    }
+}
+
 /// The Folders pane of the active window, shown, its roots listed.
 fn folders(app: &App) -> (WindowId, PaneId) {
     let window = app.workspace.read().active_window_id();
@@ -124,7 +133,7 @@ fn it_shows_the_roots_and_folders_alone_down_to_the_folder_shown() {
     offer_root(&app, dir.path());
     let (window, pane) = folders(&app);
     assert_eq!(drawn(&app, pane), ["Disk"]);
-    app.reveal_in_folders(window, Some(&dir.path().join("a/x")));
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x")), Under::Any);
     wait(&app, pane, "the walk to a/x", |p| {
         p.selection
             .cursor
@@ -155,7 +164,7 @@ fn a_file_made_later_is_not_listed_a_folder_is() {
     offer_root(&app, dir.path());
     let (window, pane) = folders(&app);
     // The folders above the one shown are opened, not that one.
-    app.reveal_in_folders(window, Some(&dir.path().join("a/x")));
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x")), Under::Any);
     wait(&app, pane, "a opened", |p| {
         p.kept(&Location::from_path(dir.path().join("a")))
             .is_some_and(Listing::is_complete)
@@ -188,7 +197,7 @@ fn a_root_hidden_comes_back_while_it_holds_the_folder_shown() {
     .expect("choose");
     wait(&app, pane, "the root hidden", |p| p.listing.is_empty());
     // The folder shown is in no root chosen: the one holding it is added.
-    app.reveal_in_folders(window, Some(&dir.path().join("b")));
+    app.reveal_in_folders(window, Some(&dir.path().join("b")), Under::Any);
     wait(&app, pane, "the root added", |p| !p.listing.is_empty());
     assert_eq!(
         app.workspace
@@ -198,7 +207,7 @@ fn a_root_hidden_comes_back_while_it_holds_the_folder_shown() {
         Some("disk".to_owned())
     );
     // Shown elsewhere (no folder), it goes again.
-    app.reveal_in_folders(window, None);
+    app.reveal_in_folders(window, None, Under::Any);
     wait(&app, pane, "the root gone again", |p| p.listing.is_empty());
 }
 
@@ -210,11 +219,17 @@ fn what_waits_opens_once_the_folder_above_is_opened() {
     offer_root(&app, dir.path());
     let (window, pane) = folders(&app);
     // Neither Home's mount nor the folder shown's: it waits.
-    app.restore_folders(window, vec![dir.path().join("a")], None, None, false);
+    app.restore_folders(
+        window,
+        waiting(vec![dir.path().join("a")]),
+        None,
+        None,
+        false,
+    );
     app.pump();
     assert_eq!(drawn(&app, pane), ["Disk"], "nothing opened at once");
     assert_eq!(
-        app.folders_open(window),
+        app.folders_open(window).folders,
         [dir.path().join("a")],
         "remembered still"
     );
@@ -244,9 +259,13 @@ fn what_is_on_the_mounts_read_anyway_opens_at_once() {
     let app = app(dir.path());
     offer_root(&app, dir.path());
     let (window, pane) = folders(&app);
+    // Disk open, and a in it.
     app.restore_folders(
         window,
-        vec![dir.path().join("a")],
+        Unfolded {
+            folders: vec![dir.path().to_path_buf(), dir.path().join("a")],
+            roots: vec!["disk".to_owned()],
+        },
         Some(dir.path()),
         None,
         false,
@@ -299,7 +318,7 @@ fn what_is_made_from_the_tree_goes_in_the_folder_under_its_cursor() {
     let app = app(dir.path());
     offer_root(&app, dir.path());
     let (window, pane) = folders(&app);
-    app.reveal_in_folders(window, Some(&dir.path().join("a")));
+    app.reveal_in_folders(window, Some(&dir.path().join("a")), Under::Any);
     wait(&app, pane, "the walk to a", |p| {
         p.selection
             .cursor
@@ -407,7 +426,7 @@ fn a_folder_under_two_roots_opens_where_it_is_opened() {
     assert_eq!(drawn(&app, pane), under_disk, "moved back");
     assert!(once(app.workspace.read().pane(pane).expect("pane")));
 
-    app.reveal_in_folders(window, Some(&dir.path().join("a/x/deep")));
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x/deep")), Under::Any);
     wait(&app, pane, "the walk to deep", |p| {
         p.selection.cursor.is_some_and(|id| {
             p.entry(id).is_some_and(|e| e.name_str() == "deep") && p.depth(id) == 2
@@ -448,7 +467,7 @@ fn what_an_opening_releases_reopens_under_the_copy_opened() {
     // Left open last time, on no mount a start reads: it waits for the
     // folder above it.
     let x = dir.path().join("a/x");
-    app.restore_folders(window, vec![x.clone()], None, None, false);
+    app.restore_folders(window, waiting(vec![x.clone()]), None, None, false);
     app.pump();
     assert_eq!(drawn(&app, pane), ["Disk", "  a", "  b", "Inner"]);
     let a_under_disk = {
@@ -492,7 +511,7 @@ fn an_agent_opens_in_the_tree_only_what_it_may_open() {
     // Kept from the last start, waiting for the folder above it: the
     // private folder itself and one inside it.
     let kept = [private.clone(), private.join("x")];
-    app.restore_folders(window, kept.to_vec(), None, None, false);
+    app.restore_folders(window, waiting(kept.to_vec()), None, None, false);
     // The tree marks its root, as it would the folder the files show.
     let row = skwir_core::roots::row_id("disk");
     app.dispatch(&Invocation::with_args(
@@ -595,17 +614,23 @@ fn a_walk_that_cannot_reach_its_folder_marks_nothing_and_ends() {
     let app = app(dir.path());
     offer_root(&app, dir.path());
     let (window, pane) = folders(&app);
-    app.reveal_in_folders(window, Some(&dir.path().join("a")));
+    app.reveal_in_folders(window, Some(&dir.path().join("a")), Under::Any);
     wait(&app, pane, "a selected", |p| {
         p.selection
             .cursor
             .and_then(|id| p.entry(id))
             .is_some_and(|e| e.name_str() == "a")
     });
-    app.reveal_in_folders(window, Some(&dir.path().join("gone/x")));
+    app.reveal_in_folders(window, Some(&dir.path().join("gone/x")), Under::Any);
     wait(&app, pane, "nothing selected", |p| p.selection.is_empty());
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    app.restore_folders(window, vec![inner.clone()], Some(dir.path()), None, false);
+    app.restore_folders(
+        window,
+        waiting(vec![inner.clone()]),
+        Some(dir.path()),
+        None,
+        false,
+    );
     wait(&app, pane, "the walk through it ended", |p| {
         !p.folders_open().contains(&inner)
     });
@@ -651,7 +676,7 @@ fn a_tab_opened_from_the_tree_is_sorted_as_the_files_are() {
         &serde_json::json!({ "key": "modified", "ascending": false, "pane": files }),
     ))
     .expect("sorted");
-    app.reveal_in_folders(window, Some(&dir.path().join("b")));
+    app.reveal_in_folders(window, Some(&dir.path().join("b")), Under::Any);
     wait(&app, pane, "b selected", |p| {
         p.selection
             .cursor
@@ -684,4 +709,214 @@ fn a_tab_opened_from_the_tree_is_sorted_as_the_files_are() {
     );
     assert_eq!(new.own_sort().key, SortKey::Modified, "the files' order");
     assert!(!new.own_sort().ascending);
+}
+
+/// `root` offered as a place of the sidebar that is no root of a section's
+/// tree, keyed `key`, named `name`: under the places, it unfolds all the
+/// same (ADR-155, 2).
+fn offer_place(app: &App, key: &str, name: &str, root: &Path) {
+    let place = Place {
+        key: Some(key.to_owned()),
+        ..Place::new(
+            "places",
+            Words::name_alone(name.to_owned()),
+            "folder",
+            Location::from_path(root),
+        )
+    };
+    assert!(app.registry.places.add("core", place));
+}
+
+/// Home at the tree's top and Docs at its `a`, given as the sidebar gives
+/// its places, the Folders pane made by unfolding nothing.
+fn under_the_places(app: &App, dir: &Path) -> (WindowId, PaneId) {
+    offer_place(app, "home", "Home", dir);
+    offer_place(app, "docs", "Docs", &dir.join("a"));
+    let window = app.workspace.read().active_window_id();
+    app.give_roots(window, Some(vec!["home".to_owned(), "docs".to_owned()]));
+    folders(app)
+}
+
+/// The folder selected in `pane`, by name.
+fn selected(app: &App, pane: PaneId) -> Option<String> {
+    let ws = app.workspace.read();
+    let p = ws.pane(pane).expect("pane");
+    p.selection
+        .cursor
+        .and_then(|id| p.entry(id))
+        .map(|e| e.name_str().into_owned())
+}
+
+/// Under the places, the roots are the places the sidebar gives, root or
+/// not, and nothing is added for a folder none holds (ADR-155, 2).
+#[test]
+fn under_the_places_the_roots_are_the_places_given() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, &dir.path().join("b"));
+    let (window, pane) = under_the_places(&app, dir.path());
+    assert_eq!(
+        drawn(&app, pane),
+        ["Docs", "Home"],
+        "not Disk, a root not given"
+    );
+    app.give_roots(window, Some(vec!["docs".to_owned()]));
+    wait(&app, pane, "Home gone with its place", |p| {
+        p.listing.len() == 1
+    });
+    // A folder no place given holds: nothing added, nothing marked.
+    app.reveal_in_folders(window, Some(&dir.path().join("b")), Under::Any);
+    let settle = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < settle {
+        app.pump();
+    }
+    assert_eq!(drawn(&app, pane), ["Docs"]);
+    assert_eq!(selected(&app, pane), None);
+}
+
+/// A place unfolds and folds (ADR-155, 2), the Folders pane made for it.
+#[test]
+fn a_place_unfolds_and_folds() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_place(&app, "home", "Home", dir.path());
+    let window = app.workspace.read().active_window_id();
+    app.give_roots(window, Some(vec!["home".to_owned()]));
+    app.unfold_place(window, "home", true).expect("unfolded");
+    let pane = app
+        .workspace
+        .read()
+        .window(window)
+        .and_then(skwir_core::workspace::WindowTabs::folders)
+        .expect("the Folders pane made");
+    wait(&app, pane, "Home's folders", |p| {
+        p.kept(&Location::from_path(dir.path()))
+            .is_some_and(Listing::is_complete)
+    });
+    assert_eq!(drawn(&app, pane), ["Home", "  a", "  b"]);
+    app.unfold_place(window, "home", false).expect("folded");
+    app.pump();
+    assert_eq!(drawn(&app, pane), ["Home"]);
+}
+
+/// Under the places, the files are followed only under a place unfolded
+/// (ADR-155, 7): a folded place stays folded, and a place that is the
+/// folder shown is marked whether unfolded or not.
+#[test]
+fn the_files_are_followed_under_a_place_unfolded_alone() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    let (window, pane) = under_the_places(&app, dir.path());
+    let x = dir.path().join("a/x");
+    app.reveal_in_folders(window, Some(&x), Under::Open);
+    let settle = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < settle {
+        app.pump();
+    }
+    assert_eq!(drawn(&app, pane), ["Docs", "Home"], "nothing unfolded");
+    assert_eq!(selected(&app, pane), None, "nothing marked");
+    app.unfold_place(window, "home", true).expect("unfolded");
+    app.reveal_in_folders(window, Some(&x), Under::Open);
+    wait(&app, pane, "x under Home", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "x")
+    });
+    assert_eq!(
+        drawn(&app, pane),
+        ["Docs", "Home", "  a", "    x", "  b"],
+        "under Home, the place unfolded, not Docs below it"
+    );
+    // The folder of Docs itself: its row, Home left as it is.
+    app.reveal_in_folders(window, Some(&dir.path().join("a")), Under::Open);
+    wait(&app, pane, "Docs marked", |p| {
+        p.selection.cursor == Some(skwir_core::roots::row_id("docs"))
+    });
+    assert_eq!(drawn(&app, pane), ["Docs", "Home", "  a", "    x", "  b"]);
+}
+
+/// A folder comes back under the root it was open under (ADR-155, 8):
+/// under Home, not under the Docs place below it, and the other way round.
+#[test]
+fn a_folder_comes_back_under_the_root_it_was_open_under() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    let (window, pane) = under_the_places(&app, dir.path());
+    let x = dir.path().join("a/x");
+    app.unfold_place(window, "home", true).expect("unfolded");
+    app.reveal_in_folders(window, Some(&x), Under::Open);
+    wait(&app, pane, "x under Home", |p| {
+        p.is_expanded(&Location::from_path(dir.path().join("a")))
+    });
+    let kept = app.folders_open(window);
+    assert_eq!(kept.roots, ["home"]);
+    assert!(kept.folders.contains(&dir.path().join("a")));
+    let restore = |kept: Unfolded| {
+        app.dispatch(&Invocation::with_args(
+            "expand",
+            &serde_json::json!({ "pane": pane, "mode": "collapse_all" }),
+        ))
+        .expect("folded");
+        app.pump();
+        assert_eq!(drawn(&app, pane), ["Docs", "Home"]);
+        app.restore_folders(window, kept, Some(dir.path()), None, false);
+    };
+    restore(kept);
+    wait(&app, pane, "a under Home again", |p| {
+        p.kept(&Location::from_path(dir.path().join("a")))
+            .is_some_and(Listing::is_complete)
+    });
+    assert_eq!(drawn(&app, pane), ["Docs", "Home", "  a", "    x", "  b"]);
+    // Now Docs unfolded alone.
+    app.dispatch(&Invocation::with_args(
+        "expand",
+        &serde_json::json!({ "pane": pane, "mode": "collapse_all" }),
+    ))
+    .expect("folded");
+    app.unfold_place(window, "docs", true).expect("unfolded");
+    wait(&app, pane, "Docs open", |p| {
+        p.kept(&Location::from_path(dir.path().join("a")))
+            .is_some_and(Listing::is_complete)
+    });
+    let kept = app.folders_open(window);
+    assert_eq!(kept.roots, ["docs"]);
+    restore(kept);
+    wait(&app, pane, "Docs open again", |p| {
+        p.is_open_at(skwir_core::roots::row_id("docs"))
+            && p.kept(&Location::from_path(dir.path().join("a")))
+                .is_some_and(Listing::is_complete)
+    });
+    assert_eq!(drawn(&app, pane), ["Docs", "  x", "Home"]);
+}
+
+/// A place unfolded and the files followed at once, as the sidebar does
+/// when its first place unfolds (ADR-155, 7): the folder shown is selected
+/// under it once the walks are done.
+#[test]
+fn a_place_unfolded_then_followed_at_once_selects_the_folder() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_place(&app, "home", "Home", dir.path());
+    let window = app.workspace.read().active_window_id();
+    app.give_roots(window, Some(vec!["home".to_owned()]));
+    app.unfold_place(window, "home", true).expect("unfolded");
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x")), Under::Open);
+    let pane = app
+        .workspace
+        .read()
+        .window(window)
+        .and_then(skwir_core::workspace::WindowTabs::folders)
+        .expect("the Folders pane made");
+    wait(&app, pane, "x selected", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "x")
+    });
 }

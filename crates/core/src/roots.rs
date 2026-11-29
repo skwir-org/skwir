@@ -1,14 +1,16 @@
-//! A window's roots, as its Folders pane shows them (ADR-154): Home, the
-//! mounted volumes and the mounted servers side by side, each a row that
-//! opens in place as its folder.
+//! A window's roots, as its Folders pane shows them (ADR-154, ADR-155): each
+//! a row that opens in place as its folder.
 //!
-//! A root is a place its owner marks so (`Place::root`) that is a folder at
-//! a path: no `activate` (nothing to mount or connect first) and a path
-//! location. What is not mounted is no root: the tree never mounts or
-//! connects. Which roots a window shows is its choice (`Choice`, kept in
-//! the workspace with the window), every root not offered hidden by
-//! default; while the folder the window's files show is in none of them,
-//! the deepest root holding it is added (`Choice::added`).
+//! Under the sidebar's places (ADR-155, 2), the roots are the places the
+//! sidebar draws that are folders (`unfolds`), as it gives them
+//! (`Choice::given`). In a section of their own (ADR-154, 3), a root is a
+//! place its owner marks so (`Place::root`: Home, the mounted volumes and
+//! servers) that is a folder, chosen by the window (`Choice`, kept in the
+//! workspace with the window); while the folder the window's files show is
+//! in none of them, the deepest root holding it is added (`Choice::added`).
+//! A folder is a path, its own location (no filter), with no `activate`
+//! (nothing to mount or connect first): what is not mounted is no root, and
+//! the tree never mounts or connects.
 //!
 //! A row is a place (`EntryId::place`): it has no path, so it is never
 //! renamed, moved or trashed from the tree, and it opens where its folder
@@ -51,11 +53,16 @@ pub fn window_of(location: &Location) -> Option<WindowId> {
 
 /// Which roots a window's Folders pane shows: by place key, shown or not
 /// where the user said, every root not offered hidden otherwise; and the
-/// root added while the folder shown is in none of them.
+/// root added while the folder shown is in none of them. Under the places,
+/// the places the sidebar gives instead (`given`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choice {
     pub shown: BTreeMap<String, bool>,
     pub added: Option<String>,
+    /// The places that are the roots, by key, in the sidebar's order, while
+    /// the folders unfold under them (ADR-155, 2): `shown` and `added` do
+    /// not apply. Given again by the sidebar, never kept.
+    pub given: Option<Vec<String>>,
 }
 
 impl Choice {
@@ -68,13 +75,23 @@ impl Choice {
     }
 }
 
-/// The folder `place` is, if it is a root: marked so, with nothing to do
-/// before it opens, at a path. Read from the place alone, nothing read.
-pub fn folder_of(place: &Place) -> Option<PathBuf> {
-    if !place.root || place.activate.is_some() {
+/// The folder `place` is, if its folders unfold under it in the sidebar
+/// (ADR-155, 2): a path, its own location, with nothing to do before it
+/// opens. Read from the place alone, nothing read.
+pub fn unfolds(place: &Place) -> Option<PathBuf> {
+    if place.activate.is_some() || !place.is_its_location() {
         return None;
     }
     place.location.path()
+}
+
+/// The folder `place` is, if it is a root of a section's tree: marked so,
+/// and a folder (`unfolds`).
+pub fn folder_of(place: &Place) -> Option<PathBuf> {
+    if !place.root {
+        return None;
+    }
+    unfolds(place)
 }
 
 /// Every root offered, with its folder, in the registry's order.
@@ -122,7 +139,8 @@ pub struct Root {
     pub added: bool,
 }
 
-/// The roots `window` shows, in the registry's order.
+/// The roots `window` shows: the places given, in their order, under the
+/// places; else those chosen, in the registry's order.
 pub fn shown(app: &App, window: WindowId) -> Vec<Root> {
     let choice = app
         .workspace
@@ -130,6 +148,41 @@ pub fn shown(app: &App, window: WindowId) -> Vec<Root> {
         .window(window)
         .map(|w| w.folders_choice().clone())
         .unwrap_or_default();
+    let root = |place: &Place, key: String, folder: PathBuf, added: bool| {
+        let title = app
+            .registry
+            .user_title(place)
+            // A row's name is data the views draw as a name: no mark
+            // isolating it (`say_plain`).
+            .unwrap_or_else(|| place.title.say_plain());
+        Root {
+            id: row_id(&key),
+            key,
+            title,
+            icon: place.icon.clone(),
+            folder,
+            added,
+        }
+    };
+    if let Some(given) = &choice.given {
+        let places: HashMap<String, Place> = app
+            .registry
+            .places
+            .all()
+            .into_iter()
+            .map(|place| (place.key(), place))
+            .collect();
+        let mut seen = HashSet::new();
+        return given
+            .iter()
+            .filter(|key| seen.insert(key.as_str()))
+            .filter_map(|key| {
+                let place = places.get(key)?;
+                let folder = unfolds(place)?;
+                Some(root(place, key.clone(), folder, false))
+            })
+            .collect();
+    }
     offered(app)
         .into_iter()
         .filter_map(|(place, folder)| {
@@ -139,22 +192,18 @@ pub fn shown(app: &App, window: WindowId) -> Vec<Root> {
             if !chosen && !added {
                 return None;
             }
-            let title = app
-                .registry
-                .user_title(&place)
-                // A row's name is data the views draw as a name: no mark
-                // isolating it (`say_plain`).
-                .unwrap_or_else(|| place.title.say_plain());
-            Some(Root {
-                id: row_id(&key),
-                key,
-                title,
-                icon: place.icon.clone(),
-                folder,
-                added,
-            })
+            Some(root(&place, key, folder, added))
         })
         .collect()
+}
+
+/// What a window's Folders pane has unfolded, as the window remembers it
+/// (ADR-155, 8): the folders open in place, those waiting or on their
+/// way, and the roots open, by place key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unfolded {
+    pub folders: Vec<PathBuf>,
+    pub roots: Vec<String>,
 }
 
 /// The roots locations open now, to be told when what they show changed.

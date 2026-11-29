@@ -1484,6 +1484,26 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Past the folders a place of the sidebar unfolds, the keys go back
+        // to the sidebar (ADR-155, 6).
+        if self.is_folders(self.pane)
+            && self.folders_keys(window).is_some()
+            && self.leave_folders(target, window, cx)
+        {
+            return;
+        }
+        self.cursor_onto_row(target, step, window, cx);
+    }
+
+    /// `cursor_to` wherever it goes: what the sidebar's keys entering the
+    /// folders it draws move (ADR-155, 6).
+    pub(crate) fn cursor_onto_row(
+        &mut self,
+        target: isize,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(target) = self.select_at(target, step, window, cx) {
             self.with_view(|v, _| v.scroll_to(target));
             cx.notify();
@@ -2378,57 +2398,18 @@ impl Shell {
         cx.notify();
     }
 
-    /// Wrap a view's element in the pane container: focus, key context,
-    /// type-ahead, empty-area context menu, external drops. It holds the
-    /// keyboard focus, so it is what assistive technology hears first: the
-    /// view's role (`PaneView::role`), named by the location, described
-    /// by what the pane says in place of entries (`said`) when it lists
-    /// none.
-    pub fn pane_container(
+    /// What makes `el` the keys of the pane being drawn: its focus, its key
+    /// context, a name typed, a heading's keys, where a menu the keys open
+    /// hangs. The pane's container, or the folders unfolded in the sidebar
+    /// that hold the Folders pane's cursor (ADR-155, 6).
+    pub(crate) fn pane_keys(
         &mut self,
-        content: AnyElement,
-        said: Option<String>,
+        el: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let ground = cx.global::<Theme>().files_ground(self.lowered());
-        // Its ground under a drop's tint, which takes the place of the
-        // ground while a drag is over it.
-        let tint = ground.blend(cx.global::<Theme>().drop_target);
-        let key_context = self.pane_key_context();
+    ) -> gpui::Stateful<gpui::Div> {
         let pane = self.pane;
-        let typed = self.typed_label(cx);
-        let role = match &said {
-            Some(_) => gpui::Role::Group,
-            None => self
-                .ui()
-                .views
-                .get(self.ui().view_id)
-                .map_or(gpui::Role::Group, |view| view.role()),
-        };
-        // A list box says how many entries it holds; a tree's are counted
-        // by level.
-        let count = (self.a11y && role == gpui::Role::ListBox).then(|| self.ui().list.sorted.len());
-        div()
-            .id(("pane", pane.0 as usize))
-            .role(role)
-            // Entries are picked with Ctrl and Shift as with the pointer.
-            .when(
-                matches!(role, gpui::Role::ListBox | gpui::Role::Tree),
-                StatefulInteractiveElement::aria_multiselectable,
-            )
-            .when(self.a11y, |d| d.aria_label(self.ui().place.title.say()))
-            .when_some(count, StatefulInteractiveElement::aria_size_of_set)
-            .when_some(said, StatefulInteractiveElement::aria_description)
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .flex()
-            .flex_col()
-            // The files' area: the window's own ground (`window_bg`).
-            .bg(ground)
-            .track_focus(&self.ui().focus)
-            .key_context(key_context)
+        el.track_focus(&self.ui().focus)
+            .key_context(self.pane_key_context())
             .children(self.menu_area_marker(pane))
             .on_key_down(cx.listener(Shell::on_pane_key_down))
             // On a heading, Enter, Space and the Menu key are the
@@ -2458,6 +2439,57 @@ impl Shell {
                     }
                 }),
             )
+    }
+
+    /// Wrap a view's element in the pane container: focus, key context,
+    /// type-ahead, empty-area context menu, external drops. It holds the
+    /// keyboard focus, so it is what assistive technology hears first: the
+    /// view's role (`PaneView::role`), named by the location, described
+    /// by what the pane says in place of entries (`said`) when it lists
+    /// none.
+    pub fn pane_container(
+        &mut self,
+        content: AnyElement,
+        said: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ground = cx.global::<Theme>().files_ground(self.lowered());
+        // Its ground under a drop's tint, which takes the place of the
+        // ground while a drag is over it.
+        let tint = ground.blend(cx.global::<Theme>().drop_target);
+        let pane = self.pane;
+        let typed = self.typed_label(cx);
+        let role = match &said {
+            Some(_) => gpui::Role::Group,
+            None => self
+                .ui()
+                .views
+                .get(self.ui().view_id)
+                .map_or(gpui::Role::Group, |view| view.role()),
+        };
+        // A list box says how many entries it holds; a tree's are counted
+        // by level.
+        let count = (self.a11y && role == gpui::Role::ListBox).then(|| self.ui().list.sorted.len());
+        let container = div()
+            .id(("pane", pane.0 as usize))
+            .role(role)
+            // Entries are picked with Ctrl and Shift as with the pointer.
+            .when(
+                matches!(role, gpui::Role::ListBox | gpui::Role::Tree),
+                StatefulInteractiveElement::aria_multiselectable,
+            )
+            .when(self.a11y, |d| d.aria_label(self.ui().place.title.say()))
+            .when_some(count, StatefulInteractiveElement::aria_size_of_set)
+            .when_some(said, StatefulInteractiveElement::aria_description)
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            // The files' area: the window's own ground (`window_bg`).
+            .bg(ground);
+        self.pane_keys(container, cx)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.activate_pane(pane, cx)),

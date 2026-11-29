@@ -147,18 +147,17 @@ pub struct Session {
     pub sidebar_sections: crate::sidebar::Sections,
     /// How wide the sidebar was dragged; 0 until then.
     pub sidebar_width: f32,
-    /// The Folders pane shown (F7, ADR-154).
-    pub folders: bool,
-    /// The places' share of the sidebar's column while the Folders pane
-    /// shares it, as its edge was dragged; 0 until then.
-    pub folders_share: f32,
-    /// The Folders pane folded to its heading.
-    pub folders_folded: bool,
-    /// Which roots it shows, by place key, where the user chose.
+    /// Which roots the Folders section shows, by place key, where the user
+    /// chose (ADR-154, 3).
     pub folders_roots: std::collections::BTreeMap<String, bool>,
-    /// What it had open in place, opened again as a start allows
+    /// What the folders had open in place, opened again as a start allows
     /// (ADR-154, 10).
     pub folders_open: Vec<skwir_core::os_path::PathArg>,
+    /// The roots they had open, by place key: each folder comes back under
+    /// the root it was under (ADR-155, 8).
+    pub folders_roots_open: Vec<String>,
+    /// The way the folders showed before F7 put them away (ADR-155, 1).
+    pub folders_last: Option<String>,
     /// The first split pane's share of the room, as its edge was dragged;
     /// 0 until then.
     pub split_share: f32,
@@ -468,6 +467,10 @@ fn bounds_of(bounds: gpui::Bounds<gpui::Pixels>) -> [f32; 4] {
 impl Shell {
     /// This window's shape right now.
     pub(crate) fn session(&self) -> Session {
+        let unfolded = self
+            .folders_reopen
+            .clone()
+            .unwrap_or_else(|| self.app.folders_open(self.window_id));
         Session {
             view: self.ui().own_view().to_owned(),
             zoom: self.zoom,
@@ -477,9 +480,6 @@ impl Shell {
             sidebar_hidden: self.sidebar_hidden,
             sidebar_sections: self.sidebar_sections.clone(),
             sidebar_width: self.sidebar_width,
-            folders: self.folders_shown,
-            folders_share: self.folders_share,
-            folders_folded: self.folders_folded,
             folders_roots: self
                 .app
                 .workspace
@@ -488,13 +488,13 @@ impl Shell {
                 .map(|w| w.folders_choice().shown.clone())
                 .unwrap_or_default(),
             // Still to be opened again (before the first frame), as kept.
-            folders_open: self
-                .folders_reopen
-                .clone()
-                .unwrap_or_else(|| self.app.folders_open(self.window_id))
+            folders_open: unfolded
+                .folders
                 .into_iter()
                 .map(skwir_core::os_path::PathArg)
                 .collect(),
+            folders_roots_open: unfolded.roots,
+            folders_last: Some(self.folders_last.as_str().to_owned()),
             split_share: self.split_share,
             split: self.is_split(),
             panes: self.layout.panes,
@@ -654,7 +654,6 @@ impl Session {
         }
         for value in [
             &mut self.split_share,
-            &mut self.folders_share,
             &mut self.members_height_share,
             &mut self.members_width_share,
             &mut self.properties_height_share,

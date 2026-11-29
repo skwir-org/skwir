@@ -164,6 +164,12 @@ pub const TABS_AT_KEY: &str = "ui.tabs_at";
 /// and server already mounted, not only on those a start reads anyway
 /// (ADR-154, 10).
 pub const FOLDERS_EVERYWHERE_KEY: &str = "ui.folders_reopen_everywhere";
+/// Where the folders unfold in the sidebar: under the places, in a section
+/// of their own, or nowhere (ADR-155, 1; `sidebar::FoldersWay`).
+pub const FOLDERS_KEY: &str = "ui.folders";
+/// Whether, under the places, the files are followed under a folded place
+/// too: Expand to the Folder Shown (ADR-155, 7).
+pub const FOLDERS_FOLLOW_KEY: &str = "ui.folders_follow";
 /// `ui.tabs_at`'s value for the sidebar.
 pub const TABS_IN_SIDEBAR: &str = "sidebar";
 /// Whether a folder's trail starts at the root rather than at the
@@ -2309,12 +2315,71 @@ pub fn declare(app: &App) {
     app.settings
         .rename(NARROW_FOLDERS_FORMER_KEY, QUICK_FILTERS_FORMER_KEY);
     app.settings.declare(
+        SettingSpec::choice_words(
+            FOLDERS_KEY,
+            words!(settings_folders = "Show folders"),
+            (
+                words!(
+                    settings_folders_description = "Where the sidebar unfolds a tree of folders."
+                ),
+                words!(
+                    settings_folders_description_more = "Under the places, each place that is a folder unfolds where it stands: Home, Documents, a drive, a server. In a section, a Folders section of its own holds Home, the drives and the servers, each unfolding.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            crate::sidebar::FoldersWay::Places.as_str(),
+            vec![
+                (
+                    crate::sidebar::FoldersWay::Places.as_str(),
+                    words!(
+                        settings_folders_places = "Under the places",
+                        note = "Where the sidebar unfolds folders: under each place that is a folder (ADR-155)."
+                    ),
+                ),
+                (
+                    crate::sidebar::FoldersWay::Section.as_str(),
+                    words!(
+                        settings_folders_section = "In a section",
+                        note = "Where the sidebar unfolds folders: a Folders section of its own (ADR-155)."
+                    ),
+                ),
+                (
+                    crate::sidebar::FoldersWay::Off.as_str(),
+                    words!(
+                        settings_folders_off = "Not shown",
+                        note = "Where the sidebar unfolds folders: nowhere, no place unfolding (ADR-155)."
+                    ),
+                ),
+            ],
+        )
+        .page(page::VIEWS)
+        .section(section::FOLDERS),
+    );
+    app.settings.declare(
+        SettingSpec::toggle(
+            FOLDERS_FOLLOW_KEY,
+            words!(settings_folders_follow = "Expand to the folder shown"),
+            (
+                words!(
+                    settings_folders_follow_description = "Under the places, unfold the place holding the folder the files show, down to that folder, even while the place is folded."
+                ),
+                words!(
+                    settings_folders_follow_description_more = "Off, the folders follow the files only under a place you unfolded.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            false,
+        )
+        .page(page::VIEWS)
+        .section(section::FOLDERS),
+    );
+    app.settings.declare(
         SettingSpec::toggle(
             FOLDERS_EVERYWHERE_KEY,
             words!(settings_folders_everywhere = "Reopen folders on other drives and servers"),
             (
                 words!(
-                    settings_folders_everywhere_description = "At startup, also reopen the folders left open in the Folders pane on other drives and on servers already connected."
+                    settings_folders_everywhere_description = "At startup, also reopen the folders left unfolded in the sidebar on other drives and on servers already connected."
                 ),
                 words!(
                     settings_folders_everywhere_description_more = "Reading them may wake sleeping drives. Off, they come back folded and reopen as they were left once their drive or server is opened.",
@@ -5894,7 +5959,7 @@ mod tests {
                 "Sizes",
                 "Grid",
                 "List columns",
-                "Folders pane",
+                "Folders",
                 "Previews"
             ]
         );

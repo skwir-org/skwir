@@ -464,6 +464,21 @@ mod args {
         key: String,
     }
 
+    /// Where the folders unfold in the sidebar (`ui.toggle_folders`,
+    /// ADR-155, 1): neither given, put away or shown again the way they
+    /// were (F7).
+    #[derive(Deserialize, JsonSchema)]
+    pub(super) struct ShowFolders {
+        /// `places` (under the places), `section` (a section of their own)
+        /// or `off` (not shown).
+        #[serde(default)]
+        way: Option<String>,
+        /// Under the places, unfold the place holding the folder shown even
+        /// while it is folded (Expand to the Folder Shown).
+        #[serde(default)]
+        follow: Option<bool>,
+    }
+
     /// What a Exclusions page row's menu does (`ui.settings_exclusion_item`).
     #[derive(Deserialize, JsonSchema)]
     pub(super) struct FolderItem {
@@ -698,9 +713,9 @@ use args::{
     Adjust, Amount, Ask, Bucket, ChooserChoice, ChooserFilter, ChooserFolders, Close, Continue,
     CopyText, Count, Cursor, Delta, Dir, FieldComplete, FieldReference, Find, Fold, FolderItem,
     Folders, History, Key, Layout, ListMoveArgs, Object, On, Pace, Page, PageLink, Pages, Pan,
-    Pick, Player, Pointer, Popup, PreviewScroll, Scrub, SelectGroup, Settings, Split, Submenu,
-    Submit, TagsPrompt, TerminalPaste, Text, TextSize, TimelineCursor, TimelineDate, Toggle,
-    Toward, Url, UsageMode, View, ViewButton,
+    Pick, Player, Pointer, Popup, PreviewScroll, Scrub, SelectGroup, Settings, ShowFolders, Split,
+    Submenu, Submit, TagsPrompt, TerminalPaste, Text, TextSize, TimelineCursor, TimelineDate,
+    Toggle, Toward, Url, UsageMode, View, ViewButton,
 };
 
 /// The window's commands an agent may run (ADR-044): they change only
@@ -754,7 +769,6 @@ const SHOWS: &[&str] = &[
     "ui.focus_sidebar",
     "ui.focus_next_part",
     "ui.toggle_sidebar",
-    "ui.toggle_folders",
     "ui.toolbar_menu",
     "ui.activity",
     "ui.activity_earlier",
@@ -865,6 +879,7 @@ const KEEPS: &[&str] = &[
     "ui.media_autoplay",
     "ui.media_continue",
     "ui.slideshow_pace",
+    "ui.toggle_folders",
 ];
 
 /// The window's commands an agent's call runs only once the user allows
@@ -2896,16 +2911,16 @@ pub fn declare_all(app: &App) {
         words!(commands_toggle_sidebar = "Toggle sidebar"),
         words!(commands_toggle_sidebar_description = "Show or hide the sidebar"),
     );
-    none(
+    declare::<ShowFolders>(
+        app,
         Topic::View,
         "ui.toggle_folders",
         words!(
-            commands_toggle_folders = "Toggle Folders pane",
-            note = "An action's name: show or hide the Folders pane, the tree of folders under the sidebar's places (ADR-154)."
+            commands_toggle_folders = "Toggle folders",
+            note = "An action's name: show or hide the folders unfolding in the sidebar (ADR-155)."
         ),
         words!(
-            commands_toggle_folders_description =
-                "Show or hide the tree of folders under the places"
+            commands_toggle_folders_description = "Show or hide the folders unfolding in the sidebar, or choose where they unfold: under the places or in a section"
         ),
     );
     declare::<Key>(

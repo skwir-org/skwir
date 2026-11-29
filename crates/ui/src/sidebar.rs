@@ -54,6 +54,10 @@ const GROUP_ORDER: [&str; 7] = [
     "tags",
     "devices",
 ];
+// The folders, in a section of their own (ADR-155, 3), are no group the
+// sidebar ships in this order: they go last, after the network's.
+
+pub use crate::unfold::FoldersWay;
 const ICON_PX: f32 = 16.;
 /// The sidebar's width until its edge is dragged, and after a double click
 /// on it; the narrowest it gets.
@@ -419,7 +423,12 @@ pub struct Keys {
     /// children (a line of pills is one child).
     drawn: Vec<(Item, usize)>,
     /// A key moved the cursor: the next frame scrolls it into view.
-    reveal: bool,
+    pub(crate) reveal: bool,
+    /// The folders drawn under an item, a place unfolded or the Folders
+    /// section's heading: rows of the Folders pane's order (ADR-155, 6).
+    trees: Vec<(Item, std::ops::Range<usize>)>,
+    /// The places drawn that unfold, by key, and whether each is unfolded.
+    pub(crate) unfolding: HashMap<String, bool>,
 }
 
 impl Keys {
@@ -429,7 +438,37 @@ impl Keys {
             cursor: None,
             drawn: Vec::new(),
             reveal: false,
+            trees: Vec::new(),
+            unfolding: HashMap::new(),
         }
+    }
+
+    /// The folders drawn under `item`.
+    pub(crate) fn tree_of(&self, item: &Item) -> Option<std::ops::Range<usize>> {
+        self.trees
+            .iter()
+            .find(|(i, _)| i == item)
+            .map(|(_, range)| range.clone())
+    }
+
+    /// The item whose folders hold row `row` of the Folders pane's order.
+    pub(crate) fn tree_holding(&self, row: usize) -> Option<(Item, std::ops::Range<usize>)> {
+        self.trees
+            .iter()
+            .find(|(_, range)| range.contains(&row))
+            .cloned()
+    }
+
+    /// The item drawn before `item`.
+    pub(crate) fn before(&self, item: &Item) -> Option<Item> {
+        let at = self.drawn.iter().position(|(i, _)| i == item)?;
+        self.drawn.get(at.checked_sub(1)?).map(|(i, _)| i.clone())
+    }
+
+    /// The item drawn after `item`.
+    pub(crate) fn after(&self, item: &Item) -> Option<Item> {
+        let at = self.drawn.iter().position(|(i, _)| i == item)?;
+        self.drawn.get(at + 1).map(|(i, _)| i.clone())
     }
 
     /// The keyboard comes here: the cursor goes where the pane is, as the
@@ -442,8 +481,14 @@ impl Keys {
 
 /// What is drawn, in order: the tabs' header, its tabs and New tab, while
 /// it lists `tabs`; then each group's header, then its shown places;
-/// nothing under a group folded.
-fn drawn_items(places: &[&Arranged], sections: &Sections, tabs: &[TabId]) -> Vec<Item> {
+/// nothing under a group folded. The Folders section's heading, with
+/// `section`, where the sections are arranged (ADR-155, 3).
+fn drawn_items(
+    places: &[&Arranged],
+    sections: &Sections,
+    tabs: &[TabId],
+    section: bool,
+) -> Vec<Item> {
     let mut items = Vec::new();
     if !tabs.is_empty() {
         items.push(Item::Group(TABS.to_owned()));
@@ -452,17 +497,25 @@ fn drawn_items(places: &[&Arranged], sections: &Sections, tabs: &[TabId]) -> Vec
             items.push(Item::NewTab);
         }
     }
+    let mut section = section;
     for arranged in places {
         let group = &arranged.place.group;
         if items
             .last()
             .is_none_or(|last: &Item| last.group() != group.as_str())
         {
+            if section && sections.rank(crate::unfold::SECTION) < sections.rank(group) {
+                items.push(Item::Group(crate::unfold::SECTION.to_owned()));
+                section = false;
+            }
             items.push(Item::Group(group.clone()));
         }
         if arranged.shown && !sections.folded.contains(group) {
             items.push(Item::of(&arranged.place));
         }
+    }
+    if section {
+        items.push(Item::Group(crate::unfold::SECTION.to_owned()));
     }
     items
 }
@@ -1249,10 +1302,16 @@ pub fn render(
         .iter()
         .filter(|a| !sections.hidden.contains(&a.place.group))
         .collect();
+    // The folders (ADR-155): under the places, or a section of their own
+    // where it is not put away.
+    let way = shell.prefs.folders;
+    let tree = shell.folders_tree(window);
+    let section = way == FoldersWay::Section && !sections.hidden.contains(crate::unfold::SECTION);
     let groups: Vec<String> = sections.arranged(
         &places
             .iter()
             .map(|a| a.place.group.clone())
+            .chain(section.then(|| crate::unfold::SECTION.to_owned()))
             .collect::<Vec<_>>(),
     );
     // A ring lasts while the place that rings is drawn: one folded away,
@@ -1274,7 +1333,38 @@ pub fn render(
     // With the keyboard, the cursor is on something drawn: where it was,
     // else the place shown, else the first.
     let focused = shell.sidebar_keys.focus.is_focused(window);
-    let items = drawn_items(&places, &sections, &tabs);
+    let items = drawn_items(&places, &sections, &tabs, section);
+    // The folders drawn, in order: the stretch that holds the Folders
+    // pane's cursor carries its keys, else the first (ADR-155, 6). None
+    // drawn, the keyboard comes back to the sidebar.
+    let drawn_trees: Vec<std::ops::Range<usize>> = match (&tree, way) {
+        (Some(tree), FoldersWay::Places) => places
+            .iter()
+            .filter(|a| a.shown && !sections.folded.contains(&a.place.group))
+            .filter(|a| crate::unfold::unfolds_here(&a.place))
+            .filter_map(|a| tree.under(&a.place.key()))
+            .collect(),
+        (Some(tree), FoldersWay::Section)
+            if section && !sections.folded.contains(crate::unfold::SECTION) =>
+        {
+            tree.all().into_iter().collect()
+        }
+        _ => Vec::new(),
+    };
+    let keys_range = tree.as_ref().and_then(|tree| {
+        drawn_trees
+            .iter()
+            .find(|range| tree.cursor.is_some_and(|c| range.contains(&c)))
+            .or_else(|| drawn_trees.first())
+            .cloned()
+    });
+    if keys_range.is_none() && tree.as_ref().is_some_and(|tree| tree.focused) {
+        let focus = shell.sidebar_keys.focus.clone();
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+    }
+    let mut trees: Vec<(Item, std::ops::Range<usize>)> = Vec::new();
+    let mut unfolding: HashMap<String, bool> = HashMap::new();
+    let mut section_left = section;
     if focused
         && shell
             .sidebar_keys
@@ -1431,6 +1521,24 @@ pub fn render(
         let folded = sections.folded.contains(&place.group);
         if last_group.as_deref() != Some(place.group.as_str()) {
             column = wrap_pills(column, &mut pills, &mut children);
+            if section_left && sections.rank(crate::unfold::SECTION) < sections.rank(&place.group) {
+                section_left = false;
+                let (heading, body) = folders_section(
+                    shell,
+                    tree.as_ref(),
+                    (&cursor, &marked),
+                    (&groups, keys_range.as_ref()),
+                    cx,
+                );
+                column = column.child(heading);
+                drawn.push((Item::Group(crate::unfold::SECTION.to_owned()), children));
+                children += 1;
+                if let Some((body, range)) = body {
+                    column = column.child(body);
+                    trees.push((Item::Group(crate::unfold::SECTION.to_owned()), range));
+                    children += 1;
+                }
+            }
             let item = Item::Group(place.group.clone());
             let at_cursor = cursor.as_ref() == Some(&item);
             let menu_here = marked.as_ref() == Some(&item);
@@ -1621,6 +1729,16 @@ pub fn render(
             );
         }
         let hover = theme.hover;
+        // Under the places, a chevron before a place that is a folder, a
+        // slot as wide before the others (ADR-155, 2).
+        let unfolds = way == FoldersWay::Places && crate::unfold::unfolds_here(place);
+        let unfolded = unfolds && tree.as_ref().is_some_and(|tree| tree.is_open(&place.key()));
+        if unfolds {
+            unfolding.insert(place.key(), unfolded);
+        }
+        let chevron = (way == FoldersWay::Places).then(|| {
+            crate::unfold::place_chevron(unfolds.then(|| (i, place.key(), unfolded)), &theme, cx)
+        });
         let mut row = div()
             .id(crate::elements::known_by("place", i))
             .flex_none()
@@ -1681,8 +1799,16 @@ pub fn render(
             .child(
                 div()
                     .flex_none()
-                    .when(waiting && busy.is_none(), |d| d.opacity(0.55))
-                    .child(icon),
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .children(chevron)
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(waiting && busy.is_none(), |d| d.opacity(0.55))
+                            .child(icon),
+                    ),
             )
             .child(texts.when(waiting, |d| d.text_color(theme.text_muted)));
         if let Some(why) = &place.unavailable {
@@ -1708,6 +1834,7 @@ pub fn render(
                 d.aria_label(said.clone())
                     .aria_level(2)
                     .aria_selected(is_current)
+                    .when(unfolds, |d| d.aria_expanded(unfolded))
                     .when_some(tip.clone(), StatefulInteractiveElement::aria_description)
             })
             .when(
@@ -1746,14 +1873,41 @@ pub fn render(
             );
         }
         if drag.reorder.is_some() {
-            row = movable_row(row, said, drag, order, cx);
+            row = movable_row(row, said.clone(), drag, order, cx);
         }
         row = takes_drops(row, &place.location, gives.is_some(), cx);
         column = column.child(row);
-        drawn.push((item, children));
+        drawn.push((item.clone(), children));
         children += 1;
+        // Its folders, unfolded under it (ADR-155, 2).
+        if let Some(tree) = tree.as_ref().filter(|_| unfolds)
+            && let Some(range) = tree.under(&place.key())
+        {
+            let keys = keys_range.as_ref() == Some(&range);
+            column = column.child(shell.folders_stretch(tree, range.clone(), said, keys, cx));
+            trees.push((item, range));
+            children += 1;
+        }
     }
     column = wrap_pills(column, &mut pills, &mut children);
+    if section_left {
+        let (heading, body) = folders_section(
+            shell,
+            tree.as_ref(),
+            (&cursor, &marked),
+            (&groups, keys_range.as_ref()),
+            cx,
+        );
+        // Last: no child after it is counted.
+        column = column.child(heading);
+        drawn.push((Item::Group(crate::unfold::SECTION.to_owned()), children));
+        if let Some((body, range)) = body {
+            column = column.child(body);
+            trees.push((Item::Group(crate::unfold::SECTION.to_owned()), range));
+        }
+    }
+    shell.sidebar_keys.trees = trees;
+    shell.sidebar_keys.unfolding = unfolding;
     // What the keys move along, and the cursor brought into view once a
     // key moved it, now that its row's place is known.
     if shell.sidebar_keys.reveal
@@ -1777,67 +1931,22 @@ pub fn render(
         cx,
     );
     // Its header holds the window's toggle and More, level with the panes'
-    // rows; the places scroll below it.
+    // rows; the places scroll below it, their folders among them
+    // (ADR-155).
     let header = crate::address::sidebar_header(shell, cx);
-    // The places (F9) and the Folders pane under them (F7, ADR-154): each
-    // alone takes the column, both share it as the edge between them was
-    // dragged, the Folders pane folded to its heading leaving it to the
-    // places.
-    let places_shown = !shell.sidebar_hidden;
-    let folders_shown = shell.folders_shown && shell.folders.is_some();
-    let folders_open = folders_shown && !shell.folders_folded;
-    let share = (places_shown && folders_open).then_some(if shell.folders_share > 0. {
-        shell.folders_share
-    } else {
-        FOLDERS_SHARE
-    });
-    let places = places_shown.then(|| {
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .when_some(share, |mut d, share| {
-                d.style().flex_grow = Some(share);
-                d
-            })
-            .child(match theme.chrome_ground() {
-                Some(color) => crate::elements::ground::ground(&shell.sidebar_holes, color, column)
-                    .into_any_element(),
-                None => column.into_any_element(),
-            })
-            .child(crate::elements::scrollbar::vertical(
-                "sidebar-scrollbar",
-                crate::elements::scrollbar::Scrolls::Offset(shell.sidebar_scroll.clone()),
-            ))
-    });
-    let folders = folders_shown.then(|| {
-        let heading = folders_heading(shell, &theme, cx);
-        let body = folders_open.then(|| shell.render_folders(window, cx));
-        div()
-            .relative()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .when(folders_open, gpui::Styled::flex_1)
-            .when(!folders_open, gpui::Styled::flex_none)
-            .when_some(share, |mut d, share| {
-                d.style().flex_grow = Some(1. - share);
-                d
-            })
-            .child(heading)
-            .children(body)
-            // The edge between the places and the folders: dragged, it
-            // shares the column; a double click halves it.
-            .when(share.is_some(), |d| {
-                d.child(crate::elements::edge::edge(
-                    "folders-resize",
-                    crate::elements::edge::Side::Top,
-                    FoldersResize,
-                    |this| this.folders_share = FOLDERS_SHARE,
-                    cx,
-                ))
-            })
-    });
+    let places = div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .child(match theme.chrome_ground() {
+            Some(color) => crate::elements::ground::ground(&shell.sidebar_holes, color, column)
+                .into_any_element(),
+            None => column.into_any_element(),
+        })
+        .child(crate::elements::scrollbar::vertical(
+            "sidebar-scrollbar",
+            crate::elements::scrollbar::Scrolls::Offset(shell.sidebar_scroll.clone()),
+        ));
     div()
         .relative()
         .w(px(width))
@@ -1846,19 +1955,7 @@ pub fn render(
         .flex()
         .flex_col()
         .child(header)
-        // Its ground, once, around the tab shown when the tabs are listed
-        // here (`elements::ground`); the frame's as cards.
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .on_drag_move(cx.listener(Shell::on_folders_drag))
-                .children(places)
-                .children(folders),
-        )
+        .child(places)
         .child(edge)
         // Where a menu the keys opened hangs when its row is not drawn:
         // outside the scrolled column, whose height it would add to.
@@ -1866,145 +1963,43 @@ pub fn render(
         .into_any_element()
 }
 
-/// The places' share of the column while the Folders pane shares it, until
-/// the edge between them is dragged.
-const FOLDERS_SHARE: f32 = 0.5;
-
-/// Marker for dragging the edge between the places and the Folders pane.
-#[derive(Clone)]
-pub struct FoldersResize;
-
-/// The Folders pane's heading (ADR-154, 4): a group's heading, as the
-/// places' are: a click folds the pane to it, a right-click (or the Menu
-/// key) opens its menu, the roots' checklist and Fold All. No button of its
-/// own, which would read as the window's More above it.
-fn folders_heading(
-    shell: &Shell,
-    theme: &Theme,
+/// The Folders section (ADR-155, 3): its heading, a section's like the
+/// others, and under it, unless folded, the whole tree, the stretch that
+/// carries the Folders pane's keys where `keys` is its range.
+fn folders_section(
+    shell: &mut Shell,
+    tree: Option<&crate::unfold::Tree>,
+    (cursor, marked): (&Option<Item>, &Option<Item>),
+    (groups, keys): (&[String], Option<&std::ops::Range<usize>>),
     cx: &mut Context<Shell>,
-) -> gpui::Stateful<gpui::Div> {
-    let hover = theme.hover;
-    let folded = shell.folders_folded;
-    div()
-        .id("folders-heading")
-        .relative()
-        .flex_none()
-        .mx_1()
-        .mt_2()
-        .px_2()
-        .h(sized(22.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .rounded_md()
-        .text_small()
-        .text_color(theme.text_muted)
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.folders_folded = !this.folders_folded;
-            this.remember_session();
-            cx.notify();
-        }))
-        .on_mouse_down(
-            gpui::MouseButton::Right,
-            cx.listener(|this, ev: &gpui::MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                this.open_folders_menu(ev.position, window, cx);
-            }),
+) -> (AnyElement, Option<(AnyElement, std::ops::Range<usize>)>) {
+    let group = crate::unfold::SECTION;
+    let item = Item::Group(group.to_owned());
+    let folded = shell.sidebar_sections.folded.contains(group);
+    let at_cursor = cursor.as_ref() == Some(&item);
+    let menu_here = marked.as_ref() == Some(&item);
+    let a11y = shell.a11y;
+    let heading = group_header(group, folded, Some(groups), at_cursor, cx)
+        .role(gpui::Role::TreeItem)
+        .when(a11y, |d| {
+            d.aria_label(group_title(group).say())
+                .aria_level(1)
+                .aria_expanded(!folded)
+        })
+        .when(
+            at_cursor,
+            StatefulInteractiveElement::aria_active_descendant,
         )
-        .child(
-            words!(
-                sidebar_folders = "Folders",
-                note = "The heading of the Folders pane, the tree of folders under the sidebar's places (ADR-154)."
-            )
-            .say(),
-        )
-        .child(controls::glyph(
-            if folded { "chevron-right" } else { "chevron" },
-            theme.text_muted,
-            12.,
-        ))
-}
-
-impl Shell {
-    /// The edge between the places and the Folders pane follows the
-    /// pointer down the column (the bounds are its). The root's mouse-up
-    /// remembers where it was left (`resize_hook`).
-    pub(crate) fn on_folders_drag(
-        &mut self,
-        ev: &gpui::DragMoveEvent<FoldersResize>,
-        _: &mut gpui::Window,
-        cx: &mut Context<Self>,
-    ) {
-        let along = f32::from(ev.event.position.y - ev.bounds.top());
-        let size = f32::from(ev.bounds.size.height);
-        // Each keeps room for a few rows.
-        if let Some(share) = crate::elements::edge::share(along, size, 96., FOLDERS_SHARE) {
-            self.folders_share = share;
-            cx.notify();
-        }
-    }
-
-    /// The Folders pane's heading's menu (ADR-154, 4): every root offered,
-    /// checked while the tree shows it, then Fold All.
-    pub fn open_folders_menu(
-        &mut self,
-        position: gpui::Point<gpui::Pixels>,
-        window: &mut gpui::Window,
-        cx: &mut Context<Self>,
-    ) {
-        let item = |title: Words, command: Invocation, order: i32, icon: Option<&str>| {
-            skwir_core::registry::MenuItem {
-                menu: "sidebar".into(),
-                title,
-                command,
-                when: None,
-                order,
-                icon: icon.map(str::to_owned),
-                submenu: None,
-                checked: None,
-                choice: None,
-                color: None,
-            }
-        };
-        let mut items = Vec::new();
-        let roots = self.app.roots_offered(self.window_id);
-        for (i, (place, shown)) in roots.into_iter().enumerate() {
-            let title = self
-                .app
-                .registry
-                .user_title(&place)
-                .map_or_else(|| place.title.clone(), Words::name_alone);
-            let command = Invocation::with_args(
-                "folders.choose",
-                &serde_json::json!({
-                    "key": place.key(),
-                    "shown": !shown,
-                    "window": self.window_id,
-                }),
-            );
-            // What the tree shows (4xx, ADR-099), in one group of the menu.
-            let order = 400 + i32::try_from(i.min(99)).unwrap_or_default();
-            items.push(item(title, command, order, place.icon.as_deref()).checked(shown));
-        }
-        if let Some(pane) = self.folders_id() {
-            items.push(item(
-                words!(
-                    sidebar_folders_fold_all = "Fold All",
-                    note = "An item of the Folders pane's heading's menu: close every folder opened in its tree (ADR-154)."
-                ),
-                Invocation::with_args(
-                    "expand",
-                    &serde_json::json!({ "pane": pane, "mode": "collapse_all" }),
-                ),
-                600,
-                Some("fold"),
-            ));
-        }
-        self.open_menu(position, items, window, cx);
-    }
+        .children(shell.host_marker(MenuHost::Sidebar, menu_here))
+        .into_any_element();
+    let body = tree.filter(|_| !folded).and_then(|tree| {
+        let range = tree.all()?;
+        let with_keys = keys == Some(&range);
+        let el =
+            shell.folders_stretch(tree, range.clone(), group_title(group).say(), with_keys, cx);
+        Some((el, range))
+    });
+    (heading, body)
 }
 
 /// What a click on a place runs: with a modifier, what the place says
@@ -2450,9 +2445,7 @@ impl Shell {
     /// Whether the sidebar is drawn: not put away, and the window has room
     /// for it beside the panes (its width is known before layout).
     pub fn sidebar_shown(&self, window: &gpui::Window) -> bool {
-        // The column shows the places (F9), the Folders pane (F7,
-        // ADR-154), or both.
-        (!self.sidebar_hidden || (self.folders_shown && self.folders.is_some()))
+        !self.sidebar_hidden
             && self.sidebar_fits(f32::from(crate::title_bar::body(window).size.width))
     }
 
@@ -2516,6 +2509,10 @@ impl Shell {
     /// The groups that have places, put away or not.
     fn sidebar_groups(&self) -> Vec<String> {
         let mut groups: Vec<String> = self.places_here().into_iter().map(|p| p.group).collect();
+        // The folders, a section of their own (ADR-155, 3).
+        if self.prefs.folders == FoldersWay::Section {
+            groups.push(crate::unfold::SECTION.to_owned());
+        }
         groups.sort();
         groups.dedup();
         groups
@@ -2801,6 +2798,11 @@ impl Shell {
     /// `remove` takes out a place the user keeps, hides another, and
     /// closes a tab.
     pub fn sidebar_key(&mut self, key: &str, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        // Into the folders a place or the Folders section unfolds, and
+        // places unfolded and folded (ADR-155, 6).
+        if self.sidebar_folders_key(key, window, cx) {
+            return;
+        }
         let at = self.sidebar_cursor_at();
         let last = self.sidebar_keys.drawn.len().saturating_sub(1);
         let cursor = self.sidebar_keys.cursor.clone();
@@ -3164,6 +3166,12 @@ impl Shell {
                 items.insert(at, item);
             }
         }
+        // The Folders section's roots and Fold All (ADR-155, 3).
+        if group == Some(crate::unfold::SECTION) {
+            items.extend(self.folders_section_items());
+        }
+        // Where the folders unfold, from every heading (ADR-155, 1).
+        items.extend(self.folders_way_items());
         // Every group, checked while shown.
         for (i, g) in all.iter().enumerate() {
             let hidden = sections.hidden.contains(g);
@@ -3962,7 +3970,7 @@ mod tests {
         let home = at("places", &arranged[0].place.key());
         let disk = at("devices", &arranged[1].place.key());
         assert_eq!(
-            drawn_items(&places, &Sections::default(), &tabs),
+            drawn_items(&places, &Sections::default(), &tabs, false),
             [
                 group(TABS),
                 Item::Tab(TabId(1)),
@@ -3977,7 +3985,7 @@ mod tests {
         let mut folded = Sections::default();
         folded.folded.insert(TABS.to_owned());
         assert_eq!(
-            drawn_items(&places, &folded, &tabs),
+            drawn_items(&places, &folded, &tabs, false),
             [
                 group(TABS),
                 group("places"),
@@ -3988,7 +3996,7 @@ mod tests {
         );
         // Not listed there: the places alone.
         assert_eq!(
-            drawn_items(&places, &Sections::default(), &[]),
+            drawn_items(&places, &Sections::default(), &[], false),
             [group("places"), home, group("devices"), disk]
         );
         assert_eq!(group_title(TABS).english(), "Tabs");

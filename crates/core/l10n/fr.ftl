@@ -2433,6 +2433,9 @@ registry_group_bookmarks = Signets
 registry_group_devices = Périphériques
 
 # draft
+registry_group_folders = Dossiers
+
+# draft
 registry_group_network = Réseau
 
 # draft
@@ -2780,7 +2783,7 @@ settings_section_documents = Documents
 settings_section_drag_and_drop = Glisser-déposer
 
 # draft
-settings_section_folders = Volet Dossiers
+settings_section_folders = Dossiers
 
 # draft
 settings_section_git = Git

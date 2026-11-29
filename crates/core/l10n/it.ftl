@@ -2416,6 +2416,9 @@ registry_group_bookmarks = Segnalibri
 registry_group_devices = Dispositivi
 
 # draft
+registry_group_folders = Cartelle
+
+# draft
 registry_group_network = Rete
 
 # draft
@@ -2765,7 +2768,7 @@ settings_section_documents = Documenti
 settings_section_drag_and_drop = Trascinamento
 
 # draft
-settings_section_folders = Pannello Cartelle
+settings_section_folders = Cartelle
 
 # draft
 settings_section_git = Git

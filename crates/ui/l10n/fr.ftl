@@ -2566,10 +2566,10 @@ commands_timeline_subtree = Chronologie : avec les sous-dossiers
 commands_timeline_subtree_description = Compter aussi les fichiers des sous-dossiers
 
 # draft
-commands_toggle_folders = Afficher ou masquer le volet Dossiers
+commands_toggle_folders = Afficher ou masquer les dossiers
 
 # draft
-commands_toggle_folders_description = Afficher ou masquer l’arborescence des dossiers sous les emplacements
+commands_toggle_folders_description = Afficher ou masquer les dossiers qui se déplient dans la barre latérale, ou choisir où ils se déplient : sous les emplacements ou dans une section
 
 # draft
 commands_toggle_preview = Afficher ou masquer l’aperçu
@@ -4190,7 +4190,7 @@ keymap_flag_filtered = filtré par nom
 keymap_flag_folder = dans un dossier
 
 # draft
-keymap_flag_folders = dans le volet Dossiers
+keymap_flag_folders = dans les dossiers de la barre latérale
 
 # draft
 keymap_flag_labelling = quand les liens portent des repères
@@ -5712,7 +5712,7 @@ palette_text_size_files_reset = Texte des fichiers : 100 %
 palette_timeline = Chronologie
 
 # draft
-palette_toggle_folders = Afficher ou masquer le volet Dossiers
+palette_toggle_folders = Afficher ou masquer les dossiers
 
 # draft
 palette_toggle_preview = Afficher ou masquer l’aperçu
@@ -7628,13 +7628,40 @@ settings_folder_preview_names_description = Les fichiers recherchés, le premier
 settings_folder_preview_names_description_more = La casse est ignorée. Un dossier est montré par le fichier du premier nom qu’il contient dont Skwir peut afficher l’aperçu ; un fichier dont il ne peut pas afficher l’aperçu est passé au profit du suivant trouvé.
 
 # draft
+settings_folders = Afficher les dossiers
+
+# draft
+settings_folders_description = Où la barre latérale déplie une arborescence de dossiers.
+
+# draft
+settings_folders_description_more = Sous les emplacements, chaque emplacement qui est un dossier se déplie là où il se trouve : le dossier personnel, Documents, un disque, un serveur. Dans une section, une section Dossiers à part contient le dossier personnel, les disques et les serveurs, chacun se dépliant.
+
+# draft
 settings_folders_everywhere = Rouvrir les dossiers des autres disques et des serveurs
 
 # draft
-settings_folders_everywhere_description = Au démarrage, rouvrir aussi les dossiers laissés ouverts dans le volet Dossiers sur d’autres disques et sur des serveurs déjà connectés.
+settings_folders_everywhere_description = Au démarrage, rouvrir aussi les dossiers laissés dépliés dans la barre latérale sur d’autres disques et sur des serveurs déjà connectés.
 
 # draft
 settings_folders_everywhere_description_more = Les lire peut réveiller des disques en veille. Désactivé, ils reviennent repliés et se rouvrent comme ils avaient été laissés dès que leur disque ou leur serveur est ouvert.
+
+# draft
+settings_folders_follow = Déplier jusqu’au dossier affiché
+
+# draft
+settings_folders_follow_description = Sous les emplacements, déplier l’emplacement qui contient le dossier affiché par les fichiers, jusqu’à ce dossier, même quand l’emplacement est replié.
+
+# draft
+settings_folders_follow_description_more = Désactivé, les dossiers suivent les fichiers uniquement sous un emplacement que vous avez déplié.
+
+# draft
+settings_folders_off = Masqués
+
+# draft
+settings_folders_places = Sous les emplacements
+
+# draft
+settings_folders_section = Dans une section
 
 # draft
 settings_font = Police
@@ -8521,10 +8548,22 @@ sidebar_eject = Éjecter { FORM($place, case: "definite") }
 sidebar_fold = Replier
 
 # draft
-sidebar_folders = Dossiers
+sidebar_folders_fold_all = Tout replier
 
 # draft
-sidebar_folders_fold_all = Tout replier
+sidebar_folders_follow = Déplier jusqu’au dossier affiché
+
+# draft
+sidebar_folders_in_section = Dans une section
+
+# draft
+sidebar_folders_not_shown = Masqués
+
+# draft
+sidebar_folders_under_places = Sous les emplacements
+
+# draft
+sidebar_folders_way = Afficher les dossiers
 
 # draft
 sidebar_hid = { GENDER($place) ->
@@ -8571,6 +8610,9 @@ sidebar_root_home = Dossier personnel
     .gender = masculine
     .definite = le Dossier personnel
     .de = du Dossier personnel
+
+# draft
+sidebar_show_folders = Afficher les dossiers
 
 # draft
 sidebar_space = { $free } libres sur { $total }

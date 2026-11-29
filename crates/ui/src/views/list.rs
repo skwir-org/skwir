@@ -51,6 +51,46 @@ pub fn files_scale(theme: &Theme) -> Scale {
 pub fn icon_px(zoom: u32) -> f32 {
     f32::from(u16::try_from(zoom).unwrap_or(u16::MAX))
 }
+
+/// The size a row is drawn at: the files' (their zoom, their text), or the
+/// sidebar's, where the folders unfold under the places (ADR-155, 5).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RowSize {
+    /// The icon's zoom (`ROW_ZOOMS`).
+    pub zoom: u32,
+    pub scale: Scale,
+    pub height: f32,
+    /// Drawn in the sidebar: its rows' margins and corners, and a level
+    /// below the place it unfolds from for a screen reader.
+    pub sidebar: bool,
+}
+
+impl RowSize {
+    /// The files' rows, as the pane's zoom and the files' text size say.
+    pub fn files(shell: &Shell, theme: &Theme) -> Self {
+        let scale = files_scale(theme);
+        RowSize {
+            zoom: shell.row_zoom,
+            scale,
+            height: row_height(shell.row_zoom, scale),
+            sidebar: false,
+        }
+    }
+
+    /// The sidebar's rows: a place's icon, and `height`, a place's row's
+    /// (`unfold::Tree::row_height`), at the interface's text size.
+    pub fn sidebar(theme: &Theme, height: f32) -> Self {
+        RowSize {
+            zoom: SIDEBAR_ZOOM,
+            scale: theme.sizes.scale(Part::Interface),
+            height,
+            sidebar: true,
+        }
+    }
+}
+
+/// The icon of a folder unfolded in the sidebar: a place's.
+const SIDEBAR_ZOOM: u32 = 16;
 /// The name never gets narrower than this, at 100 %; detail columns give
 /// way first.
 const NAME_MIN: f32 = 150.0;
@@ -1101,12 +1141,35 @@ pub(crate) fn row_elements(
     (compact, tree): (bool, bool),
     cx: &mut Context<Shell>,
 ) -> Vec<Stateful<Div>> {
-    let height = row_height(shell.row_zoom, files_scale(theme));
+    let size = RowSize::files(shell, theme);
     let mut rows = rows.iter().peekable();
     range
         .map(|ix| match rows.next_if(|r| r.ix == ix) {
-            Some(r) => row(shell, theme, r, compact, tree, cx),
-            None => div().id(("row-gone", ix)).h(px(height)),
+            Some(r) => row_in(shell, theme, r, (compact, tree), (None, size), cx),
+            None => div().id(("row-gone", ix)).h(px(size.height)),
+        })
+        .collect()
+}
+
+/// The rows of the folders unfolded in the sidebar (ADR-155, 5), entries
+/// of the Folders pane being drawn: the Tree view's, at the sidebar's size.
+/// An entry gone meanwhile is a blank of a row's height.
+pub(crate) fn sidebar_rows(
+    shell: &Shell,
+    theme: &Theme,
+    (range, height): (Range<usize>, f32),
+    rows: &[RowData],
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let size = RowSize::sidebar(theme, height);
+    let mut rows = rows.iter().peekable();
+    range
+        .map(|ix| match rows.next_if(|r| r.ix == ix) {
+            Some(r) => row_in(shell, theme, r, (true, true), (None, size), cx).into_any_element(),
+            None => div()
+                .id(("row-gone", ix))
+                .h(px(size.height))
+                .into_any_element(),
         })
         .collect()
 }
@@ -1160,7 +1223,8 @@ fn grouped_row_elements(
                         .group_of(ix)
                         .filter(|n| rows.spans()[*n].start == ix)
                         .map(|n| groups::said(&rows.spans()[n]));
-                    row_in(shell, theme, r, false, tree, first, cx)
+                    let size = RowSize::files(shell, theme);
+                    row_in(shell, theme, r, (false, tree), (first, size), cx)
                 }
                 None => div().id(("row-gone", ix)).h(px(height)),
             },
@@ -1277,7 +1341,14 @@ pub fn row(
     tree: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    row_in(shell, theme, r, compact, tree, None, cx)
+    row_in(
+        shell,
+        theme,
+        r,
+        (compact, tree),
+        (None, RowSize::files(shell, theme)),
+        cx,
+    )
 }
 
 /// `row`, the first of its group's entries where `group` says what a
@@ -1286,19 +1357,23 @@ fn row_in(
     shell: &Shell,
     theme: &Theme,
     r: &RowData,
-    compact: bool,
-    tree: bool,
-    group: Option<String>,
+    (compact, tree): (bool, bool),
+    (group, size): (Option<String>, RowSize),
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let ix = r.ix;
     let look = &r.look;
     // Drawn in the selection's ink where chosen (`Chosen`).
     let muted = theme.text_muted;
-    let scale = files_scale(theme);
-    let height = row_height(shell.row_zoom, scale);
-    let icon = look.picture(icon_px(shell.row_zoom), theme);
-    // Known by its entry: what is inside it, by its place in it.
+    let RowSize {
+        zoom,
+        scale,
+        height,
+        sidebar,
+    } = size;
+    let icon = look.picture(icon_px(zoom), theme);
+    // Known by its entry: what is inside it, by its place in it. In the
+    // sidebar, a place's corners (its margins are its stretch's).
     let el = crate::views::entry::highlight(
         div()
             .id(crate::elements::known_by("row", look.id))
@@ -1309,7 +1384,8 @@ fn row_in(
             .flex_row()
             .items_center()
             .gap_2()
-            .px_2(),
+            .px_2()
+            .when(sidebar, gpui::Styled::rounded_md),
         look,
         theme,
     );
@@ -1367,9 +1443,12 @@ fn row_in(
             line = line.child(detail(r, column.detail, cell, scale, theme));
         }
     }
+    // In the sidebar, a level below the place or heading it unfolds from
+    // (ADR-155, 6).
+    let depth = r.depth + usize::from(sidebar);
     let seat = crate::views::entry::Seat {
         index: ix,
-        tree: tree.then_some((r.depth, look.is_dir.then_some(r.expanded))),
+        tree: tree.then_some((depth, look.is_dir.then_some(r.expanded))),
         group,
     };
     crate::views::entry::behave(el.child(line), look, seat, shell, cx)
@@ -1827,6 +1906,16 @@ impl PaneView for ListView {
 
     fn restore_anchor(&mut self, anchor: (usize, f32)) {
         self.asked = Some(Asked::Anchor(anchor));
+    }
+
+    /// The Folders pane's rows are drawn in the sidebar, which scrolls to
+    /// what was asked (ADR-155, 4): its rows are entries alone.
+    fn take_asked(&mut self) -> Option<(usize, bool)> {
+        self.among = None;
+        match self.asked.take()? {
+            Asked::Near(ix) | Asked::Row(ix) | Asked::Anchor((ix, _)) => Some((ix, false)),
+            Asked::Middle(ix) => Some((ix, true)),
+        }
     }
 
     /// A page goes a page of rows, headings among them, to the entry there

@@ -787,7 +787,10 @@ pub mod groups {
     /// What the tabs of the user's own windows show, in a window answering
     /// another program's dialog (ADR-144, 8), the shell's own.
     pub const SKWIR_TABS: Group = Group { id: "skwir_tabs" };
-    pub const ALL: [Group; 9] = [
+    /// The tree of folders, while it is a section of its own (ADR-155,
+    /// 3), the shell's own.
+    pub const FOLDERS: Group = Group { id: "folders" };
+    pub const ALL: [Group; 10] = [
         PLACES,
         BOOKMARKS,
         SEARCHES,
@@ -797,6 +800,7 @@ pub mod groups {
         TABS,
         RECENT_FOLDERS,
         SKWIR_TABS,
+        FOLDERS,
     ];
 
     /// The words the heading of the section `id` says: `None` for a
@@ -836,6 +840,10 @@ pub mod groups {
             "skwir_tabs" => words!(
                 registry_group_skwir_tabs = "Skwir Tabs",
                 note = "A heading of the sidebar in a window answering another program's Open or Save dialog: what the tabs of Skwir's own windows show."
+            ),
+            "folders" => words!(
+                registry_group_folders = "Folders",
+                note = "A heading of the sidebar: the tree of folders, Home, the drives and the servers, each unfolding (ADR-155)."
             ),
             "recent_folders" => words!(
                 registry_group_recent_folders = "Recent Folders",

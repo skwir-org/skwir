@@ -124,6 +124,7 @@ pub mod toolbar;
 pub mod trail;
 pub mod treemap;
 pub mod typenames;
+pub mod unfold;
 pub mod usage;
 pub mod view;
 pub mod viewer;

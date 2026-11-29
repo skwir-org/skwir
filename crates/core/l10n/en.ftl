@@ -2249,6 +2249,9 @@ registry_group_bookmarks = Bookmarks
 # A heading of the sidebar: drives, phones and other volumes.
 registry_group_devices = Devices
 
+# A heading of the sidebar: the tree of folders, Home, the drives and the servers, each unfolding (ADR-155).
+registry_group_folders = Folders
+
 # A heading of the sidebar: servers and shares.
 registry_group_network = Network
 
@@ -2569,8 +2572,8 @@ settings_section_documents = Documents
 # A heading of a section of the settings.
 settings_section_drag_and_drop = Drag and drop
 
-# A heading of a section of the settings: the Folders pane, the tree of folders under the sidebar's places (ADR-154).
-settings_section_folders = Folders pane
+# A heading of a section of the settings: the folders unfolding in the sidebar (ADR-155).
+settings_section_folders = Folders
 
 # A heading of a section of the settings.
 settings_section_git = Git

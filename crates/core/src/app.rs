@@ -2464,11 +2464,17 @@ impl App {
         self.wake();
     }
 
-    /// Show `folder` in the Folders pane of `window` (ADR-154, 8): the
-    /// root holding it added while no root chosen does, each folder on the
-    /// way opened in place, the folder selected. `None` (a location that
-    /// is no folder) selects nothing. Folds nothing.
-    pub fn reveal_in_folders(&self, window: WindowId, folder: Option<&Path>) {
+    /// Show `folder` in the Folders pane of `window` (ADR-154, 8): each
+    /// folder on the way opened in place under a root as `under` says, the
+    /// folder selected; in a section, the root holding it added while no
+    /// root chosen does. `None` (a location that is no folder) selects
+    /// nothing. Folds nothing.
+    pub fn reveal_in_folders(
+        &self,
+        window: WindowId,
+        folder: Option<&Path>,
+        under: crate::workspace::Under,
+    ) {
         let offered = crate::roots::offered(self);
         let added = {
             let ws = self.workspace.read();
@@ -2477,17 +2483,22 @@ impl App {
                 return;
             }
             let choice = w.folders_choice();
-            let chosen: Vec<(crate::registry::Place, PathBuf)> = offered
-                .iter()
-                .filter(|(place, _)| choice.shows(place))
-                .cloned()
-                .collect();
-            folder.and_then(|folder| {
-                crate::roots::holding(&chosen, folder)
-                    .is_none()
-                    .then(|| crate::roots::holding(&offered, folder).map(|(p, _)| p.key()))
-                    .flatten()
-            })
+            // Under the places, none is added (ADR-155, 2).
+            if choice.given.is_some() {
+                None
+            } else {
+                let chosen: Vec<(crate::registry::Place, PathBuf)> = offered
+                    .iter()
+                    .filter(|(place, _)| choice.shows(place))
+                    .cloned()
+                    .collect();
+                folder.and_then(|folder| {
+                    crate::roots::holding(&chosen, folder)
+                        .is_none()
+                        .then(|| crate::roots::holding(&offered, folder).map(|(p, _)| p.key()))
+                        .flatten()
+                })
+            }
         };
         let changed = {
             let mut ws = self.workspace.write();
@@ -2501,7 +2512,7 @@ impl App {
                 .and_then(crate::workspace::WindowTabs::folders);
             if let Some(p) = pane.and_then(|pane| ws.pane_mut(pane)) {
                 match folder {
-                    Some(folder) => p.walk_to(folder.to_path_buf(), true),
+                    Some(folder) => p.walk_to(folder.to_path_buf(), true, under),
                     None => p.selection.clear(),
                 }
             }
@@ -2512,6 +2523,54 @@ impl App {
         }
         self.follow_roots();
         self.wake();
+    }
+
+    /// The places whose folders unfold under them in `window`'s sidebar, by
+    /// key in its order (ADR-155, 2), or `None` while its folders are in a
+    /// section of their own: the roots its Folders pane shows.
+    pub fn give_roots(&self, window: WindowId, given: Option<Vec<String>>) {
+        let gave = self
+            .workspace
+            .write()
+            .folders_choice_mut(window)
+            .map(|choice| {
+                let changed = choice.given != given;
+                choice.given = given;
+                changed
+            });
+        if gave == Some(true) {
+            self.roots_changed();
+        }
+    }
+
+    /// Unfold the place of `key` in `window`'s sidebar, or fold it
+    /// (ADR-155, 2): its root opened or closed in place, the Folders pane
+    /// made and woken first.
+    pub fn unfold_place(&self, window: WindowId, key: &str, open: bool) -> anyhow::Result<()> {
+        let pane = self.show_folders(window, true)?;
+        let root = crate::roots::row_id(key);
+        let folder = self
+            .registry
+            .places
+            .all()
+            .into_iter()
+            .find(|place| place.key() == key)
+            .and_then(|place| crate::roots::unfolds(&place))
+            .ok_or_else(|| anyhow::anyhow!("no folder to unfold: {key}"))?;
+        {
+            let mut ws = self.workspace.write();
+            let Some(p) = ws.pane_mut(pane) else {
+                return Ok(());
+            };
+            if open {
+                p.walk_to(folder, false, crate::workspace::Under::Root(root));
+            } else {
+                p.close_root(root);
+            }
+        }
+        self.follow_roots();
+        self.wake();
+        Ok(())
     }
 
     /// The roots the Folders pane of `window` shows or hides where the user
@@ -2578,38 +2637,68 @@ impl App {
     }
 
     /// What the Folders pane of `window` has open, or is on its way to,
-    /// or waits to open: what the window remembers (ADR-154, 10).
-    pub fn folders_open(&self, window: WindowId) -> Vec<PathBuf> {
-        let ws = self.workspace.read();
-        ws.window(window)
-            .and_then(crate::workspace::WindowTabs::folders)
-            .and_then(|pane| ws.pane(pane))
-            .map(crate::workspace::Pane::folders_open)
-            .unwrap_or_default()
+    /// or waits to open, and the roots open: what the window remembers
+    /// (ADR-154, 10; ADR-155, 8).
+    pub fn folders_open(&self, window: WindowId) -> crate::roots::Unfolded {
+        let (folders, open) = {
+            let ws = self.workspace.read();
+            let Some(p) = ws
+                .window(window)
+                .and_then(crate::workspace::WindowTabs::folders)
+                .and_then(|pane| ws.pane(pane))
+            else {
+                return crate::roots::Unfolded::default();
+            };
+            (p.folders_open(), p.roots_open())
+        };
+        let roots = crate::roots::shown(self, window)
+            .into_iter()
+            .filter(|root| open.contains(&root.id))
+            .map(|root| root.key)
+            .collect();
+        crate::roots::Unfolded { folders, roots }
     }
 
     /// Open again what the Folders pane of `window` had open (ADR-154,
     /// 10): now what is on the mounts holding `home` and `shown` (what a
     /// start reads anyway), or on any mount when `everywhere`; the rest
-    /// once the user opens a folder above it. Which mount holds a path is
-    /// asked of the table in memory, nothing read.
+    /// once the user opens a folder above it. The roots open first, each
+    /// folder then under the deepest root open holding it, where it was
+    /// (ADR-155, 8). Which mount holds a path is asked of the table in
+    /// memory, nothing read.
     pub fn restore_folders(
         &self,
         window: WindowId,
-        open: Vec<PathBuf>,
+        unfolded: crate::roots::Unfolded,
         home: Option<&Path>,
         shown: Option<&Path>,
         everywhere: bool,
     ) {
         use crate::fs::reach;
+        use crate::workspace::Under;
+        let crate::roots::Unfolded {
+            folders: open,
+            roots,
+        } = unfolded;
+        // The roots' folders, as the window's roots are now.
+        let roots: Vec<(EntryId, PathBuf)> = {
+            let now = crate::roots::shown(self, window);
+            roots
+                .iter()
+                .filter_map(|key| now.iter().find(|r| &r.key == key))
+                .map(|r| (r.id, r.folder.clone()))
+                .collect()
+        };
         let read_anyway: Vec<PathBuf> = [home, shown]
             .into_iter()
             .flatten()
             .filter_map(reach::volume_of)
             .collect();
-        let (now, later): (Vec<PathBuf>, Vec<PathBuf>) = open.into_iter().partition(|folder| {
+        let now_here = |folder: &Path| {
             everywhere || reach::volume_of(folder).is_some_and(|v| read_anyway.contains(&v))
-        });
+        };
+        let (now, later): (Vec<PathBuf>, Vec<PathBuf>) =
+            open.into_iter().partition(|folder| now_here(folder));
         {
             let mut ws = self.workspace.write();
             let pane = ws
@@ -2618,8 +2707,11 @@ impl App {
             let Some(p) = pane.and_then(|pane| ws.pane_mut(pane)) else {
                 return;
             };
+            for (root, folder) in roots.into_iter().filter(|(_, f)| now_here(f)) {
+                p.walk_to(folder, false, Under::Root(root));
+            }
             for folder in now {
-                p.walk_to(folder, false);
+                p.walk_to(folder, false, Under::Open);
             }
             p.wait_for(later);
         }
@@ -6292,7 +6384,11 @@ mod builtin {
                 // An agent's walk goes on at the pumps after its call,
                 // opening each folder on the way as that call
                 // (`Pane::walk_to`, `App::open_expanded`).
-                app.reveal_in_folders(window, a.folder.as_ref().map(|f| f.0.as_path()));
+                app.reveal_in_folders(
+                    window,
+                    a.folder.as_ref().map(|f| f.0.as_path()),
+                    crate::workspace::Under::Any,
+                );
                 Ok(Outcome::Done)
             },
         )

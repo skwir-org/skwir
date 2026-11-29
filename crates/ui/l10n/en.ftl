@@ -2080,10 +2080,10 @@ commands_timeline_subtree = Timeline: folders inside
 
 commands_timeline_subtree_description = Count the files of the folders inside too
 
-# An action's name: show or hide the Folders pane, the tree of folders under the sidebar's places (ADR-154).
-commands_toggle_folders = Toggle Folders pane
+# An action's name: show or hide the folders unfolding in the sidebar (ADR-155).
+commands_toggle_folders = Toggle folders
 
-commands_toggle_folders_description = Show or hide the tree of folders under the places
+commands_toggle_folders_description = Show or hide the folders unfolding in the sidebar, or choose where they unfold: under the places or in a section
 
 commands_toggle_preview = Toggle preview
 
@@ -3643,8 +3643,8 @@ keymap_flag_filtered = filtered by name
 # Where keys work: while a folder is shown, not a search or a tag.
 keymap_flag_folder = in a folder
 
-# Where keys work: while the keyboard is in the Folders pane, the tree of folders under the sidebar's places (ADR-154).
-keymap_flag_folders = in the Folders pane
+# Where keys work: while the keyboard is on a folder unfolding in the sidebar (ADR-155).
+keymap_flag_folders = in the sidebar's folders
 
 # Where keys work: while a preview's links show letters to follow them by.
 keymap_flag_labelling = while links are labelled
@@ -5006,8 +5006,8 @@ palette_text_size_files_reset = Files text: 100%
 
 palette_timeline = Timeline
 
-# The palette's entry that shows or hides the Folders pane, the tree of folders under the places (ADR-154).
-palette_toggle_folders = Toggle Folders pane
+# The palette's entry that shows or hides the folders unfolding in the sidebar, as they were last shown (ADR-155).
+palette_toggle_folders = Toggle folders
 
 palette_toggle_preview = Toggle preview
 
@@ -6847,12 +6847,35 @@ settings_folder_preview_names_description = The files looked for, the first firs
 # What a setting's description says after its first sentence, in its tooltip.
 settings_folder_preview_names_description_more = Letter case is ignored. A folder is shown by the file of the first name it holds that Skwir can preview; a file it cannot preview is passed over for the next one found.
 
+settings_folders = Show folders
+
+settings_folders_description = Where the sidebar unfolds a tree of folders.
+
+# What a setting's description says after its first sentence, in its tooltip.
+settings_folders_description_more = Under the places, each place that is a folder unfolds where it stands: Home, Documents, a drive, a server. In a section, a Folders section of its own holds Home, the drives and the servers, each unfolding.
+
 settings_folders_everywhere = Reopen folders on other drives and servers
 
-settings_folders_everywhere_description = At startup, also reopen the folders left open in the Folders pane on other drives and on servers already connected.
+settings_folders_everywhere_description = At startup, also reopen the folders left unfolded in the sidebar on other drives and on servers already connected.
 
 # What a setting's description says after its first sentence, in its tooltip.
 settings_folders_everywhere_description_more = Reading them may wake sleeping drives. Off, they come back folded and reopen as they were left once their drive or server is opened.
+
+settings_folders_follow = Expand to the folder shown
+
+settings_folders_follow_description = Under the places, unfold the place holding the folder the files show, down to that folder, even while the place is folded.
+
+# What a setting's description says after its first sentence, in its tooltip.
+settings_folders_follow_description_more = Off, the folders follow the files only under a place you unfolded.
+
+# Where the sidebar unfolds folders: nowhere, no place unfolding (ADR-155).
+settings_folders_off = Not shown
+
+# Where the sidebar unfolds folders: under each place that is a folder (ADR-155).
+settings_folders_places = Under the places
+
+# Where the sidebar unfolds folders: a Folders section of its own (ADR-155).
+settings_folders_section = In a section
 
 settings_font = Font
 
@@ -7674,11 +7697,23 @@ sidebar_eject = Eject { $place }
 # An item of a sidebar section's menu: hide the places the section holds, its heading left.
 sidebar_fold = Fold
 
-# The heading of the Folders pane, the tree of folders under the sidebar's places (ADR-154).
-sidebar_folders = Folders
-
-# An item of the Folders pane's heading's menu: close every folder opened in its tree (ADR-154).
+# An item of the Folders section's menu: close every folder opened in its tree (ADR-154).
 sidebar_folders_fold_all = Fold All
+
+# An item of the Show Folders submenu: unfold the place holding the folder the files show, down to it, even while folded (ADR-155).
+sidebar_folders_follow = Expand to the Folder Shown
+
+# A value of the Show Folders submenu: a Folders section of its own (ADR-155).
+sidebar_folders_in_section = In a Section
+
+# A value of the Show Folders submenu: no folder unfolds in the sidebar (ADR-155).
+sidebar_folders_not_shown = Not Shown
+
+# A value of the Show Folders submenu: each place that is a folder unfolds where it stands (ADR-155).
+sidebar_folders_under_places = Under the Places
+
+# The name of the choice of where the sidebar unfolds folders (ADR-155).
+sidebar_folders_way = Show folders
 
 # Said after a place was hidden from the sidebar, with Undo. place: its name, quoted, whose gender is not known: where words would agree with it, name it as a place (the place “Docs” hidden).
 sidebar_hid = Hid { $place } from the sidebar
@@ -7719,6 +7754,9 @@ sidebar_reset_sections = Reset Sections
 # Where a folder's trail starts when the sidebar shows none of the folders above it: the home folder.
 # noun
 sidebar_root_home = Home
+
+# A submenu of the sidebar's headings' menu: where the tree of folders unfolds (ADR-155).
+sidebar_show_folders = Show Folders
 
 # A volume's tooltip in the sidebar: the room left on it, of its size (12.3 GB free of 500 GB).
 sidebar_space = { $free } free of { $total }

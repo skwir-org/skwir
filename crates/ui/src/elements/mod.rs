@@ -27,6 +27,7 @@ pub mod profile;
 pub mod rem;
 pub mod rows;
 pub mod scrollbar;
+pub mod stretch;
 pub mod terminal;
 pub mod window_drag;
 pub mod zoom_wheel;

@@ -1931,8 +1931,8 @@ pub(crate) fn condition_words(flag: &str) -> Words {
         "empty" => words!(keymap_flag_empty = "nothing selected"),
         "split" => words!(keymap_flag_split = "split view"),
         "folders" => words!(
-            keymap_flag_folders = "in the Folders pane",
-            note = "Where keys work: while the keyboard is in the Folders pane, the tree of folders under the sidebar's places (ADR-154)."
+            keymap_flag_folders = "in the sidebar's folders",
+            note = "Where keys work: while the keyboard is on a folder unfolding in the sidebar (ADR-155)."
         ),
         "dir" => words!(keymap_flag_dir = "on a folder"),
         "file" => words!(keymap_flag_file = "on a file"),

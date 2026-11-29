@@ -1288,9 +1288,25 @@ pub struct Pane {
 pub(crate) struct Walk {
     pub(crate) to: PathBuf,
     pub(crate) select: bool,
+    /// Under which root it goes.
+    pub(crate) under: Under,
     /// The agent's call it goes on for, queued in that call or released by
     /// a folder that call opened: what it opens is opened as that call.
     pub(crate) asked_by: Option<crate::permissions::Privacy>,
+}
+
+/// Under which root a walk of the Folders pane goes (ADR-155, 7 and 8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Under {
+    /// The deepest root holding the folder, open or not: a section's
+    /// tree following the files (ADR-154, 8), an agent's reveal.
+    Any,
+    /// The deepest root open holding it, or, for a walk that selects, the
+    /// root that is the folder: the files followed under the places, what
+    /// a start reopens. None open: the walk goes nowhere.
+    Open,
+    /// This root, the row of a place unfolded.
+    Root(EntryId),
 }
 
 /// What of `waiting` opening `folder` in place releases (ADR-154, 10), and
@@ -1299,11 +1315,15 @@ pub(crate) struct Walk {
 /// it keeps its folders waiting for its own root, or a folder of its own
 /// above them, to be opened: opening `/`, restored at the start, wakes no
 /// other disk and reads no server.
+/// The folder opened waits no more.
 fn released_by(waiting: Vec<PathBuf>, folder: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let volume = crate::fs::reach::volume_of(folder);
-    waiting.into_iter().partition(|waits| {
-        waits.starts_with(folder) && waits != folder && crate::fs::reach::volume_of(waits) == volume
-    })
+    waiting
+        .into_iter()
+        .filter(|waits| waits != folder)
+        .partition(|waits| {
+            waits.starts_with(folder) && crate::fs::reach::volume_of(waits) == volume
+        })
 }
 
 /// How far a walk went.
@@ -4655,9 +4675,12 @@ impl Pane {
             if asker.is_some() {
                 self.released_to_agent.extend(below.iter().cloned());
             }
+            // Each goes through the folders open as it was left (ADR-155,
+            // 8).
             self.walks.extend(below.into_iter().map(|to| Walk {
                 to,
                 select: false,
+                under: Under::Open,
                 asked_by: asker.clone(),
             }));
         }
@@ -4724,14 +4747,19 @@ impl Pane {
     /// Walk the Folders pane down to `to` (ADR-154): select it once
     /// reached (the folder the files show; a walk to select replaces the
     /// one before), or open it in place (as it was left).
-    pub(crate) fn walk_to(&mut self, to: PathBuf, select: bool) {
+    pub(crate) fn walk_to(&mut self, to: PathBuf, select: bool, under: Under) {
         if select {
             self.walks.retain(|w| !w.select);
         }
-        if !self.walks.iter().any(|w| w.to == to && w.select == select) {
+        if !self
+            .walks
+            .iter()
+            .any(|w| w.to == to && w.select == select && w.under == under)
+        {
             self.walks.push(Walk {
                 to,
                 select,
+                under,
                 asked_by: crate::permissions::agent_call(),
             });
         }
@@ -4767,6 +4795,16 @@ impl Pane {
         open
     }
 
+    /// The roots of the Folders pane open in place: the rows of its own
+    /// listing whose folder is open (ADR-155, 8).
+    pub fn roots_open(&self) -> Vec<EntryId> {
+        self.expanded
+            .iter()
+            .filter(|o| o.within.is_none() && self.listing.get(o.at).is_some())
+            .map(|o| o.at)
+            .collect()
+    }
+
     /// Take its walks a step further, as far as its listings have their
     /// folders: whether it opened a folder in place, whose listing the
     /// caller opens (`App::open_expanded`).
@@ -4799,13 +4837,19 @@ impl Pane {
 
     /// One walk, as far as it goes now.
     fn walk(&mut self, walk: &Walk, opened: &mut std::collections::HashSet<Location>) -> Walked {
-        // The root holding it: the deepest of the rows whose folder does.
+        // The root holding it: the deepest of the rows whose folder does,
+        // among those it may go under.
         let root = self
             .listing
             .ids()
             .filter_map(|id| {
                 let folder = self.location_of(id)?.path()?;
                 walk.to.starts_with(&folder).then_some((id, folder))
+            })
+            .filter(|(id, folder)| match walk.under {
+                Under::Any => true,
+                Under::Open => self.is_open_at(*id) || (walk.select && *folder == walk.to),
+                Under::Root(root) => *id == root,
             })
             .max_by_key(|(_, folder)| folder.components().count());
         let Some((mut at, mut folder)) = root else {
@@ -4904,6 +4948,12 @@ impl Pane {
     /// selection held there goes. Returns whether it was open.
     pub(crate) fn collapse(&mut self, location: &Location) -> bool {
         self.close_where(|o| &o.location == location)
+    }
+
+    /// Close the folder of the Folders pane's root `root` and every folder
+    /// opened inside it: a place folded in the sidebar (ADR-155, 2).
+    pub(crate) fn close_root(&mut self, root: EntryId) -> bool {
+        self.close_where(|o| o.at == root && o.within.is_none())
     }
 
     /// Every location it holds open: the one it shows, those it keeps
