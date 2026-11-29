@@ -2416,7 +2416,7 @@ impl SettingsView {
             let color = if off { theme.text_muted } else { theme.warning };
             for lack in skwir_core::plugin::lacks(group, &self.plugins, probed) {
                 texts = texts.child(
-                    controls::noted("warning", color, 13., lack_said(&lack))
+                    controls::noted("warning", color, 13., lack_said(&lack).say())
                         .text_body()
                         .text_color(color),
                 );
@@ -3186,7 +3186,7 @@ impl Render for SettingsView {
 /// engines any one of which would do, what stops without them, and what
 /// installs them where their packages or Nix's flags can be named
 /// (ADR-041 amended).
-fn lack_said(lack: &Lack) -> String {
+fn lack_said(lack: &Lack) -> Words {
     let purposes = skwir_core::words::List::and(lack.purposes.iter().cloned());
     let programs =
         || skwir_core::words::List::and(lack.programs.iter().cloned().map(Words::as_written));
@@ -3206,7 +3206,7 @@ fn lack_said(lack: &Lack) -> String {
             Installer::Package(_) => None,
         })
         .collect();
-    let said = if lack.one_of() {
+    if lack.one_of() {
         if !packages.is_empty() && packages.len() == lack.installers.len() {
             words!(
                 settings_plugins_group_lacks_one_of_packages =
@@ -3258,8 +3258,7 @@ fn lack_said(lack: &Lack) -> String {
                 note = "Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it."
             ),
         }
-    };
-    said.say()
+    }
 }
 
 #[cfg(test)]
@@ -3268,6 +3267,56 @@ mod tests {
     use crate::sizes::{Part, Text};
     use crate::theme::{Base, Contrast, Theme};
     use skwir_core::words::Words;
+
+    /// A group's line names what installs what it lacks, where it can be
+    /// named (ADR-041 amended): the package, the packages any one of
+    /// which would do, Nix's flag, or the helper alone.
+    #[test]
+    fn a_lack_says_what_installs_it() {
+        use skwir_core::plugin::{Installer, Lack};
+        let lack = |programs: &[&str], installers: Vec<Installer>| Lack {
+            programs: programs.iter().map(|p| (*p).to_owned()).collect(),
+            purposes: vec![Words::as_written("Mermaid diagrams")],
+            installers,
+        };
+        let package = |name: &str| Installer::Package(name.to_owned());
+        let said = |lack: Lack| super::lack_said(&lack).english();
+        assert_eq!(
+            said(lack(
+                &["skwir-mermaid-worker"],
+                vec![package("skwir-documents")]
+            )),
+            "skwir-mermaid-worker not found — Mermaid diagrams: skwir-documents installs it"
+        );
+        assert_eq!(
+            said(lack(
+                &["skwir-mermaid-worker"],
+                vec![Installer::NixFlag("withMermaid".to_owned())]
+            )),
+            "skwir-mermaid-worker not found — Mermaid diagrams: turn on withMermaid in Skwir's Nix package"
+        );
+        assert_eq!(
+            said(lack(&["skwir-mermaid-worker"], vec![])),
+            "skwir-mermaid-worker not found — Mermaid diagrams"
+        );
+        let engines = [
+            "skwir-pdf-worker",
+            "skwir-poppler-worker",
+            "skwir-mupdf-worker",
+        ];
+        assert_eq!(
+            said(lack(
+                &engines,
+                vec![
+                    package("skwir-documents"),
+                    package("skwir-poppler"),
+                    package("skwir-mupdf")
+                ]
+            )),
+            "skwir-pdf-worker, skwir-poppler-worker, and skwir-mupdf-worker not found — Mermaid diagrams: install skwir-documents, skwir-poppler, or skwir-mupdf"
+        );
+        assert!(said(lack(&engines, vec![])).ends_with(": install one of them"));
+    }
 
     /// The Plugins page heads Essentials first, the other groups by name,
     /// the plugins from outside last (ADR-153, 7), and lists plugins by
