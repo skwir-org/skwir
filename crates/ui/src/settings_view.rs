@@ -2318,7 +2318,15 @@ impl SettingsView {
 
     /// The plugins by group (`headings`), plugins by name (`by_name`),
     /// those the filter keeps (`plugin_found`).
-    fn page_plugins(&mut self, items: &mut Vec<AnyElement>, theme: &Theme, cx: &mut Context<Self>) {
+    fn page_plugins(
+        &mut self,
+        items: &mut Vec<AnyElement>,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Its own settings first: what later versions add (ADR-153, 3).
+        self.page_rows(&Page::Plugins, items, theme, window, cx);
         let typed = self.plugins_filter.read(cx).text().trim().to_owned();
         let words = collate::Words::new(&typed);
         let mut shown = 0;
@@ -2740,7 +2748,7 @@ impl Render for SettingsView {
                 Page::Changed => self.page_changed(&mut items, &theme, window, cx),
                 Page::Plugins => {
                     toolbar = Some(self.plugins_toolbar(&theme, window, cx));
-                    self.page_plugins(&mut items, &theme, cx);
+                    self.page_plugins(&mut items, &theme, window, cx);
                 }
                 Page::Keyboard => {
                     toolbar = Some(self.keys_toolbar(&theme, window, cx));
@@ -3036,6 +3044,7 @@ mod tests {
             enabled: true,
             ticked: true,
             group_enabled: true,
+            new: false,
             enabled_by_default: true,
             capabilities: skwir_core::permissions::Capabilities::NONE,
             origin: None,
@@ -3083,6 +3092,7 @@ mod tests {
             enabled: true,
             ticked: true,
             group_enabled: true,
+            new: false,
             enabled_by_default: true,
             capabilities: skwir_core::permissions::Capabilities::NONE,
             origin: Some("Somewhere Else".into()),

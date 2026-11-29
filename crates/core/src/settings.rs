@@ -69,6 +69,8 @@ pub mod page {
     /// keep (ADR-152).
     pub const CUSTOM_ACTIONS: &str = "custom_actions";
     pub const KEYBOARD: &str = "keyboard";
+    /// The plugins, by group, and what later versions add (ADR-153).
+    pub const PLUGINS: &str = "plugins";
 }
 
 /// A group heading within a page ([`SettingSpec::section`]): told by its
@@ -3934,6 +3936,14 @@ impl Settings {
     /// dialog says so, and changes nothing.
     pub fn read_only(&self) -> bool {
         self.path.as_deref().is_some_and(Self::is_read_only)
+    }
+
+    /// Whether what is set is kept: the settings have a file, it can be
+    /// written, and saving is available. Where not (Home Manager's file, a
+    /// test's memory), nothing is decided for the user that could not be
+    /// kept (ADR-153, 3 and 5).
+    pub fn writable(&self) -> bool {
+        self.path.is_some() && !self.read_only() && self.saving_unavailable.is_none()
     }
 
     /// Write the `keys` of `values` over the files as they stand, keeping

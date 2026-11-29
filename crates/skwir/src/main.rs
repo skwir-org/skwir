@@ -180,10 +180,15 @@ fn main() -> anyhow::Result<()> {
     );
 
     // Plugins: each registers its commands, bindings, menus, and places, and
-    // can be toggled at runtime through `plugins.<id>.enabled` in settings.
+    // can be toggled at runtime through `plugins.<id>.enabled` in settings,
+    // and its group's switch (ADR-153). What a later version added is
+    // decided once, here alone: stock is taken before they are added, what
+    // was found kept after.
+    app.plugins.take_stock(&app, env!("CARGO_PKG_VERSION"));
     for plugin in skwir::plugins() {
         app.plugins.add(plugin, &app);
     }
+    app.plugins.found_all(&app);
     // The variables the exclusions' paths start from, as the login shell
     // exports them too (ADR-125): kept from the last run, asked again on a
     // worker once the shell's files change.

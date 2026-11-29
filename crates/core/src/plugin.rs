@@ -352,6 +352,32 @@ struct SetEnabledArgs {
 /// does the same). Without one (`skwir cmd`), it runs where it is asked
 /// and answers once saved: the process may end as soon as it answers.
 pub(crate) fn register(app: &App) {
+    use crate::settings::SettingSpec;
+    app.settings.declare(
+        SettingSpec::toggle(
+            LATER_KEY,
+            crate::words!(
+                plugins_later = "Turn on what later versions add",
+                note = "A setting on the Plugins page: whether plugins and groups of plugins a later version of Skwir adds come on by themselves."
+            ),
+            (
+                crate::words!(
+                    plugins_later_description = "With this off, an update turns on nothing by itself; what it adds is marked New here."
+                ),
+                crate::words!(plugins_later_description_more = "Essentials always come."),
+            ),
+            true,
+        )
+        .page(crate::settings::page::PLUGINS),
+    );
+    app.settings.declare(SettingSpec::state(
+        KNOWN_KEY,
+        crate::words!(
+            plugins_known =
+                "The plugins and groups each start found, and the version that first found them"
+        ),
+        toml::Value::Table(toml::map::Map::new()),
+    ));
     app.commands.register::<SetEnabledArgs, _>(
         "core", Topic::Skwir,
         "plugins.set_enabled",
@@ -471,6 +497,49 @@ fn not_saved(error: anyhow::Error) -> crate::words::Words {
     )
 }
 
+/// Whether what later versions add turns on (ADR-153, 3): a setting of
+/// core's, on the Plugins page.
+pub const LATER_KEY: &str = "core.later_plugins";
+
+/// What the starts found of plugins and groups (ADR-153, 3): kept in the
+/// state file, each with the version that first found it.
+pub const KNOWN_KEY: &str = "core.plugins_known";
+
+/// What the starts found: each plugin and group id with the version of
+/// skwir that first found it, `""` for what was there when the record
+/// began. Plugins from outside skwir are not in it (never New, never
+/// decided).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Known {
+    #[serde(default)]
+    plugins: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    groups: std::collections::BTreeMap<String, String>,
+}
+
+impl Known {
+    fn read(app: &App) -> Option<Known> {
+        app.settings
+            .stored::<toml::Value>(KNOWN_KEY)
+            .and_then(|value| value.try_into().ok())
+    }
+}
+
+/// How this start meets what later versions add (`PluginHost::take_stock`).
+struct Stock {
+    /// The version running.
+    running: String,
+    /// No record yet: everything there is known, nothing an addition.
+    first: bool,
+    /// Whether additions are decided: the settings can keep a decision,
+    /// and `core.later_plugins` is off.
+    decides: bool,
+    /// The record as read.
+    known: Known,
+    /// The record as this start leaves it.
+    found: Known,
+}
+
 /// Summary of a plugin for settings UIs.
 // Each bool is a fact of its own, which a page and an agent read as it is
 // (`plugins.list`): no state machine hides in them.
@@ -491,6 +560,8 @@ pub struct PluginInfo {
     /// Whether its group's switch is on (always, for Essentials and a
     /// plugin from outside).
     pub group_enabled: bool,
+    /// Whether the version running is the first to have it (ADR-153, 3).
+    pub new: bool,
     /// Whether skwir comes with it on (`Plugin::enabled_by_default`).
     pub enabled_by_default: bool,
     /// What it may do (`Plugin::capabilities`).
@@ -511,6 +582,9 @@ pub fn is_choice_key(key: &str) -> bool {
 }
 
 /// A plugin as the host holds it.
+// Its tick and its group's switch are what the settings say; whether it is
+// on follows from both; New from the record: no state machine hides here.
+#[allow(clippy::struct_excessive_bools)]
 struct Held {
     plugin: Arc<dyn Plugin>,
     /// Its own tick, as the settings say it.
@@ -519,6 +593,8 @@ struct Held {
     group_on: bool,
     /// Whether it is on: its tick and its group's switch.
     on: bool,
+    /// Whether the version running is the first to have it.
+    new: bool,
 }
 
 /// Holds the plugins and their enabled state: a plugin is on when its own
@@ -531,6 +607,11 @@ pub struct PluginHost {
     lifecycle: parking_lot::Mutex<()>,
     /// Advances on every enable/disable/add.
     revision: std::sync::atomic::AtomicU64,
+    /// What this start meets of later versions' additions, from
+    /// `take_stock` (the window's start alone) to `found_all`.
+    stock: parking_lot::Mutex<Option<Stock>>,
+    /// The groups the version running is the first to have.
+    new_groups: RwLock<std::collections::BTreeSet<Group>>,
 }
 
 impl PluginHost {
@@ -568,6 +649,7 @@ impl PluginHost {
             app.settings
                 .rename(&Self::setting_key(former), &Self::setting_key(plugin.id()));
         }
+        let new = self.decide(plugin.as_ref(), app);
         let ticked = Self::ticked(plugin.as_ref(), app);
         let group_on = Self::group_enabled(plugin.group(), app);
         let on = ticked && group_on;
@@ -581,8 +663,136 @@ impl PluginHost {
             ticked,
             group_on,
             on,
+            new,
         });
         self.bump();
+    }
+
+    /// Take stock of what later versions add, before the window's start
+    /// adds its plugins (ADR-153, 3): what the state file's record says
+    /// was found before, and, for a group it does not name, a decision.
+    /// Only the window's start does: a viewer's program and a script's
+    /// (`skwir cmd`) add plugins without deciding or recording anything.
+    /// The start that first keeps the record (a new user's, or the first
+    /// after the update that brings it) records everything as known, so
+    /// nothing is an addition then.
+    pub fn take_stock(&self, app: &App, running: &str) {
+        let known = Known::read(app);
+        let first = known.is_none();
+        let known = known.unwrap_or_default();
+        let decides = !first
+            && app.settings.writable()
+            && !app.settings.get::<bool>(LATER_KEY).unwrap_or(true);
+        let mut found = Known {
+            plugins: std::collections::BTreeMap::new(),
+            groups: known.groups.clone(),
+        };
+        let mut new_groups = std::collections::BTreeSet::new();
+        for group in Group::ALL {
+            let version = match known.groups.get(group.id()) {
+                Some(version) => version.clone(),
+                None if first => String::new(),
+                None => {
+                    // A group a later version adds: left off where the user
+                    // said what later versions add stays off.
+                    if decides && app.settings.stored::<bool>(&group.switch_key()).is_none() {
+                        app.settings
+                            .set(&group.switch_key(), toml::Value::Boolean(false));
+                    }
+                    running.to_owned()
+                }
+            };
+            if !version.is_empty() && version == running {
+                new_groups.insert(group);
+            }
+            found.groups.insert(group.id().to_owned(), version);
+        }
+        *self.new_groups.write() = new_groups;
+        *self.stock.lock() = Some(Stock {
+            running: running.to_owned(),
+            first,
+            decides,
+            known,
+            found,
+        });
+    }
+
+    /// What this start makes of `plugin`, as `take_stock` set it out: an
+    /// addition (one the record does not name, under its id or a former
+    /// one) in a group that is on, where later versions' additions stay
+    /// off, is written unticked; one in a group that is off waits for its
+    /// group; Essentials' come. Whether the version running is the first
+    /// to have it. Nothing for a plugin from outside skwir.
+    fn decide(&self, plugin: &dyn Plugin, app: &App) -> bool {
+        let mut stock = self.stock.lock();
+        let (Some(stock), Some(group)) = (stock.as_mut(), plugin.group()) else {
+            return false;
+        };
+        let id = plugin.id();
+        let known = stock.known.plugins.get(id).or_else(|| {
+            plugin
+                .former_ids()
+                .iter()
+                .find_map(|former| stock.known.plugins.get(*former))
+        });
+        let version = match known {
+            Some(version) => version.clone(),
+            None if stock.first => String::new(),
+            None => {
+                let tick = Self::setting_key(id);
+                if stock.decides
+                    && group.has_switch()
+                    && plugin.enabled_by_default()
+                    && Self::group_enabled(Some(group), app)
+                    && app.settings.stored::<bool>(&tick).is_none()
+                {
+                    app.settings.set(&tick, toml::Value::Boolean(false));
+                }
+                stock.running.clone()
+            }
+        };
+        let new = !version.is_empty() && version == stock.running;
+        stock.found.plugins.insert(id.to_owned(), version);
+        new
+    }
+
+    /// The window's start has added its plugins: the record keeps what it
+    /// found (the plugins named before and not built in here kept, for
+    /// another build), and what was decided is saved, on a worker.
+    pub fn found_all(&self, app: &App) {
+        let Some(stock) = self.stock.lock().take() else {
+            return;
+        };
+        let mut found = stock.found;
+        for (id, version) in &stock.known.plugins {
+            found
+                .plugins
+                .entry(id.clone())
+                .or_insert_with(|| version.clone());
+        }
+        if Known::read(app).as_ref() == Some(&found) {
+            return;
+        }
+        if let Ok(value) = toml::Value::try_from(&found) {
+            app.settings.set(KNOWN_KEY, value);
+        }
+        let weak = app.weak();
+        app.scheduler.spawn(
+            crate::scheduler::Priority::Background,
+            "plugins-known",
+            app.lifetime().child(),
+            move || {
+                let Some(app) = weak.upgrade() else { return };
+                if let Err(error) = app.settings.save() {
+                    tracing::warn!(%error, "what the plugins found was not saved");
+                }
+            },
+        );
+    }
+
+    /// Whether the version running is the first to have `group`.
+    pub fn group_is_new(&self, group: Group) -> bool {
+        self.new_groups.read().contains(&group)
     }
 
     pub fn revision(&self) -> u64 {
@@ -786,6 +996,7 @@ impl PluginHost {
                     enabled: held.on,
                     ticked: held.ticked,
                     group_enabled: held.group_on,
+                    new: held.new,
                     enabled_by_default: p.enabled_by_default(),
                     capabilities: p.capabilities(),
                     origin: p.origin(),

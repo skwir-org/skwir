@@ -2200,6 +2200,18 @@ plugins_group_tools = Strumenti avanzati
 plugins_group_tools_line = Un terminale sotto i riquadri, comandi e azioni personalizzate, rinomina in blocco, la Mensola, Git, checksum, esadecimale, copie ridotte, tasti di Vim, agenti e script
 
 # draft
+plugins_known = I plugin e i gruppi trovati a ogni avvio, e la versione che li ha trovati per prima
+
+# draft
+plugins_later = Attiva ciò che aggiungono le versioni successive
+
+# draft
+plugins_later_description = Disattivato, un aggiornamento non attiva nulla da sé; ciò che aggiunge è segnato come Nuovo qui.
+
+# draft
+plugins_later_description_more = Gli Essenziali arrivano sempre.
+
+# draft
 plugins_list = Elenca plugin
 
 # draft

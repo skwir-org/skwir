@@ -3410,7 +3410,7 @@ static BUILTIN: [Builtin; 15] = [
     },
     Builtin {
         page: Page::Plugins,
-        name: "plugins",
+        name: page::PLUGINS,
         owner: None,
         title: || {
             words!(

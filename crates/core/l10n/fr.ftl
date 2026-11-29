@@ -2217,6 +2217,18 @@ plugins_group_tools = Outils avancés
 plugins_group_tools_line = Un terminal sous les panneaux, commandes et actions personnalisées, renommage en masse, l’Étagère, Git, sommes de contrôle, hexadécimal, copies allégées, touches de Vim, agents et scripts
 
 # draft
+plugins_known = Les modules et groupes trouvés à chaque démarrage, et la version qui les a trouvés la première
+
+# draft
+plugins_later = Activer ce qu’ajoutent les versions suivantes
+
+# draft
+plugins_later_description = Désactivé, une mise à jour n’active rien d’elle-même ; ce qu’elle ajoute est marqué Nouveau ici.
+
+# draft
+plugins_later_description_more = L’Essentiel arrive toujours.
+
+# draft
 plugins_list = Lister les modules
 
 # draft
@@ -2235,7 +2247,7 @@ plugins_set_enabled_description = Activer ou désactiver un module pendant l’e
 plugins_set_group = Activer ou désactiver un groupe de modules
 
 # draft
-plugins_set_group_description = Basculer un groupe de modules et retenir le choix : ses modules cochés s’activent avec lui, tous se désactivent ; chacun garde sa propre case
+plugins_set_group_description = Basculer un groupe de modules et retenir le choix : ses modules cochés s’activent avec lui, tous se désactivent ; chacun garde sa propre case
 
 # draft
 plugins_unknown = module inconnu : { $id }

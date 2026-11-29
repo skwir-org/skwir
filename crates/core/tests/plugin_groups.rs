@@ -253,3 +253,230 @@ fn a_settings_file_s_groups_are_checked() {
     assert!(unknown.problems.is_empty(), "{unknown:?}");
     assert_eq!(unknown.notes.len(), 1, "{unknown:?}");
 }
+
+/// One start of the window over the same files: stock taken, the plugins
+/// added, what was found kept and saved.
+struct Start {
+    app: Arc<App>,
+}
+
+fn start(dir: &std::path::Path, running: &str, plugins: &[Arc<Sample>]) -> Start {
+    let mut config = AppConfig::ephemeral(dir.join("cache"));
+    config.settings_path = Some(dir.join("settings.toml"));
+    config.state_path = Some(dir.join("state.toml"));
+    let app = App::new(config).unwrap();
+    app.plugins.take_stock(&app, running);
+    for plugin in plugins {
+        app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
+    }
+    app.plugins.found_all(&app);
+    // What was found and decided is saved on a worker: waited for here, as
+    // the next start reads it.
+    let state = dir.join("state.toml");
+    until("the record saved", || {
+        std::fs::read_to_string(&state).is_ok_and(|text| text.contains("plugins_known"))
+    });
+    app.settings.save().unwrap();
+    Start { app }
+}
+
+fn plugin_info(app: &App, id: &str) -> skwir_core::plugin::PluginInfo {
+    app.plugins
+        .list()
+        .into_iter()
+        .find(|plugin| plugin.id == id)
+        .unwrap()
+}
+
+/// The start that first keeps the record (a new user's, or the first
+/// after the update that brings it) records everything as known: nothing
+/// is an addition, nothing New, nothing written in the settings, whatever
+/// `core.later_plugins` says.
+#[test]
+fn the_first_record_adds_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("settings.toml"),
+        "[core]\nlater_plugins = false\n",
+    )
+    .unwrap();
+    let reader = Sample::new("reader", Group::Documents, true);
+    let first = start(tmp.path(), "0.8.0", &[Arc::clone(&reader)]);
+    assert!(first.app.plugins.is_enabled("reader"));
+    assert!(!plugin_info(&first.app, "reader").new);
+    assert!(
+        Group::ALL
+            .iter()
+            .all(|group| !first.app.plugins.group_is_new(*group))
+    );
+    let settings = std::fs::read_to_string(tmp.path().join("settings.toml")).unwrap();
+    assert!(
+        !settings.contains("[plugins") && !settings.contains("[plugin_groups"),
+        "nothing decided: {settings}"
+    );
+}
+
+/// What a later version adds, with `core.later_plugins` on (the default):
+/// it comes on, marked New while that version runs, and is New no more
+/// under the next.
+#[test]
+fn what_a_later_version_adds_comes_on_by_default_marked_new() {
+    let tmp = tempfile::tempdir().unwrap();
+    let reader = Sample::new("reader", Group::Documents, true);
+    start(tmp.path(), "0.8.0", &[Arc::clone(&reader)]);
+    let added = Sample::new("added", Group::Documents, true);
+    let next = start(
+        tmp.path(),
+        "0.9.0",
+        &[Arc::clone(&reader), Arc::clone(&added)],
+    );
+    assert!(next.app.plugins.is_enabled("added"));
+    assert!(plugin_info(&next.app, "added").new);
+    assert!(!plugin_info(&next.app, "reader").new);
+    drop(next);
+    let later = start(tmp.path(), "0.10.0", &[reader, added]);
+    assert!(
+        !plugin_info(&later.app, "added").new,
+        "New only where it came"
+    );
+}
+
+/// A plugin known before under another id (`Plugin::former_ids`).
+struct Renamed(Arc<Sample>);
+impl Plugin for Renamed {
+    fn id(&self) -> &'static str {
+        "new-name"
+    }
+    fn former_ids(&self) -> &'static [&'static str] {
+        &["old-name"]
+    }
+    fn title(&self) -> Words {
+        Words::as_written("renamed")
+    }
+    fn group(&self) -> Option<Group> {
+        Some(Group::Tools)
+    }
+    fn register(&self, app: &App) {
+        self.0.register(app);
+    }
+}
+
+/// With `core.later_plugins` off (ADR-153, 3's table): an addition to a
+/// group that is on is written unticked; one to a group that is off waits
+/// for its group, on with it; Essentials' comes; one off by default stays
+/// off, unwritten; a group the record does not name is switched off; a
+/// plugin known under a former id is no addition.
+#[test]
+fn what_a_later_version_adds_is_left_off_as_the_switch_says() {
+    let tmp = tempfile::tempdir().unwrap();
+    let reader = Sample::new("reader", Group::Documents, true);
+    let player = Sample::new("player", Group::Media, true);
+    let renamed_before = Sample::new("old-name", Group::Tools, true);
+    start(
+        tmp.path(),
+        "0.8.0",
+        &[Arc::clone(&reader), Arc::clone(&player), renamed_before],
+    );
+    // The user's choices since: later additions off, Audio and video off;
+    // and a record that names no Finding group, as one a version before it
+    // left.
+    let settings = tmp.path().join("settings.toml");
+    std::fs::write(
+        &settings,
+        "[core]\nlater_plugins = false\n\n[plugin_groups.media]\nenabled = false\n",
+    )
+    .unwrap();
+    let state = tmp.path().join("state.toml");
+    let text = std::fs::read_to_string(&state).unwrap();
+    let mut table: toml::Table = text.parse().unwrap();
+    table["core"]["plugins_known"]["groups"]
+        .as_table_mut()
+        .unwrap()
+        .remove("finding");
+    std::fs::write(&state, toml::to_string(&table).unwrap()).unwrap();
+
+    let to_documents = Sample::new("to-documents", Group::Documents, true);
+    let to_media = Sample::new("to-media", Group::Media, true);
+    let to_essentials = Sample::new("to-essentials", Group::Essentials, true);
+    let keys = Sample::new("keys", Group::Documents, false);
+    let mut config = AppConfig::ephemeral(tmp.path().join("cache"));
+    config.settings_path = Some(settings.clone());
+    config.state_path = Some(state.clone());
+    let app = App::new(config).unwrap();
+    app.plugins.take_stock(&app, "0.9.0");
+    for plugin in [
+        &reader,
+        &player,
+        &to_documents,
+        &to_media,
+        &to_essentials,
+        &keys,
+    ] {
+        app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
+    }
+    app.plugins.add(
+        Arc::new(Renamed(Sample::new("new-name", Group::Tools, true))),
+        &app,
+    );
+    app.plugins.found_all(&app);
+
+    assert!(!app.plugins.is_enabled("to-documents"), "written unticked");
+    assert_eq!(
+        app.settings.get::<bool>("plugins.to-documents.enabled"),
+        Some(false)
+    );
+    assert!(plugin_info(&app, "to-documents").new);
+    assert!(!app.plugins.is_enabled("to-media"), "off with its group");
+    assert_eq!(
+        app.settings.get::<bool>("plugins.to-media.enabled"),
+        None,
+        "not written"
+    );
+    assert!(app.plugins.is_enabled("to-essentials"), "Essentials come");
+    assert_eq!(
+        app.settings.get::<bool>("plugins.keys.enabled"),
+        None,
+        "off already"
+    );
+    assert!(
+        app.plugins.is_enabled("new-name"),
+        "known under its former id"
+    );
+    assert!(!plugin_info(&app, "new-name").new);
+    assert_eq!(
+        app.settings.get::<bool>("plugin_groups.finding.enabled"),
+        Some(false),
+        "a group the record does not name, switched off"
+    );
+    assert!(app.plugins.group_is_new(Group::Finding));
+    assert!(!app.plugins.group_is_new(Group::Documents));
+    // The group that was off, switched on: its addition comes on with it.
+    assert!(app.plugins.set_group(Group::Media, true, &app));
+    assert!(app.plugins.is_enabled("to-media"));
+}
+
+/// A settings file that cannot be written (Home Manager's) cannot keep a
+/// decision: nothing is decided, an addition comes as its plugin says,
+/// whatever the file says of later versions.
+#[cfg(unix)]
+#[test]
+fn a_settings_file_that_cannot_be_written_decides_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let reader = Sample::new("reader", Group::Documents, true);
+    start(tmp.path(), "0.8.0", &[Arc::clone(&reader)]);
+    let settings = tmp.path().join("settings.toml");
+    std::fs::write(&settings, "[core]\nlater_plugins = false\n").unwrap();
+    std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let added = Sample::new("added", Group::Documents, true);
+    let mut config = AppConfig::ephemeral(tmp.path().join("cache"));
+    config.settings_path = Some(settings);
+    config.state_path = Some(tmp.path().join("state.toml"));
+    let app = App::new(config).unwrap();
+    assert!(!app.settings.writable());
+    app.plugins.take_stock(&app, "0.9.0");
+    app.plugins.add(reader as Arc<dyn Plugin>, &app);
+    app.plugins.add(added as Arc<dyn Plugin>, &app);
+    assert!(app.plugins.is_enabled("added"));
+    assert_eq!(app.settings.get::<bool>("plugins.added.enabled"), None);
+}

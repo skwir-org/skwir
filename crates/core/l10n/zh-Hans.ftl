@@ -2167,6 +2167,18 @@ plugins_group_tools = 高级工具
 plugins_group_tools_line = 窗格下方的终端、命令和自定义操作、批量重命名、暂存架、Git、校验和、十六进制、精简副本、Vim 键位、智能体和脚本
 
 # draft
+plugins_known = 每次启动发现的插件和插件组，以及最早发现它们的版本
+
+# draft
+plugins_later = 启用后续版本新增的内容
+
+# draft
+plugins_later_description = 关闭后，更新不会自行启用任何内容；新增的内容会在此标为“新”。
+
+# draft
+plugins_later_description_more = 基本功能始终会启用。
+
+# draft
 plugins_list = 列出插件
 
 # draft

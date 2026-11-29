@@ -2063,6 +2063,15 @@ plugins_group_tools = Power tools
 
 plugins_group_tools_line = A terminal under the panes, commands and custom actions, bulk renaming, the shelf, Git, checksums, hexadecimal, smaller copies, Vim keys, agents and scripts
 
+plugins_known = The plugins and groups each start found, and the version that first found them
+
+# A setting on the Plugins page: whether plugins and groups of plugins a later version of Skwir adds come on by themselves.
+plugins_later = Turn on what later versions add
+
+plugins_later_description = With this off, an update turns on nothing by itself; what it adds is marked New here.
+
+plugins_later_description_more = Essentials always come.
+
 plugins_list = List plugins
 
 plugins_list_description = Every plugin with its title, description and enabled state
