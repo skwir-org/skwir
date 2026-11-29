@@ -3386,16 +3386,31 @@ impl Shell {
         // Hidden files are the files' to show, which the Folders pane
         // follows (ADR-154, 5).
         let files_own = matches!(name, "toggle_hidden" | "show_companions");
+        // Where to go, and the tabs, windows and split: the files', which
+        // a tab's pane makes or shows (a split made from the tree would
+        // show its roots).
         let goes = files_own
-            || self
-                .app
-                .commands
-                .get(name)
-                .is_some_and(|spec| spec.topic == skwir_core::command::Topic::Go);
+            || self.app.commands.get(name).is_some_and(|spec| {
+                matches!(
+                    spec.topic,
+                    skwir_core::command::Topic::Go | skwir_core::command::Topic::Tabs
+                )
+            });
         if goes {
-            // In the files: the window's active pane.
+            // In the files: the window's active pane. A `ui.*` one runs
+            // as the files' (`run`, whose pane they are once the tree's
+            // `with_pane` is not around it).
             self.folders_walking = false;
             let files = self.window_pane();
+            if name.starts_with("ui.") {
+                let args = args.clone();
+                self.with_pane(files, |this| {
+                    if this.admit(name, &args, window, cx) {
+                        this.carry_out(name, args, window, cx);
+                    }
+                });
+                return true;
+            }
             if let Some(map) = args.as_object_mut()
                 && self
                     .app

@@ -25305,6 +25305,9 @@ night in the main tree, after the session working on issue #19.
   sync now keeps it once the tree's opened folders or chosen roots
   change), and Ctrl+1 to 3 in the tree switched the tree itself to
   another view (a view's keys now act on the files). Both checked again
-  in the window.
+  in the window. Then (the commit after): the split, tab and window
+  commands asked from the tree act on the files (`Topic::Tabs` as
+  `Topic::Go`); F3 there split the files, the new pane showing their
+  folder, not the roots.
 - **Not run:** `release-check`, the Wine tests, `a11y-check`; macOS and
   Windows compiled only.
