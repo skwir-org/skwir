@@ -138,6 +138,9 @@ custom_actions_found_description = The actions Dolphin, Nemo, Thunar and Nautilu
 # What a setting's description says after its first sentence, in its tooltip.
 custom_actions_found_description_more = Only yours are read, where each file manager keeps them; one that asks what Skwir cannot do is listed with why.
 
+# Why an action Thunar keeps is left out: it is for two items or more, and its command (%f) is given only the first chosen one.
+custom_actions_found_first_only = it is shown for several items and given the first of them alone
+
 custom_actions_found_follow = Read another file manager's actions, or not
 
 custom_actions_found_follow_description = Offer the actions the file manager `manager` (dolphin, nemo, thunar or nautilus) keeps, or not, as `on` says

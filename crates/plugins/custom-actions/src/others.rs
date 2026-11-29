@@ -572,6 +572,26 @@ fn thunar(path: &Path) -> Vec<Found> {
             found.push(left_out(manager, &label, &exec, count_unknown()));
             continue;
         };
+        // Thunar gives `%f` (and `%u`) the first chosen item alone and
+        // starts the command once, where the desktop's grammar runs it once
+        // for each: shown for one item, it runs as it does there.
+        let first_only = codes(&exec).iter().any(|c| c == "%f" || c == "%u");
+        let count = match (count, first_only) {
+            (Count::Any, true) => Count::One,
+            (Count::Several, true) => {
+                found.push(left_out(
+                    manager,
+                    &label,
+                    &exec,
+                    words!(
+                        custom_actions_found_first_only = "it is shown for several items and given the first of them alone",
+                        note = "Why an action Thunar keeps is left out: it is for two items or more, and its command (%f) is given only the first chosen one."
+                    ),
+                ));
+                continue;
+            }
+            (count, _) => count,
+        };
         let folders = has("directories");
         let kinds: Vec<String> = [
             ("audio-files", "audio"),
@@ -781,7 +801,7 @@ mod tests {
         );
         write(
             &dirs.config.join("Thunar/uca.xml"),
-            "<?xml version=\"1.0\"?>\n<actions>\n<action><name>Edit in GIMP</name><unique-id>1-1</unique-id><command>true %F</command><patterns>*</patterns><image-files/><directories/></action>\n<action><name>Here</name><unique-id>2-2</unique-id><command>true %d</command><patterns>*</patterns><other-files/></action>\n<action><name>Texts</name><unique-id>3-3</unique-id><command>wc %f</command><patterns>*.txt;*.md</patterns><text-files/><range>1-1</range></action>\n<action><name>Open Terminal Here</name><unique-id>4-4</unique-id><command>skwir-no-such-exo-open --working-directory %f --launch TerminalEmulator</command><patterns>*</patterns><directories/></action>\n</actions>\n",
+            "<?xml version=\"1.0\"?>\n<actions>\n<action><name>Edit in GIMP</name><unique-id>1-1</unique-id><command>true %F</command><patterns>*</patterns><image-files/><directories/></action>\n<action><name>Here</name><unique-id>2-2</unique-id><command>true %d</command><patterns>*</patterns><other-files/></action>\n<action><name>Texts</name><unique-id>3-3</unique-id><command>wc %f</command><patterns>*.txt;*.md</patterns><text-files/><range>1-1</range></action>\n<action><name>Open Terminal Here</name><unique-id>4-4</unique-id><command>skwir-no-such-exo-open --working-directory %f --launch TerminalEmulator</command><patterns>*</patterns><directories/></action>\n<action><name>First</name><unique-id>5-5</unique-id><command>true %f</command><patterns>*</patterns><other-files/></action>\n<action><name>Pair</name><unique-id>6-6</unique-id><command>true %u</command><patterns>*</patterns><other-files/><range>2-*</range></action>\n</actions>\n",
             false,
         );
         let scripts = dirs.data.join("nautilus/scripts");
@@ -805,6 +825,8 @@ mod tests {
                 "Here",
                 "Texts",
                 "Open Terminal Here",
+                "First",
+                "Pair",
                 "Shout",
                 "Weigh"
             ],
@@ -882,6 +904,14 @@ mod tests {
                 Count::One,
                 vec![".txt".into(), ".md".into()]
             )
+        );
+
+        // Thunar's %f is the first chosen item alone, its command run once.
+        let first = get("First").unwrap();
+        assert_eq!((first.applies, first.count), (Applies::Files, Count::One));
+        assert!(
+            get("Pair").unwrap_err().contains("first of them alone"),
+            "for several, given one: left out"
         );
 
         let weigh = get("Weigh").unwrap();
