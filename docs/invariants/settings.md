@@ -26,8 +26,10 @@ the reasoning.
   which edits it by it; a file's may leave it out, as what reads records
   does, or repeat one, a record copied by hand: read and noted by
   `settings.check` (`SettingSpec::repeated_ids`), the dialog gives the
-  later an id of its own, the same at every read, kept at the list's
-  next change, while one the list is changed to is refused), or one
+  later an id of its own, made from what it holds (never its place, so
+  what comes above it moves nothing), kept at the list's next change,
+  its secrets said kept no more (the keyring holds the original's), while
+  one the list is changed to is refused), or one
   Skwir starts filled (`starting_with`: its records' ids
   their places, `1`, `2`…; a preference, which Revert and Reset all give
   back, changed by its records, never by their ids,

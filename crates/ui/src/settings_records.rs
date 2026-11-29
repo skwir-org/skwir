@@ -172,19 +172,43 @@ fn inset_row(theme: &Theme, first: bool) -> gpui::Div {
         .when(!first, |d| d.border_t_1().border_color(theme.border))
 }
 
-/// The records a setting's editor text holds.
+/// The records a setting's editor text holds, for a list with no secret
+/// (the keyboard's bindings); see [`records_of`].
 pub(crate) fn records(text: &str) -> Vec<Record> {
+    records_with(text, &[])
+}
+
+/// The records of list `spec` its editor text holds, a record copied by
+/// hand with its id given one of its own (`own_ids`).
+pub(crate) fn records_of(spec: &skwir_core::settings::SettingSpec, text: &str) -> Vec<Record> {
+    let secrets: Vec<&str> = spec
+        .constraints
+        .fields
+        .iter()
+        .filter(|field| field.kind == FieldKind::Secret)
+        .map(|field| field.key.as_str())
+        .collect();
+    records_with(text, &secrets)
+}
+
+fn records_with(text: &str, secrets: &[&str]) -> Vec<Record> {
     let mut list: Vec<Record> = serde_json::from_str(text).unwrap_or_default();
-    own_ids(&mut list);
+    own_ids(&mut list, secrets);
     list
 }
 
 /// A later record of an id another holds already (one copied by hand in
-/// the settings file) given one of its own, `id-n`, the same at every
-/// read of one text: Edit and Remove act on the row they are pressed on,
-/// and the list's next change keeps it (`settings.check` notes the
-/// repeat, `SettingSpec::repeated_ids`).
-fn own_ids(list: &mut [Record]) {
+/// the settings file) given one of its own: Edit and Remove act on the
+/// row they are pressed on, and the list's next change keeps it
+/// (`settings.check` notes the repeat, `SettingSpec::repeated_ids`). Its
+/// id is made from what the record holds, `id-` and eight hex digits,
+/// never from its place: the same at every read of the record, whatever
+/// comes and goes above it while its form or its keyring job is out. Its
+/// `secrets` fields that said the keyring keeps them say nothing any
+/// more: the keyring keeps the original's, under the id it holds, and none
+/// under the new one, so its form asks for one.
+fn own_ids(list: &mut [Record], secrets: &[&str]) {
+    use std::hash::{Hash, Hasher};
     let id_of = |record: &Record| {
         record
             .get("id")
@@ -197,21 +221,34 @@ fn own_ids(list: &mut [Record]) {
         return;
     }
     let mut seen = std::collections::HashSet::new();
-    for (at, record) in list.iter_mut().enumerate() {
+    for record in list.iter_mut() {
         let Some(id) = id_of(record) else {
             continue;
         };
         if seen.insert(id.clone()) {
             continue;
         }
-        // One of more candidates than ids taken is free.
-        let own = (at..=at + taken.len())
-            .map(|n| format!("{id}-{n}"))
+        // What it holds, but its id: the same for one record at every read.
+        let mut held = record.clone();
+        held.remove("id");
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_string(&held)
+            .unwrap_or_default()
+            .hash(&mut hasher);
+        let made = format!("{id}-{:08x}", hasher.finish() & 0xffff_ffff);
+        // One of more candidates than ids taken is free (two copies alike).
+        let own = std::iter::once(made.clone())
+            .chain((1..=taken.len()).map(|n| format!("{made}-{n}")))
             .find(|own| !taken.contains(own))
             .unwrap_or_default();
         taken.insert(own.clone());
         seen.insert(own.clone());
         record.insert("id".into(), own.into());
+        for field in secrets {
+            if record.get(*field).and_then(|v| v.as_str()) == Some(SECRET_STORED) {
+                record.remove(*field);
+            }
+        }
     }
 }
 
@@ -392,7 +429,10 @@ impl SettingsView {
         {
             return Rc::clone(records);
         }
-        let list = Rc::new(records(value));
+        let list = Rc::new(match self.row(key) {
+            Some(row) => records_of(&row.spec, value),
+            None => records(value),
+        });
         parsed.insert(key.to_owned(), (value.to_owned(), Rc::clone(&list)));
         list
     }
@@ -636,7 +676,7 @@ impl SettingsView {
         let Some(row) = self.row(key) else {
             return;
         };
-        let (spec, list) = (row.spec.clone(), records(&row.value));
+        let (spec, list) = (row.spec.clone(), records_of(&row.spec, &row.value));
         let mut record = id
             .and_then(|id| {
                 list.iter()
@@ -750,7 +790,7 @@ impl SettingsView {
         let Some(row) = self.row(key) else {
             return;
         };
-        let (spec, mut list) = (row.spec.clone(), records(&row.value));
+        let (spec, mut list) = (row.spec.clone(), records_of(&row.spec, &row.value));
         let default = spec.constraints.fields.iter().find_map(|f| match f.kind {
             FieldKind::Toggle { default, .. } if f.key == field => Some(default),
             _ => None,
@@ -793,7 +833,7 @@ impl SettingsView {
             self.drafts.remove(key);
             return;
         };
-        let (spec, list) = (row.spec.clone(), records(&row.value));
+        let (spec, list) = (row.spec.clone(), records_of(&row.spec, &row.value));
         let old = list
             .iter()
             .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
@@ -944,7 +984,7 @@ impl SettingsView {
         let Some(row) = self.row(key) else {
             return;
         };
-        let mut list = records(&row.value);
+        let mut list = records_of(&row.spec, &row.value);
         let secret_fields: Vec<String> = row
             .spec
             .constraints
@@ -1023,7 +1063,7 @@ impl SettingsView {
         let Some(row) = self.row(key) else {
             return Ok(None);
         };
-        let mut list = records(&row.value);
+        let mut list = records_of(&row.spec, &row.value);
         if !put_in(&mut list, record, new) {
             return Ok(None);
         }
@@ -1038,7 +1078,7 @@ impl SettingsView {
     /// Whether the list of `key` holds record `id`.
     fn holds(&self, key: &str, id: &str) -> bool {
         self.row(key).is_some_and(|row| {
-            records(&row.value)
+            records_of(&row.spec, &row.value)
                 .iter()
                 .any(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))
         })
@@ -1059,7 +1099,7 @@ impl SettingsView {
         if row.spec.constraints.record_source.is_some() {
             return;
         }
-        if let Some(list) = moved(&records(&row.value), from, gap) {
+        if let Some(list) = moved(&records_of(&row.spec, &row.value), from, gap) {
             self.change(key, serde_json::to_string(&list).unwrap_or_default(), cx);
         }
     }
@@ -1081,7 +1121,7 @@ impl SettingsView {
             return;
         };
         let Some(index) = self.row(&key).and_then(|row| {
-            records(&row.value)
+            records_of(&row.spec, &row.value)
                 .iter()
                 .position(|r| r.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
         }) else {
@@ -2547,28 +2587,49 @@ mod tests {
     }
 
     /// A record copied by hand in the file, its id with it, is given one
-    /// of its own when read, the same at every read, never one another
-    /// holds: what Edit and Remove are pressed on is that row alone.
+    /// of its own when read, made from what it holds: the same at every
+    /// read and whatever comes above it, never one another holds; it no
+    /// longer says the keyring keeps its secret, which is the original's.
     #[test]
     fn a_record_copied_with_its_id_is_given_its_own() {
-        let text = r#"[{"id":"a","name":"A"},{"id":"a","name":"copy"},{"id":"a-1","name":"B"},{"name":"none"}]"#;
+        use super::records_with;
         let ids = |list: &[Record]| -> Vec<Option<String>> {
             list.iter()
                 .map(|r| r.get("id").and_then(|v| v.as_str()).map(str::to_owned))
                 .collect()
         };
-        let read = records(text);
-        assert_eq!(
-            ids(&read),
-            [
-                Some("a".into()),
-                Some("a-2".into()),
-                Some("a-1".into()),
-                None
-            ]
-        );
+        let text = r#"[{"id":"a","name":"A","key":"keyring"},{"id":"a","name":"copy","key":"keyring"},{"name":"none"}]"#;
+        let read = records_with(text, &["key"]);
+        let copy = ids(&read)[1].clone().unwrap();
+        assert!(copy.starts_with("a-") && copy != "a", "{copy}");
+        assert_eq!(ids(&read)[0].as_deref(), Some("a"));
+        assert_eq!(ids(&read)[2], None);
         assert_eq!(read[1]["name"], "copy");
-        assert_eq!(ids(&records(text)), ids(&read), "the same at every read");
+        // The original keeps its secret; the copy asks for one.
+        assert_eq!(read[0]["key"], "keyring");
+        assert!(read[1].get("key").is_none());
+        assert_eq!(
+            ids(&records_with(text, &["key"])),
+            ids(&read),
+            "the same at every read"
+        );
+        // A record come above it leaves its id as it was.
+        let above = r#"[{"id":"x","name":"X"},{"id":"a","name":"A","key":"keyring"},{"id":"a","name":"copy","key":"keyring"}]"#;
+        assert_eq!(
+            ids(&records_with(above, &["key"]))[2].as_deref(),
+            Some(copy.as_str())
+        );
+        // Never one another holds: two copies alike, and the id the first
+        // would be given held by another record already.
+        let made = ids(&records(r#"[{"id":"a"},{"id":"a","name":"copy"}]"#))[1]
+            .clone()
+            .unwrap();
+        let taken = format!(
+            r#"[{{"id":"a","name":"A"}},{{"id":"a","name":"copy"}},{{"id":"a","name":"copy"}},{{"id":"{made}","name":"B"}}]"#
+        );
+        let read = records(&taken);
+        let all: std::collections::HashSet<_> = ids(&read).into_iter().flatten().collect();
+        assert_eq!(all.len(), 4, "{:?}", ids(&read));
         let alone = r#"[{"id":"a"},{"id":"b"}]"#;
         assert_eq!(ids(&records(alone)), [Some("a".into()), Some("b".into())]);
     }
