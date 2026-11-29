@@ -163,6 +163,7 @@ fn gather(
             Some(entry) => entry.into_ref()?.path,
             None => app.pane_dir(pane)?,
         };
+        admitted(&folder)?;
         return Ok(Asked {
             action,
             dir: folder.clone(),
@@ -187,6 +188,7 @@ fn gather(
         Some(dir) => dir,
         None => app.work_dir(pane)?,
     };
+    admitted(&dir)?;
     Ok(Asked {
         action,
         dir,
@@ -194,6 +196,17 @@ fn gather(
         typed,
         unlisted,
     })
+}
+
+/// Refuse an agent's call the folder an action would run in, where it is
+/// private (ADR-044): the folder shown, or the one its files share, is no
+/// argument the agent wrote, which the control plugin checked, and what
+/// runs there answers the agent (its output copied).
+fn admitted(dir: &Path) -> anyhow::Result<()> {
+    match skwir_core::permissions::agent_call() {
+        Some(privacy) => privacy.checker().admits(dir),
+        None => Ok(()),
+    }
 }
 
 /// Whether what it is given is what it applies to: a menu asked before it

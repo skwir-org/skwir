@@ -441,6 +441,53 @@ fn an_operation_s_runs_go_at_once_and_a_failure_stops_none() {
     assert!(app.tasks.running().is_empty());
 }
 
+/// An agent runs no action in a private folder: the folder shown is no
+/// argument it wrote, and what runs there would answer it.
+#[cfg(unix)]
+#[test]
+fn an_agent_runs_no_action_in_a_private_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let secret = tmp.path().join("secret");
+    std::fs::create_dir(&secret).unwrap();
+    std::fs::write(secret.join(skwir_core::permissions::MARKER), b"").unwrap();
+    std::fs::write(secret.join("key.txt"), b"x").unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::default());
+    app.plugins.add(plugin.clone(), &app);
+    with_actions(
+        &app,
+        &plugin,
+        vec![record(
+            "h1",
+            "Where",
+            "pwd",
+            &[("applies", "here"), ("runs", "output")],
+        )],
+    );
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &Location::from_path(&secret)).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    assert!(app.privacy().holds(&secret));
+    let run = || {
+        app.dispatch(&Invocation::with_args(
+            RUN,
+            &serde_json::json!({ "action": "h1", "pane": pane }),
+        ))
+    };
+    let refused = skwir_core::permissions::as_agent(app.privacy(), run).unwrap_err();
+    assert!(
+        refused
+            .chain()
+            .any(<dyn std::error::Error + 'static>::is::<skwir_core::permissions::Refused>),
+        "{refused:#}"
+    );
+    // The user's own call runs there.
+    let Ok(Outcome::Clipboard { text, .. }) = run() else {
+        panic!("the user's call copies what it wrote");
+    };
+    assert!(text.trim_end().ends_with("secret"), "{text:?}");
+}
+
 /// An operation asked from the window is waited for on a thread of its
 /// own: no worker, and no remote's lane, is held while its program runs.
 #[cfg(unix)]
