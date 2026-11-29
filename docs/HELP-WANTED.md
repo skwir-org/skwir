@@ -161,6 +161,16 @@ start a program that is gone.
    Markdown document is drawn, wrapped and edited right, and a code
    file's line that starts with an Arabic comment keeps its `//` at the
    left. Compiled only (ADR-139, PORTING "10–15").
+15. **Show in Finder** (try). With Skwir chosen as the file viewer (the
+   guide's "macOS Show in Finder"), Show in Finder in another program
+   opens the file's folder in Skwir with the file selected, a package
+   (an `.app`) too, and a name with an accent in it or in its folder. The
+   eleven cases are checked by `just macos-reveal-check` (or
+   `python3 tools/package/macos-reveal-check.py --app skwir.app`),
+   against an app `just macos-dev` builds from the tree or one you
+   downloaded: it chooses its own copy of the app as the viewer for the
+   run and puts your choice back, and stops only its own copies. GitHub's
+   runners run it too; a Mac of yours says more (ADR-140, 7).
 
 ## Windows
 

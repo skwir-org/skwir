@@ -232,7 +232,9 @@ working in an area, also read that area's rules (see
     `skwir_core::system::under_wine` and say why the test passes there.
   - Windows code is tried under Wine (`just test-windows`: its own prefix
     and XDG folders, no display). What Wine cannot answer, and everything
-    for macOS, is compiled only, and says so where it is recorded.
+    for macOS but other programs' reveals (which GitHub's runners run in
+    an app of the tree, `macos-reveal.yml`), is compiled only, and says
+    so where it is recorded.
     `docs/PORTING.md` lists what is still Linux-only.
 - **Unsafe.** The workspace sets `unsafe_code = "warn"`, and `just lint`
   makes warnings errors. An exception needs a narrow `#[allow]` with a
@@ -714,6 +716,7 @@ just workers               build the Poppler, MuPDF, DjVuLibre, libheif, GStream
 just test-all / lint-all   every crate, workers included; lint-all adds check-cross
 just check-cross           clippy for Windows and macOS from Linux (ADR-035)
 just macos-sdk             Apple's macOS SDK, by xmac, for building for macOS (you accept Apple's licence)
+just macos-dev / macos-reveal-check   on a Mac: an app of this tree; other programs' reveals in it (ADR-140)
 just test-windows          the Windows build's tests under Wine (args go to nextest)
 just prune                 what no build uses any more, out of target/debug (--dry-run)
 just bench-check           generate bench-data/ on demand and enforce budgets

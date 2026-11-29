@@ -41,7 +41,7 @@ holds:
   run's two identifiers alone.
 
 Usage:
-    tools/package/macos-reveal-check.py --app target/package/macos-native/skwir.app
+    tools/package/macos-reveal-check.py --app target/package/macos-dev/skwir.app
     tools/package/macos-reveal-check.py --app PATH --case cold --timeout 60
     tools/package/macos-reveal-check.py --list
 

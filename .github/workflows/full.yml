@@ -111,3 +111,9 @@ jobs:
         # script, run through `sh`: Git's on Windows. It moves nothing there
         # nor on macOS, whose folders and trash are the system's.
         run: cargo nextest run --no-tests=pass
+
+  # What other programs' reveals do in Skwir on a Mac (ADR-140, 7), in
+  # the app built from this tree: the one macOS check that runs Skwir's
+  # window. A failure here is a finding as the native jobs' are.
+  macos-reveal:
+    uses: ./.github/workflows/macos-reveal.yml

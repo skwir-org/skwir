@@ -1,104 +1,127 @@
 name: macOS reveal
-
+# What other programs' reveals do in Skwir on a Mac (ADR-140, 7), on
+# GitHub's runners: nobody working on Skwir has a Mac. Run by hand, and
+# with the full checks (full.yml). The app is built from this tree
+# (tools/package/macos-dev.py), skwir alone: no helper takes part.
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Optional version for a downstream test release
-        required: false
-        type: string
-      verify:
-        description: Run the live AppKit integration checks after building
-        required: true
-        default: true
+      associations:
+        description: Also record what macOS does with folder defaults (changes the runners' own)
         type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      associations:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: macos-reveal-${{ github.ref }}
-  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  # As full.yml: no incremental sessions, line tables alone in debug builds.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
-  unix-regressions:
-    name: Shared file-opening rules on Linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  reveal:
+    name: Reveals on macOS 15
+    runs-on: macos-15
+    timeout-minutes: 90
     env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_TARGET_DIR: target/reveal-linux
-      CARGO_PROFILE_DEV_DEBUG: "0"
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@v7
-      - name: Pinned Rust
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Rust, as rust-toolchain.toml pins it
+        shell: bash
         run: |
+          test "$(uname -m)" = arm64
           channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$channel" --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # The crates' sources only: a target folder of a Mac's builds would
+      # take the repository's cache from the other workflows.
       - uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target/reveal-linux
-          key: reveal-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            reveal-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-
-      - run: cargo test --locked -p skwir-platform file_manager
+          key: macos-reveal-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: What a reveal opens and selects
+        run: cargo nextest run --locked -p skwir-platform -p skwir-core --no-tests=pass -E 'test(/file_manager|stat/)'
+      - name: The bundle's declarations
+        run: python3 -B -m unittest discover -s tools/package -p 'test_macos*.py'
+      - name: The app, from this tree
+        run: python3 tools/package/macos-dev.py
+      - name: Other programs' reveals, in the app
+        run: python3 tools/package/macos-reveal-check.py --app target/package/macos-dev/skwir.app
+      # ditto keeps what a bundle needs (modes, its signature); an
+      # artifact's own zip does not.
+      - name: The app, for the associations
+        if: inputs.associations
+        run: ditto -c -k --keepParent target/package/macos-dev/skwir.app target/package/macos-dev/skwir.zip
+      - uses: actions/upload-artifact@v7
+        if: inputs.associations
+        with:
+          name: skwir-macos-dev
+          path: target/package/macos-dev/skwir.zip
+          if-no-files-found: error
+          retention-days: 3
 
-  native:
-    runs-on: macos-15
-    timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_TARGET_DIR: target/macos-native
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      RELEASE_VERSION: ${{ inputs.version }}
-      MACOSX_DEPLOYMENT_TARGET: "12.0"
+  # What macOS does with a folder default (ADR-140, 7): observed, not
+  # checked; the system's refusals are results. It changes the runner's
+  # LaunchServices choices, so it refuses to run anywhere but here.
+  associations:
+    needs: reveal
+    if: inputs.associations
+    strategy:
+      fail-fast: false
+      matrix:
+        # xcode-27: GitHub's macOS 27, which actionlint 1.7.12 does not
+        # know yet; the author's runs ran there.
+        runner: [macos-15, xcode-27]
+    name: Folder defaults on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - name: Apple silicon and pinned Rust
+      - uses: actions/download-artifact@v8
+        with:
+          name: skwir-macos-dev
+          path: target/associations
+      - name: The app built by the reveal job
+        shell: bash
         run: |
+          set -euo pipefail
           test "$(uname -m)" = arm64
-          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$channel" --profile minimal --component rustfmt
-      - uses: actions/cache/restore@v5
-        id: cache
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target/macos-native
-          key: macos-reveal-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            macos-reveal-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-
-      - name: Folder and selection regressions
-        run: cargo test --locked -p skwir-platform file_manager
-      - name: Bundle declarations
-        run: python3 -B -m unittest discover -s tools/package -p 'test_macos*.py'
-      - name: Build and assemble the native app
-        run: python3 tools/package/macos-native.py --version "$RELEASE_VERSION"
-      - uses: actions/cache/save@v5
-        if: always() && steps.cache.outputs.cache-hit != 'true'
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target/macos-native
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Exercise the actual app through macOS
-        if: inputs.verify
-        run: python3 tools/package/macos-reveal-check.py --app target/package/macos-native/skwir.app
+          cd target/associations
+          ditto -x -k skwir.zip .
+          codesign --verify --strict skwir.app
+          skwir.app/Contents/MacOS/skwir --version
+      - name: Folder defaults and ordinary folder opens
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          python3 -u tools/package/macos-association-check.py \
+            --app target/associations/skwir.app \
+            --output target/associations/result.json \
+            2>&1 | tee target/associations/check.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: skwir-macos-reveal
+          name: folder-associations-${{ matrix.runner }}
           path: |
-            target/package/macos-native/*.zip
-            target/package/macos-native/*.sha256
-          if-no-files-found: error
+            target/associations/result.json
+            target/associations/check.log
+          if-no-files-found: warn

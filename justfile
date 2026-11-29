@@ -426,6 +426,19 @@ package-macos:
     tools/package/macos.sh
     tools/package/macos-check.sh
 
+# On a Mac: skwir.app of this tree, skwir alone built there, signed ad hoc,
+# into target/package/macos-dev, for the checks of what macOS asks of the
+# app. Not a release: no helper, no font of its own (`package-macos`).
+macos-dev *args:
+    python3 tools/package/macos-dev.py {{args}}
+
+# On a Mac: what other programs' reveals do in a skwir.app (ADR-140, 7),
+# eleven cases, each read back from the window. It chooses the app's copy
+# as NSFileViewer for the run and puts your choice back; it stops only its
+# own copies. GitHub's runners run it too (.github/workflows/macos-reveal.yml).
+macos-reveal-check app="target/package/macos-dev/skwir.app" *args:
+    python3 tools/package/macos-reveal-check.py --app {{app}} {{args}}
+
 # A portable x86-64 AppImage, and the same tree as a tarball, built in Ubuntu
 # 22.04 and checked in a separate runtime-only root; builds on NixOS too. Into
 # target/package/appimage.
