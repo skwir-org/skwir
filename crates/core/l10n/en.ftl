@@ -2526,6 +2526,9 @@ settings_read_only_link_apart = the { $file ->
 
 settings_record_needs_id = every record needs an id
 
+# A settings file's list holding two records written with one id (one copied by hand, say): the id, as written.
+settings_records_repeat_id = two records share the id { $id }: Settings gives the later one another, kept once the list is next changed there
+
 # The id is an identifier, as written.
 settings_records_share_id = two records share the id { $id }
 

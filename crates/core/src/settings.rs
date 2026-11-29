@@ -1870,8 +1870,11 @@ impl SettingSpec {
             );
             let mut table = toml::Table::new();
             if let Some(id) = id {
+                // A file's repeat (a record copied by hand) is read as it
+                // is, noted (`repeated_ids`): the dialog gives the later
+                // another id, which its next change of the list keeps.
                 anyhow::ensure!(
-                    ids.insert(id.to_owned()),
+                    ids.insert(id.to_owned()) || matches!(beside, Beside::File),
                     crate::words!(
                         settings_records_share_id = "two records share the id { $id }",
                         id = id,
@@ -2040,6 +2043,29 @@ impl SettingSpec {
             out.push(toml::Value::Table(table));
         }
         Ok(toml::Value::Array(out))
+    }
+
+    /// The ids a records setting's `value` holds more than once, each once,
+    /// in the order their repeats come: a file's (a record copied by hand),
+    /// which a check notes and the dialog takes apart.
+    pub fn repeated_ids(&self, value: &toml::Value) -> Vec<String> {
+        if self.kind != SettingKind::Records {
+            return Vec::new();
+        }
+        let (mut seen, mut said) = (BTreeSet::new(), BTreeSet::new());
+        let mut repeated = Vec::new();
+        for id in value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|record| record.get("id")?.as_str())
+            .filter(|id| !id.is_empty())
+        {
+            if !seen.insert(id) && said.insert(id) {
+                repeated.push(id.to_owned());
+            }
+        }
+        repeated
     }
 
     /// Whether `value`, read from a file rather than typed, is one this
@@ -3622,6 +3648,17 @@ impl Settings {
                         ));
                     } else if let Err(error) = spec.check(value) {
                         checked.problems.push((key, Words::of_error(error)));
+                    } else {
+                        for id in spec.repeated_ids(value) {
+                            checked.notes.push((
+                                key.clone(),
+                                crate::words!(
+                                    settings_records_repeat_id = "two records share the id { $id }: Settings gives the later one another, kept once the list is next changed there",
+                                    id = id,
+                                    note = "A settings file's list holding two records written with one id (one copied by hand, say): the id, as written."
+                                ),
+                            ));
+                        }
                     }
                     continue;
                 }

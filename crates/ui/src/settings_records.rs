@@ -171,7 +171,45 @@ fn inset_row(theme: &Theme, first: bool) -> gpui::Div {
 
 /// The records a setting's editor text holds.
 pub(crate) fn records(text: &str) -> Vec<Record> {
-    serde_json::from_str(text).unwrap_or_default()
+    let mut list: Vec<Record> = serde_json::from_str(text).unwrap_or_default();
+    own_ids(&mut list);
+    list
+}
+
+/// A later record of an id another holds already (one copied by hand in
+/// the settings file) given one of its own, `id-n`, the same at every
+/// read of one text: Edit and Remove act on the row they are pressed on,
+/// and the list's next change keeps it (`settings.check` notes the
+/// repeat, `SettingSpec::repeated_ids`).
+fn own_ids(list: &mut [Record]) {
+    let id_of = |record: &Record| {
+        record
+            .get("id")
+            .and_then(|v| v.as_str())
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    };
+    let mut taken: std::collections::HashSet<String> = list.iter().filter_map(id_of).collect();
+    if taken.len() == list.iter().filter_map(id_of).count() {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (at, record) in list.iter_mut().enumerate() {
+        let Some(id) = id_of(record) else {
+            continue;
+        };
+        if seen.insert(id.clone()) {
+            continue;
+        }
+        // One of more candidates than ids taken is free.
+        let own = (at..=at + taken.len())
+            .map(|n| format!("{id}-{n}"))
+            .find(|own| !taken.contains(own))
+            .unwrap_or_default();
+        taken.insert(own.clone());
+        seen.insert(own.clone());
+        record.insert("id".into(), own.into());
+    }
 }
 
 /// What an owner keeping a list elsewhere says of it beside its records
@@ -2221,7 +2259,7 @@ fn examples_said(examples: Option<&Vec<Words>>) -> Words {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, Record, Shape, lines, moved, put_in, said_answer, stepped};
+    use super::{Line, Record, Shape, lines, moved, put_in, records, said_answer, stepped};
 
     /// What an owner says beside its records (ADR-150, 6): its groups in
     /// order, a group's switch and a record's tick, the note under it.
@@ -2378,6 +2416,33 @@ mod tests {
         // Nothing beyond the list.
         assert!(moved(&list, 4, 0).is_none());
         assert!(moved(&list, 0, 5).is_none());
+    }
+
+    /// A record copied by hand in the file, its id with it, is given one
+    /// of its own when read, the same at every read, never one another
+    /// holds: what Edit and Remove are pressed on is that row alone.
+    #[test]
+    fn a_record_copied_with_its_id_is_given_its_own() {
+        let text = r#"[{"id":"a","name":"A"},{"id":"a","name":"copy"},{"id":"a-1","name":"B"},{"name":"none"}]"#;
+        let ids = |list: &[Record]| -> Vec<Option<String>> {
+            list.iter()
+                .map(|r| r.get("id").and_then(|v| v.as_str()).map(str::to_owned))
+                .collect()
+        };
+        let read = records(text);
+        assert_eq!(
+            ids(&read),
+            [
+                Some("a".into()),
+                Some("a-2".into()),
+                Some("a-1".into()),
+                None
+            ]
+        );
+        assert_eq!(read[1]["name"], "copy");
+        assert_eq!(ids(&records(text)), ids(&read), "the same at every read");
+        let alone = r#"[{"id":"a"},{"id":"b"}]"#;
+        assert_eq!(ids(&records(alone)), [Some("a".into()), Some("b".into())]);
     }
 
     /// A record kept once the keyring answered goes into the list as it

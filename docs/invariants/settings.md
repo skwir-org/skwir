@@ -24,7 +24,11 @@ the reasoning.
   `path`, `command`; `records` for a list the user
   builds in the dialog (tile servers: a record needs an id in the dialog,
   which edits it by it; a file's may leave it out, as what reads records
-  does), or one Skwir starts filled (`starting_with`: its records' ids
+  does, or repeat one, a record copied by hand: read and noted by
+  `settings.check` (`SettingSpec::repeated_ids`), the dialog gives the
+  later an id of its own, the same at every read, kept at the list's
+  next change, while one the list is changed to is refused), or one
+  Skwir starts filled (`starting_with`: its records' ids
   their places, `1`, `2`…; a preference, which Revert and Reset all give
   back, changed by its records, never by their ids,
   `SettingSpec::records_changed`; one built from nothing is the user's

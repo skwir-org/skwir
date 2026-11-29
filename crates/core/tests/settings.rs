@@ -977,23 +977,82 @@ fn records_are_checked_field_by_field_and_never_hold_a_secret() {
     assert!(refused(r#"[{"id":"a","name":"x"},{"id":"a","name":"y"}]"#).contains("share"));
     assert!(refused(r#"[{"name":"x"}]"#).contains("id"));
     // A file's records may leave their ids out, as what reads them does
-    // (Home Manager's shortcuts, private folders); two that share one
-    // still do not.
+    // (Home Manager's shortcuts, private folders); two that share one are
+    // read, noted by the settings' check and taken apart by the dialog
+    // (`a_file_s_repeated_id_is_noted_and_a_change_repeating_it_refused`).
     let file = |text: &str| {
         let table: toml::Table = format!("servers = {text}").parse().unwrap();
         spec.check(&table["servers"])
     };
     file(r#"[{ name = "x" }, { name = "It's y" }]"#).unwrap();
-    assert!(
-        file(r#"[{ id = "a", name = "x" }, { id = "a", name = "y" }]"#)
-            .unwrap_err()
-            .to_string()
-            .contains("share")
-    );
+    file(r#"[{ id = "a", name = "x" }, { id = "a", name = "y" }]"#).unwrap();
     assert!(refused(r#"[{"id":"a","name":"x","key":"hunter2"}]"#).contains("keyring"));
     assert!(refused(r#"[{"id":"a","name":"x","headers":[["","v"]]}]"#).contains("needs a name"));
     // Nothing is a list of nothing.
     assert_eq!(spec.parse("").unwrap(), toml::Value::Array(Vec::new()));
+}
+
+/// Two records of one id in a file (one copied by hand) are read and
+/// noted, never refused there: the dialog gives the later its own id, and
+/// a change of the list that still repeats one is refused.
+#[test]
+fn a_file_s_repeated_id_is_noted_and_a_change_repeating_it_refused() {
+    use skwir_core::settings::{RecordField, SettingSpec};
+    let (_tmp, app, _plugin) = fixture(None);
+    app.settings.declare(SettingSpec::records(
+        "sample.servers",
+        Words::as_written("Servers"),
+        "",
+        Words::as_written("Add server"),
+        vec![RecordField::text(
+            "name",
+            Words::as_written("Name"),
+            Words::as_written(""),
+            Words::as_written(""),
+        )],
+    ));
+    let table: toml::Table = r#"
+        [sample]
+        servers = [{ id = "a", name = "A" }, { id = "a", name = "copy" }, { id = "b", name = "B" }]
+    "#
+    .parse()
+    .unwrap();
+    let checked = app.settings.check(&table, &["sample".to_owned()]);
+    assert!(
+        !checked
+            .problems
+            .iter()
+            .any(|(key, _)| key == "sample.servers"),
+        "{:?}",
+        checked.problems
+    );
+    let noted: Vec<String> = checked
+        .notes
+        .iter()
+        .filter(|(key, _)| key == "sample.servers")
+        .map(|(_, note)| note.english())
+        .collect();
+    assert_eq!(noted.len(), 1, "{noted:?}");
+    assert!(noted[0].contains("share the id a"), "{noted:?}");
+    let spec = app.settings.spec("sample.servers").unwrap();
+    assert_eq!(spec.repeated_ids(&table["sample"]["servers"]), ["a"]);
+    let stored = &table["sample"]["servers"];
+    assert!(
+        spec.parse_over(
+            r#"[{"id":"a","name":"A"},{"id":"a","name":"copy"}]"#,
+            Some(stored)
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("share the id")
+    );
+    assert!(
+        spec.parse_over(
+            r#"[{"id":"a","name":"A"},{"id":"a-1","name":"copy"}]"#,
+            Some(stored)
+        )
+        .is_ok()
+    );
 }
 
 #[test]

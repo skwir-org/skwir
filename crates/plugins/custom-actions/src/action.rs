@@ -310,13 +310,11 @@ pub fn read_all(value: Option<&toml::Value>) -> Vec<Action> {
 }
 
 /// The list's own check (`SettingSpec::validate_with`): every action reads,
-/// no two have one id (a menu's item, a key and an agent name an action
-/// by it), and no two say the same in one menu (their name and submenu).
+/// and no two say the same in one menu (their name and submenu). Two of
+/// one id are core's: refused where the list is changed, noted in a file,
+/// the later given its own by the dialog (`SettingSpec::repeated_ids`).
 pub fn check(value: &toml::Value) -> anyhow::Result<()> {
-    let (mut seen, mut ids) = (
-        std::collections::HashSet::new(),
-        std::collections::HashSet::new(),
-    );
+    let mut seen = std::collections::HashSet::new();
     for record in value
         .as_array()
         .into_iter()
@@ -325,15 +323,6 @@ pub fn check(value: &toml::Value) -> anyhow::Result<()> {
     {
         match Action::read(record) {
             Ok(action) => {
-                anyhow::ensure!(
-                    ids.insert(action.id.clone()),
-                    words!(
-                        custom_actions_same_id =
-                            "two actions have the id { $id }: give one of them another",
-                        id = skwir_core::words::Name(action.id.clone()),
-                        note = "An error in the settings file's list of custom actions: two records were written with the same id (copied, say). id: what names them, as written."
-                    )
-                );
                 let said = (action.submenu.clone(), action.label.to_lowercase());
                 anyhow::ensure!(
                     seen.insert(said),
@@ -419,14 +408,15 @@ mod tests {
         assert_eq!(read(&[("runs", "teleport")]).unwrap_err(), "newer");
     }
 
+    /// Two of one id (one copied by hand) are core's to note and the
+    /// dialog's to take apart; read, the first is kept.
     #[test]
-    fn two_actions_of_one_id_are_refused_and_the_first_kept() {
+    fn two_actions_of_one_id_keep_the_first() {
         let list = toml::Value::Array(vec![
             toml::Value::Table(record(&[])),
             toml::Value::Table(record(&[("label", "Open in Code too")])),
         ]);
-        let error = check(&list).unwrap_err().to_string();
-        assert!(error.contains("have the id"), "{error}");
+        assert!(check(&list).is_ok());
         let read = read_all(Some(&list));
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].label, "Open in Code");
