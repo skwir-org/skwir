@@ -2009,8 +2009,7 @@ impl SettingSpec {
                             == Some(chosen);
                         anyhow::ensure!(
                             choices.iter().any(|c| c.value == chosen)
-                                || (!chosen.is_empty()
-                                    && (matches!(beside, Beside::File) || kept)),
+                                || (!chosen.is_empty() && (matches!(beside, Beside::File) || kept)),
                             crate::words!(
                                 settings_field_choice = "{ $title } is one of { $choices }",
                                 title = title(),
