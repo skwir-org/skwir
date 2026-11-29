@@ -42,6 +42,20 @@ around the views is in [shell.md](shell.md).
   name, `Pictured::named`), its icon looked up in the window's
   `IconCache` and asked for once the rows are built. Never a glyph of
   its own for a folder or a link.
+- **A folder that is a place is drawn as its place** (issue #20), in
+  every view and dialog, as its tab is: Downloads with its place's
+  `folder-download`, Home with `user-home`, a drive's mount point as the
+  drive, a server's as a server; where the theme or the system has no
+  such icon, as a folder (`Want::Place`). The places say which folders:
+  the window keeps their icons by folder (`icons::PlaceIcons`, read
+  again only when the registry's places change,
+  `IconCache::follow_places`), asked once per folder drawn; a place kept
+  with a filter (ADR-109) names no folder, and a bookmark's plain folder
+  says nothing more. A link that is a place (a user folder on another
+  disk) is drawn as its own, else a link to one as that, with its link's
+  mark. A dialog's picture, read on a worker, looks its place up as it
+  is drawn (`Pictured`). Never a list of folders or of icon names in a
+  view: with the places plugin off, a folder is a folder.
 - **One way to say each kind of thing about an entry**, in every view:
   - *What the file is* is a mark on its picture (`icons::marked`,
     `icons::Marks`), whatever the view: a link (leading nowhere, in the

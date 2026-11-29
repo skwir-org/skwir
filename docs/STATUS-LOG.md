@@ -25468,3 +25468,45 @@ was refused by the system, nothing written; the usage limit stopped
 every agent mid-step once, and a reboot (the machine had slowed to a
 stop) ended the in-process agents, whose last steps were finished from
 the tree.
+
+## 2026-11-29: a folder that is a place is drawn as its place (issue #20)
+
+Issue #20 asked for the user folders' icons (`folder-download`,
+`folder-pictures`…) in the views, as the sidebar draws them. The views
+asked the theme for a folder's icon for every folder (`Want::of_entry`);
+only the sidebar, the tabs (`sync_tab_labels`, by the registry's places)
+and the Folders pane's roots (`keys::ICON`) drew a place's. The user
+chose every folder that is a place over a list of the user folders, and
+a link to one drawn as it.
+
+**Built:** `icons::PlaceIcons`, the places' icons by folder: a place that
+stands for its folder (`is_its_location`), with an icon other than the
+plain `folder`, the first of a folder's places winning as a tab's. The
+window's `IconCache` reads it again at each sync only when the places'
+revision moved (`follow_places`). `Want::Place` is a place's icon, else
+the theme's folder (on macOS and Windows the system's picture by
+`system_icons::for_name`, else its folder): the roots' and every folder
+found there, by its own path, then a link's target. A dialog's
+`Pictured`, read on a worker, keeps its folder's paths and looks its
+place up when drawn. `Shell::look` reads a folder's path once, for its
+icon and its row. Rule in `docs/invariants/views.md`.
+
+**Seen in a window** (debug build on Xvfb, scratch XDG folders and home
+with a `user-dirs.dirs`, Papirus-Dark from nixpkgs): in the grid, the
+list, the columns view and the Folders pane, the eight user folders with
+their Papirus icons, two other folders plain, a link to Downloads with
+Downloads' icon and its link mark, and the home folder with `user-home`
+in the columns view's parent column. In `/`, `home` and `boot`, mount
+points of the machine's volumes, are drawn as drives (`/boot` is a place
+the sidebar offers hidden).
+
+**Checked:** `just lint`; skwir-ui's tests, 873 passed, four of them new
+(the map and what wins, a folder, a link to one and a link that is one,
+a dialog's picture, following the places, a place the theme has no icon
+for drawn as a folder); `just check-cross`; skwir-ui's clippy for macOS
+in `tools/package/macos.sh`'s environment, which `check-macos` leaves
+out, passed too.
+
+**Not checked:** a dialog's picture in a window (its lookup is
+unit-tested); macOS and Windows (compiled only); the reporter has not
+tried it.

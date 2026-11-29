@@ -2433,6 +2433,18 @@ attributes as streams counts as the system's too, so a stray `._x`
 there is skipped by a folder copy (R3A-3); counting such a share
 native, macFUSE never, needs a Mac to check smbfs's fallback.
 
+**A folder that is a place, drawn as its place** (2026-11-29, issue
+#20): the views drew every folder with the plain folder icon, Downloads
+and Pictures alike, where the sidebar and the tabs drew their places'.
+A folder that is a place is now drawn with its place's icon in every
+view, the Folders pane and the dialogs, as its tab is
+(`icons::PlaceIcons`, `docs/invariants/views.md`): the user folders and
+Home, a drive's or a server's mount point too; a link that is one, or
+leads to one, with its link's mark; a folder's icon where the theme has
+none. Left: on macOS and Windows a user folder is drawn with the
+system's picture of it, by its path (`system_icons::for_name`),
+compiled only; the reporter has not tried it.
+
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095); [Grammars and
 printing](#grammars-and-printing) (2026-10-31); skwird's steps (ADR-050); the desktop's colors on macOS and Windows (step E); Phase 5b

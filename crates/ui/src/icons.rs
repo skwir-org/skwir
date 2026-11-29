@@ -40,6 +40,7 @@ use gpui::{
     AnyElement, Asset, AssetSource, Hsla, ImageCacheError, ImageSource, RenderImage, SharedString,
     Window, div, img, prelude::*, px, svg,
 };
+use skwir_core::registry::{self, Contributions};
 use skwir_core::thumbs::Image;
 use skwir_core::words::{Size, Words};
 use skwir_core::{App, Entry, words};
@@ -326,28 +327,97 @@ enum Want {
     /// A MIME type's icon; the empty type is the unknown file.
     Mime(String),
     Folder,
+    /// A folder that is a place, by its place's icon name
+    /// (`folder-download`, `drive-removable-media`): that icon, else a
+    /// folder's where the theme or the system has none.
+    Place(Arc<str>),
     /// What the system draws itself, where it does: a file's by its
     /// extension or its path.
     System(SystemIcon),
 }
 
+/// The icons of the places that are folders, by their folder: what a
+/// folder that is a place is drawn with in every view and dialog, as its
+/// tab draws it (`tabs::themed`). Built again only when the places change
+/// (`IconCache::follow_places`); asked once per folder drawn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlaceIcons(Arc<HashMap<PathBuf, Arc<str>>>);
+
+impl PlaceIcons {
+    /// Of `places`, in their order: a place that stands for its folder
+    /// (`Place::is_its_location`: a saved one, of a filter, does not), its
+    /// icon, the first of a folder's places winning, as a tab's. A plain
+    /// folder's icon (a bookmark's) is left out, saying nothing more than
+    /// a folder's, so it never hides another place's of the same folder.
+    pub fn of(places: &[registry::Place]) -> Self {
+        let mut by_folder = HashMap::new();
+        for place in places {
+            let Some(icon) = place.icon.as_deref() else {
+                continue;
+            };
+            if icon == "folder" || !place.is_its_location() {
+                continue;
+            }
+            if let Some(folder) = place.location.path() {
+                by_folder.entry(folder).or_insert_with(|| Arc::from(icon));
+            }
+        }
+        PlaceIcons(Arc::new(by_folder))
+    }
+
+    /// The icon of the place at `folder`.
+    fn at(&self, folder: &Path) -> Option<Arc<str>> {
+        self.0.get(folder).cloned()
+    }
+
+    /// The icon of the place `e`, a folder at `path`, is (`of_paths`).
+    fn of_folder(&self, e: &Entry, path: Option<&Path>) -> Option<Arc<str>> {
+        if !e.is_dir() || self.0.is_empty() {
+            return None;
+        }
+        self.of_paths(path, leads_to(e))
+    }
+
+    /// The icon of the place at `own`, else at `leads_to`: a link that is
+    /// a place itself (a user folder linked to another disk) is drawn as
+    /// its place, else as the place it leads to, with its link's mark
+    /// (`Link::of`).
+    fn of_paths(&self, own: Option<&Path>, leads_to: Option<&Path>) -> Option<Arc<str>> {
+        own.and_then(|own| self.at(own))
+            .or_else(|| leads_to.and_then(|to| self.at(to)))
+    }
+}
+
+/// Where the link `e` leads, resolved; `None` for what is no link.
+fn leads_to(e: &Entry) -> Option<&Path> {
+    e.target.as_ref()?.path.as_deref()
+}
+
 impl Want {
-    /// What an entry's icon is looked up by: the folder or the type it is
-    /// shown as (`mime::of_entry`: a link's is what it leads to's); on a
-    /// system that draws its own, its extension's, or its own (an
-    /// application, a shortcut), read from the file at `path`, which is
-    /// asked for only then.
-    fn of_entry(e: &Entry, path: impl FnOnce() -> Option<PathBuf>) -> Want {
+    /// What an entry's icon is looked up by: its place's for a place (a
+    /// root of the Folders pane, by its own key; a folder that is one, by
+    /// `places`), else the folder or the type it is shown as
+    /// (`mime::of_entry`: a link's is what it leads to's); on a system
+    /// that draws its own, its extension's, or its own (an application, a
+    /// shortcut). The file at `path` is asked for only where that or a
+    /// place needs it.
+    fn of_entry(e: &Entry, path: impl FnOnce() -> Option<PathBuf>, places: &PlaceIcons) -> Want {
         // A place drawn as its place is (a root of the Folders pane).
         if let Some(icon) = e
             .metadata
             .value(skwir_core::entry::keys::ICON)
             .and_then(skwir_core::Value::as_str)
         {
-            return Want::Named(icon.to_owned());
+            return Want::Place(Arc::from(icon));
+        }
+        let path = (system_icons::AVAILABLE || (e.is_dir() && !places.0.is_empty()))
+            .then(path)
+            .flatten();
+        if let Some(icon) = places.of_folder(e, path.as_deref()) {
+            return Want::Place(icon);
         }
         if system_icons::AVAILABLE {
-            return Want::System(match path() {
+            return Want::System(match path {
                 Some(path) => system_icons::for_file(&path, e.type_name(), e.is_dir()),
                 None if e.is_dir() => SystemIcon::Folder,
                 None => system_icons::by_extension(e.type_name()),
@@ -381,7 +451,11 @@ fn resolve(want: &Want, size: u16) -> Option<Pic> {
             system_icons::for_name(name).and_then(system)
         }
         Want::Folder if system_icons::AVAILABLE => system(SystemIcon::Folder),
+        Want::Place(name) if system_icons::AVAILABLE => {
+            system(system_icons::for_name(name).unwrap_or(SystemIcon::Folder))
+        }
         Want::Named(name) => theme(lookup_named(name, size)),
+        Want::Place(name) => theme(lookup_named(name, size).or_else(|| icons::folder(size))),
         Want::Folder => theme(icons::folder(size)),
         Want::Mime(m) if m.is_empty() => theme(icons::unknown(size)),
         Want::Mime(m) => theme(icons::for_mime(&mime::Mime(m.clone()), size)),
@@ -420,6 +494,10 @@ pub struct IconCache {
     theme: Option<String>,
     /// Files' own icons, the most drawn lately.
     own: OwnIcons,
+    /// The places that are folders, and the places' revision they were
+    /// read at (`follow_places`).
+    places: PlaceIcons,
+    places_revision: Option<u64>,
 }
 
 /// How many files' own icons are kept beyond what the last two frames
@@ -556,6 +634,11 @@ impl IconCache {
                 }
                 other => other,
             },
+            // Found by name; one the theme lacks is a folder's, which the
+            // worker finds.
+            Want::Place(name) if !system_icons::AVAILABLE => {
+                icons::try_cached(name, size).filter(Option::is_some)
+            }
             _ => None,
         };
         // What a file is, is known once a worker read it.
@@ -589,7 +672,7 @@ impl IconCache {
         path: impl FnOnce() -> Option<PathBuf>,
         size: u16,
     ) -> Option<Pic> {
-        self.lookup(Want::of_entry(e, path), size)
+        self.lookup(Want::of_entry(e, path, &self.places), size)
     }
 
     /// The icon `for_entry` gives, as pixels `side` wide, in `ink`: what
@@ -602,7 +685,7 @@ impl IconCache {
         ink: Ink,
     ) -> IconPixels {
         IconPixels {
-            want: Want::of_entry(e, path),
+            want: Want::of_entry(e, path, &self.places),
             side,
             ink,
             theme: self.theme.clone(),
@@ -611,6 +694,19 @@ impl IconCache {
 
     pub fn folder(&mut self, size: u16) -> Option<Pic> {
         self.lookup(Want::Folder, size)
+    }
+
+    /// Follow `places` (the registry's): a folder that is one is drawn
+    /// with its icon (`PlaceIcons`). Read again only when they changed;
+    /// no I/O, so called at each sync.
+    pub fn follow_places(&mut self, places: &Contributions<registry::Place>) {
+        // Read before them: a change while they are read is read again.
+        let revision = places.revision();
+        if self.places_revision == Some(revision) {
+            return;
+        }
+        self.places_revision = Some(revision);
+        self.places = PlaceIcons::of(&places.all());
     }
 
     /// The icon of a file by its name: its type's, the unknown-file icon
@@ -1461,6 +1557,10 @@ pub fn entry_picture(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pictured {
     want: Want,
+    /// A folder's path, and where it leads for a link: where its place
+    /// is looked for as it is drawn, the window's places at hand
+    /// (`PlaceIcons::of_paths`).
+    folder: Option<(PathBuf, Option<PathBuf>)>,
     is_dir: bool,
     link: Link,
     hidden: bool,
@@ -1470,8 +1570,11 @@ impl Pictured {
     /// `e` as the views picture it, its file at `path` (read where the
     /// system draws a file's own icon: an application, a shortcut).
     pub fn of(e: &Entry, path: &Path) -> Self {
+        let want = Want::of_entry(e, || Some(path.to_path_buf()), &PlaceIcons::default());
         Pictured {
-            want: Want::of_entry(e, || Some(path.to_path_buf())),
+            folder: (e.is_dir() && !matches!(want, Want::Place(_)))
+                .then(|| (path.to_path_buf(), leads_to(e).map(Path::to_path_buf))),
+            want,
             is_dir: e.is_dir(),
             link: Link::of(e),
             hidden: e.hidden_unsaid(),
@@ -1487,6 +1590,7 @@ impl Pictured {
             } else {
                 Want::for_name(name)
             },
+            folder: None,
             is_dir: folder,
             link: Link::None,
             hidden: false,
@@ -1511,7 +1615,12 @@ impl Pictured {
         size: u16,
         theme: &crate::theme::Theme,
     ) -> AnyElement {
-        let icon = icons.lookup(self.want.clone(), size);
+        let place = self.folder.as_ref().and_then(|(own, leads_to)| {
+            icons
+                .places
+                .of_paths(Some(own.as_path()), leads_to.as_deref())
+        });
+        let icon = icons.lookup(place.map_or_else(|| self.want.clone(), Want::Place), size);
         let marks = Marks {
             mark: Mark::Link(self.link),
             hidden: self.hidden,
@@ -1536,8 +1645,8 @@ pub fn themed(pic: &Pic, size: f32, ink: Ink) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::{
-        APP_ICON, IconCache, Ink, OWN_KEPT, OwnIcons, Pic, SystemIcon, Want, is_svg, is_symbolic,
-        preloaded, raster_side, tint,
+        APP_ICON, IconCache, Ink, OWN_KEPT, OwnIcons, Pic, Pictured, PlaceIcons, SystemIcon, Want,
+        is_svg, is_symbolic, preloaded, raster_side, tint,
     };
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -1847,5 +1956,193 @@ mod tests {
             "/icons/hicolor/16x16/places/folder.png"
         )));
         assert!(!is_symbolic(Path::new("/icons/x/symbolic-folder.svg")));
+    }
+
+    /// Places at synthetic folders: a bookmark's plain folder before
+    /// Pictures' own icon, two places of Downloads, a saved filter's and
+    /// the trash, which name no folder of their own.
+    fn places_at(home: &Path) -> Vec<skwir_core::registry::Place> {
+        use skwir_core::Location;
+        use skwir_core::registry::{Opens, Place};
+        let place = |icon: &str, location: Location| {
+            Place::new(
+                "places",
+                skwir_core::words::Words::as_written("a place"),
+                icon,
+                location,
+            )
+        };
+        vec![
+            place("folder", Location::from_path(home.join("Pictures"))),
+            place(
+                "folder-download",
+                Location::from_path(home.join("Downloads")),
+            ),
+            place(
+                "folder-pictures",
+                Location::from_path(home.join("Pictures")),
+            ),
+            place(
+                "drive-removable-media",
+                Location::from_path(home.join("Downloads")),
+            ),
+            Place {
+                opens: Opens::AsKept(Some("type:image".into())),
+                ..place(
+                    "folder-saved-search",
+                    Location::from_path(home.join("Saved")),
+                )
+            },
+            place("user-trash", Location::parse("trash:")),
+        ]
+    }
+
+    fn folder_at(path: &Path, ino: u64) -> skwir_core::Entry {
+        use skwir_core::{Entry, EntryId, EntryKind, FileId};
+        Entry::new(
+            EntryId::at_path(FileId::new(1, ino), path),
+            path.file_name().unwrap(),
+            EntryKind::Directory,
+        )
+    }
+
+    /// A link at `path` to the folder at `to`.
+    fn link_at(path: &Path, to: &Path) -> skwir_core::Entry {
+        use skwir_core::{Entry, EntryId, EntryKind, FileId, LinkTarget};
+        let mut link = Entry::new(
+            EntryId::at_path(FileId::new(1, 90), path),
+            path.file_name().unwrap(),
+            EntryKind::Symlink,
+        );
+        link.target = Some(LinkTarget {
+            kind: EntryKind::Directory,
+            id: FileId::new(1, 91),
+            path: Some(to.to_path_buf()),
+        });
+        link
+    }
+
+    /// A folder that is a place is drawn with its place's icon, as its
+    /// tab is (issue #20), the first of its places winning; a bookmark's
+    /// plain folder hides no other's, and what stands for no folder of its
+    /// own (a saved filter, the trash) draws none.
+    #[test]
+    fn a_folder_that_is_a_place_is_drawn_as_its_place() {
+        let home = std::env::temp_dir().join("skwir-places home");
+        let places = PlaceIcons::of(&places_at(&home));
+        assert_eq!(places.0.len(), 2, "{places:?}");
+        let want = |e: &skwir_core::Entry, path: &Path| {
+            Want::of_entry(e, || Some(path.to_path_buf()), &places)
+        };
+        let place = |icon: &str| Want::Place(Arc::from(icon));
+
+        let downloads = home.join("Downloads");
+        assert_eq!(
+            want(&folder_at(&downloads, 2), &downloads),
+            place("folder-download")
+        );
+        let pictures = home.join("Pictures");
+        assert_eq!(
+            want(&folder_at(&pictures, 3), &pictures),
+            place("folder-pictures")
+        );
+        let saved = home.join("Saved");
+        assert!(!matches!(
+            want(&folder_at(&saved, 4), &saved),
+            Want::Place(_)
+        ));
+        let other = home.join("Projects");
+        assert!(!matches!(
+            want(&folder_at(&other, 5), &other),
+            Want::Place(_)
+        ));
+        // A file at a place's folder is no folder.
+        let file = skwir_core::Entry::new(
+            skwir_core::EntryId::at_path(skwir_core::FileId::new(1, 6), &downloads),
+            "Downloads",
+            skwir_core::EntryKind::File,
+        );
+        assert!(!matches!(want(&file, &downloads), Want::Place(_)));
+
+        // A link leading to a place is drawn as it; a link that is a place
+        // (a user folder on another disk) as its own.
+        let elsewhere = home.join("To downloads");
+        assert_eq!(
+            want(&link_at(&elsewhere, &downloads), &elsewhere),
+            place("folder-download")
+        );
+        let disk = std::env::temp_dir()
+            .join("skwir-places disk")
+            .join("Pictures");
+        assert_eq!(
+            want(&link_at(&pictures, &disk), &pictures),
+            place("folder-pictures")
+        );
+
+        // A root of the Folders pane is drawn by its own key, places or not.
+        let mut root = folder_at(&home, 7);
+        root.metadata.set(
+            skwir_core::entry::keys::ICON,
+            skwir_core::Value::Text("user-home".into()),
+            skwir_core::Provenance::Plugin {
+                name: "core".into(),
+            },
+        );
+        assert_eq!(
+            Want::of_entry(&root, || None, &PlaceIcons::default()),
+            place("user-home")
+        );
+    }
+
+    /// A dialog's picture, read on a worker without the places, finds
+    /// its folder's place as it is drawn, with the window's.
+    #[test]
+    fn a_dialogs_folder_finds_its_place_as_it_is_drawn() {
+        let home = std::env::temp_dir().join("skwir-places home");
+        let places = PlaceIcons::of(&places_at(&home));
+        let downloads = home.join("Downloads");
+        let read = Pictured::of(&folder_at(&downloads, 2), &downloads);
+        let (own, leads_to) = read.folder.clone().unwrap();
+        assert_eq!(
+            places.of_paths(Some(&own), leads_to.as_deref()),
+            Some(Arc::from("folder-download"))
+        );
+        let elsewhere = home.join("To downloads");
+        let link = Pictured::of(&link_at(&elsewhere, &downloads), &elsewhere);
+        let (own, leads_to) = link.folder.clone().unwrap();
+        assert_eq!(
+            places.of_paths(Some(&own), leads_to.as_deref()),
+            Some(Arc::from("folder-download"))
+        );
+        assert_eq!(link.link, super::Link::of(&link_at(&elsewhere, &downloads)));
+    }
+
+    /// The places are read again when they change, and only then.
+    #[test]
+    fn the_icons_follow_the_places() {
+        let home = std::env::temp_dir().join("skwir-places home");
+        let registry: skwir_core::registry::Contributions<skwir_core::registry::Place> =
+            skwir_core::registry::Contributions::default();
+        let mut icons = IconCache::default();
+        icons.follow_places(&registry);
+        assert_eq!(icons.places, PlaceIcons::default());
+        for place in places_at(&home) {
+            registry.add("places", place);
+        }
+        icons.follow_places(&registry);
+        assert_eq!(icons.places, PlaceIcons::of(&places_at(&home)));
+        let read = Arc::clone(&icons.places.0);
+        icons.follow_places(&registry);
+        assert!(Arc::ptr_eq(&read, &icons.places.0), "not read again");
+    }
+
+    /// A place the theme, or the system, has no icon for is drawn as a
+    /// folder.
+    #[test]
+    fn a_place_with_no_icon_of_its_own_is_drawn_as_a_folder() {
+        assert_eq!(
+            super::resolve(&Want::Place(Arc::from("skwir-test-no-such-place")), 48),
+            super::resolve(&Want::Folder, 48)
+        );
     }
 }

@@ -4919,6 +4919,8 @@ impl Shell {
         let t0 = Instant::now();
         self.sync_views();
         self.sync_place_views();
+        // A folder that is a place is drawn as its place (`PlaceIcons`).
+        self.icons.follow_places(&self.app.registry.places);
         self.sync_keymap(cx);
         // What the program took from the core for this window
         // (`finishing::deliver`).

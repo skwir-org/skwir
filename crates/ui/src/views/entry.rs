@@ -167,6 +167,8 @@ impl Shell {
     /// Under the caller's lock: `pane` is read from it.
     pub fn look(&mut self, pane: &Pane, id: EntryId, icon_px: u16) -> Option<Look> {
         let e = pane.drawn_entry(id)?;
+        // A folder's path, read once: its icon's place and its own.
+        let folder = if e.is_dir() { pane.path_of(id) } else { None };
         let place = pane.location_of(id).map(|place| {
             let tag = e
                 .metadata
@@ -185,7 +187,17 @@ impl Shell {
             only_leads: pane.only_leads(id),
             untaken: pane.untaken(id),
             hidden: e.hidden_unsaid(),
-            icon: self.icons.for_entry(e, || pane.path_of(id), icon_px),
+            icon: self.icons.for_entry(
+                e,
+                || {
+                    if e.is_dir() {
+                        folder.clone()
+                    } else {
+                        pane.path_of(id)
+                    }
+                },
+                icon_px,
+            ),
             link: icons::Link::of(e),
             tags: crate::tags::entry_tags(
                 e,
@@ -199,7 +211,7 @@ impl Shell {
                 .and_then(skwir_core::Value::as_u64),
             ring: self.ring_of(e),
             place,
-            path: if e.is_dir() { pane.path_of(id) } else { None },
+            path: folder,
             plays: self.plays(&e.name, || pane.path_of(id)),
             vcs: skwir_core::vcs::State::of(e),
             writing: matches!(
