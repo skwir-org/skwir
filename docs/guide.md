@@ -1054,7 +1054,8 @@ tools, each with a switch on the Plugins page. A plugin is on when its
 group's switch and its own switch both are: a group turned off keeps
 what you chose for each of its plugins, and brings them back as they
 were. A group says which of Skwir's helper programs it lacks, if any.
-At its first start, Skwir asks once whether
+At its first start, or the first after the update that brings groups
+if you never turned a plugin on or off, Skwir asks once whether
 to keep everything, start from the essentials only, or choose on the
 Plugins page; you can change your answer there at any time. With **Turn
 on what later versions add** off, an update turns nothing on by itself:

@@ -2101,15 +2101,16 @@ plugins_later_description_more = Essentials always come.
 
 plugins_list = List plugins
 
-plugins_list_description = Every plugin with its title, description and enabled state
+# Read by agents and in F1's list of actions: the words in backquotes are the fields of what it gives, as written.
+plugins_list_description = Every plugin with its title, description, group, whether it is on (`enabled`: its own tick and its group's switch), its tick (`ticked`), its group's switch (`group_enabled`) and whether this version is the first to have it (`new`)
 
 # A plugin was turned on or off, but the settings could not be written: why follows.
 plugins_not_saved = The plugin choice was not saved: { $error }
 
 plugins_set_enabled = Enable or disable a plugin
 
-# Read by agents and in F1's list of actions; `plugins.list` is an action's name.
-plugins_set_enabled_description = Toggle a plugin at runtime and remember the choice; with the window open, completion is signalled by a wake and `plugins.list`
+# Read by agents and in F1's list of actions; `plugins.list` and `plugins.set_group` are actions' names. A plugin's tick is its own choice; a group of plugins has a switch of its own.
+plugins_set_enabled_description = Tick a plugin on or off at runtime and remember the choice; it is on only while its group is too (`plugins.set_group`); with the window open, completion is signalled by a wake and `plugins.list`
 
 # Read by agents and in F1's list of actions: a group's switch on the Plugins page (ADR-153).
 plugins_set_group = Turn a group of plugins on or off

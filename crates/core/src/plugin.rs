@@ -547,8 +547,8 @@ pub(crate) fn register(app: &App) {
         "plugins.set_enabled",
         crate::words!(plugins_set_enabled = "Enable or disable a plugin"),
         crate::words!(
-            plugins_set_enabled_description = "Toggle a plugin at runtime and remember the choice; with the window open, completion is signalled by a wake and `plugins.list`",
-            note = "Read by agents and in F1's list of actions; `plugins.list` is an action's name."
+            plugins_set_enabled_description = "Tick a plugin on or off at runtime and remember the choice; it is on only while its group is too (`plugins.set_group`); with the window open, completion is signalled by a wake and `plugins.list`",
+            note = "Read by agents and in F1's list of actions; `plugins.list` and `plugins.set_group` are actions' names. A plugin's tick is its own choice; a group of plugins has a switch of its own."
         ),
         |args, app| {
             anyhow::ensure!(
@@ -680,8 +680,8 @@ pub(crate) fn register(app: &App) {
             "plugins.list",
             crate::words!(plugins_list = "List plugins"),
             crate::words!(
-                plugins_list_description =
-                    "Every plugin with its title, description and enabled state"
+                plugins_list_description = "Every plugin with its title, description, group, whether it is on (`enabled`: its own tick and its group's switch), its tick (`ticked`), its group's switch (`group_enabled`) and whether this version is the first to have it (`new`)",
+                note = "Read by agents and in F1's list of actions: the words in backquotes are the fields of what it gives, as written."
             ),
             |_, app| {
                 Ok(crate::command::Outcome::Value(serde_json::to_value(

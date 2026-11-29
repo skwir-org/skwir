@@ -41,7 +41,10 @@ pub enum Capability {
     Programs,
 }
 
-/// Where a plugin is listed among the others (skwir's `plugin::Category`).
+/// What a plugin's commands are about where they name no topic (skwir's
+/// `extend::commands::topic_of`). Skwir lists every plugin from outside
+/// under a heading of their own, whatever it says (ADR-153, 4): it is
+/// still read, the protocol unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
