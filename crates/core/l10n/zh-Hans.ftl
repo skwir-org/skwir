@@ -2191,6 +2191,12 @@ plugins_group_tools = 高级工具
 plugins_group_tools_line = 窗格下方的终端、命令和自定义操作、批量重命名、暂存架、Git、校验和、十六进制、精简副本、Vim 键位、智能体和脚本
 
 # draft
+plugins_groups = 列出插件组
+
+# draft
+plugins_groups_description = 每个插件组及其开关、已启用的插件数、是否为新增，以及缺少哪些 Skwir 辅助程序
+
+# draft
 plugins_known = 每次启动发现的插件和插件组，以及最早发现它们的版本
 
 # draft

@@ -116,15 +116,21 @@ impl Plugin for PreviewPlugin {
                     .map(|path| ("SKWIR_PDFIUM_LIBRARY", path.as_os_str()))
                     .collect();
                 pdfium.works_with(&envs)
-            }),
-            worker(Engine::Poppler).requirement(words!(
-                documents_requirement_poppler = "PDF reading with Poppler",
-                note = "What stops working without Poppler's helper, in the settings' list of what a plugin needs."
-            )),
-            worker(Engine::Mupdf).requirement(words!(
-                documents_requirement_mupdf = "PDF reading with MuPDF",
-                note = "What stops working without MuPDF's helper, in the settings' list of what a plugin needs."
-            )),
+            })
+            .helper()
+            .alternative(),
+            worker(Engine::Poppler)
+                .requirement(words!(
+                    documents_requirement_poppler = "PDF reading with Poppler",
+                    note = "What stops working without Poppler's helper, in the settings' list of what a plugin needs."
+                ))
+                .alternative(),
+            worker(Engine::Mupdf)
+                .requirement(words!(
+                    documents_requirement_mupdf = "PDF reading with MuPDF",
+                    note = "What stops working without MuPDF's helper, in the settings' list of what a plugin needs."
+                ))
+                .alternative(),
             // Where it installs itself too, off Linux (`process::required`).
             Requirement::new(
                 "libreoffice",

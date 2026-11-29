@@ -2224,6 +2224,12 @@ plugins_group_tools = Strumenti avanzati
 plugins_group_tools_line = Un terminale sotto i riquadri, comandi e azioni personalizzate, rinomina in blocco, la Mensola, Git, checksum, esadecimale, copie ridotte, tasti di Vim, agenti e script
 
 # draft
+plugins_groups = Elenca i gruppi di plugin
+
+# draft
+plugins_groups_description = Ogni gruppo di plugin con il suo interruttore, quanti dei suoi plugin sono attivi, se è nuovo, e quali assistenti di Skwir gli mancano
+
+# draft
 plugins_known = I plugin e i gruppi trovati a ogni avvio, e la versione che li ha trovati per prima
 
 # draft

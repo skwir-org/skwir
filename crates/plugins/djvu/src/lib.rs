@@ -50,14 +50,18 @@ impl Plugin for PreviewPlugin {
     }
     fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {
         vec![
-            document::worker(Engine::Djvulibre).requirement(words!(
-                djvu_requirement_djvulibre = "DjVu reading with DjVuLibre",
-                note = "What stops working without DjVuLibre's helper, in the settings' list of what a plugin needs."
-            )),
-            document::worker(Engine::DjvuRs).requirement(words!(
-                djvu_requirement_djvu_rs = "DjVu reading with djvu-rs",
-                note = "What stops working without djvu-rs's helper, in the settings' list of what a plugin needs."
-            )),
+            document::worker(Engine::Djvulibre)
+                .requirement(words!(
+                    djvu_requirement_djvulibre = "DjVu reading with DjVuLibre",
+                    note = "What stops working without DjVuLibre's helper, in the settings' list of what a plugin needs."
+                ))
+                .alternative(),
+            document::worker(Engine::DjvuRs)
+                .requirement(words!(
+                    djvu_requirement_djvu_rs = "DjVu reading with djvu-rs",
+                    note = "What stops working without djvu-rs's helper, in the settings' list of what a plugin needs."
+                ))
+                .alternative(),
         ]
     }
     fn capabilities(&self) -> skwir_core::permissions::Capabilities {

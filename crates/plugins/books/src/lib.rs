@@ -60,10 +60,13 @@ impl Plugin for PreviewPlugin {
     fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {
         use skwir_platform::document::{Engine, worker};
         vec![
-            worker(Engine::Mupdf).requirement(words!(
-                books_needs_mupdf = "Books laid out into pages by MuPDF",
-                note = "What stops working without the MuPDF helper, in the plugin's requirements."
-            )),
+            // Beside the built-in engine, which needs nothing.
+            worker(Engine::Mupdf)
+                .requirement(words!(
+                    books_needs_mupdf = "Books laid out into pages by MuPDF",
+                    note = "What stops working without the MuPDF helper, in the plugin's requirements."
+                ))
+                .alternative(),
             skwir_platform::math::WORKER.requirement(words!(
                 books_needs_math = "Formulas a book writes in MathML typeset",
                 note =

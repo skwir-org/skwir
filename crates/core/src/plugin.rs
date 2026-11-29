@@ -282,6 +282,16 @@ pub struct Requirement {
     pub purpose: Words,
     /// `true` when the plugin is useless without it, `false` for a fallback.
     pub required: bool,
+    /// Another way of the plugin's does the same where it is missing (a
+    /// second PDF or `DjVu` engine, `MuPDF` beside the built-in books' one):
+    /// its group says it lacks it only where the plugin names others and
+    /// none is found (ADR-153, 8).
+    pub alternative: bool,
+    /// One of skwir's own helpers (`process::Worker::requirement`), which a
+    /// package of skwir's brings: what a group says it lacks. A program of
+    /// the system's that skwir uses where installed (`LibreOffice`, `ffmpeg`)
+    /// is said on its plugin's row alone.
+    pub helper: bool,
     /// May touch the filesystem; call from a worker.
     pub probe: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -296,6 +306,8 @@ impl Requirement {
             name: name.into(),
             purpose: purpose.into(),
             required: false,
+            alternative: false,
+            helper: false,
             probe: Arc::new(probe),
         }
     }
@@ -310,6 +322,92 @@ impl Requirement {
         self.required = true;
         self
     }
+
+    /// Another way of the plugin's does the same where it is missing.
+    #[must_use]
+    pub fn alternative(mut self) -> Self {
+        self.alternative = true;
+        self
+    }
+
+    /// One of skwir's own helpers, which a package of skwir's brings.
+    #[must_use]
+    pub fn helper(mut self) -> Self {
+        self.helper = true;
+        self
+    }
+}
+
+/// What a group lacks (ADR-153, 8): one of skwir's helpers not installed,
+/// and what stops without it, said once whichever of its plugins need it.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Lack {
+    /// The helper's name, as its package brings it.
+    pub program: String,
+    /// What stops without it, each plugin's words.
+    pub purposes: Vec<Words>,
+}
+
+/// What `group` lacks, from its plugins' requirements as probed
+/// (`PluginHost::probe_requirements`): each helper not found, but an
+/// alternative where its plugin names others and one is found, or names
+/// none (the plugin's own way does it). Whether the group is on changes
+/// nothing: an off group says what it would lack.
+pub fn lacks(group: Group, plugins: &[PluginInfo], probed: &[RequirementStatus]) -> Vec<Lack> {
+    let ids: std::collections::BTreeSet<&str> = plugins
+        .iter()
+        .filter(|plugin| plugin.group == Some(group))
+        .map(|plugin| plugin.id)
+        .collect();
+    let mut lacks: Vec<Lack> = Vec::new();
+    for status in probed
+        .iter()
+        .filter(|status| ids.contains(status.plugin) && status.helper && !status.found)
+    {
+        if status.alternative {
+            let others: Vec<&RequirementStatus> = probed
+                .iter()
+                .filter(|other| other.plugin == status.plugin && other.alternative)
+                .collect();
+            if others.len() < 2 || others.iter().any(|other| other.found) {
+                continue;
+            }
+        }
+        match lacks.iter_mut().find(|lack| lack.program == status.name) {
+            Some(lack) => {
+                if !lack
+                    .purposes
+                    .iter()
+                    .any(|purpose| purpose.english() == status.purpose.english())
+                {
+                    lack.purposes.push(status.purpose.clone());
+                }
+            }
+            None => lacks.push(Lack {
+                program: status.name.clone(),
+                purposes: vec![status.purpose.clone()],
+            }),
+        }
+    }
+    lacks
+}
+
+/// A group as `plugins.groups` lists it.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct GroupInfo {
+    pub id: Group,
+    pub title: Words,
+    pub line: Words,
+    /// Its switch; `None` for Essentials, which has none.
+    pub switch: Option<bool>,
+    /// How many of its plugins are on, of how many.
+    pub on: usize,
+    pub of: usize,
+    /// Whether the version running is the first to have it.
+    pub new: bool,
+    /// What it lacks; `None` where nothing was probed yet (asked on the
+    /// window's thread, which never probes).
+    pub lacks: Option<Vec<Lack>>,
 }
 
 /// Whether an executable called `program` is on `PATH`.
@@ -318,6 +416,9 @@ pub fn on_path(program: &str) -> bool {
 }
 
 /// The outcome of probing one [`Requirement`].
+// Each bool is what its requirement says, read as it is by a page and an
+// agent: no state machine hides in them.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct RequirementStatus {
     pub plugin: &'static str,
@@ -328,6 +429,10 @@ pub struct RequirementStatus {
     /// (`Words::describing`).
     pub purpose: Words,
     pub required: bool,
+    /// As `Requirement::alternative` says.
+    pub alternative: bool,
+    /// As `Requirement::helper` says.
+    pub helper: bool,
     pub found: bool,
 }
 
@@ -546,6 +651,28 @@ pub(crate) fn register(app: &App) {
             },
         )
         .data();
+    app.commands
+        .register::<crate::command::NoArgs, _>(
+            "core",
+            Topic::Skwir,
+            "plugins.groups",
+            crate::words!(
+                plugins_groups = "List groups of plugins",
+                note = "Read by agents and in F1's list of actions (ADR-153)."
+            ),
+            crate::words!(
+                plugins_groups_description = "Every group of plugins with its switch, how many of its plugins are on, whether it is new, and which of Skwir's helpers it lacks"
+            ),
+            |_, app| {
+                // The window's thread never probes: what it lacks then is
+                // the last probe's.
+                let probe = !crate::scheduler::on_window_thread();
+                Ok(crate::command::Outcome::Value(serde_json::to_value(
+                    app.plugins.groups(app, probe),
+                )?))
+            },
+        )
+        .data();
 }
 
 /// Why Essentials is not switched: it has no switch (ADR-153, 2).
@@ -705,6 +832,9 @@ pub struct PluginHost {
     window_start: std::sync::atomic::AtomicBool,
     /// Serializes the question's checks, so two looks ask it once.
     asking: parking_lot::Mutex<()>,
+    /// The last probe of the requirements, for what `plugins.groups` says
+    /// on the window's thread.
+    probed: parking_lot::Mutex<Option<Vec<RequirementStatus>>>,
 }
 
 impl PluginHost {
@@ -991,7 +1121,7 @@ impl PluginHost {
             .iter()
             .map(|held| Arc::clone(&held.plugin))
             .collect();
-        plugins
+        let probed: Vec<RequirementStatus> = plugins
             .iter()
             .flat_map(|plugin| {
                 let id = plugin.id();
@@ -1003,9 +1133,48 @@ impl PluginHost {
                         // Shown on its row, on or off: it describes it.
                         purpose: r.purpose.describing(),
                         required: r.required,
+                        alternative: r.alternative,
+                        helper: r.helper,
                         found,
                     }
                 })
+            })
+            .collect();
+        *self.probed.lock() = Some(probed.clone());
+        probed
+    }
+
+    /// The groups as `plugins.groups` lists them: what each lacks from the
+    /// last probe where `probe` is false (on the window's thread, which
+    /// never probes), else probed now.
+    pub fn groups(&self, app: &App, probe: bool) -> Vec<GroupInfo> {
+        let plugins = self.list();
+        let probed = if probe {
+            Some(self.probe_requirements())
+        } else {
+            self.probed.lock().clone()
+        };
+        Group::ALL
+            .into_iter()
+            .map(|group| {
+                let of: Vec<&PluginInfo> = plugins
+                    .iter()
+                    .filter(|plugin| plugin.group == Some(group))
+                    .collect();
+                GroupInfo {
+                    id: group,
+                    title: group.title().describing(),
+                    line: group.line().describing(),
+                    switch: group
+                        .has_switch()
+                        .then(|| Self::group_enabled(Some(group), app)),
+                    on: of.iter().filter(|plugin| plugin.enabled).count(),
+                    of: of.len(),
+                    new: self.group_is_new(group),
+                    lacks: probed
+                        .as_deref()
+                        .map(|probed| lacks(group, &plugins, probed)),
+                }
             })
             .collect()
     }
@@ -1189,7 +1358,141 @@ impl PluginHost {
 
 #[cfg(test)]
 mod tests {
-    use super::Group;
+    use super::{Group, PluginInfo, RequirementStatus, lacks};
+    use crate::words::Words;
+
+    fn plugin(id: &'static str, group: Group, enabled: bool) -> PluginInfo {
+        PluginInfo {
+            id,
+            title: Words::as_written(id),
+            description: Words::as_written(""),
+            group: Some(group),
+            enabled,
+            ticked: true,
+            group_enabled: enabled,
+            new: false,
+            enabled_by_default: true,
+            capabilities: crate::permissions::Capabilities::NONE,
+            origin: None,
+        }
+    }
+
+    fn status(
+        plugin: &'static str,
+        name: &str,
+        purpose: &str,
+        (helper, alternative, found): (bool, bool, bool),
+    ) -> RequirementStatus {
+        RequirementStatus {
+            plugin,
+            name: name.to_owned(),
+            purpose: Words::as_written(purpose.to_owned()),
+            required: false,
+            alternative,
+            helper,
+            found,
+        }
+    }
+
+    /// What a group lacks (ADR-153, 8): its plugins' helpers not found,
+    /// each once with what stops; a system's program, an alternative
+    /// another engine stands in for, or one beside the plugin's own way,
+    /// never; another group's, never; whether the group is on, no matter.
+    #[test]
+    fn a_group_lacks_its_missing_helpers_once() {
+        const HELPER: (bool, bool, bool) = (true, false, false);
+        let plugins = [
+            plugin("documents", Group::Documents, false),
+            plugin("markdown", Group::Documents, false),
+            plugin("books", Group::Documents, false),
+            plugin("player", Group::Media, true),
+        ];
+        let probed = [
+            // Two plugins needing one helper, one purpose said twice.
+            status("markdown", "skwir-math-worker", "Formulas typeset", HELPER),
+            status("books", "skwir-math-worker", "Formulas in books", HELPER),
+            status("books", "skwir-math-worker", "Formulas in books", HELPER),
+            status(
+                "markdown",
+                "skwir-mermaid-worker",
+                "Mermaid diagrams",
+                HELPER,
+            ),
+            // Engines one of which is found.
+            status(
+                "documents",
+                "skwir-pdf-worker",
+                "PDF with PDFium",
+                (true, true, true),
+            ),
+            status(
+                "documents",
+                "skwir-poppler-worker",
+                "PDF with Poppler",
+                (true, true, false),
+            ),
+            // One engine beside the plugin's own way.
+            status(
+                "books",
+                "skwir-mupdf-worker",
+                "Books as pages",
+                (true, true, false),
+            ),
+            // A program of the system's.
+            status(
+                "documents",
+                "libreoffice",
+                "Office pages",
+                (false, false, false),
+            ),
+            status("player", "skwir-media-worker", "Playback", HELPER),
+        ];
+        let documents = lacks(Group::Documents, &plugins, &probed);
+        let said: Vec<(String, Vec<String>)> = documents
+            .iter()
+            .map(|lack| {
+                (
+                    lack.program.clone(),
+                    lack.purposes.iter().map(Words::english).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "skwir-math-worker".to_owned(),
+                    vec![
+                        "Formulas typeset".to_owned(),
+                        "Formulas in books".to_owned()
+                    ]
+                ),
+                (
+                    "skwir-mermaid-worker".to_owned(),
+                    vec!["Mermaid diagrams".to_owned()]
+                ),
+            ]
+        );
+        assert_eq!(lacks(Group::Media, &plugins, &probed).len(), 1);
+        assert!(lacks(Group::Tools, &plugins, &probed).is_empty());
+
+        // No engine found: each says it is lacking.
+        let none = [
+            status(
+                "documents",
+                "skwir-pdf-worker",
+                "PDF with PDFium",
+                (true, true, false),
+            ),
+            status(
+                "documents",
+                "skwir-poppler-worker",
+                "PDF with Poppler",
+                (true, true, false),
+            ),
+        ];
+        assert_eq!(lacks(Group::Documents, &plugins, &none).len(), 2);
+    }
 
     /// A group's id is what settings, commands and packages name it by,
     /// and names it back.

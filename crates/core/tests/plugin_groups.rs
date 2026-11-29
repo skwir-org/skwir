@@ -667,3 +667,36 @@ fn a_choice_made_takes_the_question_back() {
         .collect();
     assert!(asked.is_empty(), "{asked:?}");
 }
+
+/// `plugins.groups` lists every group: its switch (none for Essentials),
+/// how many of its plugins are on, whether it is new, and what it lacks,
+/// probed where it is asked off the window's thread.
+#[test]
+fn every_group_is_listed_with_its_switch_and_counts() {
+    let f = fixture();
+    f.app.plugins.set_group(Group::Documents, false, &f.app);
+    let skwir_core::command::Outcome::Value(groups) = f
+        .app
+        .dispatch(&Invocation::with_args(
+            "plugins.groups",
+            &serde_json::json!({}),
+        ))
+        .unwrap()
+    else {
+        panic!("a value")
+    };
+    let groups = groups.as_array().unwrap();
+    assert_eq!(groups.len(), Group::ALL.len());
+    let of = |id: &str| groups.iter().find(|group| group["id"] == id).unwrap();
+    assert!(of("essentials")["switch"].is_null());
+    assert_eq!(of("documents")["switch"], false);
+    assert_eq!(of("documents")["on"], 0);
+    assert_eq!(of("documents")["of"], 2);
+    assert_eq!(of("tools")["on"], 1);
+    assert_eq!(of("documents")["title"], "Documents and reading");
+    assert!(
+        of("documents")["lacks"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    );
+}
