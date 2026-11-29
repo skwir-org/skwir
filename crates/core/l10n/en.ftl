@@ -462,6 +462,16 @@ app_filter = Filter
 
 app_filter_description = Show only the entries `text` keeps: as the filter's reader reads it (the query plugin: words find names, terms the listing can decide such as kind:image, ext:pdf or size>1M hold for files, a folder showing once a search of it finds one), else those whose name holds it (case ignored unless it has a capital); without `text`, all of them. Its terms that hold for files are the pane's lens, kept as it shows other locations until taken off; its words go with the location
 
+# An action's name: show or hide one of the Folders pane's roots (Home, a drive, a server), as its heading's checklist does (ADR-154).
+app_folders_choose = Show in Folders
+
+app_folders_choose_description = Show or hide a root of the Folders pane: Home, a drive or a server
+
+# An action's name: open the Folders pane's tree down to a folder and select it, as it does for the folder the files show (ADR-154).
+app_folders_reveal = Show in the Folders pane
+
+app_folders_reveal_description = Open the Folders pane's tree down to a folder and select it
+
 # An action's name: go again where Back came from.
 app_forward = Forward
 
@@ -2192,6 +2202,10 @@ registry_reopen_not_below = { $path } names no folder inside the one opened agai
 
 # A submenu of a file's menu: its tags, each a check, and the tags editor.
 registry_tags = Tags
+
+# The Folders pane's own place (ADR-154): Home, the drives and the servers, each a tree of its folders.
+# noun
+roots_title = Folders
 
 # A settings file's key that Skwir keeps in a file of its own, which holds it already.
 settings_apart_own = { $file ->

@@ -460,6 +460,54 @@ fn gone_after(
     (kept, gone)
 }
 
+/// `event` as a listing of folders alone takes it (ADR-154): what is no
+/// folder (a link to one is one) is not added, and an entry that is no
+/// longer a folder, or a name that now holds a file, is told removed. An
+/// entry that became a folder under the same id (a link pointed elsewhere)
+/// is added at the next listing, as updates to what a listing lacks are
+/// ignored.
+fn folders_alone(event: ListingEvent) -> Vec<ListingEvent> {
+    match event {
+        ListingEvent::Added(mut batch) => {
+            batch.retain(Entry::is_dir);
+            if batch.is_empty() {
+                Vec::new()
+            } else {
+                vec![ListingEvent::Added(batch)]
+            }
+        }
+        ListingEvent::Updated(batch) => {
+            let (folders, others): (Vec<Entry>, Vec<Entry>) =
+                batch.into_iter().partition(Entry::is_dir);
+            let mut out = Vec::with_capacity(2);
+            if !folders.is_empty() {
+                out.push(ListingEvent::Updated(folders));
+            }
+            if !others.is_empty() {
+                out.push(ListingEvent::Removed(
+                    others.into_iter().map(|e| e.id).collect(),
+                ));
+            }
+            out
+        }
+        ListingEvent::Renamed(pairs) => {
+            let (folders, others): (Vec<(EntryId, Entry)>, Vec<(EntryId, Entry)>) =
+                pairs.into_iter().partition(|(_, e)| e.is_dir());
+            let mut out = Vec::with_capacity(2);
+            if !folders.is_empty() {
+                out.push(ListingEvent::Renamed(folders));
+            }
+            if !others.is_empty() {
+                out.push(ListingEvent::Removed(
+                    others.into_iter().map(|(was, _)| was).collect(),
+                ));
+            }
+            out
+        }
+        event => vec![event],
+    }
+}
+
 /// `event` as `names` holds it now: an entry no longer the one its name
 /// holds is not added (nor updated), an id that is again is not removed,
 /// and a rename whose ends changed since is what is left of it. Sent under
@@ -916,7 +964,18 @@ impl Shared {
         }
         as_now(&names, event)
             .into_iter()
+            .flat_map(|event| self.as_listed(event))
             .all(|event| self.tx.send(event))
+    }
+
+    /// `event` as the pane it is opened for lists: every entry, or folders
+    /// alone (`OpenContext::folders_only`, the Folders pane, ADR-154).
+    fn as_listed(&self, event: ListingEvent) -> Vec<ListingEvent> {
+        if self.ctx.folders_only {
+            folders_alone(event)
+        } else {
+            vec![event]
+        }
     }
 
     /// [`Shared::send`] of what stats found, `tickets` the ticket each
@@ -935,7 +994,10 @@ impl Shared {
         }
         let (newest, again) = names.newest(event, tickets);
         for event in newest {
-            for event in as_now(&names, event) {
+            for event in as_now(&names, event)
+                .into_iter()
+                .flat_map(|event| self.as_listed(event))
+            {
                 if !self.tx.send(event) {
                     return Vec::new();
                 }
@@ -2110,6 +2172,7 @@ mod tests {
             companions: Arc::clone(&app.companions),
             hidden_shown: false,
             reads,
+            folders_only: false,
         };
         PathLocation::open(Location::from_path(dir), dir.to_path_buf(), ctx)
     }

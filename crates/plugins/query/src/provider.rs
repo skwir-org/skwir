@@ -2852,6 +2852,7 @@ mod tests {
             companions: Arc::default(),
             hidden_shown: false,
             reads: skwir_core::location::Needs::Nothing,
+            folders_only: false,
         };
         let query = lang::parse(&location.rest).unwrap();
         let rule: Rule = Arc::new(|| Arc::new(LeftOut::none()));

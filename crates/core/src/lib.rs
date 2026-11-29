@@ -79,6 +79,7 @@ pub mod print;
 pub mod reference;
 pub mod registry;
 pub mod remotes;
+pub mod roots;
 pub mod scheduler;
 pub mod scripts;
 pub mod segment;

@@ -306,6 +306,12 @@ pub struct OpenContext {
     /// provider that cannot leaves it to the view's hydration, as without
     /// it; no pane, nothing.
     pub reads: Needs,
+    /// Whether the pane it is opened for lists folders alone (the Folders
+    /// pane, ADR-154): a provider that can leaves out what is no folder as
+    /// it lists and as it is told of changes, so a folder of many files
+    /// holds its folders alone. One that cannot sends them all; the pane
+    /// takes no file (`Pane::is_folders`).
+    pub folders_only: bool,
 }
 
 impl OpenContext {

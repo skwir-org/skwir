@@ -129,7 +129,7 @@ fn snapshot(app: &App) -> Snapshot {
         providers: [
             "path", "query", "shelf", "recent", "tags", "trash", "sftp", "ssh", "smb", "cifs",
             "dav", "davs", "webdav", "webdavs", "ftp", "ftps", "nfs", "afp", "rclone", "s3", "mtp",
-            "gphoto2", "afc", "nearby",
+            "gphoto2", "afc", "nearby", "roots",
         ]
         .into_iter()
         .filter(|s| app.provider(s).is_some())

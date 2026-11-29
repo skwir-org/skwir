@@ -604,6 +604,11 @@ pub struct App {
     index_services: bool,
     /// Cancelled on drop: stops every background task started by this app.
     lifetime: CancelToken,
+    /// The windows' roots open now (ADR-154), told when the places they
+    /// show change.
+    roots: Arc<crate::roots::Live>,
+    /// The places' revision the roots were last told of.
+    roots_places: std::sync::atomic::AtomicU64,
 }
 
 /// What the rules were made from: the settings' revision and what the
@@ -699,8 +704,17 @@ impl App {
             batch_size: config.batch_size,
             index_services: config.index_services,
             lifetime,
+            roots: Arc::default(),
+            roots_places: std::sync::atomic::AtomicU64::new(u64::MAX),
         });
         app.register_provider("core", Arc::new(PathProvider));
+        app.register_provider(
+            "core",
+            Arc::new(crate::roots::Provider::new(
+                Arc::downgrade(&app),
+                Arc::clone(&app.roots),
+            )),
+        );
         // What is beside a file, read with its metadata wherever it is.
         app.metadata.register(
             "core",
@@ -1512,13 +1526,13 @@ impl App {
     /// what it sends wakes the pane's window alone (ADR-122).
     fn open_for(&self, pane: PaneId, location: &Location) -> anyhow::Result<Arc<dyn OpenLocation>> {
         self.agent_may_open(location)?;
-        let reads = self
+        let (reads, folders_only) = self
             .workspace
             .read()
             .pane(pane)
-            .map(|p| p.sort.needs())
+            .map(|p| (p.sort.needs(), p.is_folders()))
             .unwrap_or_default();
-        self.open_waking_with(location, self.pane_waker(pane), false, reads)
+        self.open_waking_with(location, self.pane_waker(pane), false, reads, folders_only)
     }
 
     /// `location` opened, what it sends waking with `waker`.
@@ -1527,17 +1541,25 @@ impl App {
         location: &Location,
         waker: Waker,
     ) -> anyhow::Result<Arc<dyn OpenLocation>> {
-        self.open_waking_with(location, waker, false, crate::location::Needs::Nothing)
+        self.open_waking_with(
+            location,
+            waker,
+            false,
+            crate::location::Needs::Nothing,
+            false,
+        )
     }
 
     /// `location` opened for a pane showing hidden files or not, whose
-    /// order reads so much of its entries (`OpenContext::reads`).
+    /// order reads so much of its entries (`OpenContext::reads`), listing
+    /// folders alone or not (`OpenContext::folders_only`).
     fn open_waking_with(
         &self,
         location: &Location,
         waker: Waker,
         hidden_shown: bool,
         reads: crate::location::Needs,
+        folders_only: bool,
     ) -> anyhow::Result<Arc<dyn OpenLocation>> {
         let provider = self
             .provider(&location.scheme)
@@ -1562,6 +1584,7 @@ impl App {
                 companions: Arc::clone(&self.companions),
                 hidden_shown,
                 reads,
+                folders_only,
             },
         )
     }
@@ -2223,7 +2246,7 @@ impl App {
         let follows_hidden = self
             .provider(&location.scheme)
             .is_some_and(|provider| provider.follows_hidden(&location));
-        let (kept, hidden_shown, reads) = {
+        let (kept, hidden_shown, reads, folders_only) = {
             let mut ws = self.workspace.write();
             // Sorted as the place remembers, else as the pane does
             // (ADR-132), from the first listing on.
@@ -2233,12 +2256,19 @@ impl App {
                 p.take_kept(&location),
                 p.sort.show_hidden,
                 p.sort_with(order).needs(),
+                p.is_folders(),
             )
         };
         let (open, listing) = match kept {
             Some(kept) => kept,
             None => (
-                self.open_waking_with(&location, self.pane_waker(pane), hidden_shown, reads)?,
+                self.open_waking_with(
+                    &location,
+                    self.pane_waker(pane),
+                    hidden_shown,
+                    reads,
+                    folders_only,
+                )?,
                 self.new_listing(&location),
             ),
         };
@@ -2362,7 +2392,175 @@ impl App {
                 tracing::warn!(%to, "cannot show where a location leads: {error:#}");
             }
         }
+        self.follow_roots();
         report
+    }
+
+    /// The Folders panes (ADR-154): their roots told of places published
+    /// since, and their walks taken as far as their listings have their
+    /// folders, what they open in place opened.
+    fn follow_roots(&self) {
+        let places = self.registry.places.revision();
+        let seen = self
+            .roots_places
+            .swap(places, std::sync::atomic::Ordering::AcqRel);
+        if seen != places {
+            self.roots.changed(self);
+        }
+        let opened: Vec<PaneId> = self
+            .workspace
+            .write()
+            .panes_mut()
+            .filter(|p| p.is_folders())
+            .filter_map(|p| p.advance_walks().then_some(p.id))
+            .collect();
+        for pane in opened {
+            self.open_expanded(pane);
+            self.wake_window_of(pane);
+        }
+    }
+
+    /// Wake the window `pane` is in, for what it shows.
+    fn wake_window_of(&self, pane: PaneId) {
+        (self.pane_waker(pane))();
+    }
+
+    /// The roots the Folders panes show changed (a choice, the root added
+    /// while none holds the folder shown): tell them (ADR-154).
+    pub fn roots_changed(&self) {
+        self.roots.changed(self);
+        self.wake();
+    }
+
+    /// Show `folder` in the Folders pane of `window` (ADR-154, 8): the
+    /// root holding it added while no root chosen does, each folder on the
+    /// way opened in place, the folder selected. `None` (a location that
+    /// is no folder) selects nothing. Folds nothing.
+    pub fn reveal_in_folders(&self, window: WindowId, folder: Option<&Path>) {
+        let offered = crate::roots::offered(self);
+        let added = {
+            let ws = self.workspace.read();
+            let Some(w) = ws.window(window) else { return };
+            if w.folders().is_none() {
+                return;
+            }
+            let choice = w.folders_choice();
+            let chosen: Vec<(crate::registry::Place, PathBuf)> = offered
+                .iter()
+                .filter(|(place, _)| choice.shows(place))
+                .cloned()
+                .collect();
+            folder.and_then(|folder| {
+                crate::roots::holding(&chosen, folder)
+                    .is_none()
+                    .then(|| crate::roots::holding(&offered, folder).map(|(p, _)| p.key()))
+                    .flatten()
+            })
+        };
+        let changed = {
+            let mut ws = self.workspace.write();
+            let changed = ws.folders_choice_mut(window).is_some_and(|choice| {
+                let changed = choice.added != added;
+                choice.added = added;
+                changed
+            });
+            let pane = ws
+                .window(window)
+                .and_then(crate::workspace::WindowTabs::folders);
+            if let Some(p) = pane.and_then(|pane| ws.pane_mut(pane)) {
+                match folder {
+                    Some(folder) => p.walk_to(folder.to_path_buf(), true),
+                    None => p.selection.clear(),
+                }
+            }
+            changed
+        };
+        if changed {
+            self.roots.changed(self);
+        }
+        self.follow_roots();
+        self.wake();
+    }
+
+    /// Show or hide root `key` in the Folders pane of `window` (ADR-154, 4).
+    pub fn choose_root(&self, window: WindowId, key: &str, shown: bool) {
+        let chose = self
+            .workspace
+            .write()
+            .folders_choice_mut(window)
+            .map(|choice| choice.shown.insert(key.to_owned(), shown) != Some(shown));
+        if chose == Some(true) {
+            self.roots_changed();
+        }
+    }
+
+    /// The roots the Folders pane of `window` shows, chosen or not, as its
+    /// heading's checklist lists them (ADR-154, 4): every root offered,
+    /// whether it shows, and its title.
+    pub fn roots_offered(&self, window: WindowId) -> Vec<(crate::registry::Place, bool)> {
+        let choice = self
+            .workspace
+            .read()
+            .window(window)
+            .map(|w| w.folders_choice().clone())
+            .unwrap_or_default();
+        crate::roots::offered(self)
+            .into_iter()
+            .map(|(place, _)| {
+                let shown = choice.shows(&place);
+                (place, shown)
+            })
+            .collect()
+    }
+
+    /// What the Folders pane of `window` has open, or is on its way to,
+    /// or waits to open: what the window remembers (ADR-154, 10).
+    pub fn folders_open(&self, window: WindowId) -> Vec<PathBuf> {
+        let ws = self.workspace.read();
+        ws.window(window)
+            .and_then(crate::workspace::WindowTabs::folders)
+            .and_then(|pane| ws.pane(pane))
+            .map(crate::workspace::Pane::folders_open)
+            .unwrap_or_default()
+    }
+
+    /// Open again what the Folders pane of `window` had open (ADR-154,
+    /// 10): now what is on the mounts holding `home` and `shown` (what a
+    /// start reads anyway), or on any mount when `everywhere`; the rest
+    /// once the user opens a folder above it. Which mount holds a path is
+    /// asked of the table in memory, nothing read.
+    pub fn restore_folders(
+        &self,
+        window: WindowId,
+        open: Vec<PathBuf>,
+        home: Option<&Path>,
+        shown: Option<&Path>,
+        everywhere: bool,
+    ) {
+        use crate::fs::reach;
+        let read_anyway: Vec<PathBuf> = [home, shown]
+            .into_iter()
+            .flatten()
+            .filter_map(reach::volume_of)
+            .collect();
+        let (now, later): (Vec<PathBuf>, Vec<PathBuf>) = open.into_iter().partition(|folder| {
+            everywhere || reach::volume_of(folder).is_some_and(|v| read_anyway.contains(&v))
+        });
+        {
+            let mut ws = self.workspace.write();
+            let pane = ws
+                .window(window)
+                .and_then(crate::workspace::WindowTabs::folders);
+            let Some(p) = pane.and_then(|pane| ws.pane_mut(pane)) else {
+                return;
+            };
+            for folder in now {
+                p.walk_to(folder, false);
+            }
+            p.wait_for(later);
+        }
+        self.follow_roots();
+        self.wake();
     }
 
     /// Take what was read on demand for the panes' orders into their
@@ -2661,6 +2859,7 @@ impl App {
             companions: Arc::clone(&self.companions),
             hidden_shown: asked.show_hidden,
             reads: crate::location::Needs::Nothing,
+            folders_only: false,
         };
         // A worker stays free of it, for what the window asks meanwhile.
         let looks = self
@@ -4643,6 +4842,29 @@ pub struct ExpandArgs {
     pub pane: Option<PaneId>,
 }
 
+/// A root of the Folders pane shown or hidden (ADR-154).
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ChooseRootArgs {
+    /// The root's place, by its key (`roots_offered`).
+    pub key: String,
+    /// Whether the Folders pane shows it.
+    pub shown: bool,
+    /// The window; the active one when omitted.
+    #[serde(default)]
+    pub window: Option<WindowId>,
+}
+
+/// A folder shown in the Folders pane (ADR-154).
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RevealFolderArgs {
+    /// The folder; none selects nothing.
+    #[serde(default)]
+    pub folder: Option<PathArg>,
+    /// The window; the active one when omitted.
+    #[serde(default)]
+    pub window: Option<WindowId>,
+}
+
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct SweepArgs {
     /// Deselect what the range covers instead of selecting it.
@@ -5821,6 +6043,48 @@ mod builtin {
                 }
                 app.open_expanded(pane);
                 app.wake();
+                Ok(Outcome::Done)
+            },
+        )
+        .shows();
+
+        c.register::<ChooseRootArgs, _>(
+            "core",
+            Topic::View,
+            "folders.choose",
+            words!(
+                app_folders_choose = "Show in Folders",
+                note = "An action's name: show or hide one of the Folders pane's roots (Home, a drive, a server), as its heading's checklist does (ADR-154)."
+            ),
+            words!(
+                app_folders_choose_description = "Show or hide a root of the Folders pane: Home, a drive or a server"
+            ),
+            |a, app| {
+                let window = a
+                    .window
+                    .unwrap_or_else(|| app.workspace.read().active_window_id());
+                app.choose_root(window, &a.key, a.shown);
+                Ok(Outcome::Done)
+            },
+        )
+        .shows();
+
+        c.register::<RevealFolderArgs, _>(
+            "core",
+            Topic::View,
+            "folders.reveal",
+            words!(
+                app_folders_reveal = "Show in the Folders pane",
+                note = "An action's name: open the Folders pane's tree down to a folder and select it, as it does for the folder the files show (ADR-154)."
+            ),
+            words!(
+                app_folders_reveal_description = "Open the Folders pane's tree down to a folder and select it"
+            ),
+            |a, app| {
+                let window = a
+                    .window
+                    .unwrap_or_else(|| app.workspace.read().active_window_id());
+                app.reveal_in_folders(window, a.folder.as_ref().map(|f| f.0.as_path()));
                 Ok(Outcome::Done)
             },
         )

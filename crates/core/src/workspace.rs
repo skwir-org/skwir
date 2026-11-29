@@ -1257,6 +1257,36 @@ pub struct Pane {
     /// and after: what keeps one of its entries elsewhere (the window's
     /// player) reads those since it last looked (`renames_since`).
     renames: Renames,
+    /// Whether it is its window's Folders pane (ADR-154): outside the
+    /// window's tabs, listing folders alone (`OpenContext::folders_only`),
+    /// taking no file (`admits`).
+    folders: bool,
+    /// The Folders pane's walks down to a folder (ADR-154): each folder on
+    /// the way opened in place as its listing has it.
+    walks: Vec<Walk>,
+    /// Folders the Folders pane had open, waiting for the user to open the
+    /// one above them (a drive's, a server's, ADR-154, 10): opened then.
+    waiting: Vec<PathBuf>,
+}
+
+/// A walk of the Folders pane down to a folder (ADR-154): the root holding
+/// it, then each folder on the way, opened in place as the listing of the
+/// one above has it; the last selected (the folder the files show) or
+/// opened in place (as it was left).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Walk {
+    pub(crate) to: PathBuf,
+    pub(crate) select: bool,
+}
+
+/// How far a walk went.
+enum Walked {
+    /// Reached, or what it went to is gone.
+    Done,
+    /// A listing on the way is not there or not complete yet.
+    Wait,
+    /// No root shown holds it.
+    Rootless,
 }
 
 /// The renames a pane followed, the latest [`RENAMES_KEPT`], and how many it
@@ -2258,6 +2288,9 @@ impl Pane {
             filter_replaced_at: None,
             found: FoundTree::default(),
             renames: Renames::default(),
+            folders: false,
+            walks: Vec::new(),
+            waiting: Vec::new(),
         }
     }
 
@@ -2269,6 +2302,22 @@ impl Pane {
         pane.sort = sort;
         pane.asked_by = crate::permissions::agent_call();
         pane
+    }
+
+    /// A window's Folders pane (ADR-154): it shows `roots`, the window's
+    /// roots, and takes folders alone. Dormant until it is shown.
+    fn folders(id: PaneId, roots: Location) -> Self {
+        let mut pane = Pane::new(id);
+        pane.history.push(roots);
+        pane.folders = true;
+        pane.admits = Some(Admits::taking(|_| false));
+        pane
+    }
+
+    /// Whether it is its window's Folders pane (ADR-154): no tab's, listing
+    /// folders alone.
+    pub fn is_folders(&self) -> bool {
+        self.folders
     }
 
     /// The agent's call its location waits to be opened as, once: see
@@ -4501,6 +4550,17 @@ impl Pane {
                 None => return false,
             }
         };
+        // What the Folders pane had open below it, waiting for it.
+        if self.folders
+            && let Some(folder) = location.path()
+        {
+            let (below, rest): (Vec<PathBuf>, Vec<PathBuf>) = std::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition(|waits| waits.starts_with(&folder) && *waits != folder);
+            self.waiting = rest;
+            self.walks
+                .extend(below.into_iter().map(|to| Walk { to, select: false }));
+        }
         self.expanded.push(Opened {
             location,
             at,
@@ -4508,6 +4568,125 @@ impl Pane {
         });
         self.expanded_changed();
         true
+    }
+
+    /// Walk the Folders pane down to `to` (ADR-154): select it once
+    /// reached (the folder the files show; a walk to select replaces the
+    /// one before), or open it in place (as it was left).
+    pub(crate) fn walk_to(&mut self, to: PathBuf, select: bool) {
+        if select {
+            self.walks.retain(|w| !w.select);
+        }
+        if !self.walks.iter().any(|w| w.to == to && w.select == select) {
+            self.walks.push(Walk { to, select });
+        }
+    }
+
+    /// Keep `folders` waiting until the user opens one above them in place
+    /// (ADR-154, 10).
+    pub(crate) fn wait_for(&mut self, folders: impl IntoIterator<Item = PathBuf>) {
+        for folder in folders {
+            if !self.waiting.contains(&folder) {
+                self.waiting.push(folder);
+            }
+        }
+    }
+
+    /// The folders the Folders pane has open in place, and those waiting
+    /// or on their way to it: what its window remembers (ADR-154, 10).
+    pub fn folders_open(&self) -> Vec<PathBuf> {
+        let mut open: Vec<PathBuf> = self
+            .expanded
+            .iter()
+            .filter_map(|o| o.location.path())
+            .collect();
+        open.extend(
+            self.walks
+                .iter()
+                .filter(|w| !w.select)
+                .map(|w| w.to.clone()),
+        );
+        open.extend(self.waiting.iter().cloned());
+        open.sort();
+        open.dedup();
+        open
+    }
+
+    /// Take its walks a step further, as far as its listings have their
+    /// folders: whether it opened a folder in place, whose listing the
+    /// caller opens (`App::open_expanded`).
+    pub(crate) fn advance_walks(&mut self) -> bool {
+        if self.walks.is_empty() || self.open.is_none() {
+            return false;
+        }
+        let mut opened = false;
+        let mut left = Vec::new();
+        for walk in std::mem::take(&mut self.walks) {
+            match self.walk(&walk, &mut opened) {
+                Walked::Wait => left.push(walk),
+                Walked::Rootless if !walk.select => self.waiting.push(walk.to),
+                Walked::Done | Walked::Rootless => {}
+            }
+        }
+        // What the walk opened made wait no more (`expand`).
+        left.append(&mut self.walks);
+        self.walks = left;
+        opened
+    }
+
+    /// One walk, as far as it goes now.
+    fn walk(&mut self, walk: &Walk, opened: &mut bool) -> Walked {
+        // The root holding it: the deepest of the rows whose folder does.
+        let root = self
+            .listing
+            .ids()
+            .filter_map(|id| {
+                let folder = self.location_of(id)?.path()?;
+                walk.to.starts_with(&folder).then_some((id, folder))
+            })
+            .max_by_key(|(_, folder)| folder.components().count());
+        let Some((mut at, mut folder)) = root else {
+            return if self.listing.is_complete() {
+                Walked::Rootless
+            } else {
+                Walked::Wait
+            };
+        };
+        let names: Vec<OsString> = walk
+            .to
+            .strip_prefix(&folder)
+            .map(|rest| {
+                rest.components()
+                    .map(|c| c.as_os_str().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        for name in names {
+            let location = Location::from_path(&folder);
+            if !self.is_expanded(&location) && self.expand(location.clone(), at) {
+                *opened = true;
+            }
+            let Some(kept) = self.kept.iter().find(|k| k.location == location) else {
+                return Walked::Wait;
+            };
+            match kept.listing.named(&name).find(|e| e.is_dir()).map(|e| e.id) {
+                Some(id) => {
+                    at = id;
+                    folder.push(&name);
+                }
+                None if kept.listing.is_complete() => return Walked::Done,
+                None => return Walked::Wait,
+            }
+        }
+        if walk.select {
+            self.selection.set([at]);
+        } else {
+            let location = Location::from_path(&folder);
+            if !self.is_expanded(&location) && self.expand(location, at) {
+                *opened = true;
+            }
+        }
+        Walked::Done
     }
 
     /// Close the opened folders `closes` holds, and every one opened inside
@@ -5762,7 +5941,8 @@ pub struct Workspace {
     /// it), so it never answers another.
     at: HashMap<PaneId, usize>,
     /// Never empty; every tab is in exactly one window, every pane in
-    /// exactly one tab.
+    /// exactly one tab or is the Folders pane of exactly one window
+    /// (`WindowTabs::folders`, ADR-154).
     windows: Vec<WindowTabs>,
     /// The window commands act in when they name no pane: the one the user
     /// last used.
@@ -5824,6 +6004,13 @@ pub struct WindowTabs {
     /// What it is for: the user's own, another program's dialog, or a
     /// viewer's (ADR-151).
     kind: WindowKind,
+    /// Its Folders pane (ADR-154), once first shown: a pane of the window,
+    /// in none of its tabs, kept while the window lives.
+    folders: Option<PaneId>,
+    /// Whether its Folders pane shows: while it does not, it sleeps.
+    folders_shown: bool,
+    /// Which roots its Folders pane shows (`roots::Choice`).
+    folders_choice: crate::roots::Choice,
 }
 
 /// What a window is for (ADR-151). Only the user's own is kept for the next
@@ -5852,6 +6039,9 @@ impl WindowTabs {
             shape: None,
             from,
             kind: WindowKind::Own,
+            folders: None,
+            folders_shown: false,
+            folders_choice: crate::roots::Choice::default(),
         }
     }
 
@@ -5878,6 +6068,21 @@ impl WindowTabs {
     /// The window it was made from, if it was.
     pub fn made_from(&self) -> Option<WindowId> {
         self.from
+    }
+
+    /// Its Folders pane (ADR-154), if it was ever shown.
+    pub fn folders(&self) -> Option<PaneId> {
+        self.folders
+    }
+
+    /// Its Folders pane, while it shows.
+    pub fn folders_shown(&self) -> Option<PaneId> {
+        self.folders.filter(|_| self.folders_shown)
+    }
+
+    /// Which roots its Folders pane shows.
+    pub fn folders_choice(&self) -> &crate::roots::Choice {
+        &self.folders_choice
     }
 
     /// What it is for (ADR-151).
@@ -6522,6 +6727,7 @@ impl Workspace {
             .tabs
             .iter()
             .flat_map(|t| t.panes.iter().copied())
+            .chain(window.folders)
             .collect();
         let panes = self.take_panes(&panes);
         Some((i, window, panes))
@@ -6579,9 +6785,46 @@ impl Workspace {
         self.tab_place(tab).map(|(w, _)| self.windows[w].id)
     }
 
-    /// The window `pane` is in.
+    /// The window `pane` is in: its tab's, or the one whose Folders pane
+    /// it is (ADR-154).
     pub fn window_of(&self, pane: PaneId) -> Option<WindowId> {
-        self.place_of(pane).map(|(w, _)| self.windows[w].id)
+        self.place_of(pane)
+            .map(|(w, _)| self.windows[w].id)
+            .or_else(|| {
+                self.windows
+                    .iter()
+                    .find(|w| w.folders == Some(pane))
+                    .map(|w| w.id)
+            })
+    }
+
+    /// The Folders pane of `window`, shown or not, made dormant on its
+    /// roots when it has none yet (ADR-154). Opening and putting it to
+    /// sleep is `App::show_folders`'.
+    pub(crate) fn folders_pane(&mut self, window: WindowId, shown: bool) -> Option<PaneId> {
+        let w = self.window_index(window)?;
+        let pane = if let Some(pane) = self.windows[w].folders {
+            pane
+        } else {
+            let id = self.new_pane_id();
+            self.push_pane(Pane::folders(id, crate::roots::location(window)));
+            self.windows[w].folders = Some(id);
+            id
+        };
+        if self.windows[w].folders_shown != shown {
+            self.windows[w].folders_shown = shown;
+            self.revision += 1;
+        }
+        Some(pane)
+    }
+
+    /// Which roots the Folders pane of `window` shows, to change.
+    pub(crate) fn folders_choice_mut(
+        &mut self,
+        window: WindowId,
+    ) -> Option<&mut crate::roots::Choice> {
+        let w = self.window_index(window)?;
+        Some(&mut self.windows[w].folders_choice)
     }
 
     /// Show tab `id` in its window. Only the order changes:

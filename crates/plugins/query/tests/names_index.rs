@@ -242,6 +242,7 @@ fn opened(
         companions: Arc::default(),
         hidden_shown: false,
         reads: skwir_core::location::Needs::Nothing,
+        folders_only: false,
     };
     let location = skwir_plugin_query::location_for(expr, Some(root));
     let open = if typed {
@@ -889,6 +890,7 @@ fn a_lens_asks_only_what_answers_at_once() {
         companions: Arc::default(),
         hidden_shown: false,
         reads: skwir_core::location::Needs::Nothing,
+        folders_only: false,
     };
     let leads = skwir_plugin_query::provider::leads_of(Weak::new(), CancelToken::new());
     assert_eq!(

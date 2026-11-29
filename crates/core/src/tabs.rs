@@ -420,6 +420,26 @@ impl App {
         failed.map_or(Ok(()), Err)
     }
 
+    /// Show or hide the Folders pane of `window` (ADR-154): made on its
+    /// roots the first time, listed while it shows, asleep (nothing listed
+    /// or watched, what it opened in place kept) while it does not.
+    /// Returns the pane.
+    pub fn show_folders(&self, window: WindowId, shown: bool) -> anyhow::Result<PaneId> {
+        let pane = self
+            .workspace
+            .write()
+            .folders_pane(window, shown)
+            .ok_or_else(no_window)?;
+        if shown {
+            self.resume(pane)?;
+        } else {
+            let mut ws = self.workspace.write();
+            suspend(&mut ws, [pane]);
+        }
+        self.wake();
+        Ok(pane)
+    }
+
     /// Open what dormant `pane` shows. A location an agent's call put
     /// there is opened as that call, wherever it is opened (the window's
     /// thread, once its tab is shown): what a provider asks before it acts
@@ -1315,11 +1335,12 @@ fn fill_closed(
     }
 }
 
-/// The panes of the tab each window shows.
+/// The panes of the tab each window shows, and each Folders pane shown
+/// (ADR-154).
 fn shown_panes(ws: &crate::workspace::Workspace) -> Vec<PaneId> {
     ws.windows()
         .iter()
-        .flat_map(|w| w.shown().panes.iter().copied())
+        .flat_map(|w| w.shown().panes.iter().copied().chain(w.folders_shown()))
         .collect()
 }
 

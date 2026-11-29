@@ -284,6 +284,9 @@ pub struct PanelSpec {
 }
 
 /// A sidebar entry.
+// Each flag is a fact of its own its owner sets (suggested, listed,
+// offered hidden, a root of the Folders pane), not states of one thing.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, Serialize)]
 pub struct Place {
     /// What the sidebar calls it, said where it is drawn; in English to
@@ -356,6 +359,11 @@ pub struct Place {
     /// none to say (a folder, a bookmark), or as it was kept (a saved
     /// search, a saved place and its filter).
     pub opens: Opens,
+    /// A root of the Folders pane (ADR-154): Home, a mounted volume, a
+    /// mounted server, which the tree shows as the top of its folders. Only
+    /// one that is a folder at a path counts (`roots::folder_of`): the tree
+    /// never mounts or connects.
+    pub root: bool,
 }
 
 /// How a volume or a server not open now is opened again where it last
@@ -450,6 +458,7 @@ impl Place {
             rename: None,
             clicks: Vec::new(),
             opens: Opens::Lensed,
+            root: false,
         }
     }
 

@@ -1,0 +1,240 @@
+//! The Folders pane (ADR-154): a pane of the window outside its tabs,
+//! showing the window's roots, listing folders alone, walking down to the
+//! folder the files show, and opening again what it had open.
+
+mod common;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use common::*;
+use skwir_core::command::Invocation;
+use skwir_core::registry::Place;
+use skwir_core::words::Words;
+use skwir_core::workspace::{Pane, PaneId, WindowId};
+use skwir_core::{App, Location};
+
+fn wait(app: &App, pane: PaneId, what: &str, done: impl Fn(&Pane) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        app.pump();
+        if done(app.workspace.read().pane(pane).expect("pane")) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what}: {:?}",
+            drawn(app, pane)
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The names in the order the pane shows them, indented by depth.
+fn drawn(app: &App, pane: PaneId) -> Vec<String> {
+    let ws = app.workspace.read();
+    let p = ws.pane(pane).expect("pane");
+    p.order()
+        .iter()
+        .map(|id| {
+            let e = p.entry(*id).expect("every id in the order is an entry");
+            format!("{}{}", "  ".repeat(p.depth(*id)), e.name_str())
+        })
+        .collect()
+}
+
+/// `root` offered as a root place, keyed `disk`, named "Disk".
+fn offer_root(app: &App, root: &Path) {
+    let place = Place {
+        key: Some("disk".to_owned()),
+        root: true,
+        ..Place::new(
+            "devices",
+            Words::name_alone("Disk".to_owned()),
+            "drive-harddisk",
+            Location::from_path(root),
+        )
+    };
+    assert!(app.registry.places.add("core", place));
+}
+
+/// A tree of folders and files under `root`.
+fn tree(root: &Path) {
+    std::fs::create_dir_all(root.join("a/x")).unwrap();
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    std::fs::write(root.join("file.txt"), b"f").unwrap();
+    std::fs::write(root.join("a/inside.txt"), b"i").unwrap();
+}
+
+/// The Folders pane of the active window, shown, its roots listed.
+fn folders(app: &App) -> (WindowId, PaneId) {
+    let window = app.workspace.read().active_window_id();
+    let pane = app.show_folders(window, true).expect("shown");
+    wait(app, pane, "the roots", |p| {
+        p.listing.is_complete() && !p.listing.is_empty()
+    });
+    (window, pane)
+}
+
+#[test]
+fn the_folders_pane_is_the_windows_and_no_tabs() {
+    let dir = home_tempdir();
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    let ws = app.workspace.read();
+    assert_eq!(
+        ws.window_of(pane),
+        Some(window),
+        "its window answers for it"
+    );
+    assert_eq!(ws.tab_of(pane), None, "it is in no tab");
+    assert_ne!(
+        ws.active_id(),
+        pane,
+        "commands naming no pane never reach it"
+    );
+    assert!(ws.pane(pane).is_some_and(Pane::is_folders));
+}
+
+#[test]
+fn it_shows_the_roots_and_folders_alone_down_to_the_folder_shown() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    assert_eq!(drawn(&app, pane), ["Disk"]);
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x")));
+    wait(&app, pane, "the walk to a/x", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "x")
+    });
+    assert_eq!(
+        drawn(&app, pane),
+        ["Disk", "  a", "    x", "  b"],
+        "no file"
+    );
+    let ws = app.workspace.read();
+    let p = ws.pane(pane).expect("pane");
+    let root = p
+        .kept(&Location::from_path(dir.path()))
+        .expect("the root opened");
+    assert!(
+        root.find_by_name("file.txt".as_ref()).is_none(),
+        "a folders-only listing holds no file at all"
+    );
+}
+
+#[test]
+fn a_file_made_later_is_not_listed_a_folder_is() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    // The folders above the one shown are opened, not that one.
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x")));
+    wait(&app, pane, "a opened", |p| {
+        p.kept(&Location::from_path(dir.path().join("a")))
+            .is_some_and(|l| l.is_complete())
+    });
+    std::fs::write(dir.path().join("a/later.txt"), b"l").unwrap();
+    std::fs::create_dir(dir.path().join("a/later")).unwrap();
+    wait(&app, pane, "the folder made later", |p| {
+        p.kept(&Location::from_path(dir.path().join("a")))
+            .is_some_and(|l| l.find_by_name("later".as_ref()).is_some())
+    });
+    let ws = app.workspace.read();
+    let a = ws
+        .pane(pane)
+        .and_then(|p| p.kept(&Location::from_path(dir.path().join("a"))))
+        .expect("a");
+    assert!(a.find_by_name("later.txt".as_ref()).is_none());
+}
+
+#[test]
+fn a_root_hidden_comes_back_while_it_holds_the_folder_shown() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    app.dispatch(&Invocation::with_args(
+        "folders.choose",
+        &serde_json::json!({ "key": "disk", "shown": false }),
+    ))
+    .expect("choose");
+    wait(&app, pane, "the root hidden", |p| p.listing.is_empty());
+    // The folder shown is in no root chosen: the one holding it is added.
+    app.reveal_in_folders(window, Some(&dir.path().join("b")));
+    wait(&app, pane, "the root added", |p| !p.listing.is_empty());
+    assert_eq!(
+        app.workspace
+            .read()
+            .window(window)
+            .and_then(|w| w.folders_choice().added.clone()),
+        Some("disk".to_owned())
+    );
+    // Shown elsewhere (no folder), it goes again.
+    app.reveal_in_folders(window, None);
+    wait(&app, pane, "the root gone again", |p| p.listing.is_empty());
+}
+
+#[test]
+fn what_waits_opens_once_the_folder_above_is_opened() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    // Neither Home's mount nor the folder shown's: it waits.
+    app.restore_folders(window, vec![dir.path().join("a")], None, None, false);
+    app.pump();
+    assert_eq!(drawn(&app, pane), ["Disk"], "nothing opened at once");
+    assert_eq!(
+        app.folders_open(window),
+        [dir.path().join("a")],
+        "remembered still"
+    );
+    let row = {
+        let ws = app.workspace.read();
+        ws.pane(pane)
+            .and_then(|p| p.listing.ids().next())
+            .expect("the root")
+    };
+    app.dispatch(&Invocation::with_args(
+        "expand",
+        &serde_json::json!({ "ids": [row], "pane": pane }),
+    ))
+    .expect("expand");
+    wait(&app, pane, "a opened as it was left", |p| {
+        p.is_expanded(&Location::from_path(dir.path().join("a")))
+            && p.kept(&Location::from_path(dir.path().join("a")))
+                .is_some_and(|l| l.is_complete())
+    });
+    assert_eq!(drawn(&app, pane), ["Disk", "  a", "    x", "  b"]);
+}
+
+#[test]
+fn what_is_on_the_mounts_read_anyway_opens_at_once() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    app.restore_folders(
+        window,
+        vec![dir.path().join("a")],
+        Some(dir.path()),
+        None,
+        false,
+    );
+    wait(&app, pane, "a opened", |p| {
+        p.kept(&Location::from_path(dir.path().join("a")))
+            .is_some_and(|l| l.is_complete())
+    });
+    assert_eq!(drawn(&app, pane), ["Disk", "  a", "    x", "  b"]);
+}
