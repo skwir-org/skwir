@@ -183,10 +183,11 @@ remote-check:
     part "AFC" tools/test/gvfs-afc.sh "$binary"
     # Servers found nearby, on a network of the test's own (ADR-084).
     part "Nearby" tools/test/nearby.sh "$binary"
-    # Servers' passwords in a keyring of the tests' own (ADR-082).
+    # Servers' passwords, and the secrets of Settings' records given back
+    # when a record is not kept, in a keyring of the tests' own (ADR-082).
     keyring=$(nix build --no-link --print-out-paths --inputs-from 'git+file://{{justfile_directory()}}' nixpkgs#gnome-keyring)
     part "gnome-keyring" env PATH="$keyring/bin:$PATH" tools/test/private-keyring.sh cargo nextest run \
-        -p skwir-platform -p skwir-plugin-remote --run-ignored only \
+        -p skwir-platform -p skwir-plugin-remote -p skwir-ui --run-ignored only \
         -E 'test(secret) | test(password) | test(passphrase)'
     # The same against KeePassXC's Secret Service, and a keyring locked
     # whose own prompt asks to unlock it, each on a display of its own.
