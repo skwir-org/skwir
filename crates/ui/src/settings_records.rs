@@ -691,6 +691,21 @@ impl SettingsView {
                         serde_json::Value::String(String::new())
                     }
                 }
+                // A submenu's name typed, not chosen from the menu's: kept so
+                // that no name of the user's reads as one of the menu's.
+                FieldKind::Text { .. } if field.submenus => {
+                    let typed = typed.trim();
+                    let offered = form
+                        .fields
+                        .iter()
+                        .find(|f| f.key == field.key)
+                        .is_some_and(|f| f.choices().iter().any(|c| c.value == typed));
+                    serde_json::Value::String(if offered || typed.is_empty() {
+                        typed.to_owned()
+                    } else {
+                        skwir_core::settings::submenu_typed(typed)
+                    })
+                }
                 FieldKind::Text { .. } | FieldKind::Integer { .. } | FieldKind::Choice { .. } => {
                     serde_json::Value::String(typed.trim().to_owned())
                 }
@@ -1258,7 +1273,7 @@ impl SettingsView {
         }
         match skwir_core::settings::submenu_of(value) {
             Some(id) => self.submenu_title(&spec.key, id),
-            None => Some(value.to_owned()),
+            None => skwir_core::settings::submenu_named(value).map(str::to_owned),
         }
     }
 
@@ -2076,10 +2091,16 @@ fn record_form(
                 held.dedup();
                 let mut choices: Vec<Choice> = held
                     .into_iter()
-                    .filter(|held| {
-                        !field.submenus || skwir_core::settings::submenu_of(held).is_none()
+                    .filter_map(|held| {
+                        // A submenu's name as the user wrote it (`@@Work` is
+                        // `@Work`); the menu's own are offered below.
+                        let said = if field.submenus {
+                            skwir_core::settings::submenu_named(&held)?.to_owned()
+                        } else {
+                            held.clone()
+                        };
+                        Some(Choice::new(held, Words::as_written(said)))
                     })
-                    .map(|held| Choice::new(held.clone(), Words::as_written(held)))
                     .collect();
                 // The menu's, kept by their ids, said by its words.
                 if field.submenus {

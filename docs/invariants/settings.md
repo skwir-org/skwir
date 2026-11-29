@@ -369,7 +369,10 @@ The key is the owner's; the page is the subject's (ADR-072).
   a submenu suggests the context menu's too (`suggesting_submenus`: Open
   With, Compress), said by the menu's words and kept by its id
   (`settings::submenu_kept`, `@open_with`), the field showing the words
-  and answering the id while left as chosen; the list's row says it
+  and answering the id while left as chosen, or typed as they are said;
+  a name of the user's beginning with `@` is kept doubled
+  (`submenu_typed`, `@@Work`), never read as the menu's, and said as
+  written (`submenu_named`); the list's row says it
   before the record's name, muted, then the sign between two steps of a
   path (`sides::onward`: "Recorders › Record images"), none where it
   names a submenu no item of the menu names any more. A text field may

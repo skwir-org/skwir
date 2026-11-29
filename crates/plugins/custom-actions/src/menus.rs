@@ -59,6 +59,8 @@ fn submenu(name: &str) -> Submenu {
     if let Some(id) = skwir_core::settings::submenu_of(name) {
         return Submenu::joining(id.to_owned());
     }
+    // As the user wrote it (`@@Work` keeps `@Work`).
+    let name = skwir_core::settings::submenu_named(name).unwrap_or(name);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     name.hash(&mut hasher);
     Submenu::new(
@@ -121,12 +123,12 @@ pub fn forms(actions: &[Action]) -> Vec<Form> {
             let title = match action
                 .submenu
                 .as_ref()
-                .filter(|name| skwir_core::settings::submenu_of(name).is_none())
+                .and_then(|name| skwir_core::settings::submenu_named(name))
             {
                 Some(name) => words!(
                     custom_actions_form_in = "Run { $action } from { $submenu }",
                     action = action.named(),
-                    submenu = Named(Words::name_alone(name.clone())),
+                    submenu = Named(Words::name_alone(name.to_owned())),
                     note = "A way to run a custom action, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as the user wrote them."
                 ),
                 None => words!(

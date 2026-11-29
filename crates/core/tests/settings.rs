@@ -1075,6 +1075,24 @@ fn a_record_s_choice_and_toggle_take_their_values_and_a_newer_one_from_a_file() 
     );
 }
 
+/// A submenu of the menu's is kept by its id (`@open_with`); one the user
+/// names is kept as written, one beginning with `@` doubled, so it is
+/// never read as the menu's, and said back as written.
+#[test]
+fn a_submenu_typed_with_an_at_sign_is_never_one_of_the_menu_s() {
+    use skwir_core::settings::{submenu_kept, submenu_named, submenu_of, submenu_typed};
+    let kept = submenu_kept("open_with");
+    assert_eq!(submenu_of(&kept), Some("open_with"));
+    assert_eq!(submenu_named(&kept), None);
+    for name in ["Work", "@Work", "@", "@@x", "e-mail @home"] {
+        let typed = submenu_typed(name);
+        assert_eq!(submenu_of(&typed), None, "{name}");
+        assert_eq!(submenu_named(&typed), Some(name), "{name}");
+    }
+    assert_eq!(submenu_typed("@Work"), "@@Work");
+    assert_eq!(submenu_typed("Work"), "Work");
+}
+
 #[test]
 fn a_list_skwir_starts_filled_is_changed_by_its_names_never_by_its_ids() {
     use skwir_core::settings::{RecordField, SettingSpec};

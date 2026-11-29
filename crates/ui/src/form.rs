@@ -353,7 +353,12 @@ impl FormState {
                     if shows.as_deref() == Some(text) {
                         value.clone()
                     } else {
-                        text.to_owned()
+                        // Typed as one of its choices is said, not chosen
+                        // (the menu's Open With): that choice, as chosen.
+                        choices(field)
+                            .iter()
+                            .find(|choice| choice.shown().say() == text)
+                            .map_or_else(|| text.to_owned(), |choice| choice.value.clone())
                     }
                 }
                 Control::Choice { value, .. } | Control::Row { value, .. } => value.clone(),

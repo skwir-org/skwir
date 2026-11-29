@@ -468,15 +468,44 @@ pub const SECRET_STORED: &str = "keyring";
 
 /// How a record keeps a submenu of the context menu others fill (Open
 /// With), by its id: `@open_with`, told apart from a name the user wrote
-/// (see [`RecordField::submenus`]).
+/// (see [`RecordField::submenus`], [`submenu_typed`]).
 pub fn submenu_kept(id: &str) -> String {
     format!("@{id}")
 }
 
+/// How a record keeps the name of a submenu of the user's own, as typed:
+/// as written, but one beginning with `@`, as a menu's id kept does,
+/// written with another `@` before it (`@Work` kept as `@@Work`), so it is
+/// never read as one of the menu's (see [`submenu_named`]).
+pub fn submenu_typed(name: &str) -> String {
+    if name.starts_with('@') {
+        format!("@{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
 /// The id of the context menu's submenu `value` keeps, if it keeps one
-/// (see [`submenu_kept`]).
+/// (see [`submenu_kept`]): never for a name of the user's (`@@…`, see
+/// [`submenu_typed`]).
 pub fn submenu_of(value: &str) -> Option<&str> {
-    value.strip_prefix('@').filter(|id| !id.is_empty())
+    value
+        .strip_prefix('@')
+        .filter(|id| !id.is_empty() && !id.starts_with('@'))
+}
+
+/// The name of the user's own submenu `value` keeps, as they wrote it
+/// (see [`submenu_typed`]); `None` for one of the menu's, kept by its id.
+pub fn submenu_named(value: &str) -> Option<&str> {
+    if submenu_of(value).is_some() {
+        return None;
+    }
+    Some(
+        value
+            .strip_prefix('@')
+            .filter(|name| name.starts_with('@'))
+            .unwrap_or(value),
+    )
 }
 
 impl RecordField {
