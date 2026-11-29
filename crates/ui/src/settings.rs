@@ -4424,7 +4424,7 @@ impl SettingsView {
             self.toggling.retain(|id, wanted| {
                 plugins
                     .iter()
-                    .any(|plugin| plugin.id == id && plugin.enabled != *wanted)
+                    .any(|plugin| plugin.id == id && plugin.ticked != *wanted)
             });
             changed = true;
         }
@@ -5000,7 +5000,7 @@ impl SettingsView {
         self.revealed_plugins = self
             .plugins
             .iter()
-            .filter(|plugin| plugin.enabled != plugin.enabled_by_default)
+            .filter(|plugin| plugin.ticked != plugin.enabled_by_default)
             .map(|plugin| plugin.id.to_owned())
             .collect();
     }
@@ -5056,7 +5056,7 @@ impl SettingsView {
             + self
                 .plugins
                 .iter()
-                .filter(|plugin| plugin.enabled != plugin.enabled_by_default)
+                .filter(|plugin| plugin.ticked != plugin.enabled_by_default)
                 .count()
     }
 

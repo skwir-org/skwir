@@ -2149,6 +2149,9 @@ playing_request_description = Chiede a ciò che è in riproduzione di riprodurre
 playing_senseless = questa richiesta non ha senso
 
 # draft
+plugins_essentials_always = Essenziali non ha un interruttore: i suoi plugin sono sempre attivi
+
+# draft
 plugins_group_documents = Documenti e lettura
 
 # draft
@@ -2210,6 +2213,12 @@ plugins_set_enabled = Attiva o disattiva un plugin
 
 # draft
 plugins_set_enabled_description = Attiva o disattiva un plugin durante l’esecuzione e ricorda la scelta; con la finestra aperta, il completamento è segnalato da un risveglio e da `plugins.list`
+
+# draft
+plugins_set_group = Attiva o disattiva un gruppo di plugin
+
+# draft
+plugins_set_group_description = Cambia lo stato di un gruppo di plugin e ricorda la scelta: i suoi plugin spuntati si attivano con lui, tutti si disattivano; ognuno conserva la propria spunta
 
 # draft
 plugins_unknown = plugin sconosciuto: { $id }
@@ -2534,6 +2543,9 @@ settings_folders_first_description = Elenca le cartelle prima dei file, ordinand
 settings_folders_first_description_more = Se disattivato, li ordina insieme: per data di modifica, il più recente viene per primo, cartella o file. Per dimensione, le cartelle, che non vengono pesate, si ordinano come se non ne avessero.
 
 # draft
+settings_group_table = attesa una tabella: enabled = true o false
+
+# draft
 settings_invalid_key = chiave di impostazione non valida
 
 # draft
@@ -2580,6 +2592,9 @@ settings_last_location = La cartella mostrata quando la finestra è stata chiusa
 
 # draft
 settings_managed = { $key } è gestita dai comandi a cui appartiene
+
+# draft
+settings_no_group = nessun gruppo di plugin { $id } qui: un’altra versione di Skwir potrebbe averlo
 
 # draft
 settings_no_plugin = nessun plugin { $id } qui: uno esterno, o non integrato, potrebbe usarla

@@ -328,6 +328,115 @@ fn every_plugin_disables_without_a_trace_and_re_enables() {
     }
 }
 
+/// Each group with a switch (ADR-153, 2), switched off, withdraws all of its
+/// plugins as turning each off does: what the app holds is what it held
+/// with none of them; switched on, its plugins come back. One app per group,
+/// with every plugin built in, as the window has them.
+#[test]
+fn a_group_switched_off_withdraws_its_plugins_without_a_trace() {
+    use skwir_core::plugin::Group;
+    let tmp = tempfile::tempdir().unwrap();
+    for group in Group::ALL.into_iter().filter(|group| group.has_switch()) {
+        let app = App::new(AppConfig::ephemeral(tmp.path().join(group.id()))).unwrap();
+        let others = App::new(AppConfig::ephemeral(
+            tmp.path().join(format!("{}-not", group.id())),
+        ))
+        .unwrap();
+        for plugin in all_plugins() {
+            if plugin.group() != Some(group) {
+                others.plugins.add(Arc::clone(&plugin), &others);
+            }
+            app.plugins.add(plugin, &app);
+        }
+        let all = snapshot(&app);
+        assert!(app.plugins.set_group(group, false, &app), "{group:?} off");
+        let mut off = snapshot(&app);
+        // The machine's mounts as the remote plugin finds them, which other
+        // tests make and undo meanwhile: compared elsewhere, strictly.
+        let without = snapshot(&others);
+        off.remotes.clone_from(&without.remotes);
+        off.reopens.clone_from(&without.reopens);
+        assert_eq!(off, without, "{group:?} off left something of its plugins");
+        assert!(app.plugins.set_group(group, true, &app), "{group:?} on");
+        let mut again = snapshot(&app);
+        again.remotes.clone_from(&all.remotes);
+        again.reopens.clone_from(&all.reopens);
+        // Back, its plugins register after those that stayed on, as one
+        // plugin turned on again does: what they hold, in another order.
+        assert_eq!(
+            unordered(again),
+            unordered(all),
+            "{group:?} on again brings its plugins back"
+        );
+    }
+}
+
+/// What a snapshot holds, whatever the order its owners registered in.
+fn unordered(mut snapshot: Snapshot) -> Snapshot {
+    for list in [
+        &mut snapshot.places,
+        &mut snapshot.remotes,
+        &mut snapshot.reopens,
+        &mut snapshot.suggesters,
+        &mut snapshot.filter_readers,
+        &mut snapshot.sorters,
+        &mut snapshot.news,
+    ] {
+        list.sort();
+    }
+    for list in [
+        &mut snapshot.keepers,
+        &mut snapshot.aspects,
+        &mut snapshot.player,
+    ] {
+        list.sort();
+    }
+    for list in [
+        &mut snapshot.metadata,
+        &mut snapshot.fields,
+        &mut snapshot.vcs,
+        &mut snapshot.hints,
+        &mut snapshot.names,
+        &mut snapshot.notes,
+        &mut snapshot.companions,
+        &mut snapshot.transfers,
+        &mut snapshot.ops,
+        &mut snapshot.previews,
+        &mut snapshot.thumbs,
+    ] {
+        list.sort_unstable();
+    }
+    snapshot
+}
+
+/// No group's switch turns on a plugin off by default (Vim keys, Agents and
+/// scripts): its own tick says, whatever the switch does.
+#[test]
+fn no_switch_turns_on_a_plugin_off_by_default() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let off: Vec<&'static str> = all_plugins()
+        .iter()
+        .filter(|plugin| !plugin.enabled_by_default())
+        .map(|plugin| plugin.id())
+        .collect();
+    assert!(off.contains(&"vim") && off.contains(&"control"), "{off:?}");
+    for plugin in all_plugins() {
+        app.plugins.add(plugin, &app);
+    }
+    for group in skwir_core::plugin::Group::ALL {
+        for on in [false, true] {
+            app.plugins.set_group(group, on, &app);
+            for id in &off {
+                assert!(
+                    !app.plugins.is_enabled(id),
+                    "{id} stays off ({group:?} {on})"
+                );
+            }
+        }
+    }
+}
+
 /// What describes a plugin (its title, what it does) is said in the
 /// reader's language on the Plugins page while it is off, from the
 /// catalogs Skwir ships for its crate, none of them registered; nothing

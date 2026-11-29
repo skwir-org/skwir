@@ -2159,7 +2159,7 @@ impl SettingsView {
         let item = items.len();
         let id = plugin.id;
         let pending = self.toggling.contains_key(id);
-        let shown = self.toggling.get(id).copied().unwrap_or(plugin.enabled);
+        let shown = self.toggling.get(id).copied().unwrap_or(plugin.ticked);
         let title = if link {
             plugin.title.say()
         } else {
@@ -3034,6 +3034,8 @@ mod tests {
             description: Words::as_written(""),
             group: Some(Group::Tools),
             enabled: true,
+            ticked: true,
+            group_enabled: true,
             enabled_by_default: true,
             capabilities: skwir_core::permissions::Capabilities::NONE,
             origin: None,
@@ -3079,6 +3081,8 @@ mod tests {
             description: Words::as_written("Reads documents page by page, as an éditeur would"),
             group: Some(Group::Documents),
             enabled: true,
+            ticked: true,
+            group_enabled: true,
             enabled_by_default: true,
             capabilities: skwir_core::permissions::Capabilities::NONE,
             origin: Some("Somewhere Else".into()),

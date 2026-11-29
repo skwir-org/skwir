@@ -2025,6 +2025,9 @@ playing_request_description = Ask whatever is playing to play, pause, stop, step
 # Said to an agent or a script: what it asked of the player contradicts itself.
 playing_senseless = this request makes no sense
 
+# Said to an agent, a script or a settings file's check that would switch the Essentials group of plugins off.
+plugins_essentials_always = Essentials has no switch: its plugins are always on
+
 # A group of plugins, a heading above them in the settings.
 plugins_group_documents = Documents and reading
 
@@ -2071,6 +2074,11 @@ plugins_set_enabled = Enable or disable a plugin
 
 # Read by agents and in F1's list of actions; `plugins.list` is an action's name.
 plugins_set_enabled_description = Toggle a plugin at runtime and remember the choice; with the window open, completion is signalled by a wake and `plugins.list`
+
+# Read by agents and in F1's list of actions: a group's switch on the Plugins page (ADR-153).
+plugins_set_group = Turn a group of plugins on or off
+
+plugins_set_group_description = Switch a group of plugins and remember the choice: its plugins ticked turn on with it, all of them off; each keeps its own tick
 
 # Said to an agent or a script: no plugin has this id (as written).
 plugins_unknown = unknown plugin: { $id }
@@ -2381,6 +2389,9 @@ settings_folders_first_description = List folders before files, each sorted amon
 # What a setting's description says after its first sentence, in its tooltip.
 settings_folders_first_description_more = Off sorts them together: by date modified, the newest comes first, folder or file. By size, folders, which are not weighed, sort as having none.
 
+# A group of plugins' entry in a settings file; enabled, true and false are as the file writes them.
+settings_group_table = expected a table: enabled = true or false
+
 # A setting's key with an empty part (a.b..c).
 settings_invalid_key = invalid setting key
 
@@ -2426,6 +2437,9 @@ settings_last_location = The folder shown when the window was last closed
 
 # The key is a setting's, as a file writes it.
 settings_managed = { $key } is managed by its owning commands
+
+# A settings file names a group of plugins Skwir does not have: its id.
+settings_no_group = no group of plugins { $id } here: another version of Skwir may have it
 
 # A settings file names a plugin Skwir does not have: its id.
 settings_no_plugin = no plugin { $id } here: one from outside, or not built in, may take it

@@ -2166,6 +2166,9 @@ playing_request_description = Demander à ce qui est en cours de lecture de lire
 playing_senseless = cette demande n’a pas de sens
 
 # draft
+plugins_essentials_always = L’Essentiel n’a pas d’interrupteur : ses modules sont toujours activés
+
+# draft
 plugins_group_documents = Documents et lecture
 
 # draft
@@ -2227,6 +2230,12 @@ plugins_set_enabled = Activer ou désactiver un module
 
 # draft
 plugins_set_enabled_description = Activer ou désactiver un module pendant l’exécution et retenir ce choix ; fenêtre ouverte, la fin est signalée par un réveil et par `plugins.list`
+
+# draft
+plugins_set_group = Activer ou désactiver un groupe de modules
+
+# draft
+plugins_set_group_description = Basculer un groupe de modules et retenir le choix : ses modules cochés s’activent avec lui, tous se désactivent ; chacun garde sa propre case
 
 # draft
 plugins_unknown = module inconnu : { $id }
@@ -2551,6 +2560,9 @@ settings_folders_first_description = Lister les dossiers avant les fichiers, cha
 settings_folders_first_description_more = Désactivé, tout est trié ensemble : par date de modification, le plus récent vient en premier, dossier ou fichier. Par taille, les dossiers, qui ne sont pas pesés, sont triés comme s’ils n’avaient pas de taille.
 
 # draft
+settings_group_table = une table attendue : enabled = true ou false
+
+# draft
 settings_invalid_key = clé de paramètre non valide
 
 # draft
@@ -2597,6 +2609,9 @@ settings_last_location = Le dossier affiché à la dernière fermeture de la fen
 
 # draft
 settings_managed = { $key } est géré par les commandes dont il relève
+
+# draft
+settings_no_group = pas de groupe de modules { $id } ici : une autre version de Skwir peut l’avoir
 
 # draft
 settings_no_plugin = aucun module { $id } ici : un module externe, ou un module que cette version n’intègre pas, peut s’en servir

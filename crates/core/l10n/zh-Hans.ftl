@@ -2116,6 +2116,9 @@ playing_request_description = 要求正在播放的内容播放、暂停、停�
 playing_senseless = 此请求自相矛盾
 
 # draft
+plugins_essentials_always = 基本功能没有开关：其插件始终启用
+
+# draft
 plugins_group_documents = 文档和阅读
 
 # draft
@@ -2177,6 +2180,12 @@ plugins_set_enabled = 启用或禁用插件
 
 # draft
 plugins_set_enabled_description = 在运行时切换插件并记住该选择；窗口打开时，完成会通过一次唤醒和 `plugins.list` 告知
+
+# draft
+plugins_set_group = 启用或停用一组插件
+
+# draft
+plugins_set_group_description = 切换一组插件并记住选择：已勾选的插件随该组启用，全部随该组停用；每个插件保留自己的勾选
 
 # draft
 plugins_unknown = 未知插件：{ $id }
@@ -2501,6 +2510,9 @@ settings_folders_first_description = 将文件夹列在文件之前，两者各�
 settings_folders_first_description_more = 关闭后两者一起排序：按修改时间排序时，最新的排在最前，不论是文件夹还是文件。按大小排序时，文件夹不计算大小，视为大小为零。
 
 # draft
+settings_group_table = 应为表：enabled = true 或 false
+
+# draft
 settings_invalid_key = 设置键无效
 
 # draft
@@ -2547,6 +2559,9 @@ settings_last_location = 窗口上次关闭时显示的文件夹
 
 # draft
 settings_managed = { $key } 由其所属的命令管理
+
+# draft
+settings_no_group = 此处没有插件组 { $id }：其他版本的 Skwir 可能有
 
 # draft
 settings_no_plugin = 此处没有插件{ $id }：可能由外部插件或未内置的插件使用

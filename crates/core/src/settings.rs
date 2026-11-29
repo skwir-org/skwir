@@ -2750,15 +2750,10 @@ pub(crate) fn changed(app: &crate::App, keys: &[String]) {
     }) {
         crate::exclusions::tell_problems(app);
     }
-    for key in keys {
-        if let Some(id) = key
-            .strip_prefix("plugins.")
-            .and_then(|rest| rest.strip_suffix(".enabled"))
-            && let Some(enabled) = app.settings.get::<bool>(key)
-            && app.plugins.is_enabled(id) != enabled
-        {
-            app.plugins.set_enabled(id, enabled, app);
-        }
+    // A plugin's tick or a group's switch changed by hand or by another
+    // skwir: each plugin on where both are (ADR-153, 2).
+    if keys.iter().any(|key| crate::plugin::is_choice_key(key)) {
+        app.plugins.settle(app);
     }
     app.plugins.settings_changed(keys, app);
 }
@@ -3573,6 +3568,49 @@ impl Settings {
                     }
                     continue;
                 }
+                // A group's switch (ADR-153, 2): a table of `enabled`, for a
+                // group that has one.
+                if let Some(id) = key
+                    .strip_prefix("plugin_groups.")
+                    .filter(|id| !id.contains('.'))
+                    .map(str::to_owned)
+                {
+                    match (crate::plugin::Group::parse(&id), value.as_table()) {
+                        (Some(group), _) if !group.has_switch() => checked
+                            .problems
+                            .push((key, crate::plugin::essentials_always())),
+                        (Some(_), Some(table)) => {
+                            for (field, value) in table {
+                                match (field.as_str(), value) {
+                                    ("enabled", toml::Value::Boolean(_)) => {}
+                                    ("enabled", _) => checked.problems.push((
+                                        format!("{key}.enabled"),
+                                        SettingSpec::expected_boolean(),
+                                    )),
+                                    _ => checked
+                                        .problems
+                                        .push((format!("{key}.{field}"), no_such_setting())),
+                                }
+                            }
+                        }
+                        (Some(_), None) => checked.problems.push((
+                            key,
+                            crate::words!(
+                                settings_group_table = "expected a table: enabled = true or false",
+                                note = "A group of plugins' entry in a settings file; enabled, true and false are as the file writes them."
+                            ),
+                        )),
+                        (None, _) => checked.notes.push((
+                            key,
+                            crate::words!(
+                                settings_no_group = "no group of plugins { $id } here: another version of Skwir may have it",
+                                id = crate::words::Name(id.clone()),
+                                note = "A settings file names a group of plugins Skwir does not have: its id."
+                            ),
+                        )),
+                    }
+                    continue;
+                }
                 if let Some(id) = key
                     .strip_prefix("plugins.")
                     .filter(|id| !id.contains('.'))
@@ -3620,6 +3658,7 @@ impl Settings {
                 let within = format!("{key}.");
                 if let Some(inner) = value.as_table()
                     && (key == "plugins"
+                        || key == "plugin_groups"
                         || schema.keys().any(|declared| declared.starts_with(&within))
                         || renamed.keys().any(|old| old.starts_with(&within)))
                 {
@@ -4083,22 +4122,26 @@ impl Settings {
             .filter(|key| differs(key))
             .cloned()
             .collect();
-        let plugins = |table: &toml::Table| {
-            table
-                .get("plugins")
-                .and_then(toml::Value::as_table)
-                .map(|plugins| plugins.keys().cloned().collect::<Vec<_>>())
-                .unwrap_or_default()
-        };
-        let mut ids = plugins(&values);
-        ids.extend(plugins(&merged));
-        ids.sort_unstable();
-        ids.dedup();
-        keys.extend(
-            ids.into_iter()
-                .map(|id| format!("plugins.{id}.enabled"))
-                .filter(|key| differs(key)),
-        );
+        // The plugins' ticks and the groups' switches, which no setting
+        // declares (ADR-153, 2).
+        for section in ["plugins", "plugin_groups"] {
+            let ids = |table: &toml::Table| {
+                table
+                    .get(section)
+                    .and_then(toml::Value::as_table)
+                    .map(|ids| ids.keys().cloned().collect::<Vec<_>>())
+                    .unwrap_or_default()
+            };
+            let mut all = ids(&values);
+            all.extend(ids(&merged));
+            all.sort_unstable();
+            all.dedup();
+            keys.extend(
+                all.into_iter()
+                    .map(|id| format!("{section}.{id}.enabled"))
+                    .filter(|key| differs(key)),
+            );
+        }
         *self.values.write() = merged;
         drop(pending);
         self.bump();

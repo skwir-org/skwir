@@ -332,6 +332,13 @@ pub struct RequirementStatus {
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
+struct SetGroupArgs {
+    /// A group's id, as `plugins.list` gives it (`documents`, `media`…).
+    group: Group,
+    enabled: bool,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 struct SetEnabledArgs {
     /// Plugin id, as listed by `plugins.list`.
     id: String,
@@ -388,6 +395,45 @@ pub(crate) fn register(app: &App) {
     )
     // The Plugins page's switch: no list of actions runs it.
     .asked_only();
+    app.commands.register::<SetGroupArgs, _>(
+        "core",
+        Topic::Skwir,
+        "plugins.set_group",
+        crate::words!(
+            plugins_set_group = "Turn a group of plugins on or off",
+            note = "Read by agents and in F1's list of actions: a group's switch on the Plugins page (ADR-153)."
+        ),
+        crate::words!(
+            plugins_set_group_description = "Switch a group of plugins and remember the choice: its plugins ticked turn on with it, all of them off; each keeps its own tick"
+        ),
+        |args, app| {
+            anyhow::ensure!(args.group.has_switch(), essentials_always());
+            if !crate::scheduler::has_window() {
+                app.plugins.set_group(args.group, args.enabled, app);
+                app.settings
+                    .save()
+                    .map_err(|error| anyhow::Error::new(not_saved(error)))?;
+                return Ok(crate::command::Outcome::Done);
+            }
+            let weak = app.weak();
+            app.scheduler.spawn(
+                crate::scheduler::Priority::Normal,
+                "plugin-group",
+                app.lifetime().child(),
+                move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.plugins.set_group(args.group, args.enabled, &app);
+                    if let Err(error) = app.settings.save() {
+                        app.notify(crate::app::NotifyLevel::Error, not_saved(error));
+                    }
+                    app.wake();
+                },
+            );
+            Ok(crate::command::Outcome::Done)
+        },
+    )
+    // A heading's switch on the Plugins page: no list of actions runs it.
+    .asked_only();
     app.commands
         .register::<crate::command::NoArgs, _>(
             "core",
@@ -407,6 +453,14 @@ pub(crate) fn register(app: &App) {
         .data();
 }
 
+/// Why Essentials is not switched: it has no switch (ADR-153, 2).
+pub fn essentials_always() -> crate::words::Words {
+    crate::words!(
+        plugins_essentials_always = "Essentials has no switch: its plugins are always on",
+        note = "Said to an agent, a script or a settings file's check that would switch the Essentials group of plugins off."
+    )
+}
+
 /// Why a plugin turned on or off is not remembered: the settings could
 /// not be saved, why after.
 fn not_saved(error: anyhow::Error) -> crate::words::Words {
@@ -418,6 +472,9 @@ fn not_saved(error: anyhow::Error) -> crate::words::Words {
 }
 
 /// Summary of a plugin for settings UIs.
+// Each bool is a fact of its own, which a page and an agent read as it is
+// (`plugins.list`): no state machine hides in them.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct PluginInfo {
     pub id: &'static str,
@@ -427,7 +484,13 @@ pub struct PluginInfo {
     pub description: crate::words::Words,
     /// Its group (`None` for a plugin from outside skwir).
     pub group: Option<Group>,
+    /// Whether it is on: its own tick and its group's switch both on.
     pub enabled: bool,
+    /// Its own tick (`plugins.<id>.enabled`), kept while its group is off.
+    pub ticked: bool,
+    /// Whether its group's switch is on (always, for Essentials and a
+    /// plugin from outside).
+    pub group_enabled: bool,
     /// Whether skwir comes with it on (`Plugin::enabled_by_default`).
     pub enabled_by_default: bool,
     /// What it may do (`Plugin::capabilities`).
@@ -436,10 +499,33 @@ pub struct PluginInfo {
     pub origin: Option<String>,
 }
 
-/// Holds the plugins and their enabled state.
+/// Whether `key` is a choice of plugins the plugin host follows: a
+/// plugin's tick (`plugins.<id>.enabled`) or a group's switch
+/// (`plugin_groups.<id>.enabled`, ADR-153). Neither is a declared setting.
+pub fn is_choice_key(key: &str) -> bool {
+    ["plugins.", "plugin_groups."].into_iter().any(|prefix| {
+        key.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(".enabled"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('.'))
+    })
+}
+
+/// A plugin as the host holds it.
+struct Held {
+    plugin: Arc<dyn Plugin>,
+    /// Its own tick, as the settings say it.
+    ticked: bool,
+    /// Its group's switch, as the settings say it.
+    group_on: bool,
+    /// Whether it is on: its tick and its group's switch.
+    on: bool,
+}
+
+/// Holds the plugins and their enabled state: a plugin is on when its own
+/// tick and its group's switch both are (ADR-153, 2).
 #[derive(Default)]
 pub struct PluginHost {
-    plugins: RwLock<Vec<(Arc<dyn Plugin>, bool)>>,
+    plugins: RwLock<Vec<Held>>,
     /// Serializes lifecycle callbacks without holding registry/state locks.
     /// Callbacks must not recursively enable/disable plugins.
     lifecycle: parking_lot::Mutex<()>,
@@ -452,25 +538,50 @@ impl PluginHost {
         format!("plugins.{id}.enabled")
     }
 
-    /// Add a plugin. It is enabled as `plugins.<id>.enabled` says in the
-    /// settings (or, with none, as it said under a former id), else as the
+    /// Whether `group`'s switch is on: as `plugin_groups.<id>.enabled`
+    /// says, else on. Essentials has no switch, nor has a plugin from
+    /// outside skwir (`None`): always on.
+    pub fn group_enabled(group: Option<Group>, app: &App) -> bool {
+        match group {
+            Some(group) if group.has_switch() => app
+                .settings
+                .get::<bool>(&group.switch_key())
+                .unwrap_or(true),
+            _ => true,
+        }
+    }
+
+    /// A plugin's own tick: as `plugins.<id>.enabled` says, else as the
     /// plugin says (`Plugin::enabled_by_default`).
+    fn ticked(plugin: &dyn Plugin, app: &App) -> bool {
+        app.settings
+            .get::<bool>(&Self::setting_key(plugin.id()))
+            .unwrap_or_else(|| plugin.enabled_by_default())
+    }
+
+    /// Add a plugin. It is on when its tick (`plugins.<id>.enabled` in the
+    /// settings, or, with none, as it said under a former id, else
+    /// `Plugin::enabled_by_default`) and its group's switch both are.
     pub fn add(&self, plugin: Arc<dyn Plugin>, app: &App) {
         let _lifecycle = self.lifecycle.lock();
         for former in plugin.former_ids() {
             app.settings
                 .rename(&Self::setting_key(former), &Self::setting_key(plugin.id()));
         }
-        let enabled = app
-            .settings
-            .get::<bool>(&Self::setting_key(plugin.id()))
-            .unwrap_or_else(|| plugin.enabled_by_default());
-        app.registry.set_owner_enabled(plugin.id(), enabled);
-        if enabled {
+        let ticked = Self::ticked(plugin.as_ref(), app);
+        let group_on = Self::group_enabled(plugin.group(), app);
+        let on = ticked && group_on;
+        app.registry.set_owner_enabled(plugin.id(), on);
+        if on {
             crate::words::register_shipped(plugin.id(), plugin.crate_ident());
             plugin.register(app);
         }
-        self.plugins.write().push((plugin, enabled));
+        self.plugins.write().push(Held {
+            plugin,
+            ticked,
+            group_on,
+            on,
+        });
         self.bump();
     }
 
@@ -490,7 +601,7 @@ impl PluginHost {
             .plugins
             .read()
             .iter()
-            .map(|(plugin, _)| Arc::clone(plugin))
+            .map(|held| Arc::clone(&held.plugin))
             .collect();
         plugins
             .iter()
@@ -511,34 +622,48 @@ impl PluginHost {
             .collect()
     }
 
-    /// Toggle at runtime. Persists the choice in settings.
-    pub fn set_enabled(&self, id: &str, enabled: bool, app: &App) -> bool {
-        let _lifecycle = self.lifecycle.lock();
-        let plugin = {
-            let mut plugins = self.plugins.write();
-            let Some(slot) = plugins.iter_mut().find(|(p, _)| p.id() == id) else {
-                return false;
-            };
-            if slot.1 == enabled {
-                return true;
-            }
-            slot.1 = enabled;
-            Arc::clone(&slot.0)
-        };
-        // The gate closes before the withdrawal, so a worker of the plugin
-        // that publishes in between cannot bring its items back.
-        app.registry.set_owner_enabled(id, enabled);
+    /// Turn `plugin` on or off. The gate closes before the withdrawal, so a
+    /// worker of the plugin that publishes in between cannot bring its
+    /// items back; what a pane's filter keeps is the reader's there is now.
+    /// Under the lifecycle lock.
+    fn turn(plugin: &Arc<dyn Plugin>, on: bool, app: &App) {
+        let id = plugin.id();
+        app.registry.set_owner_enabled(id, on);
         let readers = app.registry.filter_readers.owners();
-        if enabled {
+        if on {
             crate::words::register_shipped(id, plugin.crate_ident());
             plugin.register(app);
         } else {
             app.unregister_owner(id);
             plugin.on_disable(app);
         }
-        // What a pane's filter keeps is the reader's there is now.
         if app.registry.filter_readers.owners() != readers {
             app.read_filters_again();
+        }
+    }
+
+    /// Set a plugin's own tick at runtime, and persist it. It turns on or
+    /// off only where that changes whether it is on: a tick changed while
+    /// its group is off is kept, and counts once the group is on.
+    pub fn set_enabled(&self, id: &str, enabled: bool, app: &App) -> bool {
+        let _lifecycle = self.lifecycle.lock();
+        let (plugin, turned) = {
+            let mut plugins = self.plugins.write();
+            let Some(held) = plugins.iter_mut().find(|held| held.plugin.id() == id) else {
+                return false;
+            };
+            if held.ticked == enabled {
+                return true;
+            }
+            held.ticked = enabled;
+            held.group_on = Self::group_enabled(held.plugin.group(), app);
+            let on = enabled && held.group_on;
+            let turned = (on != held.on).then_some(on);
+            held.on = on;
+            (Arc::clone(&held.plugin), turned)
+        };
+        if let Some(on) = turned {
+            Self::turn(&plugin, on, app);
         }
         app.settings
             .set(&Self::setting_key(id), toml::Value::Boolean(enabled));
@@ -546,18 +671,57 @@ impl PluginHost {
         true
     }
 
+    /// Switch a group at runtime (`plugin_groups.<id>.enabled`), and
+    /// persist it: its plugins ticked turn on with it, all of them off.
+    /// Refused for Essentials, which has no switch.
+    pub fn set_group(&self, group: Group, enabled: bool, app: &App) -> bool {
+        if !group.has_switch() {
+            return false;
+        }
+        let _lifecycle = self.lifecycle.lock();
+        app.settings
+            .set(&group.switch_key(), toml::Value::Boolean(enabled));
+        self.settle_locked(app);
+        self.bump();
+        true
+    }
+
+    /// Bring every plugin in line with the settings, as a hand edit or
+    /// another skwir may have changed a tick or a switch (`is_choice_key`).
+    /// Worker-only, as turning plugins on and off is.
+    pub fn settle(&self, app: &App) {
+        let _lifecycle = self.lifecycle.lock();
+        self.settle_locked(app);
+    }
+
+    fn settle_locked(&self, app: &App) {
+        let turned: Vec<(Arc<dyn Plugin>, bool)> = {
+            let mut plugins = self.plugins.write();
+            plugins
+                .iter_mut()
+                .filter_map(|held| {
+                    held.ticked = Self::ticked(held.plugin.as_ref(), app);
+                    held.group_on = Self::group_enabled(held.plugin.group(), app);
+                    let on = held.ticked && held.group_on;
+                    (on != held.on).then(|| {
+                        held.on = on;
+                        (Arc::clone(&held.plugin), on)
+                    })
+                })
+                .collect()
+        };
+        for (plugin, on) in &turned {
+            Self::turn(plugin, *on, app);
+        }
+        // A switch moved shows on the page even where no plugin turned.
+        self.bump();
+    }
+
     /// Worker-only: serialize refreshes against enable/disable so a late
     /// settings callback cannot restore a disabled plugin's contributions.
     pub fn settings_changed(&self, keys: &[String], app: &App) {
         let _lifecycle = self.lifecycle.lock();
-        let plugins: Vec<_> = self
-            .plugins
-            .read()
-            .iter()
-            .filter(|(_, enabled)| *enabled)
-            .map(|(plugin, _)| Arc::clone(plugin))
-            .collect();
-        for plugin in plugins {
+        for plugin in self.on() {
             let owned: Vec<_> = keys
                 .iter()
                 .filter(|key| crate::settings::owner_of(key) == plugin.id())
@@ -574,20 +738,35 @@ impl PluginHost {
     /// disable as `settings_changed` is.
     pub fn looked_at(&self, app: &App) {
         let _lifecycle = self.lifecycle.lock();
-        let plugins: Vec<_> = self
-            .plugins
-            .read()
-            .iter()
-            .filter(|(_, enabled)| *enabled)
-            .map(|(plugin, _)| Arc::clone(plugin))
-            .collect();
-        for plugin in plugins {
+        for plugin in self.on() {
             plugin.on_looked_at(app);
         }
     }
 
+    /// The plugins on, in the order they were added.
+    fn on(&self) -> Vec<Arc<dyn Plugin>> {
+        self.plugins
+            .read()
+            .iter()
+            .filter(|held| held.on)
+            .map(|held| Arc::clone(&held.plugin))
+            .collect()
+    }
+
+    /// Whether the plugin is on: its tick and its group's switch.
     pub fn is_enabled(&self, id: &str) -> bool {
-        self.plugins.read().iter().any(|(p, e)| p.id() == id && *e)
+        self.plugins
+            .read()
+            .iter()
+            .any(|held| held.plugin.id() == id && held.on)
+    }
+
+    /// Whether the plugin's own tick is on, whatever its group's switch.
+    pub fn is_ticked(&self, id: &str) -> bool {
+        self.plugins
+            .read()
+            .iter()
+            .any(|held| held.plugin.id() == id && held.ticked)
     }
 
     /// Every plugin, on or off, as the Plugins page lists it: its words
@@ -597,15 +776,20 @@ impl PluginHost {
         self.plugins
             .read()
             .iter()
-            .map(|(p, e)| PluginInfo {
-                id: p.id(),
-                title: p.title().describing(),
-                description: p.description().describing(),
-                group: p.group(),
-                enabled: *e,
-                enabled_by_default: p.enabled_by_default(),
-                capabilities: p.capabilities(),
-                origin: p.origin(),
+            .map(|held| {
+                let p = &held.plugin;
+                PluginInfo {
+                    id: p.id(),
+                    title: p.title().describing(),
+                    description: p.description().describing(),
+                    group: p.group(),
+                    enabled: held.on,
+                    ticked: held.ticked,
+                    group_enabled: held.group_on,
+                    enabled_by_default: p.enabled_by_default(),
+                    capabilities: p.capabilities(),
+                    origin: p.origin(),
+                }
             })
             .collect()
     }

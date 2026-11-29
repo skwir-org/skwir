@@ -477,6 +477,16 @@ The key is the owner's; the page is the subject's (ADR-072).
 
 - Plugins are toggled with `plugins.set_enabled`, which runs the
   lifecycle callbacks on a worker and persists the choice.
+- **A plugin is on when its own tick and its group's switch both are**
+  (ADR-153, 2). The tick is `plugins.<id>.enabled`, the switch
+  `plugin_groups.<group>.enabled` (`Group::switch_key`), neither a
+  declared setting: `plugins.set_enabled` sets a tick, `plugins.set_group`
+  a switch (refused for Essentials, which has none), and a change of
+  either by hand or by another skwir (`plugin::is_choice_key`) reaches
+  the host through `PluginHost::settle`. A switch never turns on a plugin
+  whose tick is off, one off by default included; a tick changed while
+  its group is off is kept. A page shows the tick (`PluginInfo::ticked`),
+  what is on is `enabled`, and `settings.check` holds both kinds.
 - `Plugin::requirements` lists external tools with a probe. Probes touch
   the filesystem: the dialog runs them on a worker when it opens, never
   during registration or rendering.
