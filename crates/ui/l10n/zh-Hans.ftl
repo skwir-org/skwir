@@ -996,6 +996,12 @@ commands_chooser_forget_folders = 忘记程序选择过的位置
 commands_chooser_forget_folders_description = 在应答其他程序对话框的窗口中：从该程序最近选择过的文件夹中移除 `folder`，不带它则全部移除（一个都不剩时，其下一个对话框将像从未选择过任何位置的程序一样开始）；带 `restore` 时，按从新到旧的顺序放回所给的文件夹，以及上次选择的时间（`used`），如同撤销移除 `folder`（或全部）时那样，重做则再次将其移除；`undo` 表示这是一次撤销，其消息提供重做
 
 # draft
+commands_chooser_last_window = 转到上一个窗口的文件夹
+
+# draft
+commands_chooser_last_window_description = 在响应其他程序“打开”或“保存”对话框的窗口中：转到最近使用的窗口的文件夹，即侧边栏中 Skwir 标签页的第一项；“后退”可回到原来的位置
+
+# draft
 commands_close_window = 关闭窗口
 
 # draft
@@ -7218,6 +7224,15 @@ settings_dates_iso = ISO 8601
 
 # draft
 settings_dialog = 设置
+
+# draft
+settings_dialog_follows = 对话框跟随你的窗口
+
+# draft
+settings_dialog_follows_description = 当你从 Skwir 的某个窗口回到“打开”或“保存”对话框时，如果你尚未在对话框中进行任何操作，对话框会转到该窗口的文件夹。
+
+# draft
+settings_dialog_follows_description_more = “后退”可回到对话框原来的位置。无论此项是否开启，Ctrl+G 都会转到那里。
 
 # draft
 settings_differ = { $count } 项设置与默认值不同。插件保持当前的启用或禁用状态。

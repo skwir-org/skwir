@@ -1063,6 +1063,12 @@ commands_chooser_forget_folders = Dimentica dove ha scelto il programma
 commands_chooser_forget_folders_description = In una finestra che risponde alla finestra di dialogo di un altro programma: togli `folder` dalle cartelle in cui quel programma ha scelto per ultimo, oppure tutte senza di esso (se non ne resta nessuna, la sua prossima finestra di dialogo parte come quella di un programma che non ha mai scelto da nessuna parte); con `restore`, rimetti le cartelle date, la più recente per prima, e quando ha scelto l’ultima volta (`used`), come fa l’annullamento della rimozione di `folder` (o di tutte), la cui ripetizione la toglie di nuovo; `undo` dice che è un annullamento, detto con la ripetizione
 
 # draft
+commands_chooser_last_window = Vai alla cartella dell’ultima finestra
+
+# draft
+commands_chooser_last_window_description = In una finestra che risponde alla finestra di dialogo Apri o Salva di un altro programma: vai alla cartella della finestra usata per ultima, la prima delle Schede di Skwir nella barra laterale; Indietro torna dov’era
+
+# draft
 commands_close_window = Chiudi finestra
 
 # draft
@@ -7495,6 +7501,15 @@ settings_dates_iso = ISO 8601
 
 # draft
 settings_dialog = Impostazioni
+
+# draft
+settings_dialog_follows = Le finestre di dialogo seguono le tue finestre
+
+# draft
+settings_dialog_follows_description = Quando torni a una finestra di dialogo Apri o Salva da una finestra di Skwir, la finestra di dialogo va alla cartella di quella finestra, se non vi hai ancora fatto nulla.
+
+# draft
+settings_dialog_follows_description_more = Indietro torna dov’era la finestra di dialogo. Ctrl+G ci va, che questa opzione sia attiva o no.
 
 # draft
 settings_differ = { $count ->
