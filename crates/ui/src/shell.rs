@@ -3204,7 +3204,10 @@ impl Shell {
         let pane = self.pane;
         let chosen = self.chosen_pane == Some(pane);
         self.sync_tabs(window, cx);
-        if self.panes.iter().any(|ui| ui.id == pane) || (chosen && self.hidden.contains_key(&pane))
+        // The Folders pane is in no tab (ADR-154): the window keeps it
+        // whatever its tabs do.
+        if self.panes.iter().any(|ui| ui.id == pane)
+            || (chosen && (self.hidden.contains_key(&pane) || self.is_folders(pane)))
         {
             self.pane = pane;
             return true;

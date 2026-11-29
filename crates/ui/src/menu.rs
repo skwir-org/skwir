@@ -1609,7 +1609,9 @@ impl Shell {
     }
 
     /// Run `name` as a menu opened for `pane` asks it: as that pane's,
-    /// while the window presents it.
+    /// while the window presents it. Gone meanwhile (its tab closed by a
+    /// script), nothing runs: what was asked of a pane is never carried
+    /// out on another (AGENTS.md, "Pane ownership").
     fn run_for_menu(
         &mut self,
         pane: Option<skwir_core::workspace::PaneId>,
@@ -1618,9 +1620,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match pane.filter(|pane| self.presented_ui(*pane).is_some()) {
+        match pane {
             Some(pane) => {
-                self.with_pane(pane, |this| this.run(name, args, window, cx));
+                let ran = self.with_pane(pane, |this| this.run(name, args, window, cx));
+                if ran.is_none() {
+                    tracing::debug!(name, "not run: the pane its menu was opened for is gone");
+                }
             }
             None => self.run(name, args, window, cx),
         }
