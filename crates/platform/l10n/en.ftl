@@ -156,6 +156,9 @@ document_worker_stopped = document worker stopped during startup
 # Why a page of a PDF or another document is not shown: the program that reads it took too long.
 document_worker_timed_out = document worker timed out
 
+# An error in a command line someone typed (a custom action's): a backslash outside quotes before a letter, a digit or nothing, as in a Windows path. \\ is two backslashes, as written: keep it.
+exec_backslash = a backslash outside quotes keeps the character after it as it is: put a path with backslashes in quotes, or write each backslash as \\
+
 # An error in a command line someone typed (a custom action's): %F or %U inside a longer word. code: the field code, as written.
 exec_code_alone = `{ $code }` stands for several files, so it is an argument of its own
 

@@ -291,6 +291,14 @@ fn file_arg(path: &Path, uri: bool) -> OsString {
 /// A character of a typed word, and whether it was quoted (or escaped).
 type Char = (char, bool);
 
+/// What a backslash outside quotes is written before in a typed line:
+/// what the line would otherwise read (a space, a quote, a backslash, what
+/// a shell reads). Before anything else it means nothing, and a Windows
+/// path's would be eaten (`C:\tools` read `C:tools`): refused.
+fn keeps(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '"' | '\'' | '\\') || SHELLS.contains(&c)
+}
+
 /// A typed word: its characters, and whether any of it was quoted (`""`
 /// is an empty argument, given as one).
 struct Word {
@@ -328,12 +336,18 @@ fn split(text: &str) -> anyhow::Result<Vec<Word>> {
                 quoted = true;
                 in_word = true;
             }
-            (None, '\\') => {
-                if let Some(next) = chars.next() {
+            (None, '\\') => match chars.next() {
+                Some(next) if keeps(next) => {
                     current.push((next, true));
                     in_word = true;
                 }
-            }
+                // Before anything else (a Windows path's `C:\tools`), or
+                // last, it would be eaten unseen.
+                _ => anyhow::bail!(skwir_core::words!(
+                    exec_backslash = "a backslash outside quotes keeps the character after it as it is: put a path with backslashes in quotes, or write each backslash as \\\\",
+                    note = "An error in a command line someone typed (a custom action's): a backslash outside quotes before a letter, a digit or nothing, as in a Windows path. \\\\ is two backslashes, as written: keep it."
+                )),
+            },
             (None, c) if c.is_whitespace() => {
                 if in_word {
                     words.push(Word {
@@ -584,6 +598,10 @@ mod tests {
             ("tool (x)", "`(`"),
             ("tool #x", "`#`"),
             ("tool a&b", "`&`"),
+            (r"C:\tools\x.exe %F", "backslash"),
+            (r"tool --dir=C:\out %F", "backslash"),
+            (r"tool \%f", "backslash"),
+            ("tool x\\", "backslash"),
         ] {
             let error = refused(text);
             assert!(
@@ -591,6 +609,21 @@ mod tests {
                 "{text:?} said {error:?}, not {says:?}"
             );
         }
+    }
+
+    /// A Windows path is written quoted, or each backslash doubled: never
+    /// eaten (`C:\tools` read `C:tools`, said not installed).
+    #[test]
+    fn a_windows_path_keeps_its_backslashes() {
+        let program = |text: &str| Line::typed(text).unwrap().program().unwrap();
+        for text in [
+            r#""C:\tools\x.exe" %F"#,
+            r"'C:\tools\x.exe' %F",
+            r"C:\\tools\\x.exe %F",
+        ] {
+            assert_eq!(program(text), r"C:\tools\x.exe", "{text}");
+        }
+        assert_eq!(program(r"tool\ name %F"), "tool name");
     }
 
     #[test]
