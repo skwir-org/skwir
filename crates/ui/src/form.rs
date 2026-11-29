@@ -120,6 +120,22 @@ struct Pair {
 }
 
 impl Control {
+    /// What holds the keyboard while its list is unfolded: a choice's
+    /// field and the button at its end that unfolds it, a dropdown, a row
+    /// drawn as one. None for a control with no list of its own.
+    fn holding_its_list(&self, cx: &gpui::App) -> Vec<FocusHandle> {
+        use gpui::Focusable as _;
+        match self {
+            Control::Choice {
+                input: Some(input),
+                focus,
+                ..
+            } => vec![input.read(cx).focus_handle(cx), focus.clone()],
+            Control::Choice { focus, .. } | Control::Row { focus, .. } => vec![focus.clone()],
+            _ => Vec::new(),
+        }
+    }
+
     /// What Tab stops at in it, in order: a pair's name, value and Remove,
     /// pair after pair, then Add.
     fn stops(&self, cx: &gpui::App) -> Vec<FocusHandle> {
@@ -652,6 +668,13 @@ impl Shell {
             };
             if first.is_none() && !field.advanced && !waiting {
                 first = control.stops(cx).into_iter().next();
+            }
+            // Its list unfolded folds once the keyboard leaves it (Tab), as
+            // a Save field's does (`save_left`).
+            for held in control.holding_its_list(cx) {
+                subs.push(cx.on_blur(&held, window, move |this, window, cx| {
+                    this.form_left(at, window, cx);
+                }));
             }
             controls.push(control);
             helps.push(help);
@@ -1298,6 +1321,33 @@ impl Shell {
             return;
         }
         self.close_form(window, cx);
+    }
+
+    /// The keyboard left what held field `at`'s list unfolded (Tab, a
+    /// field revealed): the list folded, but to the field's own button or
+    /// back to its text. Never left hanging over the field that has the
+    /// keyboard, whose arrows would move it.
+    fn form_left(&mut self, at: usize, window: &Window, cx: &mut Context<Self>) {
+        let Some(form) = self.form.as_mut() else {
+            return;
+        };
+        if form.open != Some(at) {
+            return;
+        }
+        let held = form.controls.get(at).is_some_and(|control| {
+            control
+                .holding_its_list(cx)
+                .iter()
+                .any(|focus| focus.is_focused(window))
+        });
+        if !held {
+            form.open = None;
+            form.typed = false;
+            // Heard as the frame that moved the keyboard ends, where a
+            // notify alone is dropped: the frame after shows it folded.
+            window.on_next_frame(|window, _| window.refresh());
+            cx.notify();
+        }
     }
 
     /// A press in the form outside the list unfolded: the list folded.
