@@ -1137,8 +1137,10 @@ impl Shell {
         let folder = pane.location().is_some_and(skwir_core::Location::is_path);
         let place = &self.ui().place;
         let verbs = &place.verbs;
+        let folders = pane.is_folders();
         let here = |ctx: SelectionCtx| SelectionCtx {
             folder,
+            folders,
             search: place.search,
             refs: verbs.remove.is_some(),
             drops: verbs.drop.is_some(),
@@ -1383,10 +1385,8 @@ impl Shell {
             kc.add(f);
         }
         // The split's keys are its two panes': never the Folders pane's,
-        // which says it is (ADR-154, 2).
-        if self.is_folders(self.pane) {
-            kc.add("folders");
-        } else if self.is_split() {
+        // which says it is among the selection's flags (ADR-154, 2).
+        if self.is_split() && !self.is_folders(self.pane) {
             kc.add("split");
         }
         // The view shown, by its id: a lens's keys (Usage's) say it.

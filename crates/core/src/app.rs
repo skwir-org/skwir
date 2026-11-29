@@ -6115,6 +6115,37 @@ mod builtin {
         )
         .shows();
 
+        c.register::<PaneArg, _>(
+            "core",
+            Topic::View,
+            "folders.hide",
+            words!(
+                app_folders_hide = "Hide from Folders",
+                note = "An action's name: stop showing the roots selected in the Folders pane (Home, a drive, a server), as its heading's checklist does (ADR-154)."
+            ),
+            words!(
+                app_folders_hide_description = "Stop showing the roots selected in the Folders pane"
+            ),
+            |a, app| {
+                let pane = app.pane_or_active(a.pane);
+                let (window, chosen) = {
+                    let ws = app.workspace.read();
+                    let p = ws.pane(pane).filter(|p| p.is_folders()).ok_or_else(no_pane)?;
+                    let chosen: std::collections::HashSet<EntryId> =
+                        p.selection.iter().filter(|id| id.is_place()).collect();
+                    (ws.window_of(pane).ok_or_else(no_pane)?, chosen)
+                };
+                for (place, _) in crate::roots::offered(app) {
+                    let key = place.key();
+                    if chosen.contains(&crate::roots::row_id(&key)) {
+                        app.choose_root(window, &key, false);
+                    }
+                }
+                Ok(Outcome::Done)
+            },
+        )
+        .shows();
+
         c.register::<RevealFolderArgs, _>(
             "core",
             Topic::View,

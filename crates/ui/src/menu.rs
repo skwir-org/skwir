@@ -60,6 +60,8 @@ pub struct SelectionCtx {
     /// The location shown lists the trash's files, which it restores
     /// (`Verbs::restore`): Move to Trash does not apply there.
     pub restores: bool,
+    /// The pane is the window's Folders pane (ADR-154), no tab's.
+    pub folders: bool,
 }
 
 /// What `when` can say about the selection, for menu items and key bindings
@@ -67,7 +69,7 @@ pub struct SelectionCtx {
 /// is the pane showing a folder, which an item about the folder shown (New
 /// Folder, Bookmark This Folder) needs beside `empty`; `search` is the pane
 /// showing a search.
-pub const SELECTION_TOKENS: [&str; 12] = [
+pub const SELECTION_TOKENS: [&str; 13] = [
     "empty",
     "selection",
     "single",
@@ -80,6 +82,7 @@ pub const SELECTION_TOKENS: [&str; 12] = [
     "drops",
     "creates",
     "restores",
+    "folders",
 ];
 
 impl SelectionCtx {
@@ -98,6 +101,7 @@ impl SelectionCtx {
             "drops" => self.drops,
             "creates" => self.creates,
             "restores" => self.restores,
+            "folders" => self.folders,
             _ => false,
         }
     }

@@ -1187,6 +1187,9 @@ commands_focus_sidebar = Focus sidebar
 
 commands_focus_sidebar_description = Give the keyboard to the sidebar
 
+# An item of the menu of a root of the Folders pane (Home, a drive, a server): stop showing it in that tree (ADR-154).
+commands_folders_hide = Hide from Folders
+
 commands_form_complete = Complete the folder
 
 commands_form_complete_description = Complete the folder typed in a dialog's Save as: the folder highlighted in its list, else the start the folders completing it share, else the first of them, the name kept
@@ -3450,6 +3453,9 @@ keymap_flag_filtered = filtered by name
 
 # Where keys work: while a folder is shown, not a search or a tag.
 keymap_flag_folder = in a folder
+
+# Where keys work: while the keyboard is in the Folders pane, the tree of folders under the sidebar's places (ADR-154).
+keymap_flag_folders = in the Folders pane
 
 # Where keys work: while a preview's links show letters to follow them by.
 keymap_flag_labelling = while links are labelled

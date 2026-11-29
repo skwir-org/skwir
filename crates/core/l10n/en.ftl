@@ -467,6 +467,11 @@ app_folders_choose = Show in Folders
 
 app_folders_choose_description = Show or hide a root of the Folders pane: Home, a drive or a server
 
+# An action's name: stop showing the roots selected in the Folders pane (Home, a drive, a server), as its heading's checklist does (ADR-154).
+app_folders_hide = Hide from Folders
+
+app_folders_hide_description = Stop showing the roots selected in the Folders pane
+
 # An action's name: open the Folders pane's tree down to a folder and select it, as it does for the folder the files show (ADR-154).
 app_folders_reveal = Show in the Folders pane
 

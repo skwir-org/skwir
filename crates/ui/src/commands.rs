@@ -2534,6 +2534,22 @@ pub fn declare_all(app: &App) {
             commands_chooser_forget_folders_description = "In a window answering another program's dialog: take `folder` out of the folders that program last chose in, or every one without it (with none left, its next dialog starts as one that chose nowhere would); with `restore`, put back the folders given, newest first, and when it last chose (`used`), as the Undo of taking out `folder` (or every one) does, its Redo taking it out again; `undo` says it is an Undo, said with Redo"
         ),
     );
+    // A root of the Folders pane hidden from its own menu (ADR-154, 4),
+    // with what the tree shows (ADR-099's 5xx).
+    app.registry.menus.add(OWNER, {
+        let mut item = skwir_core::registry::MenuItem::new(
+            "context",
+            words!(
+                commands_folders_hide = "Hide from Folders",
+                note = "An item of the menu of a root of the Folders pane (Home, a drive, a server): stop showing it in that tree (ADR-154)."
+            ),
+            "eye",
+            560,
+            Invocation::new("folders.hide"),
+        );
+        item.when = Some("folders place".into());
+        item
+    });
     // The sidebar's Recent Folders, emptied from its heading's menu, beside
     // what moves the section (ADR-099's 2xx).
     app.registry.menus.add(

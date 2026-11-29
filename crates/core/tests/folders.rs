@@ -252,3 +252,32 @@ fn what_is_on_the_mounts_read_anyway_opens_at_once() {
     });
     assert_eq!(drawn(&app, pane), ["Disk", "  a", "    x", "  b"]);
 }
+
+#[test]
+fn a_root_hidden_from_its_own_menu() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    let row = skwir_core::roots::row_id("disk");
+    app.dispatch(&Invocation::with_args(
+        "select",
+        &serde_json::json!({ "ids": [row], "pane": pane }),
+    ))
+    .expect("select");
+    app.dispatch(&Invocation::with_args(
+        "folders.hide",
+        &serde_json::json!({ "pane": pane }),
+    ))
+    .expect("hide");
+    wait(&app, pane, "the root hidden", |p| p.listing.is_empty());
+    assert_eq!(
+        app.workspace.read().window(window).and_then(|w| w
+            .folders_choice()
+            .shown
+            .get("disk")
+            .copied()),
+        Some(false)
+    );
+}
