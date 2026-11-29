@@ -1348,8 +1348,8 @@ Skwir can receive other applications' **Show in Finder** requests when
 you opt in to macOS's `NSFileViewer` preference. This does not replace
 Finder's desktop, change document defaults, or replace system Open and
 Save dialogs. Applications that explicitly launch Finder still use Finder.
-Skwir's own **Show in Skwir** action starts Skwir directly. Its internal
-**Show in folder** action navigates within Skwir. Neither sends another
+Skwir's own **Show in Skwir** action starts Skwir directly, and its
+**Show in folder** goes to the folder within Skwir. Neither sends another
 system reveal request, so neither needs a per-application viewer override.
 
 1. Install `skwir.app` in Applications and open it once.
@@ -1370,15 +1370,13 @@ system reveal request, so neither needs a per-application viewer override.
 4. Restart the sending application if it keeps using the old viewer.
    Try **Show in Finder** on a file in that application.
 
-Skwir opens the parent folder and selects the file. Files delivered in
-one request are selected together in each parent folder. Separate
-requests are handled separately. macOS app bundles and other packages
-are selected in their parent, not browsed as directories. Ordinary
-directories open as directories, including when a sender asks to reveal
-one. The open-URL handler does not distinguish open from reveal events.
-Remote URLs are ignored; a path on an already mounted remote volume is
-handled on a worker. A missing or unreadable path remains the requested
-location rather than guessing whether it was a file.
+Skwir opens the file's folder with the file selected; the files of one
+request are selected together, folder by folder. An app or another
+package is selected in its folder, not opened as a folder. A folder
+opens as itself, even when a program asks to reveal it: macOS tells
+Skwir the same either way. An address on a server (`sftp:`, `smb:`) is
+passed over; a file on a server mounted already is shown as any other.
+A path that cannot be read opens as it was given, and says why.
 
 Before removing Skwir, restore your recorded `NSFileViewer` value with
 `defaults write -g NSFileViewer -string <previous-value>`. If the
@@ -1389,10 +1387,9 @@ defaults delete -g NSFileViewer
 ```
 
 Restart senders that cached the preference. Skwir never writes this
-preference itself. Changing the default application for all folders is a
-different mechanism. The tested macOS 27 association APIs reject that
-change with error `-50`, even when choosing Finder; this integration
-does not depend on those APIs.
+preference itself. Making Skwir the application that opens every folder
+is another matter: macOS 27 refuses it, even for the Finder, and Show in
+Finder does not depend on it.
 
 ### New versions
 

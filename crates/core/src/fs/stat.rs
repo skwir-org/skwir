@@ -748,6 +748,10 @@ pub fn named(path: &Path) -> Option<(FileId, bool)> {
 pub fn stored_name(path: &Path) -> Option<std::ffi::OsString> {
     use std::ffi::{CStr, CString};
 
+    // getattrlist packs a u32 byte count, an attrreference_t (relative
+    // offset and byte count), then the NUL-terminated name, padded to 4.
+    // PATH_MAX holds a name in the filesystem's UTF-8 representation.
+    const HEADER: usize = size_of::<u32>() + size_of::<libc::attrreference_t>();
     let path = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
     let mut attrs = libc::attrlist {
         bitmapcount: libc::ATTR_BIT_MAP_COUNT,
@@ -758,10 +762,6 @@ pub fn stored_name(path: &Path) -> Option<std::ffi::OsString> {
         fileattr: 0,
         forkattr: 0,
     };
-    // getattrlist packs a u32 byte count, an attrreference_t (relative
-    // offset and byte count), then the NUL-terminated name, padded to 4.
-    // PATH_MAX holds a name in the filesystem's UTF-8 representation.
-    const HEADER: usize = size_of::<u32>() + size_of::<libc::attrreference_t>();
     let mut buffer = [0_u8; HEADER + libc::PATH_MAX as usize];
     // SAFETY: path is NUL-terminated; attrs is the initialized native
     // request, and buffer is writable for the full length passed.
@@ -796,11 +796,74 @@ pub fn stored_name(path: &Path) -> Option<std::ffi::OsString> {
     Some(crate::os_path::from_bytes(bytes.to_vec()))
 }
 
+/// A path as the disk spells it, a name at a time ([`stored_name`]): the
+/// folders above keep their own spelling, as the last name does, and a
+/// link among them its own name. None for a path with `..` in it, where
+/// a name cannot be asked, or where the spelling found names another file
+/// than `path` (a volume's root may answer with the volume's name, not
+/// its mount point's): the caller keeps the path it was given.
+#[cfg(target_os = "macos")]
+pub fn stored_path(path: &Path) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+
+    let mut stored = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(name) => {
+                let asked = stored.join(name);
+                stored.push(stored_name(&asked)?);
+            }
+            Component::ParentDir => return None,
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {
+                stored.push(component);
+            }
+        }
+    }
+    (id_of(&stored)? == id_of(path)?).then_some(stored)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{id_of, stat_path};
     use crate::entry::{Value, keys};
     use std::path::Path;
+
+    /// A folder's name keeps the spelling the disk keeps, whichever
+    /// Unicode form a request spells it in (`AppKit` decomposes), and so
+    /// does each folder above it and the file's own name; a link is
+    /// named, not followed; `..` is not walked.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_path_is_spelled_as_the_disk_keeps_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("Caf\u{e9}");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("R\u{e9}sum\u{e9}.txt"), b"example").unwrap();
+        std::os::unix::fs::symlink(&folder, tmp.path().join("L\u{ee}en")).unwrap();
+        // What the disk keeps (HFS+ decomposes every name), read apart.
+        let listed = |dir: &Path, made: &str| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .find(|name| {
+                    use unicode_normalization::UnicodeNormalization;
+                    name.to_str().unwrap().nfc().eq(made.nfc())
+                })
+                .unwrap()
+        };
+        let kept = tmp.path().join(listed(tmp.path(), "Caf\u{e9}"));
+        let file = kept.join(listed(&kept, "R\u{e9}sum\u{e9}.txt"));
+        let asked = tmp.path().join("Cafe\u{301}/Re\u{301}sume\u{301}.txt");
+        assert_eq!(super::stored_path(&asked), Some(file));
+        let link = tmp.path().join(listed(tmp.path(), "L\u{ee}en"));
+        assert_eq!(
+            super::stored_path(&tmp.path().join("Li\u{302}en")),
+            Some(link),
+            "the link's own name, not its folder's"
+        );
+        assert_eq!(super::stored_path(&tmp.path().join("Caf\u{e9}/..")), None);
+        assert_eq!(super::stored_path(&tmp.path().join("missing")), None);
+    }
 
     /// A stat says when anything about the file last changed, as
     /// `stat::changed` does, which setting its modification time back

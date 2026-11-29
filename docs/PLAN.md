@@ -1198,7 +1198,13 @@ Unicode spelling, names the selection. The bundle declares a non-default
 `public.item` Viewer for sandboxed senders. All 11 live checks passed on
 macOS 15 in CI and macOS 27.2 on a physical Mac, with the actual location,
 completed listing and selected names read back. Checks and limits are in
-`docs/STATUS-LOG.md` (2026-11-28).
+`docs/STATUS-LOG.md` (2026-11-28). From pull request #18 (@BleedingDev),
+taken 2026-11-29 after review: the folders above a name are spelled as the
+disk keeps them too, what a sender left unescaped is read as before (on
+Linux as on macOS), a folder that may be searched but not listed still
+has its file revealed, and the checks run on GitHub's runners in an app
+built from the tree (`macos-reveal.yml`, with the full checks; `just
+macos-dev` and `just macos-reveal-check` on a Mac).
 Separate association checks on a disposable macOS 15.8.2 runner confirmed
 that `public.folder` defaults open folders in Skwir through an ordinary
 `open`, without an explicit application. The public API and a raw
@@ -2053,7 +2059,9 @@ On macOS, the opt-in reveal integration was checked on real applications
 on 2026-11-28. Folder defaults worked on macOS 15.8.2. Left: a working
 folder-default choice on the tested macOS 27.2, distinguishing a folder
 reveal from an ordinary open,
-and grouping selections across separate delivered URL events. This does
+and grouping selections across separate delivered URL events; a reveal
+still read on a worker when the last window closes is lost (counting it
+among what is asked, `Takers::asked`, would keep the program). This does
 not replace Finder's desktop or system Open and Save dialogs.
 
 **A dialog lists files its own way** (ADR-145, built 2026-11-21).

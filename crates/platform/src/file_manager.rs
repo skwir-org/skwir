@@ -53,36 +53,34 @@ pub enum Shown {
 /// parent, an ordinary folder opens as itself. Unknown paths and plugin
 /// locations stay as given. Relative paths are read against `cwd`.
 ///
-/// Reads the filesystem (and macOS's package registry): never call on the
-/// window thread. Shared by the CLI and the application's open-URL handler.
+/// Reads the filesystem (and macOS's package registry): call it on a
+/// worker. The command line asks it once at start, before any window, as
+/// it always stat-ed the path it was given. Shared by the command line and
+/// the application's open-URL handler.
 #[must_use]
 pub fn named(arg: &OsStr, cwd: &Path) -> (OsString, Option<OsString>) {
-    use skwir_core::entry::EntryKind;
-
     let path = cwd.join(arg);
-    let reveal = skwir_core::fs::stat::stat_path(&path).is_some_and(|entry| match entry.opens() {
-        EntryKind::Directory => package(&path),
-        // As with the CLI's previous metadata call, a link whose target
-        // cannot be read is left as given.
-        EntryKind::Symlink | EntryKind::Unknown => false,
-        EntryKind::File
-        | EntryKind::Fifo
-        | EntryKind::Socket
-        | EntryKind::CharDevice
-        | EntryKind::BlockDevice => true,
-    });
+    // The path alone is stat-ed, through its links: a folder that may be
+    // searched but not listed (mode 0711) still answers for what it holds.
+    // A link that leads nowhere is left as given.
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return (arg.to_owned(), None);
+    };
+    // AppKit may deliver another Unicode spelling than the disk keeps,
+    // for the folders above as for the name: what is opened and selected
+    // is spelled as the folder's listing spells it, never its links
+    // resolved nor the folder read for a name alike.
+    #[cfg(target_os = "macos")]
+    let (path, respelled) = match skwir_core::fs::stat::stored_path(&path) {
+        Some(stored) if stored != path => (stored, true),
+        _ => (path, false),
+    };
+    #[cfg(not(target_os = "macos"))]
+    let respelled = false;
+    let reveal = !meta.is_dir() || package(&path);
     match (reveal, path.parent(), path.file_name()) {
-        (true, Some(folder), Some(name)) => {
-            // AppKit may deliver a different Unicode spelling than the
-            // directory keeps. Selection names must match its entries,
-            // not the URL's spelling. Ask for this entry, never resolve
-            // its links or scan the parent to find an equivalent name.
-            #[cfg(target_os = "macos")]
-            let name = skwir_core::fs::stat::stored_name(&path).unwrap_or_else(|| name.to_owned());
-            #[cfg(not(target_os = "macos"))]
-            let name = name.to_owned();
-            (folder.as_os_str().to_owned(), Some(name))
-        }
+        (true, Some(folder), Some(name)) => (folder.as_os_str().to_owned(), Some(name.to_owned())),
+        _ if respelled => (path.into_os_string(), None),
         _ => (arg.to_owned(), None),
     }
 }
@@ -119,11 +117,9 @@ pub fn openings(shown: Shown, uris: &[String], token: Option<String>) -> Vec<Ope
     let paths = uris.iter().filter_map(|uri| local(uri));
     let mut openings: Vec<Opening> = Vec::new();
     let mut at: HashMap<PathBuf, usize> = HashMap::new();
-    let mut seen: HashSet<PathBuf> = HashSet::new();
+    // Told apart once named: two spellings of one entry are one.
+    let mut seen: HashSet<(PathBuf, Option<OsString>)> = HashSet::new();
     for path in paths {
-        if !seen.insert(path.clone()) {
-            continue;
-        }
         let (folder, name) = match (shown, path.parent(), path.file_name()) {
             (Shown::Opened, _, _) => {
                 let (folder, name) = named(path.as_os_str(), Path::new(""));
@@ -132,6 +128,9 @@ pub fn openings(shown: Shown, uris: &[String], token: Option<String>) -> Vec<Ope
             (Shown::Folders, _, _) | (_, None, _) | (_, _, None) => (path, None),
             (_, Some(parent), Some(name)) => (parent.to_path_buf(), Some(name.to_owned())),
         };
+        if !seen.insert((folder.clone(), name.clone())) {
+            continue;
+        }
         let index = *at.entry(folder.clone()).or_insert_with(|| {
             openings.push(Opening {
                 location: Some(folder.into_os_string()),
@@ -154,22 +153,7 @@ pub fn openings(shown: Shown, uris: &[String], token: Option<String>) -> Vec<Ope
 /// absolute path as given.
 fn local(uri: &str) -> Option<PathBuf> {
     if uri.starts_with("file:") {
-        // These requests name filesystem paths, not URL queries or
-        // fragments. Literal #, ? and % in names must be percent-encoded.
-        if uri.contains(['?', '#']) {
-            return None;
-        }
-        let mut bytes = uri.as_bytes().iter();
-        while let Some(byte) = bytes.next() {
-            if *byte == b'%'
-                && !(bytes.next().is_some_and(u8::is_ascii_hexdigit)
-                    && bytes.next().is_some_and(u8::is_ascii_hexdigit))
-            {
-                return None;
-            }
-        }
-        return crate::uri::local_path_of(uri)
-            .filter(|path| !path.as_os_str().as_encoded_bytes().contains(&0));
+        return crate::uri::local_path_of(uri);
     }
     let path = PathBuf::from(uri);
     path.is_absolute().then_some(path)
@@ -757,15 +741,50 @@ mod tests {
             "file://server.example/notes.txt",
             "file:",
             "file://",
-            "file:///notes.txt?query",
-            "file:///notes.txt#fragment",
-            "file:///bad%escape.txt",
-            "file:///bad%.txt",
             "file:///bad%00name.txt",
             "relative/notes.txt",
         ]
         .map(String::from);
         assert!(openings(Shown::Opened, &urls, None).is_empty());
+    }
+
+    /// A program that joins `file://` and a path, leaving `#`, `?` and `%`
+    /// unescaped, is shown its file as before (Linux's `ShowItems` from
+    /// such a program, and an open URL alike): they are the name's.
+    #[cfg(unix)]
+    #[test]
+    fn names_left_unescaped_are_shown_as_named() {
+        let root = tempfile::tempdir().unwrap();
+        let names = ["notes#1.txt", "why?.txt", "100% done.txt"];
+        for name in names {
+            std::fs::write(root.path().join(name), b"example").unwrap();
+        }
+        let uris = names.map(|name| format!("file://{}/{name}", root.path().display()));
+        let expected = [Opening {
+            location: Some(root.path().as_os_str().to_owned()),
+            select: names.iter().map(OsString::from).collect(),
+            ..Opening::default()
+        }];
+        assert_eq!(openings(Shown::Items, &uris, None), expected);
+        assert_eq!(openings(Shown::Opened, &uris, None), expected);
+    }
+
+    /// A file of a folder that may be searched but not listed (mode 0711)
+    /// is still revealed in it: its path alone is stat-ed.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_of_a_folder_not_listed_is_revealed() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("drop box");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("report.pdf"), b"example").unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o311)).unwrap();
+        let named = named(folder.join("report.pdf").as_os_str(), Path::new(""));
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Read permission is the owner's whatever the mode says when the
+        // tests run as root: nothing to tell apart then.
+        assert_eq!(named, (folder.into_os_string(), Some("report.pdf".into())));
     }
 
     #[cfg(unix)]
@@ -799,7 +818,7 @@ mod tests {
         );
     }
 
-    /// AppKit decomposes names in delivered URLs, while APFS keeps the
+    /// `AppKit` decomposes names in delivered URLs, while APFS keeps the
     /// spelling used to create an entry. The selection must use the
     /// listing's bytes in either direction, including each link's own
     /// name rather than another name of its file or its target.
@@ -865,6 +884,48 @@ mod tests {
                 "one open-URL batch selects all three entries, including both links"
             );
         }
+    }
+
+    /// The folders above a revealed file keep the disk's spelling too,
+    /// as the folder opened as itself does: going up from it selects the
+    /// folder in its parent, whose listing names it so. Two spellings of
+    /// one entry in a request select it once.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn opened_macos_folders_take_the_disks_spelling() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("Caf\u{e9}")).unwrap();
+        // What the disk keeps (HFS+ decomposes), read apart from named().
+        let kept = root.path().join(
+            std::fs::read_dir(root.path())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .file_name(),
+        );
+        std::fs::write(kept.join("a.txt"), b"example").unwrap();
+        let other = root.path().join("Cafe\u{301}");
+        assert_eq!(
+            named(other.join("a.txt").as_os_str(), Path::new("")),
+            (kept.as_os_str().to_owned(), Some("a.txt".into()))
+        );
+        assert_eq!(
+            named(other.as_os_str(), Path::new("")),
+            (kept.as_os_str().to_owned(), None)
+        );
+        let uris = [
+            crate::uri::file_uri(&kept.join("a.txt")),
+            crate::uri::file_uri(&other.join("a.txt")),
+        ];
+        assert_eq!(
+            openings(Shown::Opened, &uris, None),
+            [Opening {
+                location: Some(kept.into_os_string()),
+                select: vec!["a.txt".into()],
+                ..Opening::default()
+            }]
+        );
     }
 
     #[cfg(target_os = "macos")]

@@ -111,14 +111,20 @@ pub fn path_of(uri: &str) -> Option<PathBuf> {
 /// [`path_of`] for a file of this machine only: a URI naming another host,
 /// or a share in its path, is none. For a link a program wrote, which no
 /// one chose to follow to a server: on Windows `path_of` makes another
-/// host its share (`\\host\share`), which opening would connect to.
+/// host its share (`\\host\share`), which opening would connect to. A
+/// path with a NUL in it (`%00`) names no file on any system: none. What
+/// a sender left unescaped (a `#`, a `?`, a `%` alone) is read as part of
+/// the name, as programs that join `file://` and a path mean it.
 pub fn local_path_of(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let host = &rest[..rest.find('/')?];
     let here = host.is_empty()
         || host.eq_ignore_ascii_case("localhost")
         || hostname().is_some_and(|name| host.eq_ignore_ascii_case(name));
-    path_of(uri).filter(|path| here && !path.to_string_lossy().starts_with(r"\\"))
+    path_of(uri).filter(|path| {
+        here && !path.to_string_lossy().starts_with(r"\\")
+            && !path.as_os_str().as_encoded_bytes().contains(&0)
+    })
 }
 
 /// [`path_of`] on Windows, for a URI's `host` and `path` (`/C:/a%20b`):
@@ -255,6 +261,22 @@ mod tests {
         // A program's link to a server is never followed to it.
         assert_eq!(local_path_of("file://server.example/share/x"), None);
         assert_eq!(local_path_of("https://example.org/"), None);
+        // No file is named with a NUL, on any system.
+        assert_eq!(local_path_of("file:///tmp/bad%00name.txt"), None);
+    }
+
+    /// A sender that joins `file://` and a path leaves its `#`, `?` and
+    /// `%` as they are: they are the name's, as before.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_sender_left_unescaped_is_the_names() {
+        for (uri, path) in [
+            ("file:///tmp/notes#1.txt", "/tmp/notes#1.txt"),
+            ("file:///tmp/why?.txt", "/tmp/why?.txt"),
+            ("file:///tmp/100% done.txt", "/tmp/100% done.txt"),
+        ] {
+            assert_eq!(local_path_of(uri), Some(PathBuf::from(path)), "{uri}");
+        }
     }
 
     #[test]

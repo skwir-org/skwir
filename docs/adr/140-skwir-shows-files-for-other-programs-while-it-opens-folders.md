@@ -8,10 +8,12 @@ ADR-115 and ADR-122: a launch may say what to select, and the program
 may start without a window. Amended 2026-11-19, the user asking for the
 row in Settings: decision 8.
 
-Amended 2026-11-28 for macOS file-viewer requests: LaunchServices already
-delivers open URLs to gpui, but Skwir treated every URL as a folder.
-Decision 7 now distinguishes the Linux bus service from macOS's opt-in
-file viewer.
+Amended 2026-11-28 for macOS's file viewer (pull request #18, by
+@BleedingDev, which the user took): LaunchServices already handed open
+URLs to gpui, but Skwir took every URL for a folder. Decision 7 now tells
+Linux's bus service apart from macOS's opt-in file viewer. Amended
+2026-11-29 after review: a path is spelled as the disk keeps it, its
+folders included, and what was escaped is read as before (decision 7).
 
 ## Context
 
@@ -115,27 +117,44 @@ file viewer.
    names to select in its folder and whether Properties shows, on the
    bus (`Finishing.Open`) and Windows' pipe (its message's second
    version) alike: both ends are always one build.
-7. **The bus service is Linux-only.** On macOS, a user can choose Skwir
-   as `NSFileViewer` for `NSWorkspace.activateFileViewerSelectingURLs`.
-   This is an opt-in global preference, not a setting Skwir changes.
-   The bundle declares `public.item`, role `Viewer`, rank `None`, so
-   sandboxed senders can reveal files without making Skwir their default
-   document application. A folder-only declaration does not cover files.
-   gpui delivers these requests through `application:openURLs:`, like
-   ordinary open requests. Skwir normalizes them on scheduler workers,
-   in the lane of each path's mount, and uses the existing launch queue
-   both at startup and while running. Files and macOS packages reveal in
-   their parent; ordinary directories open themselves. A batch groups
-   selections by parent and removes duplicate paths. The CLI shares the
-   normalizer. Packages are identified by `NSWorkspace.isFilePackageAtPath`,
-   not an extension list. Unknown paths remain as given.
-   This handler does not distinguish reveal from open events, so a
-   directory reveal opens that directory rather than selecting it in its
-   parent. Different requests may complete in a different order across
-   workers; grouping applies within one delivered URL batch.
-   Changing the folder default is separate: macOS 27 rejects the tested
-   association APIs with `-50`, even when choosing Finder. Skwir does not
-   claim that capability or replace system Open and Save dialogs.
+7. **The bus service is Linux's alone; macOS has a file viewer.** On
+   macOS the user may choose Skwir as `NSFileViewer`, which
+   `NSWorkspace.activateFileViewerSelectingURLs` (Show in Finder) asks:
+   a choice of the user's (`defaults write -g NSFileViewer`, the guide's
+   "macOS Show in Finder"), which Skwir never makes. The bundle declares
+   `public.item`, role `Viewer`, rank `None`, so that a sandboxed program
+   may reveal any file in it without Skwir becoming the default for its
+   documents; a declaration of folders alone does not cover files.
+   - gpui hands these requests to `application:openURLs:`, as it hands
+     ordinary opens: one callback, at start and while running. Skwir
+     reads each path on a worker, in its mount's lane, and hands what it
+     opens to the launch queue (ADR-122). A file, or a package the
+     system calls one (`NSWorkspace.isFilePackageAtPath`, never a list
+     of extensions), is selected in its folder; an ordinary folder opens
+     as itself; a path that cannot be stat-ed stays as given. The files
+     of one folder in one request are selected together, an entry named
+     twice once. The command line shares the rule
+     (`file_manager::named`).
+   - AppKit may hand the other Unicode spelling of a name (it
+     decomposes) than the disk keeps: the path is spelled as the disk
+     keeps it (`stat::stored_path`, a name at a time, links named, never
+     followed), its folders as its name, so that the name selected is
+     the listing's and going up selects the folder in its parent.
+   - What a request left unescaped (`#`, `?`, `%` alone) is the name's,
+     as Linux's requests read it (`uri::local_path_of`).
+   - Left: the callback cannot tell a reveal from an open, so a folder
+     revealed opens rather than being selected in its parent; requests
+     handed apart are grouped apart; a reveal still being read on a
+     worker when the last window closes is lost with the program (it
+     reaches the launch queue only once read: counting it among what is
+     asked would keep the program).
+   - Checked on GitHub's macOS runners, in an app built from the tree
+     (`.github/workflows/macos-reveal.yml`, with the full checks), and
+     on a Mac by its author. Choosing the default for folders is another
+     matter: the association programming interfaces tried refuse it on
+     macOS 27 (`-50`, even for the Finder), and Skwir claims none of it,
+     nor the system's Open and Save dialogs.
+
    On Windows Explorer can be bypassed for folders by a verb of the user's,
    not for the shell's own "Open file location", and a handler that
    fails breaks opening folders everywhere. That integration is not

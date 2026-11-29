@@ -352,9 +352,11 @@ Left:
   together; ordinary folders open themselves. The bundle declares a
   non-default `public.item` Viewer for sandboxed reveal senders. Choosing
   Skwir as `NSFileViewer` is manual and optional
-  ([guide](guide.md#macos-show-in-finder)). The 11 native runtime checks
-  passed on macOS 15 in CI and macOS 27.2 on a physical Mac
-  (2026-11-28); these checks are separate from cross-compilation.
+  ([guide](guide.md#macos-show-in-finder)). The 11 cases of
+  `macos-reveal-check.py` passed on macOS 15 and on a Mac with macOS
+  27.2 (2026-11-28, by its author); GitHub's runners run them in an app
+  built from the tree (`.github/workflows/macos-reveal.yml`, with the
+  full checks), the one macOS check here that runs Skwir's window.
   This does not replace Finder's
   desktop or system dialogs, and does not set the default for folders
   (the tested macOS 27 APIs refuse `-50`, including for Finder).
