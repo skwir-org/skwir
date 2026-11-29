@@ -279,13 +279,15 @@ impl Open {
         for root in now {
             rows.by_id.insert(root.id, root);
         }
-        drop(rows);
+        // Sent under the rows' lock, as they were applied: an older asking
+        // sends nothing after a newer one (sending only queues and wakes).
         if !gone.is_empty() {
             self.sink.send(ListingEvent::Removed(gone));
         }
         if !came.is_empty() {
             self.sink.send(ListingEvent::Added(came));
         }
+        drop(rows);
     }
 
     /// The root of row `id`.
