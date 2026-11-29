@@ -6791,6 +6791,9 @@ records_keyring_not_given_back = Le trousseau a gardé un secret d’un enregist
 records_none_found = Rien de trouvé
 
 # draft
+records_not_saved_closed = { $record } n’a pas été enregistré dans { $setting } : { $error }
+
+# draft
 records_none_match = Rien ne correspond à { $filter }
 
 # draft

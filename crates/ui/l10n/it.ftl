@@ -6798,6 +6798,9 @@ records_keyring_not_given_back = Il portachiavi ha conservato un segreto di un r
 records_none_found = Nessuno trovato
 
 # draft
+records_not_saved_closed = { $record } non è stato salvato in { $setting }: { $error }
+
+# draft
 records_none_match = Nessuna corrispondenza per { $filter }
 
 # draft

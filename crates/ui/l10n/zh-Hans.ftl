@@ -6536,6 +6536,9 @@ records_keyring_not_given_back = 密钥环仍保留着未保存记录的密钥�
 records_none_found = 未找到
 
 # draft
+records_not_saved_closed = 未能将{ $record }保存到{ $setting }：{ $error }
+
+# draft
 records_none_match = 没有与{ $filter }匹配的项
 
 # draft
