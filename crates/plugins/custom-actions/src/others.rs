@@ -101,12 +101,17 @@ impl Dirs {
 /// Reads files: on a worker.
 pub fn read(dirs: &Dirs) -> Vec<Found> {
     let mut found = Vec::new();
+    // A service menu of one name in both of KDE's folders is the newer
+    // folder's alone, whatever either holds: KDE reads that one.
+    let mut menus = std::collections::HashSet::new();
     for dir in [
         dirs.data.join("kio/servicemenus"),
         dirs.data.join("kservices5/ServiceMenus"),
     ] {
         for path in files_in(&dir, "desktop") {
-            found.extend(dolphin(&path));
+            if menus.insert(path.file_name().map(std::ffi::OsStr::to_os_string)) {
+                found.extend(dolphin(&path));
+            }
         }
     }
     for path in files_in(&dirs.data.join("nemo/actions"), "nemo_action") {
@@ -114,8 +119,7 @@ pub fn read(dirs: &Dirs) -> Vec<Found> {
     }
     found.extend(thunar(&dirs.config.join("Thunar/uca.xml")));
     found.extend(nautilus(&dirs.data.join("nautilus/scripts")));
-    // One action an id (a service menu of one name in both of Dolphin's
-    // folders): the first, as KDE reads the newer folder first.
+    // One action an id (two of Thunar's of one unique id): the first.
     let mut ids = std::collections::HashSet::new();
     found.retain(|f| f.action.is_err() || ids.insert(f.id()));
     found
@@ -826,10 +830,11 @@ mod tests {
             "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;backup;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n\n[Desktop Action backup]\nName=Back up\nExec=true %F \"$HOME/Backups\" '$1' \"\\\\$ kept\"\n",
             true,
         );
-        // The same in KDE's older folder: read once.
+        // One of the same name in KDE's older folder, holding an action
+        // more: the newer folder's file alone is read.
         write(
             &dirs.data.join("kservices5/ServiceMenus/convert.desktop"),
-            "[Desktop Entry]\nType=Service\nMimeType=image/png;\nActions=small;\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F\n",
+            "[Desktop Entry]\nType=Service\nMimeType=image/png;\nActions=small;older;\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F\n\n[Desktop Action older]\nName=Older only\nExec=true %F\n",
             true,
         );
         write(
