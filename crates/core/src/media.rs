@@ -269,6 +269,11 @@ pub enum Reply {
     },
     /// The runtime is missing. Fatal after `Ready`.
     Unavailable(String),
+    /// `GStreamer` lacks a plugin to play the file: what, as it describes
+    /// each. Fatal: an `Error` follows.
+    Missing {
+        what: Vec<String>,
+    },
     /// Fatal: the worker is exiting.
     Error(String),
 }

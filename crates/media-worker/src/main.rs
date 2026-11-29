@@ -62,6 +62,10 @@ struct Player {
     /// Whether frames are sent (`Control::Frames`): not while the window
     /// is not shown. The sink drops what is not pulled.
     frames: bool,
+    /// What `GStreamer` said it lacks to play the file (its missing-plugin
+    /// messages): said, in place of its error, as what would play it
+    /// (ADR-041, amended 2026-11-28).
+    missing: Vec<String>,
 }
 impl Drop for Player {
     fn drop(&mut self) {
@@ -236,6 +240,7 @@ impl Player {
             events: Arc::clone(events),
             fences: 0,
             frames: true,
+            missing: Vec::new(),
         };
         player.pipeline.set_state(gst::State::Paused)?;
         Ok(player)
@@ -958,6 +963,23 @@ fn sends_frame(frames: bool, free: bool, settled: bool) -> bool {
     frames && free && settled
 }
 
+/// What a missing-plugin message says is missing (its `type` and `detail`,
+/// as `GStreamer`'s pbutils write them): the description `GStreamer` gives it
+/// (`name`, "MPEG-2 Transport Stream demuxer"), else what it was asked for
+/// (the caps or the element's name).
+fn missing_plugin(s: &gst::StructureRef) -> Option<String> {
+    s.get::<String>("name")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| {
+            s.get::<String>("detail").ok().or_else(|| {
+                s.get::<gst::Caps>("detail")
+                    .ok()
+                    .map(|caps| caps.to_string())
+            })
+        })
+}
+
 /// Applies one bus message. Errors end the session; everything else updates
 /// the published state.
 fn handle_message(
@@ -968,6 +990,11 @@ fn handle_message(
 ) -> anyhow::Result<()> {
     match message.view() {
         gst::MessageView::Error(error) => {
+            if !player.missing.is_empty() {
+                reply(&Reply::Missing {
+                    what: player.missing.clone(),
+                })?;
+            }
             anyhow::bail!("Playback failed: {}", error.error())
         }
         gst::MessageView::Eos(_) => {
@@ -1098,6 +1125,17 @@ fn handle_message(
                 );
             }
             *dirty = true;
+        }
+        gst::MessageView::Element(message)
+            if message
+                .structure()
+                .is_some_and(|s| s.name() == "missing-plugin") =>
+        {
+            if let Some(said) = message.structure().and_then(missing_plugin)
+                && !player.missing.contains(&said)
+            {
+                player.missing.push(said);
+            }
         }
         gst::MessageView::Element(message) => {
             if player.state.playing()
@@ -1311,6 +1349,37 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// A missing-plugin message is said as `GStreamer` describes what it
+    /// lacks (`name`), else as what it was asked for (caps or an element).
+    #[test]
+    fn a_missing_plugin_is_said_as_gstreamer_describes_it() {
+        use gstreamer as gst;
+        gst::init().unwrap();
+        let caps = gst::Caps::new_empty_simple("video/mpegts");
+        let named = gst::Structure::builder("missing-plugin")
+            .field("type", "decoder")
+            .field("detail", &caps)
+            .field("name", "MPEG-2 Transport Stream demuxer")
+            .build();
+        assert_eq!(
+            super::missing_plugin(&named).as_deref(),
+            Some("MPEG-2 Transport Stream demuxer")
+        );
+        let unnamed = gst::Structure::builder("missing-plugin")
+            .field("type", "decoder")
+            .field("detail", &caps)
+            .build();
+        assert_eq!(
+            super::missing_plugin(&unnamed).as_deref(),
+            Some("video/mpegts")
+        );
+        let element = gst::Structure::builder("missing-plugin")
+            .field("type", "element")
+            .field("detail", "tsdemux")
+            .build();
+        assert_eq!(super::missing_plugin(&element).as_deref(), Some("tsdemux"));
+    }
+
     use super::{
         Event, Events, Playback, Wanted, answer, chosen, frame_sink, gst, hand_over, next_tracks,
         plays_film, sends_frame, upright,

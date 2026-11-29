@@ -480,6 +480,9 @@ media_controls_busy = video controls busy or session closed
 # What could not be done before a film plays, before the system's reason: a place in memory for its pictures.
 media_frame_slot = create video frame slot
 
+# Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named.
+media_missing_plugin = Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats.
+
 # Why a film or a sound stopped playing: the program that plays it stopped.
 media_worker_exited = video worker exited
 

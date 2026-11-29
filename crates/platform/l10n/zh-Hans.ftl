@@ -475,6 +475,9 @@ media_controls_busy = 视频控制繁忙或会话已关闭
 media_frame_slot = 无法创建视频帧缓冲区
 
 # draft
+media_missing_plugin = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。GStreamer 的 bad 和 ugly 插件集提供大多数格式。
+
+# draft
 media_worker_exited = 视频工作进程已退出
 
 # draft

@@ -482,6 +482,9 @@ media_controls_busy = commandes vidéo occupées, ou session fermée
 media_frame_slot = réserver la mémoire des images de la vidéo
 
 # draft
+media_missing_plugin = Lire ceci demande un greffon GStreamer qui n’est pas installé : { $what }. Les jeux de greffons GStreamer « bad » et « ugly » apportent la plupart des formats.
+
+# draft
 media_worker_exited = le programme auxiliaire vidéo s’est arrêté
 
 # draft

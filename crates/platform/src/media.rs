@@ -223,6 +223,18 @@ impl Drop for WorkerSession {
         self.lifetime.cancel();
     }
 }
+/// Why a file does not play: `GStreamer` lacks a plugin for it, `what` as
+/// it describes each (ADR-041, amended 2026-11-28). The sets that bring
+/// most formats are named, not what is in them: no list of formats or
+/// packages is kept here.
+fn missing_plugins(what: Vec<String>) -> Words {
+    words!(
+        media_missing_plugin = "Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats.",
+        what = skwir_core::words::List::and(what.into_iter().map(Words::as_written)),
+        note = "Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named."
+    )
+}
+
 /// Why a control was not taken: the player is busy, or has ended.
 fn controls_busy() -> Words {
     words!(
@@ -612,6 +624,7 @@ fn manage(
                 message,
             } => shared.notice(generation, message),
             Reply::Error(error) => anyhow::bail!("{error}"),
+            Reply::Missing { what } => return Err(missing_plugins(what).into()),
             Reply::Handing { path } => {
                 if kept.handing(&path).is_some() {
                     break;
@@ -864,6 +877,25 @@ mod tests {
                 assert!(result.is_err());
             }
         }
+    }
+    /// A file `GStreamer` lacks a plugin for says what would play it
+    /// (ADR-041, amended 2026-11-28): what is missing, as `GStreamer`
+    /// describes it, and the sets that bring most formats; the `Error`
+    /// that follows is not what is said.
+    #[test]
+    fn a_missing_plugin_says_what_would_play_the_file() {
+        let (_root, source, worker) = fixture(
+            "printf '%s\\n' '{\"Missing\":{\"what\":[\"MPEG-2 Transport Stream demuxer\"]}}'\n\
+             printf '%s\\n' '{\"Error\":\"Playback failed: Your GStreamer installation is missing a plug-in.\"}'\n",
+        );
+        let error =
+            WorkerSession::open_with_worker(worker, source, &CancelToken::new(), Arc::new(|| {}))
+                .err()
+                .expect("it does not play");
+        let said = error.to_string();
+        assert!(said.contains("MPEG-2 Transport Stream demuxer"), "{said}");
+        assert!(said.contains("bad and ugly"), "{said}");
+        assert!(!said.contains("Your GStreamer installation"), "{said}");
     }
     #[test]
     fn an_unresponsive_worker_cannot_block_cleanup_on_a_full_command_pipe() {

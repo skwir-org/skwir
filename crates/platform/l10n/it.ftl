@@ -481,6 +481,9 @@ media_controls_busy = controlli video occupati o sessione chiusa
 media_frame_slot = creare lo spazio per i fotogrammi del video
 
 # draft
+media_missing_plugin = Per riprodurre questo serve un plugin di GStreamer non installato: { $what }. I gruppi di plugin «bad» e «ugly» di GStreamer aggiungono la maggior parte dei formati.
+
+# draft
 media_worker_exited = il processo video è terminato
 
 # draft
