@@ -6040,6 +6040,9 @@ records_keyring_kept = The keyring kept a secret of the record removed: { $error
 # What the desktop's keyring calls a secret skwir keeps there: record is the record's name or id, as the user wrote it; setting is the setting it belongs to (Tile servers).
 records_keyring_label = skwir: { $record } ({ $setting })
 
+# Why a record whose secret (a password) was to be forgotten was not saved: the desktop's keyring did not let go of it.
+records_keyring_not_forgotten = The keyring did not forget the secret: { $error }
+
 # A list of records in the settings that skwir fills (the languages found) is empty.
 records_none_found = None found
 

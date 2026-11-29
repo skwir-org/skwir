@@ -11,8 +11,11 @@
 //!
 //! A secret field's value goes to the desktop's keyring and never to the
 //! settings (`skwir_platform::secrets`): saving a draft that holds a new
-//! one stores it on a worker first, and only then saves the list, which
-//! says the keyring has it. Removing a record forgets its secrets. The
+//! one stores it on a worker first, and only then puts the record, by its
+//! id, in the list as it stands by then (what was removed, moved or ticked
+//! while the keyring answered stays so), which says the keyring has it;
+//! one the keyring refuses is asked again saying why. Removing a record
+//! forgets its secrets, those kept for it while it was removed too. The
 //! whole list is validated before anything is kept, so a record the owner
 //! refuses leaves nothing in the keyring.
 use crate::sizes::TextSizes;
@@ -380,10 +383,36 @@ pub(crate) struct FormDone {
     answer: Option<skwir_core::form::Answer>,
 }
 
-/// What a keyring job came back with: the list to save, or why not.
+/// What a keyring job came back with, for record `id` of `key`: the
+/// record to keep, put in the list as it stands once the keyring answered
+/// (what changed in it meanwhile stays), or why not, its form asked
+/// again saying so.
 pub(crate) struct KeyringDone {
     key: String,
-    result: Result<String, Words>,
+    id: String,
+    new: bool,
+    record: Record,
+    form: skwir_core::form::Form,
+    /// What the form held, its secrets left out (`Form::again` never shows
+    /// one again).
+    values: skwir_core::form::Values,
+    result: Result<(), Words>,
+}
+
+/// `record` put in `list` in its place, by its id, or at its end when
+/// `new`: false, and `list` left as it is, where an edited record is in it
+/// no more.
+fn put_in(list: &mut Vec<Record>, record: &Record, new: bool) -> bool {
+    let id = record.get("id").and_then(|v| v.as_str());
+    match list
+        .iter_mut()
+        .find(|r| r.get("id").and_then(|v| v.as_str()) == id)
+    {
+        Some(existing) => existing.clone_from(record),
+        None if new => list.push(record.clone()),
+        None => return false,
+    }
+    true
 }
 
 /// A record being dragged to another place in its list.
@@ -615,7 +644,7 @@ impl SettingsView {
             self.drafts.remove(key);
             return;
         };
-        let (spec, mut list) = (row.spec.clone(), records(&row.value));
+        let (spec, list) = (row.spec.clone(), records(&row.value));
         let old = list
             .iter()
             .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
@@ -667,21 +696,20 @@ impl SettingsView {
             .map(|f| text_of(&record, &f.key))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| id.clone());
-        match list
-            .iter_mut()
-            .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
-        {
-            Some(existing) => *existing = record,
-            None => list.push(record),
-        }
-        let text = serde_json::to_string(&list).unwrap_or_default();
         // Refused as a whole before anything reaches the keyring.
-        let stored = self.app.settings.get::<toml::Value>(key);
-        if let Err(error) = spec.parse_over(&text, stored.as_ref()) {
-            self.drafts.remove(key);
-            self.ask_record_form(key, id, new, form.again(values, Words::of_error(error)));
-            return;
-        }
+        let text = match self.placed(key, &record, new) {
+            Ok(Some(text)) => text,
+            // Gone from the list meanwhile (the file read again).
+            Ok(None) => {
+                self.drafts.remove(key);
+                return;
+            }
+            Err(error) => {
+                self.drafts.remove(key);
+                self.ask_record_form(key, id, new, form.again(values, error));
+                return;
+            }
+        };
         // A record just added is shown where it went, at the end of a list
         // it may have made long enough to fold.
         if new {
@@ -691,6 +719,12 @@ impl SettingsView {
             self.drafts.remove(key);
             self.change(key, text, cx);
             return;
+        }
+        // What the form is asked again with, should the keyring refuse: no
+        // secret typed, a Forget pressed kept.
+        let mut kept_values = values.clone();
+        for (field, _) in &secrets {
+            kept_values.set(field.clone(), String::new());
         }
         let (slot, weak, owner) = (Arc::clone(&self.keyring), self.app.weak(), key.to_owned());
         // What the keyring's own window shows the user: said as Skwir's.
@@ -714,27 +748,40 @@ impl SettingsView {
                             record: &id,
                             field,
                         };
-                        store(at, &label, secret)?;
+                        store(at, &label, secret).map_err(|error| {
+                            words!(
+                                records_keyring_failed = "The keyring did not keep it: { $error }",
+                                error = error,
+                                note = "Why a record holding a secret (a password) was not saved: the desktop's keyring refused it."
+                            )
+                        })?;
                     }
                     for field in &forgotten {
                         delete(SecretRef {
                             setting: &owner,
                             record: &id,
                             field,
+                        })
+                        .map_err(|error| {
+                            words!(
+                                records_keyring_not_forgotten = "The keyring did not forget the secret: { $error }",
+                                error = error,
+                                note = "Why a record whose secret (a password) was to be forgotten was not saved: the desktop's keyring did not let go of it."
+                            )
                         })?;
                     }
-                    anyhow::Ok(())
-                })()
-                .map(|()| text)
-                .map_err(|error| {
-                    words!(
-                        records_keyring_failed = "The keyring did not keep it: { $error }",
-                        error = error,
-                        note = "Why a record holding a secret (a password) was not saved: the desktop's keyring refused it."
-                    )
-                });
+                    Ok(())
+                })();
                 if let Ok(mut done) = slot.lock() {
-                    done.push(KeyringDone { key: owner, result });
+                    done.push(KeyringDone {
+                        key: owner,
+                        id,
+                        new,
+                        record,
+                        form,
+                        values: kept_values,
+                        result,
+                    });
                 }
                 if let Some(app) = weak.upgrade() {
                     app.wake();
@@ -770,27 +817,62 @@ impl SettingsView {
         }
         self.change(key, serde_json::to_string(&list).unwrap_or_default(), cx);
         if had_secret {
-            let (owner, id, weak) = (key.to_owned(), id.to_owned(), self.app.weak());
-            self.app.scheduler.spawn(
-                skwir_core::scheduler::Priority::Normal,
-                "settings-keyring",
-                self.app.lifetime().child(),
-                move || {
-                    if let Err(error) = skwir_platform::secrets::delete_record(&owner, &id)
-                        && let Some(app) = weak.upgrade()
-                    {
-                        app.notify(
-                            skwir_core::app::NotifyLevel::Error,
-                            words!(
-                                records_keyring_kept = "The keyring kept a secret of the record removed: { $error }",
-                                error = error,
-                                note = "A record holding a secret (a password) was removed, and the desktop's keyring did not forget the secret."
-                            ),
-                        );
-                    }
-                },
-            );
+            self.forget_secrets_of(key, id);
         }
+    }
+
+    /// Forget every secret the keyring keeps for record `id` of `key`, on a
+    /// worker: it is in the list no more.
+    fn forget_secrets_of(&self, key: &str, id: &str) {
+        let (owner, id, weak) = (key.to_owned(), id.to_owned(), self.app.weak());
+        self.app.scheduler.spawn(
+            skwir_core::scheduler::Priority::Normal,
+            "settings-keyring",
+            self.app.lifetime().child(),
+            move || {
+                if let Err(error) = skwir_platform::secrets::delete_record(&owner, &id)
+                    && let Some(app) = weak.upgrade()
+                {
+                    app.notify(
+                        skwir_core::app::NotifyLevel::Error,
+                        words!(
+                            records_keyring_kept = "The keyring kept a secret of the record removed: { $error }",
+                            error = error,
+                            note = "A record holding a secret (a password) was removed, and the desktop's keyring did not forget the secret."
+                        ),
+                    );
+                }
+            },
+        );
+    }
+
+    /// The list of `key` as it stands now with `record` in it, in its place
+    /// (by its id), or at the end when `new`, checked as a whole: `None`
+    /// where an edited record is in the list no more (its file read again
+    /// without it).
+    fn placed(&self, key: &str, record: &Record, new: bool) -> Result<Option<String>, Words> {
+        let Some(row) = self.row(key) else {
+            return Ok(None);
+        };
+        let mut list = records(&row.value);
+        if !put_in(&mut list, record, new) {
+            return Ok(None);
+        }
+        let text = serde_json::to_string(&list).unwrap_or_default();
+        let stored = self.app.settings.get::<toml::Value>(key);
+        row.spec
+            .parse_over(&text, stored.as_ref())
+            .map(|_| Some(text))
+            .map_err(Words::of_error)
+    }
+
+    /// Whether the list of `key` holds record `id`.
+    fn holds(&self, key: &str, id: &str) -> bool {
+        self.row(key).is_some_and(|row| {
+            records(&row.value)
+                .iter()
+                .any(|r| r.get("id").and_then(|v| v.as_str()) == Some(id))
+        })
     }
 
     /// Move record `from` of `key` into the gap before record `gap`.
@@ -854,16 +936,32 @@ impl SettingsView {
             .map(|mut done| std::mem::take(&mut *done))
             .unwrap_or_default();
         let any = !done.is_empty();
-        for KeyringDone { key, result } in done {
-            match result {
-                Ok(text) => {
-                    self.drafts.remove(&key);
-                    self.change(&key, text, cx);
+        for KeyringDone {
+            key,
+            id,
+            new,
+            record,
+            form,
+            values,
+            result,
+        } in done
+        {
+            // Taken back meanwhile (its record removed): what the keyring
+            // was just given for it is let go of, as a removal does.
+            if self.drafts.get(&key).is_none_or(|draft| draft.id != id) {
+                if result.is_ok() && !self.holds(&key, &id) {
+                    self.forget_secrets_of(&key, &id);
                 }
-                Err(error) => {
-                    self.drafts.remove(&key);
-                    self.app.notify(skwir_core::app::NotifyLevel::Error, error);
-                }
+                continue;
+            }
+            self.drafts.remove(&key);
+            // Put in the list as it stands now: what was removed, moved or
+            // ticked while the keyring answered stays so.
+            match result.and_then(|()| self.placed(&key, &record, new)) {
+                Ok(Some(text)) => self.change(&key, text, cx),
+                Ok(None) => self.forget_secrets_of(&key, &id),
+                // Asked again saying why, nothing typed lost but its secret.
+                Err(error) => self.ask_record_form(&key, id, new, form.again(&values, error)),
             }
         }
         any
@@ -2070,7 +2168,7 @@ fn examples_said(examples: Option<&Vec<Words>>) -> Words {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, Record, Shape, lines, moved, said_answer, stepped};
+    use super::{Line, Record, Shape, lines, moved, put_in, said_answer, stepped};
 
     /// What an owner says beside its records (ADR-150, 6): its groups in
     /// order, a group's switch and a record's tick, the note under it.
@@ -2227,5 +2325,30 @@ mod tests {
         // Nothing beyond the list.
         assert!(moved(&list, 4, 0).is_none());
         assert!(moved(&list, 0, 5).is_none());
+    }
+
+    /// A record kept once the keyring answered goes into the list as it
+    /// stands by then, by its id: what was removed or moved meanwhile
+    /// stays so, and an edited record gone from it is not brought back.
+    #[test]
+    fn a_record_kept_late_goes_into_the_list_as_it_stands() {
+        let record = |id: &str, name: &str| -> Record {
+            serde_json::from_value(serde_json::json!({ "id": id, "name": name })).unwrap()
+        };
+        let names = |list: &[Record]| -> Vec<String> {
+            list.iter()
+                .map(|r| r["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        // "b" removed and "c" moved first while "a" was being kept.
+        let mut list = vec![record("c", "C"), record("a", "A")];
+        assert!(put_in(&mut list, &record("a", "A edited"), false));
+        assert_eq!(names(&list), ["C", "A edited"]);
+        // A new one goes at the end.
+        assert!(put_in(&mut list, &record("d", "D"), true));
+        assert_eq!(names(&list), ["C", "A edited", "D"]);
+        // An edited one gone meanwhile is not brought back.
+        assert!(!put_in(&mut list, &record("b", "B edited"), false));
+        assert_eq!(names(&list), ["C", "A edited", "D"]);
     }
 }
