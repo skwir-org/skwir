@@ -1053,6 +1053,26 @@ fn a_record_s_choice_and_toggle_take_their_values_and_a_newer_one_from_a_file() 
         .parse()
         .unwrap();
     spec.check(&table["actions"]).unwrap();
+    // Stored so, it leaves the rest of the list editable: another record
+    // added or ticked, "a" itself ticked, its value kept as it is.
+    let stored = &table["actions"];
+    let ticked = spec
+        .parse_over(
+            r#"[{"id":"a","runs":"teleport","enabled":true},{"id":"b","runs":"output"}]"#,
+            Some(stored),
+        )
+        .unwrap();
+    assert_eq!(
+        ticked.as_array().unwrap()[0]["runs"].as_str(),
+        Some("teleport")
+    );
+    // What no record held is refused still: typed, or given another.
+    let refused_over = |text: &str| spec.parse_over(text, Some(stored)).unwrap_err().to_string();
+    assert!(refused_over(r#"[{"id":"a","runs":"warp"}]"#).contains("Runs is one of"));
+    assert!(
+        refused_over(r#"[{"id":"a","runs":"teleport"},{"id":"b","runs":"teleport"}]"#)
+            .contains("Runs is one of")
+    );
 }
 
 #[test]

@@ -359,8 +359,10 @@ The key is the owner's; the page is the subject's (ADR-072).
   the keyring), a choice (`RecordField::choice`: up to
   `settings_view::SEGMENTED_MAX` as buttons, a dropdown where they do
   not fit, more as a dropdown; a file's value no choice is, a newer
-  Skwir's, is kept for its owner to leave the record out, one typed or
-  applied is refused), on and off as a switch (`RecordField::toggle`). A
+  Skwir's, is kept for its owner to leave the record out, and kept
+  through every change of the list while its record holds it, the
+  others editable; one typed or applied anew is refused), on and off as
+  a switch (`RecordField::toggle`). A
   text field may say what it takes (`RecordField::reference_with`: its
   `?` and F1, offers as it is typed, ADR-137) or suggest the values the
   list's other records hold (`suggesting`: a submenu's name); one naming

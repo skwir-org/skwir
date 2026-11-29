@@ -1819,6 +1819,17 @@ impl SettingSpec {
                 })?;
         let mut ids = std::collections::BTreeSet::new();
         let mut out = Vec::with_capacity(records.len());
+        // The records stored, by id: a value no choice is (a newer
+        // Skwir's) that one of them holds already is kept, not refused,
+        // so the rest of the list stays editable.
+        let stored: std::collections::HashMap<&str, &toml::Table> = match beside {
+            Beside::Stored(Some(toml::Value::Array(stored))) => stored
+                .iter()
+                .filter_map(toml::Value::as_table)
+                .filter_map(|table| Some((table.get("id")?.as_str()?, table)))
+                .collect(),
+            _ => std::collections::HashMap::new(),
+        };
         for record in records {
             let id = record
                 .get("id")
@@ -1958,9 +1969,16 @@ impl SettingSpec {
                     }
                     FieldKind::Choice { choices, .. } => {
                         let chosen = value.as_str().map(str::trim).unwrap_or_default();
+                        // Kept as stored: never typed or chosen here.
+                        let kept = id
+                            .and_then(|id| stored.get(id))
+                            .and_then(|table| table.get(&field.key))
+                            .and_then(toml::Value::as_str)
+                            == Some(chosen);
                         anyhow::ensure!(
                             choices.iter().any(|c| c.value == chosen)
-                                || (matches!(beside, Beside::File) && !chosen.is_empty()),
+                                || (!chosen.is_empty()
+                                    && (matches!(beside, Beside::File) || kept)),
                             crate::words!(
                                 settings_field_choice = "{ $title } is one of { $choices }",
                                 title = title(),
