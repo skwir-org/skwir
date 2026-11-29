@@ -2428,10 +2428,11 @@ system left is Skwir's again, its attributes taken in by a copy (the
 review's PL-5, R2PP-2). Left: its tests on a FAT image and the Mac's
 disk (`crates/core/tests/macos_apple_double.rs`) are compiled only;
 they run in the full workflow's macOS job, not run yet, and the
-reporter has not tried the fix. For the user: an SMB share keeping
-attributes as streams counts as the system's too, so a stray `._x`
-there is skipped by a folder copy (R3A-3); counting such a share
-native, macFUSE never, needs a Mac to check smbfs's fallback.
+reporter has not tried the fix. An SMB share keeping attributes as
+streams counts as the system's too, so a stray `._x` there is skipped
+by a folder copy (R3A-3, kept so by the user's choice): counting such a
+share native, macFUSE never, waits for a check of smbfs's fallback on a
+Mac.
 
 **A folder that is a place, drawn as its place** (2026-11-29, issue
 #20): the views drew every folder with the plain folder icon, Downloads

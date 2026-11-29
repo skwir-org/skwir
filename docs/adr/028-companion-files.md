@@ -179,6 +179,14 @@ Decided:
   that it keeps attributes, `VOL_CAP_INT_EXTENDED_ATTR`, was not taken
   for it: the kernel falls back to `._` files where a FUSE program or a
   server refuses them, whatever the volume says.)
+- **An SMB share keeping attributes as streams is the system's too**,
+  as every volume but a local APFS or HFS+ disk: a `._x` another system
+  left there is skipped by a folder copy and left behind by a rename,
+  where on the Mac's disk it is carried. Chosen by the user (2026-11-29)
+  over counting such a share native: macOS's SMB client may fall back to
+  `._` files as a FUSE program does, which only a Mac can tell, and
+  issue #19's failure there would cost every copy. Counting it native,
+  a FUSE program never, waits for that check on a Mac.
 - Tested on macOS on a FAT disk image `hdiutil` mounts and on the Mac's
   own disk (`crates/core/tests/macos_apple_double.rs`): compiled only
   here, run by the full workflow's macOS job.
