@@ -14,7 +14,10 @@
 //! one stores it on a worker first, and only then puts the record, by its
 //! id, in the list as it stands by then (what was removed, moved or ticked
 //! while the keyring answered stays so), which says the keyring has it;
-//! one the keyring refuses is asked again saying why. Removing a record
+//! one the keyring refuses is asked again saying why. What the keyring
+//! held before for each field is noted as it changes, and given back where
+//! the record is not kept after all (`Held`): the keyring and the list
+//! change together. Removing a record
 //! forgets its secrets, those kept for it while it was removed too. The
 //! whole list is validated before anything is kept, so a record the owner
 //! refuses leaves nothing in the keyring.
@@ -434,7 +437,106 @@ pub(crate) struct KeyringDone {
     /// What the form held, its secrets left out (`Form::again` never shows
     /// one again).
     values: skwir_core::form::Values,
-    result: Result<(), Words>,
+    /// What the keyring's own window calls its secrets.
+    label: String,
+    /// What the keyring held before for each field changed, given back if
+    /// the record is not kept after all; or why it changed nothing.
+    result: Result<Held, Words>,
+}
+
+/// What the keyring held for each field of a record a form changed (a
+/// secret kept, or none), until the record is kept: given back
+/// (`give_back`) if it is not, so the keyring and the list change
+/// together. No `Debug`: it holds secrets.
+type Held = Vec<(String, Option<skwir_platform::secrets::SecretText>)>;
+
+/// Keep `secrets` (field, secret) and forget `forgotten` for record `id`
+/// of `setting`, on a worker, noting in `held` what each field held
+/// before: stopped at the first the keyring refuses, saying why.
+fn change_secrets(
+    setting: &str,
+    id: &str,
+    label: &str,
+    secrets: &[(String, String)],
+    forgotten: &[String],
+    held: &mut Held,
+) -> Result<(), Words> {
+    use skwir_platform::secrets::{SecretRef, delete, lookup, store};
+    let before = |field: &str| {
+        lookup(SecretRef {
+            setting,
+            record: id,
+            field,
+        })
+        .map_err(|error| {
+            words!(
+                records_keyring_unread = "The keyring did not say what it keeps: { $error }",
+                error = error,
+                note = "Why a record holding a secret (a password) was not saved: the desktop's keyring did not tell what it held for it before, which is given back if the record is not kept."
+            )
+        })
+    };
+    for (field, secret) in secrets {
+        let was = before(field)?;
+        let at = SecretRef {
+            setting,
+            record: id,
+            field,
+        };
+        store(at, label, secret).map_err(|error| {
+            words!(
+                records_keyring_failed = "The keyring did not keep it: { $error }",
+                error = error,
+                note = "Why a record holding a secret (a password) was not saved: the desktop's keyring refused it."
+            )
+        })?;
+        held.push((field.clone(), was));
+    }
+    for field in forgotten {
+        let was = before(field)?;
+        delete(SecretRef {
+            setting,
+            record: id,
+            field,
+        })
+        .map_err(|error| {
+            words!(
+                records_keyring_not_forgotten = "The keyring did not forget the secret: { $error }",
+                error = error,
+                note = "Why a record whose secret (a password) was to be forgotten was not saved: the desktop's keyring did not let go of it."
+            )
+        })?;
+        held.push((field.clone(), was));
+    }
+    Ok(())
+}
+
+/// Give back what the keyring held for record `id`'s fields before a form
+/// changed them (`held`): kept again, or forgotten where it held none.
+fn give_back(setting: &str, id: &str, label: &str, held: Held) -> anyhow::Result<()> {
+    use skwir_platform::secrets::{SecretRef, delete, store};
+    for (field, was) in held.into_iter().rev() {
+        let at = SecretRef {
+            setting,
+            record: id,
+            field: &field,
+        };
+        match was {
+            Some(secret) => store(at, label, secret.expose())?,
+            None => delete(at)?,
+        }
+    }
+    Ok(())
+}
+
+/// Why a secret a record not kept was given is still in the keyring.
+fn not_given_back(error: anyhow::Error) -> Words {
+    words!(
+        records_keyring_not_given_back =
+            "The keyring kept a secret of a record not saved: { $error }",
+        error = error,
+        note = "A record holding a secret (a password) was not saved, and the desktop's keyring did not take back the secret it was given for it."
+    )
 }
 
 /// The context menu's submenus by id, as a list's rows name them
@@ -802,38 +904,21 @@ impl SettingsView {
             "settings-keyring",
             self.app.lifetime().child(),
             move || {
-                let result = (|| {
-                    use skwir_platform::secrets::{SecretRef, delete, store};
-                    for (field, secret) in &secrets {
-                        let at = SecretRef {
-                            setting: &owner,
-                            record: &id,
-                            field,
-                        };
-                        store(at, &label, secret).map_err(|error| {
-                            words!(
-                                records_keyring_failed = "The keyring did not keep it: { $error }",
-                                error = error,
-                                note = "Why a record holding a secret (a password) was not saved: the desktop's keyring refused it."
-                            )
-                        })?;
+                let mut held = Held::new();
+                let changed = change_secrets(&owner, &id, &label, &secrets, &forgotten, &mut held);
+                // Refused halfway, what it changed is given back: the
+                // keyring changes with the record, all or nothing.
+                let result = match changed {
+                    Ok(()) => Ok(held),
+                    Err(error) => {
+                        if let Err(kept) = give_back(&owner, &id, &label, held)
+                            && let Some(app) = weak.upgrade()
+                        {
+                            app.notify(skwir_core::app::NotifyLevel::Error, not_given_back(kept));
+                        }
+                        Err(error)
                     }
-                    for field in &forgotten {
-                        delete(SecretRef {
-                            setting: &owner,
-                            record: &id,
-                            field,
-                        })
-                        .map_err(|error| {
-                            words!(
-                                records_keyring_not_forgotten = "The keyring did not forget the secret: { $error }",
-                                error = error,
-                                note = "Why a record whose secret (a password) was to be forgotten was not saved: the desktop's keyring did not let go of it."
-                            )
-                        })?;
-                    }
-                    Ok(())
-                })();
+                };
                 if let Ok(mut done) = slot.lock() {
                     done.push(KeyringDone {
                         key: owner,
@@ -842,6 +927,7 @@ impl SettingsView {
                         record,
                         form,
                         values: kept_values,
+                        label,
                         result,
                     });
                 }
@@ -881,6 +967,27 @@ impl SettingsView {
         if had_secret {
             self.forget_secrets_of(key, id);
         }
+    }
+
+    /// Give the keyring back what it held for record `id` of `key` before a
+    /// form changed it (`held`), on a worker: the record was not kept.
+    fn give_back_secrets(&self, key: &str, id: &str, label: String, held: Held) {
+        if held.is_empty() {
+            return;
+        }
+        let (owner, id, weak) = (key.to_owned(), id.to_owned(), self.app.weak());
+        self.app.scheduler.spawn(
+            skwir_core::scheduler::Priority::Normal,
+            "settings-keyring",
+            self.app.lifetime().child(),
+            move || {
+                if let Err(error) = give_back(&owner, &id, &label, held)
+                    && let Some(app) = weak.upgrade()
+                {
+                    app.notify(skwir_core::app::NotifyLevel::Error, not_given_back(error));
+                }
+            },
+        );
     }
 
     /// Forget every secret the keyring keeps for record `id` of `key`, on a
@@ -1005,25 +1112,43 @@ impl SettingsView {
             record,
             form,
             values,
+            label,
             result,
         } in done
         {
             // Taken back meanwhile (its record removed): what the keyring
             // was just given for it is let go of, as a removal does.
             if self.drafts.get(&key).is_none_or(|draft| draft.id != id) {
-                if result.is_ok() && !self.holds(&key, &id) {
-                    self.forget_secrets_of(&key, &id);
+                match result {
+                    Ok(_) if !self.holds(&key, &id) => self.forget_secrets_of(&key, &id),
+                    Ok(held) => self.give_back_secrets(&key, &id, label, held),
+                    // What it changed was given back already.
+                    Err(_) => {}
                 }
                 continue;
             }
             self.drafts.remove(&key);
+            let held = match result {
+                Ok(held) => held,
+                // Asked again saying why, nothing typed lost but its
+                // secret; what the keyring was given, given back already.
+                Err(error) => {
+                    self.ask_record_form(&key, id, new, form.again(&values, error));
+                    continue;
+                }
+            };
             // Put in the list as it stands now: what was removed, moved or
             // ticked while the keyring answered stays so.
-            match result.and_then(|()| self.placed(&key, &record, new)) {
+            match self.placed(&key, &record, new) {
                 Ok(Some(text)) => self.change(&key, text, cx),
+                // Gone from the list meanwhile: its secrets go with it.
                 Ok(None) => self.forget_secrets_of(&key, &id),
-                // Asked again saying why, nothing typed lost but its secret.
-                Err(error) => self.ask_record_form(&key, id, new, form.again(&values, error)),
+                // Not kept: the keyring is given back what it held, and the
+                // form asked again saying why.
+                Err(error) => {
+                    self.give_back_secrets(&key, &id, label, held);
+                    self.ask_record_form(&key, id, new, form.again(&values, error));
+                }
             }
         }
         any
@@ -2259,7 +2384,10 @@ fn examples_said(examples: Option<&Vec<Words>>) -> Words {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, Record, Shape, lines, moved, put_in, records, said_answer, stepped};
+    use super::{
+        Held, Line, Record, Shape, change_secrets, give_back, lines, moved, put_in, records,
+        said_answer, stepped,
+    };
 
     /// What an owner says beside its records (ADR-150, 6): its groups in
     /// order, a group's switch and a record's tick, the note under it.
@@ -2443,6 +2571,59 @@ mod tests {
         assert_eq!(ids(&records(text)), ids(&read), "the same at every read");
         let alone = r#"[{"id":"a"},{"id":"b"}]"#;
         assert_eq!(ids(&records(alone)), [Some("a".into()), Some("b".into())]);
+    }
+
+    /// What a record's form gave the keyring is given back where the
+    /// record is not kept: the secret before put back, one that had none
+    /// forgotten. Against a keyring of the test's own alone.
+    #[test]
+    #[ignore = "needs a private Secret Service (tools/test/private-keyring.sh)"]
+    fn a_secret_given_for_a_record_not_kept_is_given_back() {
+        use skwir_platform::secrets::{SecretRef, delete_record, lookup, store};
+        assert!(
+            std::env::var("SKWIR_PRIVATE_KEYRING").as_deref() == Ok("1")
+                || (cfg!(windows) && std::env::var_os("SKWIR_TEST_UNDER_WINE").is_some()),
+            "refusing to touch a keyring that is not the test's own"
+        );
+        let (setting, record) = ("test.records", "r1");
+        let at = |field| SecretRef {
+            setting,
+            record,
+            field,
+        };
+        store(at("key"), "skwir test", "before").unwrap();
+        let mut held = Held::new();
+        change_secrets(
+            setting,
+            record,
+            "skwir test",
+            &[
+                ("key".to_owned(), "after".to_owned()),
+                ("token".to_owned(), "new one".to_owned()),
+            ],
+            &[],
+            &mut held,
+        )
+        .unwrap();
+        assert_eq!(lookup(at("key")).unwrap().unwrap().expose(), "after");
+        give_back(setting, record, "skwir test", held).unwrap();
+        assert_eq!(lookup(at("key")).unwrap().unwrap().expose(), "before");
+        assert!(lookup(at("token")).unwrap().is_none(), "it had none");
+        // A Forget not kept: the secret comes back.
+        let mut held = Held::new();
+        change_secrets(
+            setting,
+            record,
+            "skwir test",
+            &[],
+            &["key".to_owned()],
+            &mut held,
+        )
+        .unwrap();
+        assert!(lookup(at("key")).unwrap().is_none());
+        give_back(setting, record, "skwir test", held).unwrap();
+        assert_eq!(lookup(at("key")).unwrap().unwrap().expose(), "before");
+        delete_record(setting, record).unwrap();
     }
 
     /// A record kept once the keyring answered goes into the list as it
