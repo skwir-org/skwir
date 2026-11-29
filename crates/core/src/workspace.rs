@@ -1279,6 +1279,19 @@ pub(crate) struct Walk {
     pub(crate) select: bool,
 }
 
+/// What of `waiting` opening `folder` in place releases (ADR-154, 10), and
+/// what still waits: a folder below it on its volume (`reach::volume_of`,
+/// the table in memory, nothing read). A drive or a server mounted below
+/// it keeps its folders waiting for its own root, or a folder of its own
+/// above them, to be opened: opening `/`, restored at the start, wakes no
+/// other disk and reads no server.
+fn released_by(waiting: Vec<PathBuf>, folder: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let volume = crate::fs::reach::volume_of(folder);
+    waiting.into_iter().partition(|waits| {
+        waits.starts_with(folder) && waits != folder && crate::fs::reach::volume_of(waits) == volume
+    })
+}
+
 /// How far a walk went.
 enum Walked {
     /// Reached, or what it went to is gone.
@@ -4550,13 +4563,12 @@ impl Pane {
                 None => return false,
             }
         };
-        // What the Folders pane had open below it, waiting for it.
+        // What the Folders pane had open below it on its volume, waiting
+        // for it.
         if self.folders
             && let Some(folder) = location.path()
         {
-            let (below, rest): (Vec<PathBuf>, Vec<PathBuf>) = std::mem::take(&mut self.waiting)
-                .into_iter()
-                .partition(|waits| waits.starts_with(&folder) && *waits != folder);
+            let (below, rest) = released_by(std::mem::take(&mut self.waiting), &folder);
             self.waiting = rest;
             self.walks
                 .extend(below.into_iter().map(|to| Walk { to, select: false }));
@@ -8519,6 +8531,40 @@ mod tests {
         assert_eq!(p.expanded_version(), closed);
         assert!(p.expand(inside, at), "opened again");
         assert_ne!(p.expanded_version(), closed);
+    }
+
+    /// Opening a folder in the Folders pane releases what waited below it
+    /// on its volume alone (ADR-154, 10): a server mounted below it keeps
+    /// its folders waiting for its own root, so a `/` reopened at the start
+    /// reads none of them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn opening_a_folder_releases_what_waits_on_its_volume_alone() {
+        let base = PathBuf::from("/fixture-volume");
+        let server = base.join("mnt/server");
+        crate::fs::reach::pretend_remote(&server);
+        let folder = |ino| {
+            let mut e = file(ino);
+            e.kind = crate::entry::EntryKind::Directory;
+            e
+        };
+        let (root, mount) = (folder(0), folder(1));
+        let (mut p, _tx) = pane_with("/", vec![root.clone(), mount.clone()]);
+        p.folders = true;
+        let on_disk = base.join("a/b");
+        let on_server = server.join("c/d");
+        p.wait_for([on_disk.clone(), on_server.clone()]);
+        assert!(p.expand(Location::from_path(&base), root.id));
+        let walks: Vec<&Path> = p.walks.iter().map(|w| w.to.as_path()).collect();
+        assert_eq!(walks, [on_disk.as_path()], "its own volume's alone");
+        assert_eq!(
+            p.waiting,
+            std::slice::from_ref(&on_server),
+            "the server's waits"
+        );
+        assert!(p.expand(Location::from_path(&server), mount.id));
+        assert!(p.waiting.is_empty(), "released by its own root");
+        assert!(p.walks.iter().any(|w| w.to == on_server && !w.select));
     }
 
     /// A sweep over the order it was drawn over changes only what each step
