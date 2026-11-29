@@ -290,6 +290,9 @@ custom_actions_runs_output = Copy its output
 # A custom action's way to run: in a terminal.
 custom_actions_runs_terminal = In a terminal
 
+# An error in the settings file's list of custom actions: two records were written with the same id (copied, say). id: what names them, as written.
+custom_actions_same_id = two actions have the id { $id }: give one of them another
+
 # Said under a custom action's command as it is typed: %F gives the program every chosen item at once. program: the program's file name, as written.
 custom_actions_says_all = Runs { $program } once, given every chosen item.
 

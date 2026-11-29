@@ -114,6 +114,10 @@ pub fn read(dirs: &Dirs) -> Vec<Found> {
     }
     found.extend(thunar(&dirs.config.join("Thunar/uca.xml")));
     found.extend(nautilus(&dirs.data.join("nautilus/scripts")));
+    // One action an id (a service menu of one name in both of Dolphin's
+    // folders): the first, as KDE reads the newer folder first.
+    let mut ids = std::collections::HashSet::new();
+    found.retain(|f| f.action.is_err() || ids.insert(f.id()));
     found
 }
 
@@ -769,6 +773,12 @@ mod tests {
         write(
             &menus.join("convert.desktop"),
             "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n",
+            true,
+        );
+        // The same in KDE's older folder: read once.
+        write(
+            &dirs.data.join("kservices5/ServiceMenus/convert.desktop"),
+            "[Desktop Entry]\nType=Service\nMimeType=image/png;\nActions=small;\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F\n",
             true,
         );
         write(

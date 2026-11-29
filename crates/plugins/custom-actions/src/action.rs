@@ -281,21 +281,28 @@ impl Action {
     }
 }
 
-/// The actions of a list, each record read; those wrong or newer left out.
+/// The actions of a list, each record read; those wrong or newer left out,
+/// and of two with one id the second (what names it would run the first).
 pub fn read_all(value: Option<&toml::Value>) -> Vec<Action> {
+    let mut ids = std::collections::HashSet::new();
     value
         .and_then(toml::Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(toml::Value::as_table)
         .filter_map(|record| Action::read(record).ok())
+        .filter(|action| ids.insert(action.id.clone()))
         .collect()
 }
 
 /// The list's own check (`SettingSpec::validate_with`): every action reads,
-/// and no two say the same in one menu (their name and submenu).
+/// no two have one id (a menu's item, a key and an agent name an action
+/// by it), and no two say the same in one menu (their name and submenu).
 pub fn check(value: &toml::Value) -> anyhow::Result<()> {
-    let mut seen = std::collections::HashSet::new();
+    let (mut seen, mut ids) = (
+        std::collections::HashSet::new(),
+        std::collections::HashSet::new(),
+    );
     for record in value
         .as_array()
         .into_iter()
@@ -304,6 +311,15 @@ pub fn check(value: &toml::Value) -> anyhow::Result<()> {
     {
         match Action::read(record) {
             Ok(action) => {
+                anyhow::ensure!(
+                    ids.insert(action.id.clone()),
+                    words!(
+                        custom_actions_same_id =
+                            "two actions have the id { $id }: give one of them another",
+                        id = skwir_core::words::Name(action.id.clone()),
+                        note = "An error in the settings file's list of custom actions: two records were written with the same id (copied, say). id: what names them, as written."
+                    )
+                );
                 let said = (action.submenu.clone(), action.label.to_lowercase());
                 anyhow::ensure!(
                     seen.insert(said),
@@ -387,6 +403,19 @@ mod tests {
             "the folder needs no code"
         );
         assert_eq!(read(&[("runs", "teleport")]).unwrap_err(), "newer");
+    }
+
+    #[test]
+    fn two_actions_of_one_id_are_refused_and_the_first_kept() {
+        let list = toml::Value::Array(vec![
+            toml::Value::Table(record(&[])),
+            toml::Value::Table(record(&[("label", "Open in Code too")])),
+        ]);
+        let error = check(&list).unwrap_err().to_string();
+        assert!(error.contains("have the id"), "{error}");
+        let read = read_all(Some(&list));
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].label, "Open in Code");
     }
 
     #[test]

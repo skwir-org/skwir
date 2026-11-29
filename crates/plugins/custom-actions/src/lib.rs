@@ -170,13 +170,16 @@ impl State {
     fn all(&self, app: &App) -> Vec<Action> {
         let mut all = actions(app);
         let (hidden, off) = (ids(app, HIDDEN_KEY), ids(app, OFF_KEY));
+        // One action an id: what names it would run the first.
+        let mut taken: std::collections::HashSet<String> =
+            all.iter().map(|a| a.id.clone()).collect();
         all.extend(
             self.found
                 .read()
                 .iter()
                 .filter(|f| !off.contains(f.manager.id()))
                 .filter_map(|f| f.action.as_ref().ok())
-                .filter(|a| !hidden.contains(&a.id))
+                .filter(|a| !hidden.contains(&a.id) && taken.insert(a.id.clone()))
                 .cloned(),
         );
         all
