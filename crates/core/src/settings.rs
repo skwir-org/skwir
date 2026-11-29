@@ -2922,6 +2922,8 @@ impl Drop for SaveGuard {
             status.1 = state;
         }
         drop(status);
+        // Who waits for it (`Settings::wait_saved`) is told at once.
+        app.settings.saved.notify_all();
         app.wake();
     }
 }
@@ -3000,6 +3002,9 @@ pub struct Settings {
     /// while the app runs.
     followed: Mutex<Vec<crate::fs::watch::WatchHandle>>,
     status: Mutex<(u64, SaveState)>,
+    /// Notified as each save of `settings.apply`'s ends, however it ends
+    /// (`SaveGuard`), for `wait_saved`; waited on with `status` held.
+    saved: parking_lot::Condvar,
     /// Advances when the schema or a live value changes, so editors compare
     /// one atomic instead of re-reading the schema on every frame. What
     /// skwir keeps of the window (the state file, written as it changes,
@@ -3081,6 +3086,7 @@ impl Settings {
             writer: Mutex::new(BTreeSet::new()),
             followed: Mutex::new(Vec::new()),
             status: Mutex::new((0, SaveState::Idle)),
+            saved: parking_lot::Condvar::new(),
             revision: std::sync::atomic::AtomicU64::new(0),
             problem: Mutex::new(None),
             saving_unavailable: None,
@@ -3108,6 +3114,7 @@ impl Settings {
             writer: Mutex::new(BTreeSet::new()),
             followed: Mutex::new(Vec::new()),
             status: Mutex::new((0, SaveState::Idle)),
+            saved: parking_lot::Condvar::new(),
             revision: std::sync::atomic::AtomicU64::new(0),
             saving_unavailable: (!saves).then(|| problem.clone()).flatten(),
             problem: Mutex::new(problem),
@@ -3785,6 +3792,27 @@ impl Settings {
 
     pub fn save_status(&self) -> (u64, SaveState) {
         self.status.lock().clone()
+    }
+
+    /// Wait for the save running (`settings.apply`'s) to end, however it
+    /// ends (saved, failed, or its job dropped unrun), for at most
+    /// `timeout`: whether none runs now. Woken as each save ends, never by
+    /// looking again. Off the window's thread: it blocks.
+    pub fn wait_saved(&self, timeout: std::time::Duration) -> bool {
+        debug_assert!(!crate::scheduler::on_window_thread());
+        let deadline = std::time::Instant::now().checked_add(timeout);
+        let mut status = self.status.lock();
+        while status.1 == SaveState::Saving {
+            match deadline {
+                Some(deadline) => {
+                    if self.saved.wait_until(&mut status, deadline).timed_out() {
+                        break;
+                    }
+                }
+                None => self.saved.wait(&mut status),
+            }
+        }
+        status.1 != SaveState::Saving
     }
 
     /// `changes` with each change of one key of a table a page draws

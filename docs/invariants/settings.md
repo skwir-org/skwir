@@ -436,6 +436,10 @@ The key is the owner's; the page is the subject's (ADR-072).
   one batch when the running save ends; it waits the same way for a save
   started elsewhere. The window's own changes do too, its toggles and a
   `settings.apply` run from a menu or the palette (`settings::remember`).
+  What has no view to wait in (a record the keyring answered once the
+  dialog closed) waits on its worker for the save running to end
+  (`Settings::wait_saved`, notified as each save ends, however it ends),
+  never by looking again and again.
 - Without a window, `settings.apply` completes persistence and settings
   callbacks before returning; a failure is a command error. A headless
   caller must also refuse a save when startup fell back to memory after a

@@ -585,9 +585,9 @@ enum KeptClosed {
 }
 
 /// How long a record kept once its dialog closed waits for a save
-/// already running: `settings.apply` refuses one meanwhile, and no
-/// dialog's sync is left to send it after. A save is a file written on a
-/// worker, ended in a moment.
+/// already running to end (`Settings::wait_saved`, woken as it ends):
+/// `settings.apply` refuses one meanwhile, and no dialog's sync is left to
+/// send it after. A save is a file written on a worker, ended in a moment.
 const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Records kept once their dialog closed are saved one at a time, each
@@ -647,12 +647,8 @@ fn save_closed(
     // Never on the window's thread: what waits here is a worker.
     debug_assert!(!skwir_core::scheduler::on_window_thread());
     let _one_at_a_time = SAVED_CLOSED.lock();
-    let until = std::time::Instant::now() + SAVE_WAIT;
-    while app.settings.save_status().1 == skwir_core::settings::SaveState::Saving
-        && std::time::Instant::now() < until
-    {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    // Still running past it, the save below is refused and said.
+    app.settings.wait_saved(SAVE_WAIT);
     let id = text_of(record, "id");
     let text = app
         .settings

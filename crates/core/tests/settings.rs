@@ -219,6 +219,88 @@ fn headless_save_refuses_a_file_that_failed_to_load_even_after_its_warning_was_r
     assert!(path.is_dir());
 }
 
+/// A plugin whose settings' callback holds the save that calls it until
+/// let go: a save that runs as long as a test needs.
+struct Holding {
+    entered: std::sync::mpsc::Sender<()>,
+    go: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Plugin for Holding {
+    fn id(&self) -> &'static str {
+        "holding"
+    }
+    fn title(&self) -> Words {
+        Words::as_written("Holding")
+    }
+    fn group(&self) -> Option<skwir_core::plugin::Group> {
+        Some(skwir_core::plugin::Group::Tools)
+    }
+    fn register(&self, app: &App) {
+        app.settings.declare(SettingSpec::toggle(
+            "holding.on",
+            Words::as_written("On"),
+            "on",
+            true,
+        ));
+    }
+    fn on_settings_changed(&self, _app: &App, _keys: &[String]) {
+        let _ = self.entered.send(());
+        let _ = self.go.lock().unwrap().recv_timeout(WAIT);
+    }
+}
+
+/// A save ended is told to who waits for it (`Settings::wait_saved`): at
+/// once where none runs; while one runs, not before it ends (a wait
+/// shorter than it says it still runs), and as soon as it does, not at
+/// the end of the wait.
+#[test]
+fn a_save_ended_is_told_to_who_waits_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = AppConfig::ephemeral(dir.path().join("cache"));
+    config.settings_path = Some(dir.path().join("settings.toml"));
+    let app = App::new(config).unwrap();
+    let (entered, saving) = std::sync::mpsc::channel();
+    let (go, held) = std::sync::mpsc::channel();
+    let holding = Holding {
+        entered,
+        go: std::sync::Mutex::new(held),
+    };
+    app.plugins.add(Arc::new(holding), &app);
+    assert!(app.settings.wait_saved(Duration::ZERO), "none running");
+
+    // The dialog's save, on a worker: this thread is the window's.
+    skwir_core::scheduler::mark_window_thread(&app.scheduler);
+    let Outcome::Value(id) = app
+        .dispatch(&Invocation::with_args(
+            "settings.apply",
+            &serde_json::json!({"changes": {"holding.on": "false"}}),
+        ))
+        .unwrap()
+    else {
+        panic!("expected save id");
+    };
+    saving
+        .recv_timeout(WAIT)
+        .expect("the save runs its callbacks");
+    let (early, still) = std::sync::mpsc::channel();
+    let waiter = {
+        let app = Arc::clone(&app);
+        std::thread::spawn(move || {
+            let _ = early.send(app.settings.wait_saved(Duration::from_millis(20)));
+            let ended = app.settings.wait_saved(WAIT);
+            (ended, app.settings.save_status())
+        })
+    };
+    assert!(!still.recv_timeout(WAIT).unwrap(), "running still");
+    let let_go = Instant::now();
+    go.send(()).unwrap();
+    let (ended, status) = waiter.join().unwrap();
+    assert!(ended);
+    assert!(let_go.elapsed() < WAIT / 2, "told as it ended");
+    assert_eq!(status, (id.as_u64().unwrap(), SaveState::Saved));
+}
+
 #[test]
 fn command_saves_typed_values_preserves_unrelated_data_and_notifies_once() {
     let dir = tempfile::tempdir().unwrap();
