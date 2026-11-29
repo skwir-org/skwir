@@ -134,6 +134,16 @@ fn a_list_that_cannot_run_as_written_is_refused() {
     )])
     .unwrap_err();
     assert!(format!("{error:#}").contains("names no type"), "{error:#}");
+    // Open With's and the menu's own: two menus, one line of the palette.
+    let error = apply(vec![
+        record("a1", "Edit", "editor %F", &[]),
+        record("b2", "Edit", "editor %F", &[("submenu", "@open_with")]),
+    ])
+    .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("the palette would say them alike"),
+        "{error:#}"
+    );
     apply(vec![record(
         "a1",
         "Edit",
@@ -889,9 +899,28 @@ fn other_file_managers_actions_are_offered_until_turned_off() {
     }
     assert_eq!(
         forms(&app),
-        ["Run “Count lines”"],
-        "what is left out is not offered"
+        ["Run “Count lines” (Nemo)"],
+        "what is left out is not offered, and the palette says whose it is"
     );
+    assert_eq!(
+        ours(&app),
+        [
+            ("context".to_owned(), "Count lines".to_owned()),
+            ("preview".to_owned(), "Count lines".to_owned()),
+        ],
+        "the menus say it as written"
+    );
+    // One of the user's of that name reads apart in the palette.
+    with_actions(
+        &app,
+        &plugin,
+        vec![record("a1", "Count lines", "wc -w %F", &[])],
+    );
+    assert_eq!(
+        forms(&app),
+        ["Run “Count lines”", "Run “Count lines” (Nemo)"]
+    );
+    with_actions(&app, &plugin, Vec::new());
     let listed = plugin.state.found_list(&app);
     let records = listed["records"].as_array().unwrap();
     assert_eq!(records.len(), 2);
@@ -934,7 +963,7 @@ fn other_file_managers_actions_are_offered_until_turned_off() {
     ))
     .unwrap();
     wait(HIDDEN_KEY, "nemo:count", false);
-    assert_eq!(forms(&app), ["Run “Count lines”"]);
+    assert_eq!(forms(&app), ["Run “Count lines” (Nemo)"]);
     app.dispatch(&Invocation::with_args(
         FOUND_FOLLOW,
         &serde_json::json!({ "manager": "nemo", "on": false }),

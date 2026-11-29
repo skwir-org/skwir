@@ -520,7 +520,7 @@ fn reached(app: &App, dir: &Path, cancel: &CancelToken) -> anyhow::Result<()> {
 /// the arguments still name every file, and a script reading the
 /// variable finds none, as Nautilus leaves it for what is not local.
 fn variables(asked: &Asked) -> Arc<Variables> {
-    match asked.action.told {
+    match asked.action.told() {
         Told::Arguments => Arc::new([]),
         Told::Nautilus => {
             let (mut paths, mut uris) = (OsString::new(), String::new());

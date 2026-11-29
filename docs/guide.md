@@ -437,7 +437,8 @@ configuration names is run, and nothing is written to it.
   an agent is asked first. The actions Dolphin, Nemo, Thunar and
   Nautilus keep for you are offered too, listed under yours by file
   manager, each with its tick, or why it is left out (a shell's syntax,
-  a code of its own, a condition). What an action does is the program's:
+  a code of its own, a condition); the palette names their file manager,
+  Run “its name” (Thunar). What an action does is the program's:
   Undo does not take it back.
 - **Edit as text.** `Ctrl+E` opens the folder's names in your editor
   (`$VISUAL` or `$EDITOR`). What you rename, move or delete there comes

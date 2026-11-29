@@ -124,6 +124,12 @@ custom_actions_form = Run { $action }
 # A way to run a custom action, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as the user wrote them.
 custom_actions_form_in = Run { $action } from { $submenu }
 
+# A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus).
+custom_actions_form_in_kept = Run { $action } from { $submenu } ({ $manager })
+
+# A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus).
+custom_actions_form_kept = Run { $action } ({ $manager })
+
 # Why an action another file manager keeps is left out: its command holds a code of that file manager (%P, %N…). code: as written; manager: the file manager's name.
 custom_actions_found_code = its command uses { $code }, which is { $manager }'s own
 
@@ -324,6 +330,9 @@ custom_actions_terminal_once = in a terminal, an action is given its files at on
 
 # An error in the list of custom actions: two with the same name in the same submenu.
 custom_actions_twice = two actions are called { $action } in one menu: name one otherwise
+
+# An error in the list of custom actions: two with the same name, one in a submenu the menu has of its own (as Open With) and the other in another such or in none, which the palette and F1's list of actions name alike (“Run …”).
+custom_actions_twice_in_palette = two actions are called { $action } and neither is in a submenu of yours: the palette would say them alike, so name one otherwise
 
 custom_actions_types_any = Any type of pictures: the part before / alone
 

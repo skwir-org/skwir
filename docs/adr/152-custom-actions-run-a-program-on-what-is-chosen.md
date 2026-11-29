@@ -271,3 +271,25 @@ At the user's asking, what was left for later:
 - **What a line runs** is said without looking up a program written by
   its path on a remote (`fs::reach`), which a server that stopped
   answering would hold at each key.
+
+### 2026-11-29 (afternoon): the palette says whose an action is
+
+On the user's answer to the review, two lines of the palette that read
+alike are no more:
+
+- **Another file manager's action names it in the palette** and F1's
+  list (`menus::form_title`): "Run “Open Terminal Here” (Thunar)", "Run
+  “Resize” from “Tools” (Nautilus)", so that Nemo's and Thunar's of one
+  name, or one of theirs and one of the user's, read apart. An action
+  knows the file manager that keeps it (`Action::from`), which also says
+  what its runs are told (Nautilus's variables). The menus say its label
+  as written, as before (8).
+- **The list's check refuses two of the user's that the palette would
+  say alike**: the palette names a submenu of the user's
+  (`Action::said_in`), not one the menu has of its own, so one in Open
+  With (`@open_with`) and one in none, or in Compress, read "Run “X”"
+  both. Refused saying so, as two of one name in one menu are.
+
+Rejected: leaving out a found action one of the user's, or an earlier
+one, already names (it would hide what another file manager offers);
+leaving both alike.

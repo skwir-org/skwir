@@ -1,5 +1,6 @@
 //! A custom action as its record says it, read and checked.
 
+use crate::others::Manager;
 use skwir_core::words;
 use skwir_core::words::{Named, Words};
 use skwir_platform::exec::Line;
@@ -139,10 +140,9 @@ pub mod values {
 }
 
 /// What an action's runs are told beside their arguments.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
     /// Their arguments alone.
-    #[default]
     Arguments,
     /// Nautilus's variables too, as Nautilus tells its scripts: many read
     /// the chosen paths there (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`), not
@@ -170,9 +170,10 @@ pub struct Action {
     pub group: Group,
     pub submenu: Option<String>,
     pub enabled: bool,
-    /// What its runs are told beside their arguments: an action another
-    /// file manager keeps is told what that one tells.
-    pub told: Told,
+    /// The file manager that keeps it (ADR-152, 7), `None` for one of the
+    /// user's: named beside it in the palette, and what its runs are told
+    /// beside their arguments is what that one tells (`Action::told`).
+    pub from: Option<Manager>,
 }
 
 /// Why a record is no action.
@@ -285,13 +286,31 @@ impl Action {
                 .get("enabled")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(true),
-            told: Told::Arguments,
+            from: None,
         })
     }
 
     /// Its name, quoted as a name is where it is said.
     pub fn named(&self) -> Named {
         Named(Words::name_alone(self.label.clone()))
+    }
+
+    /// What its runs are told beside their arguments: what the file
+    /// manager that keeps it tells.
+    pub fn told(&self) -> Told {
+        match self.from {
+            Some(Manager::Nautilus) => Told::Nautilus,
+            Some(Manager::Dolphin | Manager::Nemo | Manager::Thunar) | None => Told::Arguments,
+        }
+    }
+
+    /// The submenu of the user's naming it is in, as they wrote it: what
+    /// the palette says beside its name. One of the menu's own (Open With,
+    /// kept by its id) is none: the action alone says it there.
+    pub fn said_in(&self) -> Option<&str> {
+        self.submenu
+            .as_deref()
+            .and_then(skwir_core::settings::submenu_named)
     }
 }
 
@@ -310,11 +329,15 @@ pub fn read_all(value: Option<&toml::Value>) -> Vec<Action> {
 }
 
 /// The list's own check (`SettingSpec::validate_with`): every action reads,
-/// and no two say the same in one menu (their name and submenu). Two of
-/// one id are core's: refused where the list is changed, noted in a file,
-/// the later given its own by the dialog (`SettingSpec::repeated_ids`).
+/// and no two say the same in one menu (their name and submenu) nor in
+/// the palette (their name and the submenu of the user's naming they are
+/// in, `Action::said_in`: one in a menu's own submenu, as Open With, reads
+/// there as one in none). Two of one id are core's: refused where the
+/// list is changed, noted in a file, the later given its own by the dialog
+/// (`SettingSpec::repeated_ids`).
 pub fn check(value: &toml::Value) -> anyhow::Result<()> {
-    let mut seen = std::collections::HashSet::new();
+    let mut in_menus = std::collections::HashSet::new();
+    let mut in_palette = std::collections::HashSet::new();
     for record in value
         .as_array()
         .into_iter()
@@ -323,14 +346,22 @@ pub fn check(value: &toml::Value) -> anyhow::Result<()> {
     {
         match Action::read(record) {
             Ok(action) => {
-                let said = (action.submenu.clone(), action.label.to_lowercase());
+                let label = action.label.to_lowercase();
                 anyhow::ensure!(
-                    seen.insert(said),
+                    in_menus.insert((action.submenu.clone(), label.clone())),
                     words!(
                         custom_actions_twice =
                             "two actions are called { $action } in one menu: name one otherwise",
                         action = action.named(),
                         note = "An error in the list of custom actions: two with the same name in the same submenu."
+                    )
+                );
+                anyhow::ensure!(
+                    in_palette.insert((action.said_in().map(str::to_owned), label)),
+                    words!(
+                        custom_actions_twice_in_palette = "two actions are called { $action } and neither is in a submenu of yours: the palette would say them alike, so name one otherwise",
+                        action = action.named(),
+                        note = "An error in the list of custom actions: two with the same name, one in a submenu the menu has of its own (as Open With) and the other in another such or in none, which the palette and F1's list of actions name alike (“Run …”)."
                     )
                 );
             }
@@ -434,5 +465,43 @@ mod tests {
         assert!(check(&list(vec![record(&[]), other])).is_ok());
         // One of a newer Skwir is left out, not refused.
         assert!(check(&list(vec![record(&[("runs", "teleport")])])).is_ok());
+    }
+
+    /// One in a submenu the menu has of its own (Open With) and one in
+    /// none, or in another of the menu's: two menus, one line of the
+    /// palette ("Run “Open in Code”"), refused saying so. One in a submenu
+    /// of the user's reads apart there ("… from “Editors”").
+    #[test]
+    fn two_actions_the_palette_says_alike_are_refused() {
+        let list = |records: Vec<toml::Table>| {
+            toml::Value::Array(records.into_iter().map(toml::Value::Table).collect())
+        };
+        let in_submenu = |submenu: &str| {
+            let mut other = record(&[("label", "open in code"), ("submenu", submenu)]);
+            other.insert("id".into(), "b2".into());
+            other
+        };
+        for (first, second) in [
+            (record(&[]), in_submenu("@open_with")),
+            (
+                record(&[("submenu", "@compress")]),
+                in_submenu("@open_with"),
+            ),
+        ] {
+            let error = check(&list(vec![first, second])).unwrap_err().to_string();
+            assert!(
+                error.contains("neither is in a submenu of yours")
+                    && error.contains("the palette would say them alike"),
+                "{error}"
+            );
+        }
+        assert!(check(&list(vec![record(&[]), in_submenu("Editors")])).is_ok());
+        assert!(
+            check(&list(vec![
+                record(&[("submenu", "Editors")]),
+                in_submenu("@open_with")
+            ]))
+            .is_ok()
+        );
     }
 }

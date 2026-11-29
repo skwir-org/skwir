@@ -119,27 +119,45 @@ pub fn forms(actions: &[Action]) -> Vec<Form> {
         .filter(|a| a.enabled)
         .map(|action| {
             let args = serde_json::json!({ "action": action.id });
-            // One of the menu's has no words here: the action alone says it.
-            let title = match action
-                .submenu
-                .as_ref()
-                .and_then(|name| skwir_core::settings::submenu_named(name))
-            {
-                Some(name) => words!(
-                    custom_actions_form_in = "Run { $action } from { $submenu }",
-                    action = action.named(),
-                    submenu = Named(Words::name_alone(name.to_owned())),
-                    note = "A way to run a custom action, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as the user wrote them."
-                ),
-                None => words!(
-                    custom_actions_form = "Run { $action }",
-                    action = action.named(),
-                    note = "A way to run a custom action, in the palette and F1's list of actions: action is its name, as the user wrote it."
-                ),
-            };
-            Form::new(args, title)
+            Form::new(args, form_title(action))
         })
         .collect()
+}
+
+/// What the palette and F1's list call `action`: its name, the submenu of
+/// the user's naming it is in (one of the menu's has no words here: the
+/// action alone says it, `Action::said_in`), and the file manager that
+/// keeps it, if another does, so that it never reads as one of the
+/// user's nor as another file manager's (ADR-152, 4). The list's check
+/// refuses two of the user's that would read alike (`action::check`).
+fn form_title(action: &Action) -> Words {
+    let submenu = |name: &str| Named(Words::name_alone(name.to_owned()));
+    match (action.said_in(), action.from) {
+        (Some(name), None) => words!(
+            custom_actions_form_in = "Run { $action } from { $submenu }",
+            action = action.named(),
+            submenu = submenu(name),
+            note = "A way to run a custom action, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as the user wrote them."
+        ),
+        (None, None) => words!(
+            custom_actions_form = "Run { $action }",
+            action = action.named(),
+            note = "A way to run a custom action, in the palette and F1's list of actions: action is its name, as the user wrote it."
+        ),
+        (Some(name), Some(manager)) => words!(
+            custom_actions_form_in_kept = "Run { $action } from { $submenu } ({ $manager })",
+            action = action.named(),
+            submenu = submenu(name),
+            manager = manager.name(),
+            note = "A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus)."
+        ),
+        (None, Some(manager)) => words!(
+            custom_actions_form_kept = "Run { $action } ({ $manager })",
+            action = action.named(),
+            manager = manager.name(),
+            note = "A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus)."
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -162,7 +180,7 @@ mod tests {
             group: Group::Make,
             submenu: None,
             enabled: true,
-            told: crate::action::Told::Arguments,
+            from: None,
         }
     }
 
@@ -242,5 +260,44 @@ mod tests {
         assert_eq!(&*joined.id, "open_with");
         assert!(joined.title.is_empty());
         assert_eq!(forms(&[joining])[0].title.english(), "Run “Resize”");
+    }
+
+    /// Another file manager's action names it in the palette, never in
+    /// the menus, which say its label as written (ADR-152, 4).
+    #[test]
+    fn a_found_action_says_whose_it_is_in_the_palette_alone() {
+        use crate::others::Manager;
+        let mut found = action(Applies::Files, Count::Any, &[]);
+        found.from = Some(Manager::Thunar);
+        let mut grouped = found.clone();
+        grouped.from = Some(Manager::Nautilus);
+        grouped.submenu = Some("@@Tools".into());
+        let mut joining = found.clone();
+        joining.from = Some(Manager::Dolphin);
+        joining.submenu = Some("@open_with".into());
+        let said: Vec<String> = forms(&[
+            action(Applies::Files, Count::Any, &[]),
+            found.clone(),
+            grouped,
+            joining,
+        ])
+        .iter()
+        .map(|f| f.title.english())
+        .collect();
+        assert_eq!(
+            said,
+            [
+                "Run “Resize”",
+                "Run “Resize” (Thunar)",
+                "Run “Resize” from “@Tools” (Nautilus)",
+                "Run “Resize” (Dolphin)",
+            ]
+        );
+        assert!(
+            items(&[found])
+                .iter()
+                .all(|item| item.title.english() == "Resize"),
+            "the menus say it as written"
+        );
     }
 }
