@@ -153,10 +153,12 @@ mod script {
     /// The script: it says its process, runs `argv` in `dir`, then says
     /// its status (1 when it could not go there), each file written whole
     /// (beside, then renamed). Every word a literal, single-quoted: no
-    /// shell reads a name.
+    /// shell reads a name. Its status is said by a function a shell finds
+    /// before any program of its name, quoted or not, so named as no
+    /// program is (`skwir_status_`).
     pub(super) fn script<S: AsRef<OsStr>>(folder: &Path, dir: &Path, argv: &[S]) -> Vec<u8> {
         let at = |name: &str| quoted(folder.join(name).as_os_str());
-        let mut script = b"#!/bin/sh\nsaid() { echo \"$1\" > ".to_vec();
+        let mut script = b"#!/bin/sh\nskwir_status_() { echo \"$1\" > ".to_vec();
         script.extend(at("status.part"));
         script.extend_from_slice(b" && mv ");
         script.extend(at("status.part"));
@@ -170,14 +172,14 @@ mod script {
         script.extend(at("pid"));
         script.extend_from_slice(b"\ncd ");
         script.extend(quoted(dir.as_os_str()));
-        script.extend_from_slice(b" || { said 1; exit 1; }\n");
+        script.extend_from_slice(b" || { skwir_status_ 1; exit 1; }\n");
         for (at_word, word) in argv.iter().enumerate() {
             if at_word > 0 {
                 script.push(b' ');
             }
             script.extend(quoted(word.as_ref()));
         }
-        script.extend_from_slice(b"\nsaid $?\n");
+        script.extend_from_slice(b"\nskwir_status_ $?\n");
         script
     }
 
@@ -745,6 +747,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_command_handed_to_a_window_is_waited_for_by_its_script() {
+        use std::os::unix::fs::PermissionsExt;
         use std::os::unix::process::ExitStatusExt;
         use std::time::Duration;
         let tmp = tempfile::tempdir().unwrap();
@@ -796,6 +799,43 @@ mod tests {
         let none: [&str; 0] = [];
         let refused = super::script::watched(&dir, &none, open, |_| {}).unwrap_err();
         assert!(refused.to_string().contains("no command"), "{refused}");
+
+        // A program named as the script's own words would be (`said`, a
+        // user's script on the path) is the one that runs.
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let said = bin.join("said");
+        std::fs::write(&said, "#!/bin/sh\nprintf ran > \"$1\"\n").unwrap();
+        std::fs::set_permissions(&said, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        )))
+        .unwrap();
+        let on_path = move |script: &std::path::Path| -> anyhow::Result<()> {
+            let mut child = crate::process::command("sh")
+                .arg(script)
+                .env("PATH", &path)
+                .stdin(std::process::Stdio::null())
+                .spawn()?;
+            std::thread::spawn(move || drop(child.wait()));
+            Ok(())
+        };
+        let ran = tmp.path().join("ran");
+        let (tx, rx) = std::sync::mpsc::channel();
+        super::script::watched(
+            &dir,
+            &["said", ran.to_str().unwrap()],
+            on_path,
+            move |status| {
+                tx.send(status.map(|status| status.code()).ok()).unwrap();
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Some(Some(0))
+        );
+        assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran");
     }
 
     fn wide(text: &str) -> Vec<u16> {
