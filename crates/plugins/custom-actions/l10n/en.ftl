@@ -138,6 +138,9 @@ custom_actions_found_description = The actions Dolphin, Nemo, Thunar and Nautilu
 # What a setting's description says after its first sentence, in its tooltip.
 custom_actions_found_description_more = Only yours are read, where each file manager keeps them; one that asks what Skwir cannot do is listed with why.
 
+# Why an action another file manager keeps is left out: its command holds $ or ` inside double quotes, which that file manager's shell would expand. character: the sign, as written.
+custom_actions_found_expands = its command has { $character } within double quotes, where a shell reads it and Skwir does not
+
 # Why an action Thunar keeps is left out: it is for two items or more, and its command (%f) is given only the first chosen one.
 custom_actions_found_first_only = it is shown for several items and given the first of them alone
 

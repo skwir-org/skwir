@@ -183,6 +183,16 @@ fn made(
                 }
                 _ => {}
             }
+            // Within double quotes a shell still reads `$` and `` ` ``, and
+            // Dolphin's runner hands such a line to one; no shell reads it
+            // here, which would give `$HOME` as written.
+            if let Some(character) = read_in_quotes(exec) {
+                return Err(words!(
+                    custom_actions_found_expands = "its command has { $character } within double quotes, where a shell reads it and Skwir does not",
+                    character = Name(character.to_string()),
+                    note = "Why an action another file manager keeps is left out: its command holds $ or ` inside double quotes, which that file manager's shell would expand. character: the sign, as written."
+                ));
+            }
             if let Some(word) = types.iter().find(|t| !skwir_platform::mime::names_types(t)) {
                 return Err(words!(
                     custom_actions_found_type = "it is for { $word }, which Skwir does not read as a type",
@@ -223,6 +233,24 @@ fn made(
         written: exec.to_owned(),
         action,
     }
+}
+
+/// The first `$` or `` ` `` `line` holds within double quotes, unescaped:
+/// what a shell expands there, which an `Exec` line takes as written.
+fn read_in_quotes(line: &str) -> Option<char> {
+    let (mut quote, mut chars) = (None, line.chars());
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"') | None, '\\') => {
+                chars.next();
+            }
+            (Some('"'), c @ ('$' | '`')) => return Some(c),
+            (None, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn left_out(manager: Manager, label: &str, written: &str, why: Words) -> Found {
@@ -772,7 +800,7 @@ mod tests {
         let menus = dirs.data.join("kio/servicemenus");
         write(
             &menus.join("convert.desktop"),
-            "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n",
+            "[Desktop Entry]\nType=Service\nMimeType=image/png;image/jpeg;\nActions=small;print;backup;\nX-KDE-Submenu=Convert\n\n[Desktop Action small]\nName=Make smaller\nExec=true %F -resize 50%% small.png\n\n[Desktop Action print]\nName=Print\nExec=lpr %F | cat\n\n[Desktop Action backup]\nName=Back up\nExec=true %F \"$HOME/Backups\" '$1' \"\\\\$ kept\"\n",
             true,
         );
         // The same in KDE's older folder: read once.
@@ -830,6 +858,7 @@ mod tests {
             [
                 "Make smaller",
                 "Print",
+                "Back up",
                 "Unmarked",
                 "When running",
                 "Count lines",
@@ -879,6 +908,13 @@ mod tests {
                 .unwrap_err()
                 .contains("means something to a shell")
         );
+        let backup = get("Back up").unwrap_err();
+        assert!(
+            backup.contains("“$” within double quotes"),
+            "a shell would expand it there: {backup}"
+        );
+        assert_eq!(read_in_quotes("true '$1' \"\\$ kept\" \\$"), None);
+        assert_eq!(read_in_quotes("true \"`date`\""), Some('`'));
         assert!(get("Unmarked").unwrap_err().contains("marked executable"));
         assert!(get("When running").unwrap_err().contains("condition"));
 
