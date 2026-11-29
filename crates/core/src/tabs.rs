@@ -389,14 +389,22 @@ impl App {
                 .collect();
             suspend(&mut ws, asleep);
         } else {
-            let dormant: Vec<PaneId> = self
-                .workspace
-                .read()
-                .panes()
-                .iter()
-                .filter(|p| p.is_dormant())
-                .map(|p| p.id)
-                .collect();
+            let dormant: Vec<PaneId> = {
+                let ws = self.workspace.read();
+                // A Folders pane hidden sleeps whatever the tabs do
+                // (ADR-154, 1).
+                let hidden: std::collections::HashSet<PaneId> = ws
+                    .windows()
+                    .iter()
+                    .filter(|w| w.folders_shown().is_none())
+                    .filter_map(crate::workspace::WindowTabs::folders)
+                    .collect();
+                ws.panes()
+                    .iter()
+                    .filter(|p| p.is_dormant() && !hidden.contains(&p.id))
+                    .map(|p| p.id)
+                    .collect()
+            };
             for pane in dormant {
                 if let Err(error) = self.resume(pane) {
                     tracing::warn!("cannot list a tab again: {error:#}");

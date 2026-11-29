@@ -487,9 +487,11 @@ impl Shell {
                 .window(self.window_id)
                 .map(|w| w.folders_choice().shown.clone())
                 .unwrap_or_default(),
+            // Still to be opened again (before the first frame), as kept.
             folders_open: self
-                .app
-                .folders_open(self.window_id)
+                .folders_reopen
+                .clone()
+                .unwrap_or_else(|| self.app.folders_open(self.window_id))
                 .into_iter()
                 .map(skwir_core::os_path::PathArg)
                 .collect(),

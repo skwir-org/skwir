@@ -1294,8 +1294,12 @@ fn released_by(waiting: Vec<PathBuf>, folder: &Path) -> (Vec<PathBuf>, Vec<PathB
 
 /// How far a walk went.
 enum Walked {
-    /// Reached, or what it went to is gone.
+    /// Reached.
     Done,
+    /// Never to be reached as things are: a folder on the way is gone (or
+    /// named otherwise, on a volume that ignores case), or could not be
+    /// opened or listed.
+    Unreached,
     /// A listing on the way is not there or not complete yet.
     Wait,
     /// No root shown holds it.
@@ -4631,23 +4635,28 @@ impl Pane {
         if self.walks.is_empty() || self.open.is_none() {
             return false;
         }
-        let mut opened = false;
+        // What this pass opens in place, listed once it returns.
+        let mut opened = std::collections::HashSet::new();
         let mut left = Vec::new();
         for walk in std::mem::take(&mut self.walks) {
             match self.walk(&walk, &mut opened) {
                 Walked::Wait => left.push(walk),
                 Walked::Rootless if !walk.select => self.waiting.push(walk.to),
-                Walked::Done | Walked::Rootless => {}
+                // The folder the files show, not reached: the tree marks
+                // nothing rather than the folder it showed before
+                // (ADR-154, 8).
+                Walked::Unreached | Walked::Rootless if walk.select => self.selection.clear(),
+                Walked::Done | Walked::Unreached | Walked::Rootless => {}
             }
         }
         // What the walk opened made wait no more (`expand`).
         left.append(&mut self.walks);
         self.walks = left;
-        opened
+        !opened.is_empty()
     }
 
     /// One walk, as far as it goes now.
-    fn walk(&mut self, walk: &Walk, opened: &mut bool) -> Walked {
+    fn walk(&mut self, walk: &Walk, opened: &mut std::collections::HashSet<Location>) -> Walked {
         // The root holding it: the deepest of the rows whose folder does.
         let root = self
             .listing
@@ -4676,17 +4685,26 @@ impl Pane {
         for name in names {
             let location = Location::from_path(&folder);
             if !self.is_expanded(&location) && self.expand(location.clone(), at) {
-                *opened = true;
+                opened.insert(location.clone());
             }
+            // Opened by this pass, it is listed once the caller opens it
+            // (`App::open_expanded`); open before and still unlisted, its
+            // opening failed, as it said, or it could not be opened here.
             let Some(kept) = self.kept.iter().find(|k| k.location == location) else {
-                return Walked::Wait;
+                return if opened.contains(&location) {
+                    Walked::Wait
+                } else {
+                    Walked::Unreached
+                };
             };
             match kept.listing.named(&name).find(|e| e.is_dir()).map(|e| e.id) {
                 Some(id) => {
                     at = id;
                     folder.push(&name);
                 }
-                None if kept.listing.is_complete() => return Walked::Done,
+                None if kept.listing.is_complete() || kept.listing.error().is_some() => {
+                    return Walked::Unreached;
+                }
                 None => return Walked::Wait,
             }
         }
@@ -4694,8 +4712,8 @@ impl Pane {
             self.selection.set([at]);
         } else {
             let location = Location::from_path(&folder);
-            if !self.is_expanded(&location) && self.expand(location, at) {
-                *opened = true;
+            if !self.is_expanded(&location) && self.expand(location.clone(), at) {
+                opened.insert(location);
             }
         }
         Walked::Done

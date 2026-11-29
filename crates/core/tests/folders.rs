@@ -384,3 +384,57 @@ fn a_root_renamed_in_the_sidebar_is_renamed_in_the_tree() {
     });
     assert_eq!(drawn(&app, pane), ["L'été"]);
 }
+
+/// A walk that cannot reach the folder the files show marks nothing
+/// (ADR-154, 8), not the folder it marked before; one through a folder
+/// that cannot be read ends there rather than waiting for good, and is
+/// not kept for the next start.
+#[cfg(unix)]
+#[test]
+fn a_walk_that_cannot_reach_its_folder_marks_nothing_and_ends() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = home_tempdir();
+    tree(dir.path());
+    let locked = dir.path().join("locked");
+    let inner = locked.join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    app.reveal_in_folders(window, Some(&dir.path().join("a")));
+    wait(&app, pane, "a selected", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "a")
+    });
+    app.reveal_in_folders(window, Some(&dir.path().join("gone/x")));
+    wait(&app, pane, "nothing selected", |p| p.selection.is_empty());
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    app.restore_folders(window, vec![inner.clone()], Some(dir.path()), None, false);
+    wait(&app, pane, "the walk through it ended", |p| {
+        !p.folders_open().contains(&inner)
+    });
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A Folders pane hidden sleeps whatever the tabs do (ADR-154, 1): tabs
+/// that stop sleeping do not list it again.
+#[test]
+fn a_hidden_folders_pane_sleeps_when_tabs_stop_sleeping() {
+    let dir = home_tempdir();
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, pane) = folders(&app);
+    app.show_folders(window, false).expect("hidden");
+    let asleep = || {
+        app.workspace
+            .read()
+            .pane(pane)
+            .is_some_and(Pane::is_dormant)
+    };
+    assert!(asleep(), "hidden, asleep");
+    app.settings.set(skwir_core::tabs::SLEEP_KEY, false.into());
+    app.apply_tabs_sleep();
+    assert!(asleep(), "still asleep");
+}

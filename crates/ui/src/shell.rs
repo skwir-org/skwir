@@ -539,6 +539,10 @@ pub struct Shell {
     /// its cursor: moves following one another are one step of the files'
     /// history (ADR-154, 7).
     pub(crate) folders_walking: bool,
+    /// What the Folders pane had open when the window was last closed,
+    /// opened again once the first frame is drawn (ADR-154, 10): until
+    /// then, the tree neither follows the files nor opens anything.
+    pub(crate) folders_reopen: Option<Vec<std::path::PathBuf>>,
     /// The first pane's share of the shown tab's split, the second has the
     /// rest. Each tab keeps its own (`tab_splits`); a new split starts even.
     pub split_share: f32,
@@ -990,6 +994,7 @@ impl Shell {
             folders_follow: false,
             folders_kept: None,
             folders_walking: false,
+            folders_reopen: None,
             split_share: SPLIT_SHARE,
             thumbs: ThumbCache::default(),
             icons: IconCache::default(),
@@ -1213,8 +1218,7 @@ impl Shell {
             .choose_roots(self.window_id, session.folders_roots.clone());
         if session.folders {
             self.show_folders(true, window, cx);
-            let open = session.folders_open.iter().map(|p| p.0.clone()).collect();
-            self.reopen_folders(open);
+            self.folders_reopen = Some(session.folders_open.iter().map(|p| p.0.clone()).collect());
         }
         if session.sidebar_width > 0. {
             self.sidebar_width = session.sidebar_width;
@@ -1608,7 +1612,8 @@ impl Shell {
     /// Reveal in the Folders pane the folder the files show, once they show
     /// another (ADR-154, 8).
     fn follow_in_folders(&mut self) {
-        if !self.folders_shown {
+        // Not before the first frame is drawn (`folders_reopen`).
+        if !self.folders_shown || self.folders_reopen.is_some() {
             return;
         }
         let Some(folders) = self.folders_id() else {
@@ -5709,6 +5714,20 @@ impl Render for Shell {
                 first.from.elapsed().as_secs_f64() * 1000.0,
                 first.after
             );
+            // What the Folders pane had open, once this frame is drawn.
+            if self.folders_reopen.is_some() {
+                let shell = cx.weak_entity();
+                window.on_next_frame(move |_, cx| {
+                    shell
+                        .update(cx, |this, cx| {
+                            if let Some(open) = this.folders_reopen.take() {
+                                this.reopen_folders(open);
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                });
+            }
         }
         self.a11y = window.is_a11y_active();
         self.draws_meshes = turns_models(window);
