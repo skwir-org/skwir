@@ -32,6 +32,9 @@ aarch64) platform=linux-arm64 ;;
 *) echo "no PDFium is pinned for $(uname -m)" >&2; exit 1 ;;
 esac
 . tools/build/order-link-env.sh
+# Its helpers are named by the packages that hold them where one is
+# missing (skwir_platform::packaged, ADR-041 amended).
+export SKWIR_PACKAGES=linux
 # shellcheck disable=SC2046 # one `-p name` per program
 cargo build --locked --profile dist $(sed 's/^/-p /' tools/package/programs)
 # What ships has what a start runs laid out together (ADR-128).

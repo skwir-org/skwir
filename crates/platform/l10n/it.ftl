@@ -127,6 +127,9 @@ diagram_failed = Impossibile disegnare il diagramma: { $said }
 diagram_install = Installa { $program } per disegnare i diagrammi
 
 # draft
+diagram_install_nix = Attiva { $flag } nel pacchetto Nix di Skwir per disegnare i diagrammi
+
+# draft
 diagram_too_long = Il diagramma è troppo lungo per essere disegnato
 
 # draft
@@ -475,6 +478,9 @@ math_failed = Impossibile comporre le formule: { $said }
 math_install = Installa { $program } per comporre le formule
 
 # draft
+math_install_nix = Attiva { $flag } nel pacchetto Nix di Skwir per comporre le formule
+
+# draft
 media_control_refused = Il lettore non ha potuto eseguire l’operazione: { $why }
 
 # draft
@@ -488,6 +494,12 @@ media_missing_plugin = Per riprodurre questo serve un plugin di GStreamer non in
 
 # draft
 media_missing_plugin_carried = Skwir non può riprodurre questo file: il GStreamer incluso in Skwir non dispone di { $what }.
+
+# draft
+media_missing_plugin_full = Per riprodurre questo serve un plugin di GStreamer non installato: { $what }. I gruppi di plugin «bad» e «ugly» di GStreamer aggiungono la maggior parte dei formati; skwir-full li installa.
+
+# draft
+media_missing_plugin_nix = Per riprodurre questo serve un plugin di GStreamer non installato: { $what }. I gruppi di plugin «bad» e «ugly» di GStreamer aggiungono la maggior parte dei formati; la variante full del pacchetto Nix di Skwir li include, oppure indicali in gstPlugins.
 
 # draft
 media_worker_exited = il processo video è terminato
@@ -639,10 +651,28 @@ preview_changed_opening = file cambiato durante l’apertura del documento
 preview_install_audio = Installa { $program } e i plugin di riproduzione di GStreamer per riprodurlo
 
 # draft
+preview_install_audio_nix = Attiva { $flag } nel pacchetto Nix di Skwir per riprodurlo
+
+# draft
+preview_install_audio_package = Installa { $package } per riprodurlo
+
+# draft
 preview_install_engine = Installa { $program } e la sua libreria per leggere i documenti con { $engine }
 
 # draft
+preview_install_engine_nix = Attiva { $flag } nel pacchetto Nix di Skwir per leggere i documenti con { $engine }
+
+# draft
+preview_install_engine_package = Installa { $package } per leggere i documenti con { $engine }
+
+# draft
 preview_install_video = Installa { $program } e i plugin di riproduzione di GStreamer per riprodurlo, oppure scegli Fotogrammi fissi come motore video
+
+# draft
+preview_install_video_nix = Attiva { $flag } nel pacchetto Nix di Skwir per riprodurlo, oppure scegli Fotogrammi fissi come motore video
+
+# draft
+preview_install_video_package = Installa { $package } per riprodurlo, oppure scegli Fotogrammi fissi come motore video
 
 # draft
 preview_no_pages = Il PDF non ha pagine leggibili

@@ -229,20 +229,46 @@ impl PreviewProvider for MediaPreviews {
         if session.is_none() && self.backend != "auto" {
             // In the words of the Video page: audio has no still to fall
             // back to.
-            let program = crate::media::WORKER.executable;
+            use crate::packaged::Install;
+            let install = crate::packaged::install(crate::media::WORKER.executable);
             if self.audio {
-                anyhow::bail!(words!(
-                    preview_install_audio =
-                        "Install { $program } and GStreamer's playback plugins to play this",
-                    program = program,
-                    note = "Why a sound file does not play. program: the helper's name (skwir-media-worker)."
-                ));
+                anyhow::bail!(match install {
+                    Install::Program(program) => words!(
+                        preview_install_audio =
+                            "Install { $program } and GStreamer's playback plugins to play this",
+                        program = program,
+                        note = "Why a sound file does not play. program: the helper's name (skwir-media-worker)."
+                    ),
+                    Install::Package(package) => words!(
+                        preview_install_audio_package = "Install { $package } to play this",
+                        package = package,
+                        note = "Why a sound file does not play. package: the package of this system's that holds the player and what it needs (skwir-media)."
+                    ),
+                    Install::NixFlag(flag) => words!(
+                        preview_install_audio_nix =
+                            "Turn on { $flag } in Skwir's Nix package to play this",
+                        flag = flag,
+                        note = "Why a sound file does not play, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the player (withMedia), a name kept as written."
+                    ),
+                });
             }
-            anyhow::bail!(words!(
-                preview_install_video = "Install { $program } and GStreamer's playback plugins to play this, or choose Still frames as the Video engine",
-                program = program,
-                note = "Why a film does not play. program: the helper's name (skwir-media-worker); Still frames is a choice of the Video engine setting, Video the settings page."
-            ));
+            anyhow::bail!(match install {
+                Install::Program(program) => words!(
+                    preview_install_video = "Install { $program } and GStreamer's playback plugins to play this, or choose Still frames as the Video engine",
+                    program = program,
+                    note = "Why a film does not play. program: the helper's name (skwir-media-worker); Still frames is a choice of the Video engine setting, Video the settings page."
+                ),
+                Install::Package(package) => words!(
+                    preview_install_video_package = "Install { $package } to play this, or choose Still frames as the Video engine",
+                    package = package,
+                    note = "Why a film does not play. package: the package of this system's that holds the player and what it needs (skwir-media); Still frames is a choice of the Video engine setting, Video the settings page."
+                ),
+                Install::NixFlag(flag) => words!(
+                    preview_install_video_nix = "Turn on { $flag } in Skwir's Nix package to play this, or choose Still frames as the Video engine",
+                    flag = flag,
+                    note = "Why a film does not play, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the player (withMedia), a name kept as written; Still frames is a choice of the Video engine setting, Video the settings page."
+                ),
+            });
         }
         Ok(session)
     }
@@ -708,13 +734,31 @@ impl PreviewProvider for DocumentPreviews {
             ));
         }
         if let [engine] = engines {
-            anyhow::bail!(words!(
-                preview_install_engine =
-                    "Install { $program } and its library to read documents with { $engine }",
-                program = crate::document::worker(*engine).executable,
-                engine = engine.label(),
-                note = "Why a PDF is not shown with the engine the settings chose. program: its helper's name (skwir-poppler-worker); engine: the engine's name (Poppler, MuPDF)."
-            ));
+            use crate::packaged::Install;
+            anyhow::bail!(match crate::packaged::install(
+                crate::document::worker(*engine).executable
+            ) {
+                Install::Program(program) => words!(
+                    preview_install_engine =
+                        "Install { $program } and its library to read documents with { $engine }",
+                    program = program,
+                    engine = engine.label(),
+                    note = "Why a PDF is not shown with the engine the settings chose. program: its helper's name (skwir-poppler-worker); engine: the engine's name (Poppler, MuPDF)."
+                ),
+                Install::Package(package) => words!(
+                    preview_install_engine_package =
+                        "Install { $package } to read documents with { $engine }",
+                    package = package,
+                    engine = engine.label(),
+                    note = "Why a PDF is not shown with the engine the settings chose. package: the package of this system's that holds its helper and what it needs (skwir-poppler); engine: the engine's name (Poppler, MuPDF)."
+                ),
+                Install::NixFlag(flag) => words!(
+                    preview_install_engine_nix = "Turn on { $flag } in Skwir's Nix package to read documents with { $engine }",
+                    flag = flag,
+                    engine = engine.label(),
+                    note = "Why a PDF is not shown with the engine the settings chose, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds its helper (withPoppler), a name kept as written; engine: the engine's name (Poppler, MuPDF)."
+                ),
+            });
         }
         Ok(None)
     }

@@ -13,7 +13,16 @@ djvu_engine_description = “自动”优先使用已安装的 DjVuLibre，不�
 djvu_install_either = 安装 { $first } 或 { $second } 以阅读 DjVu 文档
 
 # draft
+djvu_install_either_nix = 在 Skwir 的 Nix 软件包中启用 { $first } 或 { $second } 以阅读 DjVu 文档
+
+# draft
 djvu_install_helper = 安装 { $helper } 以使用 { $engine } 阅读 DjVu 文档
+
+# draft
+djvu_install_helper_nix = 在 Skwir 的 Nix 软件包中启用 { $flag } 以使用 { $engine } 阅读 DjVu 文档
+
+# draft
+djvu_install_package = 安装 { $package } 以阅读 DjVu 文档
 
 # draft
 djvu_plugin_description = 阅读 DjVu 文档（多为扫描的书籍）：连续滚动、搜索、选择文本、链接和目录；并将其首页显示为缩略图

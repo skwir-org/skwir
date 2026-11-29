@@ -16,7 +16,7 @@ use gpui::{
     prelude::*, px, relative,
 };
 use skwir_core::collate;
-use skwir_core::plugin::{Group, PluginInfo};
+use skwir_core::plugin::{Group, Installer, Lack, PluginInfo};
 use skwir_core::settings::{SettingKind, SettingSpec};
 use skwir_core::words;
 use skwir_core::words::Words;
@@ -2257,12 +2257,30 @@ impl SettingsView {
                                 (true, false) => theme.warning,
                                 (false, _) => theme.text_muted,
                             },
-                            words!(
-                                settings_plugin_requirement_missing = "{ $program } not found — { $purpose }",
-                                program = status.name.clone(),
-                                purpose = status.purpose.clone(),
-                                note = "Under a plugin: a program or library it uses is missing; program is its name (ffmpeg), purpose what it is needed for."
-                            )
+                            // With what installs it, where its package or
+                            // flag can be named (ADR-041 amended).
+                            match &status.installer {
+                                Some(Installer::Package(package)) => words!(
+                                    settings_plugin_requirement_missing_package = "{ $program } not found — { $purpose }: { $package } installs it",
+                                    program = status.name.clone(),
+                                    purpose = status.purpose.clone(),
+                                    package = package.clone(),
+                                    note = "Under a plugin: one of Skwir's helpers is missing; program is its name (skwir-mermaid-worker), purpose what it is needed for, package the package of this system's that installs it (skwir-documents), as written."
+                                ),
+                                Some(Installer::NixFlag(flag)) => words!(
+                                    settings_plugin_requirement_missing_nix = "{ $program } not found — { $purpose }: turn on { $flag } in Skwir's Nix package",
+                                    program = status.name.clone(),
+                                    purpose = status.purpose.clone(),
+                                    flag = flag.clone(),
+                                    note = "Under a plugin, in a Skwir built by Nix: one of Skwir's helpers is missing; program is its name (skwir-mermaid-worker), purpose what it is needed for, flag the option of Skwir's Nix package that builds it (withMermaid), as written."
+                                ),
+                                None => words!(
+                                    settings_plugin_requirement_missing = "{ $program } not found — { $purpose }",
+                                    program = status.name.clone(),
+                                    purpose = status.purpose.clone(),
+                                    note = "Under a plugin: a program or library it uses is missing; program is its name (ffmpeg), purpose what it is needed for."
+                                ),
+                            }
                             .say(),
                         )
                     };
@@ -2397,27 +2415,8 @@ impl SettingsView {
             let off = group.has_switch() && all.first().is_some_and(|plugin| !plugin.group_enabled);
             let color = if off { theme.text_muted } else { theme.warning };
             for lack in skwir_core::plugin::lacks(group, &self.plugins, probed) {
-                let purposes = skwir_core::words::List::and(lack.purposes.iter().cloned());
-                let said = if lack.one_of() {
-                    words!(
-                        settings_plugins_group_lacks_one_of = "{ $programs } not found — { $purposes }: install one of them",
-                        programs = skwir_core::words::List::and(
-                            lack.programs.iter().cloned().map(Words::as_written)
-                        ),
-                        purposes = purposes,
-                        note = "Under a group's name on the Plugins page: none of a plugin's engines (Skwir's helpers) is installed, any one of which would do; programs are their names, purposes what stops, as the plugin is named."
-                    )
-                } else {
-                    words!(
-                        settings_plugins_group_lacks = "{ $program } not found — { $purposes }",
-                        program = lack.programs.first().cloned().unwrap_or_default(),
-                        purposes = purposes,
-                        note = "Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it."
-                    )
-                }
-                .say();
                 texts = texts.child(
-                    controls::noted("warning", color, 13., said)
+                    controls::noted("warning", color, 13., lack_said(&lack))
                         .text_body()
                         .text_color(color),
                 );
@@ -3181,6 +3180,86 @@ impl Render for SettingsView {
             )
             .child(panel)
     }
+}
+
+/// What a group's line says it lacks (ADR-153, 8): the helper, or the
+/// engines any one of which would do, what stops without them, and what
+/// installs them where their packages or Nix's flags can be named
+/// (ADR-041 amended).
+fn lack_said(lack: &Lack) -> String {
+    let purposes = skwir_core::words::List::and(lack.purposes.iter().cloned());
+    let programs =
+        || skwir_core::words::List::and(lack.programs.iter().cloned().map(Words::as_written));
+    let packages: Vec<String> = lack
+        .installers
+        .iter()
+        .filter_map(|installer| match installer {
+            Installer::Package(package) => Some(package.clone()),
+            Installer::NixFlag(_) => None,
+        })
+        .collect();
+    let flags: Vec<String> = lack
+        .installers
+        .iter()
+        .filter_map(|installer| match installer {
+            Installer::NixFlag(flag) => Some(flag.clone()),
+            Installer::Package(_) => None,
+        })
+        .collect();
+    let said = if lack.one_of() {
+        if !packages.is_empty() && packages.len() == lack.installers.len() {
+            words!(
+                settings_plugins_group_lacks_one_of_packages =
+                    "{ $programs } not found — { $purposes }: install { $packages }",
+                programs = programs(),
+                purposes = purposes,
+                packages = skwir_core::words::List::or(packages.into_iter().map(Words::as_written)),
+                note = "Under a group's name on the Plugins page: none of a plugin's engines (Skwir's helpers) is installed, any one of which would do; programs are their names, purposes what stops, as the plugin is named, packages the packages of this system's that install them, any one of them (skwir-documents, skwir-poppler or skwir-mupdf)."
+            )
+        } else if !flags.is_empty() && flags.len() == lack.installers.len() {
+            words!(
+                settings_plugins_group_lacks_one_of_nix = "{ $programs } not found — { $purposes }: turn on { $flags } in Skwir's Nix package",
+                programs = programs(),
+                purposes = purposes,
+                flags = skwir_core::words::List::or(flags.into_iter().map(Words::as_written)),
+                note = "Under a group's name on the Plugins page, in a Skwir built by Nix: none of a plugin's engines (Skwir's helpers) is built, any one of which would do; programs are their names, purposes what stops, as the plugin is named, flags the options of Skwir's Nix package that build them, any one of them (withPdfium, withPoppler or withMupdf), as written."
+            )
+        } else {
+            words!(
+                settings_plugins_group_lacks_one_of =
+                    "{ $programs } not found — { $purposes }: install one of them",
+                programs = programs(),
+                purposes = purposes,
+                note = "Under a group's name on the Plugins page: none of a plugin's engines (Skwir's helpers) is installed, any one of which would do; programs are their names, purposes what stops, as the plugin is named."
+            )
+        }
+    } else {
+        let program = lack.programs.first().cloned().unwrap_or_default();
+        match lack.installers.as_slice() {
+            [Installer::Package(package)] => words!(
+                settings_plugins_group_lacks_package =
+                    "{ $program } not found — { $purposes }: { $package } installs it",
+                program = program,
+                purposes = purposes,
+                package = package.clone(),
+                note = "Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it, package the package of this system's that installs it (skwir-documents), as written."
+            ),
+            [Installer::NixFlag(flag)] => words!(
+                settings_plugins_group_lacks_nix = "{ $program } not found — { $purposes }: turn on { $flag } in Skwir's Nix package",
+                program = program,
+                purposes = purposes,
+                flag = flag.clone(),
+                note = "Under a group's name on the Plugins page, as under a plugin, in a Skwir built by Nix: one of Skwir's helpers is not built; program is its name, purposes a list of what stops, each as its plugin says it, flag the option of Skwir's Nix package that builds it (withMermaid), as written."
+            ),
+            _ => words!(
+                settings_plugins_group_lacks = "{ $program } not found — { $purposes }",
+                program = program,
+                purposes = purposes,
+                note = "Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it."
+            ),
+        }
+    };
+    said.say()
 }
 
 #[cfg(test)]

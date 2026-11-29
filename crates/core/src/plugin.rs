@@ -272,6 +272,21 @@ impl Group {
     }
 }
 
+/// What installs one of skwir's helpers where this copy came from
+/// (ADR-041, amended 2026-11-28): the package of the Linux packages that
+/// holds it, or the flag of Nix's package that builds it, as
+/// `skwir_platform::packaged::installer` reads them. None is known in a
+/// build from the source, or a bundle that carries every helper: the
+/// helper is named itself.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Installer {
+    /// A package of this system's (`skwir-documents`).
+    Package(String),
+    /// A flag of Nix's package (`withMermaid`).
+    NixFlag(String),
+}
+
 /// An external tool a plugin relies on, with a probe for its presence.
 #[derive(Clone)]
 pub struct Requirement {
@@ -296,6 +311,8 @@ pub struct Requirement {
     /// with): listed only where that one is found, as whether it is there
     /// is not known otherwise.
     pub within: Option<String>,
+    /// What installs it here, where a package or a flag can be named.
+    pub installer: Option<Installer>,
     /// May touch the filesystem; call from a worker.
     pub probe: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -313,6 +330,7 @@ impl Requirement {
             alternative: false,
             helper: false,
             within: None,
+            installer: None,
             probe: Arc::new(probe),
         }
     }
@@ -349,6 +367,13 @@ impl Requirement {
         self.within = Some(requirement.to_owned());
         self
     }
+
+    /// What installs it here, where one can be named.
+    #[must_use]
+    pub fn installed_by(mut self, installer: Option<Installer>) -> Self {
+        self.installer = installer;
+        self
+    }
 }
 
 /// What a group lacks (ADR-153, 8): one of skwir's helpers not installed,
@@ -363,6 +388,9 @@ pub struct Lack {
     /// What stops without it, each plugin's words; for engines, their
     /// plugin's title.
     pub purposes: Vec<Words>,
+    /// What installs them here, once each (a package holding two engines
+    /// named once), where every one of them can be named; else none.
+    pub installers: Vec<Installer>,
 }
 
 impl Lack {
@@ -391,7 +419,7 @@ pub fn lacks(group: Group, plugins: &[PluginInfo], probed: &[RequirementStatus])
         .iter()
         .filter(|status| of.contains_key(status.plugin) && status.helper && !status.found)
     {
-        let (programs, purpose) = if status.alternative {
+        let (programs, installers, purpose) = if status.alternative {
             let others: Vec<&RequirementStatus> = probed
                 .iter()
                 .filter(|other| other.plugin == status.plugin && other.alternative)
@@ -402,14 +430,30 @@ pub fn lacks(group: Group, plugins: &[PluginInfo], probed: &[RequirementStatus])
             {
                 continue;
             }
-            let programs: Vec<String> = others
-                .iter()
-                .filter(|other| other.helper)
-                .map(|other| other.name.clone())
-                .collect();
-            (programs, of[status.plugin].title.clone())
+            let helpers: Vec<&&RequirementStatus> =
+                others.iter().filter(|other| other.helper).collect();
+            let programs: Vec<String> = helpers.iter().map(|other| other.name.clone()).collect();
+            let mut installers: Vec<Installer> = Vec::new();
+            for other in &helpers {
+                match &other.installer {
+                    Some(installer) if !installers.contains(installer) => {
+                        installers.push(installer.clone());
+                    }
+                    Some(_) => {}
+                    // One that cannot be named: the programs are.
+                    None => {
+                        installers.clear();
+                        break;
+                    }
+                }
+            }
+            (programs, installers, of[status.plugin].title.clone())
         } else {
-            (vec![status.name.clone()], status.purpose.clone())
+            (
+                vec![status.name.clone()],
+                status.installer.clone().into_iter().collect(),
+                status.purpose.clone(),
+            )
         };
         match lacks.iter_mut().find(|lack| lack.programs == programs) {
             Some(lack) => {
@@ -424,6 +468,7 @@ pub fn lacks(group: Group, plugins: &[PluginInfo], probed: &[RequirementStatus])
             None => lacks.push(Lack {
                 programs,
                 purposes: vec![purpose],
+                installers,
             }),
         }
     }
@@ -471,6 +516,8 @@ pub struct RequirementStatus {
     pub alternative: bool,
     /// As `Requirement::helper` says.
     pub helper: bool,
+    /// As `Requirement::installer` says.
+    pub installer: Option<Installer>,
     pub found: bool,
 }
 
@@ -1230,6 +1277,7 @@ impl PluginHost {
                         required: r.required,
                         alternative: r.alternative,
                         helper: r.helper,
+                        installer: r.installer,
                         found,
                     };
                     (r.within, status)
@@ -1470,7 +1518,7 @@ impl PluginHost {
 
 #[cfg(test)]
 mod tests {
-    use super::{Group, PluginInfo, RequirementStatus, lacks};
+    use super::{Group, Installer, PluginInfo, RequirementStatus, lacks};
     use crate::words::Words;
 
     fn plugin(id: &'static str, group: Group, enabled: bool) -> PluginInfo {
@@ -1502,6 +1550,7 @@ mod tests {
             required: false,
             alternative,
             helper,
+            installer: None,
             found,
         }
     }
@@ -1619,6 +1668,84 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["documents"]
         );
+    }
+
+    /// What installs a lack's helpers, where packages or flags name them
+    /// (ADR-041 amended): each once, a package holding two engines named
+    /// once; none where one of a lack's programs cannot be named, as the
+    /// programs then are.
+    #[test]
+    fn a_lack_names_what_installs_it_once() {
+        let package = |name: &str| Some(Installer::Package(name.to_owned()));
+        let with = |mut status: RequirementStatus, installer: Option<Installer>| {
+            status.installer = installer;
+            status
+        };
+        let plugins = [
+            plugin("documents", Group::Documents, false),
+            plugin("markdown", Group::Documents, false),
+        ];
+        let engines = |third: Option<Installer>| {
+            [
+                with(
+                    status(
+                        "documents",
+                        "skwir-pdf-worker",
+                        "PDFium",
+                        (true, true, false),
+                    ),
+                    package("skwir-documents"),
+                ),
+                with(
+                    status(
+                        "documents",
+                        "skwir-djvu-worker",
+                        "djvu",
+                        (true, true, false),
+                    ),
+                    package("skwir-documents"),
+                ),
+                with(
+                    status(
+                        "documents",
+                        "skwir-poppler-worker",
+                        "Poppler",
+                        (true, true, false),
+                    ),
+                    third,
+                ),
+                with(
+                    status(
+                        "markdown",
+                        "skwir-math-worker",
+                        "Formulas",
+                        (true, false, false),
+                    ),
+                    Some(Installer::NixFlag("withMath".to_owned())),
+                ),
+            ]
+        };
+        let named = lacks(
+            Group::Documents,
+            &plugins,
+            &engines(package("skwir-poppler")),
+        );
+        assert_eq!(
+            named
+                .iter()
+                .map(|lack| lack.installers.clone())
+                .collect::<Vec<_>>(),
+            [
+                vec![
+                    Installer::Package("skwir-documents".to_owned()),
+                    Installer::Package("skwir-poppler".to_owned())
+                ],
+                vec![Installer::NixFlag("withMath".to_owned())],
+            ]
+        );
+        let unnamed = lacks(Group::Documents, &plugins, &engines(None));
+        assert!(unnamed[0].installers.is_empty(), "{unnamed:?}");
+        assert_eq!(unnamed[0].programs.len(), 3);
     }
 
     /// A group's id is what settings, commands and packages name it by,

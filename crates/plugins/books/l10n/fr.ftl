@@ -205,7 +205,10 @@ books_mobi_protected = Ce livre est protégé : son texte est chiffré (DRM)
 books_mobi_text_damaged = Le texte de ce livre est endommagé
 
 # draft
-books_mupdf_missing = La lecture des livres avec MuPDF nécessite skwir-mupdf-worker ; installez-le ou choisissez le moteur de livres intégré
+books_mupdf_missing = La lecture des livres avec MuPDF nécessite { $program } ; installez-le ou choisissez le moteur de livres intégré
+
+# draft
+books_mupdf_missing_nix = La lecture des livres avec MuPDF nécessite { $flag } dans le paquet Nix de Skwir ; activez-le ou choisissez le moteur de livres intégré
 
 # draft
 books_needs_math = Composition des formules MathML des livres

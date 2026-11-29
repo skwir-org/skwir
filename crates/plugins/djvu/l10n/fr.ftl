@@ -13,7 +13,16 @@ djvu_engine_description = Automatique préfère DjVuLibre, s’il est installé,
 djvu_install_either = Installez { $first } ou { $second } pour lire les documents DjVu
 
 # draft
+djvu_install_either_nix = Activez { $first } ou { $second } dans le paquet Nix de Skwir pour lire les documents DjVu
+
+# draft
 djvu_install_helper = Installez { $helper } pour lire les documents DjVu avec { $engine }
+
+# draft
+djvu_install_helper_nix = Activez { $flag } dans le paquet Nix de Skwir pour lire les documents DjVu avec { $engine }
+
+# draft
+djvu_install_package = Installez { $package } pour lire les documents DjVu
 
 # draft
 djvu_plugin_description = Lire les documents DjVu, surtout des livres numérisés : défilement continu, recherche, sélection de texte, liens et sommaire ; et montrer leurs premières pages en vignettes

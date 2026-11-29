@@ -8092,6 +8092,12 @@ settings_plugin_requirement_found = Trovato: { $program }
 settings_plugin_requirement_missing = Non trovato: { $program } — { $purpose }
 
 # draft
+settings_plugin_requirement_missing_nix = Non trovato: { $program } — { $purpose }: attiva { $flag } nel pacchetto Nix di Skwir
+
+# draft
+settings_plugin_requirement_missing_package = Non trovato: { $program } — { $purpose }: { $package } lo installa
+
+# draft
 settings_plugin_settings = Impostazioni
 
 # draft
@@ -8116,7 +8122,19 @@ settings_plugins_group_count = { $on ->
 settings_plugins_group_lacks = Non trovato: { $program } — { $purposes }
 
 # draft
+settings_plugins_group_lacks_nix = Non trovato: { $program } — { $purposes }: attiva { $flag } nel pacchetto Nix di Skwir
+
+# draft
 settings_plugins_group_lacks_one_of = Non trovati: { $programs } — { $purposes }: installane uno
+
+# draft
+settings_plugins_group_lacks_one_of_nix = Non trovati: { $programs } — { $purposes }: attiva { $flags } nel pacchetto Nix di Skwir
+
+# draft
+settings_plugins_group_lacks_one_of_packages = Non trovati: { $programs } — { $purposes }: installa { $packages }
+
+# draft
+settings_plugins_group_lacks_package = Non trovato: { $program } — { $purposes }: { $package } lo installa
 
 # draft
 settings_plugins_new = Nuovo

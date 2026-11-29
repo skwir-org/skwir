@@ -226,9 +226,11 @@ impl Drop for WorkerSession {
 /// Why a file does not play: `GStreamer` lacks a plugin for it, `what` as
 /// it describes each (ADR-041, amended 2026-11-28). Where the system's
 /// `GStreamer` plays, the sets that bring most formats are named, not what
-/// is in them: no list of formats or packages is kept here. Where a
-/// package carries its own (`carried`: Windows, macOS, the `AppImage`), the
-/// user installs nothing into it, and no set is named.
+/// is in them: no list of formats or packages is kept here; and where the
+/// Linux packages installed skwir, the tier that installs them
+/// (`skwir-full`), or Nix's package where it built skwir. Where a package
+/// carries its own (`carried`: Windows, macOS, the `AppImage`), the user
+/// installs nothing into it, and no set is named.
 fn missing_plugins(what: Vec<String>, carried: bool) -> Words {
     let what = skwir_core::words::List::and(what.into_iter().map(Words::as_written));
     if carried {
@@ -239,11 +241,23 @@ fn missing_plugins(what: Vec<String>, carried: bool) -> Words {
             note = "Why a film or a sound does not play: GStreamer, the program that plays it, which Skwir brings with it here (nothing can be added to it), lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English."
         );
     }
-    words!(
-        media_missing_plugin = "Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats.",
-        what = what,
-        note = "Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named."
-    )
+    match crate::packaged::packaging() {
+        Some(crate::packaged::Packaging::Linux) => words!(
+            media_missing_plugin_full = "Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats; skwir-full installs them.",
+            what = what,
+            note = "Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named; skwir-full is the name of Skwir's package that installs everything, as written."
+        ),
+        Some(crate::packaged::Packaging::Nix) => words!(
+            media_missing_plugin_nix = "Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats; the full variant of Skwir's Nix package has them, or name them in gstPlugins.",
+            what = what,
+            note = "Why a film or a sound does not play, in a Skwir built by Nix: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets; full is the name of a variant of Skwir's Nix package (as nix run …#full names it), gstPlugins the option that names the player's plugins, both as written."
+        ),
+        None => words!(
+            media_missing_plugin = "Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats.",
+            what = what,
+            note = "Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named."
+        ),
+    }
 }
 
 /// Why a control was not taken: the player is busy, or has ended.

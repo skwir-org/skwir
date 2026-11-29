@@ -89,11 +89,20 @@ pub fn typeset(formulas: &[Formula], cancel: &CancelToken) -> anyhow::Result<Vec
     if asked.is_empty() {
         return Ok(drawn);
     }
-    let worker = WORKER.require(skwir_core::words!(
-        math_install = "Install { $program } to typeset formulas",
-        program = WORKER.executable,
-        note = "What to do to see a document's formulas drawn. program: the math helper's name (skwir-math-worker)."
-    ))?;
+    let worker = WORKER.require(match crate::packaged::install(WORKER.executable) {
+        crate::packaged::Install::NixFlag(flag) => skwir_core::words!(
+            math_install_nix = "Turn on { $flag } in Skwir's Nix package to typeset formulas",
+            flag = flag,
+            note = "What to do to see a document's formulas drawn, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the math helper (withMath), a name kept as written."
+        ),
+        crate::packaged::Install::Package(name) | crate::packaged::Install::Program(name) => {
+            skwir_core::words!(
+                math_install = "Install { $program } to typeset formulas",
+                program = name,
+                note = "What to do to see a document's formulas drawn. program: what to install, the package holding the math helper (skwir-documents), or the helper's own name (skwir-math-worker) where no package does."
+            )
+        }
+    })?;
     let batch: Vec<&Formula> = asked.iter().map(|&k| &formulas[k]).collect();
     let answer = typeset_by(&worker, &batch, cancel)
         .map_err(|error| crate::process::explain(&worker, cancel, error))?;

@@ -374,10 +374,20 @@ impl PreviewProvider for Provider {
         let source = held.path_for_program(lifetime)?.into_owned();
         let session = skwir_platform::document::open_book(source, req.text_size, lifetime.clone())?;
         let Some(session) = session else {
-            anyhow::bail!(words!(
-                books_mupdf_missing = "Reading books with MuPDF needs skwir-mupdf-worker; install it, or choose the built-in book engine",
-                note = "skwir-mupdf-worker is the name of a program, as it is installed."
-            ));
+            use skwir_platform::packaged::Install;
+            let worker = skwir_platform::document::worker(skwir_platform::document::Engine::Mupdf);
+            anyhow::bail!(match skwir_platform::packaged::install(worker.executable) {
+                Install::NixFlag(flag) => words!(
+                    books_mupdf_missing_nix = "Reading books with MuPDF needs { $flag } in Skwir's Nix package; turn it on, or choose the built-in book engine",
+                    flag = flag,
+                    note = "Why a book is not shown with the MuPDF engine, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds its helper (withMupdf), a name kept as written."
+                ),
+                Install::Package(name) | Install::Program(name) => words!(
+                    books_mupdf_missing = "Reading books with MuPDF needs { $program }; install it, or choose the built-in book engine",
+                    program = name,
+                    note = "Why a book is not shown with the MuPDF engine. program: what to install, the package holding its helper (skwir-mupdf), or the helper program's own name (skwir-mupdf-worker) where no package does, as written."
+                ),
+            });
         };
         // The way its pages turn, as the book says: MuPDF says nothing of
         // it. A book whose package says nothing readable still opens.

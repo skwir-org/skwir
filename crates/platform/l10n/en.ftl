@@ -123,8 +123,11 @@ desktop_tray_stop = Stop all and quit
 # said: what the diagram helper wrote of why (often the diagram's mistake), as it wrote it.
 diagram_failed = The diagram cannot be drawn: { $said }
 
-# What to do to see a document's Mermaid diagrams drawn. program: the diagram helper's name (skwir-mermaid-worker).
+# What to do to see a document's Mermaid diagrams drawn. program: what to install, the package holding the diagram helper (skwir-documents), or the helper's own name (skwir-mermaid-worker) where no package does.
 diagram_install = Install { $program } to draw diagrams
+
+# What to do to see a document's Mermaid diagrams drawn, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the diagram helper (withMermaid), a name kept as written.
+diagram_install_nix = Turn on { $flag } in Skwir's Nix package to draw diagrams
 
 # Why a Mermaid diagram in a document is shown as its text: it is longer than is drawn.
 diagram_too_long = The diagram is too long to draw
@@ -471,8 +474,11 @@ line_channel_start = start { $program }
 # said: what the math helper wrote of why, as it wrote it.
 math_failed = The formulas cannot be typeset: { $said }
 
-# What to do to see a document's formulas drawn. program: the math helper's name (skwir-math-worker).
+# What to do to see a document's formulas drawn. program: what to install, the package holding the math helper (skwir-documents), or the helper's own name (skwir-math-worker) where no package does.
 math_install = Install { $program } to typeset formulas
+
+# What to do to see a document's formulas drawn, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the math helper (withMath), a name kept as written.
+math_install_nix = Turn on { $flag } in Skwir's Nix package to typeset formulas
 
 # A notice in the player: a control (a seek, a track switch) could not be carried out, and playback goes on. why: the player's reason, in English as it wrote it.
 media_control_refused = The player could not do that: { $why }
@@ -488,6 +494,12 @@ media_missing_plugin = Playing this needs a GStreamer plugin that is not install
 
 # Why a film or a sound does not play: GStreamer, the program that plays it, which Skwir brings with it here (nothing can be added to it), lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English.
 media_missing_plugin_carried = Skwir cannot play this: the GStreamer it comes with lacks { $what }.
+
+# Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named; skwir-full is the name of Skwir's package that installs everything, as written.
+media_missing_plugin_full = Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats; skwir-full installs them.
+
+# Why a film or a sound does not play, in a Skwir built by Nix: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets; full is the name of a variant of Skwir's Nix package (as nix run …#full names it), gstPlugins the option that names the player's plugins, both as written.
+media_missing_plugin_nix = Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats; the full variant of Skwir's Nix package has them, or name them in gstPlugins.
 
 # Why a film or a sound stopped playing: the program that plays it stopped.
 media_worker_exited = video worker exited
@@ -634,11 +646,29 @@ preview_changed_opening = file changed during document open
 # Why a sound file does not play. program: the helper's name (skwir-media-worker).
 preview_install_audio = Install { $program } and GStreamer's playback plugins to play this
 
+# Why a sound file does not play, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the player (withMedia), a name kept as written.
+preview_install_audio_nix = Turn on { $flag } in Skwir's Nix package to play this
+
+# Why a sound file does not play. package: the package of this system's that holds the player and what it needs (skwir-media).
+preview_install_audio_package = Install { $package } to play this
+
 # Why a PDF is not shown with the engine the settings chose. program: its helper's name (skwir-poppler-worker); engine: the engine's name (Poppler, MuPDF).
 preview_install_engine = Install { $program } and its library to read documents with { $engine }
 
+# Why a PDF is not shown with the engine the settings chose, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds its helper (withPoppler), a name kept as written; engine: the engine's name (Poppler, MuPDF).
+preview_install_engine_nix = Turn on { $flag } in Skwir's Nix package to read documents with { $engine }
+
+# Why a PDF is not shown with the engine the settings chose. package: the package of this system's that holds its helper and what it needs (skwir-poppler); engine: the engine's name (Poppler, MuPDF).
+preview_install_engine_package = Install { $package } to read documents with { $engine }
+
 # Why a film does not play. program: the helper's name (skwir-media-worker); Still frames is a choice of the Video engine setting, Video the settings page.
 preview_install_video = Install { $program } and GStreamer's playback plugins to play this, or choose Still frames as the Video engine
+
+# Why a film does not play, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the player (withMedia), a name kept as written; Still frames is a choice of the Video engine setting, Video the settings page.
+preview_install_video_nix = Turn on { $flag } in Skwir's Nix package to play this, or choose Still frames as the Video engine
+
+# Why a film does not play. package: the package of this system's that holds the player and what it needs (skwir-media); Still frames is a choice of the Video engine setting, Video the settings page.
+preview_install_video_package = Install { $package } to play this, or choose Still frames as the Video engine
 
 # Why a PDF is not shown: the program that reads it found no page.
 preview_no_pages = PDF has no readable pages

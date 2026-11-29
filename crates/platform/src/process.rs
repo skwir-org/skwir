@@ -156,6 +156,7 @@ impl Worker {
     ) -> skwir_core::plugin::Requirement {
         skwir_core::plugin::Requirement::new(self.executable, purpose, move || self.works())
             .helper()
+            .installed_by(crate::packaged::installer(self.executable))
     }
 }
 

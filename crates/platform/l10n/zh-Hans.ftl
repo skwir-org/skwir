@@ -127,6 +127,9 @@ diagram_failed = 无法绘制图表：{ $said }
 diagram_install = 安装 { $program } 以绘制图表
 
 # draft
+diagram_install_nix = 在 Skwir 的 Nix 软件包中启用 { $flag } 以绘制图表
+
+# draft
 diagram_too_long = 图表太长，无法绘制
 
 # draft
@@ -469,6 +472,9 @@ math_failed = 无法排版公式：{ $said }
 math_install = 安装 { $program } 以排版公式
 
 # draft
+math_install_nix = 在 Skwir 的 Nix 软件包中启用 { $flag } 以排版公式
+
+# draft
 media_control_refused = 播放器无法执行该操作：{ $why }
 
 # draft
@@ -482,6 +488,12 @@ media_missing_plugin = 播放此文件需要一个未安装的 GStreamer 插件�
 
 # draft
 media_missing_plugin_carried = Skwir 无法播放此文件：其自带的 GStreamer 缺少 { $what }。
+
+# draft
+media_missing_plugin_full = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。GStreamer 的 bad 和 ugly 插件集提供大多数格式；skwir-full 会安装它们。
+
+# draft
+media_missing_plugin_nix = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。GStreamer 的 bad 和 ugly 插件集提供大多数格式；Skwir 的 Nix 软件包的 full 变体包含它们，也可以在 gstPlugins 中列出它们。
 
 # draft
 media_worker_exited = 视频工作进程已退出
@@ -628,10 +640,28 @@ preview_changed_opening = 打开文档期间文件已更改
 preview_install_audio = 安装 { $program } 和 GStreamer 的播放插件以播放此文件
 
 # draft
+preview_install_audio_nix = 在 Skwir 的 Nix 软件包中启用 { $flag } 以播放此文件
+
+# draft
+preview_install_audio_package = 安装 { $package } 以播放此文件
+
+# draft
 preview_install_engine = 安装 { $program } 及其库，以便用 { $engine } 阅读文档
 
 # draft
+preview_install_engine_nix = 在 Skwir 的 Nix 软件包中启用 { $flag }，以便用 { $engine } 阅读文档
+
+# draft
+preview_install_engine_package = 安装 { $package }，以便用 { $engine } 阅读文档
+
+# draft
 preview_install_video = 安装 { $program } 和 GStreamer 的播放插件以播放此文件，或将“视频引擎”设为“静止画面”
+
+# draft
+preview_install_video_nix = 在 Skwir 的 Nix 软件包中启用 { $flag } 以播放此文件，或将“视频引擎”设为“静止画面”
+
+# draft
+preview_install_video_package = 安装 { $package } 以播放此文件，或将“视频引擎”设为“静止画面”
 
 # draft
 preview_no_pages = PDF 中没有可读取的页面

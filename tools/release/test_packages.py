@@ -129,6 +129,14 @@ class Formats(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(f"_licences {name}\n", bash(f"declare -f package_{name}"))
 
+    def test_each_build_says_its_helpers_are_packaged(self):
+        for script in ("tools/package/deb.sh", "tools/package/rpm.sh"):
+            with self.subTest(script):
+                text = (ROOT / script).read_text()
+                self.assertLess(text.index("export SKWIR_PACKAGES=linux"), text.index("cargo build"))
+        self.assertIn("export SKWIR_PACKAGES=linux", bash("declare -f build"))
+        self.assertIn('env.SKWIR_PACKAGES = "nix";', (ROOT / "tools/package/nix/package.nix").read_text())
+
     def test_pdfium_is_where_the_pdf_helper_is(self):
         holder = packages.programs()["skwir-pdf-worker"][0]
         for key in ("deb", "generate-rpm"):

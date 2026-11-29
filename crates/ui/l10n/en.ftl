@@ -7269,6 +7269,12 @@ settings_plugin_requirement_found = { $program } found
 # Under a plugin: a program or library it uses is missing; program is its name (ffmpeg), purpose what it is needed for.
 settings_plugin_requirement_missing = { $program } not found — { $purpose }
 
+# Under a plugin, in a Skwir built by Nix: one of Skwir's helpers is missing; program is its name (skwir-mermaid-worker), purpose what it is needed for, flag the option of Skwir's Nix package that builds it (withMermaid), as written.
+settings_plugin_requirement_missing_nix = { $program } not found — { $purpose }: turn on { $flag } in Skwir's Nix package
+
+# Under a plugin: one of Skwir's helpers is missing; program is its name (skwir-mermaid-worker), purpose what it is needed for, package the package of this system's that installs it (skwir-documents), as written.
+settings_plugin_requirement_missing_package = { $program } not found — { $purpose }: { $package } installs it
+
 # The button on a plugin's row going to where its settings are.
 settings_plugin_settings = Settings
 
@@ -7290,8 +7296,20 @@ settings_plugins_group_count = { $on } of { $of } on
 # Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it.
 settings_plugins_group_lacks = { $program } not found — { $purposes }
 
+# Under a group's name on the Plugins page, as under a plugin, in a Skwir built by Nix: one of Skwir's helpers is not built; program is its name, purposes a list of what stops, each as its plugin says it, flag the option of Skwir's Nix package that builds it (withMermaid), as written.
+settings_plugins_group_lacks_nix = { $program } not found — { $purposes }: turn on { $flag } in Skwir's Nix package
+
 # Under a group's name on the Plugins page: none of a plugin's engines (Skwir's helpers) is installed, any one of which would do; programs are their names, purposes what stops, as the plugin is named.
 settings_plugins_group_lacks_one_of = { $programs } not found — { $purposes }: install one of them
+
+# Under a group's name on the Plugins page, in a Skwir built by Nix: none of a plugin's engines (Skwir's helpers) is built, any one of which would do; programs are their names, purposes what stops, as the plugin is named, flags the options of Skwir's Nix package that build them, any one of them (withPdfium, withPoppler or withMupdf), as written.
+settings_plugins_group_lacks_one_of_nix = { $programs } not found — { $purposes }: turn on { $flags } in Skwir's Nix package
+
+# Under a group's name on the Plugins page: none of a plugin's engines (Skwir's helpers) is installed, any one of which would do; programs are their names, purposes what stops, as the plugin is named, packages the packages of this system's that install them, any one of them (skwir-documents, skwir-poppler or skwir-mupdf).
+settings_plugins_group_lacks_one_of_packages = { $programs } not found — { $purposes }: install { $packages }
+
+# Under a group's name on the Plugins page, as under a plugin: one of Skwir's helpers is not installed; program is its name, purposes a list of what stops, each as its plugin says it, package the package of this system's that installs it (skwir-documents), as written.
+settings_plugins_group_lacks_package = { $program } not found — { $purposes }: { $package } installs it
 
 # A mark beside a plugin or a group of plugins on the Plugins page that this version of Skwir is the first to have.
 settings_plugins_new = New

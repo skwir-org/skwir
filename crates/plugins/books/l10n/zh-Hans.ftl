@@ -199,7 +199,10 @@ books_mobi_protected = 此电子书受保护：其文本已加密（DRM）
 books_mobi_text_damaged = 此电子书的文本已损坏
 
 # draft
-books_mupdf_missing = 使用 MuPDF 阅读电子书需要 skwir-mupdf-worker；请安装它，或选择内置的电子书引擎
+books_mupdf_missing = 使用 MuPDF 阅读电子书需要 { $program }；请安装它，或选择内置的电子书引擎
+
+# draft
+books_mupdf_missing_nix = 使用 MuPDF 阅读电子书需要 Skwir 的 Nix 软件包中的 { $flag }；请启用它，或选择内置的电子书引擎
 
 # draft
 books_needs_math = 排版电子书中以 MathML 编写的公式

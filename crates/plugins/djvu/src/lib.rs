@@ -12,6 +12,7 @@ use skwir_core::{
 };
 use skwir_platform::document::{self, Engine};
 use skwir_platform::mime;
+use skwir_platform::packaged::Install;
 use std::sync::Arc;
 
 const ID: &str = "djvu";
@@ -158,21 +159,56 @@ impl PreviewProvider for Reader {
             })));
         }
         // What is missing, in the words every helper's absence is said in:
-        // one engine chosen, or the two Automatic tries (`DJVU_AUTO`).
-        let helper = |engine: &Engine| document::worker(*engine).executable;
+        // one engine chosen, or the two Automatic tries (`DJVU_AUTO`); by
+        // what installs it where a package or a flag can be named
+        // (ADR-041 amended).
+        let install = |engine: &Engine| {
+            skwir_platform::packaged::install(document::worker(*engine).executable)
+        };
         match self.engines {
-            [engine] => anyhow::bail!(words!(
-                djvu_install_helper = "Install { $helper } to read DjVu documents with { $engine }",
-                helper = helper(engine),
-                engine = engine.label(),
-                note = "An error in place of a DjVu document. helper: the helper program's name (skwir-djvulibre-worker). engine: the engine chosen in the settings (DjVuLibre)."
-            )),
-            [first, .., last] => anyhow::bail!(words!(
-                djvu_install_either = "Install { $first } or { $second } to read DjVu documents",
-                first = helper(first),
-                second = helper(last),
-                note = "An error in place of a DjVu document when no engine is installed. first, second: the helper programs' names (skwir-djvulibre-worker, skwir-djvu-worker)."
-            )),
+            [engine] => anyhow::bail!(match install(engine) {
+                Install::NixFlag(flag) => words!(
+                    djvu_install_helper_nix = "Turn on { $flag } in Skwir's Nix package to read DjVu documents with { $engine }",
+                    flag = flag,
+                    engine = engine.label(),
+                    note = "An error in place of a DjVu document, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the engine's helper (withDjvulibre), a name kept as written. engine: the engine chosen in the settings (DjVuLibre)."
+                ),
+                Install::Package(name) | Install::Program(name) => words!(
+                    djvu_install_helper =
+                        "Install { $helper } to read DjVu documents with { $engine }",
+                    helper = name,
+                    engine = engine.label(),
+                    note = "An error in place of a DjVu document. helper: what to install, the package holding the engine's helper (skwir-documents), or the helper program's own name (skwir-djvulibre-worker) where no package does. engine: the engine chosen in the settings (DjVuLibre)."
+                ),
+            }),
+            [first, .., last] => anyhow::bail!(match (install(first), install(last)) {
+                // One package holds both: it alone is named.
+                (Install::Package(one), Install::Package(other)) if one == other => words!(
+                    djvu_install_package = "Install { $package } to read DjVu documents",
+                    package = one,
+                    note = "An error in place of a DjVu document when no engine is installed. package: the package of this system's that holds them (skwir-documents)."
+                ),
+                (Install::NixFlag(first), Install::NixFlag(second)) => words!(
+                    djvu_install_either_nix = "Turn on { $first } or { $second } in Skwir's Nix package to read DjVu documents",
+                    first = first,
+                    second = second,
+                    note = "An error in place of a DjVu document when no engine is installed, in a Skwir built by Nix. first, second: the options of Skwir's Nix package that build their helpers (withDjvulibre, withDjvu), names kept as written."
+                ),
+                (first, second) => {
+                    let name = |install: Install| match install {
+                        Install::Package(name)
+                        | Install::Program(name)
+                        | Install::NixFlag(name) => name,
+                    };
+                    words!(
+                        djvu_install_either =
+                            "Install { $first } or { $second } to read DjVu documents",
+                        first = name(first),
+                        second = name(second),
+                        note = "An error in place of a DjVu document when no engine is installed. first, second: what to install, the packages holding the helpers, or the helper programs' own names (skwir-djvulibre-worker, skwir-djvu-worker) where no package does."
+                    )
+                }
+            }),
             [] => Ok(None),
         }
     }

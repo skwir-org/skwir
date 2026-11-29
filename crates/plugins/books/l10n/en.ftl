@@ -203,8 +203,11 @@ books_mobi_protected = This book is protected: its text is encrypted (DRM)
 # An error: a Mobipocket book's compressed text cannot be decoded.
 books_mobi_text_damaged = This book's text is damaged
 
-# skwir-mupdf-worker is the name of a program, as it is installed.
-books_mupdf_missing = Reading books with MuPDF needs skwir-mupdf-worker; install it, or choose the built-in book engine
+# Why a book is not shown with the MuPDF engine. program: what to install, the package holding its helper (skwir-mupdf), or the helper program's own name (skwir-mupdf-worker) where no package does, as written.
+books_mupdf_missing = Reading books with MuPDF needs { $program }; install it, or choose the built-in book engine
+
+# Why a book is not shown with the MuPDF engine, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds its helper (withMupdf), a name kept as written.
+books_mupdf_missing_nix = Reading books with MuPDF needs { $flag } in Skwir's Nix package; turn it on, or choose the built-in book engine
 
 # What stops working without the formulas helper, in the plugin's requirements.
 books_needs_math = Formulas a book writes in MathML typeset

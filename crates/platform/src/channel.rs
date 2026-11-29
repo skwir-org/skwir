@@ -2,9 +2,9 @@
 //! `channel`, in the data folder it carries beside the programs
 //! (`carried`). Only skwir's own packages write it, each as it is made
 //! (`tools/package`). A build from source has none, nor a package
-//! manager's (the AUR's `skwir` and `skwir-git`, Nix's, a distribution's),
-//! and `skwir-bin` removes the tarball's: what a package manager updates
-//! is never told of a new version by skwir. A package manager that
+//! manager's (the AUR's three bases, `skwir-bin` the Arch packages a
+//! release builds, Nix's, a distribution's): what a package manager
+//! updates is never told of a new version by skwir. A package manager that
 //! installs a release's own bytes is asked of the system instead
 //! ([`managed`]): Skwir's repository for a `.deb` or an `.rpm`, Homebrew's
 //! cask for the Mac app.

@@ -32,11 +32,20 @@ pub fn mermaid(source: &str, cancel: &CancelToken) -> anyhow::Result<String> {
             note = "Why a Mermaid diagram in a document is shown as its text: it is longer than is drawn."
         )
     );
-    let worker = WORKER.require(skwir_core::words!(
-        diagram_install = "Install { $program } to draw diagrams",
-        program = WORKER.executable,
-        note = "What to do to see a document's Mermaid diagrams drawn. program: the diagram helper's name (skwir-mermaid-worker)."
-    ))?;
+    let worker = WORKER.require(match crate::packaged::install(WORKER.executable) {
+        crate::packaged::Install::NixFlag(flag) => skwir_core::words!(
+            diagram_install_nix = "Turn on { $flag } in Skwir's Nix package to draw diagrams",
+            flag = flag,
+            note = "What to do to see a document's Mermaid diagrams drawn, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the diagram helper (withMermaid), a name kept as written."
+        ),
+        crate::packaged::Install::Package(name) | crate::packaged::Install::Program(name) => {
+            skwir_core::words!(
+                diagram_install = "Install { $program } to draw diagrams",
+                program = name,
+                note = "What to do to see a document's Mermaid diagrams drawn. program: what to install, the package holding the diagram helper (skwir-documents), or the helper's own name (skwir-mermaid-worker) where no package does."
+            )
+        }
+    })?;
     drawn(&worker, source, cancel).map_err(|error| crate::process::explain(&worker, cancel, error))
 }
 

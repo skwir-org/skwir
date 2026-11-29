@@ -7803,6 +7803,12 @@ settings_plugin_requirement_found = 已找到 { $program }
 settings_plugin_requirement_missing = 未找到 { $program }——{ $purpose }
 
 # draft
+settings_plugin_requirement_missing_nix = 未找到 { $program }——{ $purpose }：请在 Skwir 的 Nix 软件包中启用 { $flag }
+
+# draft
+settings_plugin_requirement_missing_package = 未找到 { $program }——{ $purpose }：{ $package } 会安装它
+
+# draft
 settings_plugin_settings = 设置
 
 # draft
@@ -7824,7 +7830,19 @@ settings_plugins_group_count = 已启用 { $on }/{ $of }
 settings_plugins_group_lacks = 未找到 { $program }——{ $purposes }
 
 # draft
+settings_plugins_group_lacks_nix = 未找到 { $program }——{ $purposes }：请在 Skwir 的 Nix 软件包中启用 { $flag }
+
+# draft
 settings_plugins_group_lacks_one_of = 未找到 { $programs }——{ $purposes }：请安装其中任意一个
+
+# draft
+settings_plugins_group_lacks_one_of_nix = 未找到 { $programs }——{ $purposes }：请在 Skwir 的 Nix 软件包中启用 { $flags }
+
+# draft
+settings_plugins_group_lacks_one_of_packages = 未找到 { $programs }——{ $purposes }：请安装 { $packages }
+
+# draft
+settings_plugins_group_lacks_package = 未找到 { $program }——{ $purposes }：{ $package } 会安装它
 
 # draft
 settings_plugins_new = 新

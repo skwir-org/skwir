@@ -57,6 +57,9 @@ build() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   . tools/build/order-link-env.sh
+  # Its helpers are named by the packages that hold them where one is
+  # missing (skwir_platform::packaged, ADR-041 amended).
+  export SKWIR_PACKAGES=linux
   # shellcheck disable=SC2046 # one `-p name` per program
   cargo build --frozen --profile dist $(sed 's/^/-p /' tools/package/programs)
   # The desktop entry and the metainfo in every language translated

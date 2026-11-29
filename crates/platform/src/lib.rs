@@ -89,6 +89,7 @@ mod omarchy;
 pub mod open;
 pub mod os_release;
 pub mod package;
+pub mod packaged;
 pub mod picture;
 pub mod places;
 mod png_rows;
