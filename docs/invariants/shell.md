@@ -1327,8 +1327,8 @@ asks the direction.
   task cancelled from its card says it was not done, as no error. A task
   that cannot tell how far it went (a custom action's one program) has
   no share on its card, and while every one running is such a task the
-  strip says it works ("working…", `Summary::untold`), never a 0% that
-  stays.
+  strip says it works ("working…", `Summary::untold`), never a 0%, nor
+  the share of what ended before it, that stays.
 - **The History** (`history.rs`, ADR-079, 13): the footer's Undo is
   split in two, its left part taking back the latest at once (as
   Ctrl+Z, off when there is nothing to undo), its chevron, a right click

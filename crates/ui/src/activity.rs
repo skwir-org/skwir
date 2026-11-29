@@ -327,8 +327,9 @@ pub(crate) struct Summary {
     /// step or byte (ADR-114, amended 2026-11-03).
     pub ready: bool,
     /// Every one running is a task that cannot tell how far it went (a
-    /// custom action's one program), nothing ended: it says it works, no
-    /// share (a 0% that stays for an hour says it stands still).
+    /// custom action's one program): it says it works, no share, what
+    /// ended before it or not (a 0%, or the 50% of one of two ended, that
+    /// stays for an hour says it stands still).
     pub untold: bool,
 }
 
@@ -368,10 +369,8 @@ pub(crate) fn summary(under: &Under) -> Option<Summary> {
     let ready = running > 0
         && under.tasks.is_empty()
         && under.plans.iter().all(|(r, t)| getting_ready(r, t));
-    let untold = running > 0
-        && under.ended == 0
-        && under.plans.is_empty()
-        && under.tasks.iter().all(|task| task.went.is_none());
+    let untold =
+        running > 0 && under.plans.is_empty() && under.tasks.iter().all(|task| task.went.is_none());
     Some(Summary {
         fraction,
         written,
@@ -2942,8 +2941,9 @@ mod tests {
     }
 
     /// What cannot tell how far it went (a custom action's program) is
-    /// said to work, never at 0%; once it tells, or a plan runs beside it,
-    /// the share is said again.
+    /// said to work, never at 0% nor at the share of what ended before
+    /// it; once it tells, or a plan runs beside it, the share is said
+    /// again.
     #[test]
     fn what_cannot_tell_how_far_it_went_is_said_to_work() {
         let task = |went| skwir_core::task::Running {
@@ -2965,6 +2965,14 @@ mod tests {
         let said: Vec<String> = words(&untold, &sum).iter().map(Words::english).collect();
         assert_eq!(said[0], "“Convert” on “it's a.png” · working…");
         assert_eq!(said[2], "Working…");
+        // One ended before it: it still works, never "50%" for its run.
+        let after = Under {
+            ended: 1,
+            ..under(vec![task(None)])
+        };
+        let sum = summary(&after).unwrap();
+        assert!(sum.untold);
+        assert_eq!(words(&after, &sum)[2].english(), "Working…");
         let told = under(vec![task(Some(0.5))]);
         let sum = summary(&told).unwrap();
         assert!(!sum.untold);
