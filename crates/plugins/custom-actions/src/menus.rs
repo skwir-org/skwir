@@ -160,6 +160,7 @@ mod tests {
             group: Group::Make,
             submenu: None,
             enabled: true,
+            told: crate::action::Told::Arguments,
         }
     }
 

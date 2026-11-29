@@ -6,7 +6,7 @@
 //! their file manager. What one asks that Skwir cannot honour (a shell's
 //! syntax, a code of its own, a condition) leaves it out, saying why.
 
-use crate::action::{Action, Applies, Count, Group, Runs};
+use crate::action::{Action, Applies, Count, Group, Runs, Told};
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
 use skwir_platform::exec::{Entry, Line};
@@ -207,6 +207,10 @@ fn made(
                 group: Group::Open,
                 submenu,
                 enabled: true,
+                told: match manager {
+                    Manager::Nautilus => Told::Nautilus,
+                    Manager::Dolphin | Manager::Nemo | Manager::Thunar => Told::Arguments,
+                },
             })
         });
     Found {

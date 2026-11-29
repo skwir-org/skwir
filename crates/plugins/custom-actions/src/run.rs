@@ -1,7 +1,7 @@
 //! Running an action: what it is given and where, taken when it is asked,
 //! then run off the window's thread in the lane of where it runs.
 
-use crate::action::{Action, Applies, Count, Runs};
+use crate::action::{Action, Applies, Count, Runs, Told};
 use skwir_core::app::{App, NotifyLevel};
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Invocation, Outcome};
@@ -291,9 +291,10 @@ fn carry_out(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<O
 /// so.
 fn carried(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<Option<String>> {
     let runs = asked.action.line.runs(&asked.files);
+    let told = variables(asked);
     match asked.action.runs {
         Runs::Background => {
-            start_in_turns(app, asked, runs, cancel);
+            start_in_turns(app, asked, runs, told, cancel);
             Ok(None)
         }
         Runs::Terminal => {
@@ -311,13 +312,13 @@ fn carried(app: &App, asked: &Asked, cancel: &CancelToken) -> anyhow::Result<Opt
         }
         Runs::Output => {
             let task = app.tasks.start(working(asked), cancel.clone());
-            output(asked, runs, &task)
+            output(asked, runs, &told, &task)
                 .map(Some)
                 .map_err(|error| stopped(asked, &task, error))
         }
         Runs::Operation => {
             let task = app.tasks.start(working(asked), cancel.clone());
-            until_ended(asked, &runs, &task)
+            until_ended(asked, &runs, &told, &task)
                 .map(|()| None)
                 .map_err(|error| stopped(asked, &task, error))
         }
@@ -385,6 +386,7 @@ fn at_once() -> usize {
 fn until_ended(
     asked: &Asked,
     runs: &[Vec<OsString>],
+    told: &[(&'static str, OsString)],
     task: &skwir_core::task::Task,
 ) -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -403,7 +405,7 @@ fn until_ended(
             let Some(argv) = runs.get(at) else {
                 return;
             };
-            if let Err(error) = run_to_end(&asked.dir, argv, cancel) {
+            if let Err(error) = run_to_end(&asked.dir, argv, told, cancel) {
                 if cancel.is_cancelled() {
                     return;
                 }
@@ -448,14 +450,59 @@ fn until_ended(
     }
 }
 
+/// What an action's runs are told beside their arguments (`Action::told`):
+/// Nautilus's variables, as Nautilus sets them for its scripts, each path
+/// and address followed by a newline.
+fn variables(asked: &Asked) -> Arc<[(&'static str, OsString)]> {
+    match asked.action.told {
+        Told::Arguments => Arc::new([]),
+        Told::Nautilus => {
+            let (mut paths, mut uris) = (OsString::new(), String::new());
+            for file in &asked.files {
+                paths.push(file);
+                paths.push("\n");
+                uris.push_str(&skwir_platform::uri::file_uri(file));
+                uris.push('\n');
+            }
+            Arc::new([
+                ("NAUTILUS_SCRIPT_SELECTED_FILE_PATHS", paths),
+                ("NAUTILUS_SCRIPT_SELECTED_URIS", uris.into()),
+                (
+                    "NAUTILUS_SCRIPT_CURRENT_URI",
+                    skwir_platform::uri::file_uri(&asked.dir).into(),
+                ),
+            ])
+        }
+    }
+}
+
+/// One run's command: `program` given `args` in `dir`, told `told`.
+fn command_of(
+    program: &OsStr,
+    args: &[OsString],
+    dir: &Path,
+    told: &[(&'static str, OsString)],
+) -> std::process::Command {
+    let mut command = process::command(program);
+    command
+        .args(args)
+        .current_dir(dir)
+        .envs(told.iter().map(|(key, value)| (*key, value)));
+    command
+}
+
 /// Run `argv` in `dir` to its end, until `cancel`; ended badly, its status
 /// and what it wrote to its errors.
-fn run_to_end(dir: &Path, argv: &[OsString], cancel: &CancelToken) -> anyhow::Result<()> {
+fn run_to_end(
+    dir: &Path,
+    argv: &[OsString],
+    told: &[(&'static str, OsString)],
+    cancel: &CancelToken,
+) -> anyhow::Result<()> {
     let Some((program, rest)) = argv.split_first() else {
         return Ok(());
     };
-    let mut command = process::command(program);
-    command.args(rest).current_dir(dir);
+    let mut command = command_of(program, rest, dir, told);
     let finished = process::run_until_end(&mut command, cancel)?;
     if finished.status.success() {
         Ok(())
@@ -466,11 +513,18 @@ fn run_to_end(dir: &Path, argv: &[OsString], cancel: &CancelToken) -> anyhow::Re
 
 /// Start each run in the background, [`BACKGROUND_AT_ONCE`] of them at
 /// most: the others start as those end.
-fn start_in_turns(app: &App, asked: &Asked, runs: Vec<Vec<OsString>>, cancel: &CancelToken) {
+fn start_in_turns(
+    app: &App,
+    asked: &Asked,
+    runs: Vec<Vec<OsString>>,
+    told: Arc<[(&'static str, OsString)]>,
+    cancel: &CancelToken,
+) {
     let start = Start {
         app: app.weak(),
         action: asked.action.clone(),
         dir: asked.dir.clone(),
+        told,
         queue: Arc::new(parking_lot::Mutex::new(Queue {
             runs: runs.into(),
             running: 0,
@@ -486,6 +540,7 @@ struct Start {
     app: std::sync::Weak<App>,
     action: Action,
     dir: PathBuf,
+    told: Arc<[(&'static str, OsString)]>,
     queue: Arc<parking_lot::Mutex<Queue>>,
     cancel: CancelToken,
 }
@@ -515,10 +570,8 @@ impl Start {
                 self.queue.lock().running -= 1;
                 continue;
             };
-            let mut command = process::command(program);
+            let mut command = command_of(program, args, &self.dir, &self.told);
             command
-                .args(args)
-                .current_dir(&self.dir)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
@@ -604,6 +657,7 @@ fn ended_with(status: std::process::ExitStatus, errors: &str) -> anyhow::Error {
 fn output(
     asked: &Asked,
     runs: Vec<Vec<OsString>>,
+    told: &[(&'static str, OsString)],
     task: &skwir_core::task::Task,
 ) -> anyhow::Result<String> {
     let cancel = task.cancel_token();
@@ -619,8 +673,7 @@ fn output(
             #[allow(clippy::cast_precision_loss, reason = "a fraction shown")]
             task.went(done as f64 / total as f64);
         }
-        let mut command = process::command(program);
-        command.args(args).current_dir(&asked.dir);
+        let mut command = command_of(program, args, &asked.dir, told);
         let room = OUTPUT_SIZE.saturating_sub(written.len() as u64);
         #[cfg(unix)]
         let finished =

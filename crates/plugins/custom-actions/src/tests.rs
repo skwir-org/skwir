@@ -623,6 +623,59 @@ fn runs_in_the_background_go_in_turns_and_hold_back_no_other_action() {
     });
 }
 
+/// A Nautilus script is told what Nautilus tells it: many read the chosen
+/// paths from its variables, not from their arguments.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn a_nautilus_script_is_told_what_nautilus_tells_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("d");
+    std::fs::create_dir(&dir).unwrap();
+    let files = [dir.join("a b.txt"), dir.join("c.txt")];
+    for file in &files {
+        std::fs::write(file, b"x").unwrap();
+    }
+    let record_path = tmp.path().join("told.txt");
+    let scripts = tmp.path().join("data/nautilus/scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let script = scripts.join("Show");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n{{ printf '%s' \"$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS\"; printf '%s\\n' \"$NAUTILUS_SCRIPT_CURRENT_URI\"; }} > '{0}.tmp'\nmv '{0}.tmp' '{0}'\n",
+            record_path.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::reading(others::Dirs {
+        data: tmp.path().join("data"),
+        config: tmp.path().join("config"),
+    }));
+    app.plugins.add(plugin.clone(), &app);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while forms(&app).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "nothing was read");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.dispatch(&Invocation::with_args(
+        RUN,
+        &serde_json::json!({ "action": "nautilus:Show", "entries": &files }),
+    ))
+    .unwrap();
+    assert_eq!(
+        wait_for(&record_path),
+        [
+            files[0].to_string_lossy().into_owned(),
+            files[1].to_string_lossy().into_owned(),
+            skwir_platform::uri::file_uri(&dir),
+        ],
+        "each path on a line, and the folder's address"
+    );
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn other_file_managers_actions_are_offered_until_turned_off() {

@@ -123,6 +123,18 @@ pub mod values {
     pub const ENDS: [&str; 2] = ["close", "keep"];
 }
 
+/// What an action's runs are told beside their arguments.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Told {
+    /// Their arguments alone.
+    #[default]
+    Arguments,
+    /// Nautilus's variables too, as Nautilus tells its scripts: many read
+    /// the chosen paths there (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`), not
+    /// in their arguments.
+    Nautilus,
+}
+
 /// One custom action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Action {
@@ -143,6 +155,9 @@ pub struct Action {
     pub group: Group,
     pub submenu: Option<String>,
     pub enabled: bool,
+    /// What its runs are told beside their arguments: an action another
+    /// file manager keeps is told what that one tells.
+    pub told: Told,
 }
 
 /// Why a record is no action.
@@ -256,6 +271,7 @@ impl Action {
                 .get("enabled")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(true),
+            told: Told::Arguments,
         })
     }
 
