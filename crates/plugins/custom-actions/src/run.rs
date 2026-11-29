@@ -291,7 +291,7 @@ fn stopped(asked: &Asked, task: &skwir_core::task::Task, error: anyhow::Error) -
         anyhow::anyhow!(words!(
             custom_actions_stopped = "{ $action } was stopped",
             action = asked.action.named(),
-            note = "A custom action under way was stopped with Cancel in the window's Operations: what an agent or a script that ran it is told. action: its name, as the user wrote it."
+            note = "A custom action under way was stopped with Cancel in the window's Activity panel: what an agent or a script that ran it is told. action: its name, as the user wrote it."
         ))
     } else {
         error

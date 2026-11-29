@@ -37,6 +37,12 @@ custom_actions_count_one = 单个
 custom_actions_count_several = 多个
 
 # draft
+custom_actions_describe = 说明自定义动作的命令将运行什么
+
+# draft
+custom_actions_describe_description = 其他字段为 `values`（`applies`、`runs`）的动作，其命令行 `text` 将运行什么，以 `says` 给出，或无法运行的原因：即其表单在输入时于该字段下方显示的内容
+
+# draft
 custom_actions_ended = 程序已结束，退出状态码为 { $status }
 
 # draft
@@ -94,7 +100,7 @@ custom_actions_field_runs = 运行方式
 custom_actions_field_submenu = 子菜单
 
 # draft
-custom_actions_field_submenu_description = 指定同一子菜单的动作会放在其中。
+custom_actions_field_submenu_description = 您自己的子菜单（指定它的动作会集中在其中），或菜单中已有的子菜单。
 
 # draft
 custom_actions_field_submenu_placeholder = 无
@@ -256,7 +262,7 @@ custom_actions_line_writing = 写法
 custom_actions_list = 列出自定义动作
 
 # draft
-custom_actions_list_description = 可以运行的自定义动作，按其顺序排列，先是您的，然后是其他文件管理器保存的：每个动作的 `id`、`label`、命令 `line`、适用对象 `applies`（files、folders、both、here）、`count`（any、one、several）、`types`、运行方式 `runs`（background、terminal、output）、结束后其终端的处理方式 `ends`（close、keep）、菜单分组 `group`、`submenu` 以及是否启用 `enabled`
+custom_actions_list_description = 可以运行的自定义动作，按其顺序排列，先是您的，然后是其他文件管理器保存的：每个动作的 `id`、`label`、命令 `line`、适用对象 `applies`（files、folders、both、here）、`count`（any、one、several）、`types`、运行方式 `runs`（background、operation、terminal、output）、结束后其终端的处理方式 `ends`（close、keep）、菜单分组 `group`、`submenu`（您自己的名称，或 `@` 加菜单已有子菜单的 ID：`@open_with`）以及是否启用 `enabled`
 
 # draft
 custom_actions_names_no_files = 该命令未指定任何文件：添加 %F 传入全部文件，或添加 %f 为每个文件各运行一次
@@ -298,10 +304,25 @@ custom_actions_run_description = 对 `entries`（否则为窗格中的所选项�
 custom_actions_runs_background = 在后台
 
 # draft
+custom_actions_runs_operation = 作为操作
+
+# draft
 custom_actions_runs_output = 复制其输出
 
 # draft
 custom_actions_runs_terminal = 在终端中
+
+# draft
+custom_actions_says_all = 运行{ $program }一次，传入所有所选项目。
+
+# draft
+custom_actions_says_alone = 在所显示的文件夹中运行{ $program }。
+
+# draft
+custom_actions_says_each = 为每个所选项目各运行一次{ $program }。
+
+# draft
+custom_actions_says_folder = 运行{ $program }，传入所显示的文件夹。
 
 # draft
 custom_actions_setting = 您的动作
@@ -311,6 +332,9 @@ custom_actions_setting_description = 对所选内容运行的程序，可从其�
 
 # draft
 custom_actions_setting_description_more = 命令由程序及其参数组成，不经任何 shell 解析：%F 将所有所选路径交给它，%f 为每个路径各运行一次，%u 和 %U 以地址形式给出路径，%% 表示百分号。要运行 shell，请写 sh -c "…" sh %F。
+
+# draft
+custom_actions_stopped = { $action }已被停止
 
 # draft
 custom_actions_terminal_not_yet = { $system } 暂不支持在终端中运行动作
@@ -344,6 +368,12 @@ custom_actions_types_reference = 类型
 
 # draft
 custom_actions_types_types = 类型和扩展名
+
+# draft
+custom_actions_working_many = 对 { $count } 个项目运行{ $action }
+
+# draft
+custom_actions_working_one = 对{ $name }运行{ $action }
 
 # draft
 custom_actions_wrong = { $action }：{ $error }

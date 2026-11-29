@@ -275,7 +275,7 @@ custom_actions_run_description = Run the custom action `action` (its id, as `cus
 # A custom action's way to run: started and left to itself (a program with a window of its own, an editor).
 custom_actions_runs_background = In the background
 
-# A custom action's way to run: shown in the window's Operations, which can cancel it, until it ends (a conversion). Operations is the window's panel of work under way.
+# A custom action's way to run: shown in the window's Activity panel, which can cancel it, until it ends (a conversion).
 custom_actions_runs_operation = As an operation
 
 # A custom action's way to run: to its end, what it writes put on the clipboard.
@@ -304,7 +304,7 @@ custom_actions_setting_description = Programs to run on what is chosen, from its
 # %F, %f, %u, %U and %% are field codes, and sh -c "…" sh %F a command line: keep them as written.
 custom_actions_setting_description_more = A command is a program and its arguments, which no shell reads: %F gives it every chosen path, %f runs it once for each, %u and %U give them as addresses, %% is a percent sign. To run a shell, write sh -c "…" sh %F.
 
-# A custom action under way was stopped with Cancel in the window's Operations: what an agent or a script that ran it is told. action: its name, as the user wrote it.
+# A custom action under way was stopped with Cancel in the window's Activity panel: what an agent or a script that ran it is told. action: its name, as the user wrote it.
 custom_actions_stopped = { $action } was stopped
 
 # system: Linux, macOS or Windows.

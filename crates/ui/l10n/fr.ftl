@@ -257,6 +257,12 @@ activity_what_how = { $what } · { $how }
 activity_what_queue_how = { $what } · { $queue } · { $how }
 
 # draft
+activity_working = en cours…
+
+# draft
+activity_working_opening = En cours…
+
+# draft
 address_a_to_z = De A à Z
 
 # draft

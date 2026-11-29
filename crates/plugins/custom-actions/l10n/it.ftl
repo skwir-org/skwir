@@ -37,6 +37,12 @@ custom_actions_count_one = Uno solo
 custom_actions_count_several = Più di uno
 
 # draft
+custom_actions_describe = Descrivi cosa esegue il comando di un’azione personalizzata
+
+# draft
+custom_actions_describe_description = Ciò che esegue la riga di comando `text` di un’azione i cui altri campi contengono `values` (`applies`, `runs`), come `says`, o perché non può essere eseguita: ciò che il suo modulo dice sotto il campo mentre lo si scrive
+
+# draft
 custom_actions_ended = il programma è terminato con il codice di uscita { $status }
 
 # draft
@@ -94,7 +100,7 @@ custom_actions_field_runs = Esecuzione
 custom_actions_field_submenu = Sottomenu
 
 # draft
-custom_actions_field_submenu_description = Le azioni che indicano lo stesso sottomenu vi sono raccolte.
+custom_actions_field_submenu_description = Uno dei tuoi, dove si ritrovano le azioni che lo indicano, o uno di quelli del menu.
 
 # draft
 custom_actions_field_submenu_placeholder = Nessuno
@@ -256,7 +262,7 @@ custom_actions_line_writing = Scrittura
 custom_actions_list = Elenca le azioni personalizzate
 
 # draft
-custom_actions_list_description = Le azioni personalizzate che possono essere eseguite, nel loro ordine, prima le tue, poi quelle conservate da altri gestori di file: per ognuna `id`, `label`, la `line` di comando, a cosa si applica (`applies`: files, folders, both, here), `count` (any, one, several), `types`, come viene eseguita (`runs`: background, terminal, output), cosa fa il suo terminale quando termina (`ends`: close, keep), il `group` del menu, il `submenu` e se è attiva (`enabled`)
+custom_actions_list_description = Le azioni personalizzate che possono essere eseguite, nel loro ordine, prima le tue, poi quelle conservate da altri gestori di file: per ognuna `id`, `label`, la `line` di comando, a cosa si applica (`applies`: files, folders, both, here), `count` (any, one, several), `types`, come viene eseguita (`runs`: background, operation, terminal, output), cosa fa il suo terminale quando termina (`ends`: close, keep), il `group` del menu, il `submenu` (un nome tuo, o `@` seguito dall’id di uno del menu: `@open_with`) e se è attiva (`enabled`)
 
 # draft
 custom_actions_names_no_files = il comando non indica alcun file: aggiungi %F per tutti, o %f per eseguirlo una volta per ciascuno
@@ -298,10 +304,25 @@ custom_actions_run_description = Esegue l’azione personalizzata `action` (il s
 custom_actions_runs_background = In background
 
 # draft
+custom_actions_runs_operation = Come operazione
+
+# draft
 custom_actions_runs_output = Copia il suo output
 
 # draft
 custom_actions_runs_terminal = In un terminale
+
+# draft
+custom_actions_says_all = Esegue { $program } una volta, con tutti gli elementi scelti.
+
+# draft
+custom_actions_says_alone = Esegue { $program } nella cartella mostrata.
+
+# draft
+custom_actions_says_each = Esegue { $program } una volta per ogni elemento scelto.
+
+# draft
+custom_actions_says_folder = Esegue { $program }, con la cartella mostrata.
 
 # draft
 custom_actions_setting = Le tue azioni
@@ -311,6 +332,9 @@ custom_actions_setting_description = Programmi da eseguire su ciò che è scelto
 
 # draft
 custom_actions_setting_description_more = Un comando è un programma con i suoi argomenti, che nessuna shell legge: %F gli passa tutti i percorsi scelti, %f lo esegue una volta per ciascuno, %u e %U li passano come indirizzi, %% è un segno di percentuale. Per eseguire una shell, scrivi sh -c "…" sh %F.
+
+# draft
+custom_actions_stopped = L’azione { $action } è stata interrotta
 
 # draft
 custom_actions_terminal_not_yet = L’esecuzione di un’azione in un terminale non è ancora disponibile su { $system }
@@ -344,6 +368,15 @@ custom_actions_types_reference = Tipi
 
 # draft
 custom_actions_types_types = Tipi ed estensioni
+
+# draft
+custom_actions_working_many = { $count ->
+        [one] { $action } su { $count } elemento
+       *[other] { $action } su { $count } elementi
+    }
+
+# draft
+custom_actions_working_one = { $action } su { $name }
 
 # draft
 custom_actions_wrong = { $action }: { $error }

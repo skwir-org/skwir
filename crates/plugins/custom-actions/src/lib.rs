@@ -768,7 +768,7 @@ fn setting(state: &Arc<State>) -> SettingSpec {
             "operation",
             words!(
                 custom_actions_runs_operation = "As an operation",
-                note = "A custom action's way to run: shown in the window's Operations, which can cancel it, until it ends (a conversion). Operations is the window's panel of work under way."
+                note = "A custom action's way to run: shown in the window's Activity panel, which can cancel it, until it ends (a conversion)."
             ),
         ),
     ];

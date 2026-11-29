@@ -37,6 +37,12 @@ custom_actions_count_one = Un seul
 custom_actions_count_several = Plusieurs
 
 # draft
+custom_actions_describe = Dire ce qu’exécute la commande d’une action personnalisée
+
+# draft
+custom_actions_describe_description = Ce qu’exécute la ligne de commande `text` d’une action dont les autres champs contiennent `values` (`applies`, `runs`), sous la forme `says`, ou pourquoi elle ne peut pas s’exécuter : ce que dit son formulaire sous le champ pendant la saisie
+
+# draft
 custom_actions_ended = le programme s’est terminé avec le code de sortie { $status }
 
 # draft
@@ -94,7 +100,7 @@ custom_actions_field_runs = Exécution
 custom_actions_field_submenu = Sous-menu
 
 # draft
-custom_actions_field_submenu_description = Les actions qui nomment le même sous-menu y sont réunies.
+custom_actions_field_submenu_description = L’un des vôtres, où se retrouvent les actions qui le nomment, ou l’un de ceux du menu.
 
 # draft
 custom_actions_field_submenu_placeholder = Aucun
@@ -256,7 +262,7 @@ custom_actions_line_writing = Écriture
 custom_actions_list = Lister les actions personnalisées
 
 # draft
-custom_actions_list_description = Les actions personnalisées qui peuvent s’exécuter, dans leur ordre, les vôtres d’abord, puis celles que gardent d’autres gestionnaires de fichiers : pour chacune son `id`, son `label`, sa `line` de commande, ce à quoi elle s’applique (`applies` : files, folders, both, here), son `count` (any, one, several), ses `types`, sa façon de s’exécuter (`runs` : background, terminal, output), ce que fait son terminal une fois qu’elle se termine (`ends` : close, keep), son `group` de menu, son `submenu` et si elle est activée (`enabled`)
+custom_actions_list_description = Les actions personnalisées qui peuvent s’exécuter, dans leur ordre, les vôtres d’abord, puis celles que gardent d’autres gestionnaires de fichiers : pour chacune son `id`, son `label`, sa `line` de commande, ce à quoi elle s’applique (`applies` : files, folders, both, here), son `count` (any, one, several), ses `types`, sa façon de s’exécuter (`runs` : background, operation, terminal, output), ce que fait son terminal une fois qu’elle se termine (`ends` : close, keep), son `group` de menu, son `submenu` (un nom à vous, ou `@` suivi de l’identifiant d’un sous-menu du menu : `@open_with`) et si elle est activée (`enabled`)
 
 # draft
 custom_actions_names_no_files = la commande ne nomme aucun fichier : ajoutez %F pour tous, ou %f pour la lancer une fois pour chacun
@@ -298,10 +304,25 @@ custom_actions_run_description = Exécuter l’action personnalisée `action` (s
 custom_actions_runs_background = En arrière-plan
 
 # draft
+custom_actions_runs_operation = Comme une opération
+
+# draft
 custom_actions_runs_output = Copier sa sortie
 
 # draft
 custom_actions_runs_terminal = Dans un terminal
+
+# draft
+custom_actions_says_all = Exécute { $program } une fois, avec tous les éléments choisis.
+
+# draft
+custom_actions_says_alone = Exécute { $program } dans le dossier affiché.
+
+# draft
+custom_actions_says_each = Exécute { $program } une fois pour chaque élément choisi.
+
+# draft
+custom_actions_says_folder = Exécute { $program }, avec le dossier affiché.
 
 # draft
 custom_actions_setting = Vos actions
@@ -311,6 +332,9 @@ custom_actions_setting_description = Des programmes à exécuter sur ce qui est 
 
 # draft
 custom_actions_setting_description_more = Une commande est un programme et ses arguments, qu’aucun shell ne lit : %F lui donne tous les chemins choisis, %f le lance une fois pour chacun, %u et %U les donnent sous forme d’adresses, %% est un signe de pourcentage. Pour exécuter un shell, écrivez sh -c "…" sh %F.
+
+# draft
+custom_actions_stopped = L’action { $action } a été arrêtée
 
 # draft
 custom_actions_terminal_not_yet = Exécuter une action dans un terminal n’est pas encore disponible sous { $system }
@@ -344,6 +368,15 @@ custom_actions_types_reference = Types
 
 # draft
 custom_actions_types_types = Types et extensions
+
+# draft
+custom_actions_working_many = { $count ->
+        [one] { $action } sur { $count } élément
+       *[other] { $action } sur { $count } éléments
+    }
+
+# draft
+custom_actions_working_one = { $action } sur { $name }
 
 # draft
 custom_actions_wrong = { $action } : { $error }
