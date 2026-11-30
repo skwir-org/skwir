@@ -106,7 +106,13 @@ was. Built on Linux the same day, checked in a window.
    answer on the shared pool: an open form holds none of the few jobs a
    server's lane runs at once (amended 2026-11-30: the link's rule added,
    the form's read where a link leads, and the form waited in the lane
-   at first).
+   at first). A picture an icon names by its path is read once, in its
+   own lane (a job of its own, never with the theme's icons a frame
+   missed), on a remote only where its thumbnails are made unasked, and
+   held drawn within the largest side an icon is drawn at; it is drawn
+   from memory at every size, its file the one named, whatever its name
+   says it is (amended 2026-11-30: it was looked up as a theme's file by
+   its name's stem and decoded whole where it was drawn).
 7. **Linux's alone for now** (ADR-035). Windows (`desktop.ini`) and
    macOS (Finder's custom icons) keep a folder's icon their own way, and
    have no icon theme to choose from (`icons::names()` is empty there):

@@ -617,11 +617,13 @@ fn at_least(count: &Count) -> bool {
 }
 
 /// Read what each of `paths` is, then count what they hold, telling
-/// `send` as it goes, until `cancel` stops it.
+/// `send` as it goes, until `cancel` stops it. Each is pictured by
+/// `pictured`, from its stat (`Pictured::read`).
 fn read(
     paths: &[(usize, PathBuf)],
     companions: &skwir_core::companions::Companions,
     cancel: &CancelToken,
+    pictured: impl Fn(&skwir_core::Entry, &Path) -> Pictured,
     send: impl Fn(Found),
 ) {
     let calendar = Calendar::system();
@@ -660,7 +662,7 @@ fn read(
                 Err(_) => Kind::Gone,
             },
         };
-        let picture = entry.as_ref().map(|e| Pictured::of(e, path));
+        let picture = entry.as_ref().map(|e| pictured(e, path));
         let found = if kind == Kind::Gone {
             Vec::new()
         } else {
@@ -782,13 +784,17 @@ impl Shell {
         // In the lane of what it deletes: a server that stopped answering
         // holds its own alone (ADR-077).
         let lane = crate::shell::lane_of(paths.iter().map(|(_, path)| path));
+        let app = self.app.weak();
         self.app.scheduler.spawn_in(
             lane,
             skwir_core::scheduler::Priority::Visible,
             "deleting",
             cancel,
             move || {
-                read(&paths, &companions, &token, |found| {
+                let Some(app) = app.upgrade() else { return };
+                let pictured =
+                    |e: &skwir_core::Entry, path: &Path| Pictured::read(&app, e, path, &token);
+                read(&paths, &companions, &token, pictured, |found| {
                     let _ = tx.send(found);
                 });
             },
@@ -1257,9 +1263,15 @@ mod tests {
         let companions = Companions::default();
         companions.register("test", std::sync::Arc::new(Sidecar));
         let found = std::sync::Mutex::new(Vec::new());
-        read(&paths, &companions, &CancelToken::new(), |f| {
-            found.lock().unwrap().push(f);
-        });
+        read(
+            &paths,
+            &companions,
+            &CancelToken::new(),
+            Pictured::of,
+            |f| {
+                found.lock().unwrap().push(f);
+            },
+        );
         for f in found.into_inner().unwrap() {
             listed.take(f);
         }
@@ -1345,9 +1357,15 @@ mod tests {
         );
         assert_eq!(listed.summary().english(), "In the trash · Counting…");
         let found = std::sync::Mutex::new(Vec::new());
-        read(&paths, &Companions::default(), &CancelToken::new(), |f| {
-            found.lock().unwrap().push(f);
-        });
+        read(
+            &paths,
+            &Companions::default(),
+            &CancelToken::new(),
+            Pictured::of,
+            |f| {
+                found.lock().unwrap().push(f);
+            },
+        );
         for f in found.into_inner().unwrap() {
             listed.take(f);
         }

@@ -13,7 +13,7 @@ use crate::sizes::sized;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -427,11 +427,16 @@ impl Wanted {
         }
     }
 
-    /// Its picture, read with `statter`: none where nothing is there.
-    fn picture(&self, statter: &mut skwir_core::fs::Statter) -> Option<Pictured> {
+    /// Its picture, read with `statter` and pictured by `pictured`
+    /// (`Pictured::read`): none where nothing is there.
+    fn picture(
+        &self,
+        statter: &mut skwir_core::fs::Statter,
+        pictured: &impl Fn(&skwir_core::Entry, &Path) -> Pictured,
+    ) -> Option<Pictured> {
         match self {
             Wanted::At { path, linked } => {
-                let picture = Pictured::of(&statter.stat(path)?, path);
+                let picture = pictured(&statter.stat(path)?, path);
                 Some(if *linked { picture.linked() } else { picture })
             }
             Wanted::Made { name, folder } => Some(Pictured::named(name, *folder)),
@@ -439,11 +444,12 @@ impl Wanted {
     }
 }
 
-/// Read each of `wanted`'s pictures, handing over what was read every
-/// `HAND_OVER`, until `cancel` stops it.
+/// Read each of `wanted`'s pictures, each pictured by `pictured`,
+/// handing over what was read every `HAND_OVER`, until `cancel` stops it.
 fn picture_each(
     wanted: &[Wanted],
     cancel: &CancelToken,
+    pictured: impl Fn(&skwir_core::Entry, &Path) -> Pictured,
     mut send: impl FnMut(Vec<(usize, Pictured)>),
 ) {
     let mut statter = skwir_core::fs::Statter::default();
@@ -453,7 +459,11 @@ fn picture_each(
         if cancel.is_cancelled() {
             return;
         }
-        read.extend(wanted.picture(&mut statter).map(|picture| (at, picture)));
+        read.extend(
+            wanted
+                .picture(&mut statter, &pictured)
+                .map(|picture| (at, picture)),
+        );
         if last.elapsed() >= HAND_OVER {
             send(std::mem::take(&mut read));
             last = Instant::now();
@@ -479,13 +489,17 @@ pub(crate) fn read_pictures(app: &Arc<App>, clashes: &mut Clashes, cx: &mut Cont
     }));
     let (tx, rx) = flume::unbounded();
     let token = cancel.clone();
+    let weak = app.weak();
     app.scheduler.spawn_in(
         lane,
         skwir_core::scheduler::Priority::Visible,
         "clash pictures",
         cancel,
         move || {
-            picture_each(&wanted, &token, |read| {
+            let Some(app) = weak.upgrade() else { return };
+            let pictured =
+                |e: &skwir_core::Entry, path: &Path| Pictured::read(&app, e, path, &token);
+            picture_each(&wanted, &token, pictured, |read| {
                 let _ = tx.send(read);
             });
         },
@@ -976,7 +990,9 @@ mod tests {
         ];
         let wanted: Vec<Wanted> = clashes.iter().map(Wanted::of).collect();
         let mut read = Vec::new();
-        picture_each(&wanted, &CancelToken::new(), |some| read.extend(some));
+        picture_each(&wanted, &CancelToken::new(), Pictured::of, |some| {
+            read.extend(some);
+        });
         let file = Pictured::of(&skwir_core::fs::stat_path(&photo).unwrap(), &photo);
         assert_eq!(
             read,
@@ -994,7 +1010,9 @@ mod tests {
         let cancelled = CancelToken::new();
         cancelled.cancel();
         let mut none = Vec::new();
-        picture_each(&wanted, &cancelled, |some| none.extend(some));
+        picture_each(&wanted, &cancelled, Pictured::of, |some| {
+            none.extend(some);
+        });
         assert!(none.is_empty());
     }
 

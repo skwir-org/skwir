@@ -171,6 +171,11 @@ pub enum Pic {
     /// A theme's icon drawn as a shape in one color (`Kind::Shape`).
     Shape(Arc<Path>),
     System(Arc<SystemIcon>),
+    /// A picture an icon names by its path (a folder's own, ADR-156; an
+    /// application's): read once, in its path's lane, and held drawn
+    /// (`read_picture`), then drawn from memory at each side, never read
+    /// where it is drawn.
+    Picture(Arc<Path>),
 }
 
 impl Pic {
@@ -393,7 +398,111 @@ fn leads_to(e: &Entry) -> Option<&Path> {
     e.target.as_ref()?.path.as_deref()
 }
 
+/// The side, in pixels, a picture an icon names by its path is held
+/// drawn within: the largest an icon is rasterized at (`RASTER_SIDES`).
+const PICTURE_HELD: u32 = RASTER_SIDES[RASTER_SIDES.len() - 1];
+
+/// A picture held drawn (`Pic::Picture`), straight RGBA.
+struct Held {
+    width: u32,
+    height: u32,
+    rgba: Arc<[u8]>,
+}
+
+/// The pictures icons name by their paths, each read once and held drawn
+/// within `PICTURE_HELD` (256 KiB at most each), for the program's life:
+/// as many as the pictures named, a folder's own or an application's.
+fn pictures() -> &'static Mutex<HashMap<PathBuf, Arc<Held>>> {
+    static PICTURES: std::sync::OnceLock<Mutex<HashMap<PathBuf, Arc<Held>>>> =
+        std::sync::OnceLock::new();
+    PICTURES.get_or_init(Mutex::default)
+}
+
+/// The picture at `path`, if it was read. Never blocks.
+fn held(path: &Path) -> Option<Arc<Held>> {
+    pictures().lock().ok()?.get(path).cloned()
+}
+
+/// Read the picture an icon names by its `path` and hold it drawn
+/// (`pictures`): where `path`'s lane runs (`IconCache::request`), as a
+/// server that stopped answering waits for good (ADR-077). Only a regular
+/// file, never a pipe or a device (which would wait or act), of at most a
+/// preview's bytes and a picture's pixels (`inspection::picture`'s
+/// bounds), whatever its name says it is; on a remote, only where its
+/// thumbnails are made unasked (`App::shows_thumbnail`). Whether it is
+/// held.
+fn read_picture(app: &App, path: &Path) -> bool {
+    use skwir_platform::inspection;
+    if held(path).is_some() {
+        return true;
+    }
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || !app.shows_thumbnail(path, Some(meta.len())) {
+        return false;
+    }
+    let limit = inspection::limits::BINARY_INPUT as u64;
+    let Ok(bytes) = skwir_core::fs::file::read_regular(path, limit) else {
+        return false;
+    };
+    let Ok(drawn) = inspection::picture(&bytes, PICTURE_HELD) else {
+        return false;
+    };
+    if let Ok(mut pictures) = pictures().lock() {
+        pictures.insert(
+            path.to_path_buf(),
+            Arc::new(Held {
+                width: drawn.width,
+                height: drawn.height,
+                rgba: drawn.rgba.into(),
+            }),
+        );
+    }
+    true
+}
+
+/// `held` drawn within `side` pixels: shrunk to it, never enlarged.
+fn held_within(held: &Held, side: u32) -> Option<skwir_platform::inspection::Decoded> {
+    let own = (held.width, held.height);
+    let longer = held.width.max(held.height).max(1);
+    if longer <= side {
+        return Some(skwir_platform::inspection::Decoded {
+            width: held.width,
+            height: held.height,
+            rgba: held.rgba.to_vec(),
+            own,
+        });
+    }
+    let scale = |n: u32| (u64::from(n) * u64::from(side) / u64::from(longer)).max(1) as u32;
+    let picture = image::RgbaImage::from_raw(held.width, held.height, held.rgba.to_vec())?;
+    let shrunk = image::imageops::resize(
+        &picture,
+        scale(held.width),
+        scale(held.height),
+        image::imageops::FilterType::Triangle,
+    );
+    Some(skwir_platform::inspection::Decoded {
+        width: shrunk.width(),
+        height: shrunk.height(),
+        rgba: shrunk.into_raw(),
+        own,
+    })
+}
+
 impl Want {
+    /// The picture this names by its path (a folder's own icon given as a
+    /// picture, an application's): read apart from the theme's icons, in
+    /// its path's lane (`IconCache::request`).
+    fn picture(&self) -> Option<&Path> {
+        let name = match self {
+            Want::Named(name) => name.as_str(),
+            Want::Place(name) => &**name,
+            _ => return None,
+        };
+        Some(Path::new(name)).filter(|path| path.is_absolute())
+    }
+
     /// What an entry's icon is looked up by: its place's for a place (a
     /// root of the Folders pane, by its own key; a folder that is one, by
     /// `places`), else the folder or the type it is shown as
@@ -445,6 +554,24 @@ impl Want {
 fn resolve(want: &Want, size: u16) -> Option<Pic> {
     let system = |icon: SystemIcon| Some(Pic::System(Arc::new(icon)));
     let theme = |path: Option<PathBuf>| path.map(Pic::of_theme);
+    // A picture by its path: as it was read (`read_picture`), never read
+    // here. One without an extension, as a desktop entry may name it, is
+    // the file of that name with an icon's extension (`icons::lookup`); a
+    // place's that is not there, or could not be read, is a folder.
+    if let Some(path) = want.picture() {
+        if held(path).is_some() {
+            return Some(Pic::Picture(path.into()));
+        }
+        let named = path
+            .extension()
+            .is_none()
+            .then(|| path.to_str().and_then(|name| lookup_named(name, size)))
+            .flatten();
+        return match want {
+            Want::Place(_) => theme(named).or_else(|| resolve(&Want::Folder, size)),
+            _ => theme(named),
+        };
+    }
     match want {
         Want::System(icon) => system(icon.clone()),
         Want::Named(name) if system_icons::AVAILABLE => {
@@ -725,12 +852,56 @@ impl IconCache {
             return;
         }
         let wanted: Vec<(Want, u16)> = self.wanted.drain().collect();
-        // In flight: read as no icon until the answer, and not asked again.
+        // In flight: read as no icon until the answer, and not asked again;
+        // a place's picture as a folder meanwhile, which it stays where
+        // the picture cannot be read.
         for (want, size) in &wanted {
+            let meanwhile = (matches!(want, Want::Place(_)) && want.picture().is_some())
+                .then(|| self.known.get(size)?.get(&Want::Folder).cloned().flatten())
+                .flatten();
             self.known
                 .entry(*size)
                 .or_default()
-                .insert(want.clone(), None);
+                .insert(want.clone(), meanwhile);
+        }
+        // A picture named by its path is read in its path's lane, a job of
+        // its own (`read_picture`): a server that stopped answering holds
+        // its pictures alone, never the theme's icons a frame missed
+        // (ADR-077), nor a sleeping disk them.
+        let (pictures, wanted): (Vec<_>, Vec<_>) = wanted
+            .into_iter()
+            .partition(|(want, _)| want.picture().is_some());
+        for (lane, pictures) in skwir_core::fs::reach::by_lane(pictures, |(want, _)| {
+            want.picture().unwrap_or(Path::new(""))
+        }) {
+            let results = Arc::clone(&self.results);
+            let weak = app.weak();
+            app.scheduler.spawn_in(
+                lane,
+                skwir_core::scheduler::Priority::Visible,
+                "icon-pictures",
+                app.lifetime().child(),
+                move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let resolved: Resolved = pictures
+                        .into_iter()
+                        .map(|(want, size)| {
+                            if let Some(path) = want.picture() {
+                                read_picture(&app, path);
+                            }
+                            let pic = resolve(&want, size);
+                            ((want, size), pic)
+                        })
+                        .collect();
+                    if let Ok(mut slot) = results.lock() {
+                        slot.extend(resolved);
+                    }
+                    app.wake();
+                },
+            );
+        }
+        if wanted.is_empty() {
+            return;
         }
         let results = Arc::clone(&self.results);
         let weak = app.weak();
@@ -777,9 +948,6 @@ impl IconCache {
     }
 }
 
-/// Render an icon at `size` px: a theme's file in its own colors or in
-/// `ink` (KDE's color scheme filled, a shape in its text's color), the
-/// system's picture.
 /// An icon as a menu's item or a submenu names it
 /// (`skwir_core::registry::Icon`): one of Skwir's own, by its name, or a
 /// theme's, as its picture once a worker found it.
@@ -818,9 +986,13 @@ impl Named {
     }
 }
 
+/// Render an icon at `size` px: a theme's file in its own colors or in
+/// `ink` (KDE's color scheme filled, a shape in its text's color), the
+/// system's picture, a picture an icon names by its path, from memory.
 pub fn element(pic: &Pic, size: f32, ink: Ink) -> AnyElement {
     match pic {
         Pic::Theme(path) => file_element(path, size),
+        Pic::Picture(path) => picture_element(path, size),
         Pic::Scheme(path) => {
             let path = Arc::clone(path);
             img(ImageSource::Custom(Arc::new(
@@ -887,6 +1059,21 @@ fn file_element(path: &Path, size: f32) -> AnyElement {
     img(source).size(px(size)).flex_none().into_any_element()
 }
 
+/// A picture an icon names by its path at `size` px, from what was read
+/// of it (`SizedPicture`).
+fn picture_element(path: &Arc<Path>, size: f32) -> AnyElement {
+    let path = Arc::clone(path);
+    img(ImageSource::Custom(Arc::new(
+        move |window: &mut Window, cx: &mut gpui::App| {
+            let pixels = raster_side(size * window.scale_factor());
+            window.use_asset::<SizedPicture>(&(Arc::clone(&path), pixels), cx)
+        },
+    )))
+    .size(px(size))
+    .flex_none()
+    .into_any_element()
+}
+
 /// skwir's own icon, the one its packages install
 /// (`assets/org.skwir.skwir.svg`).
 pub(crate) const APP_ICON: &[u8] = include_bytes!("../assets/org.skwir.skwir.svg");
@@ -944,6 +1131,30 @@ impl Asset for SizedSvg {
         _cx: &mut gpui::App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
         async move { render_image(icons::rasterize(&path, side)) }
+    }
+}
+
+/// A picture an icon names by its path (`Pic::Picture`) within a side of
+/// device pixels, from what was read of it (`read_picture`): kept per
+/// (file, side) as `SizedSvg` keeps a file's, the file never read again.
+enum SizedPicture {}
+
+impl Asset for SizedPicture {
+    type Source = (Arc<Path>, u32);
+    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+
+    // As `SizedSvg::load`: the work stays in the future.
+    #[allow(clippy::manual_async_fn)]
+    fn load(
+        (path, side): Self::Source,
+        _cx: &mut gpui::App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        async move {
+            let drawn = held(&path)
+                .and_then(|held| held_within(&held, side))
+                .ok_or_else(|| anyhow::anyhow!("a picture not read"));
+            render_image(drawn)
+        }
     }
 }
 
@@ -1240,6 +1451,9 @@ impl IconPixels {
                 decoded(drawn)
             }),
             Pic::System(icon) => system_icons::picture(&icon, self.side).ok()?,
+            Pic::Picture(path) => held(&path)
+                .and_then(|held| held_within(&held, self.side))
+                .map(decoded),
         }
     }
 }
@@ -1616,6 +1830,47 @@ impl Pictured {
             is_dir: e.is_dir(),
             link: Link::of(e),
             hidden: e.hidden_unsaid(),
+        }
+    }
+
+    /// `e`, stat-ed at `path` for a dialog, as the views picture it: a
+    /// folder with the icon its user gave it (ADR-156), which the views
+    /// have from the providers' pass and a stat does not, asked of its
+    /// `.directory` through the fields (`App::fields`), which a plugin
+    /// answers (none with it off, and then nothing is read). As the views'
+    /// provider reads it: a link's where it leads, only where that is in
+    /// `path`'s lane; on a remote, only where its thumbnails are made
+    /// unasked. Reads a file: on a worker, in `path`'s lane.
+    pub fn read(app: &App, e: &Entry, path: &Path, cancel: &skwir_core::CancelToken) -> Self {
+        use skwir_core::entry::keys;
+        use skwir_core::fs::reach;
+        let given = || {
+            if !e.is_dir() || !app.fields.knows(keys::ICON) {
+                return None;
+            }
+            let opens = e.content(path)?.path;
+            if reach::lane(&opens) != reach::lane(path) {
+                return None;
+            }
+            let file = opens.join(skwir_core::folder_icon::FILE);
+            if !app.shows_thumbnail(&file, Some(reach::Thumbnails::SMALL)) {
+                return None;
+            }
+            app.fields
+                .get(keys::ICON, &file, cancel)
+                .and_then(|value| value.as_str().map(Arc::<str>::from))
+        };
+        match given() {
+            Some(icon) => {
+                let mut e = e.clone();
+                e.metadata.set(
+                    keys::ICON,
+                    skwir_core::Value::Text(icon),
+                    skwir_core::Provenance::User,
+                );
+                Pictured::of(&e, path)
+            }
+            None => Pictured::of(e, path),
         }
     }
 
@@ -2182,5 +2437,111 @@ mod tests {
             super::resolve(&Want::Place(Arc::from("skwir-test-no-such-place")), 48),
             super::resolve(&Want::Folder, 48)
         );
+    }
+
+    /// Answers `keys::ICON` of a `.directory` as its text, trimmed.
+    struct GivenIcon;
+
+    impl skwir_core::fields::FieldProvider for GivenIcon {
+        fn id(&self) -> &'static str {
+            "test-icons"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[skwir_core::entry::keys::ICON]
+        }
+        fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
+            key == skwir_core::entry::keys::ICON && name == skwir_core::folder_icon::FILE
+        }
+        fn read(
+            &self,
+            _key: &str,
+            path: &Path,
+            _cancel: &skwir_core::CancelToken,
+        ) -> anyhow::Result<Option<skwir_core::Value>> {
+            let text = std::fs::read_to_string(path)?;
+            Ok(Some(skwir_core::Value::Text(Arc::from(text.trim()))))
+        }
+    }
+
+    /// A dialog pictures a folder as the views draw it: with the icon its
+    /// user gave it, which a stat alone does not say, asked of the fields;
+    /// with nothing answering the icon, as a folder.
+    #[test]
+    fn a_dialogs_folder_is_drawn_with_the_icon_it_was_given() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let folder = tmp.path().join("l'été");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join(skwir_core::folder_icon::FILE), "folder-music").unwrap();
+        let stat = skwir_core::fs::stat_path(&folder).unwrap();
+        let cancel = skwir_core::CancelToken::new();
+        assert_eq!(
+            Pictured::read(&app, &stat, &folder, &cancel),
+            Pictured::of(&stat, &folder),
+            "none answers"
+        );
+        app.fields.register("test-icons", Arc::new(GivenIcon));
+        let read = Pictured::read(&app, &stat, &folder, &cancel);
+        assert_eq!(read.want, Want::Place(Arc::from("folder-music")));
+        assert_eq!(read.folder, None, "its own icon before its place's");
+    }
+
+    /// A picture an icon names by its path is the file at that path,
+    /// whatever its name says it is (a JPEG Dolphin was given, a name in
+    /// capitals), read once and held drawn within the largest side, then
+    /// drawn from memory at each side; what is no picture, no file, or
+    /// nothing at all is not, and a place's is then a folder.
+    #[test]
+    fn a_picture_named_by_its_path_is_read_once_and_drawn_from_memory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let photo = tmp.path().join("Cat Photo.JPG");
+        image::RgbImage::from_pixel(600, 300, image::Rgb([200, 30, 30]))
+            .save_with_format(&photo, image::ImageFormat::Jpeg)
+            .unwrap();
+        // A PNG of that stem beside it is not what is drawn.
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 0, 255]))
+            .save(tmp.path().join("Cat Photo.png"))
+            .unwrap();
+        let named = photo.to_str().unwrap();
+        assert!(super::read_picture(&app, &photo));
+        let held = super::held(&photo).unwrap();
+        assert_eq!((held.width, held.height), (256, 128), "held within 256");
+        let place = Want::Place(Arc::from(named));
+        assert_eq!(
+            super::resolve(&place, 48),
+            Some(Pic::Picture(Path::new(named).into()))
+        );
+        let small = super::held_within(&held, 32).unwrap();
+        assert_eq!((small.width, small.height), (32, 16), "shrunk to its side");
+        let large = super::held_within(&held, 512).unwrap();
+        assert_eq!((large.width, large.height), (256, 128), "never enlarged");
+
+        let text = tmp.path().join("not a picture.png");
+        std::fs::write(&text, "hello").unwrap();
+        let gone = tmp.path().join("gone.svg");
+        // A folder named as a picture: no regular file (as a pipe or a
+        // device is not, which core's `read_regular` refuses unopened).
+        let folder = tmp.path().join("folder.png");
+        std::fs::create_dir(&folder).unwrap();
+        for path in [text, gone, folder] {
+            assert!(!super::read_picture(&app, &path), "{}", path.display());
+            let name = path.to_str().unwrap();
+            assert_eq!(
+                super::resolve(&Want::Place(Arc::from(name)), 48),
+                super::resolve(&Want::Folder, 48),
+                "a place's is a folder"
+            );
+            assert!(!matches!(
+                super::resolve(&Want::Named(name.to_owned()), 48),
+                Some(Pic::Picture(_))
+            ));
+        }
     }
 }
