@@ -416,6 +416,9 @@ impl Section {
 #[derive(Debug)]
 pub(super) struct ThemeNames {
     names: Arc<[Box<str>]>,
+    /// What `icons::names` gave, held as long as these are, which it
+    /// keeps from memory while held (a `Weak`), names left out or not.
+    _given: Arc<[Box<str>]>,
     /// Every name folded, one after the other, and where each ends.
     folded: String,
     ends: Box<[usize]>,
@@ -425,6 +428,7 @@ impl ThemeNames {
     /// `names` and their folded forms: a few milliseconds for a large
     /// theme's tens of thousands, a worker's.
     pub(super) fn of(names: Arc<[Box<str>]>) -> Self {
+        let given = Arc::clone(&names);
         // A name `registry::Icon` would not keep is no choice: chosen, it
         // would be refused (a space in it, a letter beyond ASCII).
         let kept =
@@ -448,6 +452,7 @@ impl ThemeNames {
             .collect();
         ThemeNames {
             names,
+            _given: given,
             folded,
             ends,
         }
@@ -525,6 +530,21 @@ impl Cells {
     /// The theme's names arrived: the next `refilter` offers them.
     pub(super) fn set_theme(&mut self, theme: Arc<ThemeNames>) {
         self.theme = Some(theme);
+    }
+
+    /// The theme's names arrived as `typed` stands: offered, and `held`
+    /// (what the field holds, unless the keys moved or typed since the grid
+    /// unfolded) highlighted where it is among them, a theme's icon now
+    /// found. Whether it is.
+    pub(super) fn arrived(
+        &mut self,
+        theme: Arc<ThemeNames>,
+        typed: &str,
+        held: Option<&str>,
+    ) -> bool {
+        self.set_theme(theme);
+        self.refilter(typed);
+        held.is_some_and(|held| self.highlight_named(held))
     }
 
     /// How many cells are shown, none's included.
@@ -887,6 +907,46 @@ mod tests {
         assert_eq!(grid.highlighted, 0);
         assert!(!grid.highlight_named("theme:absent"));
         assert!(!grid.highlight_named("a b"));
+    }
+
+    /// The theme's names arriving highlight the icon the field holds,
+    /// unless the keys moved since (`held` none): the highlight stays.
+    #[test]
+    fn the_icon_held_is_highlighted_as_the_names_arrive() {
+        let mut grid = Cells::default();
+        grid.refilter("");
+        assert!(grid.arrived(theme(&["folder", "gimp"]), "", Some("theme:gimp")));
+        assert_eq!(
+            grid.cell(grid.highlighted),
+            Some(Cell::Theme("gimp".into()))
+        );
+
+        let mut grid = Cells::default();
+        grid.refilter("");
+        grid.across(2);
+        let was = grid.cell(grid.highlighted);
+        assert!(!grid.arrived(theme(&["folder", "gimp"]), "", None), "moved");
+        assert_eq!(grid.cell(grid.highlighted), was);
+
+        let mut grid = Cells::default();
+        grid.refilter("fold");
+        assert!(
+            !grid.arrived(theme(&["folder", "gimp"]), "fold", Some("theme:gimp")),
+            "not shown"
+        );
+    }
+
+    /// Names left out of what `icons::names` gave keep it held: its memory
+    /// of them lives as long as the grid's.
+    #[test]
+    fn the_names_given_are_held_with_those_kept() {
+        let given: Arc<[Box<str>]> = ["kept", "with space"].map(Box::from).into();
+        let weak = Arc::downgrade(&given);
+        let names = ThemeNames::of(given);
+        assert!(weak.upgrade().is_some());
+        assert_eq!(names.len(), 1);
+        drop(names);
+        assert!(weak.upgrade().is_none());
     }
 
     /// Every icon offered is one Skwir draws, named, once.

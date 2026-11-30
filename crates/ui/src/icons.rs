@@ -1385,13 +1385,24 @@ pub fn element_on_ground(
     let path = Arc::clone(path);
     img(ImageSource::Custom(Arc::new(
         move |window: &mut Window, cx: &mut gpui::App| {
-            let on = window.element_ink() == Some(selection_text);
-            scheme_image(&path, size, if on { chosen } else { ink }, window, cx)
+            let ink = ink_on(window.element_ink(), selection_text, ink, chosen);
+            scheme_image(&path, size, ink, window, cx)
         },
     )))
     .size(px(size))
     .flex_none()
     .into_any_element()
+}
+
+/// The ink a picture is drawn in where it is painted in `ground_ink` (the
+/// ground's, `Window::element_ink`): `chosen` on the selection's ground
+/// (`selection_text` its ink), else `ink`.
+fn ink_on(ground_ink: Option<Hsla>, selection_text: Hsla, ink: Ink, chosen: Ink) -> Ink {
+    if ground_ink == Some(selection_text) {
+        chosen
+    } else {
+        ink
+    }
 }
 
 /// An icon in KDE's color scheme `size` px wide in `ink`, as it is painted
@@ -2342,6 +2353,22 @@ mod tests {
     }
 
     type ApartKeyOf = (Want, u16, u32, Ink);
+
+    /// A picture painted on the selection's ground takes the chosen ink,
+    /// anywhere else (no ground, another's) its own.
+    #[test]
+    fn a_picture_on_the_chosen_ground_takes_its_ink() {
+        let selection_text: gpui::Hsla = gpui::rgb(0x0a_2a_6b).into();
+        let other: gpui::Hsla = gpui::rgb(0x66_66_66).into();
+        let chosen = Ink {
+            text: [10, 42, 107, 255],
+            ..ink()
+        };
+        let ink_on = |ground| super::ink_on(ground, selection_text, ink(), chosen);
+        assert_eq!(ink_on(Some(selection_text)), chosen);
+        assert_eq!(ink_on(None), ink());
+        assert_eq!(ink_on(Some(other)), ink());
+    }
 
     /// The menus' named icons are found again only when what they name
     /// changes, or once forgotten (an icon arrived, the theme changed):

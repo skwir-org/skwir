@@ -1115,10 +1115,9 @@ impl Shell {
             return;
         };
         if let Some(names) = grid.reading.take() {
-            grid.cells.set_theme(names);
             let typed = grid.filter.read(cx).text().to_owned();
-            grid.refilter(&typed);
-            if !grid.moved && grid.cells.highlight_named(&grid.held) {
+            let held = (!grid.moved).then_some(grid.held.as_str());
+            if grid.cells.arrived(names, &typed, held) {
                 grid.scroll.scroll_to_item(
                     grid.cells.line_of(grid.cells.highlighted),
                     gpui::ScrollStrategy::Center,
@@ -1257,8 +1256,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// A key on the grid (not its filter): Enter chooses; what is typed,
-    /// and Backspace, go to the filter, which the keyboard stays off.
+    /// A key on the grid (not its filter): Enter chooses, Home and End
+    /// reach its ends; what is typed, and Backspace, go to the filter,
+    /// which the keyboard stays off.
     fn form_icon_key(
         &mut self,
         event: &gpui::KeyDownEvent,
@@ -1279,6 +1279,19 @@ impl Shell {
         let filter = grid.filter.clone();
         match keystroke.key.as_str() {
             "enter" => self.form_icon_choose(None, window, cx),
+            // The first cell (none) and the last, as a list's ends.
+            "home" | "end" => {
+                let last = keystroke.key == "end";
+                self.form_icons_move(
+                    if last {
+                        ListMove::Last
+                    } else {
+                        ListMove::First
+                    },
+                    window,
+                    cx,
+                );
+            }
             "backspace" => {
                 filter.update(cx, |input, cx| {
                     let mut text = input.text().to_owned();
