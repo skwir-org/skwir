@@ -406,6 +406,20 @@ impl Locale {
     }
 }
 
+/// Of `translations`, each a value by the language a desktop entry's key
+/// (`Name[fr]`, `Name[zh_TW]`, `Name[sr@latin]`) or an `xml:lang` names,
+/// the one for the first of the user's languages that has one
+/// (`skwir_core::locale::preferred`), by script and region as an
+/// application's name is chosen; `None` where none is theirs: the
+/// untranslated value, English's, is shown. What other file managers'
+/// actions are called (a Dolphin service menu's, Thunar's).
+pub fn translated<'a>(translations: &[(&str, &'a str)]) -> Option<&'a str> {
+    if translations.is_empty() {
+        return None;
+    }
+    Locale::from_languages(&skwir_core::locale::preferred()).chosen(translations)
+}
+
 /// The BCP 47 tag of a language as a desktop entry's key or the type
 /// database's `xml:lang` names it: POSIX (`zh_TW` as `zh-TW`, `sr@latin`
 /// as `sr-Latn`, `ca@valencia` as `ca-valencia`, `pt_BR` as `pt-BR`) or a
