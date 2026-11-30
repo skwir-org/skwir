@@ -6194,6 +6194,10 @@ pub struct Workspace {
     /// The windows, the one used last at the end: who comes next when the
     /// active window closes (`remove_window_at`).
     used: Vec<WindowId>,
+    /// How many times one of the user's own windows was made the active
+    /// one (`own_uses`): a dialog's window tells by it whether one was
+    /// used since it last had the focus (ADR-157).
+    own_uses: u64,
     next_id: u32,
     next_tab: u32,
     next_window: u32,
@@ -6383,6 +6387,7 @@ impl Default for Workspace {
             windows: Vec::new(),
             active_window: 0,
             used: Vec::new(),
+            own_uses: 0,
             next_id: 0,
             next_tab: 0,
             next_window: 0,
@@ -6935,6 +6940,9 @@ impl Workspace {
     /// Window `i` is the one in use now.
     fn make_active(&mut self, i: usize) {
         self.active_window = i;
+        if self.windows[i].is_own() {
+            self.own_uses += 1;
+        }
         let id = self.windows[i].id;
         self.used.retain(|used| *used != id);
         self.used.push(id);
@@ -7147,6 +7155,13 @@ impl Workspace {
     /// among those up is the first of them it has.
     pub fn windows_by_use(&self) -> impl Iterator<Item = WindowId> + '_ {
         self.used.iter().rev().copied()
+    }
+
+    /// How many times one of the user's own windows was made the active
+    /// one: what a dialog's window compares to tell whether the user went
+    /// to one of their windows since it last had the focus (ADR-157).
+    pub fn own_uses(&self) -> u64 {
+        self.own_uses
     }
 
     /// Where the active window is: the one used last; for a call from

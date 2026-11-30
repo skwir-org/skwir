@@ -152,6 +152,9 @@ pub const QUICK_FILTERS_FORMER_KEY: &str = "ui.quick_filters";
 const NARROW_FOLDERS_FORMER_KEY: &str = "ui.narrow_folders";
 /// Whether the tabs are listed for a window that has only one tab.
 pub const SINGLE_TAB_KEY: &str = "ui.single_tab";
+/// Whether a dialog's window follows the user to the folder of the window
+/// they went to meanwhile (ADR-157).
+pub const DIALOG_FOLLOWS_KEY: &str = "ui.dialog_follows";
 /// Where a folder another program opens in Skwir goes while Skwir runs
 /// (ADR-122): `window` (the default) or `tab`.
 pub const LAUNCH_OPENS_KEY: &str = "ui.launch_opens";

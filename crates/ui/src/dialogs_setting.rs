@@ -111,6 +111,30 @@ fn register_with(app: &App, places: Where) {
         // other programs see (ADR-141, 10; ADR-072).
         .essential(),
     );
+    // Beside it, what Skwir's dialogs do once the user went to one of
+    // their windows (ADR-157); off unless asked.
+    app.settings.declare(
+        SettingSpec::toggle(
+            crate::settings::DIALOG_FOLLOWS_KEY,
+            words!(
+                settings_dialog_follows = "Dialogs follow your windows",
+                note = "A setting's title on the General page, under Open and save dialogs."
+            ),
+            (
+                words!(
+                    settings_dialog_follows_description = "When you come back to an Open or Save dialog from one of Skwir's windows, the dialog goes to that window's folder, if you did nothing in it yet.",
+                    note = "Open and Save are what programs call their dialogs for choosing a file."
+                ),
+                words!(
+                    settings_dialog_follows_description_more = "Back goes to where the dialog was. Ctrl+G goes there whether this is on or off.",
+                    note = "What a setting's description says after its first sentence, in its tooltip. Ctrl+G is a key; Back is a command's name."
+                ),
+            ),
+            false,
+        )
+        .page(skwir_core::settings::page::GENERAL)
+        .section(skwir_core::settings::section::STARTUP),
+    );
     let listed = Arc::clone(&row);
     app.commands
         .register::<NoArgs, _>(

@@ -763,7 +763,7 @@ impl Shell {
     /// those this window offers alone (not the Trash, ADR-144, 3). Read
     /// once a change of them (`arranged_places`'s `TabsRead`), never at
     /// each frame.
-    fn tab_locations(&self) -> Vec<Location> {
+    pub(crate) fn tab_locations(&self) -> Vec<Location> {
         let shown: Vec<Location> = {
             let ws = self.app.workspace.read();
             ws.tabs_by_use(skwir_core::workspace::WindowTabs::is_own)

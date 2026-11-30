@@ -1556,6 +1556,7 @@ const NOT_IN_VIEWER: &[&str] = &[
     "ui.activity_earlier",
     "ui.chooser_accept",
     "ui.chooser_cancel",
+    "ui.chooser_last_window",
     "ui.chooser_filter",
     "ui.chooser_choice",
     "ui.media_play",
@@ -2531,6 +2532,14 @@ pub fn declare_all(app: &App) {
         words!(commands_chooser_cancel = "Cancel the dialog"),
         words!(
             commands_chooser_cancel_description = "In a window answering another program's Open or Save dialog: choose nothing, and close the window"
+        ),
+    );
+    none(
+        Topic::Window,
+        "ui.chooser_last_window",
+        words!(commands_chooser_last_window = "Go to the last window's folder"),
+        words!(
+            commands_chooser_last_window_description = "In a window answering another program's Open or Save dialog: go to the folder of the window used last, the first of Skwir Tabs in the sidebar; Back goes to where it was"
         ),
     );
     // What Escape does first in a dialog's window while a name is typed to

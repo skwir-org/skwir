@@ -1560,6 +1560,17 @@ or a picture, drawn in every view and in the sidebar's places; the
 through `App::fields`. Linux's alone for now. Built on Linux; see the
 status log.
 
+## A dialog goes to the folder of your window (ADR-157, 2026-11-29)
+
+Asked in skwir-org/skwir#21 (a dialog that comes to where the user just
+was in Skwir), on the design given there. Ctrl+G in a dialog's window
+goes to the folder of the window used last, the first of Skwir Tabs; a
+setting, off by default (`ui.dialog_follows`, beside Open and save
+dialogs), lets the dialog go there by itself as it gets the focus, where
+one of the user's windows was used since it last got it and nothing was
+done in it since it was put where it is. Built on Linux, checked in a
+headless compositor; see the status log.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1574,6 +1585,13 @@ users ask; a row in Properties; `just check-cross` (not run here: no
 cross targets installed); the views showing an icon taken away by a
 plugin turned off before the folder is read again (as every metadata
 provider's fields, until F5).
+
+**A dialog goes to the folder of your window** (ADR-157, built
+2026-11-29): checked on Linux in a headless Umbriel. Left: the setting
+turned off seen in a window (its test is the setting read, not a
+window's); a filter typed stopping the switch, not tried in a window; a
+Save dialog whose program filled in a file selected, not tried; macOS and
+Windows have no such dialogs (ADR-141, 11).
 
 **The folders in the sidebar** (ADR-154, ADR-155, built 2026-11-29).
 Left: in a section, the roots in the sidebar's order of their places (a

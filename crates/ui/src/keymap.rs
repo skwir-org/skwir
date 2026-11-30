@@ -788,6 +788,14 @@ const BUILTIN_ARGS: &[(&str, &str, &str, Option<&str>)] = &[
     // root says `choosing` too. After Ctrl+Q's Quit, which it wins over
     // there, and after Escape, which the Cancel button names.
     ("secondary-q", "ui.chooser_cancel", "{}", Some("choosing")),
+    // Ctrl+G there goes to the folder of the window used last (ADR-157),
+    // as other desktops' dialogs go to a file manager's.
+    (
+        "secondary-g",
+        "ui.chooser_last_window",
+        "{}",
+        Some("choosing"),
+    ),
     // A pane filtered by name shows everything again before Escape
     // deselects (`select_none`, the plugins' binding).
     ("escape", "filter", "{}", Some("pane filtered")),
@@ -4174,6 +4182,50 @@ mod tests {
         for place in [pane, super::ADDRESS, super::SIDEBAR] {
             assert_eq!(run(root, place).as_deref(), Some("ui.quit"), "{place}");
         }
+    }
+
+    /// Ctrl+G in a dialog's window, wherever the keyboard is there, goes to
+    /// the folder of the window used last (ADR-157); elsewhere it does
+    /// nothing of the dialogs'.
+    #[test]
+    fn ctrl_g_in_a_dialog_goes_to_the_last_window_s_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let run = |root: &str, place: &str| -> Option<String> {
+            let stack = [
+                gpui::KeyContext::parse(root).unwrap(),
+                gpui::KeyContext::parse(place).unwrap(),
+            ];
+            let stroke = super::parse_keystroke("secondary-g").unwrap();
+            let (found, _) = keymap.bindings_for_input(&[stroke], &stack);
+            found.first().map(|binding| {
+                let run = binding
+                    .action()
+                    .as_any()
+                    .downcast_ref::<super::RunCommand>();
+                run.expect("a command").name.clone()
+            })
+        };
+        let (root, pane) = (super::ROOT, super::PANE);
+        let dialog = format!("{root} choosing");
+        for place in [
+            format!("{pane} choosing"),
+            super::ADDRESS.to_owned(),
+            super::SIDEBAR.to_owned(),
+        ] {
+            assert_eq!(
+                run(&dialog, &place).as_deref(),
+                Some("ui.chooser_last_window"),
+                "{place}"
+            );
+        }
+        assert_ne!(
+            run(root, pane).as_deref(),
+            Some("ui.chooser_last_window"),
+            "not in the user's own windows"
+        );
     }
 
     /// The arrows go to what has the keyboard in a preview, deepest first,
