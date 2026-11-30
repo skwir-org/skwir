@@ -175,7 +175,7 @@ pub enum Pic {
     /// application's): read once, in its path's lane, and held drawn
     /// (`read_picture`), then drawn from memory at each side, never read
     /// where it is drawn.
-    Picture(Arc<Path>),
+    Picture(Arc<Picture>),
 }
 
 impl Pic {
@@ -402,68 +402,230 @@ fn leads_to(e: &Entry) -> Option<&Path> {
 /// drawn within: the largest an icon is rasterized at (`RASTER_SIDES`).
 const PICTURE_HELD: u32 = RASTER_SIDES[RASTER_SIDES.len() - 1];
 
-/// A picture held drawn (`Pic::Picture`), straight RGBA.
-struct Held {
+/// The file a picture was read from, as it was then: what its pixels
+/// depend on, so one replaced (a better scan saved over it) is read again
+/// once let go of, and drawn anew (`Picture`'s identity).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Stamp {
+    file: Option<skwir_core::FileId>,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+/// A picture an icon names by its path, read and held drawn
+/// (`read_picture`): the file read, as it was, and its pixels within
+/// `PICTURE_HELD`, straight RGBA. Two are one where they are of one file
+/// as it was: what keys what GPUI rasterized of it (`SizedPicture`).
+pub struct Picture {
+    path: Arc<Path>,
+    stamp: Stamp,
     width: u32,
     height: u32,
     rgba: Arc<[u8]>,
 }
 
-/// The pictures icons name by their paths, each read once and held drawn
-/// within `PICTURE_HELD` (256 KiB at most each), for the program's life:
-/// as many as the pictures named, a folder's own or an application's.
-fn pictures() -> &'static Mutex<HashMap<PathBuf, Arc<Held>>> {
-    static PICTURES: std::sync::OnceLock<Mutex<HashMap<PathBuf, Arc<Held>>>> =
+impl Picture {
+    /// What it weighs held: its pixels.
+    fn bytes(&self) -> usize {
+        self.rgba.len()
+    }
+}
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path && self.stamp == other.stamp
+    }
+}
+
+impl Eq for Picture {}
+
+impl std::hash::Hash for Picture {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.path.hash(state);
+        self.stamp.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Picture")
+            .field("path", &self.path)
+            .field("stamp", &self.stamp)
+            .field("side", &(self.width, self.height))
+            .finish_non_exhaustive()
+    }
+}
+
+/// How many bytes of pictures named by their paths a window keeps beyond
+/// what the last two frames drew (`Pictures`): a library of covers
+/// scrolled through keeps no more, each 256 KiB at most.
+const PICTURES_KEPT: usize = 32 << 20;
+
+/// What an answer that there is no picture weighs (`Pictures`): what
+/// names it, about.
+const NO_PICTURE: usize = 256;
+
+/// The pictures named by their paths a window drew (`Pic::Picture`, or
+/// none where there is none to read), by the path named, the most recent
+/// kept within a budget of bytes, as files' own icons are (`OwnIcons`):
+/// what this frame and the one before drew never let go of. What is let
+/// go waits for the next frame to begin and is given back then (`let_go`):
+/// drawn again, it is read again, and found replaced if it was.
+struct Pictures {
+    lru: skwir_core::lru::ByteLru<PathBuf, Seen>,
+    retired: Vec<Arc<Picture>>,
+    /// The recency clock when this frame and the one before began.
+    frame: u64,
+    before: u64,
+}
+
+impl Default for Pictures {
+    fn default() -> Self {
+        Pictures::within(PICTURES_KEPT)
+    }
+}
+
+impl Pictures {
+    fn within(budget: usize) -> Self {
+        Pictures {
+            lru: skwir_core::lru::ByteLru::new(budget),
+            retired: Vec::new(),
+            frame: 0,
+            before: 0,
+        }
+    }
+
+    /// What was read of `name`, now drawn: kept this frame and the next.
+    fn drawn(&mut self, name: &Path) -> Option<Seen> {
+        self.lru.get(&name.to_path_buf()).cloned()
+    }
+
+    /// What was read of `name`; what that lets go of waits for the next
+    /// frame (`begin_frame`).
+    fn read(&mut self, name: PathBuf, picture: Option<Arc<Picture>>) {
+        let bytes = picture
+            .as_ref()
+            .map_or(NO_PICTURE, |picture| picture.bytes());
+        let seen = picture.map_or(Seen::Nothing, Seen::Read);
+        let gone = self
+            .lru
+            .insert_keeping(name, seen, bytes, self.before.max(1));
+        self.retired
+            .extend(gone.into_iter().filter_map(|seen| match seen {
+                Seen::Read(picture) => Some(picture),
+                Seen::Nothing => None,
+            }));
+    }
+
+    /// A frame begins: what was let go since, and from now on what this
+    /// frame draws is kept too.
+    fn begin_frame(&mut self) -> Vec<Arc<Picture>> {
+        self.before = self.frame;
+        self.frame = self.lru.now() + 1;
+        std::mem::take(&mut self.retired)
+    }
+}
+
+/// What was read of a picture named by its path (`Pictures`).
+#[derive(Clone)]
+enum Seen {
+    Read(Arc<Picture>),
+    /// None to read there: not drawn, and read again only once let go of.
+    Nothing,
+}
+
+/// A picture asked of a worker (`IconCache::request`): its job, dropped
+/// once no frame drew what it names (`IconCache::begin_frame`), and the
+/// last frame that did.
+struct Reading {
+    cancel: skwir_core::CancelToken,
+    drawn: u64,
+}
+
+/// The pictures held by some window, by the path that names them: what
+/// another window draws at once, and a picture leaving the window
+/// (`IconPixels`) is drawn from. Weakly: a window lets go of its own.
+fn alive() -> &'static Mutex<HashMap<PathBuf, Weak<Picture>>> {
+    static ALIVE: std::sync::OnceLock<Mutex<HashMap<PathBuf, Weak<Picture>>>> =
         std::sync::OnceLock::new();
-    PICTURES.get_or_init(Mutex::default)
+    ALIVE.get_or_init(Mutex::default)
 }
 
-/// The picture at `path`, if it was read. Never blocks.
-fn held(path: &Path) -> Option<Arc<Held>> {
-    pictures().lock().ok()?.get(path).cloned()
+/// The picture `name` names, if a window holds it. Never blocks.
+fn held(name: &Path) -> Option<Arc<Picture>> {
+    alive().lock().ok()?.get(name)?.upgrade()
 }
 
-/// Read the picture an icon names by its `path` and hold it drawn
-/// (`pictures`): where `path`'s lane runs (`IconCache::request`), as a
-/// server that stopped answering waits for good (ADR-077). Only a regular
-/// file, never a pipe or a device (which would wait or act), of at most a
-/// preview's bytes and a picture's pixels (`inspection::picture`'s
-/// bounds), whatever its name says it is; on a remote, only where its
-/// thumbnails are made unasked (`App::shows_thumbnail`). Whether it is
-/// held.
-fn read_picture(app: &App, path: &Path) -> bool {
+/// The lane pictures of this machine are read in: a few at once, so a
+/// folder of covers, a sleeping disk or large pictures take few workers
+/// and little memory (`inspection::picture`'s bound, each) at a time. A
+/// remote's are read in its own lane.
+const PICTURES_LANE: skwir_core::scheduler::Lane =
+    skwir_core::scheduler::Lane::keyed(u64::from_be_bytes(*b"pictures"));
+
+/// Where the picture `name` names is read (`read_picture`).
+fn picture_lane(name: &Path) -> skwir_core::scheduler::Lane {
+    let lane = skwir_core::fs::reach::lane(name);
+    if lane.is_shared() {
+        PICTURES_LANE
+    } else {
+        lane
+    }
+}
+
+/// Read the picture an icon names by its path `name`, held drawn
+/// (`Picture`): in its lane (`picture_lane`), as a server that stopped
+/// answering waits for good (ADR-077). On a remote, only where its
+/// thumbnails are made unasked (`App::shows_thumbnail`), asked before
+/// anything is read there. Only a regular file, never a pipe or a device
+/// (which would wait or act), of at most a preview's bytes and a
+/// picture's pixels (`inspection::picture`'s bounds), whatever its name
+/// says it is. A name without an extension, as a desktop entry may write
+/// one, is the file of that name with an icon's extension beside it
+/// (`icons::lookup`), read as any picture is.
+fn read_picture(app: &App, name: &Path) -> Option<Arc<Picture>> {
     use skwir_platform::inspection;
-    if held(path).is_some() {
-        return true;
+    if !app.shows_thumbnail(name, Some(0)) {
+        return None;
     }
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
+    let path = if name.extension().is_none() && !name.is_file() {
+        icons::lookup(
+            name.to_str()?,
+            u16::try_from(PICTURE_HELD).unwrap_or(u16::MAX),
+        )?
+    } else {
+        name.to_path_buf()
     };
-    if !meta.is_file() || !app.shows_thumbnail(path, Some(meta.len())) {
-        return false;
+    let meta = std::fs::metadata(&path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)?;
+    if !app.shows_thumbnail(&path, Some(meta.len())) {
+        return None;
     }
+    let stamp = Stamp {
+        file: skwir_core::fs::stat::identity(&path, &meta),
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    };
     let limit = inspection::limits::BINARY_INPUT as u64;
-    let Ok(bytes) = skwir_core::fs::file::read_regular(path, limit) else {
-        return false;
-    };
-    let Ok(drawn) = inspection::picture(&bytes, PICTURE_HELD) else {
-        return false;
-    };
-    if let Ok(mut pictures) = pictures().lock() {
-        pictures.insert(
-            path.to_path_buf(),
-            Arc::new(Held {
-                width: drawn.width,
-                height: drawn.height,
-                rgba: drawn.rgba.into(),
-            }),
-        );
+    let bytes = skwir_core::fs::file::read_regular(&path, limit).ok()?;
+    let drawn = inspection::picture(&bytes, PICTURE_HELD).ok()?;
+    let picture = Arc::new(Picture {
+        path: path.into(),
+        stamp,
+        width: drawn.width,
+        height: drawn.height,
+        rgba: drawn.rgba.into(),
+    });
+    if let Ok(mut alive) = alive().lock() {
+        alive.retain(|_, picture| picture.strong_count() > 0);
+        alive.insert(name.to_path_buf(), Arc::downgrade(&picture));
     }
-    true
+    Some(picture)
 }
 
 /// `held` drawn within `side` pixels: shrunk to it, never enlarged.
-fn held_within(held: &Held, side: u32) -> Option<skwir_platform::inspection::Decoded> {
+fn held_within(held: &Picture, side: u32) -> Option<skwir_platform::inspection::Decoded> {
     let own = (held.width, held.height);
     let longer = held.width.max(held.height).max(1);
     if longer <= side {
@@ -554,22 +716,13 @@ impl Want {
 fn resolve(want: &Want, size: u16) -> Option<Pic> {
     let system = |icon: SystemIcon| Some(Pic::System(Arc::new(icon)));
     let theme = |path: Option<PathBuf>| path.map(Pic::of_theme);
-    // A picture by its path: as it was read (`read_picture`), never read
-    // here. One without an extension, as a desktop entry may name it, is
-    // the file of that name with an icon's extension (`icons::lookup`); a
-    // place's that is not there, or could not be read, is a folder.
-    if let Some(path) = want.picture() {
-        if held(path).is_some() {
-            return Some(Pic::Picture(path.into()));
-        }
-        let named = path
-            .extension()
-            .is_none()
-            .then(|| path.to_str().and_then(|name| lookup_named(name, size)))
-            .flatten();
-        return match want {
-            Want::Place(_) => theme(named).or_else(|| resolve(&Want::Folder, size)),
-            _ => theme(named),
+    // A picture by its path: as a window holds it (`read_picture`), never
+    // read here; a place's that is not held is a folder.
+    if let Some(name) = want.picture() {
+        return match (held(name), want) {
+            (Some(picture), _) => Some(Pic::Picture(picture)),
+            (None, Want::Place(_)) => resolve(&Want::Folder, size),
+            (None, _) => None,
         };
     }
     match want {
@@ -623,6 +776,14 @@ pub struct IconCache {
     own: OwnIcons,
     /// What a picker of icons drew of the theme's (`element_apart`).
     apart: Apart,
+    /// The pictures named by their paths, the most drawn lately, those
+    /// missed to ask (`request`), those being read, and their answers.
+    pictures: Pictures,
+    pictures_wanted: HashSet<PathBuf>,
+    reading: HashMap<PathBuf, Reading>,
+    pictures_read: Arc<Mutex<Vec<(PathBuf, Option<Arc<Picture>>)>>>,
+    /// Frames begun: what a read is dropped by (`Reading::drawn`).
+    frames: u64,
     /// The places that are folders, and the places' revision they were
     /// read at (`follow_places`).
     places: PlaceIcons,
@@ -765,6 +926,8 @@ pub struct LetGo {
     own: Vec<SystemIcon>,
     /// A picker's pictures, as they were rasterized for it alone.
     apart: Vec<ApartSource>,
+    /// Pictures named by their paths (`Pictures`).
+    pictures: Vec<Arc<Picture>>,
 }
 
 /// The pictures drawn of files' own icons (`SystemPicture`), by icon and
@@ -781,6 +944,7 @@ fn own_drawn() -> &'static Mutex<HashMap<(SystemIcon, u32), Weak<RenderImage>>> 
 /// every side it was drawn at. What a picker drew apart too (`let_go_apart`).
 pub fn let_go(icons: LetGo, window: &mut Window, cx: &mut gpui::App) {
     let_go_apart(icons.apart, window, cx);
+    let_go_pictures(icons.pictures, window, cx);
     let icons = icons.own;
     if icons.is_empty() {
         return;
@@ -800,6 +964,43 @@ pub fn let_go(icons: LetGo, window: &mut Window, cx: &mut gpui::App) {
     };
     for (icon, side, image) in drawn {
         cx.remove_asset::<SystemPicture>(&(Arc::new(icon), side));
+        if let Some(image) = image {
+            cx.drop_image(image, Some(&mut *window));
+        }
+    }
+}
+
+/// What GPUI rasterized of pictures named by their paths (`SizedPicture`),
+/// by picture and side, as long as it keeps them: what `let_go_pictures`
+/// gives back.
+fn pictures_drawn() -> &'static Mutex<HashMap<(Arc<Picture>, u32), Weak<RenderImage>>> {
+    static DRAWN: std::sync::OnceLock<Mutex<HashMap<(Arc<Picture>, u32), Weak<RenderImage>>>> =
+        std::sync::OnceLock::new();
+    DRAWN.get_or_init(Mutex::default)
+}
+
+/// Give back what the window drew of the pictures named by their paths it
+/// let go of (`Pictures`): what GPUI's asset cache keeps of each at every
+/// side it was rasterized at, and its texture in the atlas.
+fn let_go_pictures(pictures: Vec<Arc<Picture>>, window: &mut Window, cx: &mut gpui::App) {
+    if pictures.is_empty() {
+        return;
+    }
+    let drawn: Vec<((Arc<Picture>, u32), Option<Arc<RenderImage>>)> = {
+        let Ok(mut kept) = pictures_drawn().lock() else {
+            return;
+        };
+        pictures
+            .into_iter()
+            .flat_map(|picture| RASTER_SIDES.map(|side| (Arc::clone(&picture), side)))
+            .filter_map(|key| {
+                let image = kept.remove(&key)?;
+                Some((key, image.upgrade()))
+            })
+            .collect()
+    };
+    for (key, image) in drawn {
+        cx.remove_asset::<SizedPicture>(&key);
         if let Some(image) = image {
             cx.drop_image(image, Some(&mut *window));
         }
@@ -914,12 +1115,25 @@ impl IconCache {
                 known.remove(want);
             }
         }
+        // A picture asked of a worker that neither this frame nor the one
+        // before drew (scrolled past) is not read: its job, still queued,
+        // never runs, and an answer on its way is left out (`absorb`).
+        self.frames += 1;
+        let frames = self.frames;
+        self.reading.retain(|_, reading| {
+            let drawn = frames - reading.drawn <= 2;
+            if !drawn {
+                reading.cancel.cancel();
+            }
+            drawn
+        });
         LetGo {
             own: self.own.begin_frame(),
             apart: apart
                 .into_iter()
                 .map(|((_, _, side, ink), pic)| (pic, side, ink, owner))
                 .collect(),
+            pictures: self.pictures.begin_frame(),
         }
     }
 
@@ -987,6 +1201,9 @@ impl IconCache {
     }
 
     fn lookup(&mut self, want: Want, size: u16) -> Option<Pic> {
+        if let Some(name) = want.picture() {
+            return self.picture(&want, name, size);
+        }
         // A file's own icon is kept while drawn lately; one let go is
         // forgotten here too, and asked again if drawn again.
         if let Want::System(icon @ SystemIcon::Path(_)) = &want {
@@ -1032,6 +1249,39 @@ impl IconCache {
             .or_default()
             .insert(want, found.clone());
         found
+    }
+
+    /// The picture `want` names by its path `name`, whatever the size: as
+    /// this window read it, or another holds it; else asked of a worker
+    /// (`request`), meanwhile none, and a place's a folder (as it stays
+    /// where there is none to read).
+    fn picture(&mut self, want: &Want, name: &Path, size: u16) -> Option<Pic> {
+        let found = match self.pictures.drawn(name) {
+            Some(Seen::Read(picture)) => Some(picture),
+            Some(Seen::Nothing) => None,
+            None => self.picture_missed(name),
+        };
+        match found {
+            Some(picture) => Some(Pic::Picture(picture)),
+            None if matches!(want, Want::Place(_)) => self.lookup(Want::Folder, size),
+            None => None,
+        }
+    }
+
+    /// The picture `name` names, not read in this window: as another
+    /// holds it, else asked of a worker (`request`) unless it is already.
+    fn picture_missed(&mut self, name: &Path) -> Option<Arc<Picture>> {
+        if let Some(picture) = held(name) {
+            self.pictures
+                .read(name.to_path_buf(), Some(Arc::clone(&picture)));
+            return Some(picture);
+        }
+        if let Some(reading) = self.reading.get_mut(name) {
+            reading.drawn = self.frames;
+        } else {
+            self.pictures_wanted.insert(name.to_path_buf());
+        }
+        None
     }
 
     /// An icon by the name the desktop's themes give it (`user-home`,
@@ -1097,53 +1347,17 @@ impl IconCache {
     /// a hundred milliseconds or more: each shows as it is found, not with
     /// the last). Call after drawing.
     pub fn request(&mut self, app: &Arc<App>) {
-        if self.wanted.is_empty() {
+        if self.wanted.is_empty() && self.pictures_wanted.is_empty() {
             return;
         }
+        self.request_pictures(app);
         let wanted: Vec<(Want, u16)> = self.wanted.drain().collect();
-        // In flight: read as no icon until the answer, and not asked again;
-        // a place's picture as a folder meanwhile, which it stays where
-        // the picture cannot be read.
+        // In flight: read as no icon until the answer, and not asked again.
         for (want, size) in &wanted {
-            let meanwhile = (matches!(want, Want::Place(_)) && want.picture().is_some())
-                .then(|| self.known.get(size)?.get(&Want::Folder).cloned().flatten())
-                .flatten();
             self.known
                 .entry(*size)
                 .or_default()
-                .insert(want.clone(), meanwhile);
-        }
-        // A picture named by its path is read in its path's lane, in a job
-        // of its own (`read_picture`): a server that stopped answering
-        // holds its pictures alone, never the theme's icons a frame missed
-        // (ADR-077), nor a sleeping disk them, nor a large picture the
-        // others.
-        let (pictures, wanted): (Vec<_>, Vec<_>) = wanted
-            .into_iter()
-            .partition(|(want, _)| want.picture().is_some());
-        for (want, size) in pictures {
-            let Some(lane) = want.picture().map(skwir_core::fs::reach::lane) else {
-                continue;
-            };
-            let results = Arc::clone(&self.results);
-            let weak = app.weak();
-            app.scheduler.spawn_in(
-                lane,
-                skwir_core::scheduler::Priority::Visible,
-                "icon-picture",
-                app.lifetime().child(),
-                move || {
-                    let Some(app) = weak.upgrade() else { return };
-                    if let Some(path) = want.picture() {
-                        read_picture(&app, path);
-                    }
-                    let pic = resolve(&want, size);
-                    if let Ok(mut slot) = results.lock() {
-                        slot.push(((want, size), pic));
-                    }
-                    app.wake();
-                },
-            );
+                .insert(want.clone(), None);
         }
         if wanted.is_empty() {
             return;
@@ -1178,6 +1392,43 @@ impl IconCache {
         );
     }
 
+    /// Read the pictures this frame missed, each in a job of its own, once
+    /// whatever sizes it is drawn at (`read_picture`), in its lane
+    /// (`picture_lane`): a server that stopped answering holds its own
+    /// pictures alone, never the theme's icons, nor a sleeping disk or a
+    /// large picture more than a few workers. Dropped once no frame draws
+    /// what it names (`begin_frame`).
+    fn request_pictures(&mut self, app: &Arc<App>) {
+        for name in std::mem::take(&mut self.pictures_wanted) {
+            if self.reading.contains_key(&name) {
+                continue;
+            }
+            let cancel = app.lifetime().child();
+            self.reading.insert(
+                name.clone(),
+                Reading {
+                    cancel: cancel.clone(),
+                    drawn: self.frames,
+                },
+            );
+            let (read, weak) = (Arc::clone(&self.pictures_read), app.weak());
+            app.scheduler.spawn_in(
+                picture_lane(&name),
+                skwir_core::scheduler::Priority::Visible,
+                "icon-picture",
+                cancel,
+                move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let picture = read_picture(&app, &name);
+                    if let Ok(mut read) = read.lock() {
+                        read.push((name, picture));
+                    }
+                    app.wake();
+                },
+            );
+        }
+    }
+
     /// Take finished lookups. Returns whether an icon arrived.
     pub fn absorb(&mut self) -> bool {
         let Ok(mut slot) = self.results.lock() else {
@@ -1185,9 +1436,21 @@ impl IconCache {
         };
         let found = std::mem::take(&mut *slot);
         drop(slot);
-        let changed = found.iter().any(|(_, pic)| pic.is_some());
+        let mut changed = found.iter().any(|(_, pic)| pic.is_some());
         for ((want, size), pic) in found {
             self.known.entry(size).or_default().insert(want, pic);
+        }
+        let read = self
+            .pictures_read
+            .lock()
+            .map(|mut read| std::mem::take(&mut *read))
+            .unwrap_or_default();
+        for (name, picture) in read {
+            // Asked still: one no frame drew since was dropped.
+            if self.reading.remove(&name).is_some() {
+                changed |= picture.is_some();
+                self.pictures.read(name, picture);
+            }
         }
         changed
     }
@@ -1353,12 +1616,12 @@ fn file_element(path: &Path, size: f32) -> AnyElement {
 
 /// A picture an icon names by its path at `size` px, from what was read
 /// of it (`SizedPicture`).
-fn picture_element(path: &Arc<Path>, size: f32) -> AnyElement {
-    let path = Arc::clone(path);
+fn picture_element(picture: &Arc<Picture>, size: f32) -> AnyElement {
+    let picture = Arc::clone(picture);
     img(ImageSource::Custom(Arc::new(
         move |window: &mut Window, cx: &mut gpui::App| {
             let pixels = raster_side(size * window.scale_factor());
-            window.use_asset::<SizedPicture>(&(Arc::clone(&path), pixels), cx)
+            window.use_asset::<SizedPicture>(&(Arc::clone(&picture), pixels), cx)
         },
     )))
     .size(px(size))
@@ -1501,20 +1764,25 @@ impl Asset for SizedSvg {
 enum SizedPicture {}
 
 impl Asset for SizedPicture {
-    type Source = (Arc<Path>, u32);
+    type Source = (Arc<Picture>, u32);
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
 
     // As `SizedSvg::load`: the work stays in the future.
     #[allow(clippy::manual_async_fn)]
     fn load(
-        (path, side): Self::Source,
+        (picture, side): Self::Source,
         _cx: &mut gpui::App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
         async move {
-            let drawn = held(&path)
-                .and_then(|held| held_within(&held, side))
-                .ok_or_else(|| anyhow::anyhow!("a picture not read"));
-            render_image(drawn)
+            let drawn = held_within(&picture, side)
+                .ok_or_else(|| anyhow::anyhow!("a picture's pixels do not fill its size"));
+            let image = render_image(drawn)?;
+            // What the window gives back once it lets go of the picture
+            // (`let_go_pictures`).
+            if let Ok(mut drawn) = pictures_drawn().lock() {
+                drawn.insert((picture, side), Arc::downgrade(&image));
+            }
+            Ok(image)
         }
     }
 }
@@ -1812,9 +2080,7 @@ impl IconPixels {
                 decoded(drawn)
             }),
             Pic::System(icon) => system_icons::picture(&icon, self.side).ok()?,
-            Pic::Picture(path) => held(&path)
-                .and_then(|held| held_within(&held, self.side))
-                .map(decoded),
+            Pic::Picture(picture) => held_within(&picture, self.side).map(decoded),
         }
     }
 }
@@ -3000,13 +3266,15 @@ mod tests {
             .save(tmp.path().join("Cat Photo.png"))
             .unwrap();
         let named = photo.to_str().unwrap();
-        assert!(super::read_picture(&app, &photo));
-        let held = super::held(&photo).unwrap();
+        let held = super::read_picture(&app, &photo).unwrap();
+        assert_eq!(&*held.path, photo.as_path());
         assert_eq!((held.width, held.height), (256, 128), "held within 256");
+        std::fs::remove_file(&photo).unwrap();
         let place = Want::Place(Arc::from(named));
         assert_eq!(
             super::resolve(&place, 48),
-            Some(Pic::Picture(Path::new(named).into()))
+            Some(Pic::Picture(Arc::clone(&held))),
+            "drawn as it was read"
         );
         let small = super::held_within(&held, 32).unwrap();
         assert_eq!((small.width, small.height), (32, 16), "shrunk to its side");
@@ -3021,7 +3289,11 @@ mod tests {
         let folder = tmp.path().join("folder.png");
         std::fs::create_dir(&folder).unwrap();
         for path in [text, gone, folder] {
-            assert!(!super::read_picture(&app, &path), "{}", path.display());
+            assert!(
+                super::read_picture(&app, &path).is_none(),
+                "{}",
+                path.display()
+            );
             let name = path.to_str().unwrap();
             assert_eq!(
                 super::resolve(&Want::Place(Arc::from(name)), 48),
@@ -3033,5 +3305,137 @@ mod tests {
                 Some(Pic::Picture(_))
             ));
         }
+    }
+
+    /// A name without an extension (a desktop entry's `Icon=/opt/app/x`)
+    /// is the picture of that name beside it, read as every picture is;
+    /// a picture replaced since is another: read again, drawn anew.
+    #[test]
+    fn a_picture_is_the_file_as_it_was_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let cover = tmp.path().join("cover.png");
+        image::RgbaImage::from_pixel(40, 40, image::Rgba([0, 90, 200, 255]))
+            .save(&cover)
+            .unwrap();
+        let read = super::read_picture(&app, &tmp.path().join("cover")).unwrap();
+        assert_eq!(&*read.path, cover.as_path(), "beside the name");
+        assert_eq!((read.width, read.height), (40, 40));
+
+        let first = super::read_picture(&app, &cover).unwrap();
+        image::RgbaImage::from_pixel(80, 60, image::Rgba([0, 200, 90, 255]))
+            .save(&cover)
+            .unwrap();
+        let again = super::read_picture(&app, &cover).unwrap();
+        assert_ne!(first, again, "replaced: another picture");
+        assert_eq!((again.width, again.height), (80, 60));
+    }
+
+    /// A synthetic picture held, of `bytes` pixels' bytes.
+    fn picture(name: &str, bytes: usize) -> Arc<super::Picture> {
+        Arc::new(super::Picture {
+            path: Path::new(name).into(),
+            stamp: super::Stamp {
+                file: None,
+                len: bytes as u64,
+                modified: None,
+            },
+            width: 1,
+            height: 1,
+            rgba: vec![0; bytes].into(),
+        })
+    }
+
+    /// A window keeps the pictures it drew lately within its budget: what
+    /// this frame and the one before drew stays, over the budget too, and
+    /// what is let go of is given back as a frame begins (`let_go`).
+    #[test]
+    fn a_window_lets_go_of_the_pictures_it_no_longer_draws() {
+        let mut pictures = super::Pictures::within(1000);
+        let (a, b, c) = (picture("/a", 600), picture("/b", 600), picture("/c", 600));
+        pictures.begin_frame();
+        pictures.read("/a".into(), Some(Arc::clone(&a)));
+        pictures.read("/b".into(), Some(Arc::clone(&b)));
+        assert!(pictures.begin_frame().is_empty(), "both drawn: both kept");
+        assert!(pictures.drawn(Path::new("/b")).is_some());
+        pictures.begin_frame();
+        // `/a` drawn no more: let go once room is wanted.
+        assert!(pictures.drawn(Path::new("/b")).is_some());
+        pictures.read("/c".into(), Some(Arc::clone(&c)));
+        assert_eq!(pictures.begin_frame(), vec![a]);
+        assert!(
+            pictures.drawn(Path::new("/a")).is_none(),
+            "read again if drawn"
+        );
+    }
+
+    /// A picture missed is asked of a worker apart from the theme's icons,
+    /// once whatever its sizes, a place's drawn as a folder meanwhile; one
+    /// no frame draws any more is not read, its answer left out.
+    #[test]
+    fn a_picture_missed_is_read_apart_and_dropped_once_not_drawn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let cover = tmp.path().join("cover.png");
+        image::RgbaImage::from_pixel(20, 20, image::Rgba([200, 0, 0, 255]))
+            .save(&cover)
+            .unwrap();
+        let name = cover.to_str().unwrap();
+        let place = Want::Place(Arc::from(name));
+        let mut cache = IconCache::default();
+        let folder = cache.lookup(Want::Folder, 48);
+        assert_eq!(
+            cache.lookup(place.clone(), 48),
+            folder,
+            "a folder meanwhile"
+        );
+        assert_eq!(
+            cache.lookup(place.clone(), 16),
+            cache.lookup(Want::Folder, 16)
+        );
+        assert!(
+            cache.wanted.iter().all(|(want, _)| *want != place),
+            "never with the theme's icons"
+        );
+        assert_eq!(cache.pictures_wanted.len(), 1, "once, whatever its sizes");
+        cache.request(&app);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let read = loop {
+            cache.absorb();
+            if let Some(Pic::Picture(read)) = cache.lookup(place.clone(), 48) {
+                break read;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the picture was not read"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(&*read.path, cover.as_path());
+        assert_eq!(
+            cache.lookup(place, 16),
+            Some(Pic::Picture(read)),
+            "every size, from what was read"
+        );
+
+        // Asked, then no frame draws it: dropped, its answer left out.
+        let other = tmp.path().join("other.png");
+        std::fs::copy(&cover, &other).unwrap();
+        let other_place = Want::Place(Arc::from(other.to_str().unwrap()));
+        cache.lookup(other_place, 48);
+        cache.request(&app);
+        assert!(cache.reading.contains_key(&other));
+        for _ in 0..3 {
+            cache.begin_frame();
+        }
+        assert!(cache.reading.is_empty(), "dropped");
+        cache.absorb();
+        assert!(cache.pictures.drawn(&other).is_none(), "left out");
     }
 }
