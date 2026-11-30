@@ -1786,7 +1786,9 @@ asks the direction.
     folders, goes in (`enter_folders`); a move past them goes back to the
     place or what follows it, and stays on their last where the sidebar
     draws nothing after (`leave_folders`, `crossing`, from `cursor_to`):
-    the rows after them in the pane's order are drawn nowhere; Right
+    the rows after them in the pane's order are drawn nowhere; a move onto
+    a folder drawn under another place (a name found, End, Page Down)
+    goes there; Right
     unfolds a place and goes in, Left folds it (`sidebar_folders_key`,
     `folders_step`). With the keyboard and no stretch drawn holding the
     cursor, the keyboard comes back to the sidebar. The sidebar's own

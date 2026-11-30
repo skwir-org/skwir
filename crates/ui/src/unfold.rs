@@ -322,7 +322,11 @@ impl Shell {
             return Some(target);
         };
         let after = self.sidebar_keys.after(&item);
-        let to = match crossing(&range, target, after.is_some()) {
+        let drawn = usize::try_from(target)
+            .ok()
+            .and_then(|target| self.sidebar_keys.tree_holding(target))
+            .is_some();
+        let to = match crossing(&range, target, after.is_some(), drawn) {
             Crossing::Within(target) => return Some(target),
             Crossing::Above => item,
             Crossing::Below => after?,
@@ -518,13 +522,15 @@ enum Crossing {
 
 /// Where a move to row `target` of the pane's order goes from folders
 /// drawn as its rows `range`, `below` saying whether the sidebar draws
-/// anything after them. Past their last with nothing after, it stays on
-/// their last: the rows after them in the pane's order (another place's
-/// root, under the places) are drawn nowhere.
-fn crossing(range: &Range<usize>, target: isize, below: bool) -> Crossing {
+/// anything after them, `drawn` whether `target` is a row of other folders
+/// it draws. A row drawn elsewhere (a name found, End, Page Down, under
+/// another place) is where it goes; only past their ends onto a row drawn
+/// nowhere (another place's root, under the places) does it leave them.
+/// Past their last with nothing after, it stays on their last.
+fn crossing(range: &Range<usize>, target: isize, below: bool, drawn: bool) -> Crossing {
     let start = isize::try_from(range.start).unwrap_or(isize::MAX);
     let end = isize::try_from(range.end).unwrap_or(isize::MAX);
-    if (start..end).contains(&target) {
+    if (start..end).contains(&target) || drawn {
         Crossing::Within(target)
     } else if target < start {
         Crossing::Above
@@ -628,19 +634,24 @@ mod tests {
 
     /// The keys leave a place's folders past either end, to the place
     /// above or what follows it; past the last of what the sidebar draws
-    /// last they stay on its last folder, never on a row drawn nowhere
-    /// (ADR-155, 6).
+    /// last they stay on its last folder, never on a row drawn nowhere; a
+    /// row drawn under another place is gone to (ADR-155, 6).
     #[test]
     fn the_keys_leave_the_folders_past_their_ends() {
         let range = 4..9;
-        assert_eq!(crossing(&range, 5, true), Crossing::Within(5));
-        assert_eq!(crossing(&range, 8, false), Crossing::Within(8));
-        assert_eq!(crossing(&range, 3, true), Crossing::Above);
-        assert_eq!(crossing(&range, -1, false), Crossing::Above);
-        assert_eq!(crossing(&range, 9, true), Crossing::Below);
+        assert_eq!(crossing(&range, 5, true, true), Crossing::Within(5));
+        assert_eq!(crossing(&range, 8, false, true), Crossing::Within(8));
+        assert_eq!(crossing(&range, 3, true, false), Crossing::Above);
+        assert_eq!(crossing(&range, -1, false, false), Crossing::Above);
+        assert_eq!(crossing(&range, 9, true, false), Crossing::Below);
         // Nothing drawn after: Down, End and Page Down stay inside.
-        assert_eq!(crossing(&range, 9, false), Crossing::Within(8));
-        assert_eq!(crossing(&range, 40, false), Crossing::Within(8));
+        assert_eq!(crossing(&range, 9, false, false), Crossing::Within(8));
+        assert_eq!(crossing(&range, 40, false, false), Crossing::Within(8));
+        // A row drawn under another place (a name found, End, Page Down):
+        // there, before or after, whatever follows.
+        assert_eq!(crossing(&range, 1, true, true), Crossing::Within(1));
+        assert_eq!(crossing(&range, 12, false, true), Crossing::Within(12));
+        assert_eq!(crossing(&range, 12, true, true), Crossing::Within(12));
     }
 
     /// The sidebar's keys go into the folders it draws and unfold or fold
