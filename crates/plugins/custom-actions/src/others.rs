@@ -92,14 +92,6 @@ pub struct Found {
     pub action: Result<Action, Words>,
 }
 
-impl Found {
-    /// What forms and keys name it by: its file manager's, and its own
-    /// there.
-    pub fn id(&self) -> String {
-        self.id.clone()
-    }
-}
-
 /// Where the user's own are.
 #[derive(Clone, Debug)]
 pub struct Dirs {
@@ -147,7 +139,7 @@ pub fn read(dirs: &Dirs) -> Vec<Found> {
     ));
     // One action an id (two of Thunar's of one unique id): the first.
     let mut ids = std::collections::HashSet::new();
-    found.retain(|f| f.action.is_err() || ids.insert(f.id()));
+    found.retain(|f| f.action.is_err() || ids.insert(f.id.clone()));
     found
 }
 
@@ -503,7 +495,7 @@ fn own_code(code: String, manager: Manager) -> Words {
     match manager {
         Manager::FileManagerActions => words!(
             custom_actions_found_code_format =
-                "its command uses { $code }, a code of the FileManager-Actions format of its own",
+                "its command uses { $code }, which is the FileManager-Actions format's own",
             code = Name(code),
             note = "Why an action of PCManFM-Qt's or Caja's is left out: its command holds a code (%d, %b…) its format, FileManager-Actions, has and the desktop's has not. code: as written; FileManager-Actions is the format's name."
         ),
@@ -1231,7 +1223,7 @@ mod tests {
         let left: Vec<(String, String)> = read(&dirs)
             .into_iter()
             .filter(|f| f.action.is_err())
-            .map(|f| (f.label.clone(), f.id()))
+            .map(|f| (f.label.clone(), f.id.clone()))
             .collect();
         assert_eq!(
             left,

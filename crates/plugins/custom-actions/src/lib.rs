@@ -392,7 +392,7 @@ impl State {
             .iter()
             .map(|f| {
                 let mut record = serde_json::json!({
-                    "id": f.id(),
+                    "id": f.id,
                     "label": Words::name_alone(f.label.clone()).to_data(),
                     "line": match &f.action {
                         Ok(_) => Words::as_written(f.written.clone()),
@@ -408,9 +408,9 @@ impl State {
                 });
                 if f.action.is_ok() {
                     record["tick"] = serde_json::json!({
-                        "on": !hidden.contains(&f.id()),
+                        "on": !hidden.contains(&f.id),
                         "command": FOUND_TICK,
-                        "args": { "id": f.id() },
+                        "args": { "id": f.id },
                     });
                 }
                 record

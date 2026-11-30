@@ -140,7 +140,7 @@ custom_actions_form_kept = Run { $action } ({ $manager })
 custom_actions_found_code = its command uses { $code }, which is { $manager }'s own
 
 # Why an action of PCManFM-Qt's or Caja's is left out: its command holds a code (%d, %b…) its format, FileManager-Actions, has and the desktop's has not. code: as written; FileManager-Actions is the format's name.
-custom_actions_found_code_format = its command uses { $code }, a code of the FileManager-Actions format of its own
+custom_actions_found_code_format = its command uses { $code }, which is the FileManager-Actions format's own
 
 # Why an action another file manager keeps is left out: it asks for a program running, a D-Bus answer, or something else Skwir cannot tell.
 custom_actions_found_condition = it is shown on a condition Skwir does not know
