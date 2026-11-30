@@ -259,9 +259,12 @@ features.
       `skwir-documents` for `skwir-djvulibre`, `skwir-mermaid` and
       `skwir-math`), Fedora's `Obsoletes` `< 0.7.3`, Arch's
       `conflicts` and `replaces`. Named so, the next release may be
-      0.7.3 or 0.8.0. apt's `upgrade` keeps skwir back where one of the
-      three is installed; `full-upgrade` takes it out, as dnf and pacman
-      do on their own.
+      0.7.3 or 0.8.0. As built that day, apt's `upgrade` kept skwir back
+      where one of the three was installed and `full-upgrade` took it
+      out; since the amendment of 2026-11-30 below, the three are made
+      again, empty, and an update (apt's `full-upgrade`, an AUR helper's
+      `pacman -U`) updates them rather than taking them out. Fedora's
+      `Obsoletes` take them out as dnf updates.
     - **The licences** stay in the folder named as the package is,
       `-git` and `-bin` alike (`/usr/share/licenses/skwir-minimal`), where
       About looks first (`skwir_platform::about`).
@@ -294,18 +297,22 @@ features.
     - **`just package-try`** installs each tier in turn and checks it
       holds its programs, working, and none of the others'; then updates
       a root holding the last release's `skwir`, what it recommended and
-      the three packages merged since, from a repository of the root's
-      own, as apt's `full-upgrade`, dnf's `upgrade` and pacman's `-Syu`
-      update.
+      the three packages merged since, as the amendment of 2026-11-30
+      below has it: from a repository of the root's own with apt's
+      `full-upgrade`, checked to remove nothing, and dnf's `upgrade`; on
+      Arch, with one `pacman -U` of the packages as an AUR helper installs
+      them.
   - **Updates that remove nothing, amended 2026-11-30** (the review
-    before the release, the user's approval that night). Most update with
-    a command that removes no package: apt's `upgrade`, an AUR helper's
-    `pacman -U` of what it built. Before this, both stopped at a package
-    merged away: `skwir-documents` breaks `skwir-djvulibre`, `-mermaid`
-    and `-math` before 0.7.3, and with no newer version of them apt kept
-    the whole update back; an AUR helper ignores `replaces`, which pacman
-    applies from a repository alone, and left the removal to pacman's
-    question, whose answer is no by default (`--noconfirm` fails).
+    before the release, the user's approval that night). An update from
+    0.7.2 should need no package removed. Before this, it did:
+    `skwir-documents` breaks `skwir-djvulibre`, `-mermaid` and `-math`
+    before 0.7.3, and with no newer version of them apt's `upgrade`, which
+    never removes, kept the whole update back, and `full-upgrade` took
+    them out; an AUR helper's `pacman -U` of what it built ignores
+    `replaces`, which pacman applies from a repository alone, and left the
+    removal to pacman's question, whose answer is no by default
+    (`--noconfirm` fails). Debian's update is now `full-upgrade` (below),
+    which, the three being made again, removes nothing.
     - **The table names them**, `merged <name> <into> <first version
       without it> <formats that had it>` in `tools/package/packages`
       (`skwir-djvulibre` deb and rpm, `skwir-mermaid` and `skwir-math`
