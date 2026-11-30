@@ -3975,10 +3975,13 @@ impl Shell {
     /// waits for the next window rather than going with this one: nothing
     /// here reads it (a viewer's size is the placement it keeps,
     /// `window_moved`).
-    pub(crate) fn leave(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.left {
             return;
         }
+        // What a form's grid of icons drew apart goes with the window:
+        // GPUI's asset cache is the program's.
+        crate::icons::let_go(self.icons.let_go_of_all_apart(), window, cx);
         // Another program's dialog is answered cancelled, unless it was
         // answered, and its window goes from the core, whichever way the
         // window goes (its close button, Ctrl+W, Quit and its answers,

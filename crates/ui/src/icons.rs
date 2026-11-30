@@ -621,7 +621,7 @@ pub struct IconCache {
     theme: Option<String>,
     /// Files' own icons, the most drawn lately.
     own: OwnIcons,
-    /// What a picker of icons drew of the theme's (`drawn_apart`).
+    /// What a picker of icons drew of the theme's (`element_apart`).
     apart: Apart,
     /// The places that are folders, and the places' revision they were
     /// read at (`follow_places`).
@@ -676,32 +676,41 @@ impl OwnIcons {
     fn begin_frame(&mut self) -> Vec<SystemIcon> {
         self.before = self.frame;
         self.frame = self.lru.now() + 1;
+        // One let go of and drawn again since (later in the same frame) is
+        // kept: it is drawn.
+        self.retired.retain(|icon| !self.lru.contains(icon));
         std::mem::take(&mut self.retired)
     }
 }
 
 /// How many pictures a picker of icons keeps beyond what the last two
-/// frames drew (`IconCache::drawn_apart`): paging through a theme's tens
+/// frames drew (`IconCache::element_apart`): paging through a theme's tens
 /// of thousands keeps no more.
 const APART_KEPT: usize = 512;
 
 /// A picture drawn apart: the theme's name it was found by, at a size (its
-/// `IconCache::known` entry), and the side of device pixels it is
-/// rasterized within.
-type ApartKey = (Want, u16, u32);
+/// `IconCache::known` entry), the side of device pixels it is rasterized
+/// within, and the ink it is drawn in (a highlighted cell's, the others').
+type ApartKey = (Want, u16, u32, Ink);
 
-/// The theme's pictures a picker drew that only it shows (a form's grid of
-/// icons, `IconCache::drawn_apart`), the most recent kept: what this frame
-/// and the one before drew never let go of, the others once more than
-/// `APART_KEPT` are, and all of them once the picker folds
-/// (`forget_apart`). What is let go waits for the next frame to begin, as
-/// files' own icons do (`OwnIcons`).
+/// Who draws apart, one a window's `IconCache`: its pictures are its own.
+static APART_OWNERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The theme's pictures a picker drew (a form's grid of icons,
+/// `IconCache::element_apart`), rasterized for it alone (`ApartPicture`),
+/// the most recent kept: what this frame and the one before drew never
+/// let go of, the others once more than `APART_KEPT` are, and all of them
+/// once the picker folds (`forget_apart`). What is let go waits for the
+/// next frame to begin, as files' own icons do (`OwnIcons`).
 struct Apart {
     lru: skwir_core::lru::ByteLru<ApartKey, (ApartKey, Pic)>,
     retired: Vec<(ApartKey, Pic)>,
     /// The recency clock when this frame and the one before began.
     frame: u64,
     before: u64,
+    /// Whose they are (`APART_OWNERS`): what keys their rasters apart from
+    /// another window's picker's.
+    owner: u64,
 }
 
 impl Default for Apart {
@@ -712,6 +721,7 @@ impl Default for Apart {
             retired: Vec::new(),
             frame: 0,
             before: 0,
+            owner: APART_OWNERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
 }
@@ -742,6 +752,9 @@ impl Apart {
     fn begin_frame(&mut self) -> Vec<(ApartKey, Pic)> {
         self.before = self.frame;
         self.frame = self.lru.now() + 1;
+        // One let go of and drawn again since (later in the same frame) is
+        // kept: it is drawn.
+        self.retired.retain(|(key, _)| !self.lru.contains(key));
         std::mem::take(&mut self.retired)
     }
 }
@@ -750,8 +763,8 @@ impl Apart {
 /// to give back (`let_go`).
 pub struct LetGo {
     own: Vec<SystemIcon>,
-    /// A picker's pictures, each with the side it was rasterized within.
-    apart: Vec<(Pic, u32)>,
+    /// A picker's pictures, as they were rasterized for it alone.
+    apart: Vec<ApartSource>,
 }
 
 /// The pictures drawn of files' own icons (`SystemPicture`), by icon and
@@ -793,70 +806,83 @@ pub fn let_go(icons: LetGo, window: &mut Window, cx: &mut gpui::App) {
     }
 }
 
-/// Give back what a picker drew apart and let go of (`Apart`): each
-/// picture at the side it was drawn at, in every ink it was drawn in (a
-/// highlighted cell's and the others'). A view that draws one too at that
-/// side rasterizes it again as it next draws.
-fn let_go_apart(apart: Vec<(Pic, u32)>, window: &mut Window, cx: &mut gpui::App) {
+/// A picture a picker draws apart (`IconCache::element_apart`): a theme's
+/// file as it is drawn (`Pic`), within a side of device pixels, in an ink,
+/// for one window's picker (`Apart::owner`). No view draws by these keys,
+/// in this window or another: giving them back takes nothing of theirs.
+type ApartSource = (Pic, u32, Ink, u64);
+
+/// What GPUI rasterized of the pictures drawn apart, as long as it keeps
+/// them: what `let_go_apart` gives back to the atlas.
+fn apart_drawn() -> &'static Mutex<HashMap<ApartSource, Weak<RenderImage>>> {
+    static DRAWN: std::sync::OnceLock<Mutex<HashMap<ApartSource, Weak<RenderImage>>>> =
+        std::sync::OnceLock::new();
+    DRAWN.get_or_init(Mutex::default)
+}
+
+/// A theme's icon rasterized for a picker alone (`ApartSource`) on GPUI's
+/// background executor, as `IconPixels` draws one: a picture fitted to
+/// its side, a scheme's filled in its ink, a shape in its ink's text
+/// color (its coverage, as `svg()` paints it).
+enum ApartPicture {}
+
+impl Asset for ApartPicture {
+    type Source = ApartSource;
+    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+
+    // As `SizedSvg::load`: the work stays in the future.
+    #[allow(clippy::manual_async_fn)]
+    fn load(
+        source: Self::Source,
+        _cx: &mut gpui::App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        async move {
+            let (pic, side, ink, _) = &source;
+            let drawn = match pic {
+                Pic::Theme(path) => icon_file(path, *side),
+                Pic::Scheme(path) => {
+                    icons::rasterize_styled(path, *side, Some(&ink.style_sheet())).ok()
+                }
+                Pic::Shape(path) => icon_file(path, *side).map(|mut drawn| {
+                    tint(&mut drawn.rgba, ink.text);
+                    drawn
+                }),
+                _ => None,
+            };
+            let image =
+                render_image(drawn.ok_or_else(|| anyhow::anyhow!("a theme's icon not drawn")))?;
+            if let Ok(mut drawn) = apart_drawn().lock() {
+                drawn.insert(source, Arc::downgrade(&image));
+            }
+            Ok(image)
+        }
+    }
+}
+
+/// Give back what a picker drew apart and let go of: what GPUI's asset
+/// cache keeps of each, and its texture in the atlas. They are the
+/// picker's alone (`ApartSource`): no view blinks.
+fn let_go_apart(apart: Vec<ApartSource>, window: &mut Window, cx: &mut gpui::App) {
     if apart.is_empty() {
         return;
     }
-    let mut images: Vec<Arc<RenderImage>> = Vec::new();
-    let mut schemes: HashSet<Place> = HashSet::new();
-    for (pic, side) in apart {
-        match pic {
-            // Present, as drawn: fetched, never loaded again.
-            Pic::Theme(path) if is_svg(&path) => {
-                let key = (path, side);
-                if let Some(Ok(image)) = cx.fetch_asset::<SizedSvg>(&key) {
-                    images.push(image);
-                }
-                cx.remove_asset::<SizedSvg>(&key);
-            }
-            Pic::Theme(path) => {
-                let resource = gpui::Resource::Path(path);
-                if let Some(Ok(image)) = cx.fetch_asset::<gpui::ImgResourceLoader>(&resource) {
-                    images.push(image);
-                }
-                cx.remove_asset::<gpui::ImgResourceLoader>(&resource);
-            }
-            Pic::Scheme(path) => {
-                schemes.insert((path, side));
-            }
-            // A shape or the system's: nothing rasterized apart. A
-            // picture by its path is never a theme's name, what a picker
-            // draws apart.
-            _ => {}
-        }
-    }
-    if !schemes.is_empty() {
-        let forgotten: Vec<SchemeKey> = {
-            let mut drawn = scheme_drawn();
-            let keys: Vec<SchemeKey> = drawn
-                .drawn
-                .keys()
-                .filter(|(path, side, _)| schemes.contains(&(Arc::clone(path), *side)))
-                .cloned()
-                .collect();
-            for key in &keys {
-                images.extend(drawn.drawn.remove(key).and_then(|image| image.upgrade()));
-            }
-            for place in &schemes {
-                drawn.last.remove(place);
-                images.extend(drawn.retiring.remove(place));
-            }
-            RETIRING.store(
-                !drawn.retiring.is_empty(),
-                std::sync::atomic::Ordering::Release,
-            );
-            keys
+    let images: Vec<Option<Arc<RenderImage>>> = {
+        let Ok(mut drawn) = apart_drawn().lock() else {
+            return;
         };
-        for key in &forgotten {
-            cx.remove_asset::<SchemeSvg>(key);
+        let images = apart
+            .iter()
+            .map(|source| drawn.remove(source).and_then(|image| image.upgrade()))
+            .collect();
+        // One rasterized as it was let go of, its asset gone: nothing holds it.
+        drawn.retain(|_, image| image.strong_count() > 0);
+        images
+    };
+    for (source, image) in apart.iter().zip(images) {
+        cx.remove_asset::<ApartPicture>(source);
+        if let Some(image) = image {
+            cx.drop_image(image, Some(&mut *window));
         }
-    }
-    for image in images {
-        cx.drop_image(image, Some(&mut *window));
     }
 }
 
@@ -882,7 +908,8 @@ impl IconCache {
         // A picker's let go of is forgotten here too: drawn again, it is
         // found again from memory (`icons::try_cached`).
         let apart = self.apart.begin_frame();
-        for ((want, size, _), _) in &apart {
+        let owner = self.apart.owner;
+        for ((want, size, _, _), _) in &apart {
             if let Some(known) = self.known.get_mut(size) {
                 known.remove(want);
             }
@@ -891,31 +918,72 @@ impl IconCache {
             own: self.own.begin_frame(),
             apart: apart
                 .into_iter()
-                .map(|((_, _, side), pic)| (pic, side))
+                .map(|((_, _, side, ink), pic)| (pic, side, ink, owner))
                 .collect(),
         }
     }
 
-    /// The theme's icon `named`, as `named` found it at `size`, drawn at
-    /// the window's `scale` by a picker that shows many once each (a
-    /// form's grid of icons): kept while drawn lately, the others given
-    /// back past `APART_KEPT`, all of them once it folds
-    /// (`forget_apart`), so paging through a theme keeps none of it for
-    /// the program's life. Nothing where it was not found.
-    pub fn drawn_apart(&mut self, named: &str, size: u16, scale: f32) {
-        let want = Want::Named(named.to_owned());
-        let Some(Some(pic)) = self.known.get(&size).and_then(|known| known.get(&want)) else {
-            return;
+    /// The theme's icon `named` at `size` px in `ink`, at the window's
+    /// `scale`, as a picker that shows many once each draws it (a form's
+    /// grid of icons): found as `named` finds it (from memory, asked of a
+    /// worker the first time), and rasterized for this picker alone
+    /// (`ApartPicture`), never by a view's keys. Kept while drawn lately,
+    /// the others given back past `APART_KEPT`, all of them once it folds
+    /// (`forget_apart`): paging through a theme keeps none of it for the
+    /// program's life, and giving it back takes nothing a view draws, in
+    /// this window or another. Nothing until it is found.
+    pub fn element_apart(
+        &mut self,
+        named: &str,
+        size: u16,
+        ink: Ink,
+        scale: f32,
+    ) -> Option<AnyElement> {
+        let drawn_px = f32::from(size);
+        let Some(source) = self.draw_apart(named, size, ink, scale) else {
+            // The system's picture (macOS, Windows) is drawn as anywhere.
+            return self
+                .named(named, size)
+                .map(|pic| element(&pic, drawn_px, ink));
         };
-        let pic = pic.clone();
+        Some(
+            img(ImageSource::Custom(Arc::new(
+                move |window: &mut Window, cx: &mut gpui::App| {
+                    window.use_asset::<ApartPicture>(&source, cx)
+                },
+            )))
+            .size(px(drawn_px))
+            .flex_none()
+            .into_any_element(),
+        )
+    }
+
+    /// `named`'s picture drawn apart now (`element_apart`): noted, and what
+    /// it is rasterized by. `None` until found, or where it is no theme's
+    /// file.
+    fn draw_apart(&mut self, named: &str, size: u16, ink: Ink, scale: f32) -> Option<ApartSource> {
+        let pic = self.named(named, size)?;
+        if !matches!(pic, Pic::Theme(_) | Pic::Scheme(_) | Pic::Shape(_)) {
+            return None;
+        }
         let within = raster_side(f32::from(size) * scale);
-        self.apart.drawn((want, size, within), &pic);
+        let key = (Want::Named(named.to_owned()), size, within, ink);
+        self.apart.drawn(key, &pic);
+        Some((pic, within, ink, self.apart.owner))
     }
 
     /// The picker folded: what it drew apart is given back as the next
     /// frame begins (`let_go`).
     pub fn forget_apart(&mut self) {
         self.apart.forget();
+    }
+
+    /// The window goes: what its picker drew apart is given back now, with
+    /// what else this frame lets go of (`let_go`). GPUI's asset cache is
+    /// the program's, and would keep it past the window.
+    pub fn let_go_of_all_apart(&mut self) -> LetGo {
+        self.apart.forget();
+        self.begin_frame()
     }
 
     fn lookup(&mut self, want: Want, size: u16) -> Option<Pic> {
@@ -2167,7 +2235,7 @@ mod tests {
     #[test]
     fn what_a_picker_draws_apart_is_given_back() {
         let pic = |n: usize| Pic::Theme(Arc::from(Path::new(&format!("/icons/{n}.svg"))));
-        let key = |n: usize| (Want::Named(n.to_string()), 20, 24);
+        let key = |n: usize| (Want::Named(n.to_string()), 20, 24, ink());
         let kept = super::APART_KEPT;
         let mut apart = super::Apart::default();
         apart.begin_frame();
@@ -2181,13 +2249,76 @@ mod tests {
         }
         let gone = apart.begin_frame();
         assert_eq!(gone.len(), 10);
-        assert!(gone.iter().all(|((want, _, _), _)| {
+        assert!(gone.iter().all(|((want, _, _, _), _)| {
             matches!(want, Want::Named(n) if n.parse::<usize>().is_ok_and(|n| n < 10))
         }));
         apart.forget();
         assert_eq!(apart.begin_frame().len(), kept);
         apart.forget();
         assert!(apart.begin_frame().is_empty(), "nothing left to give back");
+
+        // One let go of and drawn again in that frame stays: only the
+        // one after it goes.
+        let mut apart = super::Apart::default();
+        apart.begin_frame();
+        for n in 0..kept {
+            apart.drawn(key(n), &pic(n));
+        }
+        apart.begin_frame();
+        apart.begin_frame();
+        apart.drawn(key(kept), &pic(kept));
+        apart.drawn(key(0), &pic(0));
+        let gone: Vec<ApartKeyOf> = apart
+            .begin_frame()
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(gone, [key(1)]);
+    }
+
+    type ApartKeyOf = (Want, u16, u32, Ink);
+
+    /// An ink to draw in, for what a test draws.
+    fn ink() -> Ink {
+        Ink {
+            text: [1, 2, 3, 255],
+            ground: [250, 250, 250, 255],
+            accent: [0, 0, 255, 255],
+            positive: [0, 255, 0, 255],
+            neutral: [255, 255, 0, 255],
+            negative: [255, 0, 0, 255],
+        }
+    }
+
+    /// What a picker draws apart is its own, keyed by its window's cache
+    /// and the ink: let go of, it takes its own answer from `known`, never
+    /// another's for the same file (a view's), and gives back only its
+    /// own rasters.
+    #[test]
+    fn what_a_picker_draws_apart_is_its_own() {
+        let mut cache = IconCache::default();
+        let pic = Pic::Theme(Arc::from(Path::new("/icons/folder.svg")));
+        let known = cache.known.entry(20).or_default();
+        known.insert(Want::Named("folder".into()), Some(pic.clone()));
+        known.insert(Want::Folder, Some(pic.clone()));
+        let owner = cache.apart.owner;
+        assert_eq!(
+            cache.draw_apart("folder", 20, ink(), 1.),
+            Some((pic.clone(), 24, ink(), owner))
+        );
+        assert_eq!(cache.draw_apart("absent", 20, ink(), 1.), None);
+        assert_ne!(IconCache::default().apart.owner, owner, "another window's");
+        cache.forget_apart();
+        let let_go = cache.begin_frame();
+        assert_eq!(let_go.apart, [(pic.clone(), 24, ink(), owner)]);
+        let known = &cache.known[&20];
+        assert!(!known.contains_key(&Want::Named("folder".into())));
+        assert_eq!(
+            known.get(&Want::Folder),
+            Some(&Some(pic)),
+            "a view's answer stays"
+        );
+        assert!(cache.begin_frame().apart.is_empty());
     }
 
     /// What plays is said on a list's icon whole, its glyph readable, and

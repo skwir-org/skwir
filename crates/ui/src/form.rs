@@ -3198,6 +3198,10 @@ impl Shell {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let size = icons::ICON as u16;
         let mut pictures: HashMap<usize, crate::icons::Named> = HashMap::new();
+        // The theme's, drawn apart: rasterized for the grid alone, given
+        // back past a page or two of them and once it folds, never a
+        // view's picture of the same file.
+        let mut apart: HashMap<usize, AnyElement> = HashMap::new();
         for (at, cell) in &cells {
             let named = match cell {
                 icons::Cell::None => unset
@@ -3205,21 +3209,24 @@ impl Shell {
                     .filter(|unset| !unset.icon.is_empty())
                     .and_then(|unset| crate::icons::Named::of(&mut self.icons, &unset.icon, size)),
                 icons::Cell::Own(name) => Some(crate::icons::Named::Own((*name).to_owned())),
-                // Drawn apart: given back past a page or two of them, and
-                // once the grid folds, never kept for the program's life.
                 icons::Cell::Theme(name) => {
-                    let named = crate::icons::Named::of(&mut self.icons, &cell.named(), size);
-                    if named.is_some() {
-                        self.icons.drawn_apart(name, size, window.scale_factor());
+                    let ink = crate::icons::Ink::beside(&theme, *at == highlighted);
+                    let scale = window.scale_factor();
+                    if let Some(drawn) = self.icons.element_apart(name, size, ink, scale) {
+                        apart.insert(*at, drawn);
                     }
-                    named
+                    None
                 }
             };
             if let Some(named) = named {
                 pictures.insert(*at, named);
             }
         }
+        let apart = std::cell::RefCell::new(apart);
         let picture_of = |at: usize, lit: bool| {
+            if let Some(drawn) = apart.borrow_mut().remove(&at) {
+                return drawn;
+            }
             pictures.get(&at).map_or_else(
                 || div().size(px(icons::ICON)).flex_none().into_any_element(),
                 |named| {
