@@ -2618,49 +2618,12 @@ pub(crate) fn register(app: &crate::App) {
             note = "Read by agents and in F1's list of actions."
         ),
         |args, app| {
-            if !crate::scheduler::has_window()
-                && let Some(reason) = &app.settings.saving_unavailable
-            {
-                // An interactive session can warn and keep temporary values.
-                // A headless command cannot claim it saved those values.
-                anyhow::bail!(reason.clone());
-            }
-            let read = app.settings.validate(&args.changes)?;
-            // Only the user lowers privacy (ADR-125).
-            crate::exclusions::refuse_exposure(&app.settings, &read)?;
-            let mut status = app.settings.status.lock();
-            anyhow::ensure!(
-                status.1 != SaveState::Saving,
-                crate::words!(settings_saving_already = "settings are already being saved")
-            );
-            status.0 += 1;
-            status.1 = SaveState::Saving;
-            let id = status.0;
-            drop(status);
-            // The guard owns the Saving state: whether the job runs, panics, or
+            check_save(app, &args.changes)?;
+            // The turn owns the Saving state: whether the job runs, panics, or
             // is dropped unexecuted (cancelled lifetime), the state machine
             // always leaves Saving, so a later apply is never rejected forever.
-            let mut guard = SaveGuard {
-                weak: app.weak(),
-                id,
-                state: None,
-            };
-            let save = move || -> anyhow::Result<()> {
-                let app = guard.weak.upgrade()
-                    .ok_or_else(|| anyhow::Error::new(save_did_not_run()))?;
-                let result = app.settings.apply(&args.changes).map(|keys| {
-                    changed(&app, &keys);
-                });
-                // The error kept for both: the state says it, and a caller
-                // without a window is answered with it.
-                let result = result.map_err(std::sync::Arc::new);
-                guard.state = Some(match &result {
-                    Ok(()) => SaveState::Saved,
-                    Err(error) => SaveState::Failed(Words::of_error_from(error, 0)),
-                });
-                drop(guard);
-                result.map_err(|error| anyhow::Error::new(Words::of_error_from(&error, 0)))
-            };
+            let turn = SaveTurn::claim(app, None)?;
+            let id = turn.id();
             if crate::scheduler::has_window() {
                 // The window follows SaveState, including saves requested by
                 // its control connection. Plugin callbacks can stop that
@@ -2669,13 +2632,13 @@ pub(crate) fn register(app: &crate::App) {
                     crate::scheduler::Priority::Normal,
                     "settings-save",
                     app.lifetime().child(),
-                    move || { let _ = save(); },
+                    move || { let _ = turn.run(&args.changes); },
                 );
             } else {
                 // A headless caller has no event loop to observe completion
                 // and may exit as soon as dispatch returns. Save before
                 // answering, and report persistence failures to that caller.
-                save()?;
+                turn.run(&args.changes)?;
             }
             Ok(crate::command::Outcome::Value(serde_json::json!(id)))
         },
@@ -2948,6 +2911,128 @@ pub(crate) fn follow(app: &std::sync::Arc<crate::App>) {
     }
 }
 
+/// What `settings.apply` refuses before it saves `changes`: a save a
+/// caller without a window cannot have kept, values their settings refuse,
+/// privacy lowered by an agent (ADR-125).
+fn check_save(app: &crate::App, changes: &BTreeMap<String, String>) -> anyhow::Result<()> {
+    if !crate::scheduler::has_window()
+        && let Some(reason) = &app.settings.saving_unavailable
+    {
+        // An interactive session can warn and keep temporary values.
+        // A headless command cannot claim it saved those values.
+        anyhow::bail!(reason.clone());
+    }
+    let read = app.settings.validate(changes)?;
+    // Only the user lowers privacy (ADR-125).
+    crate::exclusions::refuse_exposure(&app.settings, &read)
+}
+
+/// The one save of `settings.apply`'s that may run, claimed: the settings'
+/// state says Saving, under a new id, until it ends, saved, failed, or
+/// dropped unrun (a failure then), or is given back unused; who waits for
+/// a save to end is told as it does (`Settings::saved`).
+pub struct SaveTurn {
+    guard: SaveGuard,
+}
+
+impl SaveTurn {
+    /// Claim the next save once the one running ends, `timeout` at most,
+    /// woken as it ends, never by looking again; waited for and claimed
+    /// under the one lock, so that no save begun meanwhile comes between:
+    /// what is read once it is claimed (a list to save with a record in
+    /// it) is what that save replaces. Off the window's thread: it blocks.
+    ///
+    /// # Errors
+    /// A save still running once `timeout` is over.
+    pub fn after_running(app: &crate::App, timeout: std::time::Duration) -> anyhow::Result<Self> {
+        debug_assert!(!crate::scheduler::on_window_thread());
+        Self::claim(app, Some(timeout))
+    }
+
+    /// Claim the next save: refused while one runs, or once it ends where
+    /// `wait` says how long to wait for it.
+    fn claim(app: &crate::App, wait: Option<std::time::Duration>) -> anyhow::Result<Self> {
+        let (saved, mut status) = (&app.settings.saved, app.settings.status.lock());
+        if let Some(wait) = wait {
+            let deadline = std::time::Instant::now().checked_add(wait);
+            while status.1 == SaveState::Saving {
+                match deadline {
+                    Some(deadline) => {
+                        if saved.wait_until(&mut status, deadline).timed_out() {
+                            break;
+                        }
+                    }
+                    None => saved.wait(&mut status),
+                }
+            }
+        }
+        anyhow::ensure!(
+            status.1 != SaveState::Saving,
+            crate::words!(settings_saving_already = "settings are already being saved")
+        );
+        status.0 += 1;
+        status.1 = SaveState::Saving;
+        let id = status.0;
+        drop(status);
+        Ok(SaveTurn {
+            guard: SaveGuard {
+                weak: app.weak(),
+                id,
+                state: None,
+            },
+        })
+    }
+
+    /// The save's id, as `Settings::save_status` says it.
+    pub fn id(&self) -> u64 {
+        self.guard.id
+    }
+
+    /// Save `changes` here, as `settings.apply` does (refused as it
+    /// refuses them, the turn then given back): written, the plugins told;
+    /// how it went, which the save's state says too.
+    ///
+    /// # Errors
+    /// Why `changes` were refused or not saved.
+    pub fn save(self, changes: &BTreeMap<String, String>) -> anyhow::Result<()> {
+        let Some(app) = self.guard.weak.upgrade() else {
+            return Err(anyhow::Error::new(save_did_not_run()));
+        };
+        if let Err(error) = check_save(&app, changes) {
+            self.give_back();
+            return Err(error);
+        }
+        self.run(changes)
+    }
+
+    /// Give the turn back unused: no save ran, and none is said to have.
+    pub fn give_back(mut self) {
+        self.guard.state = Some(SaveState::Idle);
+    }
+
+    /// Save `changes`, checked before (`check_save`): written, the plugins
+    /// told (`changed`); how it went, which the save's state says too.
+    fn run(mut self, changes: &BTreeMap<String, String>) -> anyhow::Result<()> {
+        let app = self
+            .guard
+            .weak
+            .upgrade()
+            .ok_or_else(|| anyhow::Error::new(save_did_not_run()))?;
+        let result = app.settings.apply(changes).map(|keys| {
+            changed(&app, &keys);
+        });
+        // The error kept for both: the state says it, and the caller is
+        // answered with it.
+        let result = result.map_err(std::sync::Arc::new);
+        self.guard.state = Some(match &result {
+            Ok(()) => SaveState::Saved,
+            Err(error) => SaveState::Failed(Words::of_error_from(error, 0)),
+        });
+        drop(self);
+        result.map_err(|error| anyhow::Error::new(Words::of_error_from(&error, 0)))
+    }
+}
+
 /// Publishes the outcome of one save, or a failure if the job never completed.
 struct SaveGuard {
     weak: std::sync::Weak<crate::App>,
@@ -2969,7 +3054,7 @@ impl Drop for SaveGuard {
             status.1 = state;
         }
         drop(status);
-        // Who waits for it (`Settings::wait_saved`) is told at once.
+        // Who waits for it (`SaveTurn::after_running`) is told at once.
         app.settings.saved.notify_all();
         app.wake();
     }
@@ -3050,7 +3135,8 @@ pub struct Settings {
     followed: Mutex<Vec<crate::fs::watch::WatchHandle>>,
     status: Mutex<(u64, SaveState)>,
     /// Notified as each save of `settings.apply`'s ends, however it ends
-    /// (`SaveGuard`), for `wait_saved`; waited on with `status` held.
+    /// (`SaveGuard`), for `SaveTurn::after_running`; waited on with
+    /// `status` held.
     saved: parking_lot::Condvar,
     /// Advances when the schema or a live value changes, so editors compare
     /// one atomic instead of re-reading the schema on every frame. What
@@ -3839,27 +3925,6 @@ impl Settings {
 
     pub fn save_status(&self) -> (u64, SaveState) {
         self.status.lock().clone()
-    }
-
-    /// Wait for the save running (`settings.apply`'s) to end, however it
-    /// ends (saved, failed, or its job dropped unrun), for at most
-    /// `timeout`: whether none runs now. Woken as each save ends, never by
-    /// looking again. Off the window's thread: it blocks.
-    pub fn wait_saved(&self, timeout: std::time::Duration) -> bool {
-        debug_assert!(!crate::scheduler::on_window_thread());
-        let deadline = std::time::Instant::now().checked_add(timeout);
-        let mut status = self.status.lock();
-        while status.1 == SaveState::Saving {
-            match deadline {
-                Some(deadline) => {
-                    if self.saved.wait_until(&mut status, deadline).timed_out() {
-                        break;
-                    }
-                }
-                None => self.saved.wait(&mut status),
-            }
-        }
-        status.1 != SaveState::Saving
     }
 
     /// `changes` with each change of one key of a table a page draws

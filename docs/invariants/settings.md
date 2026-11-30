@@ -446,9 +446,13 @@ The key is the owner's; the page is the subject's (ADR-072).
   started elsewhere. The window's own changes do too, its toggles and a
   `settings.apply` run from a menu or the palette (`settings::remember`).
   What has no view to wait in (a record the keyring answered once the
-  dialog closed) waits on its worker for the save running to end
-  (`Settings::wait_saved`, notified as each save ends, however it ends),
-  never by looking again and again.
+  dialog closed) claims the next save's turn on its worker
+  (`SaveTurn::after_running`: woken as the save running ends, however it
+  ends, never by looking again and again; waited for and claimed under
+  one lock, so no save begun meanwhile comes between), reads its list
+  only then, and saves it there (`SaveTurn::save`), so that a save that
+  fails is said and the keyring given back; a turn not used is given
+  back (`SaveTurn::give_back`), none said to have run.
 - Without a window, `settings.apply` completes persistence and settings
   callbacks before returning; a failure is a command error. A headless
   caller must also refuse a save when startup fell back to memory after a

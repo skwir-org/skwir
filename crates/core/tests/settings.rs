@@ -13,7 +13,7 @@ use skwir_core::{
     app::AppConfig,
     command::{Invocation, Outcome},
     plugin::Plugin,
-    settings::{SaveState, SettingSpec, Settings},
+    settings::{SaveState, SaveTurn, SettingSpec, Settings},
     words::Words,
 };
 
@@ -250,12 +250,14 @@ impl Plugin for Holding {
     }
 }
 
-/// A save ended is told to who waits for it (`Settings::wait_saved`): at
-/// once where none runs; while one runs, not before it ends (a wait
-/// shorter than it says it still runs), and as soon as it does, not at
-/// the end of the wait.
+/// The next save is claimed once the one running ends
+/// (`SaveTurn::after_running`): at once where none runs; while one runs,
+/// not before it ends (a wait shorter than it is refused, saying a save
+/// runs), and as soon as it does, not at the end of the wait. Claimed, it
+/// is the one save: `settings.apply` is refused until it is saved or
+/// given back, and how it went is the caller's and the state's alike.
 #[test]
-fn a_save_ended_is_told_to_who_waits_for_it() {
+fn a_save_s_turn_is_claimed_as_the_save_running_ends() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = AppConfig::ephemeral(dir.path().join("cache"));
     config.settings_path = Some(dir.path().join("settings.toml"));
@@ -267,38 +269,95 @@ fn a_save_ended_is_told_to_who_waits_for_it() {
         go: std::sync::Mutex::new(held),
     };
     app.plugins.add(Arc::new(holding), &app);
-    assert!(app.settings.wait_saved(Duration::ZERO), "none running");
+    let free = SaveTurn::after_running(&app, Duration::ZERO).expect("none running");
+    let given_back = free.id();
+    free.give_back();
+    assert_eq!(app.settings.save_status(), (given_back, SaveState::Idle));
 
     // The dialog's save, on a worker: this thread is the window's.
     skwir_core::scheduler::mark_window_thread(&app.scheduler);
-    let Outcome::Value(id) = app
-        .dispatch(&Invocation::with_args(
+    let apply = |on: &str| {
+        Invocation::with_args(
             "settings.apply",
-            &serde_json::json!({"changes": {"holding.on": "false"}}),
-        ))
-        .unwrap()
-    else {
+            &serde_json::json!({"changes": {"holding.on": on}}),
+        )
+    };
+    let Outcome::Value(id) = app.dispatch(&apply("false")).unwrap() else {
         panic!("expected save id");
     };
     saving
         .recv_timeout(WAIT)
         .expect("the save runs its callbacks");
     let (early, still) = std::sync::mpsc::channel();
+    let (claimed, turn) = std::sync::mpsc::channel();
+    let (save, saved) = std::sync::mpsc::channel::<()>();
     let waiter = {
         let app = Arc::clone(&app);
         std::thread::spawn(move || {
-            let _ = early.send(app.settings.wait_saved(Duration::from_millis(20)));
-            let ended = app.settings.wait_saved(WAIT);
-            (ended, app.settings.save_status())
+            let _ = early.send(SaveTurn::after_running(&app, Duration::from_millis(20)).err());
+            let turn = SaveTurn::after_running(&app, WAIT).expect("claimed as it ends");
+            let _ = claimed.send((turn.id(), app.settings.save_status()));
+            saved.recv_timeout(WAIT).unwrap();
+            let changes =
+                std::collections::BTreeMap::from([("holding.on".to_owned(), "true".to_owned())]);
+            turn.save(&changes).map_err(|error| error.to_string())
         })
     };
-    assert!(!still.recv_timeout(WAIT).unwrap(), "running still");
+    let refused = still.recv_timeout(WAIT).unwrap().expect("running still");
+    assert!(
+        refused.to_string().contains("already being saved"),
+        "{refused}"
+    );
     let let_go = Instant::now();
     go.send(()).unwrap();
-    let (ended, status) = waiter.join().unwrap();
-    assert!(ended);
-    assert!(let_go.elapsed() < WAIT / 2, "told as it ended");
-    assert_eq!(status, (id.as_u64().unwrap(), SaveState::Saved));
+    let (turn_id, status) = turn.recv_timeout(WAIT).unwrap();
+    assert!(let_go.elapsed() < WAIT / 2, "claimed as it ended");
+    assert_eq!(turn_id, id.as_u64().unwrap() + 1);
+    assert_eq!(status, (turn_id, SaveState::Saving), "the turn's");
+    // No other save while the turn is claimed.
+    assert!(app.dispatch(&apply("false")).is_err());
+    save.send(()).unwrap();
+    // Its own save holds its callback too.
+    saving.recv_timeout(WAIT).unwrap();
+    go.send(()).unwrap();
+    assert_eq!(waiter.join().unwrap(), Ok(()));
+    assert_eq!(app.settings.save_status(), (turn_id, SaveState::Saved));
+    assert_eq!(app.settings.get::<bool>("holding.on"), Some(true));
+}
+
+/// A save in its turn that fails says so to its caller, and its state
+/// says it too: a save of a record once the Settings dialog closed is
+/// told whether its list was kept.
+#[cfg(unix)]
+#[test]
+fn a_save_in_its_turn_that_fails_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    let mut config = AppConfig::ephemeral(dir.path().join("cache"));
+    config.settings_path = Some(path.clone());
+    let app = App::new(config).unwrap();
+    app.plugins
+        .add(Arc::new(Preferences(AtomicUsize::new(0))), &app);
+    let folder = dir.path().to_path_buf();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let turn = SaveTurn::after_running(&app, WAIT).unwrap();
+    let id = turn.id();
+    let changes =
+        std::collections::BTreeMap::from([("sample.engine".to_owned(), "second".to_owned())]);
+    let failed = turn.save(&changes);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(failed.is_err());
+    let (now, state) = app.settings.save_status();
+    assert_eq!(now, id);
+    assert!(matches!(state, SaveState::Failed(_)), "{state:?}");
+    // A change it refuses gives the turn back, none said to have run.
+    let turn = SaveTurn::after_running(&app, WAIT).unwrap();
+    let id = turn.id();
+    let refused =
+        std::collections::BTreeMap::from([("sample.engine".to_owned(), "third".to_owned())]);
+    assert!(turn.save(&refused).is_err());
+    assert_eq!(app.settings.save_status(), (id, SaveState::Idle));
 }
 
 #[test]

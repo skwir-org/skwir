@@ -585,7 +585,7 @@ enum KeptClosed {
 }
 
 /// How long a record kept once its dialog closed waits for a save
-/// already running to end (`Settings::wait_saved`, woken as it ends):
+/// already running to end (`SaveTurn::after_running`, woken as it ends):
 /// `settings.apply` refuses one meanwhile, and no dialog's sync is left to
 /// send it after. A save is a file written on a worker, ended in a moment.
 const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -634,9 +634,11 @@ fn kept_closed(app: &Arc<skwir_core::App>, done: KeyringDone) {
 }
 
 /// Put `record` (`new`: at the end) in the list of `spec` as the settings
-/// hold it once a save running ended, by its id, and save it
-/// (`settings.apply`), what its keyring job came back with being
-/// `result`; or what the keyring is left to do, and why not.
+/// hold it once a save running ended, by its id, and save it there, as
+/// `settings.apply` does, what its keyring job came back with being
+/// `result`; or what the keyring is left to do, and why not: the save's
+/// turn is claimed before the list is read, so that no save comes between
+/// (`SaveTurn`), and the save runs here, so that one that fails is said.
 fn save_closed(
     app: &Arc<skwir_core::App>,
     spec: &skwir_core::settings::SettingSpec,
@@ -647,35 +649,43 @@ fn save_closed(
     // Never on the window's thread: what waits here is a worker.
     debug_assert!(!skwir_core::scheduler::on_window_thread());
     let _one_at_a_time = SAVED_CLOSED.lock();
-    // Still running past it, the save below is refused and said.
-    app.settings.wait_saved(SAVE_WAIT);
+    // Still running past it, the record is not kept, and why is said.
+    let turn = skwir_core::settings::SaveTurn::after_running(app, SAVE_WAIT);
     let id = text_of(record, "id");
     let text = app
         .settings
         .text(&spec.key)
         .unwrap_or_else(|| skwir_core::settings::SettingSpec::format_value(&spec.default));
     let listed = lists(spec, &text, &id);
+    let not_saved = |turn: Option<skwir_core::settings::SaveTurn>, undo, why| {
+        if let Some(turn) = turn {
+            turn.give_back();
+        }
+        KeptClosed::NotKept(undo, why)
+    };
     let held = match result {
         Ok(held) => held,
         // The keyring refused: what it took was given back.
-        Err(why) => return KeptClosed::NotKept(not_kept(Err(why.clone()), listed), Some(why)),
+        Err(why) => {
+            return not_saved(turn.ok(), not_kept(Err(why.clone()), listed), Some(why));
+        }
+    };
+    let turn = match turn {
+        Ok(turn) => turn,
+        Err(error) => {
+            let why = Words::of_error(error);
+            return KeptClosed::NotKept(not_kept(Ok(held), listed), Some(why));
+        }
     };
     let stored = app.settings.get::<toml::Value>(&spec.key);
     let list = match placed_in(spec, &text, stored.as_ref(), record, new) {
         Ok(Some(list)) => list,
-        Ok(None) => return KeptClosed::NotKept(Undo::Forget, None),
-        Err(why) => return KeptClosed::NotKept(not_kept(Ok(held), listed), Some(why)),
+        Ok(None) => return not_saved(Some(turn), Undo::Forget, None),
+        Err(why) => return not_saved(Some(turn), not_kept(Ok(held), listed), Some(why)),
     };
-    let mut changes = serde_json::Map::new();
-    changes.insert(spec.key.clone(), list.into());
-    match app.commands.dispatch(
-        &skwir_core::command::Invocation::with_args(
-            "settings.apply",
-            &serde_json::json!({ "changes": changes }),
-        ),
-        app,
-    ) {
-        Ok(_) => KeptClosed::Saved,
+    let changes = std::collections::BTreeMap::from([(spec.key.clone(), list)]);
+    match turn.save(&changes) {
+        Ok(()) => KeptClosed::Saved,
         Err(error) => KeptClosed::NotKept(not_kept(Ok(held), listed), Some(Words::of_error(error))),
     }
 }
