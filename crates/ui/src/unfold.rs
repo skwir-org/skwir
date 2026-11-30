@@ -505,6 +505,8 @@ impl Shell {
                 702,
             ),
         ];
+        // A switch of its own beside the three ways, not one of them: a
+        // group of its own (800), so a line stands between them.
         if way == FoldersWay::Places {
             items.push(
                 MenuItem::new(
@@ -514,7 +516,7 @@ impl Shell {
                         note = "An item of the Show Folders submenu: unfold the place holding the folder the files show, down to it, even while folded (ADR-155)."
                     ),
                     "",
-                    710,
+                    800,
                     Invocation::with_args(
                         "ui.toggle_folders",
                         &serde_json::json!({ "follow": !self.prefs.folders_follow }),
