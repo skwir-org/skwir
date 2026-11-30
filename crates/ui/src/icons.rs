@@ -470,7 +470,9 @@ const NO_PICTURE: usize = 256;
 /// kept within a budget of bytes, as files' own icons are (`OwnIcons`):
 /// what this frame and the one before drew never let go of. What is let
 /// go waits for the next frame to begin and is given back then (`let_go`):
-/// drawn again, it is read again, and found replaced if it was.
+/// drawn again, it is read again, and found replaced if it was. A picture
+/// kept is never read again while kept: one replaced meanwhile is seen
+/// once let go of.
 struct Pictures {
     lru: skwir_core::lru::ByteLru<PathBuf, Seen>,
     retired: Vec<Arc<Picture>>,
@@ -502,18 +504,22 @@ impl Pictures {
 
     /// What was read of `name`; what that lets go of waits for the next
     /// frame (`begin_frame`).
-    fn read(&mut self, name: PathBuf, picture: Option<Arc<Picture>>) {
+    fn read(&mut self, name: PathBuf, picture: Result<Arc<Picture>, Missed>) {
         let bytes = picture
             .as_ref()
             .map_or(NO_PICTURE, |picture| picture.bytes());
-        let seen = picture.map_or(Seen::Nothing, Seen::Read);
+        let seen = match picture {
+            Ok(picture) => Seen::Read(picture),
+            Err(Missed::NoFile) => Seen::NoFile,
+            Err(Missed::Unread) => Seen::Unread(std::time::Instant::now()),
+        };
         let gone = self
             .lru
             .insert_keeping(name, seen, bytes, self.before.max(1));
         self.retired
             .extend(gone.into_iter().filter_map(|seen| match seen {
                 Seen::Read(picture) => Some(picture),
-                Seen::Nothing => None,
+                Seen::NoFile | Seen::Unread(_) => None,
             }));
     }
 
@@ -530,9 +536,27 @@ impl Pictures {
 #[derive(Clone)]
 enum Seen {
     Read(Arc<Picture>),
-    /// None to read there: not drawn, and read again only once let go of.
-    Nothing,
+    /// No file there: none drawn, and looked for again once let go of.
+    NoFile,
+    /// One there that could not be read when it was (an error, a remote's
+    /// rule, what decodes as no picture): none drawn, and asked again once
+    /// drawn after `PICTURE_RETRY`, never kept as none for good.
+    Unread(std::time::Instant),
 }
+
+/// Why no picture was read (`read_picture`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Missed {
+    /// No file there, or none that is a file.
+    NoFile,
+    /// One there not read now (`Seen::Unread`).
+    Unread,
+}
+
+/// How long a picture that could not be read is drawn without, before a
+/// window that draws it asks again: a read that failed is no answer for
+/// good, nor asked at every frame.
+const PICTURE_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A picture asked of a worker (`IconCache::request`): its job, dropped
 /// once no frame drew what it names (`IconCache::begin_frame`), and the
@@ -583,33 +607,41 @@ fn picture_lane(name: &Path) -> skwir_core::scheduler::Lane {
 /// says it is. A name without an extension, as a desktop entry may write
 /// one, is the file of that name with an icon's extension beside it
 /// (`icons::lookup`), read as any picture is.
-fn read_picture(app: &App, name: &Path) -> Option<Arc<Picture>> {
+fn read_picture(app: &App, name: &Path) -> Result<Arc<Picture>, Missed> {
     use skwir_platform::inspection;
     if !app.shows_thumbnail(name, Some(0)) {
-        return None;
+        return Err(Missed::Unread);
     }
     let path = if name.extension().is_none() && !name.is_file() {
-        icons::lookup(
-            name.to_str()?,
-            u16::try_from(PICTURE_HELD).unwrap_or(u16::MAX),
-        )?
+        let size = u16::try_from(PICTURE_HELD).unwrap_or(u16::MAX);
+        name.to_str()
+            .and_then(|name| icons::lookup(name, size))
+            .ok_or(Missed::NoFile)?
     } else {
         name.to_path_buf()
     };
-    let meta = std::fs::metadata(&path)
-        .ok()
-        .filter(std::fs::Metadata::is_file)?;
-    if !app.shows_thumbnail(&path, Some(meta.len())) {
-        return None;
+    let gone = |e: &std::io::Error| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Missed::NoFile
+        } else {
+            Missed::Unread
+        }
+    };
+    let meta = std::fs::metadata(&path).map_err(|e| gone(&e))?;
+    if !meta.is_file() {
+        return Err(Missed::NoFile);
+    }
+    let limit = inspection::limits::BINARY_INPUT as u64;
+    if meta.len() > limit || !app.shows_thumbnail(&path, Some(meta.len())) {
+        return Err(Missed::Unread);
     }
     let stamp = Stamp {
         file: skwir_core::fs::stat::identity(&path, &meta),
         len: meta.len(),
         modified: meta.modified().ok(),
     };
-    let limit = inspection::limits::BINARY_INPUT as u64;
-    let bytes = skwir_core::fs::file::read_regular(&path, limit).ok()?;
-    let drawn = inspection::picture(&bytes, PICTURE_HELD).ok()?;
+    let bytes = skwir_core::fs::file::read_regular(&path, limit).map_err(|e| gone(&e))?;
+    let drawn = inspection::picture(&bytes, PICTURE_HELD).map_err(|_| Missed::Unread)?;
     let picture = Arc::new(Picture {
         path: path.into(),
         stamp,
@@ -621,7 +653,7 @@ fn read_picture(app: &App, name: &Path) -> Option<Arc<Picture>> {
         alive.retain(|_, picture| picture.strong_count() > 0);
         alive.insert(name.to_path_buf(), Arc::downgrade(&picture));
     }
-    Some(picture)
+    Ok(picture)
 }
 
 /// `held` drawn within `side` pixels: shrunk to it, never enlarged.
@@ -781,7 +813,7 @@ pub struct IconCache {
     pictures: Pictures,
     pictures_wanted: HashSet<PathBuf>,
     reading: HashMap<PathBuf, Reading>,
-    pictures_read: Arc<Mutex<Vec<(PathBuf, Option<Arc<Picture>>)>>>,
+    pictures_read: Arc<Mutex<Vec<(PathBuf, Result<Arc<Picture>, Missed>)>>>,
     /// Frames begun: what a read is dropped by (`Reading::drawn`).
     frames: u64,
     /// The places that are folders, and the places' revision they were
@@ -1319,8 +1351,9 @@ impl IconCache {
     fn picture(&mut self, want: &Want, name: &Path, size: u16) -> Option<Pic> {
         let found = match self.pictures.drawn(name) {
             Some(Seen::Read(picture)) => Some(picture),
-            Some(Seen::Nothing) => None,
-            None => self.picture_missed(name),
+            Some(Seen::NoFile) => None,
+            Some(Seen::Unread(at)) if at.elapsed() < PICTURE_RETRY => None,
+            Some(Seen::Unread(_)) | None => self.picture_missed(name),
         };
         match found {
             Some(picture) => Some(Pic::Picture(picture)),
@@ -1334,7 +1367,7 @@ impl IconCache {
     fn picture_missed(&mut self, name: &Path) -> Option<Arc<Picture>> {
         if let Some(picture) = held(name) {
             self.pictures
-                .read(name.to_path_buf(), Some(Arc::clone(&picture)));
+                .read(name.to_path_buf(), Ok(Arc::clone(&picture)));
             return Some(picture);
         }
         if let Some(reading) = self.reading.get_mut(name) {
@@ -1509,7 +1542,7 @@ impl IconCache {
         for (name, picture) in read {
             // Asked still: one no frame drew since was dropped.
             if self.reading.remove(&name).is_some() {
-                changed |= picture.is_some();
+                changed |= picture.is_ok();
                 self.pictures.read(name, picture);
             }
         }
@@ -3470,9 +3503,17 @@ mod tests {
         // device is not, which core's `read_regular` refuses unopened).
         let folder = tmp.path().join("folder.png");
         std::fs::create_dir(&folder).unwrap();
-        for path in [text, gone, folder] {
-            assert!(
-                super::read_picture(&app, &path).is_none(),
+        // What is there and cannot be read now is asked again later; no
+        // file, until let go of.
+        let missed = [
+            (text, super::Missed::Unread),
+            (gone, super::Missed::NoFile),
+            (folder, super::Missed::NoFile),
+        ];
+        for (path, missed) in missed {
+            assert_eq!(
+                super::read_picture(&app, &path).err(),
+                Some(missed),
                 "{}",
                 path.display()
             );
@@ -3539,18 +3580,52 @@ mod tests {
         let mut pictures = super::Pictures::within(1000);
         let (a, b, c) = (picture("/a", 600), picture("/b", 600), picture("/c", 600));
         pictures.begin_frame();
-        pictures.read("/a".into(), Some(Arc::clone(&a)));
-        pictures.read("/b".into(), Some(Arc::clone(&b)));
+        pictures.read("/a".into(), Ok(Arc::clone(&a)));
+        pictures.read("/b".into(), Ok(Arc::clone(&b)));
         assert!(pictures.begin_frame().is_empty(), "both drawn: both kept");
         assert!(pictures.drawn(Path::new("/b")).is_some());
         pictures.begin_frame();
         // `/a` drawn no more: let go once room is wanted.
         assert!(pictures.drawn(Path::new("/b")).is_some());
-        pictures.read("/c".into(), Some(Arc::clone(&c)));
+        pictures.read("/c".into(), Ok(Arc::clone(&c)));
         assert_eq!(pictures.begin_frame(), vec![a]);
         assert!(
             pictures.drawn(Path::new("/a")).is_none(),
             "read again if drawn"
+        );
+    }
+
+    /// A picture that could not be read is drawn without for a while,
+    /// then asked again as it is drawn: never kept as none for good, nor
+    /// asked at every frame. One with no file there is looked for again
+    /// once let go of.
+    #[test]
+    fn a_picture_not_read_is_asked_again_after_a_while() {
+        use super::{Missed, PICTURE_RETRY, Seen};
+        let mut cache = IconCache::default();
+        let (unread, none) = (
+            Path::new("/pictures/unread.png"),
+            Path::new("/pictures/none.png"),
+        );
+        let place = |path: &Path| Want::Place(Arc::from(path.to_str().unwrap()));
+        cache.pictures.read(unread.into(), Err(Missed::Unread));
+        cache.pictures.read(none.into(), Err(Missed::NoFile));
+        cache.lookup(place(unread), 48);
+        cache.lookup(place(none), 48);
+        assert!(cache.pictures_wanted.is_empty(), "not asked at every frame");
+        let long_ago = std::time::Instant::now()
+            .checked_sub(PICTURE_RETRY + std::time::Duration::from_secs(1))
+            .unwrap();
+        cache
+            .pictures
+            .lru
+            .insert(unread.into(), Seen::Unread(long_ago), 1);
+        cache.lookup(place(unread), 48);
+        cache.lookup(place(none), 48);
+        assert_eq!(
+            cache.pictures_wanted,
+            [unread.to_path_buf()].into(),
+            "asked again after a while; no file, not"
         );
     }
 

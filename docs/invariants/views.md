@@ -67,10 +67,14 @@ around the views is in [shell.md](shell.md).
   (`icons::Pic::Picture`, `read_picture`): never looked up as a theme's
   file, never read or decoded whole where it is drawn, never with the
   theme's icons a frame missed. A window keeps those it drew lately
-  within a budget of bytes (`Pictures`), as files' own icons: one let go
-  of is given back, its rasters and textures (`let_go`), and read again,
-  replaced or not, if drawn again; a read no frame draws any more is
-  dropped. Ask it by name (`IconCache::named`, `Want::Place`), never as a
+  within a budget of bytes (`Pictures`), as files' own icons: one kept
+  is not read again (a picture replaced meanwhile is seen once let go
+  of); one let go of is given back, its rasters and textures
+  (`let_go`), and read again if drawn again. One that could not be read
+  (an error, a remote's rule, what decodes as no picture) is asked
+  again as it is drawn after a while (`PICTURE_RETRY`), never kept as
+  none for good; one with no file there, once let go of. A read no frame
+  draws any more is dropped. Ask it by name (`IconCache::named`, `Want::Place`), never as a
   `Pic` made of the path.
 - **One way to say each kind of thing about an entry**, in every view:
   - *What the file is* is a mark on its picture (`icons::marked`,

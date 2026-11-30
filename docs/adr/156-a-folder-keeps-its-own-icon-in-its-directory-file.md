@@ -121,10 +121,12 @@ was. Built on Linux the same day, checked in a window.
    held drawn within the largest side an icon is drawn at; it is drawn
    from memory at every size, its file the one named, whatever its name
    says it is. A window keeps those it drew lately within a budget of
-   bytes, gives back the others, and reads one again if it is drawn
-   again, replaced or not (amended 2026-11-30: it was looked up as a
-   theme's file by its name's stem and decoded whole where it was
-   drawn; then held for the program's life).
+   bytes and gives back the others; one kept is not read again (a
+   picture replaced meanwhile is seen once let go of), one let go of is
+   read again if drawn again, and one that could not be read is asked
+   again after a while, never kept as none for good (amended 2026-11-30:
+   it was looked up as a theme's file by its name's stem and decoded
+   whole where it was drawn; then held for the program's life).
 7. **Linux's alone for now** (ADR-035). Windows (`desktop.ini`) and
    macOS (Finder's custom icons) keep a folder's icon their own way, and
    have no icon theme to choose from (`icons::names()` is empty there):
