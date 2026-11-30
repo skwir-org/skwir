@@ -1,6 +1,6 @@
 //! Panes, selection, and focus: the state every view and command reads.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -4048,6 +4048,9 @@ impl Pane {
         let mut moves: Vec<(Location, Location)> = self.follow_moved().into_iter().collect();
         let mut opened = 0;
         let mut members = false;
+        // Which kept listings are of folders opened in place, asked once a
+        // kept listing: a set, however many are open.
+        let in_place: HashSet<&Location> = self.expanded.iter().map(|o| &o.location).collect();
         for kept in &mut self.kept {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
@@ -4055,7 +4058,7 @@ impl Pane {
             }
             let before = (kept.listing.names_version(), kept.listing.shown_version());
             let applied = kept.pump(left);
-            if self.expanded.iter().any(|o| o.location == kept.location) {
+            if in_place.contains(&kept.location) {
                 opened += applied;
                 members |= before != (kept.listing.names_version(), kept.listing.shown_version());
             }
@@ -4768,8 +4771,9 @@ impl Pane {
     /// Keep `folders` waiting until the user opens one above them in place
     /// (ADR-154, 10).
     pub(crate) fn wait_for(&mut self, folders: impl IntoIterator<Item = PathBuf>) {
+        let mut waits: HashSet<PathBuf> = self.waiting.iter().cloned().collect();
         for folder in folders {
-            if !self.waiting.contains(&folder) {
+            if waits.insert(folder.clone()) {
                 self.waiting.push(folder);
             }
         }
@@ -4777,11 +4781,18 @@ impl Pane {
 
     /// The folders the Folders pane has open in place, and those waiting
     /// or on their way to it: what its window remembers (ADR-154, 10).
+    /// What is open under a root its listing no longer holds (a place
+    /// hidden, its section put away, the folders shown another way) is
+    /// left out: a start would open it under another root holding it,
+    /// where the user never opened it (ADR-155, 8).
     pub fn folders_open(&self) -> Vec<PathBuf> {
+        let gone = self.under_gone_roots();
         let mut open: Vec<PathBuf> = self
             .expanded
             .iter()
-            .filter_map(|o| o.location.path())
+            .zip(gone)
+            .filter(|(_, gone)| !gone)
+            .filter_map(|(o, _)| o.location.path())
             .collect();
         open.extend(
             self.walks
@@ -4793,6 +4804,33 @@ impl Pane {
         open.sort();
         open.dedup();
         open
+    }
+
+    /// For each folder opened in place, in order, whether it is under a
+    /// root the pane's own listing no longer holds, the folders it was
+    /// opened inside followed up to the one opened at a root. While that
+    /// listing is not there whole (asleep, woken and listed again), none
+    /// is: what it held is not known.
+    fn under_gone_roots(&self) -> Vec<bool> {
+        if self.open.is_none() || !self.listing.is_complete() {
+            return vec![false; self.expanded.len()];
+        }
+        let by_location: HashMap<&Location, &Opened> =
+            self.expanded.iter().map(|o| (&o.location, o)).collect();
+        self.expanded
+            .iter()
+            .map(|o| {
+                let mut top = o;
+                // Bounded: no folder is opened inside itself (`reopen_at`).
+                for _ in 0..self.expanded.len() {
+                    match top.within.as_ref().and_then(|w| by_location.get(w)) {
+                        Some(up) => top = up,
+                        None => break,
+                    }
+                }
+                top.within.is_none() && self.listing.get(top.at).is_none()
+            })
+            .collect()
     }
 
     /// The roots of the Folders pane open in place: the rows of its own
@@ -4920,7 +4958,7 @@ impl Pane {
     /// them; what the selection held there goes. Returns whether some were
     /// open.
     fn close_where(&mut self, closes: impl Fn(&Opened) -> bool) -> bool {
-        let mut gone: Vec<Location> = self
+        let mut gone: HashSet<Location> = self
             .expanded
             .iter()
             .filter(|o| closes(o))
@@ -4929,18 +4967,21 @@ impl Pane {
         if gone.is_empty() {
             return false;
         }
-        loop {
-            let more: Vec<Location> = self
-                .expanded
-                .iter()
-                .filter(|o| !gone.contains(&o.location))
-                .filter(|o| o.within.as_ref().is_some_and(|w| gone.contains(w)))
-                .map(|o| o.location.clone())
-                .collect();
-            if more.is_empty() {
-                break;
+        // What is opened inside each, found by the folder holding it: one
+        // pass, however deep and however many are open (Fold All).
+        let mut held: HashMap<&Location, Vec<&Location>> = HashMap::new();
+        for o in &self.expanded {
+            if let Some(w) = &o.within {
+                held.entry(w).or_default().push(&o.location);
             }
-            gone.extend(more);
+        }
+        let mut next: Vec<Location> = gone.iter().cloned().collect();
+        while let Some(location) = next.pop() {
+            for inside in held.get(&location).into_iter().flatten() {
+                if gone.insert((*inside).clone()) {
+                    next.push((*inside).clone());
+                }
+            }
         }
         self.expanded.retain(|o| !gone.contains(&o.location));
         self.expanded_changed();

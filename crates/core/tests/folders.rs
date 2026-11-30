@@ -866,6 +866,69 @@ fn a_place_open_under_another_place_unfolds() {
     assert_eq!(app.folders_open(window).roots, ["home", "docs"]);
 }
 
+/// What was open under a place no longer given (hidden, its section put
+/// away) is not remembered: a start would open it under another place
+/// holding it, Docs' folders under Home, where the user never opened
+/// them (ADR-155, 8).
+#[test]
+fn what_is_open_under_a_place_gone_is_not_remembered() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    std::fs::create_dir_all(dir.path().join("a/x/deep")).unwrap();
+    let app = app(dir.path());
+    let (window, pane) = under_the_places(&app, dir.path());
+    app.unfold_place(window, "home", true).expect("unfolded");
+    app.unfold_place(window, "docs", true).expect("unfolded");
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x/deep")), Under::Open);
+    wait(&app, pane, "deep under Docs", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "deep")
+    });
+    assert_eq!(
+        drawn(&app, pane),
+        ["Docs", "  x", "    deep", "Home", "  a", "  b"]
+    );
+    let kept = app.folders_open(window);
+    assert!(kept.folders.contains(&dir.path().join("a/x")));
+
+    // Docs hidden: what was open under it is not kept, Home's is.
+    app.give_roots(window, Some(vec!["home".to_owned()]));
+    wait(&app, pane, "Docs gone with its place", |p| {
+        p.listing.len() == 1
+    });
+    let kept = app.folders_open(window);
+    assert_eq!(kept.roots, ["home"]);
+    assert!(kept.folders.contains(&dir.path().to_path_buf()), "{kept:?}");
+    assert!(
+        !kept
+            .folders
+            .iter()
+            .any(|f| f.starts_with(dir.path().join("a"))),
+        "nothing of Docs: {kept:?}"
+    );
+
+    // A start: Home comes back unfolded, `a` folded under it.
+    app.dispatch(&Invocation::with_args(
+        "expand",
+        &serde_json::json!({ "pane": pane, "mode": "collapse_all" }),
+    ))
+    .expect("folded");
+    app.pump();
+    assert_eq!(drawn(&app, pane), ["Home"]);
+    app.restore_folders(window, kept, Some(dir.path()), None, false);
+    wait(&app, pane, "Home open again", |p| {
+        p.kept(&Location::from_path(dir.path()))
+            .is_some_and(Listing::is_complete)
+    });
+    let settle = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < settle {
+        app.pump();
+    }
+    assert_eq!(drawn(&app, pane), ["Home", "  a", "  b"]);
+}
+
 /// Under the places, the files are followed only under a place unfolded
 /// (ADR-155, 7): a folded place stays folded, and a place that is the
 /// folder shown is marked whether unfolded or not.

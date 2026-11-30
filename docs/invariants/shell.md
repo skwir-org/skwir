@@ -1822,7 +1822,9 @@ asks the direction.
     had open and the roots open (`Session::folders_open`,
     `folders_roots_open`), reopened under the roots they were under once
     the first frame is drawn, as a start allows (`folders_reopen`,
-    `ui.folders_reopen_everywhere`).
+    `ui.folders_reopen_everywhere`). What is open under a root no longer
+    shown (its place hidden, its section put away) is not remembered
+    (`Pane::folders_open`): a start would open it under another root.
 
 ## Asking the user
 
