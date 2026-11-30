@@ -120,8 +120,15 @@ pub struct Fields {
     /// must never fill the cache of a replacement provider for this key.
     remembered: Mutex<HashMap<MemoryKey, Option<Value>>>,
     revision: AtomicU64,
-    /// Told when providers come or go ([`Fields::follow`]), by owner.
-    followers: RwLock<Vec<(Arc<str>, Arc<dyn Fn() + Send + Sync>)>>,
+    /// Told when the providers of a key come or go ([`Fields::follow`]).
+    followers: RwLock<Vec<Follower>>,
+}
+
+/// What follows the providers of one key ([`Fields::follow`]).
+struct Follower {
+    owner: Arc<str>,
+    key: Arc<str>,
+    told: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Fields {
@@ -133,46 +140,61 @@ impl Fields {
     }
 
     pub fn register(&self, owner: &str, provider: Arc<dyn FieldProvider>) {
+        let keys = provider.keys();
         {
             let mut providers = self.providers.write();
             providers.push((owner.into(), provider));
             self.changed();
         }
-        self.tell();
+        self.tell(keys);
     }
 
     pub fn unregister_owner(&self, owner: &str) {
-        self.followers.write().retain(|(o, _)| &**o != owner);
-        let changed = {
+        self.followers.write().retain(|f| &*f.owner != owner);
+        let gone: Vec<&'static str> = {
             let mut providers = self.providers.write();
+            let gone: Vec<&'static str> = providers
+                .iter()
+                .filter(|(o, _)| &**o == owner)
+                .flat_map(|(_, p)| p.keys().iter().copied())
+                .collect();
             let before = providers.len();
             providers.retain(|(o, _)| &**o != owner);
-            let changed = providers.len() != before;
-            if changed {
+            if providers.len() != before {
                 self.changed();
             }
-            changed
+            gone
         };
-        if changed {
-            self.tell();
+        self.tell(&gone);
+    }
+
+    /// Call `told` whenever a provider of `key` comes or goes (a plugin
+    /// turned on or off): what asked for `key` may be answered otherwise
+    /// now, as what a place shows of a folder that the folder-icons plugin
+    /// answered. Not for another key's: plugins register providers of
+    /// their own keys as the program starts, which tell nothing of `key`.
+    /// Called on the thread that turned the plugin, no lock of these held:
+    /// start work there, never wait for it. Withdrawn with its owner.
+    pub fn follow(&self, owner: &str, key: &str, told: impl Fn() + Send + Sync + 'static) {
+        self.followers.write().push(Follower {
+            owner: owner.into(),
+            key: key.into(),
+            told: Arc::new(told),
+        });
+    }
+
+    /// Tell those following any of `keys`, whose providers came or went.
+    fn tell(&self, keys: &[&str]) {
+        if keys.is_empty() {
+            return;
         }
-    }
-
-    /// Call `told` whenever providers come or go (a plugin turned on or
-    /// off): what asked may be answered otherwise now, as what a place
-    /// shows of a folder that the folder-icons plugin answered. Called on
-    /// the thread that turned the plugin, no lock of these held: start
-    /// work there, never wait for it. Withdrawn with its owner.
-    pub fn follow(&self, owner: &str, told: impl Fn() + Send + Sync + 'static) {
-        self.followers.write().push((owner.into(), Arc::new(told)));
-    }
-
-    fn tell(&self) {
+        let keys: std::collections::HashSet<&str> = keys.iter().copied().collect();
         let followers: Vec<_> = self
             .followers
             .read()
             .iter()
-            .map(|(_, told)| Arc::clone(told))
+            .filter(|f| keys.contains(&*f.key))
+            .map(|f| Arc::clone(&f.told))
             .collect();
         for told in followers {
             told();
@@ -966,19 +988,23 @@ mod tests {
         assert!(fields.revision() > revision);
     }
 
-    /// What follows the providers is told as one comes and as one goes,
-    /// and goes with its owner (`Fields::follow`).
+    /// What follows the providers of a key is told as one comes and as one
+    /// goes, of that key alone, and goes with its owner (`Fields::follow`).
     #[test]
     fn followers_are_told_as_providers_come_and_go() {
         let tmp = tempfile::tempdir().unwrap();
         let fields = Fields::new(crate::cache::Cache::new(tmp.path()).namespace("fields"));
         let told = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&told);
-        fields.follow("places", move || {
+        fields.follow("places", "test.words", move || {
             counted.fetch_add(1, Ordering::SeqCst);
         });
+        fields.register("other", Arc::new(Ends(Arc::new(AtomicUsize::new(0)))));
+        assert_eq!(told.load(Ordering::SeqCst), 0, "another key's came");
         fields.register("test", Arc::new(Words(Arc::new(AtomicUsize::new(0)))));
         assert_eq!(told.load(Ordering::SeqCst), 1, "one came");
+        fields.unregister_owner("other");
+        assert_eq!(told.load(Ordering::SeqCst), 1, "another key's went");
         fields.unregister_owner("test");
         assert_eq!(told.load(Ordering::SeqCst), 2, "it went");
         fields.unregister_owner("nobody");

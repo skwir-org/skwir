@@ -2019,25 +2019,28 @@ impl Plugin for PlacesPlugin {
         ));
         self.places.populate(app);
         // A folder's own icon answered otherwise (the plugin that answers
-        // it turned on or off): scanned again, on a worker.
+        // it turned on or off): scanned again, on a worker. The icon's
+        // providers alone: the others that plugins register as the
+        // program starts change nothing the scan asks.
         let (places, weak) = (self.places.clone(), app.weak());
-        app.fields.follow(ID, move || {
-            let Some(app) = weak.upgrade() else { return };
-            let Some(lifetime) = places.0.lock().lifetime.clone() else {
-                return;
-            };
-            let (places, weak) = (places.clone(), app.weak());
-            app.scheduler.spawn(
-                Priority::Background,
-                "places-icons",
-                lifetime.child(),
-                move || {
-                    if let Some(app) = weak.upgrade() {
-                        places.populate(&app);
-                    }
-                },
-            );
-        });
+        app.fields
+            .follow(ID, skwir_core::entry::keys::ICON, move || {
+                let Some(app) = weak.upgrade() else { return };
+                let Some(lifetime) = places.0.lock().lifetime.clone() else {
+                    return;
+                };
+                let (places, weak) = (places.clone(), app.weak());
+                app.scheduler.spawn(
+                    Priority::Background,
+                    "places-icons",
+                    lifetime.child(),
+                    move || {
+                        if let Some(app) = weak.upgrade() {
+                            places.populate(&app);
+                        }
+                    },
+                );
+            });
         // A plan that ended may have filled a volume or freed room on it:
         // asked at once, not at the next rescan.
         let (places, weak) = (self.places.clone(), app.weak());
