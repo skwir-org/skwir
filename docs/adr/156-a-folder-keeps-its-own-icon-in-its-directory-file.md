@@ -52,8 +52,12 @@ was. Built on Linux the same day, checked in a window.
    it answers `keys::ICON` of a `.directory` through `App::fields`
    (ADR-023), kept by that file's identity, which the places plugin asks
    for the folders the sidebar lists (Home, the user's folders, the
-   bookmarks), whose place then carries the folder's own icon, drawn in
-   the sidebar and, through the places' icons, in the views. With the
+   bookmarks) on the worker that measures the volumes, never where the
+   places are scanned (the program's start, the window's thread: a folder
+   on a sleeping disk holds whoever reads it), the places published first
+   with their places' icons (amended 2026-11-30); their place then carries
+   the folder's own icon, drawn in the sidebar and, through the places'
+   icons, in the views. With the
    plugin off nothing answers: every folder, a place's included, keeps
    the theme's or its place's icon. The places scan again when a
    provider of `keys::ICON` comes or goes (`Fields::follow`, new, by key:

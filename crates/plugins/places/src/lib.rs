@@ -74,7 +74,7 @@ impl PlacesPlugin {
 #[derive(Clone, Default)]
 struct Watcher(Arc<Mutex<Option<skwir_core::fs::Settled>>>, PlaceFolders);
 
-/// The folders the sidebar lists whose own icon (ADR-154) is followed:
+/// The folders the sidebar lists whose own icon (ADR-156) is followed:
 /// their `.directory` alone counts, never another file of theirs.
 #[derive(Clone, Default)]
 struct PlaceFolders(Arc<Mutex<std::collections::HashSet<PathBuf>>>);
@@ -110,14 +110,28 @@ fn own_icon_folders() -> Vec<PathBuf> {
 
 impl Watcher {
     /// Watch the bookmarks' folders that exist, and the folders whose own
-    /// icon the sidebar shows; watching one again is harmless.
+    /// icon the sidebar shows; watching one again is harmless. A folder
+    /// the sidebar no longer lists (a bookmark taken away) is followed no
+    /// more.
     fn watch_bookmarks(&self) {
-        let folders = own_icon_folders();
+        let folders: std::collections::HashSet<PathBuf> = own_icon_folders().into_iter().collect();
         if let Some(watcher) = self.0.lock().as_mut() {
-            for folder in skwir_platform::places::bookmarks_folders() {
-                watcher.watch(&folder);
+            let settings: std::collections::HashSet<PathBuf> =
+                skwir_platform::places::bookmarks_folders()
+                    .into_iter()
+                    .collect();
+            for folder in &settings {
+                watcher.watch(folder);
             }
             let mut followed = self.1.0.lock();
+            followed.retain(|folder| {
+                let listed = folders.contains(folder);
+                // A folder watched for the bookmarks' file stays watched.
+                if !listed && !settings.contains(folder) {
+                    watcher.unwatch(folder);
+                }
+                listed
+            });
             for folder in folders {
                 if !followed.contains(&folder) && watcher.watch(&folder) {
                     followed.insert(folder);
@@ -300,20 +314,26 @@ fn device_location(device: &str) -> Location {
 }
 
 /// The quick scan, with what the worker measured last (a volume's space, a
-/// bookmark found missing, the volumes present but not mounted) until it
-/// measures again: otherwise every rescan (a bookmark renamed, a disk
-/// plugged) blanks them for as long as the worker takes.
-fn carry_over(fresh: &[Place], measured: &[Place]) -> Vec<Place> {
+/// bookmark found missing, a folder's own icon, the volumes present but
+/// not mounted) until it measures again: otherwise every rescan (a
+/// bookmark renamed, a disk plugged) blanks them for as long as the worker
+/// takes.
+fn carry_over(fresh: &Scanned, measured: &[Place]) -> Vec<Place> {
     let mut out: Vec<Place> = fresh
+        .places
         .iter()
         .cloned()
-        .map(|mut place| {
+        .zip(&fresh.own)
+        .map(|(mut place, own)| {
             if let Some(before) = measured
                 .iter()
                 .find(|m| m.group == place.group && m.location == place.location)
             {
                 place.space = before.space;
                 place.unavailable.clone_from(&before.unavailable);
+                if *own {
+                    place.icon.clone_from(&before.icon);
+                }
             }
             place
         })
@@ -519,41 +539,35 @@ fn bookmark_reorder(mark: &Marked) -> Reorder {
     }
 }
 
+/// What a scan found: every place, in sidebar order, and, beside each,
+/// whether it is a folder of the user's (Home, the user's folders, a
+/// folder bookmarked) whose own icon it may be drawn with
+/// (`give_own_icons`).
+struct Scanned {
+    places: Vec<Place>,
+    own: Vec<bool>,
+}
+
 /// Scan the environment and return every place, in sidebar order. Reads
-/// the bookmarks and asks a folder's own icon: on a worker.
-pub fn scan(app: &App) -> Vec<Place> {
+/// the bookmarks' and the user folders' files, never the folders: what a
+/// folder says of itself (its own icon) is asked on the worker that
+/// measures the volumes (`populate`), as a folder on a sleeping disk
+/// holds whoever reads it, and this runs where the places are asked
+/// again, the window's thread or the program's start.
+fn scan() -> Scanned {
     let folder = |title: Words, path: PathBuf, icon: &str, group: &str| Place {
         menu: folder_menu(&path),
         ..Place::new(group, title, icon, Location::from_path(path))
     };
-    // A folder of the user's: the icon its user gave it (ADR-156), else
-    // `icon`, its place's. Devices keep theirs: a drive's root is the
-    // drive. Asked of its `.directory` through the fields (`App::fields`),
-    // which a plugin answers (none with it off); asked where the disk
-    // answers at once: a folder on a remote's mount (a bookmark of a
-    // server's) keeps its place's, as a slow or gone server would hold
-    // the scan.
-    let cancel = skwir_core::CancelToken::new();
-    let own = |title: Words, path: PathBuf, icon: &str, group: &str| {
-        let local = skwir_core::fs::reach::lane(&path) == skwir_core::scheduler::Lane::SHARED;
-        let given = local
-            .then(|| {
-                app.fields.get(
-                    skwir_core::entry::keys::ICON,
-                    &path.join(skwir_core::folder_icon::FILE),
-                    &cancel,
-                )
-            })
-            .flatten()
-            .and_then(|value| value.as_str().map(str::to_owned));
-        folder(title, path, given.as_deref().unwrap_or(icon), group)
-    };
     let mut out = Vec::new();
+    // Which of them are the user's folders (`Scanned::own`).
+    let mut own_at = Vec::new();
     if let Some(home) = skwir_platform::places::home() {
+        own_at.push(out.len());
         out.push(Place {
             // A root of the Folders pane (ADR-154).
             root: true,
-            ..own(
+            ..folder(
                 words!(
                     places_home = "Home",
                     noun,
@@ -568,7 +582,8 @@ pub fn scan(app: &App) -> Vec<Place> {
     for d in skwir_platform::places::user_dirs() {
         // The system's name of the folder, as it says it: a name drawn
         // alone, its bidirectional controls shown (ADR-139, 5).
-        out.push(own(
+        own_at.push(out.len());
+        out.push(folder(
             Words::name_alone(d.name),
             d.path,
             icon_for_user_dir(&d.kind),
@@ -580,6 +595,7 @@ pub fn scan(app: &App) -> Vec<Place> {
         match b {
             Bookmarked::Folder(b) => {
                 let path = serde_json::json!(PathArg::from(b.path.as_path()));
+                own_at.push(out.len());
                 // Rename… and the item that removes it are the sidebar's,
                 // from `rename` and `forget`.
                 out.push(Place {
@@ -598,7 +614,7 @@ pub fn scan(app: &App) -> Vec<Place> {
                     )),
                     reorder: Some(bookmark_reorder(&Marked::Folder(b.path.clone()))),
                     // Its label or its folder's name, drawn alone.
-                    ..own(
+                    ..folder(
                         Words::name_alone(b.title),
                         b.path,
                         "folder",
@@ -684,7 +700,45 @@ pub fn scan(app: &App) -> Vec<Place> {
             )
         });
     }
-    out
+    let mut own = vec![false; out.len()];
+    for at in own_at {
+        own[at] = true;
+    }
+    Scanned { places: out, own }
+}
+
+/// Draw each folder of the user's in `places` (`own`: Home, the user's
+/// folders, the folders bookmarked) with the icon its user gave it
+/// (ADR-156), in its place's stead. Devices keep theirs: a drive's root
+/// is the drive. Asked of its `.directory` through the fields
+/// (`App::fields`), which a plugin answers (none with it off, and then
+/// nothing is read). Asked where the disk answers at once alone: a folder
+/// on a remote's mount (a bookmark of a server's) keeps its place's, as a
+/// slow or gone server would hold the worker. Reads the folders: on a
+/// worker.
+fn give_own_icons(app: &App, places: &mut [Place], own: &[bool], cancel: &CancelToken) {
+    if !app.fields.knows(skwir_core::entry::keys::ICON) {
+        return;
+    }
+    for (place, _) in places.iter_mut().zip(own).filter(|(_, own)| **own) {
+        let Some(path) = place.location.path() else {
+            continue;
+        };
+        if skwir_core::fs::reach::lane(&path) != skwir_core::scheduler::Lane::SHARED {
+            continue;
+        }
+        let given = app
+            .fields
+            .get(
+                skwir_core::entry::keys::ICON,
+                &path.join(skwir_core::folder_icon::FILE),
+                cancel,
+            )
+            .and_then(|value| value.as_str().map(str::to_owned));
+        if let Some(icon) = given {
+            place.icon = Some(icon);
+        }
+    }
 }
 
 impl Places {
@@ -799,28 +853,34 @@ impl Places {
         publisher.generation += 1;
     }
 
-    /// Publish the places now; ask each volume for its free space on a
-    /// worker (a sleeping or unreachable volume can block that call) and
-    /// publish again with the answers.
+    /// Publish the places now; ask the user's folders for their own icons
+    /// and each volume for its free space on a worker (a sleeping or
+    /// unreachable volume can block either) and publish again with the
+    /// answers.
     fn populate(&self, app: &App) {
-        let places = scan(app);
+        let scanned = scan();
         let (generation, lifetime, quick) = {
             let mut publisher = self.0.lock();
             publisher.generation += 1;
             (
                 publisher.generation,
                 publisher.lifetime.clone(),
-                carry_over(&places, &publisher.measured),
+                carry_over(&scanned, &publisher.measured),
             )
         };
         let Some(lifetime) = lifetime else { return };
         self.publish(app, generation, quick, None);
         let (this, weak) = (self.clone(), app.weak());
+        let cancel = lifetime.child();
         app.scheduler.spawn(
             Priority::Background,
             "places-space",
-            lifetime.child(),
+            cancel.clone(),
             move || {
+                let Scanned { mut places, own } = scanned;
+                if let Some(app) = weak.upgrade() {
+                    give_own_icons(&app, &mut places, &own, &cancel);
+                }
                 let mut measured: Vec<Place> = places
                     .into_iter()
                     .map(|mut place| {
@@ -2780,8 +2840,10 @@ mod tests {
         };
         let mut disk = place("devices", "/run/media/example/disk");
         disk.space = Some((1, 2));
+        disk.icon = Some("drive-removable-media".into());
         let mut gone = place("bookmarks", "/example/gone");
         gone.unavailable = Some(Words::as_written("Not found."));
+        gone.icon = Some("folder-red".into());
         let mut unmounted = place("devices", "/dev/sdz1");
         unmounted.activate = Some(Invocation::new("places.mount"));
         // A drive BitLocker locked: the quick scan lists it too.
@@ -2794,21 +2856,116 @@ mod tests {
             place("bookmarks", "/example/renamed"),
             locked.clone(),
         ];
-        let fresh = [
-            place("devices", "/run/media/example/disk"),
-            place("bookmarks", "/example/gone"),
-            place("bookmarks", "/example/new"),
-            locked,
-        ];
+        let fresh = Scanned {
+            places: vec![
+                place("devices", "/run/media/example/disk"),
+                place("bookmarks", "/example/gone"),
+                place("bookmarks", "/example/new"),
+                locked,
+            ],
+            own: vec![false, true, true, false],
+        };
         let quick = carry_over(&fresh, &measured);
         assert_eq!(quick[0].space, Some((1, 2)));
         assert!(quick[1].unavailable.is_some());
+        // A folder's own icon, given last time, until asked again; a
+        // device's icon is the scan's.
+        assert_eq!(quick[1].icon.as_deref(), Some("folder-red"));
+        assert_eq!(quick[0].icon, fresh.places[0].icon);
         assert!(quick[2].unavailable.is_none() && quick[2].space.is_none());
         assert!(quick[4].activate.is_some(), "volumes not mounted stay");
         assert_eq!(
             quick.len(),
             5,
             "what the scan no longer finds goes, what both list is there once"
+        );
+    }
+
+    /// Answers `keys::ICON` of a `.directory` as its whole text, trimmed,
+    /// and counts what it read.
+    struct GivenIcon(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl skwir_core::fields::FieldProvider for GivenIcon {
+        fn id(&self) -> &'static str {
+            "test-icons"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[skwir_core::entry::keys::ICON]
+        }
+        fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
+            key == skwir_core::entry::keys::ICON && name == skwir_core::folder_icon::FILE
+        }
+        fn read(
+            &self,
+            _key: &str,
+            path: &Path,
+            _cancel: &CancelToken,
+        ) -> anyhow::Result<Option<skwir_core::Value>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let text = std::fs::read_to_string(path)?;
+            Ok(Some(skwir_core::Value::Text(Arc::from(text.trim()))))
+        }
+    }
+
+    /// The user's folders are drawn with the icon they were given, asked
+    /// on the worker (`give_own_icons`), never where the places are
+    /// scanned; a device keeps its own, a folder without one its place's,
+    /// and with nothing answering the icon, no folder is read.
+    #[test]
+    fn the_users_folders_are_drawn_with_the_icons_they_were_given() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let (given, plain, drive) = (
+            tmp.path().join("given"),
+            tmp.path().join("plain"),
+            tmp.path().join("drive"),
+        );
+        for folder in [&given, &plain, &drive] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        for folder in [&given, &drive] {
+            std::fs::write(folder.join(skwir_core::folder_icon::FILE), "folder-music").unwrap();
+        }
+        let place = |group: &str, path: &Path, icon: &str| {
+            Place::new(
+                group,
+                Words::as_written("a place"),
+                icon,
+                Location::from_path(path),
+            )
+        };
+        let places = || {
+            vec![
+                place("places", &given, "folder"),
+                place("bookmarks", &plain, "folder"),
+                place("devices", &drive, "drive-harddisk"),
+            ]
+        };
+        let own = [true, true, false];
+        let icons = |places: &[Place]| -> Vec<Option<String>> {
+            places.iter().map(|place| place.icon.clone()).collect()
+        };
+        let mut unanswered = places();
+        give_own_icons(&app, &mut unanswered, &own, &CancelToken::new());
+        assert_eq!(icons(&unanswered), icons(&places()), "none answers");
+
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        app.fields
+            .register("test-icons", Arc::new(GivenIcon(Arc::clone(&reads))));
+        let mut answered = places();
+        give_own_icons(&app, &mut answered, &own, &CancelToken::new());
+        assert_eq!(
+            icons(&answered),
+            [
+                Some("folder-music".to_owned()),
+                Some("folder".to_owned()),
+                Some("drive-harddisk".to_owned()),
+            ]
+        );
+        assert_eq!(
+            reads.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "the device's file is not read"
         );
     }
 
