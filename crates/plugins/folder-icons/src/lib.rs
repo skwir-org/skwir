@@ -212,8 +212,8 @@ struct SetArgs {
     entries: Vec<EntryArg>,
     #[serde(default)]
     pane: Option<PaneId>,
-    /// An icon theme's name or a picture's absolute path; omitted, the
-    /// theme's folder icon.
+    /// An icon theme's name or the absolute path of a picture, an SVG or a
+    /// PNG (another is refused); omitted, the theme's folder icon.
     #[serde(default)]
     icon: Option<String>,
 }
@@ -441,14 +441,18 @@ fn ask(
         let typed = values.get(PATH_FIELD).trim();
         if !typed.is_empty() {
             let path = from_typed(typed);
-            if path.is_absolute() && path.is_file() {
-                return Some(Chosen::Icon(path.to_string_lossy().into_owned()));
+            // What the views draw (an SVG or a PNG they can read), as they
+            // read it: refused here rather than written and drawn as a
+            // folder. The path is the `.directory`'s text (`picture_refusal`).
+            let taken = if path.is_absolute() {
+                picture_refusal(&path).or_else(|| picture_unread(&path))
+            } else {
+                Some(no_picture(&path))
+            };
+            match (taken, path.to_str()) {
+                (None, Some(path)) => return Some(Chosen::Icon(path.to_owned())),
+                (refused, _) => form.error = refused,
             }
-            form.error = Some(words!(
-                folder_icons_no_picture = "{ $path } is no picture file",
-                path = Name(typed.to_owned()),
-                note = "Why a picture's path was refused as a folder's icon: no file is there."
-            ));
             continue;
         }
         // A theme's icon or one of Skwir's own, kept by its name alone: a
@@ -458,6 +462,82 @@ fn ask(
             None => Chosen::Theme,
         });
     }
+}
+
+/// What a folder's icon may be drawn from as a picture, as the form's help
+/// says: an SVG or a PNG, by its type (`skwir_platform::mime`).
+static PICTURES: skwir_platform::mime::Types =
+    skwir_platform::mime::Types::new(&["image/png", "image/svg+xml", "image/svg+xml-compressed"]);
+
+/// The most of a picture the views read to draw it as an icon, as of a
+/// preview's picture (`inspection::limits::BINARY_INPUT`).
+const PICTURE_BYTES: u64 = skwir_platform::inspection::limits::BINARY_INPUT as u64;
+
+/// Why `path` is no picture: nothing there, or no file.
+fn no_picture(path: &Path) -> Words {
+    words!(
+        folder_icons_no_picture = "{ $path } is no picture file",
+        path = Name::of(path),
+        note = "Why a picture's path was refused as a folder's icon: no file is there."
+    )
+}
+
+/// Why the picture at `path` cannot be a folder's icon, from what the file
+/// is and its type by its name (no byte read): `None` where it can. A
+/// `.directory` holds UTF-8 text, which names the path whole; the views
+/// draw an SVG or a PNG from a regular file of at most `PICTURE_BYTES`.
+fn picture_refusal(path: &Path) -> Option<Words> {
+    if path.to_str().is_none() {
+        return Some(words!(
+            folder_icons_picture_unnamed =
+                "{ $path } cannot be written in a .directory, which holds UTF-8 text alone",
+            path = Name::of(path),
+            note = "Why a picture was refused as a folder's icon: its path holds bytes that are no UTF-8 text, which the folder's .directory file cannot hold. .directory is a file's name, as written."
+        ));
+    }
+    let Some(file) = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+    else {
+        return Some(no_picture(path));
+    };
+    let typed = path
+        .file_name()
+        .and_then(skwir_platform::mime::by_name)
+        .is_some_and(|mime| PICTURES.contains(mime.as_str()));
+    if !typed {
+        return Some(words!(
+            folder_icons_not_svg_png = "{ $path } is neither an SVG nor a PNG picture",
+            path = Name::of(path),
+            note = "Why a picture was refused as a folder's icon: its type is another (a JPEG, a document). SVG and PNG are the formats' names."
+        ));
+    }
+    if file.len() > PICTURE_BYTES {
+        return Some(words!(
+            folder_icons_picture_too_large =
+                "{ $path } is larger than a folder's icon is drawn from ({ $size })",
+            path = Name::of(path),
+            size = skwir_core::words::Size(PICTURE_BYTES),
+            note = "Why a picture was refused as a folder's icon: the file is larger than the views read. size: that bound."
+        ));
+    }
+    None
+}
+
+/// Why the picture at `path` cannot be drawn, read and decoded as the
+/// views read it (`inspection::picture`): `None` where it can. Reads the
+/// file: on a worker.
+fn picture_unread(path: &Path) -> Option<Words> {
+    let read = skwir_core::fs::file::read_regular(path, PICTURE_BYTES)
+        .map_err(anyhow::Error::from)
+        .and_then(|bytes| skwir_platform::inspection::picture(&bytes, 64));
+    let error = read.err()?;
+    Some(words!(
+        folder_icons_picture_unread = "{ $path } could not be read as a picture: { $error }",
+        path = Name::of(path),
+        error = Words::of_error(error),
+        note = "Why a picture was refused as a folder's icon: it is no SVG or PNG the views can draw. error: what went wrong."
+    ))
 }
 
 /// A path as typed, a leading `~` written as the home folder.
@@ -652,7 +732,18 @@ impl skwir_core::op::Effect for SetFolderIcon {
             bytes_in(&folder).and_then(|bytes| text_of(bytes.as_deref()).map_err(Untaken::from));
         match text {
             Ok(text) if directory::icon_in(&text) == self.to => StepStatus::AlreadyDone,
-            Ok(_) => StepStatus::Pending { reversible: true },
+            // A picture the views would not draw (an agent's, a script's:
+            // the form refuses it first), never written.
+            Ok(_) => match self
+                .to
+                .as_deref()
+                .map(Path::new)
+                .filter(|to| to.is_absolute())
+                .and_then(picture_refusal)
+            {
+                Some(reason) => StepStatus::Conflict { reason },
+                None => StepStatus::Pending { reversible: true },
+            },
             Err(untaken) => untaken.status(),
         }
     }
@@ -883,6 +974,66 @@ mod tests {
             std::fs::read_to_string(&kept).unwrap(),
             "[Desktop Entry]\nIcon=folder-red\n"
         );
+    }
+
+    /// A picture is taken as the views draw it: an SVG or a PNG by its
+    /// type, a regular file, of at most what they read, that they can
+    /// decode; a JPEG (which Dolphin would show, and Skwir would draw as a
+    /// folder), nothing, a folder or a path no `.directory` can hold are
+    /// refused, the step's check saying why to an agent too.
+    #[test]
+    fn a_picture_is_taken_only_where_the_views_draw_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svg = tmp.path().join("my icon.svg");
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"#,
+        )
+        .unwrap();
+        assert!(picture_refusal(&svg).is_none());
+        assert!(picture_unread(&svg).is_none());
+        let jpeg = tmp.path().join("cat.jpg");
+        std::fs::write(&jpeg, b"\xff\xd8\xff\xe0").unwrap();
+        let folder = tmp.path().join("folder.png");
+        std::fs::create_dir(&folder).unwrap();
+        for refused in [&jpeg, &folder, &tmp.path().join("gone.png")] {
+            assert!(picture_refusal(refused).is_some(), "{}", refused.display());
+        }
+        let large = tmp.path().join("large.png");
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(PICTURE_BYTES + 1)
+            .unwrap();
+        assert!(picture_refusal(&large).is_some(), "too large");
+        let text = tmp.path().join("text.png");
+        std::fs::write(&text, "no picture").unwrap();
+        assert!(picture_refusal(&text).is_none(), "a PNG by its name");
+        assert!(
+            picture_unread(&text).is_some(),
+            "that the views cannot draw"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let unnamed = tmp.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.png"));
+            std::fs::copy(&svg, &unnamed).unwrap();
+            assert!(picture_refusal(&unnamed).is_some(), "no UTF-8 text");
+        }
+        let into = tmp.path().join("into");
+        std::fs::create_dir(&into).unwrap();
+        let set = |to: &Path| SetFolderIcon {
+            entry: EntryRef::from_path(&into).unwrap(),
+            to: Some(to.to_str().unwrap().to_owned()),
+        };
+        let ctx = StepContext::detached();
+        assert!(matches!(
+            skwir_core::op::Effect::check(&set(&jpeg), &ctx),
+            StepStatus::Conflict { .. }
+        ));
+        assert!(matches!(
+            skwir_core::op::Effect::check(&set(&svg), &ctx),
+            StepStatus::Pending { .. }
+        ));
     }
 
     /// A link to a folder shows the icon of the folder it leads to, read

@@ -9972,6 +9972,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skwir-core",
+ "skwir-platform",
  "tempfile",
 ]
 

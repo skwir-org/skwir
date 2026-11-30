@@ -46,6 +46,9 @@ folder_icons_no_picture = { $path } is no picture file
 # Why a step that sets a folder's icon cannot run.
 folder_icons_not_folder = { $name } is no folder
 
+# Why a picture was refused as a folder's icon: its type is another (a JPEG, a document). SVG and PNG are the formats' names.
+folder_icons_not_svg_png = { $path } is neither an SVG nor a PNG picture
+
 # Why Change Icon… did nothing. system: the operating system's name (Windows, macOS).
 folder_icons_not_yet = A folder's own icon is not available on { $system } yet
 
@@ -54,6 +57,15 @@ folder_icons_path = Or a picture
 
 # Said under the field that holds a picture's path.
 folder_icons_path_help = An SVG or PNG file, by its whole path.
+
+# Why a picture was refused as a folder's icon: the file is larger than the views read. size: that bound.
+folder_icons_picture_too_large = { $path } is larger than a folder's icon is drawn from ({ $size })
+
+# Why a picture was refused as a folder's icon: its path holds bytes that are no UTF-8 text, which the folder's .directory file cannot hold. .directory is a file's name, as written.
+folder_icons_picture_unnamed = { $path } cannot be written in a .directory, which holds UTF-8 text alone
+
+# Why a picture was refused as a folder's icon: it is no SVG or PNG the views can draw. error: what went wrong.
+folder_icons_picture_unread = { $path } could not be read as a picture: { $error }
 
 # A plan's title. icon: the icon's name (folder-cloud) or a picture's path.
 folder_icons_plan = set folder icon { $icon }

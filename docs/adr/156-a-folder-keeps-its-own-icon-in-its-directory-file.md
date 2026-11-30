@@ -83,8 +83,13 @@ was. Built on Linux the same day, checked in a window.
    The form has an icon field (`Kind::Icon`) whose grid opens filtered by
    `folder` (`Field::filtered`, new: the text a grid's filter starts with,
    the user's to change), none chosen meaning the theme's folder; and,
-   folded under More Options, a picture's path. A theme's name is kept
-   (without `theme:`, as a `.directory` names it).
+   folded under More Options, a picture's path: an SVG or a PNG by its
+   type (`skwir_platform::mime`), a regular file the views can read and
+   decode as they draw it, whose path a `.directory`'s UTF-8 can hold;
+   anything else is refused, the form saying why, and the step's check
+   too for an agent's or a script's (amended 2026-11-30: any file was
+   taken, and what the views could not draw was a folder). A theme's
+   name is kept (without `theme:`, as a `.directory` names it).
 5. **What shows a folder whose icon changed reads it again.** The
    `.directory` is written inside the folder, which no watch of the folder
    holding it sees: the step says so (`StepContext::changed_beside`, made
