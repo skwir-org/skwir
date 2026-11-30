@@ -2348,7 +2348,9 @@ impl Plugin for RemotePlugin {
 
     fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {
         use skwir_core::plugin::Requirement;
-        vec![
+        // Pushed to on Linux alone, below.
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut requirements = vec![
             Requirement::program(
                 "sshfs",
                 words!(remote_needs_sshfs = "Opening SFTP addresses through your ssh"),
@@ -2361,10 +2363,15 @@ impl Plugin for RemotePlugin {
                 "rclone",
                 words!(remote_needs_rclone = "Opening rclone's remotes and other addresses"),
             ),
-            kmtp::WORKER.requirement(words!(
-                remote_needs_kmtp = "Opening a phone KDE's kmtpd holds"
-            )),
-        ]
+        ];
+        // The phones KDE's kmtpd holds are Linux's alone (ADR-097): no
+        // other system builds the helper, so none says it is missing, nor
+        // what would install it.
+        #[cfg(target_os = "linux")]
+        requirements.push(kmtp::WORKER.requirement(words!(
+            remote_needs_kmtp = "Opening a phone KDE's kmtpd holds"
+        )));
+        requirements
     }
 
     fn on_disable(&self, _app: &App) {
