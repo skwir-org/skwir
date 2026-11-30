@@ -225,9 +225,21 @@ impl State {
         let own = |submenu: &str| {
             !submenu.is_empty() && skwir_core::settings::submenu_of(submenu).is_none()
         };
+        // Only an icon a menu draws is given to others: one a file holds
+        // that names none (a path) stays with its own record alone.
+        let drawn = |icon: &str| skwir_core::registry::Icon::read(icon).is_some();
         let mut chosen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+        // Moved with the icon it held: the one of the submenu it left, its
+        // form showing it where the new one's name was typed, not chosen.
+        let mut carried: std::collections::HashSet<&str> = std::collections::HashSet::new();
         if let Some(before) = seen.as_ref() {
             for (id, submenu, icon) in &held {
+                if let Some((was_in, was)) = before.get(id)
+                    && was_in != submenu
+                    && was == icon
+                {
+                    carried.insert(id.as_str());
+                }
                 // Changed in a form: given or taken off where it was;
                 // moved, given another than it held (its form still holds
                 // the icon of the submenu it left where the new one's name
@@ -239,22 +251,34 @@ impl State {
                     Some((_, was)) => was != icon && !icon.is_empty(),
                     None => !icon.is_empty(),
                 };
-                if own(submenu) && changed {
+                if own(submenu) && changed && (icon.is_empty() || drawn(icon)) {
                     chosen.entry(submenu.as_str()).or_insert(icon.as_str());
                 }
             }
         }
-        for (_, submenu, icon) in &held {
-            if own(submenu) && !icon.is_empty() {
+        // The submenus another record names than one moved there with
+        // what it carried: those it joined, whose icon it takes, or none,
+        // as one chosen among the suggestions would; one named for the
+        // first time keeps the icon its form showed.
+        let named: std::collections::HashSet<&str> = held
+            .iter()
+            .filter(|(id, ..)| !carried.contains(id.as_str()))
+            .map(|(_, submenu, _)| submenu.as_str())
+            .collect();
+        for (id, submenu, icon) in &held {
+            let joined = carried.contains(id.as_str()) && named.contains(submenu.as_str());
+            if own(submenu) && drawn(icon) && !joined {
                 chosen.entry(submenu.as_str()).or_insert(icon.as_str());
             }
         }
         let mut rewritten = false;
         for (record, (_, submenu, icon)) in records.iter_mut().zip(&held) {
+            // One that names no icon stays where nothing replaces it.
+            let left = if drawn(icon) { "" } else { icon.as_str() };
             let wanted = if own(submenu) {
-                chosen.get(submenu.as_str()).copied().unwrap_or_default()
+                chosen.get(submenu.as_str()).copied().unwrap_or(left)
             } else {
-                ""
+                left
             };
             if wanted != icon
                 && let Some(table) = record.as_table_mut()

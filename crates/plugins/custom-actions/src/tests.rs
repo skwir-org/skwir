@@ -1315,4 +1315,67 @@ fn a_submenu_s_icon_is_the_same_in_every_action_naming_it() {
         "{:?}",
         icons(&app)
     );
+
+    // Moved by typing into one that has no icon: it has none either, as
+    // chosen among the suggestions (C2-1).
+    with_actions(
+        &app,
+        &plugin,
+        vec![put("h8", "Docs", ""), put("i9", "Sound", "music")],
+    );
+    with_actions(
+        &app,
+        &plugin,
+        vec![put("h8", "Docs", ""), put("i9", "Docs", "music")],
+    );
+    assert_eq!(
+        icons(&app),
+        [("h8".into(), String::new()), ("i9".into(), String::new())]
+    );
+    // Moved by typing into one named for the first time: it keeps the
+    // icon its form showed.
+    with_actions(
+        &app,
+        &plugin,
+        vec![put("h8", "Docs", ""), put("i9", "Letters", "")],
+    );
+    with_actions(
+        &app,
+        &plugin,
+        vec![put("h8", "Docs", ""), put("i9", "Sound", "music")],
+    );
+    with_actions(
+        &app,
+        &plugin,
+        vec![put("h8", "Docs", ""), put("i9", "Songs", "music")],
+    );
+    assert_eq!(icons(&app)[1].1, "music");
+
+    // One a file holds that names no icon (a path) stays with its record
+    // alone: never given to another, moved or added there (C2-2).
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            put("j1", "Tools", "/srv/icons/tools.png"),
+            put("k2", "Other", "archive"),
+        ],
+    );
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            put("j1", "Tools", "/srv/icons/tools.png"),
+            put("k2", "Tools", "archive"),
+            put("l3", "Tools", ""),
+        ],
+    );
+    assert_eq!(
+        icons(&app),
+        [
+            ("j1".into(), "/srv/icons/tools.png".into()),
+            ("k2".into(), String::new()),
+            ("l3".into(), String::new())
+        ]
+    );
 }
