@@ -570,10 +570,7 @@ pub struct Shell {
     /// as far as they are drawn this frame (`gather_named_icons`): menus
     /// draw while holding the window, and a theme's icon is asked of a
     /// worker the first time.
-    pub named_icons: HashMap<String, crate::icons::Named>,
-    /// What `named_icons` was found for (the names asked, the icon theme),
-    /// once nothing it names is still on its way: kept until that changes.
-    named_icons_settled: Option<u64>,
+    pub named_icons: crate::icons::NamedIcons,
     pub type_names: crate::typenames::TypeNames,
     /// Switches of the settings, resolved when their revision changes.
     pub prefs: Preferences,
@@ -1030,8 +1027,7 @@ impl Shell {
             split_share: SPLIT_SHARE,
             thumbs: ThumbCache::default(),
             icons: IconCache::default(),
-            named_icons: HashMap::new(),
-            named_icons_settled: None,
+            named_icons: crate::icons::NamedIcons::default(),
             type_names: crate::typenames::TypeNames::default(),
             prefs: Preferences::default(),
             unsaved: std::collections::BTreeMap::new(),
@@ -5255,7 +5251,10 @@ impl Shell {
                 .settings
                 .get::<String>(crate::settings::ICON_THEME_KEY)
                 .filter(|theme| theme != crate::settings::ICON_THEME_AUTO);
-            self.icons.set_theme(icon_theme);
+            // Another theme: what the menus name is found in it.
+            if self.icons.set_theme(icon_theme) {
+                self.named_icons.forget();
+            }
             self.reading_measure = crate::markdown::measure(
                 &crate::settings::preference(self, crate::settings::READING_WIDTH_KEY)
                     .unwrap_or_default(),
@@ -5298,7 +5297,13 @@ impl Shell {
                 .each_ref()
                 .map(|caption| self.switch(caption.setting, false));
         }
-        if self.type_names.absorb() | self.icons.absorb() {
+        // An icon arrived: what the menus name is found again, one of
+        // theirs maybe among them.
+        let icons_arrived = self.icons.absorb();
+        if icons_arrived {
+            self.named_icons.forget();
+        }
+        if self.type_names.absorb() | icons_arrived {
             cx.notify();
         }
         // The window's commands asked from elsewhere (an agent, a
@@ -5891,10 +5896,9 @@ impl Shell {
     /// The icons the menus open and a form's icon fields name, for this
     /// frame (`named_icons`): the context menu's and the preview's More's,
     /// items and submenus. Found again only when what they name or the
-    /// icon theme changed, or while a theme's icon is on its way: a frame
-    /// that changes neither (a scroll, a wake) clones nothing.
+    /// icon theme changed, or an icon arrived (`NamedIcons`): a frame that
+    /// changes none (a scroll, a wake) clones nothing.
     fn gather_named_icons(&mut self) {
-        use std::hash::{Hash as _, Hasher as _};
         let menu = self.menu.as_ref().map(|menu| menu.items.as_slice());
         let entry = &self.preview.menu_entry;
         let form = self.form.as_ref();
@@ -5912,36 +5916,7 @@ impl Shell {
                         .flat_map(crate::form::FormState::icon_values),
                 )
         };
-        let mut hasher = std::hash::DefaultHasher::new();
-        skwir_platform::icons::generation().hash(&mut hasher);
-        for name in named() {
-            name.hash(&mut hasher);
-        }
-        let key = hasher.finish();
-        if self.named_icons_settled == Some(key) {
-            return;
-        }
-        let wanted: Vec<String> = named().map(str::to_owned).collect();
-        let mut found = HashMap::new();
-        for name in wanted {
-            if !found.contains_key(&name)
-                && let Some(icon) = crate::icons::Named::of(&mut self.icons, &name, 16)
-            {
-                found.insert(name, icon);
-            }
-        }
-        // Settled once every theme's icon named is found (one of Skwir's is
-        // there or not at once); until then found again at each frame.
-        let theme_found = |name: &str| {
-            found.contains_key(name)
-                || !matches!(
-                    skwir_core::registry::Icon::read(name),
-                    Some(skwir_core::registry::Icon::Theme(_))
-                )
-        };
-        let settled = named().all(theme_found);
-        self.named_icons_settled = settled.then_some(key);
-        self.named_icons = found;
+        self.named_icons.gather(&mut self.icons, 16, named);
     }
 }
 

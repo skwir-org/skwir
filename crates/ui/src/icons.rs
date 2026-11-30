@@ -1231,6 +1231,71 @@ impl Named {
     }
 }
 
+/// The icons the menus open and a form's icon fields name, found for the
+/// frames that draw them (`Shell::named_icons`): the menus draw while the
+/// window is held, and a theme's icon is asked of a worker the first
+/// time. Found again only when what they name changes (hashed as they
+/// stand, with the theme chosen's `icons::generation`), or once an icon
+/// arrives or the theme changes (`forget`): a frame that changes neither
+/// (a scroll, a wake, an icon the theme lacks) clones and asks nothing.
+#[derive(Default)]
+pub struct NamedIcons {
+    found: HashMap<String, Named>,
+    /// What `found` was found for, kept until that changes or `forget`.
+    key: Option<u64>,
+}
+
+impl NamedIcons {
+    /// What `name` names, as far as it is drawn now.
+    pub fn get(&self, name: &str) -> Option<&Named> {
+        self.found.get(name)
+    }
+
+    /// Whether `name` names an icon drawn now.
+    pub fn contains_key(&self, name: &str) -> bool {
+        self.found.contains_key(name)
+    }
+
+    /// Find what `names` name at `size` (`Named::of`), unless it is what
+    /// was found for them last; `names` is asked again as often as needed.
+    /// Whether it was found anew.
+    pub fn gather<'a, I: Iterator<Item = &'a str>>(
+        &mut self,
+        cache: &mut IconCache,
+        size: u16,
+        names: impl Fn() -> I,
+    ) -> bool {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::hash::DefaultHasher::new();
+        icons::generation().hash(&mut hasher);
+        for name in names() {
+            name.hash(&mut hasher);
+        }
+        let key = hasher.finish();
+        if self.key == Some(key) {
+            return false;
+        }
+        let mut found = HashMap::new();
+        for name in names() {
+            if !found.contains_key(name)
+                && let Some(icon) = Named::of(cache, name, size)
+            {
+                found.insert(name.to_owned(), icon);
+            }
+        }
+        self.found = found;
+        self.key = Some(key);
+        true
+    }
+
+    /// An icon arrived (`IconCache::absorb`) or the theme changed
+    /// (`IconCache::set_theme`): found again as the next frame begins. An
+    /// answer that a theme lacks one changes nothing, and asks nothing.
+    pub fn forget(&mut self) {
+        self.key = None;
+    }
+}
+
 /// Render an icon at `size` px: a theme's file in its own colors or in
 /// `ink` (KDE's color scheme filled, a shape in its text's color), the
 /// system's picture, a picture an icon names by its path, from memory.
@@ -2277,6 +2342,27 @@ mod tests {
     }
 
     type ApartKeyOf = (Want, u16, u32, Ink);
+
+    /// The menus' named icons are found again only when what they name
+    /// changes, or once forgotten (an icon arrived, the theme changed):
+    /// never at each frame for a name nothing draws.
+    #[test]
+    fn named_icons_are_found_again_only_when_asked_anew() {
+        let mut cache = IconCache::default();
+        let mut found = super::NamedIcons::default();
+        let names = ["archive", "not-one-of-skwir-s", "theme:skwir-test-absent"];
+        assert!(found.gather(&mut cache, 16, || names.iter().copied()));
+        assert!(found.contains_key("archive"));
+        assert!(!found.contains_key("not-one-of-skwir-s"));
+        assert!(
+            !found.gather(&mut cache, 16, || names.iter().copied()),
+            "the same names, one not found: kept"
+        );
+        found.forget();
+        assert!(found.gather(&mut cache, 16, || names.iter().copied()));
+        assert!(found.gather(&mut cache, 16, || ["archive"].into_iter()));
+        assert!(!found.contains_key("theme:skwir-test-absent"));
+    }
 
     /// An ink to draw in, for what a test draws.
     fn ink() -> Ink {
