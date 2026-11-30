@@ -1950,19 +1950,32 @@ impl SettingSpec {
                             .trim()
                             .to_owned(),
                     ),
-                    // Named as an icon is (`registry::Icon`): no path.
+                    // Named as an icon is (`registry::Icon`): no path. One
+                    // a file holds, or kept as stored, never chosen here,
+                    // is kept as written, as a choice's is, so that the
+                    // rest of the list stays editable: what reads the
+                    // record draws none for it.
                     FieldKind::Icon => {
-                        let named = value
-                            .as_str()
-                            .and_then(crate::registry::Icon::read)
-                            .ok_or_else(|| {
-                                anyhow::Error::new(crate::words!(
-                                    settings_field_icon = "{ $title } names no icon",
-                                    title = title(),
-                                    note = "A record's field that takes an icon holds what names none (a path, a word with spaces): its title."
-                                ))
-                            })?;
-                        toml::Value::String(named.named())
+                        let written = value.as_str();
+                        let kept = || {
+                            matches!(beside, Beside::File)
+                                || id
+                                    .and_then(|id| stored.get(id))
+                                    .and_then(|table| table.get(&field.key))
+                                    .and_then(toml::Value::as_str)
+                                    == written
+                        };
+                        if let Some(named) = written.and_then(crate::registry::Icon::read) {
+                            toml::Value::String(named.named())
+                        } else if let Some(written) = written.filter(|_| kept()) {
+                            toml::Value::String(written.to_owned())
+                        } else {
+                            anyhow::bail!(crate::words!(
+                                settings_field_icon = "{ $title } names no icon",
+                                title = title(),
+                                note = "A record's field that takes an icon holds what names none (a path, a word with spaces): its title."
+                            ));
+                        }
                     }
                     FieldKind::Integer { min, max } => {
                         let n = value

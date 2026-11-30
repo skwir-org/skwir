@@ -1275,6 +1275,72 @@ fn a_record_s_choice_and_toggle_take_their_values_and_a_newer_one_from_a_file() 
     );
 }
 
+/// An icon no list reads (a path, a word with spaces), written in a file
+/// (by hand, by Home Manager), is kept as written, as a choice's is: the
+/// file is checked without it refused, and stored so it leaves the rest of
+/// the list editable, while one typed or given to another record is
+/// refused.
+#[test]
+fn an_icon_written_in_a_file_that_names_none_keeps_the_list_editable() {
+    use skwir_core::settings::{RecordField, SettingSpec};
+    let spec = SettingSpec::records(
+        "sample.actions",
+        Words::as_written("Actions"),
+        "",
+        Words::as_written("Add action"),
+        vec![
+            RecordField::text(
+                "label",
+                Words::as_written("Name"),
+                Words::as_written(""),
+                Words::as_written(""),
+            ),
+            RecordField::icon("icon", Words::as_written("Icon"), Words::as_written("")),
+        ],
+    );
+    let read = spec
+        .parse(r#"[{"id":"a","label":"x","icon":" theme:gimp "}]"#)
+        .unwrap();
+    assert_eq!(
+        read.as_array().unwrap()[0]["icon"].as_str(),
+        Some("theme:gimp")
+    );
+    let refused = |text: &str| spec.parse(text).unwrap_err().to_string();
+    assert!(refused(r#"[{"id":"a","icon":"/srv/icons/x.png"}]"#).contains("names no icon"));
+    let table: toml::Table =
+        r#"actions = [{ id = "a", label = "x", icon = "/srv/icons/x.png" }, { label = "y", icon = "my icon" }]"#
+            .parse()
+            .unwrap();
+    spec.check(&table["actions"]).unwrap();
+    let table: toml::Table = r#"actions = [{ id = "a", label = "x", icon = "/srv/icons/x.png" }]"#
+        .parse()
+        .unwrap();
+    let stored = &table["actions"];
+    let added = spec
+        .parse_over(
+            r#"[{"id":"a","label":"x","icon":"/srv/icons/x.png"},{"id":"b","label":"y","icon":"archive"}]"#,
+            Some(stored),
+        )
+        .unwrap();
+    assert_eq!(
+        added.as_array().unwrap()[0]["icon"].as_str(),
+        Some("/srv/icons/x.png"),
+        "kept as written"
+    );
+    let refused_over = |text: &str| spec.parse_over(text, Some(stored)).unwrap_err().to_string();
+    assert!(
+        refused_over(r#"[{"id":"a","icon":"/srv/icons/y.png"}]"#).contains("names no icon"),
+        "another, typed"
+    );
+    assert!(
+        refused_over(
+            r#"[{"id":"a","icon":"/srv/icons/x.png"},{"id":"b","icon":"/srv/icons/x.png"}]"#
+        )
+        .contains("names no icon"),
+        "given to another record"
+    );
+}
+
 /// A submenu of the menu's is kept by its id (`@open_with`); one the user
 /// names is kept as written, one beginning with `@` doubled, so it is
 /// never read as the menu's, and said back as written.
