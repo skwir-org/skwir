@@ -35,11 +35,11 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 ## Current status (2026-11-30)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.8.0, made ready 2026-11-30 after three review rounds (its
-  release by the user; STATUS-LOG, 2026-11-30, night); 0.7.2 released
-  2026-11-27 on GitHub, the AUR, Homebrew's tap
-  and the repositories, carrying skwird 0.3.0 (STATUS-LOG, 2026-11-27:
-  0.7.2 released); 0.7.1 2026-11-26, its cask's job the first Mac to
+  version 0.8.0, released 2026-11-30 on GitHub, the AUR, Homebrew's tap
+  and the repositories, the first with the Linux packages split by
+  group (ADR-041 amended), after three review rounds (STATUS-LOG,
+  2026-11-30: 0.8.0 released); 0.7.2 2026-11-27, carrying skwird 0.3.0;
+  0.7.1 2026-11-26, its cask's job the first Mac to
   check the app's seal; 0.7.0
   2026-11-25 with skwird 0.2.0; 0.6.1 2026-11-23 on GitHub, the AUR and the
   repositories, 0.6.0 2026-11-21 on GitHub and the AUR's three bases,
@@ -1705,10 +1705,7 @@ day for this release, before the review round). Left:
   a set still lacks a format (Fedora's `-free` sets, PK-9);
 - yay installs one layer of dependencies a `pacman -U`, so the update
   from 0.7.2 shows pacman's file conflicts before it succeeds (paru and
-  one `pacman -U` do not);
-- the site's download page for the split, written by the site's
-  session on its branch `site-0.8.0`, goes on its main with the
-  release's manifest, once published.
+  one `pacman -U` do not).
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;

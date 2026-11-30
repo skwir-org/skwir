@@ -26009,3 +26009,44 @@ a66d788c..6c90b36b and the release's, none pushed until the tag.
   `paste_on_places`.
 - **Left**: PLAN's "Review fixes before 0.8.0" names what is the user's;
   "What is left" what the fixers left by area.
+
+## 2026-11-30: 0.8.0 released
+
+On the user's stop point of the night ("up to the GitHub draft"), then
+their steps once awake: the draft reviewed and published, the site's
+0.8.0 pages pushed and `just repositories v0.8.0` run by them; the cask,
+the AUR and this record by the agent, on their asking.
+
+- **The fourth `release-build`** (on f13268f4, where the tag had moved
+  after the three runs the night's entry tells) passed whole at 15:37:
+  release-check (Linux's 4,699 tests passed; every crate's under Wine,
+  where `skwir::settings`' test program crashed once as it exited
+  after its test had passed and passed again, Wine's known crash,
+  retried as `test-windows` retries it), the AppImage and the tarball,
+  every tier and the update from 0.7.2 in Debian's, Ubuntu's, Fedora's
+  (signed) and Arch's roots, Windows' under Wine, the Mac's looked over.
+  `release-verify` agreed (80 files, 1.2 GB).
+- **Pushed** main (f43c5452..f13268f4, 65 commits) and the tag over
+  HTTPS with `gh`'s credential. One draft, 80 assets; published by the
+  user at 22:04:39 UTC, Latest.
+- **The site**: the session working on it wrote the split's download
+  page, the guide and the features for 0.8.0 (3636734..1ef98d7, its
+  manifest the bundle's), pushed by the user once the release was
+  published. The repositories (`just repositories v0.8.0`): both apt
+  suites list the 17 `.deb`s at 0.8.0-1 (the three merged empty) with
+  skwird 0.3.0 and `skwir-repository` 2, Fedora's the 14 `.rpm`s with
+  the same two, every signature good and every size and SHA-256 the manifest's; committed by
+  the site's session (ae02c45) and pushed by the user.
+- **Homebrew's tap**: the 0.8.0 cask on `cask/skwir` (28f3538, the zip's
+  SHA-256 the bundle's and GitHub's digest alike), its job green on its
+  third attempt (46524106517: GitHub cancelled the first two unrun, no
+  macOS arm64 runner taking them in 15 minutes; then style, audit,
+  install, what was installed, uninstall, and skwird's formula), the
+  tap's main fast-forwarded to it.
+- **The AUR**: skwir 1b1df62 (sixteen packages, `skwir-mermaid` and
+  `skwir-math` empty, depending on `skwir-documents`), skwir-bin bb6e21a
+  (fourteen, each package's SHA-256 the bundle's and GitHub's), skwir-git
+  d2db62a (sixteen, `0.8.0.r0.gf13268f`); its API answers 0.8.0 for the
+  three. An update of 0.7.2's `skwir-bin`, one package then, to the
+  fourteen is tried by no AUR helper yet (the Arch root installs the
+  `skwir` base's packages).
