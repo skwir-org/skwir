@@ -162,13 +162,13 @@ fn form_title(action: &Action) -> Words {
             action = action.named(),
             submenu = submenu(name),
             manager = manager.name(),
-            note = "A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus)."
+            note = "A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”."
         ),
         (None, Some(manager)) => words!(
             custom_actions_form_kept = "Run { $action } ({ $manager })",
             action = action.named(),
             manager = manager.name(),
-            note = "A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus)."
+            note = "A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”."
         ),
     }
 }

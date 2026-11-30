@@ -406,18 +406,33 @@ impl Locale {
     }
 }
 
-/// Of `translations`, each a value by the language a desktop entry's key
-/// (`Name[fr]`, `Name[zh_TW]`, `Name[sr@latin]`) or an `xml:lang` names,
-/// the one for the first of the user's languages that has one
-/// (`skwir_core::locale::preferred`), by script and region as an
-/// application's name is chosen; `None` where none is theirs: the
-/// untranslated value, English's, is shown. What other file managers'
-/// actions are called (a Dolphin service menu's, Thunar's).
-pub fn translated<'a>(translations: &[(&str, &'a str)]) -> Option<&'a str> {
-    if translations.is_empty() {
-        return None;
+/// The user's languages, read once to choose many values' translations
+/// with (`Translator::translated`): other file managers' actions, each
+/// file of them read naming its actions so.
+#[derive(Clone, Debug)]
+pub struct Translator(Locale);
+
+impl Translator {
+    /// For the languages the user reads now
+    /// (`skwir_core::locale::preferred`: the user's choice, then the
+    /// system's, English last).
+    #[must_use]
+    pub fn for_reader() -> Self {
+        Translator(Locale::from_languages(&skwir_core::locale::preferred()))
     }
-    Locale::from_languages(&skwir_core::locale::preferred()).chosen(translations)
+
+    /// Of `translations`, each a value by the language a desktop entry's
+    /// key (`Name[fr]`, `Name[zh_TW]`, `Name[sr@latin]`) or an `xml:lang`
+    /// names, the one for the first of the user's languages that has one,
+    /// by script and region as an application's name is chosen; `None`
+    /// where none is theirs: the untranslated value, English's, is shown.
+    #[must_use]
+    pub fn translated<'a>(&self, translations: &[(&str, &'a str)]) -> Option<&'a str> {
+        if translations.is_empty() {
+            return None;
+        }
+        self.0.chosen(translations)
+    }
 }
 
 /// The BCP 47 tag of a language as a desktop entry's key or the type

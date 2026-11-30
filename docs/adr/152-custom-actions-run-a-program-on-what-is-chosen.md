@@ -267,7 +267,11 @@ At the user's asking, what was left for later:
   what is chosen only where its file manager gives it: Dolphin's runner
   (KIO) adds `%f` to it, as the desktop runs an entry; Nemo, Thunar,
   PCManFM-Qt and Caja run it as written (amended after the review of
-  2026-11-30: every found line had the files appended). A line holding `$` or `` ` ``
+  2026-11-30: every found line had the files appended). One that runs in
+  a terminal once for each chosen item (`%f`, a FileManager-Actions
+  `ExecutionMode=Terminal`) is shown for one item alone, and left out
+  where it is shown only for several, as one of the user's is refused:
+  it would open a terminal an item. A line holding `$` or `` ` ``
   within double quotes, which a shell reads there (Dolphin's runner hands
   such a line to `sh -c`), is left out, saying which.
 - **Copying the output** is bound in all its runs (1 MiB), each run's
@@ -329,7 +333,12 @@ Nemo's `Icon-Name`, Thunar's `<icon>`; a path is left).
 - **Names in the reader's language**: Dolphin's, Nemo's and the
   FileManager-Actions' `Name[fr]`, Dolphin's submenu, Thunar's
   `xml:lang`, chosen as an application's name is
-  (`apps::translated`). Ids stay the untranslated ones'.
+  (`apps::Translator`, the user's languages read once a reading). Ids
+  stay the untranslated ones', a left-out action's too (the id it would
+  have). A code of the FileManager-Actions format (`%d`, `%b`) is said
+  as the format's, not as either file manager's; names and types asked
+  together (`Basenames` and `MimeTypes`) leave the action out, saying
+  so.
 - Not done, by choice: Windows' context-menu verbs (most repeat Open
   With; wait for a Windows user), macOS's Quick Actions (Automator
   workflows run by `automator`, untestable here; the newer ones are

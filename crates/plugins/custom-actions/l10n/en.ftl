@@ -130,14 +130,17 @@ custom_actions_form = Run { $action }
 # A way to run a custom action, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as the user wrote them.
 custom_actions_form_in = Run { $action } from { $submenu }
 
-# A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus).
+# A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”.
 custom_actions_form_in_kept = Run { $action } from { $submenu } ({ $manager })
 
-# A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus).
+# A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”.
 custom_actions_form_kept = Run { $action } ({ $manager })
 
 # Why an action another file manager keeps is left out: its command holds a code of that file manager (%P, %N…). code: as written; manager: the file manager's name.
 custom_actions_found_code = its command uses { $code }, which is { $manager }'s own
+
+# Why an action of PCManFM-Qt's or Caja's is left out: its command holds a code (%d, %b…) its format, FileManager-Actions, has and the desktop's has not. code: as written; FileManager-Actions is the format's name.
+custom_actions_found_code_format = its command uses { $code }, a code of the FileManager-Actions format of its own
 
 # Why an action another file manager keeps is left out: it asks for a program running, a D-Bus answer, or something else Skwir cannot tell.
 custom_actions_found_condition = it is shown on a condition Skwir does not know
@@ -176,6 +179,9 @@ custom_actions_found_list_description = The actions Dolphin, Nemo, Thunar, Nauti
 # Why an action another file manager keeps is left out: the program its command starts is not found. program: its name, as written there.
 custom_actions_found_missing = it runs { $program }, which is not installed
 
+# Why an action of the FileManager-Actions format (PCManFM-Qt's, Caja's) is left out: it is shown only for files whose name ends as it says (*.txt) and whose type is one it names, both at once.
+custom_actions_found_names_and_types = it is for names and types together, where Skwir asks one or the other
+
 # Why the actions of a Dolphin service menu (a file) are left out: the file is not executable. Dolphin is a program's name.
 custom_actions_found_not_executable = Dolphin runs a service menu of yours only once it is marked executable
 
@@ -190,6 +196,9 @@ custom_actions_found_profiles = it has several profiles, chosen by conditions Sk
 
 # The list, in Settings, of the actions other file managers keep (Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt, Caja), which Skwir offers too.
 custom_actions_found_setting = From other file managers
+
+# Why an action another file manager keeps is left out: it runs in a terminal once for each chosen item (its command names them one by one, %f), and is shown only where two or more are chosen, which would open as many terminals.
+custom_actions_found_terminal_each = it opens a terminal for each chosen item, and is shown for several
 
 custom_actions_found_tick = Turn another file manager's action on or off
 
