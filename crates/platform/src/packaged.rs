@@ -4,8 +4,10 @@
 //! `tools/package/packages` lists (`skwir-documents`), Nix's package builds
 //! each under a flag of its own (`withMermaid`). The build is told which
 //! (`SKWIR_PACKAGES`: `linux` from `tools/package/deb.sh`, `rpm.sh` and the
-//! AUR's PKGBUILDs; `nix` from `tools/package/nix/package.nix`), and the
-//! table is compiled in, so nothing is read to say it. A build from the
+//! AUR's release PKGBUILD, whose packages `skwir-bin` installs as they
+//! are; `linux-git` from `skwir-git`'s, whose packages take its suffix;
+//! `nix` from `tools/package/nix/package.nix`), and the table is compiled
+//! in, so nothing is read to say it. A build from the
 //! source, or a bundle that carries every helper (the `AppImage`, the
 //! tarball, Windows' and the Mac's), names none: the helper is named
 //! itself.
@@ -19,8 +21,9 @@ const TABLE: &str = include_str!("../../../tools/package/packages");
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Packaging {
     /// The Linux packages, by group, in tiers (`skwir-minimal`, `skwir`,
-    /// `skwir-full`).
-    Linux,
+    /// `skwir-full`); `git` where the AUR's `skwir-git` built them, each
+    /// named with its suffix (`skwir-documents-git`).
+    Linux { git: bool },
     /// Nix's package, a flag for each helper.
     Nix,
 }
@@ -32,9 +35,22 @@ pub fn packaging() -> Option<Packaging> {
 
 fn told(said: Option<&str>) -> Option<Packaging> {
     match said? {
-        "linux" => Some(Packaging::Linux),
+        "linux" => Some(Packaging::Linux { git: false }),
+        "linux-git" => Some(Packaging::Linux { git: true }),
         "nix" => Some(Packaging::Nix),
         _ => None,
+    }
+}
+
+impl Packaging {
+    /// One of the Linux packages, as `tools/package/packages` names it
+    /// (`skwir-full`), by the name this copy's packages have.
+    #[must_use]
+    pub fn package(self, package: &str) -> String {
+        match self {
+            Packaging::Linux { git: true } => format!("{package}-git"),
+            Packaging::Linux { git: false } | Packaging::Nix => package.to_owned(),
+        }
     }
 }
 
@@ -85,7 +101,7 @@ fn installer_in(packaging: Packaging, program: &str) -> Option<Installer> {
         }
     })?;
     match packaging {
-        Packaging::Linux => Some(Installer::Package(package.to_owned())),
+        Packaging::Linux { .. } => Some(Installer::Package(packaging.package(package))),
         Packaging::Nix => (flag != "-").then(|| Installer::NixFlag(flag.to_owned())),
     }
 }
@@ -96,24 +112,34 @@ mod tests {
 
     #[test]
     fn a_helper_is_named_by_what_installs_it_where_its_build_says() {
+        let linux = Packaging::Linux { git: false };
         assert_eq!(
-            installer_in(Packaging::Linux, "skwir-mermaid-worker"),
+            installer_in(linux, "skwir-mermaid-worker"),
             Some(Installer::Package("skwir-documents".to_owned()))
+        );
+        // skwir-git's packages, by their names.
+        assert_eq!(
+            installer_in(Packaging::Linux { git: true }, "skwir-mermaid-worker"),
+            Some(Installer::Package("skwir-documents-git".to_owned()))
         );
         assert_eq!(
             installer_in(Packaging::Nix, "skwir-mermaid-worker"),
             Some(Installer::NixFlag("withMermaid".to_owned()))
         );
         assert_eq!(
-            installer_in(Packaging::Linux, "skwir-module-worker"),
+            installer_in(linux, "skwir-module-worker"),
             Some(Installer::Package("skwir-wasm".to_owned()))
         );
         // skwir itself has no flag; a name the table lacks, nothing.
         assert_eq!(installer_in(Packaging::Nix, "skwir"), None);
-        assert_eq!(installer_in(Packaging::Linux, "ffmpeg"), None);
-        assert_eq!(installer_in(Packaging::Linux, "needs"), None);
+        assert_eq!(installer_in(linux, "ffmpeg"), None);
+        assert_eq!(installer_in(linux, "needs"), None);
         assert_eq!(told(None), None);
-        assert_eq!(told(Some("linux")), Some(Packaging::Linux));
+        assert_eq!(told(Some("linux")), Some(linux));
+        assert_eq!(
+            told(Some("linux-git")),
+            Some(Packaging::Linux { git: true })
+        );
         assert_eq!(told(Some("flatpak")), None);
     }
 
@@ -126,7 +152,7 @@ mod tests {
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
         {
             assert!(
-                installer_in(Packaging::Linux, program).is_some(),
+                installer_in(Packaging::Linux { git: false }, program).is_some(),
                 "{program} is not in tools/package/packages"
             );
         }

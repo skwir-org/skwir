@@ -33,12 +33,15 @@ def array(pkgbuild, name):
 def function(pkgbuild, name):
     """A function's body as bash prints it, what skwir-git's changes on
     purpose made alike: the folder it builds in, what it provides and
-    conflicts with, its packages' names."""
+    conflicts with, its packages' names (and the build's word for them,
+    SKWIR_PACKAGES)."""
     body = []
     for line in shell(pkgbuild, f"declare -f {name}").splitlines()[1:]:
         if re.match(r"\s*(provides|conflicts)=", line):
             continue
         line = line.replace('cd "$pkgbase-$pkgver"', "cd skwir")
+        # Its packages' names, which the window says, take its suffix too.
+        line = line.replace("SKWIR_PACKAGES=linux-git", "SKWIR_PACKAGES=linux")
         body.append(re.sub(r"\b(skwir(?:-[a-z]+)*)-git\b", r"\1", line))
     return body
 

@@ -8,7 +8,7 @@ ADR-040; builds on ADR-004 (PDFium), ADR-005 (Poppler), ADR-014
 the release's Arch packages; built 2026-11-29, Install… aside. Amended
 2026-11-30: the packages merged made again, empty, so that an update
 that removes nothing takes them along; Fedora's packages conflict with
-the skwir whose files they took.
+the skwir whose files they took; `skwir-git`'s words name its packages.
 
 ## Context
 
@@ -332,6 +332,12 @@ features.
       satisfies) then updates skwir in the same transaction, rather than
       failing on `/usr/bin/skwir`. A test holds the two formats to one
       set.
+    - **`skwir-git` names its own packages**: its build says
+      `SKWIR_PACKAGES=linux-git`, and the words name
+      `skwir-documents-git` and `skwir-full-git`. Named as the release's,
+      they led to installing a release's helpers beside main's program.
+      `skwir-bin` is the release's own build and keeps the plain names,
+      which its packages provide.
     - **`just package-try`** now updates as users do: Debian and Ubuntu
       with `apt upgrade`, Fedora with `dnf upgrade`, Arch with one
       `pacman -U --noconfirm` of the base's packages that are installed

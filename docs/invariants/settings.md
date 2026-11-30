@@ -574,8 +574,9 @@ The key is the owner's; the page is the subject's (ADR-072).
   package that holds it, where the Linux packages built skwir, or the flag
   of Nix's package that builds it, as `skwir_platform::packaged` reads
   them from `tools/package/packages` (compiled in) and the build's marker
-  (`SKWIR_PACKAGES=linux|nix`, which `deb.sh`, `rpm.sh`, the PKGBUILDs
-  and `package.nix` set); the helper itself in a build from the source or
+  (`SKWIR_PACKAGES=linux|linux-git|nix`, which `deb.sh`, `rpm.sh`, the
+  PKGBUILDs and `package.nix` set; `skwir-git`'s packages named with its
+  suffix); the helper itself in a build from the source or
   a bundle that carries them all. `Worker::requirement` carries it
   (`Requirement::installer`, a `Lack`'s `installers`), and every sentence
   saying a helper is missing, on the Plugins page or in place of a

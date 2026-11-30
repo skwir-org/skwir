@@ -201,7 +201,12 @@ class Formats(unittest.TestCase):
             with self.subTest(script):
                 text = (ROOT / script).read_text()
                 self.assertLess(text.index("export SKWIR_PACKAGES=linux"), text.index("cargo build"))
-        self.assertIn("export SKWIR_PACKAGES=linux", bash("declare -f build"))
+        self.assertIn("export SKWIR_PACKAGES=linux;", bash("declare -f build"))
+        # skwir-git's packages take its suffix, which the words name.
+        git = ROOT / "tools/package/aur/skwir-git/PKGBUILD"
+        built = subprocess.run(["bash", "-c", '. "$1" && declare -f build', "_", str(git)],
+                               check=True, capture_output=True, text=True).stdout
+        self.assertIn("export SKWIR_PACKAGES=linux-git;", built)
         self.assertIn('env.SKWIR_PACKAGES = "nix";', (ROOT / "tools/package/nix/package.nix").read_text())
 
     def test_pdfium_is_where_the_pdf_helper_is(self):
