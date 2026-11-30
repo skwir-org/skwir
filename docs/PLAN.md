@@ -1300,6 +1300,36 @@ windows (ADR-145, after what GTK, KDE, COSMIC Files and Windows do); a
 skwir the bus starts reaches no display until it is asked. Checks in
 `docs/STATUS-LOG.md` (2026-11-21).
 
+## Review fixes before 0.8.0 (2026-11-30)
+
+The user asked, before 0.8.0, for the usual review of what no round had
+read (e04c3af8..f43c5452: issue #20's place icons, the last review's
+five choices, icons of the user's choosing, PCManFM-Qt's and Caja's
+actions, the folder tree under the places, ADR-155; pull requests #23
+and #24 and their follow-ups; the Linux package split, ADR-041), then a
+review of the fixes, then the release. Five readers made 54 findings,
+two high: a place whose folder was open under another place never
+unfolded (ed10c58a), and the icon grid's keyboard lost where its filter
+matched nothing (6ab3da1f, the row of none above the grid, which the
+user chose that night). Each reader then fixed its own area. Five
+readers of the fixes made 37 more, one high: the places' watcher held
+its lock across notify's calls, which wait on the thread that takes it,
+so a file written in a followed folder while a bookmark changed hung
+both (c1107332). Two readers of those made 13, one high: a dialog's
+folders found in the panes by walking each name's entries on the window
+thread (e7e8fe97). All fixed (a66d788c..6c90b36b) but what is the
+user's, with a recommendation each (scratchpad morning list, then
+below): the packages' versions between them (PK-6), skwir-full named
+where it is installed (PK-9), a folder's own icon against its place's
+(FI-6), JPEG as a folder's picture (F2-9), two palette lines alike for
+an action of the file menu and the background's (CO-3), later plugins
+held off in the window alone where settings are read-only (CO-7),
+Ctrl+G in a dialog counting as following (CO-8), the icon grid holding
+the keyboard rather than its filter (IP-11), and skwir-remote's
+dependency on gvfs-backends, which keeps `apt upgrade` from updating
+Skwir on a Debian 13 without GVfs's backends (found in Debian's root,
+below). Checks in `docs/STATUS-LOG.md` (2026-11-30, night).
+
 ## Review fixes since 0.7.2 (2026-11-29)
 
 The user asked for the usual review of everything since 0.7.2
@@ -1589,7 +1619,18 @@ commands say it is not there yet: compiled for Windows and macOS
 2026-11-30); the views showing an icon taken away by a plugin turned off
 before the folder is read again (as every metadata provider's fields,
 until F5); the form's wait outside a server's lane read in code, never
-tried on a server (no test mounts one).
+tried on a server (no test mounts one); the user's choices: a folder's
+own icon drawn before its place's in the views where the sidebar draws
+the place's (a drive's root with a `.directory`, a server's bookmark;
+FI-6, recommended: the place first), and JPEG taken as a folder's
+picture, which the views draw (F2-9, recommended: keep SVG and PNG);
+pictures named by path: their rasters keyed app-wide, so a window
+letting go blanks another's copy and a second equal read blinks; a
+window closed leaves its pictures and own icons in gpui's cache; the
+preview keeps a place's stand-in folder until the selection moves;
+`read_picture`'s pruning walks every live picture under the lock; a
+dialog's folder no pane lists drawn from its stat alone, its
+`.directory` unread (a `Fields` read that keeps nothing would do).
 
 **A dialog goes to the folder of your window** (ADR-157, built
 2026-11-29): checked on Linux in a headless Umbriel. Left: the setting
@@ -1616,7 +1657,13 @@ macOS; `a11y-check` with folders unfolded; folders opened in place on a
 server read again when the window comes back (`refresh_remote` reads
 only what a pane shows, not the Tree view's nor these folders, since
 2026-10-29); the roots' rows sent under their lock (3f04723a) have no
-test of the race.
+test of the race; folders open under a place that goes stay open for the
+session, so a place shown again or a drive plugged back finds them
+(ADR-149), only what is remembered across a start changed; the keys
+going on from the tree to the window (32d56188) checked in a window and
+by gpui's binding order, no unit test (no gpui test support in
+`skwir-ui`); the keyboard handed back when a click folds a section, and
+the page keys in the folders, not seen in a window.
 
 **Plugins in groups, asked once** (ADR-153, accepted 2026-11-28, built
 on Linux 2026-11-29 and seen in a window; amended as built). Left:
@@ -1625,8 +1672,6 @@ on Linux 2026-11-29 and seen in a window; amended as built). Left:
   needs a second build to show it);
 - the full `release-check` (`just lint`, `just test` and
   `just check-cross` passed after it);
-- the release notes saying current users who never chose a plugin are
-  asked once, and that the Plugins page is by group;
 - where the settings file cannot be written (Home Manager), a later
   version's additions held off in memory are marked New at every start
   until a start that can write records them (PG-1, 0c776428); tried
@@ -1643,22 +1688,30 @@ day for this release, before the review round). Left:
 - Install… for a format GStreamer lacks, through the system's
   `gst-install-plugins-helper`: whether the isolated helper may start it
   is to be settled;
-- the review of the split (the round after it, the user's order);
-- `just package-try` passes in Debian's, Ubuntu's, Fedora's and Arch's
-  roots only with the version set past 0.7.2 (tried so in a worktree,
-  never on main): the release sets it (docs/RELEASING.md, step 1), and
-  until then the Debian `skwir` tier breaks itself
-  (`Breaks: skwir (<< 0.7.3~)`) and no update is tried;
-- `just package-nix-check` (builds `minimal` and `default` from scratch)
-  not run; the three variants evaluated to their tiers' programs;
-- the site's download page and Skwir's apt and dnf repositories' pages
-  (another repository) name `skwir` alone;
-- the release notes saying what moved (the program into `skwir-minimal`,
-  three packages merged into `skwir-documents`, Nix's `default` without
-  the WebAssembly helper and GStreamer's bad and ugly sets, `skwir-bin`
-  out of `/opt/skwir`) and that apt's `upgrade` keeps skwir back where
-  `skwir-djvulibre`, `skwir-mermaid` or `skwir-math` is installed, which
-  `full-upgrade` resolves.
+- on Debian 13, `apt upgrade` keeps Skwir back where GVfs's backends are
+  not installed yet (KDE, a minimal system): skwir-remote depends on
+  gvfs-backends, new there, which recommends a `wsdd` Debian 13 lacks,
+  and apt's upgrade installs no package whose recommendation it cannot
+  meet (gvfs-backends recommended instead keeps it back the same way,
+  tried in the root); `full-upgrade` updates it, removing nothing
+  (README, try.sh). The user's choice: keep, Suggests with the remote
+  plugin saying what is missing, or an alternative dependency
+  (`gvfs-backends | kio-fuse`, untried);
+- the empty `skwir-djvulibre`, `skwir-mermaid` and `skwir-math` (Debian,
+  Ubuntu, the AUR) dropped in a later release, once 0.7.2's users have
+  updated;
+- dependencies between skwir's packages carry no version (PK-6): one
+  package updated alone mixes builds, which only each helper's `--build`
+  refusal catches; a version written by the release's step 1 is the
+  user's choice;
+- "skwir-full installs them" is said where skwir-full is installed and
+  a set still lacks a format (Fedora's `-free` sets, PK-9);
+- yay installs one layer of dependencies a `pacman -U`, so the update
+  from 0.7.2 shows pacman's file conflicts before it succeeds (paru and
+  one `pacman -U` do not);
+- the site's download page for the split, written by the site's
+  session on its branch `site-0.8.0`, goes on its main with the
+  release's manifest, once published.
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;
@@ -1688,9 +1741,29 @@ day for this release, before the review round). Left:
   put it back if the record is not kept: a keyring confirming each read
   (KeePassXC's option) asks once more there, not for a record added
   (db450432); KeePassXC itself not tried;
-- a record the keyring answers after Settings closed waits for a save
-  under way (`Settings::wait_saved`, 348b1fb0), 5 s at most; another
-  save begun between that wait and its own is refused and said.
+- a record the keyring answers after Settings closed claims its own
+  save's turn (`settings::SaveTurn`, 4ac9f1fd) and the window's changes
+  go back in their queue when a save just began (`SaveBusy`, 04fa0b44):
+  neither seen in a window;
+- the user's choices from the review before 0.8.0: an action of the
+  FileManager-Actions format shown on files and on the background gives
+  two palette lines alike (CO-3); a read-only settings file holds later
+  plugins off in the window alone, `skwir cmd` loading them (CO-7);
+  PCManFM-Qt runs a command that names no file once per chosen file,
+  Skwir once (kept on purpose); an imported terminal action that runs a
+  file at a time is offered for one item alone;
+- the icon picker: its grid holds the keyboard, not its filter, so
+  Chinese can be typed only once Up reaches the filter and a reader
+  hears nothing typed (IP-11, the user's); a KDE scheme icon or a
+  symbolic shape drawn the first time is blank until its raster loads;
+  about 1 MB of symbolic icons' bytes stays after paging a whole theme
+  (the views' `svg().path` needs them); Home and End in the grid are its
+  own keys, not on the Keyboard page; `skwir-ui` has no gpui test
+  support, so the grid's Tab order and what is given back from gpui's
+  cache have no test;
+- `crates/core/tests/settings.rs`'s
+  `failed_persistence_keeps_live_values_and_allows_retry` relies on a
+  read-only folder and fails as root (a4f092ad's probe would fix it).
 
 **A file's preview from a terminal** (ADR-151, built 2026-11-25:
 `skwir view`, `skw`; amended 2026-11-26: a Skwir running shows the files

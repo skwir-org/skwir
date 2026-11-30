@@ -25897,3 +25897,84 @@ code).
   Under Each Place, In Its Own Section, Off, a line, Expand to the Folder
   Shown (Arborescence › Sous chaque emplacement, Dans sa propre section,
   Désactivée, Déplier jusqu’au dossier affiché).
+
+## 2026-11-30, night: the review before 0.8.0, three rounds, and its release
+
+On the user's answers before sleeping: a review of what no round had
+read (e04c3af8..f43c5452: issue #20's place icons, the last review's
+choices, icons of the user's choosing, PCManFM-Qt's and Caja's actions,
+the folder tree under the places, pull requests #23 and #24 and their
+follow-ups, the Linux package split), fixes, a review of the fixes,
+then 0.8.0 up to its draft on GitHub (publishing is the user's). Commits
+a66d788c..6c90b36b and the release's, none pushed until the tag.
+
+- **Before the review**: compatible dependency updates (a66d788c: zip
+  9.9.0, plist 1.10.5, mail-parser 1.0.3 among eleven; deny and notices);
+  every icon picker offers none as a row of its own above its grid,
+  shown whatever is typed, "The theme's folder" with that icon in
+  Change Icon…, which also empties a picture's path (6ab3da1f, the
+  user's choice of three); checked in a window on Xvfb.
+- **First round**: five readers by area (packages, the folder tree, the
+  icon picker, folder and place icons, settings and custom actions and
+  the dialogs following your window) made 54 findings, two high: a place
+  whose folder was open under another place never unfolded (ed10c58a),
+  and the icon grid's keyboard lost to Settings where its filter matched
+  nothing (gone with 6ab3da1f). Among the mediums: an AUR helper's and a
+  plain `apt upgrade`'s update from 0.7.2 stopped at the merged packages
+  (f2124d5d: empty `skwir-djvulibre`, `-mermaid` and `-math`, a `merged`
+  kind in `tools/package/packages`); Fedora's new packages refused beside
+  0.7.2's `skwir` (b0ee8ada); the sidebar's own keys acting from the
+  tree's folders (85189018); a hidden place's folders reopened under
+  Home (7870bf0c); a picture icon read in the theme's batch, outside its
+  lane and whole (f5cbdf67); the places stat-ing folders on the main
+  thread at start (6df1b853); the icon grid's names folded at every key,
+  its pictures never given back (10e4be96, a500164c); a record saved
+  after Settings closed said saved before its save ran (4ac9f1fd,
+  `settings::SaveTurn`); FileManager-Actions' lines given files they do
+  not name (0403dbac). Each reader fixed its own findings, one tree,
+  each step committed once its clippy and tests passed.
+- **Second round**, of the fixes: five readers, 37 findings, one high:
+  the places' watcher held its lock across notify's calls, which wait on
+  the very thread that takes it (c1107332). Mediums: the tree forgetting
+  its places once put away (1e429037), the icon grid's give-back tearing
+  out what the views draw (d1661c2c, the grid's pictures under keys of
+  their own), bookmarks watched on the main thread and pictures held for
+  good (c1107332, 944b79e1).
+- **Third round**: two readers, 13 findings, one high: a dialog's folders
+  found in the panes by walking each name's entries on the window
+  thread, quadratic for a search's hits (e7e8fe97, `Pane::entry_at`, on
+  the dialog's worker); mediums: Places turned off and on following no
+  folder (b63a95e4) and the tree's page keys crossing places out of the
+  sidebar's order (365cac92). The lows fixed alongside or left in PLAN.
+- **Distribution roots**, at a throwaway 0.8.0 in a worktree (never
+  merged): every tier installed and checked in Debian 13's, Ubuntu
+  24.04's, Fedora 44's and Arch's roots, and 0.7.2's packages updated
+  (`skwir`, what it recommended, the three merged): Ubuntu and Debian by
+  `apt-get full-upgrade`, nothing removed, the merged ones the empty
+  0.8.0 then removed; Fedora by `dnf upgrade`, the three obsoleted; Arch
+  by one `pacman -U --noconfirm`, as an AUR helper. Found there: Debian
+  13's `gvfs-backends` recommends a `wsdd` Debian 13 lacks, and apt's
+  `upgrade` installs no new package whose recommendation it cannot meet,
+  so a plain `apt upgrade` kept every skwir package back (tried in the
+  root: gvfs-backends as a Recommends of skwir-remote keeps it back the
+  same way); `full-upgrade` is what README and try.sh now say (ab581ea8),
+  the dependency the user's to weigh (PLAN).
+- **Words**: the night's nine new messages and three changed drafted in
+  French, Italian and Simplified Chinese (bb76d011): each 7,483 of 7,483
+  translated, drafts.
+- **Checks before the tag**: `just lint` and `just check-cross` on the
+  whole tree after round 2; all default members' tests (4,641 passed)
+  after round 2; `just lint` and the six crates round 3 touched (2,776
+  passed) after it; `tools/words/extract.py --release`; `just deny` and
+  `just notices` with the dependency update; `just release-tools-check`
+  by the packages' fixer at each of its steps; `just package-nix-check`
+  (`minimal` and `default` built from scratch, every helper answering,
+  closures 255.9 and 857.1 MiB, `full` evaluated). Seen in windows by the
+  fixers (headless sway or Xvfb, lavapipe): the tree's unfold, keys and
+  restore; the icon grid's pictures, Page Up, highlight, Tab and the
+  chosen ink; picture icons drawn from the file named, a large one
+  decoded without holding the rest; the Delete dialog's folder icon.
+  `release-check` (Wine, smoke, a11y, the PDF engines, bench-check) runs
+  in `release-build`; its result goes in the release's record.
+- **Left**: PLAN's "Review fixes before 0.8.0" names what is the user's;
+  "What is left" what the fixers left by area.

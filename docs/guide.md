@@ -32,8 +32,8 @@ work where the keyboard is, by topic.
   servers, a right-click on its heading choosing which), or Off; `F7`
   puts it away and back. Expand to the Folder Shown unfolds a folded place
   down to the folder the files show. The folders left open come back at
-  the next start on the drives of Home and of the folder shown; Views ›
-  Folders › Reopen folders on other drives and servers brings back the
+  the next start on the drives of Home and of the folder shown; Folders
+  and views › Reopen folders on other drives and servers brings back the
   others too (which may wake a sleeping drive).
 - **Panes.** Each pane has its own row: Back, Forward, the address, and
   the view buttons. Right-click them (or `Menu` on one, or View ›
