@@ -1484,11 +1484,35 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.cursor_to_as(target, step, false, window, cx);
+    }
+
+    /// `cursor_to` a row found (Find again), not reached by a move: in the
+    /// folders the sidebar draws, one under another place is gone to,
+    /// which no arrow, page or end key does (ADR-155, 6).
+    pub fn cursor_to_found(
+        &mut self,
+        target: isize,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.cursor_to_as(target, step, true, window, cx);
+    }
+
+    fn cursor_to_as(
+        &mut self,
+        target: isize,
+        step: Step,
+        found: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Past the folders a place of the sidebar unfolds, the keys go back
         // to the sidebar; past the last it draws, they stay on its last
         // folder (ADR-155, 6).
         let target = if self.is_folders(self.pane) && self.folders_keys(window).is_some() {
-            match self.leave_folders(target, window, cx) {
+            match self.leave_folders(target, found, window, cx) {
                 Some(target) => target,
                 None => return,
             }

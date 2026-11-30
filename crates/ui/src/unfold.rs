@@ -306,12 +306,15 @@ impl Shell {
     }
 
     /// A move of the Folders pane's cursor to `target` from the folders the
-    /// sidebar draws it in (ADR-155, 6): where it goes among them, or
-    /// `None` where it left them, the keys back to the sidebar, onto the
-    /// place or heading above them or what follows it (`crossing`).
+    /// sidebar draws it in (ADR-155, 6), `found` where the row was found
+    /// (Find again) rather than reached by a move: where it goes among
+    /// them, or `None` where it left them, the keys back to the sidebar,
+    /// onto the place or heading above them or what follows it
+    /// (`crossing`).
     pub(crate) fn leave_folders(
         &mut self,
         target: isize,
+        found: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<isize> {
@@ -322,10 +325,14 @@ impl Shell {
             return Some(target);
         };
         let after = self.sidebar_keys.after(&item);
-        let drawn = usize::try_from(target)
-            .ok()
-            .and_then(|target| self.sidebar_keys.tree_holding(target))
-            .is_some();
+        // A row found under another place (Find again) is gone to; a move
+        // (an arrow, a page, an end) crosses by the sidebar's order, never
+        // by the pane's, which has the roots by name.
+        let drawn = found
+            && usize::try_from(target)
+                .ok()
+                .and_then(|target| self.sidebar_keys.tree_holding(target))
+                .is_some();
         let to = match crossing(&range, target, after.is_some(), drawn) {
             Crossing::Within(target) => return Some(target),
             Crossing::Above => item,
@@ -522,11 +529,11 @@ enum Crossing {
 
 /// Where a move to row `target` of the pane's order goes from folders
 /// drawn as its rows `range`, `below` saying whether the sidebar draws
-/// anything after them, `drawn` whether `target` is a row of other folders
-/// it draws. A row drawn elsewhere (a name found, End, Page Down, under
-/// another place) is where it goes; only past their ends onto a row drawn
-/// nowhere (another place's root, under the places) does it leave them.
-/// Past their last with nothing after, it stays on their last.
+/// anything after them, `drawn` whether `target` is a row found under
+/// another place the sidebar draws (Find again): it goes there. Any other
+/// row past their ends leaves them, by the sidebar's order: an arrow, a
+/// page or an end key never jumps by the pane's, which has the roots by
+/// name. Past their last with nothing after, it stays on their last.
 fn crossing(range: &Range<usize>, target: isize, below: bool, drawn: bool) -> Crossing {
     let start = isize::try_from(range.start).unwrap_or(isize::MAX);
     let end = isize::try_from(range.end).unwrap_or(isize::MAX);
@@ -647,11 +654,17 @@ mod tests {
         // Nothing drawn after: Down, End and Page Down stay inside.
         assert_eq!(crossing(&range, 9, false, false), Crossing::Within(8));
         assert_eq!(crossing(&range, 40, false, false), Crossing::Within(8));
-        // A row drawn under another place (a name found, End, Page Down):
-        // there, before or after, whatever follows.
+        // A row found under another place (Find again): there, before or
+        // after, whatever follows.
         assert_eq!(crossing(&range, 1, true, true), Crossing::Within(1));
         assert_eq!(crossing(&range, 12, false, true), Crossing::Within(12));
         assert_eq!(crossing(&range, 12, true, true), Crossing::Within(12));
+        // Page Down (a move, not a row found) ending in another place's
+        // folders below: to what the sidebar draws after them, or, with
+        // nothing after, their last; Page Up above them: to the place.
+        assert_eq!(crossing(&range, 12, true, false), Crossing::Below);
+        assert_eq!(crossing(&range, 12, false, false), Crossing::Within(8));
+        assert_eq!(crossing(&range, 1, true, false), Crossing::Above);
     }
 
     /// The sidebar's keys go into the folders it draws and unfold or fold

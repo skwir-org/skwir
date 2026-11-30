@@ -4376,7 +4376,7 @@ impl Shell {
                     .unwrap_or(1);
                 match self.last_find.clone() {
                     Some((pattern, _)) => match self.find_from(None, &pattern, delta < 0) {
-                        Some(ix) => self.cursor_to(ix as isize, Step::Follow, window, cx),
+                        Some(ix) => self.cursor_to_found(ix as isize, Step::Follow, window, cx),
                         None => self.set_status(
                             words!(
                                 shell_find_none = "No name holds { $pattern }",
