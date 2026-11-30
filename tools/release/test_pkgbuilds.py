@@ -3,6 +3,7 @@ installs what the release's PKGBUILD does, skwir-bin unpacks the packages
 that one makes, each with the release's dependencies, and each .SRCINFO
 is makepkg's own."""
 
+from collections import Counter
 from pathlib import Path
 import re
 import shutil
@@ -102,6 +103,15 @@ class Pkgbuilds(unittest.TestCase):
                 self.assertLessEqual(set(srcinfo(RELEASE, name, "conflicts")),
                                      set(srcinfo(BIN, f"{name}-bin", "conflicts")))
                 self.assertIn(f"_unpack {name}", shell(BIN, f"declare -f package_{name}-bin"))
+
+    def test_each_function_is_written_once(self):
+        # bash keeps a function's last definition, which every other test
+        # reads through `declare -f`: one written twice would pass unseen.
+        for pkgbuild in (RELEASE, GIT, BIN):
+            with self.subTest(pkgbuild=str(pkgbuild.relative_to(AUR))):
+                names = re.findall(r"^([\w-]+)\(\) \{", pkgbuild.read_text(), re.M)
+                twice = sorted(name for name, count in Counter(names).items() if count > 1)
+                self.assertEqual(twice, [], "functions written twice")
 
     @unittest.skipUnless(shutil.which("makepkg"), "makepkg is available in the Linux Nix shell")
     def test_srcinfo_is_makepkg_own(self):
