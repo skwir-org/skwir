@@ -1264,4 +1264,55 @@ fn a_submenu_s_icon_is_the_same_in_every_action_naming_it() {
         "{:?}",
         icons(&app)
     );
+
+    // Moved into a submenu by typing its name, the icon of the one it left
+    // still in its form: it takes the submenu's, which stays (IP-9).
+    let put = |id: &str, submenu: &str, icon: &str| {
+        record(
+            id,
+            id,
+            "true %F",
+            &[("submenu", submenu), ("submenu_icon", icon)],
+        )
+    };
+    with_actions(
+        &app,
+        &plugin,
+        vec![put("e5", "Images", "image"), put("f6", "Sound", "music")],
+    );
+    with_actions(
+        &app,
+        &plugin,
+        vec![put("e5", "Images", "image"), put("f6", "Images", "music")],
+    );
+    assert_eq!(
+        icons(&app),
+        [("e5".into(), "image".into()), ("f6".into(), "image".into())]
+    );
+    // Moved and given another icon in its form: the submenu's now.
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            put("e5", "Images", "image"),
+            put("f6", "Images", "image"),
+            put("g7", "Sound", "music"),
+        ],
+    );
+    with_actions(
+        &app,
+        &plugin,
+        vec![
+            put("e5", "Images", "image"),
+            put("f6", "Images", "image"),
+            put("g7", "Images", "theme:folder-pictures"),
+        ],
+    );
+    assert!(
+        icons(&app)
+            .iter()
+            .all(|(_, icon)| icon == "theme:folder-pictures"),
+        "{:?}",
+        icons(&app)
+    );
 }

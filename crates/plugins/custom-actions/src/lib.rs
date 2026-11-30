@@ -228,12 +228,16 @@ impl State {
         let mut chosen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
         if let Some(before) = seen.as_ref() {
             for (id, submenu, icon) in &held {
-                // Changed in a form: given or taken off where it was, or
-                // given as it was put in the submenu (one put there with
-                // none takes the submenu's).
+                // Changed in a form: given or taken off where it was;
+                // moved, given another than it held (its form still holds
+                // the icon of the submenu it left where the new one's name
+                // was typed, not chosen: as it was, it takes the
+                // submenu's); added, given one (one put there with none
+                // takes the submenu's).
                 let changed = match before.get(id) {
                     Some((was_in, was)) if was_in == submenu => was != icon,
-                    _ => !icon.is_empty(),
+                    Some((_, was)) => was != icon && !icon.is_empty(),
+                    None => !icon.is_empty(),
                 };
                 if own(submenu) && changed {
                     chosen.entry(submenu.as_str()).or_insert(icon.as_str());
