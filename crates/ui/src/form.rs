@@ -2976,7 +2976,6 @@ fn icon_button(
         return div().into_any_element();
     };
     let field = &state.form.fields[at];
-    let title = field.title.say();
     let open = state.open == Some(at);
     let muted = theme.text_muted;
     let accent = theme.accent;
@@ -2996,7 +2995,7 @@ fn icon_button(
         .track_focus(focus)
         .role(gpui::Role::ComboBox)
         .when(shell.a11y, |d| {
-            d.aria_label(title)
+            d.aria_label(field.title.say())
                 .aria_value(icons::said_of(value, unset))
                 .aria_expanded(open)
         })
@@ -3079,6 +3078,15 @@ fn with_grid_of(
         .into_any_element()
 }
 
+/// `el` as tall as `lines` of the grid: a cell's side each (pictures keep
+/// their size), or what a line's words need where that is more (a
+/// heading's, none's), at a larger text size. Every line is one height: a
+/// uniform list's.
+fn lines_tall<E: Styled>(el: E, lines: usize) -> E {
+    let tall = icons::CELL * lines as f32;
+    el.h(sized(tall)).min_h(px(tall))
+}
+
 /// The grid's panel: its filter, then its lines.
 fn grid_panel(
     shell: &Shell,
@@ -3091,8 +3099,7 @@ fn grid_panel(
     let filter = controls::field(&grid.filter, None, focused, false, Some("search"), theme);
     // What is typed leaves no icon: said under the row of none.
     let nothing = grid.cells.nothing_matches().then(|| {
-        div()
-            .h(px(icons::CELL))
+        lines_tall(div(), 1)
             .flex()
             .items_center()
             .px_2()
@@ -3108,8 +3115,6 @@ fn grid_panel(
     });
     let body = {
         let lines = grid.cells.line_count();
-        #[allow(clippy::cast_precision_loss, reason = "a few lines")]
-        let tall = px(icons::CELL * lines.min(icons::LINES) as f32);
         let list = gpui::uniform_list(
             "form-icon-lines",
             lines,
@@ -3119,8 +3124,8 @@ fn grid_panel(
                 },
             ),
         )
-        .track_scroll(&grid.scroll)
-        .h(tall);
+        .track_scroll(&grid.scroll);
+        let list = lines_tall(list, lines.min(icons::LINES));
         modal::options(
             "form-icons",
             words!(
@@ -3245,9 +3250,7 @@ impl Shell {
                     };
                     let lit = at == highlighted;
                     let said = cell.said(unset.as_ref());
-                    let el = div()
-                        .id(("form-icon-cell", at))
-                        .h(px(icons::CELL))
+                    let el = lines_tall(div().id(("form-icon-cell", at)), 1)
                         .w_full()
                         .flex()
                         .items_center()
@@ -3272,20 +3275,28 @@ impl Shell {
                             .into_any_element(),
                     );
                 }
-                icons::Line::Heading(section) => drawn.push(
-                    div()
-                        .h(px(icons::CELL))
-                        .flex()
-                        .items_end()
-                        .px_1()
-                        .pb_1()
-                        .text_small()
-                        .text_color(theme.text_muted)
-                        .child(section.said().say())
-                        .into_any_element(),
-                ),
+                // A section's heading, as a list's groups are heard: a
+                // heading among the options, never one of them.
+                icons::Line::Heading(section) => {
+                    let said: SharedString = section.said().say().into();
+                    let id = usize::from(section == icons::Section::Theme);
+                    drawn.push(
+                        lines_tall(div().id(("form-icons-heading", id)), 1)
+                            .role(gpui::Role::Heading)
+                            .aria_level(2)
+                            .aria_label(said.clone())
+                            .flex()
+                            .items_end()
+                            .px_1()
+                            .pb_1()
+                            .text_small()
+                            .text_color(theme.text_muted)
+                            .child(said)
+                            .into_any_element(),
+                    );
+                }
                 icons::Line::Cells(range) => {
-                    let mut row = div().h(px(icons::CELL)).flex();
+                    let mut row = lines_tall(div(), 1).flex().items_center();
                     while let Some((at, cell)) = cells.next_if(|(at, _)| range.contains(at)) {
                         row = row.child(cell_of(at, &cell, cx));
                     }

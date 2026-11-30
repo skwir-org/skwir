@@ -425,11 +425,16 @@ impl ThemeNames {
     /// `names` and their folded forms: a few milliseconds for a large
     /// theme's tens of thousands, a worker's.
     pub(super) fn of(names: Arc<[Box<str>]>) -> Self {
+        // A name `registry::Icon` would not keep is no choice: chosen, it
+        // would be refused (a space in it, a letter beyond ASCII).
+        let kept =
+            |name: &str| Icon::read(&format!("theme:{name}")) == Some(Icon::Theme(name.into()));
         // Sorted, as `icons::names` gives them: a name is found by halves.
-        let names = if names.is_sorted() {
+        let names = if names.is_sorted() && names.iter().all(|name| kept(name)) {
             names
         } else {
-            let mut sorted = names.to_vec();
+            let mut sorted: Vec<Box<str>> =
+                names.iter().filter(|name| kept(name)).cloned().collect();
             sorted.sort();
             sorted.into()
         };
@@ -818,6 +823,14 @@ mod tests {
         assert_eq!(found, [Cell::Theme("Folder-Music".into())]);
         grid.refilter("");
         assert_eq!(grid.len() - grid.own, 3, "nothing typed: every name");
+
+        // A name no icon field would keep is not offered.
+        grid.set_theme(theme(&["kept", "with space", "\u{e9}t\u{e9}", ".hidden"]));
+        grid.refilter("");
+        let offered: Vec<Cell> = (grid.own..grid.len())
+            .filter_map(|at| grid.cell(at))
+            .collect();
+        assert_eq!(offered, [Cell::Theme("kept".into())]);
     }
 
     /// Up from the first icons goes to none, Down from none to the first
