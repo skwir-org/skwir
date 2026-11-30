@@ -2680,14 +2680,16 @@ fn record_form(
                     .to_string(),
             ),
             FieldKind::Text { .. } if field.suggests => {
-                // What the list's other records hold, each once.
-                let mut held: Vec<String> = list
-                    .iter()
-                    .map(|r| text_of(r, &field.key))
-                    .filter(|held| !held.trim().is_empty())
-                    .collect();
-                held.sort();
-                held.dedup();
+                // What the list's other records hold, each once, in order,
+                // with the first record holding it.
+                let mut holders: std::collections::BTreeMap<String, &Record> =
+                    std::collections::BTreeMap::new();
+                for r in list {
+                    let held = text_of(r, &field.key);
+                    if !held.trim().is_empty() {
+                        holders.entry(held).or_insert(r);
+                    }
+                }
                 // An icon drawn inside the field (`inside`) follows what is
                 // chosen: the one a record holding it has.
                 let icons: Vec<&str> = spec
@@ -2697,9 +2699,9 @@ fn record_form(
                     .filter(|f| f.inside.as_deref() == Some(field.key.as_str()))
                     .map(|f| f.key.as_str())
                     .collect();
-                let mut choices: Vec<Choice> = held
+                let mut choices: Vec<Choice> = holders
                     .into_iter()
-                    .filter_map(|held| {
+                    .filter_map(|(held, holder)| {
                         // A submenu's name as the user wrote it (`@@Work` is
                         // `@Work`); the menu's own are offered below.
                         let said = if field.submenus {
@@ -2707,11 +2709,9 @@ fn record_form(
                         } else {
                             held.clone()
                         };
-                        let holder = list.iter().find(|r| text_of(r, &field.key) == held);
                         let mut choice = Choice::new(held, Words::as_written(said));
                         for key in &icons {
-                            let icon = holder.map(|r| text_of(r, key)).unwrap_or_default();
-                            choice = choice.sets(*key, icon);
+                            choice = choice.sets(*key, text_of(holder, key));
                         }
                         Some(choice)
                     })
@@ -2843,13 +2843,73 @@ fn examples_said(examples: Option<&Vec<Words>>) -> Words {
 #[cfg(test)]
 mod tests {
     use super::{
-        Desktop, Held, KeptClosed, Keyring, KeyringDone, KeyringDones, Line, Record, SecretRef,
-        Shape, Undo, change_secrets, give_back, keyring_job, lines, moved, not_kept, put_in,
-        records, said_answer, save_closed, stepped,
+        Desktop, Held, KeptClosed, Keyring, KeyringDone, KeyringDones, Line, Menus, Record,
+        SecretRef, Shape, Undo, change_secrets, give_back, keyring_job, lines, moved, not_kept,
+        put_in, record_form, records, said_answer, save_closed, stepped,
     };
     use skwir_core::words::Words;
     use std::cell::RefCell;
     use std::collections::{BTreeMap, BTreeSet};
+
+    /// A field suggesting what the list's other records hold offers each
+    /// value once, in order, none for a record holding none, and sets the
+    /// icon inside it as the first record holding it has it.
+    #[test]
+    fn a_suggesting_field_offers_each_value_once_with_its_first_holder_s_icon() {
+        use skwir_core::settings::{RecordField, SettingSpec};
+        let spec = SettingSpec::records(
+            "test.actions",
+            Words::as_written("Actions"),
+            "",
+            Words::as_written("Add action"),
+            vec![
+                RecordField::text(
+                    "submenu",
+                    Words::as_written("Submenu"),
+                    Words::as_written(""),
+                    Words::as_written(""),
+                )
+                .suggesting(),
+                RecordField::icon(
+                    "submenu_icon",
+                    Words::as_written("Icon"),
+                    Words::as_written(""),
+                )
+                .inside("submenu"),
+            ],
+        );
+        let record = |id: &str, submenu: &str, icon: &str| -> Record {
+            serde_json::json!({"id": id, "submenu": submenu, "submenu_icon": icon})
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let list = [
+            record("a", "Media", "music"),
+            record("b", "Images", "image"),
+            record("c", "Media", "video"),
+            record("d", " ", "none"),
+        ];
+        let menus = Menus {
+            examples: BTreeMap::new(),
+            submenus: Vec::new(),
+        };
+        let form = record_form(&spec, &list, &Record::new(), true, &menus);
+        let field = form.fields.iter().find(|f| f.key == "submenu").unwrap();
+        let offered: Vec<(&str, &[(String, String)])> = field
+            .choices()
+            .iter()
+            .map(|c| (c.value.as_str(), c.sets.as_slice()))
+            .collect();
+        let sets = |icon: &str| vec![("submenu_icon".to_owned(), icon.to_owned())];
+        assert_eq!(
+            offered,
+            [
+                ("Images", sets("image").as_slice()),
+                ("Media", sets("music").as_slice())
+            ]
+        );
+    }
 
     /// What an owner says beside its records (ADR-150, 6): its groups in
     /// order, a group's switch and a record's tick, the note under it.
