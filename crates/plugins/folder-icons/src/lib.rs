@@ -338,36 +338,81 @@ fn choose(a: ChooseArgs, app: &App) -> anyhow::Result<Outcome> {
 /// Ask which icon `refs` should have, whose icon is `now`, and give it
 /// them once answered: waits for the form, on the shared pool (`choose`).
 fn answer(app: &App, refs: Vec<EntryRef>, now: Option<&str>, cancel: &skwir_core::CancelToken) {
-    let Some(chosen) = ask(app, &refs, now, cancel) else {
-        return;
-    };
-    if !app.plugins.is_enabled(ID) {
+    let form = form_for(&refs, now);
+    answer_form(app, refs, form, cancel);
+}
+
+/// Have `form` filled for `refs` and give them what is chosen. Waits for
+/// the form alone, on the shared pool: a picture's path is read in its
+/// own lane (`picture_refusal`, `picture_unread`; ADR-077), whence the
+/// plan is applied, or the form asked again with why it was refused, so
+/// a server that stopped answering holds its own lane, never this worker.
+fn answer_form(app: &App, refs: Vec<EntryRef>, mut form: Form, cancel: &skwir_core::CancelToken) {
+    loop {
+        let Some(Answer::Accepted(values)) = app.fill(form.clone(), cancel) else {
+            return;
+        };
+        let typed = values.get(PATH_FIELD).trim();
+        if typed.is_empty() {
+            // A theme's icon or one of Skwir's own, kept by its name alone:
+            // a `.directory` names a theme's.
+            let icon = match Icon::read(values.get(ICON_FIELD)) {
+                Some(Icon::Theme(name) | Icon::Own(name)) => Some(name),
+                None => None,
+            };
+            give(app, refs, icon.as_deref());
+            return;
+        }
+        let path = from_typed(typed);
+        if !path.is_absolute() {
+            form.error = Some(no_picture(&path));
+            continue;
+        }
+        let (weak, again) = (app.weak(), cancel.clone());
+        app.scheduler.spawn_in(
+            skwir_core::fs::reach::lane(&path),
+            skwir_core::scheduler::Priority::Visible,
+            "folder_icons.picture",
+            cancel.clone(),
+            move || {
+                let Some(app) = weak.upgrade() else { return };
+                // What the views draw (an SVG or a PNG they can read), as
+                // they read it: refused here rather than written and drawn
+                // as a folder. The path is the `.directory`'s text.
+                let refused = picture_refusal(&path).or_else(|| picture_unread(&path));
+                if let (None, Some(taken)) = (&refused, path.to_str()) {
+                    give(&app, refs, Some(taken));
+                    return;
+                }
+                form.error = refused;
+                let weak = app.weak();
+                app.scheduler.spawn(
+                    skwir_core::scheduler::Priority::Visible,
+                    "folder_icons.choose_form",
+                    again.clone(),
+                    move || {
+                        if let Some(app) = weak.upgrade() {
+                            answer_form(&app, refs, form, &again);
+                        }
+                    },
+                );
+            },
+        );
         return;
     }
-    let icon = match &chosen {
-        Chosen::Theme => None,
-        Chosen::Icon(icon) => Some(icon.as_str()),
-    };
-    app.apply_whole(plan_for(refs, icon));
 }
 
-/// What the user chose in the form.
-enum Chosen {
-    /// The theme's folder icon: the folders' own taken away.
-    Theme,
-    /// An icon theme's name or a picture's path.
-    Icon(String),
+/// Give `refs` the icon `icon` (`None`: the theme's folder), as the
+/// user's action, unless the plugin was turned off meanwhile.
+fn give(app: &App, refs: Vec<EntryRef>, icon: Option<&str>) {
+    if app.plugins.is_enabled(ID) {
+        app.apply_whole(plan_for(refs, icon));
+    }
 }
 
-/// Which icon the user chose for `refs`, whose icon is `now` (read for one
-/// folder alone): `None` for no answer. Waits for the form: on a worker of
-/// the shared pool, never a server's lane (`choose`).
-fn ask(
-    app: &App,
-    refs: &[EntryRef],
-    now: Option<&str>,
-    cancel: &skwir_core::CancelToken,
-) -> Option<Chosen> {
+/// The form that asks which icon `refs` should have, whose icon is `now`
+/// (read for one folder alone).
+fn form_for(refs: &[EntryRef], now: Option<&str>) -> Form {
     let picture_now = now.filter(|n| Path::new(n).is_absolute());
     let title = match refs {
         [one] => words!(
@@ -428,46 +473,19 @@ fn ask(
     if let Some(now) = picture_now {
         picture = picture.value(now.to_owned());
     }
-    let mut form = Form::new(
+    Form::new(
         title,
         words!(folder_icons_accept = "Set", note = "The form's answer."),
     )
     .field(icon)
-    .field(picture);
-    loop {
-        let Answer::Accepted(values) = app.fill(form.clone(), cancel)? else {
-            return None;
-        };
-        let typed = values.get(PATH_FIELD).trim();
-        if !typed.is_empty() {
-            let path = from_typed(typed);
-            // What the views draw (an SVG or a PNG they can read), as they
-            // read it: refused here rather than written and drawn as a
-            // folder. The path is the `.directory`'s text (`picture_refusal`).
-            let taken = if path.is_absolute() {
-                picture_refusal(&path).or_else(|| picture_unread(&path))
-            } else {
-                Some(no_picture(&path))
-            };
-            match (taken, path.to_str()) {
-                (None, Some(path)) => return Some(Chosen::Icon(path.to_owned())),
-                (refused, _) => form.error = refused,
-            }
-            continue;
-        }
-        // A theme's icon or one of Skwir's own, kept by its name alone: a
-        // `.directory` names a theme's.
-        return Some(match Icon::read(values.get(ICON_FIELD)) {
-            Some(Icon::Theme(name) | Icon::Own(name)) => Chosen::Icon(name),
-            None => Chosen::Theme,
-        });
-    }
+    .field(picture)
 }
 
 /// What a folder's icon may be drawn from as a picture, as the form's help
-/// says: an SVG or a PNG, by its type (`skwir_platform::mime`).
+/// says: an SVG or a PNG, by its type (`skwir_platform::mime`). Not a
+/// compressed SVG (`.svgz`), which the views do not draw.
 static PICTURES: skwir_platform::mime::Types =
-    skwir_platform::mime::Types::new(&["image/png", "image/svg+xml", "image/svg+xml-compressed"]);
+    skwir_platform::mime::Types::new(&["image/png", "image/svg+xml"]);
 
 /// The most of a picture the views read to draw it as an icon, as of a
 /// preview's picture (`inspection::limits::BINARY_INPUT`).
@@ -733,12 +751,18 @@ impl skwir_core::op::Effect for SetFolderIcon {
         match text {
             Ok(text) if directory::icon_in(&text) == self.to => StepStatus::AlreadyDone,
             // A picture the views would not draw (an agent's, a script's:
-            // the form refuses it first), never written.
+            // the form refuses it first), never written: judged by its
+            // type and size, not decoded. One in another lane than the
+            // folder's is left alone: it is read in its own, and drawn as
+            // the theme's folder where it cannot be (ADR-077).
             Ok(_) => match self
                 .to
                 .as_deref()
                 .map(Path::new)
-                .filter(|to| to.is_absolute())
+                .filter(|to| {
+                    to.is_absolute()
+                        && skwir_core::fs::reach::lane(to) == skwir_core::fs::reach::lane(&folder)
+                })
                 .and_then(picture_refusal)
             {
                 Some(reason) => StepStatus::Conflict { reason },
@@ -1158,5 +1182,62 @@ mod tests {
         }
         let kept = std::fs::read_to_string(folder.join(directory::FILE)).unwrap();
         assert!(kept.contains("[Dolphin]\nViewMode=1"), "{kept}");
+    }
+
+    /// A picture given in the form is read in its own lane, then given;
+    /// one the views would not draw brings the form back saying why.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_picture_given_in_the_form_is_read_then_given_or_asked_again() {
+        use std::time::{Duration, Instant};
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        app.plugins.add(Arc::new(FolderIconsPlugin), &app);
+        app.set_window_shown();
+        let folder = tmp.path().join("covers");
+        std::fs::create_dir(&folder).unwrap();
+        let svg = tmp.path().join("cover.svg");
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"#,
+        )
+        .unwrap();
+        let jpeg = tmp.path().join("cover.jpg");
+        std::fs::write(&jpeg, b"\xff\xd8\xff\xe0").unwrap();
+        let choose = Invocation::new("folder_icons.choose").with(
+            "entries",
+            [EntryArg::from(EntryRef::from_path(&folder).unwrap())],
+        );
+        app.dispatch(&choose).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let asked = |app: &App| loop {
+            app.pump();
+            if let Some(asked) = app.take_forms().pop() {
+                break asked;
+            }
+            assert!(Instant::now() < deadline, "no form was asked");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let answer = |app: &App, id: u64, path: &Path| {
+            let mut values = skwir_core::form::Values::default();
+            values.set(ICON_FIELD, "");
+            values.set(PATH_FIELD, path.to_str().unwrap());
+            assert!(app.answer_form(id, Some(Answer::Accepted(values))));
+        };
+        let first = asked(&app);
+        assert!(first.form.error.is_none());
+        answer(&app, first.id, &jpeg);
+        let again = asked(&app);
+        assert!(again.form.error.is_some(), "asked again, saying why");
+        assert_eq!(directory::read(&folder), None, "nothing given");
+        answer(&app, again.id, &svg);
+        while directory::read(&folder).as_deref() != svg.to_str() || app.executor.is_busy() {
+            assert!(Instant::now() < deadline, "the picture was not given");
+            app.pump();
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }
