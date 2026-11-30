@@ -1951,19 +1951,20 @@ impl SettingSpec {
                             .to_owned(),
                     ),
                     // Named as an icon is (`registry::Icon`): no path. One
-                    // a file holds, or kept as stored, never chosen here,
-                    // is kept as written, as a choice's is, so that the
+                    // its record held as stored (a file's, read at start),
+                    // never chosen here, is kept as written, so that the
                     // rest of the list stays editable: what reads the
-                    // record draws none for it.
+                    // record draws none for it. A file checked as it
+                    // stands (`Beside::File`, Home Manager's build) is
+                    // refused it: nothing could ever draw it, unlike a
+                    // choice a newer Skwir may know.
                     FieldKind::Icon => {
                         let written = value.as_str();
                         let kept = || {
-                            matches!(beside, Beside::File)
-                                || id
-                                    .and_then(|id| stored.get(id))
-                                    .and_then(|table| table.get(&field.key))
-                                    .and_then(toml::Value::as_str)
-                                    == written
+                            id.and_then(|id| stored.get(id))
+                                .and_then(|table| table.get(&field.key))
+                                .and_then(toml::Value::as_str)
+                                == written
                         };
                         if let Some(named) = written.and_then(crate::registry::Icon::read) {
                             toml::Value::String(named.named())

@@ -386,9 +386,12 @@ The key is the owner's; the page is the subject's (ADR-072).
   the icon a record holding it has, `Choice::sets`); an icon
   (`RecordField::icon`, `FieldKind::Icon`) is kept by its name
   (`registry::Icon`; one a file holds that names none, a path, is kept
-  as written while its record holds it, as a choice's is, the rest of
-  the list editable and nothing drawn for it; typed or given anew, it is
-  refused), drawn inside a text field where it says so
+  as written while its record holds it as stored, the rest of the list
+  editable and nothing drawn for it, never given to another record (a
+  suggestion sets none for it, a submenu's icon is never it); typed or
+  given anew it is refused, and a file checked as it stands
+  (`settings.check`, Home Manager's build) is refused it), drawn inside a
+  text field where it says so
   (`inside`), shown while that field holds text as written
   (`shown_when_written`); one naming
   a submenu suggests the context menu's too (`suggesting_submenus`: Open

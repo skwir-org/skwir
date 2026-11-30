@@ -1276,10 +1276,10 @@ fn a_record_s_choice_and_toggle_take_their_values_and_a_newer_one_from_a_file() 
 }
 
 /// An icon no list reads (a path, a word with spaces), written in a file
-/// (by hand, by Home Manager), is kept as written, as a choice's is: the
-/// file is checked without it refused, and stored so it leaves the rest of
-/// the list editable, while one typed or given to another record is
-/// refused.
+/// (by hand), is kept as written while its record holds it, so it leaves
+/// the rest of the list editable; one typed or given to another record is
+/// refused, and a file checked as it stands (Home Manager's build) is
+/// refused it, said by the field (nothing could ever draw it).
 #[test]
 fn an_icon_written_in_a_file_that_names_none_keeps_the_list_editable() {
     use skwir_core::settings::{RecordField, SettingSpec};
@@ -1311,7 +1311,8 @@ fn an_icon_written_in_a_file_that_names_none_keeps_the_list_editable() {
         r#"actions = [{ id = "a", label = "x", icon = "/srv/icons/x.png" }, { label = "y", icon = "my icon" }]"#
             .parse()
             .unwrap();
-    spec.check(&table["actions"]).unwrap();
+    let checked = spec.check(&table["actions"]).unwrap_err().to_string();
+    assert!(checked.contains("Icon names no icon"), "{checked}");
     let table: toml::Table = r#"actions = [{ id = "a", label = "x", icon = "/srv/icons/x.png" }]"#
         .parse()
         .unwrap();

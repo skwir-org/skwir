@@ -2711,7 +2711,12 @@ fn record_form(
                         };
                         let mut choice = Choice::new(held, Words::as_written(said));
                         for key in &icons {
-                            choice = choice.sets(*key, text_of(holder, key));
+                            // One a file holds that names no icon (a path)
+                            // is its record's alone: none is set for it.
+                            let icon = Some(text_of(holder, key))
+                                .filter(|icon| skwir_core::registry::Icon::read(icon).is_some())
+                                .unwrap_or_default();
+                            choice = choice.sets(*key, icon);
                         }
                         Some(choice)
                     })
@@ -2853,7 +2858,8 @@ mod tests {
 
     /// A field suggesting what the list's other records hold offers each
     /// value once, in order, none for a record holding none, and sets the
-    /// icon inside it as the first record holding it has it.
+    /// icon inside it as the first record holding it has it, none where
+    /// that names no icon (a path a file holds, C2-2).
     #[test]
     fn a_suggesting_field_offers_each_value_once_with_its_first_holder_s_icon() {
         use skwir_core::settings::{RecordField, SettingSpec};
@@ -2889,6 +2895,7 @@ mod tests {
             record("b", "Images", "image"),
             record("c", "Media", "video"),
             record("d", " ", "none"),
+            record("e", "Tools", "/srv/icons/tools.png"),
         ];
         let menus = Menus {
             examples: BTreeMap::new(),
@@ -2906,7 +2913,8 @@ mod tests {
             offered,
             [
                 ("Images", sets("image").as_slice()),
-                ("Media", sets("music").as_slice())
+                ("Media", sets("music").as_slice()),
+                ("Tools", sets("").as_slice())
             ]
         );
     }
