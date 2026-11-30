@@ -3712,6 +3712,15 @@ mod tests {
         };
         assert!(matches!(ended(true, "n1", "One"), KeptClosed::Saved));
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Root (a container's CI) writes in a folder made read-only: the
+        // save cannot be made to fail so there, and nothing is tested.
+        let probe = folder.join("probe");
+        if std::fs::write(&probe, b"").is_ok() {
+            let _ = std::fs::remove_file(&probe);
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+            eprintln!("skipped: this user writes in a read-only folder");
+            return;
+        }
         let edited = ended(false, "n1", "One edited");
         let added = ended(true, "n2", "Two");
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
