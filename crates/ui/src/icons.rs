@@ -1013,12 +1013,61 @@ fn let_go_pictures(pictures: Vec<Arc<Picture>>, window: &mut Window, cx: &mut gp
 /// in this window or another: giving them back takes nothing of theirs.
 type ApartSource = (Pic, u32, Ink, u64);
 
+/// The ink a full-colour picture drawn apart is keyed by, whatever it is
+/// drawn beside: its raster takes none (`ApartPicture::load`), so a cell
+/// highlighted or not draws the one raster, at once.
+const IN_ITS_OWN_COLORS: Ink = Ink {
+    text: [0; 4],
+    ground: [0; 4],
+    accent: [0; 4],
+    positive: [0; 4],
+    neutral: [0; 4],
+    negative: [0; 4],
+};
+
 /// What GPUI rasterized of the pictures drawn apart, as long as it keeps
 /// them: what `let_go_apart` gives back to the atlas.
 fn apart_drawn() -> &'static Mutex<HashMap<ApartSource, Weak<RenderImage>>> {
     static DRAWN: std::sync::OnceLock<Mutex<HashMap<ApartSource, Weak<RenderImage>>>> =
         std::sync::OnceLock::new();
     DRAWN.get_or_init(Mutex::default)
+}
+
+/// A picture drawn apart at a side for a picker, in whatever ink: where
+/// `apart_last` keeps the last rasterized.
+type ApartPlace = (Pic, u32, u64);
+
+/// The last raster of each picture drawn apart, in whatever ink, as long as
+/// GPUI keeps it: drawn while the picture is rasterized in another ink (a
+/// cell highlighted, or no longer), never blank meanwhile, as `drawn_last`
+/// stands in for a view's picture in KDE's colors.
+fn apart_last() -> &'static Mutex<HashMap<ApartPlace, Weak<RenderImage>>> {
+    static LAST: std::sync::OnceLock<Mutex<HashMap<ApartPlace, Weak<RenderImage>>>> =
+        std::sync::OnceLock::new();
+    LAST.get_or_init(Mutex::default)
+}
+
+/// `image` rasterized for `source`: kept to give back (`apart_drawn`), and
+/// its picture's last in any ink (`apart_last`).
+fn apart_loaded(source: ApartSource, image: &Arc<RenderImage>) {
+    let (pic, side, _, owner) = &source;
+    if let Ok(mut last) = apart_last().lock() {
+        last.insert((pic.clone(), *side, *owner), Arc::downgrade(image));
+    }
+    if let Ok(mut drawn) = apart_drawn().lock() {
+        drawn.insert(source, Arc::downgrade(image));
+    }
+}
+
+/// What stands in for `source` while it is rasterized: its picture as it
+/// was drawn last, in another ink, if GPUI still keeps it.
+fn apart_stand_in(source: &ApartSource) -> Option<Arc<RenderImage>> {
+    let (pic, side, _, owner) = source;
+    apart_last()
+        .lock()
+        .ok()?
+        .get(&(pic.clone(), *side, *owner))?
+        .upgrade()
 }
 
 /// A theme's icon rasterized for a picker alone (`ApartSource`) on GPUI's
@@ -1052,9 +1101,7 @@ impl Asset for ApartPicture {
             };
             let image =
                 render_image(drawn.ok_or_else(|| anyhow::anyhow!("a theme's icon not drawn")))?;
-            if let Ok(mut drawn) = apart_drawn().lock() {
-                drawn.insert(source, Arc::downgrade(&image));
-            }
+            apart_loaded(source, &image);
             Ok(image)
         }
     }
@@ -1079,6 +1126,9 @@ fn let_go_apart(apart: Vec<ApartSource>, window: &mut Window, cx: &mut gpui::App
         drawn.retain(|_, image| image.strong_count() > 0);
         images
     };
+    if let Ok(mut last) = apart_last().lock() {
+        last.retain(|_, image| image.strong_count() > 0);
+    }
     for (source, image) in apart.iter().zip(images) {
         cx.remove_asset::<ApartPicture>(source);
         if let Some(image) = image {
@@ -1162,8 +1212,13 @@ impl IconCache {
         };
         Some(
             img(ImageSource::Custom(Arc::new(
-                move |window: &mut Window, cx: &mut gpui::App| {
-                    window.use_asset::<ApartPicture>(&source, cx)
+                move |window: &mut Window, cx: &mut gpui::App| match window
+                    .use_asset::<ApartPicture>(&source, cx)
+                {
+                    // Rasterized in this ink: meanwhile as drawn last, in
+                    // the other, never blank.
+                    None => apart_stand_in(&source).map(Ok),
+                    drawn => drawn,
                 },
             )))
             .size(px(drawn_px))
@@ -1181,6 +1236,12 @@ impl IconCache {
             return None;
         }
         let within = raster_side(f32::from(size) * scale);
+        // A picture in its own colors is one raster, lit or not.
+        let ink = if matches!(pic, Pic::Theme(_)) {
+            IN_ITS_OWN_COLORS
+        } else {
+            ink
+        };
         let key = (Want::Named(named.to_owned()), size, within, ink);
         self.apart.drawn(key, &pic);
         Some((pic, within, ink, self.apart.owner))
@@ -2696,15 +2757,16 @@ mod tests {
         known.insert(Want::Named("folder".into()), Some(pic.clone()));
         known.insert(Want::Folder, Some(pic.clone()));
         let owner = cache.apart.owner;
+        let own_colors = super::IN_ITS_OWN_COLORS;
         assert_eq!(
             cache.draw_apart("folder", 20, ink(), 1.),
-            Some((pic.clone(), 24, ink(), owner))
+            Some((pic.clone(), 24, own_colors, owner))
         );
         assert_eq!(cache.draw_apart("absent", 20, ink(), 1.), None);
         assert_ne!(IconCache::default().apart.owner, owner, "another window's");
         cache.forget_apart();
         let let_go = cache.begin_frame();
-        assert_eq!(let_go.apart, [(pic.clone(), 24, ink(), owner)]);
+        assert_eq!(let_go.apart, [(pic.clone(), 24, own_colors, owner)]);
         let known = &cache.known[&20];
         assert!(!known.contains_key(&Want::Named("folder".into())));
         assert_eq!(
@@ -2713,6 +2775,47 @@ mod tests {
             "a view's answer stays"
         );
         assert!(cache.begin_frame().apart.is_empty());
+    }
+
+    /// A cell lit or not draws a picture in its own colors from one raster,
+    /// at once; one in an ink (a scheme's, a shape) from one each, and
+    /// while the other ink's is rasterized, from the last drawn in any ink.
+    #[test]
+    fn a_highlight_moving_never_blanks_a_cell() {
+        let mut cache = IconCache::default();
+        let picture = Pic::Theme(Arc::from(Path::new("/icons/gimp.png")));
+        let scheme = Pic::Scheme(Arc::from(Path::new("/icons/edit.svg")));
+        let known = cache.known.entry(20).or_default();
+        known.insert(Want::Named("gimp".into()), Some(picture));
+        known.insert(Want::Named("edit".into()), Some(scheme));
+        let lit = Ink {
+            text: [10, 42, 107, 255],
+            ..ink()
+        };
+        let plain = cache.draw_apart("gimp", 20, ink(), 1.);
+        assert_eq!(cache.draw_apart("gimp", 20, lit, 1.), plain, "one raster");
+        let unlit = cache.draw_apart("edit", 20, ink(), 1.).unwrap();
+        let chosen = cache.draw_apart("edit", 20, lit, 1.).unwrap();
+        assert_ne!(unlit, chosen, "a raster each ink");
+        assert!(
+            super::apart_stand_in(&chosen).is_none(),
+            "nothing drawn yet"
+        );
+        let image = crate::thumbs::owned_render_image(1, 1, vec![0, 0, 0, 255]).unwrap();
+        super::apart_loaded(unlit.clone(), &image);
+        let stand_in = super::apart_stand_in(&chosen).expect("the unlit, meanwhile");
+        assert!(Arc::ptr_eq(&stand_in, &image));
+        let mut elsewhere = chosen.clone();
+        elsewhere.3 += 1;
+        assert!(
+            super::apart_stand_in(&elsewhere).is_none(),
+            "another picker's"
+        );
+        drop((stand_in, image));
+        assert!(
+            super::apart_stand_in(&chosen).is_none(),
+            "gone with its raster"
+        );
     }
 
     /// What plays is said on a list's icon whole, its glyph readable, and
