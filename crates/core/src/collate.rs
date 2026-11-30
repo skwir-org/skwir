@@ -1017,15 +1017,63 @@ impl Words {
             return true;
         }
         let texts: Vec<String> = texts.iter().map(|text| folded(text)).collect();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        self.found_in_folded(&texts)
+    }
+
+    /// Whether every word is in one of `folded`, texts already [`folded`]:
+    /// what [`Words::found_in`] finds, for texts asked again and again
+    /// (thousands of names, at each key), folded once.
+    pub fn found_in_folded(&self, folded: &[&str]) -> bool {
         self.0
             .iter()
-            .all(|word| texts.iter().any(|text| text.contains(word.as_str())))
+            .all(|word| folded.iter().any(|text| text.contains(word.as_str())))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Texts folded once are found as `found_in` finds them unfolded.
+    #[test]
+    fn words_are_found_alike_in_texts_folded_once() {
+        let texts = [
+            "l'École des arts",
+            "un cafe\u{301}",
+            "Straße",
+            "folder-music",
+        ];
+        let kept: Vec<String> = texts.iter().map(|text| folded(text)).collect();
+        let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
+        for typed in [
+            "",
+            "ecole",
+            "CAFÉ",
+            "strasse",
+            "music folder",
+            "absent",
+            "école x",
+        ] {
+            let words = Words::new(typed);
+            for (text, kept) in texts.iter().zip(&kept) {
+                assert_eq!(
+                    words.found_in(&[text]),
+                    words.found_in_folded(&[kept]),
+                    "{typed:?} in {text:?}"
+                );
+            }
+            assert_eq!(
+                words.found_in(&texts),
+                words.found_in_folded(&kept),
+                "{typed:?}"
+            );
+        }
+        assert!(
+            Words::new("").found_in_folded(&[]),
+            "nothing typed finds all"
+        );
+    }
 
     /// Words are found as names are folded: case and Latin accents folded,
     /// written with their letter or apart, each word in any of the texts.

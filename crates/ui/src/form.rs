@@ -1052,13 +1052,12 @@ impl Shell {
             focus: cx.focus_handle(),
             scroll: gpui::UniformListScrollHandle::new(),
             unset,
-            theme: None,
             reading: Latest::default(),
             cells: icons::Cells::default(),
             _sub: sub,
         };
-        // Read once a theme, then from memory: what the theme has, on a
-        // worker.
+        // What the theme has, on a worker: its names read once a theme,
+        // then from memory, and folded for the filter.
         grid.reading.ask_waking(
             &app,
             skwir_core::scheduler::Lane::SHARED,
@@ -1066,7 +1065,7 @@ impl Shell {
             skwir_core::scheduler::Priority::Visible,
             "form-icon-names",
             wake,
-            |_| skwir_platform::icons::names(),
+            |_| std::sync::Arc::new(icons::ThemeNames::of(skwir_platform::icons::names())),
         );
         grid.refilter(&filtered);
         grid.cells.highlight_named(&value);
@@ -1091,7 +1090,7 @@ impl Shell {
             return;
         };
         if let Some(names) = grid.reading.take() {
-            grid.theme = Some(names);
+            grid.cells.set_theme(names);
             let typed = grid.filter.read(cx).text().to_owned();
             grid.refilter(&typed);
             cx.notify();
@@ -1192,9 +1191,8 @@ impl Shell {
         };
         let Some(chosen) = grid
             .cells
-            .shown
-            .get(cell.unwrap_or(grid.cells.highlighted))
-            .map(icons::Cell::named)
+            .cell(cell.unwrap_or(grid.cells.highlighted))
+            .map(|cell| cell.named())
         else {
             return;
         };
@@ -3079,7 +3077,7 @@ fn grid_panel(
             )
     });
     let body = {
-        let lines = grid.cells.lines.len();
+        let lines = grid.cells.line_count();
         #[allow(clippy::cast_precision_loss, reason = "a few lines")]
         let tall = px(icons::CELL * lines.min(icons::LINES) as f32);
         let list = gpui::uniform_list(
@@ -3100,7 +3098,7 @@ fn grid_panel(
                 note = "What a screen reader calls the grid of icons a form offers."
             )
             .say(),
-            grid.cells.shown.len(),
+            grid.cells.len(),
             shell.a11y,
         )
         .track_focus(&grid.focus)
@@ -3142,14 +3140,13 @@ impl Shell {
         let Some(grid) = self.form.as_ref().and_then(|form| form.icons.as_ref()) else {
             return Vec::new();
         };
-        let end = range.end.min(grid.cells.lines.len());
-        let lines: Vec<icons::Line> = grid.cells.lines[range.start.min(end)..end].to_vec();
+        let lines: Vec<icons::Line> = range.filter_map(|at| grid.cells.line(at)).collect();
         let (highlighted, focus) = (grid.cells.highlighted, grid.focus.clone());
         let unset = grid.unset.clone();
         let cells: Vec<(usize, icons::Cell)> = lines
             .iter()
             .flat_map(icons::Line::cells)
-            .filter_map(|at| Some((at, grid.cells.shown.get(at)?.clone())))
+            .filter_map(|at| Some((at, grid.cells.cell(at)?)))
             .collect();
         // What the theme draws, found from memory or asked of a worker;
         // for none, what its field says none comes to.
