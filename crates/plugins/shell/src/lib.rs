@@ -799,24 +799,30 @@ mod tests {
             let raw = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/it's caf\xe9"));
             assert_eq!(quote_paths(&[raw]), r"$'/x/it\'s caf\xe9'");
         }
-        assert_eq!(
-            run_argv("/bin/sh", "ls -l", &["/x".into()]),
-            [
-                "/bin/sh",
-                "-c",
-                "\"$@\"; exec \"${SHELL:-/bin/sh}\"",
-                "skwir",
-                "/bin/sh",
-                "-c",
-                "ls -l \"$@\"",
-                "skwir",
-                "/x"
-            ]
-        );
-        assert_eq!(
-            run_argv("/usr/bin/fish", "ls -l", &["/x".into()])[4..],
-            ["/usr/bin/fish", "-c", "ls -l $argv", "/x"]
-        );
+        // The terminal kept open after it, as a system that runs a command
+        // there runs it (`RUNS`): Windows has no POSIX shell to give it, so
+        // no shell of the user's follows.
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                run_argv("/bin/sh", "ls -l", &["/x".into()]),
+                [
+                    "/bin/sh",
+                    "-c",
+                    "\"$@\"; exec \"${SHELL:-/bin/sh}\"",
+                    "skwir",
+                    "/bin/sh",
+                    "-c",
+                    "ls -l \"$@\"",
+                    "skwir",
+                    "/x"
+                ]
+            );
+            assert_eq!(
+                run_argv("/usr/bin/fish", "ls -l", &["/x".into()])[4..],
+                ["/usr/bin/fish", "-c", "ls -l $argv", "/x"]
+            );
+        }
     }
 
     /// A command that names its arguments itself is given them there
@@ -858,13 +864,17 @@ mod tests {
         assert!(!names_arguments(r"echo 'it\'s $argv'", Family::Fish));
         assert!(!names_arguments(r#"echo "$@""#, Family::Fish));
 
-        // Given them there, never after it as well.
-        let argv = run_argv("/bin/sh", r#"cp -r "$@" /backup"#, &["/x/a".into()]);
-        assert_eq!(argv[6..], [r#"cp -r "$@" /backup"#, "skwir", "/x/a"]);
-        let argv = run_argv("/bin/sh", "echo '$@'", &["/x/a".into()]);
-        assert_eq!(argv[6..], [r#"echo '$@' "$@""#, "skwir", "/x/a"]);
-        let argv = run_argv("/usr/bin/fish", "cp $argv /backup", &["/x/a".into()]);
-        assert_eq!(argv[6..], ["cp $argv /backup", "/x/a"]);
+        // Given them there, never after it as well (the argv after the
+        // terminal's kept open, on a system that runs it: `quoting`).
+        #[cfg(unix)]
+        {
+            let argv = run_argv("/bin/sh", r#"cp -r "$@" /backup"#, &["/x/a".into()]);
+            assert_eq!(argv[6..], [r#"cp -r "$@" /backup"#, "skwir", "/x/a"]);
+            let argv = run_argv("/bin/sh", "echo '$@'", &["/x/a".into()]);
+            assert_eq!(argv[6..], [r#"echo '$@' "$@""#, "skwir", "/x/a"]);
+            let argv = run_argv("/usr/bin/fish", "cp $argv /backup", &["/x/a".into()]);
+            assert_eq!(argv[6..], ["cp $argv /backup", "/x/a"]);
+        }
 
         let line = Line::new("/bin/sh", r#"cp -r "$@" /backup"#);
         assert_eq!(

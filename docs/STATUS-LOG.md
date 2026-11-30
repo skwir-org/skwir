@@ -25985,5 +25985,14 @@ a66d788c..6c90b36b and the release's, none pushed until the tag.
   load). Each app now has its own plugins; the test passed three runs
   of the file. Not a fault of Skwir's: a window registers each plugin
   once.
+- **The second run** stopped at `test-windows`, the first Wine run of
+  what came since 0.7.2: three folder-tree tests built paths `join("a/x")`,
+  which on Windows keep their `/` and name no folder the pane keeps; the
+  shell plugin's tests asked for the terminal kept open after a command,
+  which Windows, with no POSIX shell to run it, never adds (`RUNS`); two
+  picture tests named `/pictures/…`, no absolute path there, and looked a
+  name up in an icon theme, Linux's. Tests alone: each made true on every
+  system; the three crates then passed under Wine (core 892, shell 3,
+  skwir-ui 881) and on Linux.
 - **Left**: PLAN's "Review fixes before 0.8.0" names what is the user's;
   "What is left" what the fixers left by area.

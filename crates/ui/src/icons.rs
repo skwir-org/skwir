@@ -3544,9 +3544,12 @@ mod tests {
         image::RgbaImage::from_pixel(40, 40, image::Rgba([0, 90, 200, 255]))
             .save(&cover)
             .unwrap();
-        let read = super::read_picture(&app, &tmp.path().join("cover")).unwrap();
-        assert_eq!(&*read.path, cover.as_path(), "beside the name");
-        assert_eq!((read.width, read.height), (40, 40));
+        // Found by the icon theme's lookup, which Linux's desktops have.
+        if cfg!(target_os = "linux") {
+            let read = super::read_picture(&app, &tmp.path().join("cover")).unwrap();
+            assert_eq!(&*read.path, cover.as_path(), "beside the name");
+            assert_eq!((read.width, read.height), (40, 40));
+        }
 
         let first = super::read_picture(&app, &cover).unwrap();
         image::RgbaImage::from_pixel(80, 60, image::Rgba([0, 200, 90, 255]))
@@ -3603,10 +3606,10 @@ mod tests {
     fn a_picture_not_read_is_asked_again_after_a_while() {
         use super::{Missed, PICTURE_RETRY, Seen};
         let mut cache = IconCache::default();
-        let (unread, none) = (
-            Path::new("/pictures/unread.png"),
-            Path::new("/pictures/none.png"),
-        );
+        // Absolute on every system (`/pictures` names none on Windows).
+        let folder = std::env::temp_dir().join("pictures");
+        let (unread, none) = (folder.join("unread.png"), folder.join("none.png"));
+        let (unread, none) = (unread.as_path(), none.as_path());
         let place = |path: &Path| Want::Place(Arc::from(path.to_str().unwrap()));
         cache.pictures.read(unread.into(), Err(Missed::Unread));
         cache.pictures.read(none.into(), Err(Missed::NoFile));
