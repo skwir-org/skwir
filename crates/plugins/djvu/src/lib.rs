@@ -192,7 +192,7 @@ impl PreviewProvider for Reader {
                     djvu_install_either_nix = "Turn on { $first } or { $second } in Skwir's Nix package to read DjVu documents",
                     first = first,
                     second = second,
-                    note = "An error in place of a DjVu document when no engine is installed, in a Skwir built by Nix. first, second: the options of Skwir's Nix package that build their helpers (withDjvulibre, withDjvu), names kept as written."
+                    note = "An error in place of a DjVu document when no engine is installed, in a Skwir built by Nix. first, second: the options of Skwir's Nix package that build their helpers (withDjvulibre, withDocuments), names kept as written."
                 ),
                 (first, second) => {
                     let name = |install: Install| match install {

@@ -12,7 +12,7 @@ djvu_engine_description = Automatic prefers DjVuLibre, where it is installed, an
 # An error in place of a DjVu document when no engine is installed. first, second: what to install, the packages holding the helpers, or the helper programs' own names (skwir-djvulibre-worker, skwir-djvu-worker) where no package does.
 djvu_install_either = Install { $first } or { $second } to read DjVu documents
 
-# An error in place of a DjVu document when no engine is installed, in a Skwir built by Nix. first, second: the options of Skwir's Nix package that build their helpers (withDjvulibre, withDjvu), names kept as written.
+# An error in place of a DjVu document when no engine is installed, in a Skwir built by Nix. first, second: the options of Skwir's Nix package that build their helpers (withDjvulibre, withDocuments), names kept as written.
 djvu_install_either_nix = Turn on { $first } or { $second } in Skwir's Nix package to read DjVu documents
 
 # An error in place of a DjVu document. helper: what to install, the package holding the engine's helper (skwir-documents), or the helper program's own name (skwir-djvulibre-worker) where no package does. engine: the engine chosen in the settings (DjVuLibre).
