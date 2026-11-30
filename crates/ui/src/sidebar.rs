@@ -2811,14 +2811,6 @@ impl Shell {
     /// `remove` takes out a place the user keeps, hides another, and
     /// closes a tab.
     pub fn sidebar_key(&mut self, key: &str, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        // On a folder unfolded in it the keys are the Folders pane's
-        // (ADR-155, 6): one its context does not bind (Alt+Down, Delete
-        // with nothing selected) reaches the sidebar's context around it,
-        // and must not move, rename or hide the place under the sidebar's
-        // cursor.
-        if self.folders_keys(window).is_some() {
-            return;
-        }
         // Into the folders a place or the Folders section unfolds, and
         // places unfolded and folded (ADR-155, 6).
         if self.sidebar_folders_key(key, window, cx) {

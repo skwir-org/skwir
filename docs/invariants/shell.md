@@ -1790,10 +1790,11 @@ asks the direction.
     unfolds a place and goes in, Left folds it (`sidebar_folders_key`,
     `folders_step`). With the keyboard and no stretch drawn holding the
     cursor, the keyboard comes back to the sidebar. The sidebar's own
-    keys never act from a folder (`sidebar_key` refuses while the
-    Folders pane has the keyboard): its context holds the stretch's, so
-    a key the pane does not bind reaches it, and Alt+Up, which would move
-    a place, is the pane's there (`up`, `pane folders`). Page Up and Page
+    keys never act from a folder: its context holds the stretch's, so a
+    key the pane does not bind is offered to it first, and the shell lets
+    it go on to what binds the key further out while the Folders pane
+    has the keyboard (`Shell::sidebar_key_from_folders`): Alt+Up is the
+    window's Up there, as from the files. Page Up and Page
     Down page by the rows the column shows, which the stretch with the
     keys alone says (`ListState::visible_rows`).
     Their rows claim a screen reader's active descendant only while the

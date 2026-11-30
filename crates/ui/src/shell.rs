@@ -3291,7 +3291,7 @@ impl Shell {
     /// ADR-144, 1) is left to the key, which does what it would with
     /// nothing bound to it: a binding below it, a field's typing.
     fn on_run_command(&mut self, a: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.runs_here(&a.name, &a.args) {
+        if !self.runs_here(&a.name, &a.args) || self.sidebar_key_from_folders(a, window) {
             cx.propagate();
             return;
         }
@@ -3307,7 +3307,7 @@ impl Shell {
         let Some(key) = window.key_down_event() else {
             return;
         };
-        if !self.runs_here(&a.name, &a.args) {
+        if !self.runs_here(&a.name, &a.args) || self.sidebar_key_from_folders(a, window) {
             return;
         }
         if key.is_held {
@@ -3323,6 +3323,17 @@ impl Shell {
             // Peek used while its key is held, beyond walking the files.
             press.used();
         }
+    }
+
+    /// Whether `a` is a key of the sidebar's pressed on a folder unfolded
+    /// in it (ADR-155, 6): the sidebar's context holds the stretch that has
+    /// the Folders pane's keys, so a key the pane does not bind (Alt+Up,
+    /// Alt+Down, Delete with nothing selected) is offered to the sidebar's
+    /// binding first. It is not the sidebar's there, never moving, renaming
+    /// or hiding the place under its cursor: it goes on to what binds the
+    /// key further out (Alt+Up, the window's Up), as from the files.
+    fn sidebar_key_from_folders(&self, a: &RunCommand, window: &Window) -> bool {
+        a.name == "ui.sidebar_key" && self.folders_keys(window).is_some()
     }
 
     /// Whether `name`, which the user asked in this window (a key, a click,
