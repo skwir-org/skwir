@@ -730,11 +730,16 @@ impl Button {
             })
             // A menu row without an icon keeps its slot, so labels line up,
             // and says it is on with a check there.
+            // A theme's picture in its icon's place, in the chosen ink while
+            // the row is (under the pointer, or the keys on it): its hover
+            // and focus styles say so, as it is painted.
             .when_some(self.picture.clone().filter(|_| menu), |d, pic| {
-                d.child(crate::icons::element(
+                d.child(crate::icons::element_on_ground(
                     &pic,
                     16.,
                     crate::icons::Ink::beside(&theme, false),
+                    crate::icons::Ink::beside(&theme, true),
+                    theme.selection_text,
                 ))
             })
             .when(

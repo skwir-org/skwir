@@ -823,7 +823,9 @@ fn let_go_apart(apart: Vec<(Pic, u32)>, window: &mut Window, cx: &mut gpui::App)
             Pic::Scheme(path) => {
                 schemes.insert((path, side));
             }
-            // Drawn by name or by the system: nothing rasterized apart.
+            // A shape or the system's: nothing rasterized apart. A
+            // picture by its path is never a theme's name, what a picker
+            // draws apart.
             _ => {}
         }
     }
@@ -1172,25 +1174,7 @@ pub fn element(pic: &Pic, size: f32, ink: Ink) -> AnyElement {
             let path = Arc::clone(path);
             img(ImageSource::Custom(Arc::new(
                 move |window: &mut Window, cx: &mut gpui::App| {
-                    let pixels = raster_side(size * window.scale_factor());
-                    match window.use_asset::<SchemeSvg>(&(Arc::clone(&path), pixels, ink), cx) {
-                        Some(Ok(image)) => {
-                            // Drawn in the colors now: what was drawn there
-                            // before it, given back, leaves the atlas.
-                            if RETIRING.load(std::sync::atomic::Ordering::Acquire) {
-                                let place = (Arc::clone(&path), pixels);
-                                let retired = scheme_drawn().replaced(&place, &image);
-                                if let Some(retired) = retired {
-                                    cx.drop_image(retired, Some(&mut *window));
-                                }
-                            }
-                            Some(Ok(image))
-                        }
-                        // While it is rasterized in this ink, as it was
-                        // drawn last: in other colors, never blank.
-                        None => drawn_last(&path, pixels).map(Ok),
-                        failed => failed,
-                    }
+                    scheme_image(&path, size, ink, window, cx)
                 },
             )))
             .size(px(size))
@@ -1247,6 +1231,64 @@ fn picture_element(path: &Arc<Path>, size: f32) -> AnyElement {
     .size(px(size))
     .flex_none()
     .into_any_element()
+}
+
+/// `pic` drawn as [`element`] draws it in `ink`, and in `chosen` where it
+/// is painted on the selection's ground (`selection_text` its ink there):
+/// a popup's row the pointer or the keys are on, which gpui's hover and
+/// focus styles choose, not the code that builds it. A raster is drawn in
+/// the ink it was asked in, never the ground's (`Ink::beside`); a shape
+/// takes the ground's by itself.
+pub fn element_on_ground(
+    pic: &Pic,
+    size: f32,
+    ink: Ink,
+    chosen: Ink,
+    selection_text: Hsla,
+) -> AnyElement {
+    let Pic::Scheme(path) = pic else {
+        return element(pic, size, ink);
+    };
+    let path = Arc::clone(path);
+    img(ImageSource::Custom(Arc::new(
+        move |window: &mut Window, cx: &mut gpui::App| {
+            let on = window.element_ink() == Some(selection_text);
+            scheme_image(&path, size, if on { chosen } else { ink }, window, cx)
+        },
+    )))
+    .size(px(size))
+    .flex_none()
+    .into_any_element()
+}
+
+/// An icon in KDE's color scheme `size` px wide in `ink`, as it is painted
+/// (`Pic::Scheme`): rasterized at the window's scale, what other colors
+/// drew there given back once it is; meanwhile as it was drawn last, in
+/// other colors, never blank.
+fn scheme_image(
+    path: &Arc<Path>,
+    size: f32,
+    ink: Ink,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    let pixels = raster_side(size * window.scale_factor());
+    match window.use_asset::<SchemeSvg>(&(Arc::clone(path), pixels, ink), cx) {
+        Some(Ok(image)) => {
+            // Drawn in the colors now: what was drawn there before it,
+            // given back, leaves the atlas.
+            if RETIRING.load(std::sync::atomic::Ordering::Acquire) {
+                let place = (Arc::clone(path), pixels);
+                let retired = scheme_drawn().replaced(&place, &image);
+                if let Some(retired) = retired {
+                    cx.drop_image(retired, Some(&mut *window));
+                }
+            }
+            Some(Ok(image))
+        }
+        None => drawn_last(path, pixels).map(Ok),
+        failed => failed,
+    }
 }
 
 /// skwir's own icon, the one its packages install
