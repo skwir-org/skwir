@@ -618,7 +618,7 @@ fn at_least(count: &Count) -> bool {
 
 /// Read what each of `paths` is, then count what they hold, telling
 /// `send` as it goes, until `cancel` stops it. Each is pictured by
-/// `pictured`, from its stat (`Pictured::read`).
+/// `pictured`, from its stat (`Pictured::listed`).
 fn read(
     paths: &[(usize, PathBuf)],
     companions: &skwir_core::companions::Companions,
@@ -784,16 +784,19 @@ impl Shell {
         // In the lane of what it deletes: a server that stopped answering
         // holds its own alone (ADR-077).
         let lane = crate::shell::lane_of(paths.iter().map(|(_, path)| path));
-        let app = self.app.weak();
+        // A folder's own icon, as the panes listing it have it.
+        let listed = crate::icons::listed_icons(
+            &self.app.workspace.read(),
+            paths.iter().map(|(_, path)| path.as_path()),
+        );
         self.app.scheduler.spawn_in(
             lane,
             skwir_core::scheduler::Priority::Visible,
             "deleting",
             cancel,
             move || {
-                let Some(app) = app.upgrade() else { return };
                 let pictured =
-                    |e: &skwir_core::Entry, path: &Path| Pictured::read(&app, e, path, &token);
+                    |e: &skwir_core::Entry, path: &Path| Pictured::listed(e, path, &listed);
                 read(&paths, &companions, &token, pictured, |found| {
                     let _ = tx.send(found);
                 });
@@ -1062,7 +1065,7 @@ fn name(at: usize, name: &SharedString, with: Option<SharedString>, theme: &Them
 #[cfg(test)]
 mod tests {
     use std::ffi::{OsStr, OsString};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use skwir_core::companions::{Companion, Companions};
     use skwir_core::op::{Delete, EntryRef, Operation, Trash};
@@ -1255,7 +1258,7 @@ mod tests {
         let gone = tmp.path().join("gone");
         // Inside the folder listed first: counted there.
         let inner = tmp.path().join("old  project/src");
-        let all = plan(vec![folder, photo.clone(), empty, gone, inner]);
+        let all = plan(vec![folder.clone(), photo.clone(), empty, gone, inner]);
         let (mut listed, paths) = Deleting::of(&all, Vec::new(), &[], CancelToken::new());
         // Not all in one folder: each row says its own.
         assert!(listed.folders);
@@ -1263,11 +1266,14 @@ mod tests {
         let companions = Companions::default();
         companions.register("test", std::sync::Arc::new(Sidecar));
         let found = std::sync::Mutex::new(Vec::new());
+        // The first folder as a pane lists it, with an icon its user gave it.
+        let icons: crate::icons::Listed =
+            [(folder.clone(), Some(std::sync::Arc::from("folder-music")))].into();
         read(
             &paths,
             &companions,
             &CancelToken::new(),
-            Pictured::of,
+            |e: &skwir_core::Entry, path: &Path| Pictured::listed(e, path, &icons),
             |f| {
                 found.lock().unwrap().push(f);
             },
@@ -1292,6 +1298,13 @@ mod tests {
         assert_eq!(pictured, [true, true, true, false, true]);
         let entry = skwir_core::fs::stat_path(&photo).unwrap();
         assert_eq!(listed.rows[1].picture, Some(Pictured::of(&entry, &photo)));
+        // A folder with its own icon as the pane has it, not its stat's.
+        let stat = skwir_core::fs::stat_path(&folder).unwrap();
+        assert_eq!(
+            listed.rows[0].picture,
+            Some(Pictured::listed(&stat, &folder, &icons))
+        );
+        assert_ne!(listed.rows[0].picture, Some(Pictured::of(&stat, &folder)));
         let weights: Vec<_> = listed
             .rows
             .iter()

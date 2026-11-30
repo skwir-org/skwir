@@ -2429,6 +2429,42 @@ pub fn entry_picture(
     marked(picture, size, marks, theme)
 }
 
+/// The own icons (ADR-156) of the paths a dialog lists, as the panes
+/// listing them have them (`listed_icons`): `None` for one listed without
+/// one; a path no pane lists is absent.
+pub type Listed = HashMap<PathBuf, Option<Arc<str>>>;
+
+/// The own icons of `paths` as the panes listing them drew them: the
+/// providers' pass gave their entries what each folder's `.directory`
+/// says, which a dialog's stat does not, and which is read again nowhere.
+/// From memory, linear in the paths: the window's thread asks it, under
+/// the workspace's lock.
+pub fn listed_icons<'a>(
+    workspace: &skwir_core::workspace::Workspace,
+    paths: impl IntoIterator<Item = &'a Path>,
+) -> Listed {
+    let mut listed = Listed::new();
+    for path in paths {
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let found = workspace.panes().iter().find_map(|pane| {
+            pane.listing
+                .named(name)
+                .find(|e| pane.path_of(e.id).as_deref() == Some(path))
+        });
+        if let Some(e) = found {
+            let icon = e
+                .metadata
+                .value(skwir_core::entry::keys::ICON)
+                .and_then(skwir_core::Value::as_str)
+                .map(Arc::from);
+            listed.insert(path.to_path_buf(), icon);
+        }
+    }
+    listed
+}
+
 /// An entry's picture kept without the entry: what a dialog lists by path
 /// (the question before a deletion, the names a plan found taken) is read
 /// on a worker, and each item drawn as the views draw it (`entry_picture`,
@@ -2461,43 +2497,22 @@ impl Pictured {
     }
 
     /// `e`, stat-ed at `path` for a dialog, as the views picture it: a
-    /// folder with the icon its user gave it (ADR-156), which the views
-    /// have from the providers' pass and a stat does not, asked of its
-    /// `.directory` through the fields (`App::fields`), which a plugin
-    /// answers (none with it off, and then nothing is read). As the views'
-    /// provider reads it: a link's where it leads, only where that is in
-    /// `path`'s lane; on a remote, only where its thumbnails are made
-    /// unasked. Reads a file: on a worker, in `path`'s lane.
-    pub fn read(app: &App, e: &Entry, path: &Path, cancel: &skwir_core::CancelToken) -> Self {
-        use skwir_core::entry::keys;
-        use skwir_core::fs::reach;
-        let given = || {
-            if !e.is_dir() || !app.fields.knows(keys::ICON) {
-                return None;
-            }
-            let opens = e.content(path)?.path;
-            if reach::lane(&opens) != reach::lane(path) {
-                return None;
-            }
-            let file = opens.join(skwir_core::folder_icon::FILE);
-            if !app.shows_thumbnail(&file, Some(reach::Thumbnails::SMALL)) {
-                return None;
-            }
-            app.fields
-                .get(keys::ICON, &file, cancel)
-                .and_then(|value| value.as_str().map(Arc::<str>::from))
-        };
-        match given() {
-            Some(icon) => {
+    /// folder with the icon its user gave it (ADR-156), which a stat alone
+    /// does not say, as the pane listing it has it from the providers'
+    /// pass (`listed_icons`). One no pane lists is pictured from its stat
+    /// alone: its place's, or a folder.
+    pub fn listed(e: &Entry, path: &Path, listed: &Listed) -> Self {
+        match listed.get(path) {
+            Some(Some(icon)) if e.is_dir() => {
                 let mut e = e.clone();
                 e.metadata.set(
-                    keys::ICON,
-                    skwir_core::Value::Text(icon),
+                    skwir_core::entry::keys::ICON,
+                    skwir_core::Value::Text(Arc::clone(icon)),
                     skwir_core::Provenance::User,
                 );
                 Pictured::of(&e, path)
             }
-            None => Pictured::of(e, path),
+            _ => Pictured::of(e, path),
         }
     }
 
@@ -3195,61 +3210,37 @@ mod tests {
         );
     }
 
-    /// Answers `keys::ICON` of a `.directory` as its text, trimmed.
-    struct GivenIcon;
-
-    impl skwir_core::fields::FieldProvider for GivenIcon {
-        fn id(&self) -> &'static str {
-            "test-icons"
-        }
-        fn keys(&self) -> &'static [&'static str] {
-            &[skwir_core::entry::keys::ICON]
-        }
-        fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
-            key == skwir_core::entry::keys::ICON && name == skwir_core::folder_icon::FILE
-        }
-        fn read(
-            &self,
-            _key: &str,
-            path: &Path,
-            _cancel: &skwir_core::CancelToken,
-        ) -> anyhow::Result<Option<skwir_core::Value>> {
-            let text = std::fs::read_to_string(path)?;
-            Ok(Some(skwir_core::Value::Text(Arc::from(text.trim()))))
-        }
-    }
-
     /// A dialog pictures a folder as the views draw it: with the icon its
-    /// user gave it, which a stat alone does not say, asked of the fields;
-    /// with nothing answering the icon, as a folder.
+    /// user gave it, as the pane listing it has it, which a stat alone does
+    /// not say; one no pane lists, or listed without one, from its stat.
     #[test]
     fn a_dialogs_folder_is_drawn_with_the_icon_it_was_given() {
-        let tmp = tempfile::tempdir().unwrap();
-        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
-            tmp.path().join("state"),
-        ))
-        .unwrap();
-        let folder = tmp.path().join("l'été");
-        std::fs::create_dir(&folder).unwrap();
-        std::fs::write(folder.join(skwir_core::folder_icon::FILE), "folder-music").unwrap();
-        let stat = skwir_core::fs::stat_path(&folder).unwrap();
-        let cancel = skwir_core::CancelToken::new();
+        let home = std::env::temp_dir().join("skwir-dialog home");
+        let folder = home.join("l'été");
+        let stat = folder_at(&folder, 8);
+        let mut listed = super::Listed::new();
         assert_eq!(
-            Pictured::read(&app, &stat, &folder, &cancel),
+            Pictured::listed(&stat, &folder, &listed),
             Pictured::of(&stat, &folder),
-            "none answers"
+            "no pane lists it"
         );
-        app.fields.register("test-icons", Arc::new(GivenIcon));
-        let read = Pictured::read(&app, &stat, &folder, &cancel);
+        listed.insert(folder.clone(), None);
+        assert_eq!(
+            Pictured::listed(&stat, &folder, &listed),
+            Pictured::of(&stat, &folder),
+            "listed without one"
+        );
+        listed.insert(folder.clone(), Some(Arc::from("folder-music")));
+        let read = Pictured::listed(&stat, &folder, &listed);
         assert_eq!(read.want, Want::Place(Arc::from("folder-music")));
         assert_eq!(read.folder, None, "its own icon before its place's");
     }
 
     /// A picture an icon names by its path is the file at that path,
     /// whatever its name says it is (a JPEG Dolphin was given, a name in
-    /// capitals), read once and held drawn within the largest side, then
-    /// drawn from memory at each side; what is no picture, no file, or
-    /// nothing at all is not, and a place's is then a folder.
+    /// capitals), read once and held drawn within the largest side: drawn
+    /// from memory at each side, the file gone since. What is no picture,
+    /// no file, or nothing at all is not, and a place's is then a folder.
     #[test]
     fn a_picture_named_by_its_path_is_read_once_and_drawn_from_memory() {
         let tmp = tempfile::tempdir().unwrap();

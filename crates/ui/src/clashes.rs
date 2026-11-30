@@ -428,7 +428,7 @@ impl Wanted {
     }
 
     /// Its picture, read with `statter` and pictured by `pictured`
-    /// (`Pictured::read`): none where nothing is there.
+    /// (`Pictured::listed`): none where nothing is there.
     fn picture(
         &self,
         statter: &mut skwir_core::fs::Statter,
@@ -489,16 +489,21 @@ pub(crate) fn read_pictures(app: &Arc<App>, clashes: &mut Clashes, cx: &mut Cont
     }));
     let (tx, rx) = flume::unbounded();
     let token = cancel.clone();
-    let weak = app.weak();
+    // A folder's own icon, as the panes listing it have it.
+    let listed = crate::icons::listed_icons(
+        &app.workspace.read(),
+        wanted.iter().filter_map(|wanted| match wanted {
+            Wanted::At { path, .. } => Some(path.as_path()),
+            Wanted::Made { .. } => None,
+        }),
+    );
     app.scheduler.spawn_in(
         lane,
         skwir_core::scheduler::Priority::Visible,
         "clash pictures",
         cancel,
         move || {
-            let Some(app) = weak.upgrade() else { return };
-            let pictured =
-                |e: &skwir_core::Entry, path: &Path| Pictured::read(&app, e, path, &token);
+            let pictured = |e: &skwir_core::Entry, path: &Path| Pictured::listed(e, path, &listed);
             picture_each(&wanted, &token, pictured, |read| {
                 let _ = tx.send(read);
             });
