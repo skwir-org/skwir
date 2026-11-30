@@ -282,51 +282,73 @@ fn choose(a: ChooseArgs, app: &App) -> anyhow::Result<Outcome> {
     let refs = app.targets(a.pane, a.entries)?;
     let weak = app.weak();
     let cancel = app.lifetime().child();
-    // The folder's icon, which the form shows first, is read in the
-    // folder's lane, as a folder on a server that stopped answering waits
-    // for good (ADR-077). The answer is waited for on the shared pool: a
+    // The folder's icon, which the form shows first, is read where the
+    // folder is, a link's where it leads (`reach::as_listed`, which reads
+    // nothing on a remote), and in that folder's lane, as a folder on a
+    // server that stopped answering waits for good (ADR-077): a link onto
+    // a server, read in the lane of the folder holding it, would hold
+    // that lane instead. The answer is waited for on the shared pool: a
     // form stays open as long as the user likes, and held in a server's
     // lane it would take one of the few jobs that lane runs at once
     // (`scheduler::LANE_RUNS`) from everything else asked of the server.
-    let lane = refs
-        .first()
-        .map_or(skwir_core::scheduler::Lane::SHARED, |r| {
-            skwir_core::fs::reach::lane(&r.path)
-        });
-    app.scheduler.spawn_in(
-        lane,
+    app.scheduler.spawn(
         skwir_core::scheduler::Priority::Visible,
         "folder_icons.choose",
         cancel.clone(),
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let now = match refs.as_slice() {
-                [one] => directory::read(&one.path),
-                _ => None,
+            let [one] = refs.as_slice() else {
+                answer(&app, refs, None, &cancel);
+                return;
             };
+            let folder = skwir_core::fs::reach::as_listed(&one.path);
+            let lane = skwir_core::fs::reach::lane(&folder);
+            if lane == skwir_core::scheduler::Lane::SHARED {
+                let now = directory::read(&folder);
+                answer(&app, refs, now.as_deref(), &cancel);
+                return;
+            }
             let weak = app.weak();
-            app.scheduler.spawn(
+            app.scheduler.spawn_in(
+                lane,
                 skwir_core::scheduler::Priority::Visible,
-                "folder_icons.choose_form",
+                "folder_icons.choose_read",
                 cancel.clone(),
                 move || {
                     let Some(app) = weak.upgrade() else { return };
-                    let Some(chosen) = ask(&app, &refs, now.as_deref(), &cancel) else {
-                        return;
-                    };
-                    if !app.plugins.is_enabled(ID) {
-                        return;
-                    }
-                    let icon = match &chosen {
-                        Chosen::Theme => None,
-                        Chosen::Icon(icon) => Some(icon.as_str()),
-                    };
-                    app.apply_whole(plan_for(refs, icon));
+                    let now = directory::read(&folder);
+                    let weak = app.weak();
+                    app.scheduler.spawn(
+                        skwir_core::scheduler::Priority::Visible,
+                        "folder_icons.choose_form",
+                        cancel.clone(),
+                        move || {
+                            if let Some(app) = weak.upgrade() {
+                                answer(&app, refs, now.as_deref(), &cancel);
+                            }
+                        },
+                    );
                 },
             );
         },
     );
     Ok(Outcome::Done)
+}
+
+/// Ask which icon `refs` should have, whose icon is `now`, and give it
+/// them once answered: waits for the form, on the shared pool (`choose`).
+fn answer(app: &App, refs: Vec<EntryRef>, now: Option<&str>, cancel: &skwir_core::CancelToken) {
+    let Some(chosen) = ask(app, &refs, now, cancel) else {
+        return;
+    };
+    if !app.plugins.is_enabled(ID) {
+        return;
+    }
+    let icon = match &chosen {
+        Chosen::Theme => None,
+        Chosen::Icon(icon) => Some(icon.as_str()),
+    };
+    app.apply_whole(plan_for(refs, icon));
 }
 
 /// What the user chose in the form.
@@ -461,13 +483,68 @@ impl skwir_core::op::Kind for SetFolderIcon {
     const KIND: &'static str = KIND;
 }
 
+/// Why a step leaves a folder's `.directory` alone.
+enum Untaken {
+    /// It is a link (a file kept elsewhere, a dotfiles manager's): written
+    /// in its place, the link would become a file of its own, its target
+    /// left as it was, and Undo could not make it a link again.
+    Linked,
+    /// It could not be read.
+    Unread(std::io::Error),
+}
+
+impl Untaken {
+    fn words(self) -> Words {
+        match self {
+            Untaken::Linked => words!(
+                folder_icons_linked = "{ $name } is a link, which Skwir leaves as it is",
+                name = Name(directory::FILE.to_owned()),
+                note = "Why a step that sets a folder's icon cannot run: the folder's .directory is a link to a file kept elsewhere, which writing would turn into a file. name: the .directory file."
+            ),
+            Untaken::Unread(e) => words!(
+                folder_icons_unreadable = "{ $name } could not be read: { $error }",
+                name = Name(directory::FILE.to_owned()),
+                error = Words::of_error(e.into()),
+                note = "Why a step that sets a folder's icon cannot run. name: the .directory file. error: what went wrong."
+            ),
+        }
+    }
+
+    /// What a step's check says of it.
+    fn status(self) -> StepStatus {
+        StepStatus::Conflict {
+            reason: self.words(),
+        }
+    }
+
+    /// What a step's apply fails with.
+    fn error(self) -> anyhow::Error {
+        match self {
+            Untaken::Unread(e) => e.into(),
+            linked @ Untaken::Linked => anyhow::Error::msg(linked.words()),
+        }
+    }
+}
+
+impl From<std::io::Error> for Untaken {
+    fn from(e: std::io::Error) -> Self {
+        Untaken::Unread(e)
+    }
+}
+
 /// What `folder`'s `.directory` holds now, byte for byte: `None` for no
-/// such file.
-fn bytes_in(folder: &Path) -> std::io::Result<Option<Vec<u8>>> {
-    match skwir_core::fs::file::read_regular(&folder.join(directory::FILE), directory::LIMIT) {
+/// such file. A link there is not read through (`Untaken::Linked`).
+fn bytes_in(folder: &Path) -> Result<Option<Vec<u8>>, Untaken> {
+    let file = folder.join(directory::FILE);
+    match std::fs::symlink_metadata(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(meta) if meta.file_type().is_symlink() => return Err(Untaken::Linked),
+        _ => {}
+    }
+    match skwir_core::fs::file::read_regular(&file, directory::LIMIT) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -487,18 +564,6 @@ fn write_back(folder: &Path, bytes: Option<&[u8]>) -> std::io::Result<()> {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         },
-    }
-}
-
-/// The step's conflict where the `.directory` could not be read.
-fn unreadable(e: std::io::Error) -> StepStatus {
-    StepStatus::Conflict {
-        reason: words!(
-            folder_icons_unreadable = "{ $name } could not be read: { $error }",
-            name = Name(directory::FILE.to_owned()),
-            error = Words::of_error(e.into()),
-            note = "Why a step that sets a folder's icon cannot run. name: the .directory file. error: what went wrong."
-        ),
     }
 }
 
@@ -583,15 +648,17 @@ impl skwir_core::op::Effect for SetFolderIcon {
             Ok(folder) => folder,
             Err(status) => return status,
         };
-        match bytes_in(&folder).and_then(|bytes| text_of(bytes.as_deref())) {
+        let text =
+            bytes_in(&folder).and_then(|bytes| text_of(bytes.as_deref()).map_err(Untaken::from));
+        match text {
             Ok(text) if directory::icon_in(&text) == self.to => StepStatus::AlreadyDone,
             Ok(_) => StepStatus::Pending { reversible: true },
-            Err(e) => unreadable(e),
+            Err(untaken) => untaken.status(),
         }
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let folder = self.entry.resolve()?;
-        let was = bytes_in(&folder)?;
+        let was = bytes_in(&folder).map_err(Untaken::error)?;
         let text = text_of(was.as_deref())?;
         let written = directory::with_icon(&text, self.to.as_deref());
         let left = (!written.is_empty()).then(|| written.into_bytes());
@@ -653,12 +720,12 @@ impl skwir_core::op::Effect for PutBack {
         match bytes_in(&folder) {
             Ok(now) if now == self.was => StepStatus::AlreadyDone,
             Ok(_) => StepStatus::Pending { reversible: true },
-            Err(e) => unreadable(e),
+            Err(untaken) => untaken.status(),
         }
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
         let folder = self.entry.resolve()?;
-        let now = bytes_in(&folder)?;
+        let now = bytes_in(&folder).map_err(Untaken::error)?;
         if now == self.left {
             write_back(&folder, self.was.as_deref())?;
         } else {
@@ -786,6 +853,36 @@ mod tests {
         assert!(dir.path().join(directory::FILE).exists());
         undo.apply(&ctx).unwrap();
         assert!(!dir.path().join(directory::FILE).exists());
+    }
+
+    /// A `.directory` that is a link (a dotfiles manager's) is left as it
+    /// is: the step says why, and nothing is written through it or in its
+    /// place, which would make the link a file Undo could not bring back.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_directory_file_is_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("linked");
+        std::fs::create_dir(&folder).unwrap();
+        let kept = dir.path().join("kept elsewhere");
+        std::fs::write(&kept, "[Desktop Entry]\nIcon=folder-red\n").unwrap();
+        let file = folder.join(directory::FILE);
+        std::os::unix::fs::symlink(&kept, &file).unwrap();
+        let ctx = StepContext::detached();
+        let set = SetFolderIcon {
+            entry: EntryRef::from_path(&folder).unwrap(),
+            to: Some("folder-git".into()),
+        };
+        assert!(matches!(
+            skwir_core::op::Effect::check(&set, &ctx),
+            StepStatus::Conflict { .. }
+        ));
+        assert!(skwir_core::op::Effect::apply(&set, &ctx).is_err());
+        assert!(std::fs::symlink_metadata(&file).unwrap().is_symlink());
+        assert_eq!(
+            std::fs::read_to_string(&kept).unwrap(),
+            "[Desktop Entry]\nIcon=folder-red\n"
+        );
     }
 
     /// A link to a folder shows the icon of the folder it leads to, read

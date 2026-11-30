@@ -35,6 +35,9 @@ folder_icons_form_title = Icon of { $count } folders
 # The title of the form that chooses a folder's icon. name: the folder's name.
 folder_icons_form_title_one = Icon of { $name }
 
+# Why a step that sets a folder's icon cannot run: the folder's .directory is a link to a file kept elsewhere, which writing would turn into a file. name: the .directory file.
+folder_icons_linked = { $name } is a link, which Skwir leaves as it is
+
 folder_icons_menu = Change Icon…
 
 # Why a picture's path was refused as a folder's icon: no file is there.

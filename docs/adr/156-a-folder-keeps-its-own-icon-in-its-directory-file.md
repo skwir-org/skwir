@@ -68,8 +68,12 @@ was. Built on Linux the same day, checked in a window.
    `put_back_folder_directory`, writes back the file's bytes as the step
    found them (or removes the file it made) where the file is still as
    the step left it, and puts back the icon alone, keeping what was
-   written since, where it is not; `folder_icons.choose` asks in a form and applies the plan as
-   the user's action. The context menu's Change Icon… (for folders,
+   written since, where it is not. A `.directory` that is a link (to a
+   file kept elsewhere, a dotfiles manager's) is left as it is, the step's
+   check saying so: written in its place, the link would become a file
+   Undo could not make a link again (amended 2026-11-30).
+   `folder_icons.choose` asks in a form and applies the plan as the
+   user's action. The context menu's Change Icon… (for folders,
    `selection dir !place`) runs it.
 4. **It is chosen in the form's icon grid, opened on the folders' icons.**
    The form has an icon field (`Kind::Icon`) whose grid opens filtered by
@@ -92,11 +96,13 @@ was. Built on Linux the same day, checked in a window.
    elsewhere each would be a round trip per folder listed. A link is read
    where it leads, by its resolved path, only where that is in the lane
    of the folder listing it: a link onto another mount would read that
-   server in this folder's lane. The form reads the folder's icon in that
-   folder's lane, and waits for its answer on the shared pool: an open
-   form holds none of the few jobs a server's lane runs at once
-   (amended 2026-11-30: the link's rule added, and the form waited in
-   the lane at first).
+   server in this folder's lane. The form reads the folder's icon where
+   the folder is, a link's where it leads (`fs::reach::as_listed`, which
+   reads nothing on a remote), in that folder's lane, and waits for its
+   answer on the shared pool: an open form holds none of the few jobs a
+   server's lane runs at once (amended 2026-11-30: the link's rule added,
+   the form's read where a link leads, and the form waited in the lane
+   at first).
 7. **Linux's alone for now** (ADR-035). Windows (`desktop.ini`) and
    macOS (Finder's custom icons) keep a folder's icon their own way, and
    have no icon theme to choose from (`icons::names()` is empty there):
