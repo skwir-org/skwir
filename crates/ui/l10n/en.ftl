@@ -3647,8 +3647,8 @@ keymap_flag_filtered = filtered by name
 # Where keys work: while a folder is shown, not a search or a tag.
 keymap_flag_folder = in a folder
 
-# Where keys work: while the keyboard is on a folder unfolding in the sidebar (ADR-155).
-keymap_flag_folders = in the sidebar's folders
+# Where keys work: while the keyboard is on a folder of the folder tree in the sidebar (ADR-155).
+keymap_flag_folders = in the folder tree
 
 # Where keys work: while a preview's links show letters to follow them by.
 keymap_flag_labelling = while links are labelled

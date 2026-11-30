@@ -9,10 +9,13 @@ the places unfolding, and asked that a setting choose between that, a
 section of its own and none at all. Shown, they unfold under the places
 when first asked for, and a folded place does not follow the files. The
 default was first under the places; on 2026-11-30 the user made it Not
-shown, the sidebar its places until the folders are asked for. Revises ADR-154: its 4 (the
-heading) and 9 (the pane under the places, F7) are replaced, which roots 3
-shows under the places is new, and 8 (following) and 10 (what is
-remembered) are amended.
+shown, the sidebar its places until the folders are asked for. Amended
+the same day after a review: F7 brings back the way last shown,
+however chosen (1), a place unfolds whatever other place holds its
+folder (2), the sidebar's keys stay its own (6), what is remembered
+(8). Revises ADR-154: its 4 (the heading) and 9 (the pane under the
+places, F7) are replaced, which roots 3 shows under the places is new,
+and 8 (following) and 10 (what is remembered) are amended.
 
 ## Context
 
@@ -50,7 +53,8 @@ remembered) are amended.
    - In its own section;
    - Off (the default).
    F7 (`ui.toggle_folders`, Toggle folder tree) turns it off and back to
-   the way it was, under each place when it was never on; the menu of the
+   the way it was last shown, however it was chosen (F7, the menu,
+   Settings), under each place when it was never on; the menu of the
    sidebar's headings offers the three in its Folder Tree submenu, off or
    not, Expand to the Folder Shown after a line, being no fourth way. The
    names (2026-11-30) say the thing, a folder tree, as Nemo, Thunar and
@@ -61,8 +65,10 @@ remembered) are amended.
    brings no chevron to the places of someone who never asked.
    Each window has one Folders pane, as ADR-154 built it: core's `roots:`,
    folders alone, walks, a folder open once. It is made the first time a
-   folder unfolds, or when the window reopens what it had open. Not shown,
-   or with nothing unfolded, nothing is listed and no pane is made.
+   place unfolds, as soon as the Folders section shows (its roots are
+   listed from memory, nothing read), or when the window reopens what it
+   had open. Not shown, or under the places with nothing unfolded,
+   nothing is listed and no pane is made.
 2. **Under the places.**
    - Every place the sidebar draws that is a folder has a chevron at the
      start of its row, and its folders unfold under it, indented, in its
@@ -74,6 +80,9 @@ remembered) are amended.
      its section away, takes its tree with it; a section folded hides it.
    - A place's row stands for its root: the root's own row is not drawn. A
      place still marks itself as the one shown, as today.
+   - A place whose folder is open under another place (Documents under
+     Home) unfolds all the same: its folder moves under it with what is
+     open inside it, and the row it left folds (ADR-154, 6).
    - There is no checklist and no root added: a folder that no shown place
      holds is marked nowhere, as the sidebar marks no place for it today.
 3. **In a section.**
@@ -105,14 +114,19 @@ remembered) are amended.
    - Up and Down:
      - Down from an unfolded place goes to its first folder.
      - Up from that folder goes back to the place.
-     - Down from its last folder goes to what follows the place.
+     - Down from its last folder goes to what follows the place; where
+       the sidebar draws nothing after it, the cursor stays there.
    - Right and Left:
      - Right on a place unfolds it, then goes in.
      - Left on a place folds it.
      - Left on a first-level folder goes back to the place.
-   - On a folder, a pane's keys work: F2, Delete, Ctrl+C, a name typed.
-     The stretch that holds the cursor carries the pane's focus and keys;
-     only one element tracks a focus handle in a frame.
+   - On a folder, a pane's keys work: F2, Delete, Ctrl+C, a name typed;
+     Alt+Up goes up in the files, as from them. The sidebar's own keys
+     never act there (moving, renaming or hiding a place), though its
+     context holds the folders'. The stretch that holds the cursor
+     carries the pane's focus and keys; only one element tracks a focus
+     handle in a frame. With the keyboard and no stretch drawn holding
+     the cursor, the keyboard goes back to the sidebar.
    - A screen reader hears one tree: the groups, their places, the folders
      a level below their place. One part claims the active descendant: the
      one that has the keyboard.
@@ -127,7 +141,10 @@ remembered) are amended.
 8. **Remembered.** With each folder it had open, the window keeps the root
    it was open under, by place key. A folder open under Home comes back
    under Home, not under the Documents place below it. A start reopens them
-   as ADR-154 (10) says, `ui.folders_reopen_everywhere` included.
+   as ADR-154 (10) says, `ui.folders_reopen_everywhere` included; with
+   the folders off at the start, once they are shown. What was open under
+   a place no longer shown (hidden, its section put away) is not
+   remembered: it would come back under another place.
 9. **What goes:** the pane under the places, the edge and share between
    them, the heading of its own, and F7 showing a panel.
 
