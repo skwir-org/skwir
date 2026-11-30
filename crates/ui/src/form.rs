@@ -305,6 +305,18 @@ impl FormState {
                     continue;
                 }
                 walk.extend(control.stops(cx));
+                // An icon's grid unfolded: its filter, then its cells, right
+                // after its button, so Tab from them goes on to what
+                // follows and Shift+Tab goes back to the button.
+                if let Some(grid) = self
+                    .icons
+                    .as_ref()
+                    .filter(|grid| grid.at == at && self.open == Some(at))
+                {
+                    use gpui::Focusable as _;
+                    walk.push(grid.filter.read(cx).focus_handle(cx));
+                    walk.push(grid.focus.clone());
+                }
                 if let Some(Some(forget)) = self.forget.get(at)
                     && !self.forgotten.contains(&at)
                 {
