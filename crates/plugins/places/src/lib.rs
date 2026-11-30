@@ -110,34 +110,69 @@ fn own_icon_folders() -> Vec<PathBuf> {
 
 impl Watcher {
     /// Watch the bookmarks' folders that exist, and the folders whose own
-    /// icon the sidebar shows; watching one again is harmless. A folder
-    /// the sidebar no longer lists (a bookmark taken away) is followed no
-    /// more.
+    /// icon the sidebar shows (`follow`). Reads the bookmarks' files and
+    /// adds watches, which resolve each folder's path (a disk that sleeps
+    /// is woken): on a worker, or the watcher's own thread.
     fn watch_bookmarks(&self) {
-        let folders: std::collections::HashSet<PathBuf> = own_icon_folders().into_iter().collect();
-        if let Some(watcher) = self.0.lock().as_mut() {
-            let settings: std::collections::HashSet<PathBuf> =
-                skwir_platform::places::bookmarks_folders()
-                    .into_iter()
-                    .collect();
-            for folder in &settings {
-                watcher.watch(folder);
-            }
-            let mut followed = self.1.0.lock();
-            followed.retain(|folder| {
-                let listed = folders.contains(folder);
-                // A folder watched for the bookmarks' file stays watched.
-                if !listed && !settings.contains(folder) {
-                    watcher.unwatch(folder);
-                }
-                listed
-            });
-            for folder in folders {
-                if !followed.contains(&folder) && watcher.watch(&folder) {
-                    followed.insert(folder);
-                }
-            }
+        let folders = own_icon_folders().into_iter().collect();
+        let settings = skwir_platform::places::bookmarks_folders()
+            .into_iter()
+            .collect();
+        self.follow(&folders, &settings);
+    }
+
+    /// Watch `settings` (the folders the bookmarks' files are in) and
+    /// follow `folders`, those whose own icon the sidebar shows: watching
+    /// one again is harmless, and one followed that is no longer listed (a
+    /// bookmark taken away) is followed no more, unless the bookmarks'
+    /// file is in it.
+    ///
+    /// The set of folders followed is what the watcher's events ask
+    /// (`relevant`, on notify's own thread, as it hands them over), and
+    /// notify's `watch` and `unwatch` wait for that thread: the set's lock
+    /// is never held across them, or a folder being written to as the
+    /// bookmarks change (a download) would hold both for good. It is read
+    /// and then written, each briefly, under the watcher's lock, which
+    /// orders one call after another.
+    fn follow(
+        &self,
+        folders: &std::collections::HashSet<PathBuf>,
+        settings: &std::collections::HashSet<PathBuf>,
+    ) {
+        let mut held = self.0.lock();
+        let Some(watcher) = held.as_mut() else {
+            return;
+        };
+        for folder in settings {
+            watcher.watch(folder);
         }
+        let (gone, new): (Vec<PathBuf>, Vec<PathBuf>) = {
+            let followed = self.1.0.lock();
+            (
+                followed
+                    .iter()
+                    .filter(|folder| !folders.contains(*folder))
+                    .cloned()
+                    .collect(),
+                folders
+                    .iter()
+                    .filter(|folder| !followed.contains(*folder))
+                    .cloned()
+                    .collect(),
+            )
+        };
+        for folder in gone.iter().filter(|folder| !settings.contains(*folder)) {
+            watcher.unwatch(folder);
+        }
+        let added: Vec<PathBuf> = new
+            .into_iter()
+            .filter(|folder| watcher.watch(folder))
+            .collect();
+        let mut followed = self.1.0.lock();
+        for folder in &gone {
+            followed.remove(folder);
+        }
+        followed.extend(added);
     }
 }
 
@@ -1354,11 +1389,18 @@ impl PlacesPlugin {
                     || place_folders.holds(path.parent()))
         };
         let (places, weak) = (self.places.clone(), app.weak());
+        // The bookmarks changed, here or in another program: the folders
+        // they name followed (`watch_bookmarks`), on this thread of the
+        // watcher's own. Held weakly: the watcher holds this thread's work.
+        let (held, followed) = (Arc::downgrade(&self.watcher.0), self.watcher.1.clone());
         let Some(mut watcher) =
             skwir_core::fs::Settled::start("skwir-places", SETTLE, relevant, move || {
                 let Some(app) = weak.upgrade() else {
                     return false;
                 };
+                if let Some(held) = held.upgrade() {
+                    Watcher(held, followed.clone()).watch_bookmarks();
+                }
                 places.populate(&app);
                 true
             })
@@ -1368,7 +1410,20 @@ impl PlacesPlugin {
         // A folder that does not exist yet is simply not watched.
         watcher.watch(std::path::Path::new("/dev/disk/by-uuid"));
         *self.watcher.0.lock() = Some(watcher);
-        self.watcher.watch_bookmarks();
+        // The folders followed are watched on a worker, never where the
+        // plugin turns on (the program's start among them): adding a watch
+        // resolves the folder's path, and a bookmark on a disk that sleeps
+        // would wake it there.
+        let Some(lifetime) = self.places.0.lock().lifetime.clone() else {
+            return;
+        };
+        let following = self.watcher.clone();
+        app.scheduler.spawn(
+            Priority::Background,
+            "places-follow",
+            lifetime.child(),
+            move || following.watch_bookmarks(),
+        );
     }
 }
 
@@ -2879,6 +2934,100 @@ mod tests {
             5,
             "what the scan no longer finds goes, what both list is there once"
         );
+    }
+
+    /// What is followed is never held across notify's calls: a folder
+    /// written to all the while (a download) as the bookmarks change, again
+    /// and again, holds neither the change nor notify's thread, which asks
+    /// the set as it hands each event over (`relevant`). The interleaving
+    /// that held both for good (an event's handler waiting for the set
+    /// while a change holding it waited for notify) cannot be forced from
+    /// here: a stream of events over two hundred changes makes it all but
+    /// certain where the lock is held. A folder no longer listed is then
+    /// followed no more, and watched no more: its events stop.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_folders_followed_change_while_one_is_written_to() {
+        use std::collections::HashSet;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let tmp = tempfile::tempdir().unwrap();
+        let (kept, left) = (tmp.path().join("kept"), tmp.path().join("left"));
+        std::fs::create_dir(&kept).unwrap();
+        std::fs::create_dir(&left).unwrap();
+        let watcher = Watcher::default();
+        let asked = watcher.1.clone();
+        let seen: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+        let recording = Arc::new(AtomicBool::new(false));
+        let (told, record) = (Arc::clone(&seen), Arc::clone(&recording));
+        let settled = skwir_core::fs::Settled::start(
+            "test-places",
+            Duration::from_millis(10),
+            move |path| {
+                asked.holds(path.parent());
+                if record.load(Ordering::Relaxed) {
+                    told.lock().extend(path.parent().map(Path::to_path_buf));
+                }
+                false
+            },
+            || true,
+        )
+        .unwrap();
+        *watcher.0.lock() = Some(settled);
+        let both: HashSet<PathBuf> = [kept.clone(), left.clone()].into();
+        let one: HashSet<PathBuf> = [kept.clone()].into();
+        let none = HashSet::new();
+        watcher.follow(&both, &none);
+        assert_eq!(*watcher.1.0.lock(), both);
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let writing = {
+            let (stop, kept, left) = (Arc::clone(&stop), kept.clone(), left.clone());
+            std::thread::spawn(move || {
+                let mut n = 0u64;
+                while !stop.load(Ordering::Relaxed) {
+                    for folder in [&kept, &left] {
+                        let _ = std::fs::write(folder.join("download.part"), n.to_le_bytes());
+                    }
+                    n += 1;
+                }
+            })
+        };
+        let (done, changed) = std::sync::mpsc::channel();
+        let changing = {
+            let (watcher, both, one) = (watcher.clone(), both.clone(), one.clone());
+            std::thread::spawn(move || {
+                for round in 0..200 {
+                    let folders = if round % 2 == 0 { &one } else { &both };
+                    watcher.follow(folders, &HashSet::new());
+                }
+                let _ = done.send(());
+            })
+        };
+        let finished = changed.recv_timeout(Duration::from_secs(60)).is_ok();
+        stop.store(true, Ordering::Relaxed);
+        writing.join().unwrap();
+        assert!(
+            finished,
+            "the folders followed and notify's thread held each other"
+        );
+        changing.join().unwrap();
+
+        watcher.follow(&one, &none);
+        assert_eq!(*watcher.1.0.lock(), one, "followed no more");
+        // Events come in order: once the kept folder's is told, one of the
+        // folder left would have been told before it.
+        recording.store(true, Ordering::Relaxed);
+        std::fs::write(left.join("after"), "x").unwrap();
+        std::fs::write(kept.join("after"), "x").unwrap();
+        let deadline = std::time::Instant::now() + WAIT;
+        while !seen.lock().contains(&kept) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the kept folder's event"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!seen.lock().contains(&left), "watched no more");
     }
 
     /// Answers `keys::ICON` of a `.directory` as its whole text, trimmed,
