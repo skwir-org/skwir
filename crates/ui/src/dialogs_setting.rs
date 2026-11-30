@@ -122,7 +122,7 @@ fn register_with(app: &App, places: Where) {
             ),
             (
                 words!(
-                    settings_dialog_follows_description = "When you come back to an Open or Save dialog from one of Skwir's windows, the dialog goes to that window's folder, if you did nothing in it yet.",
+                    settings_dialog_follows_description = "When you come back to an Open or Save dialog from one of Skwir's windows, the dialog goes to that window's folder, unless you went to another folder, selected files or typed a filter in it.",
                     note = "Open and Save are what programs call their dialogs for choosing a file."
                 ),
                 words!(

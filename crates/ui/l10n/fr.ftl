@@ -1052,7 +1052,7 @@ commands_chooser_forget_folders_description = Dans une fenêtre qui répond à l
 commands_chooser_last_window = Aller au dossier de la dernière fenêtre
 
 # draft
-commands_chooser_last_window_description = Dans une fenêtre qui répond à la boîte de dialogue Ouvrir ou Enregistrer d’un autre programme : aller au dossier de la fenêtre utilisée en dernier, le premier des Onglets Skwir dans la barre latérale ; Précédent revient là où elle était
+commands_chooser_last_window_description = Dans une fenêtre qui répond à la boîte de dialogue Ouvrir ou Enregistrer d’un autre programme : aller au dossier de la fenêtre utilisée en dernier, le premier des Onglets de Skwir dans la barre latérale ; Précédent revient là où elle était
 
 # draft
 commands_close_window = Fermer la fenêtre
@@ -7496,7 +7496,7 @@ settings_dialog = Paramètres
 settings_dialog_follows = Les boîtes de dialogue suivent vos fenêtres
 
 # draft
-settings_dialog_follows_description = Quand vous revenez à une boîte de dialogue Ouvrir ou Enregistrer depuis une fenêtre de Skwir, elle va au dossier de cette fenêtre, si vous n’y avez encore rien fait.
+settings_dialog_follows_description = Quand vous revenez à une boîte de dialogue Ouvrir ou Enregistrer depuis une fenêtre de Skwir, elle va au dossier de cette fenêtre, sauf si vous y avez ouvert un autre dossier, sélectionné des fichiers ou saisi un filtre.
 
 # draft
 settings_dialog_follows_description_more = Précédent revient là où était la boîte de dialogue. Ctrl+G y va, que ce réglage soit activé ou non.

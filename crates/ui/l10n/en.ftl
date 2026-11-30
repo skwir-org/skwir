@@ -6725,7 +6725,7 @@ settings_dialog = Settings
 settings_dialog_follows = Dialogs follow your windows
 
 # Open and Save are what programs call their dialogs for choosing a file.
-settings_dialog_follows_description = When you come back to an Open or Save dialog from one of Skwir's windows, the dialog goes to that window's folder, if you did nothing in it yet.
+settings_dialog_follows_description = When you come back to an Open or Save dialog from one of Skwir's windows, the dialog goes to that window's folder, unless you went to another folder, selected files or typed a filter in it.
 
 # What a setting's description says after its first sentence, in its tooltip. Ctrl+G is a key; Back is a command's name.
 settings_dialog_follows_description_more = Back goes to where the dialog was. Ctrl+G goes there whether this is on or off.

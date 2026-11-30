@@ -44,8 +44,11 @@ to in the dialog keeping it there, Ctrl+G.
      it first showed a folder, or as it last followed them) that the
      switch would undo: the folder shown is the one it was put in, nothing
      is selected but what it was put with, no filter is typed.
-   A folder gone to in the dialog stops it for good: the dialog is the
-   user's then. Back returns to where it was.
+   A folder gone to in the dialog stops it while the dialog shows
+   another folder than the one it was put in: the dialog is the user's
+   then; gone back to that one (Back), nothing done there since, it
+   follows again (amended 2026-11-30: built so, said "for good" at
+   first). Back returns to where it was.
 3. **Off by default because of saving**: the user glances at a Skwir
    window for something else, comes back, presses Enter, and the file
    lands in another folder. Ctrl+G covers the deliberate case.

@@ -999,7 +999,7 @@ commands_chooser_forget_folders_description = 在应答其他程序对话框的�
 commands_chooser_last_window = 转到上一个窗口的文件夹
 
 # draft
-commands_chooser_last_window_description = 在响应其他程序“打开”或“保存”对话框的窗口中：转到最近使用的窗口的文件夹，即侧边栏中 Skwir 标签页的第一项；“后退”可回到原来的位置
+commands_chooser_last_window_description = 在应答其他程序“打开”或“保存”对话框的窗口中：转到最近使用的窗口的文件夹，即侧边栏中 Skwir 标签页的第一项；“后退”可回到原来的位置
 
 # draft
 commands_close_window = 关闭窗口
@@ -7226,10 +7226,10 @@ settings_dates_iso = ISO 8601
 settings_dialog = 设置
 
 # draft
-settings_dialog_follows = 对话框跟随你的窗口
+settings_dialog_follows = 对话框跟随您的窗口
 
 # draft
-settings_dialog_follows_description = 当你从 Skwir 的某个窗口回到“打开”或“保存”对话框时，如果你尚未在对话框中进行任何操作，对话框会转到该窗口的文件夹。
+settings_dialog_follows_description = 当您从 Skwir 的某个窗口回到“打开”或“保存”对话框时，对话框会转到该窗口的文件夹，除非您已在对话框中打开其他文件夹、选择了文件或输入了筛选条件。
 
 # draft
 settings_dialog_follows_description_more = “后退”可回到对话框原来的位置。无论此项是否开启，Ctrl+G 都会转到那里。

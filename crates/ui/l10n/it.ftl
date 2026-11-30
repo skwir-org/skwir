@@ -7506,7 +7506,7 @@ settings_dialog = Impostazioni
 settings_dialog_follows = Le finestre di dialogo seguono le tue finestre
 
 # draft
-settings_dialog_follows_description = Quando torni a una finestra di dialogo Apri o Salva da una finestra di Skwir, la finestra di dialogo va alla cartella di quella finestra, se non vi hai ancora fatto nulla.
+settings_dialog_follows_description = Quando torni a una finestra di dialogo Apri o Salva da una finestra di Skwir, la finestra di dialogo va alla cartella di quella finestra, a meno che tu non vi abbia aperto un’altra cartella, selezionato dei file o digitato un filtro.
 
 # draft
 settings_dialog_follows_description_more = Indietro torna dov’era la finestra di dialogo. Ctrl+G ci va, che questa opzione sia attiva o no.
