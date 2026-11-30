@@ -864,37 +864,33 @@ impl IconCache {
                 .or_default()
                 .insert(want.clone(), meanwhile);
         }
-        // A picture named by its path is read in its path's lane, a job of
-        // its own (`read_picture`): a server that stopped answering holds
-        // its pictures alone, never the theme's icons a frame missed
-        // (ADR-077), nor a sleeping disk them.
+        // A picture named by its path is read in its path's lane, in a job
+        // of its own (`read_picture`): a server that stopped answering
+        // holds its pictures alone, never the theme's icons a frame missed
+        // (ADR-077), nor a sleeping disk them, nor a large picture the
+        // others.
         let (pictures, wanted): (Vec<_>, Vec<_>) = wanted
             .into_iter()
             .partition(|(want, _)| want.picture().is_some());
-        for (lane, pictures) in skwir_core::fs::reach::by_lane(pictures, |(want, _)| {
-            want.picture().unwrap_or(Path::new(""))
-        }) {
+        for (want, size) in pictures {
+            let Some(lane) = want.picture().map(skwir_core::fs::reach::lane) else {
+                continue;
+            };
             let results = Arc::clone(&self.results);
             let weak = app.weak();
             app.scheduler.spawn_in(
                 lane,
                 skwir_core::scheduler::Priority::Visible,
-                "icon-pictures",
+                "icon-picture",
                 app.lifetime().child(),
                 move || {
                     let Some(app) = weak.upgrade() else { return };
-                    let resolved: Resolved = pictures
-                        .into_iter()
-                        .map(|(want, size)| {
-                            if let Some(path) = want.picture() {
-                                read_picture(&app, path);
-                            }
-                            let pic = resolve(&want, size);
-                            ((want, size), pic)
-                        })
-                        .collect();
+                    if let Some(path) = want.picture() {
+                        read_picture(&app, path);
+                    }
+                    let pic = resolve(&want, size);
                     if let Ok(mut slot) = results.lock() {
-                        slot.extend(resolved);
+                        slot.push(((want, size), pic));
                     }
                     app.wake();
                 },
