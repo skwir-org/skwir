@@ -70,9 +70,22 @@ impl PlacesPlugin {
 }
 
 /// The plugin's watcher, shared with the bookmark commands: the first
-/// bookmark can create the folder that is then to be watched.
+/// bookmark can create the folder that is then to be watched. None while
+/// the plugin is off.
 #[derive(Clone, Default)]
-struct Watcher(Arc<Mutex<Option<skwir_core::fs::Settled>>>, PlaceFolders);
+struct Watcher(Arc<Mutex<Option<Following>>>);
+
+/// A watcher at work and the folders it follows (`Watcher::follow`):
+/// made anew each time the plugin turns on, so a watcher started again
+/// watches every folder again, never told they were followed by the one
+/// before. Its own lock orders the calls to notify, which resolve each
+/// folder's path (a disk that sleeps is woken): the plugin's (`Watcher`)
+/// is held only to take it, as the window's thread may take that one.
+#[derive(Clone)]
+struct Following {
+    settled: Arc<Mutex<skwir_core::fs::Settled>>,
+    followed: PlaceFolders,
+}
 
 /// The folders the sidebar lists whose own icon (ADR-156) is followed:
 /// their `.directory` alone counts, never another file of theirs.
@@ -132,22 +145,22 @@ impl Watcher {
     /// notify's `watch` and `unwatch` wait for that thread: the set's lock
     /// is never held across them, or a folder being written to as the
     /// bookmarks change (a download) would hold both for good. It is read
-    /// and then written, each briefly, under the watcher's lock, which
-    /// orders one call after another.
+    /// and then written, each briefly, under the watcher's own lock
+    /// (`Following`), which orders one call after another.
     fn follow(
         &self,
         folders: &std::collections::HashSet<PathBuf>,
         settings: &std::collections::HashSet<PathBuf>,
     ) {
-        let mut held = self.0.lock();
-        let Some(watcher) = held.as_mut() else {
+        let Some(Following { settled, followed }) = self.0.lock().clone() else {
             return;
         };
+        let mut watcher = settled.lock();
         for folder in settings {
             watcher.watch(folder);
         }
         let (gone, new): (Vec<PathBuf>, Vec<PathBuf>) = {
-            let followed = self.1.0.lock();
+            let followed = followed.0.lock();
             (
                 followed
                     .iter()
@@ -168,7 +181,7 @@ impl Watcher {
             .into_iter()
             .filter(|folder| watcher.watch(folder))
             .collect();
-        let mut followed = self.1.0.lock();
+        let mut followed = followed.0.lock();
         for folder in &gone {
             followed.remove(folder);
         }
@@ -1381,7 +1394,10 @@ impl PlacesPlugin {
         // (writers replace it, so its name is among the event's paths). A
         // place's folder holds the user's files: only its `.directory`.
         let settings = skwir_platform::places::bookmarks_folders();
-        let place_folders = self.watcher.1.clone();
+        // This watcher's folders, none yet: the one before, if the plugin
+        // was on before, is gone with what it watched.
+        let followed = PlaceFolders::default();
+        let place_folders = followed.clone();
         let relevant = move |path: &std::path::Path| {
             path.file_name()
                 .is_some_and(|name| name == "bookmarks" || name == skwir_core::folder_icon::FILE)
@@ -1392,14 +1408,14 @@ impl PlacesPlugin {
         // The bookmarks changed, here or in another program: the folders
         // they name followed (`watch_bookmarks`), on this thread of the
         // watcher's own. Held weakly: the watcher holds this thread's work.
-        let (held, followed) = (Arc::downgrade(&self.watcher.0), self.watcher.1.clone());
+        let held = Arc::downgrade(&self.watcher.0);
         let Some(mut watcher) =
             skwir_core::fs::Settled::start("skwir-places", SETTLE, relevant, move || {
                 let Some(app) = weak.upgrade() else {
                     return false;
                 };
                 if let Some(held) = held.upgrade() {
-                    Watcher(held, followed.clone()).watch_bookmarks();
+                    Watcher(held).watch_bookmarks();
                 }
                 places.populate(&app);
                 true
@@ -1409,7 +1425,10 @@ impl PlacesPlugin {
         };
         // A folder that does not exist yet is simply not watched.
         watcher.watch(std::path::Path::new("/dev/disk/by-uuid"));
-        *self.watcher.0.lock() = Some(watcher);
+        *self.watcher.0.lock() = Some(Following {
+            settled: Arc::new(Mutex::new(watcher)),
+            followed,
+        });
         // The folders followed are watched on a worker, never where the
         // plugin turns on (the program's start among them): adding a watch
         // resolves the folder's path, and a bookmark on a disk that sleeps
@@ -2955,29 +2974,46 @@ mod tests {
         std::fs::create_dir(&kept).unwrap();
         std::fs::create_dir(&left).unwrap();
         let watcher = Watcher::default();
-        let asked = watcher.1.clone();
         let seen: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
         let recording = Arc::new(AtomicBool::new(false));
-        let (told, record) = (Arc::clone(&seen), Arc::clone(&recording));
-        let settled = skwir_core::fs::Settled::start(
-            "test-places",
-            Duration::from_millis(10),
-            move |path| {
-                asked.holds(path.parent());
-                if record.load(Ordering::Relaxed) {
-                    told.lock().extend(path.parent().map(Path::to_path_buf));
-                }
-                false
-            },
-            || true,
-        )
-        .unwrap();
-        *watcher.0.lock() = Some(settled);
+        // A watcher started as the plugin starts one, its events' folders
+        // told once recording; and what it follows.
+        let start = || {
+            let followed = PlaceFolders::default();
+            let asked = followed.clone();
+            let (told, record) = (Arc::clone(&seen), Arc::clone(&recording));
+            let settled = skwir_core::fs::Settled::start(
+                "test-places",
+                Duration::from_millis(10),
+                move |path| {
+                    asked.holds(path.parent());
+                    if record.load(Ordering::Relaxed) {
+                        told.lock().extend(path.parent().map(Path::to_path_buf));
+                    }
+                    false
+                },
+                || true,
+            )
+            .unwrap();
+            *watcher.0.lock() = Some(Following {
+                settled: Arc::new(Mutex::new(settled)),
+                followed,
+            });
+        };
+        let followed = || {
+            watcher
+                .0
+                .lock()
+                .as_ref()
+                .map(|following| following.followed.0.lock().clone())
+                .unwrap_or_default()
+        };
+        start();
         let both: HashSet<PathBuf> = [kept.clone(), left.clone()].into();
         let one: HashSet<PathBuf> = [kept.clone()].into();
         let none = HashSet::new();
         watcher.follow(&both, &none);
-        assert_eq!(*watcher.1.0.lock(), both);
+        assert_eq!(followed(), both);
 
         let stop = Arc::new(AtomicBool::new(false));
         let writing = {
@@ -3013,21 +3049,36 @@ mod tests {
         changing.join().unwrap();
 
         watcher.follow(&one, &none);
-        assert_eq!(*watcher.1.0.lock(), one, "followed no more");
+        assert_eq!(followed(), one, "followed no more");
         // Events come in order: once the kept folder's is told, one of the
         // folder left would have been told before it.
+        let told = |folder: &Path| {
+            let deadline = std::time::Instant::now() + WAIT;
+            while !seen.lock().iter().any(|seen| seen == folder) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{}'s event",
+                    folder.display()
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
         recording.store(true, Ordering::Relaxed);
         std::fs::write(left.join("after"), "x").unwrap();
         std::fs::write(kept.join("after"), "x").unwrap();
-        let deadline = std::time::Instant::now() + WAIT;
-        while !seen.lock().contains(&kept) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the kept folder's event"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        told(&kept);
         assert!(!seen.lock().contains(&left), "watched no more");
+
+        // Turned off and on: a watcher anew, which watches every folder
+        // again, the one before having followed them told nothing.
+        *watcher.0.lock() = None;
+        start();
+        assert!(followed().is_empty());
+        watcher.follow(&one, &none);
+        assert_eq!(followed(), one);
+        seen.lock().clear();
+        std::fs::write(kept.join("again"), "x").unwrap();
+        told(&kept);
     }
 
     /// Answers `keys::ICON` of a `.directory` as its whole text, trimmed,
