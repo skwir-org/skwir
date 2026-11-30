@@ -1054,6 +1054,8 @@ impl Shell {
             unset,
             reading: Latest::default(),
             cells: icons::Cells::default(),
+            held: value.clone(),
+            moved: false,
             _sub: sub,
         };
         // What the theme has, on a worker: its names read once a theme,
@@ -1081,7 +1083,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// The theme's icon names read: the grid shows them.
+    /// The theme's icon names read: the grid shows them, and the icon its
+    /// field holds highlighted in sight where it is one of them, unless
+    /// the keys moved or typed since it unfolded.
     pub(crate) fn sync_form_icons(&mut self, cx: &mut Context<Self>) {
         let Some(form) = self.form.as_mut() else {
             return;
@@ -1093,18 +1097,30 @@ impl Shell {
             grid.cells.set_theme(names);
             let typed = grid.filter.read(cx).text().to_owned();
             grid.refilter(&typed);
+            if !grid.moved && grid.cells.highlight_named(&grid.held) {
+                grid.scroll.scroll_to_item(
+                    grid.cells.line_of(grid.cells.highlighted),
+                    gpui::ScrollStrategy::Center,
+                );
+            }
             cx.notify();
         }
     }
 
-    /// What is typed in the grid's filter: the cells it leaves.
+    /// What is typed in the grid's filter: the cells it leaves, the one
+    /// highlighted in sight (what Enter chooses), the first line where it
+    /// is on none.
     fn form_icons_typed(&mut self, cx: &mut Context<Self>) {
         let Some(grid) = self.form.as_mut().and_then(|form| form.icons.as_mut()) else {
             return;
         };
         let typed = grid.filter.read(cx).text().to_owned();
         grid.refilter(&typed);
-        grid.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        grid.moved = true;
+        grid.scroll.scroll_to_item(
+            grid.cells.line_of(grid.cells.highlighted),
+            gpui::ScrollStrategy::Nearest,
+        );
         cx.notify();
     }
 
@@ -1129,6 +1145,7 @@ impl Shell {
             return false;
         };
         let filter = grid.filter.read(cx).focus_handle(cx);
+        grid.moved = true;
         if filter.is_focused(window) {
             // From the filter, Down goes into the grid.
             if matches!(mv, ListMove::By(delta) | ListMove::Page(delta) if delta > 0) {
@@ -1164,6 +1181,7 @@ impl Shell {
             return false;
         };
         grid.cells.across(across);
+        grid.moved = true;
         let line = grid.cells.line_of(grid.cells.highlighted);
         grid.scroll
             .scroll_to_item(line, gpui::ScrollStrategy::Nearest);

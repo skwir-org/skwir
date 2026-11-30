@@ -476,6 +476,11 @@ pub(super) struct Grid {
     /// The theme's names, read on a worker.
     pub reading: Latest<Arc<ThemeNames>>,
     pub cells: Cells,
+    /// What the field held as it unfolded: highlighted once the theme's
+    /// names arrive too (a theme's icon is among them), unless the keys
+    /// moved or typed since (`moved`).
+    pub held: String,
+    pub moved: bool,
     pub _sub: Subscription,
 }
 
