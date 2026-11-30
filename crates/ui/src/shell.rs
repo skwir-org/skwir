@@ -557,6 +557,10 @@ pub struct Shell {
     /// opened again once the first frame is drawn (ADR-154, 10): until
     /// then, the tree neither follows the files nor opens anything.
     pub(crate) folders_reopen: Option<skwir_core::roots::Unfolded>,
+    /// `folders_reopen` waits for the folders to be shown: they were off
+    /// at the first frame. Kept with the window's shape meanwhile, so a
+    /// start with them off forgets nothing (ADR-155, 1).
+    pub(crate) folders_reopen_waits: bool,
     /// The first pane's share of the shown tab's split, the second has the
     /// rest. Each tab keeps its own (`tab_splits`); a new split starts even.
     pub split_share: f32,
@@ -1019,6 +1023,7 @@ impl Shell {
             folders_kept: None,
             folders_walking: false,
             folders_reopen: None,
+            folders_reopen_waits: false,
             split_share: SPLIT_SHARE,
             thumbs: ThumbCache::default(),
             icons: IconCache::default(),
@@ -1637,9 +1642,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.prefs.folders == crate::sidebar::FoldersWay::Off
-            || (open.folders.is_empty() && open.roots.is_empty())
-        {
+        if open.folders.is_empty() && open.roots.is_empty() {
+            return;
+        }
+        // Off, it waits for them to show (`sync_folders`), kept with the
+        // window's shape meanwhile.
+        if self.prefs.folders == crate::sidebar::FoldersWay::Off {
+            self.folders_reopen = Some(open);
+            self.folders_reopen_waits = true;
             return;
         }
         // The roots under the places, as the sidebar gives them, before
@@ -1727,6 +1737,14 @@ impl Shell {
     fn sync_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::sidebar::FoldersWay;
         let way = self.prefs.folders;
+        // Shown at last, what a start left while they were off opens.
+        if way != FoldersWay::Off
+            && self.folders_reopen_waits
+            && let Some(open) = self.folders_reopen.take()
+        {
+            self.folders_reopen_waits = false;
+            self.reopen_folders(open, window, cx);
+        }
         self.give_folders_roots();
         let awake = way != FoldersWay::Off && self.sidebar_shown(window);
         // A section shows its roots at once; under the places, a pane is
@@ -5164,6 +5182,12 @@ impl Shell {
                     .get::<String>(crate::settings::FOLDERS_KEY)
                     .as_deref(),
             );
+            // The way F7 brings back is the last shown, however it was
+            // chosen: F7, the headings' menu, Settings, another window
+            // (ADR-155, 1).
+            if self.prefs.folders != crate::sidebar::FoldersWay::Off {
+                self.folders_last = self.prefs.folders;
+            }
             self.prefs.folders_follow = self.switch(crate::settings::FOLDERS_FOLLOW_KEY, false);
             self.prefs.full_path = self
                 .app
