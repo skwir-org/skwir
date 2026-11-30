@@ -1,5 +1,235 @@
 # Changes
 
+## 0.8.0 (2026-11-30)
+
+Skwir 0.8.0 runs your own programs from its menus, unfolds a folder
+tree in the sidebar and gives a folder an icon of its own; its plugins
+and its Linux packages now come in groups, so you keep as much of it as
+you choose.
+
+[Installation instructions](README.md#installing)
+
+- **Custom actions**: your own programs in the menus, the palette or a
+  key, and those other file managers keep: thanks to @FengZhongShaoNian
+  for it (#16).
+- **A folder tree in the sidebar**, F7 unfolding Home, the drives and the
+  servers: thanks to @TataruDev for it (#17).
+- **Plugins in groups**, and a question asked once: keep everything, or
+  the essentials only: thanks to @l7v2uj for it (#15).
+- **Linux packages by group**, in three tiers: `skwir-minimal`, `skwir`
+  and `skwir-full`.
+- **Folders drawn as their places** in every view (Downloads, Pictures, a
+  drive): thanks to @chrizbee for it (#20).
+- **A folder's own icon**, kept in its `.directory` as Dolphin keeps it
+  (Linux): thanks to @chrizbee for it (#22, #24).
+- **An Open or Save dialog goes to your window's folder** (Linux): thanks
+  to @chrizbee for it (#21, #23).
+- **On the Mac**, Show in Finder from another program selects the file in
+  Skwir, once chosen for it: thanks to @BleedingDev for it (#18); copies
+  onto a FAT drive no longer fail on `._` files: thanks to @Artawower for
+  it (#19).
+- **A format GStreamer cannot play** says which plugin it lacks.
+
+**Changed from 0.7.2**: the Linux packages are split. The program is in
+`skwir-minimal`, `skwir` depends on its tier's packages, and
+`skwir-documents` holds what `skwir-djvulibre`, `skwir-mermaid` and
+`skwir-math` held: they stay as empty packages, so that an update
+removes nothing (on Debian and Ubuntu, update with `sudo apt
+full-upgrade`). The WebAssembly helper (on Arch, Poppler's reader too)
+is `skwir-full`'s, and `skwir-bin` is the release's Arch packages.
+Nix's `default` no longer has the
+WebAssembly helper or GStreamer's bad and ugly sets: `full` does, or
+`withWasm = true` and `gstPlugins`. If you never turned a plugin on or
+off, Skwir asks once, in a message that stays, how much of it to keep.
+`plugins.list` gives each plugin's `group` in place of its `category`.
+The folder tree stays off until F7, or Settings › Folders and views ›
+Folder tree, turns it on. Activity's work is called operations.
+
+**Windows and macOS builds to try** come with this release too, made on
+Linux and never run there: please [try them and tell us what
+happens](docs/HELP-WANTED.md). Homebrew installs the Mac's: `brew install
+skwir-org/tap/skwir`.
+
+### All changes
+
+- **Custom actions**
+  ([ADR-152](docs/adr/152-custom-actions-run-a-program-on-what-is-chosen.md)):
+  your own programs, on Settings › Custom actions, run on what is chosen
+  from its menu, the preview's, the palette (Run “Open in my editor”) or a
+  key (`custom-actions.run`). Each says what it shows for (files, folders,
+  both, the folder shown), for how many items and which types, its menu
+  group, its submenu (one of yours, or one the menu has, such as Open
+  With) and an icon of your choosing, among Skwir's and the icon theme's
+  (none by default). Its command takes `%F` for every chosen path, or `%f`
+  to run once for each; no shell reads it (`|`, `;`, `$`… are refused
+  outside quotes; `sh -c "…" sh %F` runs one), and its field says what it
+  runs as you type it ("Runs “editor” once, given every chosen item.").
+  It runs in the background, as an operation in Activity (with Cancel;
+  `%f`'s runs a few at once), in a terminal (closed with its program
+  unless kept open), or with its output copied. Open With › Add Custom
+  Action… opens a new one's form, filled from the selection. The actions
+  Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt and Caja keep are offered
+  too (Caja's where kept as files, not tried with Caja itself), named in
+  your language where their files say it, each with its tick or with why
+  it is left out (a program not installed, a condition Skwir does not
+  read); the palette names their file manager ("Run “Count Lines”
+  (Nemo)"). An agent's question names the action it would run, and an
+  agent runs none in a private folder. Thanks to @FengZhongShaoNian for
+  it (#16).
+- **Every list in Settings edits a row in one form** over the page (custom
+  actions, map tile servers, the shortcuts as records): its choices as
+  buttons or a dropdown, its lists hung under their field, `?` in a text
+  field listing what it takes, a kept secret with Forget. A form takes its
+  own keys above Settings, and a choice only a newer Skwir knows is shown
+  and kept, the rest of its list still yours to edit.
+- **Plugins in groups**
+  ([ADR-153](docs/adr/153-plugins-in-groups-and-how-much-of-skwir-is-asked-once.md)):
+  Essentials, Documents and reading, Audio and video, Maps, 3D and
+  circuits, Tags and notes, Remote folders, Finding and overview, and
+  Power tools. A plugin is on when its group's switch (Essentials has
+  none) and its own tick are; a group switched off withdraws its plugins
+  and deletes nothing (tags stay on the files). Settings › Plugins lists
+  them by group, each folded with its line, its count and what it lacks
+  ("… not found — …: skwir-media installs it"); plugins from outside are
+  under From outside Skwir. Turn on what later versions add, on by
+  default, decides once what an update brings: off, nothing comes on by
+  itself, and what came is marked New. Asked once, in a message that
+  stays: "Skwir has many features, all on now. Keep them all, or start
+  from the essentials?", with Keep everything, Essentials only (with
+  Undo) and Choose…; never by `skwir view`, `skwir cmd` or `skwir mcp`,
+  nor where the settings file cannot be written. Such questions (updates,
+  a drive's index, this one) now wait their turn, one at a time. Agents
+  have `plugins.groups` and `plugins.set_group`; `plugins.list` gives
+  `group` in place of `category`. Thanks to @l7v2uj for it (#15).
+- **A folder tree in the sidebar**
+  ([ADR-154](docs/adr/154-a-tree-of-folders-under-the-places.md),
+  [ADR-155](docs/adr/155-folders-unfold-in-the-sidebar.md)): off until F7,
+  Settings › Folders and views › Folder tree (Under each place, In its own
+  section, Off) or a heading's menu (Folder Tree) turns it on. Under each
+  place, Home, Documents, a drive or a server unfolds where it stands; in
+  its own section, a Folders section holds Home, the drives and the
+  servers. A click or the arrows show a folder in the files (F6 to the
+  sidebar, then the arrows, Left and Right folding and unfolding); a
+  folder's menu there acts on it (Open in New Tab, Ctrl+Enter, Paste, New
+  Folder); F5 there reads its folders again. What was unfolded comes back
+  at the next start, but folders on other drives and servers come back
+  folded until opened, unless Reopen folders on other drives and servers
+  is on (reading them may wake sleeping drives). Expand to the folder
+  shown unfolds down to the folder the files show, even under a folded
+  place. Thanks to @TataruDev for it (#17).
+- **A folder that is a place is drawn as its place** in the grid, the
+  list, the columns and the tree: Downloads, Pictures and the user's
+  other folders with the sidebar's icon, a volume's mount point as a
+  drive, a link to one as it, with its link mark (on Windows and macOS,
+  the system's picture of it, compiled only). Thanks to @chrizbee for it
+  (#20).
+- **A folder's own icon**
+  ([ADR-156](docs/adr/156-a-folder-keeps-its-own-icon-in-its-directory-file.md),
+  the Folder icons plugin, in Tags and notes): Change Icon… on a folder
+  chooses one of the icon theme's icons (its grid opens on the folder
+  icons), or a picture, kept as
+  `Icon=` in the folder's `.directory`, where Dolphin keeps it, its other
+  lines as they were; Undo puts the file back. It is drawn in every view
+  and, for Home, the user's folders and the bookmarks, in the sidebar; on
+  a server, only where thumbnails are read. Linux's alone for now. Thanks
+  to @chrizbee for it (#22, #24).
+- **Every icon picker offers none** as a row of its own above the grid,
+  whatever is typed in its filter: No icon for an action or its submenu,
+  The theme's folder in Change Icon….
+- **A dialog goes to the folder of your window**
+  ([ADR-157](docs/adr/157-a-dialog-goes-to-the-folder-of-your-window.md)):
+  in an Open or Save dialog Skwir answers for another program, Ctrl+G
+  goes to the folder of the Skwir window you used last, Back where it
+  was; with Dialogs follow your windows on (Settings › General, off by
+  default), coming back to the dialog from one of your windows takes it
+  there, unless you went to another folder, selected files or typed a
+  filter in it. Linux's, as these dialogs are. Thanks to @chrizbee for it
+  (#21, #23).
+- **On the Mac, Show in Finder from another program**
+  ([ADR-140](docs/adr/140-skwir-shows-files-for-other-programs-while-it-opens-folders.md)):
+  once Skwir is chosen as the Mac's file viewer ([the
+  guide](docs/guide.md#macos-show-in-finder)), a file revealed opens its
+  folder with it selected, files of one folder together, its name as the
+  disk spells it; an app is selected, not entered; a sandboxed program may
+  reveal files too, without Skwir becoming its documents' default.
+  Checked on GitHub's macOS 15 runners, in an app built there from the
+  source (`just macos-dev`, `just macos-reveal-check`), and by its author
+  on a Mac. A folder revealed still opens rather than being selected in
+  its parent, and macOS 27 refuses every way tried to choose a default for
+  folders. Thanks to @BleedingDev for it (#18).
+- **On the Mac, `._` files are left to macOS** where it keeps a file's
+  attributes in them
+  ([ADR-028](docs/adr/028-companion-files.md), amended): on a FAT or exFAT
+  drive, an SMB share, a FUSE or network mount, a copy, rename, move or
+  deletion leaves them to the system, which keeps them in step; copying
+  onto a FAT drive failed for every file with attributes, a download's
+  mark among them. On the Mac's own disk, a `._` file another system left
+  is carried with its file. Compiled here; its test on a FAT image is for
+  the full workflow's macOS job, which has not run yet, and no Mac has
+  tried it. Thanks to
+  @Artawower for it (#19).
+- **A film or a sound GStreamer has no plugin for** says so: "Playing
+  this needs a GStreamer plugin that is not installed: MPEG-2 Transport
+  Stream demuxer. GStreamer's bad and ugly plugin sets bring most
+  formats; skwir-full installs them." A build from the source leaves the
+  package out, Nix's names its `full` variant and `gstPlugins`, and one
+  that carries its GStreamer (Windows, macOS, the AppImage) says only what
+  it lacks. Audio and video's row on Settings › Plugins says when
+  GStreamer's bad or ugly set is missing, and what it would play ("More
+  formats: Windows Media (WMV, ASF) and others").
+- **The Linux packages by group, in three tiers**
+  ([ADR-041](docs/adr/041-pdfium-carried-and-what-each-system-brings.md),
+  amended): the same in Debian's, Fedora's and Arch's: `skwir-minimal`
+  (the program and the archive helper), `skwir-documents`, `skwir-media`,
+  `skwir-maps-models`, `skwir-remote`, `skwir-tools`, `skwir-print`,
+  `skwir-heif`, `skwir-tree-sitter`, `skwir-wasm`, `skwir-poppler` and
+  `skwir-mupdf`, held to one table (`tools/package/packages`). `skwir`
+  depends on the first nine, skwird recommended (optional on Arch);
+  `skwir-full` adds the last three and GStreamer's bad and ugly sets.
+  Skwir's own files, as
+  Arch installs them: `skwir-minimal` 125.2 MiB, `skwir` 213.2,
+  `skwir-full` 238.4. A helper missing is named by the package that
+  brings it, on Settings › Plugins and in the previews ("… not found —
+  …: skwir-documents installs it"), or by its flag in a Nix build. The
+  AUR's `skwir-bin` unpacks the release's Arch packages, each `-bin` and
+  `-git` package with its suffix (`skwir-minimal-bin`). `skwir-djvulibre`,
+  `skwir-mermaid` and `skwir-math` stay as empty packages depending on
+  `skwir-documents` (Debian and Ubuntu all three, Arch the last two), so
+  that an update removes nothing; Fedora's `dnf upgrade` replaces them.
+  On Debian 13, a plain `apt upgrade` keeps Skwir back where GVfs's
+  backends are not installed yet (Debian's `gvfs-backends` recommends a
+  `wsdd` Debian 13 lacks): `sudo apt full-upgrade` updates it, removing
+  nothing. An AUR helper updates in one go; yay shows pacman's file
+  conflicts before it succeeds. Each tier installed, and 0.7.2's packages
+  updated, in Debian 13's, Ubuntu 24.04's, Fedora 44's and Arch's roots
+  (`just package-try`: `apt-get full-upgrade`, `dnf upgrade`, one `pacman
+  -U`, nothing removed). The AppImage, the tarball,
+  Windows' and the Mac's builds are one bundle each, as before. Thanks to
+  @l7v2uj, whose question started it (#15).
+- **Nix**
+  ([ADR-124](docs/adr/124-the-nix-package-in-nixpkgs-manner.md),
+  amended): a flag a package (`withDocuments`, `withMapsModels`,
+  `withRemote`, `withTools`, `withPrint`, `withTreeSitter` and `withWasm`
+  new, the engines' flags following `withDocuments`); `default` is the
+  `skwir` tier, `minimal` the program and its archives, `full`
+  everything.
+- **Operations**: the work Activity shows is called an operation (Cancel
+  all operations, An operation needs an answer); what one runs keeps the
+  word action. Activity's strip says "working…" for one that cannot tell
+  how far it went, not 0%.
+- **A program not installed** says so where it is started (an
+  application, Run Command, a custom action): "exo-open is not installed",
+  not the words of a file gone.
+- **On the Mac** (compiled only): a terminal runs a command from a script
+  it opens (Terminal, or `$TERMINAL`), and Skwir waits for its end:
+  custom actions, Run Command and applications that ask for a terminal;
+  a program found installed (Homebrew's) is the one started.
+- **On Windows** (compiled only): a custom action in a terminal runs in a
+  console of its own, closed with its program or kept open through
+  PowerShell, which Wine lacks, so it never ran.
+- **Dependencies** updated within their ranges (zip 9.9.0, plist 1.10.5,
+  mail-parser 1.0.3 among them); the packages' notices made again.
+
 ## 0.7.2 (2026-11-27)
 
 Skwir 0.7.2 brings skwird 0.3.0, and opens servers and devices once they

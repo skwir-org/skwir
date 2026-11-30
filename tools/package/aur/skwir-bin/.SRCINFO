@@ -1,40 +1,40 @@
 pkgbase = skwir-bin
 	pkgdesc = An augmented file manager, for humans and agents (the release build)
-	pkgver = 0.7.2
+	pkgver = 0.8.0
 	pkgrel = 1
 	url = https://skwir.org
 	arch = x86_64
 	license = Apache-2.0
-	noextract = skwir-minimal-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-documents-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-media-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-maps-models-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-remote-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-tools-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-print-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-heif-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-tree-sitter-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-wasm-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-poppler-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-mupdf-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-0.7.2-1-x86_64.pkg.tar.zst
-	noextract = skwir-full-0.7.2-1-x86_64.pkg.tar.zst
+	noextract = skwir-minimal-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-documents-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-media-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-maps-models-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-remote-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-tools-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-print-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-heif-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-tree-sitter-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-wasm-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-poppler-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-mupdf-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-0.8.0-1-x86_64.pkg.tar.zst
+	noextract = skwir-full-0.8.0-1-x86_64.pkg.tar.zst
 	options = !strip
 	options = !debug
-	source = skwir-minimal-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-minimal-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-documents-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-documents-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-media-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-media-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-maps-models-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-maps-models-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-remote-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-remote-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-tools-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-tools-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-print-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-print-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-heif-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-heif-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-tree-sitter-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-tree-sitter-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-wasm-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-wasm-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-poppler-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-poppler-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-mupdf-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-mupdf-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-0.7.2-1-x86_64.pkg.tar.zst
-	source = skwir-full-0.7.2-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.7.2/skwir-full-0.7.2-1-x86_64.pkg.tar.zst
+	source = skwir-minimal-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-minimal-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-documents-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-documents-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-media-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-media-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-maps-models-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-maps-models-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-remote-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-remote-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-tools-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-tools-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-print-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-print-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-heif-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-heif-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-tree-sitter-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-tree-sitter-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-wasm-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-wasm-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-poppler-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-poppler-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-mupdf-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-mupdf-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-0.8.0-1-x86_64.pkg.tar.zst
+	source = skwir-full-0.8.0-1-x86_64.pkg.tar.zst::https://github.com/skwir-org/skwir/releases/download/v0.8.0/skwir-full-0.8.0-1-x86_64.pkg.tar.zst
 	sha256sums = SKIP
 	sha256sums = SKIP
 	sha256sums = SKIP
@@ -70,7 +70,7 @@ pkgname = skwir-minimal-bin
 	optdepends = udisks2: unmounting volumes from the sidebar
 	optdepends = inter-font: skwir's own interface font, when chosen
 	optdepends = ttf-jetbrains-mono: skwir's own code font, when chosen
-	provides = skwir-minimal=0.7.2
+	provides = skwir-minimal=0.8.0
 	conflicts = skwir-minimal
 
 pkgname = skwir-documents-bin
@@ -86,7 +86,7 @@ pkgname = skwir-documents-bin
 	depends = djvulibre
 	optdepends = libreoffice-fresh: office documents shown as pages
 	optdepends = pandoc-cli: text documents read by Pandoc
-	provides = skwir-documents=0.7.2
+	provides = skwir-documents=0.8.0
 	conflicts = skwir-documents
 	conflicts = skwir-mermaid<0.7.3
 	conflicts = skwir-math<0.7.3
@@ -103,7 +103,7 @@ pkgname = skwir-media-bin
 	depends = gst-libav
 	optdepends = gst-plugins-bad: more audio and video formats
 	optdepends = gst-plugins-ugly: more audio and video formats
-	provides = skwir-media=0.7.2
+	provides = skwir-media=0.8.0
 	conflicts = skwir-media
 
 pkgname = skwir-maps-models-bin
@@ -114,7 +114,7 @@ pkgname = skwir-maps-models-bin
 	depends = libgcc
 	depends = glibc
 	optdepends = perl-image-exiftool: writing and removing pictures locations
-	provides = skwir-maps-models=0.7.2
+	provides = skwir-maps-models=0.8.0
 	conflicts = skwir-maps-models
 
 pkgname = skwir-remote-bin
@@ -135,7 +135,7 @@ pkgname = skwir-remote-bin
 	optdepends = rsync: copies to and from sftp servers in batches
 	optdepends = avahi: servers nearby, a NAS or a Mac
 	optdepends = wsdd: Windows PCs nearby
-	provides = skwir-remote=0.7.2
+	provides = skwir-remote=0.8.0
 	conflicts = skwir-remote
 
 pkgname = skwir-tools-bin
@@ -144,7 +144,7 @@ pkgname = skwir-tools-bin
 	depends = skwir-print-bin
 	depends = libgcc
 	depends = glibc
-	provides = skwir-tools=0.7.2
+	provides = skwir-tools=0.8.0
 	conflicts = skwir-tools
 
 pkgname = skwir-print-bin
@@ -152,7 +152,7 @@ pkgname = skwir-print-bin
 	depends = skwir-minimal-bin
 	depends = libgcc
 	depends = glibc
-	provides = skwir-print=0.7.2
+	provides = skwir-print=0.8.0
 	conflicts = skwir-print
 
 pkgname = skwir-heif-bin
@@ -161,7 +161,7 @@ pkgname = skwir-heif-bin
 	depends = libgcc
 	depends = glibc
 	depends = libheif
-	provides = skwir-heif=0.7.2
+	provides = skwir-heif=0.8.0
 	conflicts = skwir-heif
 
 pkgname = skwir-tree-sitter-bin
@@ -169,7 +169,7 @@ pkgname = skwir-tree-sitter-bin
 	depends = skwir-minimal-bin
 	depends = libgcc
 	depends = glibc
-	provides = skwir-tree-sitter=0.7.2
+	provides = skwir-tree-sitter=0.8.0
 	conflicts = skwir-tree-sitter
 
 pkgname = skwir-wasm-bin
@@ -177,7 +177,7 @@ pkgname = skwir-wasm-bin
 	depends = skwir-minimal-bin
 	depends = libgcc
 	depends = glibc
-	provides = skwir-wasm=0.7.2
+	provides = skwir-wasm=0.8.0
 	conflicts = skwir-wasm
 
 pkgname = skwir-poppler-bin
@@ -189,7 +189,7 @@ pkgname = skwir-poppler-bin
 	depends = poppler-glib
 	depends = cairo
 	depends = glib2
-	provides = skwir-poppler=0.7.2
+	provides = skwir-poppler=0.8.0
 	conflicts = skwir-poppler
 
 pkgname = skwir-mupdf-bin
@@ -198,7 +198,7 @@ pkgname = skwir-mupdf-bin
 	depends = skwir-minimal-bin
 	depends = libgcc
 	depends = glibc
-	provides = skwir-mupdf=0.7.2
+	provides = skwir-mupdf=0.8.0
 	conflicts = skwir-mupdf
 
 pkgname = skwir-bin
@@ -213,7 +213,7 @@ pkgname = skwir-bin
 	depends = skwir-tree-sitter-bin
 	optdepends = skwird: name searches answered from an index kept current
 	optdepends = skwir-full-bin: the other PDF engines, WebAssembly plugins, more audio and video formats
-	provides = skwir=0.7.2
+	provides = skwir=0.8.0
 	conflicts = skwir
 
 pkgname = skwir-full-bin
@@ -225,5 +225,5 @@ pkgname = skwir-full-bin
 	depends = gst-plugins-bad
 	depends = gst-plugins-ugly
 	optdepends = skwird: name searches answered from an index kept current
-	provides = skwir-full=0.7.2
+	provides = skwir-full=0.8.0
 	conflicts = skwir-full
