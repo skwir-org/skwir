@@ -2979,10 +2979,9 @@ pub fn flush_remembered(
     if shell.unsaved.is_empty() || shell.app.settings.save_status().1 == SaveState::Saving {
         return;
     }
-    let changes: serde_json::Map<String, serde_json::Value> = std::mem::take(&mut shell.unsaved)
+    let changes: std::collections::BTreeMap<String, String> = std::mem::take(&mut shell.unsaved)
         .into_iter()
         .filter(|(key, value)| shell.app.settings.text(key).as_ref() != Some(value))
-        .map(|(key, value)| (key, value.into()))
         .collect();
     if changes.is_empty() {
         return;
@@ -2991,6 +2990,17 @@ pub fn flush_remembered(
         "settings.apply",
         &serde_json::json!({ "changes": changes }),
     )) {
+        // A save begun since it looked (a record kept once Settings
+        // closed): sent again once that one ends, never refused by it.
+        if error
+            .downcast_ref::<skwir_core::settings::SaveBusy>()
+            .is_some()
+        {
+            for (key, value) in changes {
+                shell.unsaved.entry(key).or_insert(value);
+            }
+            return;
+        }
         shell.set_status(Words::of_error(error), true, cx);
     }
 }
@@ -4676,6 +4686,17 @@ impl SettingsView {
             Ok(_) => {
                 if preview_sent(|key| changes.contains_key(key), None) {
                     self.app.wake();
+                }
+            }
+            // A save begun since it looked (a record kept once Settings
+            // closed): sent again once that one ends, never refused by it.
+            Err(error)
+                if error
+                    .downcast_ref::<skwir_core::settings::SaveBusy>()
+                    .is_some() =>
+            {
+                for (key, value) in changes {
+                    self.queue.entry(key).or_insert(value);
                 }
             }
             Err(error) => {

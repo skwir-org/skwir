@@ -2941,6 +2941,23 @@ fn check_save(app: &crate::App, changes: &BTreeMap<String, String>) -> anyhow::R
     crate::exclusions::refuse_exposure(&app.settings, &read)
 }
 
+/// Why a save was not begun: another runs. Typed, so that who queued the
+/// changes it carried (the window's, the dialog's) puts them back, to send
+/// once that one ends, never by matching what it says.
+#[derive(Clone, Copy, Debug)]
+pub struct SaveBusy;
+
+impl std::fmt::Display for SaveBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(
+            &crate::words!(settings_saving_already = "settings are already being saved"),
+            f,
+        )
+    }
+}
+
+impl std::error::Error for SaveBusy {}
+
 /// The one save of `settings.apply`'s that may run, claimed: the settings'
 /// state says Saving, under a new id, until it ends, saved, failed, or
 /// dropped unrun (a failure then), or is given back unused; who waits for
@@ -2963,8 +2980,8 @@ impl SaveTurn {
         Self::claim(app, Some(timeout))
     }
 
-    /// Claim the next save: refused while one runs, or once it ends where
-    /// `wait` says how long to wait for it.
+    /// Claim the next save: refused while one runs ([`SaveBusy`]), or once
+    /// it ends where `wait` says how long to wait for it.
     fn claim(app: &crate::App, wait: Option<std::time::Duration>) -> anyhow::Result<Self> {
         let (saved, mut status) = (&app.settings.saved, app.settings.status.lock());
         if let Some(wait) = wait {
@@ -2980,10 +2997,9 @@ impl SaveTurn {
                 }
             }
         }
-        anyhow::ensure!(
-            status.1 != SaveState::Saving,
-            crate::words!(settings_saving_already = "settings are already being saved")
-        );
+        if status.1 == SaveState::Saving {
+            return Err(anyhow::Error::new(SaveBusy));
+        }
         status.0 += 1;
         status.1 = SaveState::Saving;
         let id = status.0;

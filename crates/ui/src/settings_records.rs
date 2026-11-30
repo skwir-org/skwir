@@ -3573,9 +3573,14 @@ mod tests {
     /// An App of the test's own, with a list of servers whose records hold
     /// a name, a secret and a port from 1 to 9.
     fn app_with_servers() -> (tempfile::TempDir, std::sync::Arc<skwir_core::App>) {
-        use skwir_core::settings::{RecordField, SettingSpec};
         let tmp = tempfile::tempdir().unwrap();
         let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        declare_servers(&app);
+        (tmp, app)
+    }
+
+    fn declare_servers(app: &skwir_core::App) {
+        use skwir_core::settings::{RecordField, SettingSpec};
         let said = Words::as_written;
         app.settings.declare(SettingSpec::records(
             "test.servers",
@@ -3588,7 +3593,6 @@ mod tests {
                 RecordField::integer("port", said("Port"), said(""), (1, 9)),
             ],
         ));
-        (tmp, app)
     }
 
     fn server(id: &str, name: &str, port: &str) -> Record {
@@ -3685,5 +3689,44 @@ mod tests {
             KeptClosed::NotKept(Undo::Forget, None)
         ));
         assert_eq!(names(&app), ["One"]);
+    }
+
+    /// A Save kept once Settings was closed whose save then fails (a
+    /// folder the settings cannot be written in, CO-1) is not kept, and
+    /// says why: an edited record's secrets given back, a new one's
+    /// forgotten, the list as it was.
+    #[cfg(unix)]
+    #[test]
+    fn a_record_whose_save_fails_after_settings_closed_is_not_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("config");
+        std::fs::create_dir(&folder).unwrap();
+        let mut config = skwir_core::app::AppConfig::ephemeral(tmp.path().join("cache"));
+        config.settings_path = Some(folder.join("settings.toml"));
+        let app = skwir_core::App::new(config).unwrap();
+        declare_servers(&app);
+        let spec = app.settings.spec("test.servers").unwrap();
+        let ended = |new: bool, id: &str, name: &str| {
+            save_closed(&app, &spec, new, &server(id, name, "4"), Ok(Held::new()))
+        };
+        assert!(matches!(ended(true, "n1", "One"), KeptClosed::Saved));
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let edited = ended(false, "n1", "One edited");
+        let added = ended(true, "n2", "Two");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            matches!(edited, KeptClosed::NotKept(Undo::GiveBack(_), Some(_))),
+            "an edit's secrets given back, said why"
+        );
+        assert!(
+            matches!(added, KeptClosed::NotKept(Undo::Forget, Some(_))),
+            "a new one's forgotten, said why"
+        );
+        assert_eq!(names(&app), ["One"]);
+        assert!(matches!(
+            app.settings.save_status().1,
+            skwir_core::settings::SaveState::Failed(_)
+        ));
     }
 }

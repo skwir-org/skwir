@@ -13,7 +13,7 @@ use skwir_core::{
     app::AppConfig,
     command::{Invocation, Outcome},
     plugin::Plugin,
-    settings::{SaveState, SaveTurn, SettingSpec, Settings},
+    settings::{SaveBusy, SaveState, SaveTurn, SettingSpec, Settings},
     words::Words,
 };
 
@@ -304,6 +304,7 @@ fn a_save_s_turn_is_claimed_as_the_save_running_ends() {
         })
     };
     let refused = still.recv_timeout(WAIT).unwrap().expect("running still");
+    assert!(refused.downcast_ref::<SaveBusy>().is_some(), "{refused}");
     assert!(
         refused.to_string().contains("already being saved"),
         "{refused}"
@@ -314,8 +315,10 @@ fn a_save_s_turn_is_claimed_as_the_save_running_ends() {
     assert!(let_go.elapsed() < WAIT / 2, "claimed as it ended");
     assert_eq!(turn_id, id.as_u64().unwrap() + 1);
     assert_eq!(status, (turn_id, SaveState::Saving), "the turn's");
-    // No other save while the turn is claimed.
-    assert!(app.dispatch(&apply("false")).is_err());
+    // No other save while the turn is claimed: refused as busy, which the
+    // window's queues take to send their changes again.
+    let busy = app.dispatch(&apply("false")).unwrap_err();
+    assert!(busy.downcast_ref::<SaveBusy>().is_some(), "{busy}");
     save.send(()).unwrap();
     // Its own save holds its callback too.
     saving.recv_timeout(WAIT).unwrap();
