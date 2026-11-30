@@ -394,8 +394,10 @@ assets = []
 # DjVuLibre or MuPDF (the FSF's texts, tools/package/licenses). The
 # packages named apart before (skwir-djvulibre, skwir-mermaid,
 # skwir-math) are obsoleted by skwir-documents, which holds their files;
-# files skwir's own held move with its update, which the transaction
-# brings with them.
+# each package holding a file skwir's own held up to 0.7.2 conflicts with
+# that skwir, as Debian's break it, so that installing one beside it
+# (`dnf install skwir-full`) updates skwir in the same transaction rather
+# than failing on the file both hold.
 [package.metadata.generate-rpm]
 license = "Apache-2.0"
 url = "https://skwir.org"
@@ -462,6 +464,7 @@ post_uninstall_script = "if [ -L /usr/bin/skw ] && [ ! -e /usr/bin/skw ] && [ \"
 # Beside what the programs link (auto-req), what skwir opens at run time:
 # the Vulkan loader and fontconfig.
 requires = { vulkan-loader = "*", fontconfig = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = { mesa-vulkan-drivers = "*", bubblewrap = "*", udisks2 = "*" }
 suggests = { skwir = "*", ImageMagick = "*", ffmpeg-free = "*", plocate = "*" }
 
@@ -482,6 +485,7 @@ assets = [
     { source = "../../tools/package/licenses/GPL-3.0", dest = "/usr/share/licenses/skwir-documents/GPL-3.0", mode = "644" },
 ]
 requires = { skwir-minimal = "*", skwir-print = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = { poppler-utils = "*", libreoffice-writer = "*", libreoffice-calc = "*", libreoffice-impress = "*", pandoc = "*" }
 obsoletes = { skwir-djvulibre = "< 0.7.3", skwir-mermaid = "< 0.7.3", skwir-math = "< 0.7.3" }
@@ -509,6 +513,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-maps-models/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-maps-models/THIRD-PARTY-NOTICES", mode = "644" },
 ]
 requires = { skwir-minimal = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = { perl-Image-ExifTool = "*" }
 
@@ -522,6 +527,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-remote/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-remote/THIRD-PARTY-NOTICES", mode = "644" },
 ]
 requires = { skwir-minimal = "*", fuse3 = "*", fuse-sshfs = "*", gvfs-fuse = "*", gvfs-smb = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 # Remote folders, as Debian's suggests say.
 suggests = { rclone = "*", gvfs-mtp = "*", gvfs-gphoto2 = "*", gvfs-afc = "*", gvfs-nfs = "*", gvfs-afp = "*", kio-fuse = "*", rsync = "*", avahi = "*", wsdd = "*" }
@@ -536,6 +542,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tools/THIRD-PARTY-NOTICES", mode = "644" },
 ]
 requires = { skwir-minimal = "*", skwir-print = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
 
@@ -549,6 +556,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-print/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-print/THIRD-PARTY-NOTICES", mode = "644" },
 ]
 requires = { skwir-minimal = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
 
@@ -575,6 +583,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-tree-sitter/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tree-sitter/THIRD-PARTY-NOTICES", mode = "644" },
 ]
 requires = { skwir-minimal = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
 
@@ -588,6 +597,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-wasm/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-wasm/THIRD-PARTY-NOTICES", mode = "644" },
 ]
 requires = { skwir-minimal = "*" }
+conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
 

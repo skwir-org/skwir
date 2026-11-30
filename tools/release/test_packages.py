@@ -35,6 +35,11 @@ def relation(text):
     return [item.split()[0] for item in text.split(",") if item.strip() and item.strip() != "$auto"]
 
 
+def relation_items(text):
+    """A Debian relation field's items, as written (`b (>= 1)`)."""
+    return [item.strip() for item in text.split(",") if item.strip()]
+
+
 def metadata(key):
     """{package: its config} of a format in Cargo.toml's metadata: the
     base by its name (the crate's), each variant by its key."""
@@ -123,6 +128,26 @@ class Formats(unittest.TestCase):
         body = bash(f"declare -f package_{name}")
         match = re.search(r"\bdepends=\(([^)]*)\)", body)
         return [word.strip("'\"") for word in match[1].split()] if match else []
+
+    def test_the_packages_that_took_skwir_s_files_update_it(self):
+        # Those holding a file skwir's own held before the split break that
+        # skwir in Debian's and conflict with it in Fedora's, up to the same
+        # version: installing one beside it updates skwir in the same
+        # transaction, rather than failing on the file both hold.
+        deb = metadata("deb")
+        broken = {}
+        for name, config in deb.items():
+            for item in config.get("breaks", "").split(","):
+                if match := re.fullmatch(r"\s*skwir \(<< (\S+)~\)\s*", item):
+                    broken[name] = match[1]
+        conflicting = {name: config["conflicts"]["skwir"]
+                       for name, config in metadata("generate-rpm").items()
+                       if "skwir" in config.get("conflicts", {})}
+        self.assertIn("skwir-minimal", broken, "the program moved")
+        self.assertEqual(conflicting, {name: f"< {version}" for name, version in broken.items()})
+        for name, version in broken.items():
+            with self.subTest(name):
+                self.assertIn(f"skwir (<< {version}~)", relation_items(deb[name]["replaces"]))
 
     def test_each_arch_package_keeps_its_licences_by_its_name(self):
         for name in packages.names():
