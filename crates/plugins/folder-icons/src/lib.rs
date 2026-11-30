@@ -267,8 +267,12 @@ fn choose(a: ChooseArgs, app: &App) -> anyhow::Result<Outcome> {
     let refs = app.targets(a.pane, a.entries)?;
     let weak = app.weak();
     let cancel = app.lifetime().child();
-    // The form reads the folder's icon now: in the folder's lane, as a
-    // folder on a server that stopped answering waits for good (ADR-077).
+    // The folder's icon, which the form shows first, is read in the
+    // folder's lane, as a folder on a server that stopped answering waits
+    // for good (ADR-077). The answer is waited for on the shared pool: a
+    // form stays open as long as the user likes, and held in a server's
+    // lane it would take one of the few jobs that lane runs at once
+    // (`scheduler::LANE_RUNS`) from everything else asked of the server.
     let lane = refs
         .first()
         .map_or(skwir_core::scheduler::Lane::SHARED, |r| {
@@ -281,17 +285,30 @@ fn choose(a: ChooseArgs, app: &App) -> anyhow::Result<Outcome> {
         cancel.clone(),
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let Some(chosen) = ask(&app, &refs, &cancel) else {
-                return;
+            let now = match refs.as_slice() {
+                [one] => directory::read(&one.path),
+                _ => None,
             };
-            if !app.plugins.is_enabled(ID) {
-                return;
-            }
-            let icon = match &chosen {
-                Chosen::Theme => None,
-                Chosen::Icon(icon) => Some(icon.as_str()),
-            };
-            app.apply_whole(plan_for(refs, icon));
+            let weak = app.weak();
+            app.scheduler.spawn(
+                skwir_core::scheduler::Priority::Visible,
+                "folder_icons.choose_form",
+                cancel.clone(),
+                move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let Some(chosen) = ask(&app, &refs, now.as_deref(), &cancel) else {
+                        return;
+                    };
+                    if !app.plugins.is_enabled(ID) {
+                        return;
+                    }
+                    let icon = match &chosen {
+                        Chosen::Theme => None,
+                        Chosen::Icon(icon) => Some(icon.as_str()),
+                    };
+                    app.apply_whole(plan_for(refs, icon));
+                },
+            );
         },
     );
     Ok(Outcome::Done)
@@ -305,14 +322,16 @@ enum Chosen {
     Icon(String),
 }
 
-/// Which icon the user chose for `refs`: `None` for no answer. Waits for
-/// the form: on a worker.
-fn ask(app: &App, refs: &[EntryRef], cancel: &skwir_core::CancelToken) -> Option<Chosen> {
-    let now = match refs {
-        [one] => directory::read(&one.path),
-        _ => None,
-    };
-    let picture_now = now.as_deref().filter(|n| Path::new(n).is_absolute());
+/// Which icon the user chose for `refs`, whose icon is `now` (read for one
+/// folder alone): `None` for no answer. Waits for the form: on a worker of
+/// the shared pool, never a server's lane (`choose`).
+fn ask(
+    app: &App,
+    refs: &[EntryRef],
+    now: Option<&str>,
+    cancel: &skwir_core::CancelToken,
+) -> Option<Chosen> {
+    let picture_now = now.filter(|n| Path::new(n).is_absolute());
     let title = match refs {
         [one] => words!(
             folder_icons_form_title_one = "Icon of { $name }",
@@ -341,7 +360,7 @@ fn ask(app: &App, refs: &[EntryRef], cancel: &skwir_core::CancelToken) -> Option
             "Said under the icon's button: a folder with no icon chosen is drawn as every folder."
     ))
     .filtered("folder");
-    if let Some(now) = now.as_deref().filter(|_| picture_now.is_none()) {
+    if let Some(now) = now.filter(|_| picture_now.is_none()) {
         icon = icon.value(Icon::Theme(now.to_owned()).named());
     }
     let mut picture = Field::text(
@@ -741,5 +760,70 @@ mod tests {
         assert!(dir.path().join(directory::FILE).exists());
         undo.apply(&ctx).unwrap();
         assert!(!dir.path().join(directory::FILE).exists());
+    }
+
+    /// Change Icon… opens on the folder's icon, read before the form is
+    /// asked (in the folder's lane), and the icon chosen in the form is
+    /// given to the folder once answered (the wait for it on the shared
+    /// pool, `choose`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn change_icon_opens_on_the_icon_and_gives_the_one_chosen() {
+        use std::time::{Duration, Instant};
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        app.plugins.add(Arc::new(FolderIconsPlugin), &app);
+        app.set_window_shown();
+        let folder = tmp.path().join("l'été au lac");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(
+            folder.join(directory::FILE),
+            "[Desktop Entry]\nIcon=folder-music\n\n[Dolphin]\nViewMode=1\n",
+        )
+        .unwrap();
+        let choose = Invocation::new("folder_icons.choose").with(
+            "entries",
+            [EntryArg::from(EntryRef::from_path(&folder).unwrap())],
+        );
+        app.dispatch(&choose).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let asked = loop {
+            app.pump();
+            if let Some(asked) = app.take_forms().pop() {
+                break asked;
+            }
+            assert!(Instant::now() < deadline, "no form was asked");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let field = |key: &str| {
+            asked
+                .form
+                .fields
+                .iter()
+                .find(|field| field.key == key)
+                .unwrap_or_else(|| panic!("no field {key}"))
+                .value
+                .clone()
+        };
+        assert_eq!(
+            field(ICON_FIELD),
+            Icon::Theme("folder-music".into()).named(),
+            "it opens on the folder's icon"
+        );
+        assert_eq!(field(PATH_FIELD), "", "no picture");
+        let mut values = skwir_core::form::Values::default();
+        values.set(ICON_FIELD, Icon::Theme("folder-git".into()).named());
+        values.set(PATH_FIELD, "");
+        assert!(app.answer_form(asked.id, Some(Answer::Accepted(values))));
+        while directory::read(&folder).as_deref() != Some("folder-git") || app.executor.is_busy() {
+            assert!(Instant::now() < deadline, "the icon chosen was not given");
+            app.pump();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let kept = std::fs::read_to_string(folder.join(directory::FILE)).unwrap();
+        assert!(kept.contains("[Dolphin]\nViewMode=1"), "{kept}");
     }
 }
