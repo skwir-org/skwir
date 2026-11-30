@@ -325,7 +325,19 @@ features.
       from the metadata and the PKGBUILD as before.
     - `apt-get upgrade` (without `--with-new-pkgs`) still keeps skwir
       back for everyone, since `skwir` now depends on packages not yet
-      installed: the README says `apt upgrade`.
+      installed.
+    - **Debian's update is `full-upgrade`** (found in Debian's root the
+      same night). `skwir-remote` depends on `gvfs-backends`, which
+      0.7.2's `skwir` only suggested: it is new where GVfs's backends
+      were not installed (KDE, a minimal system), and Debian 13's
+      recommends a `wsdd` Debian 13 lacks (only `wsdd2`). apt's
+      `upgrade` keeps a new package whose recommends cannot be met, and
+      with it `skwir-remote`, `skwir` and every package of the update;
+      `full-upgrade` installs it and, the merged packages being updated
+      rather than taken out, removes nothing. The README says
+      `full-upgrade`, and why plain `upgrade` may keep Skwir back; where
+      GVfs's backends are installed (GNOME), `upgrade` updates it too.
+      `skwir-remote`'s dependency is the user's to settle.
     - **Fedora's packages that took a file of skwir 0.7.2** (the eight
       Debian's break it) conflict with `skwir < 0.7.3`. Installing one
       beside 0.7.2 (`dnf install skwir-full`, whose `skwir` the old one
@@ -339,10 +351,11 @@ features.
       `skwir-bin` is the release's own build and keeps the plain names,
       which its packages provide.
     - **`just package-try`** now updates as users do: Debian and Ubuntu
-      with `apt upgrade`, Fedora with `dnf upgrade`, Arch with one
-      `pacman -U --noconfirm` of the base's packages that are installed
-      and of what they need of it. It then checks that every skwir
-      package installed is the tree's version (none kept back), that the
+      with `apt full-upgrade`, checked to remove nothing (every package
+      installed before is installed after), Fedora with `dnf upgrade`,
+      Arch with one `pacman -U --noconfirm` of the base's packages that
+      are installed and of what they need of it. It then checks that every
+      skwir package installed is the tree's version (none kept back), that the
       merged ones were updated to the empty ones (Debian, Arch) or
       obsoleted (Fedora), removes the empty ones, and checks the root as
       `skwir`.

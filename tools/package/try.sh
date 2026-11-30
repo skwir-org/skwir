@@ -301,7 +301,8 @@ fi
 # most do, nothing removed and no question answered: the old packages
 # installed from the release's files, then
 # - Debian and Ubuntu: the new ones in a repository of the root's own,
-#   and apt's `upgrade`, which installs what is new but removes nothing;
+#   and apt's `full-upgrade` (what the README says), checked to remove
+#   nothing: every package installed before is installed after;
 # - Fedora: the same with dnf's `upgrade`;
 # - Arch: as an AUR helper updates what the AUR built, one `pacman -U` of
 #   the base's packages that are installed and of what they need of it,
@@ -361,10 +362,27 @@ else
     echo "== $distribution: updating from $previous's$had"
     case "$distribution" in
     debian | ubuntu)
+        # `full-upgrade`, not `upgrade`: skwir-remote depends on
+        # gvfs-backends, new where GVfs's backends were not installed (KDE,
+        # a minimal system), and Debian 13's recommends a wsdd it lacks.
+        # `upgrade` keeps a new package whose recommends cannot be met, and
+        # with it skwir-remote, skwir and every package of the update
+        # ("Not upgrading"). `full-upgrade` installs it; that it removes
+        # nothing (the merged packages updated, not taken out) is checked
+        # here, with what was installed before and after.
+        # shellcheck disable=SC2016 # expanded in the root
         enter "$update" 0 sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q /package/old/*.deb apt-utils &&
+            dpkg-query -W -f="\${db:Status-Status} \${Package}\n" | sed -n "s/^installed //p" | LC_ALL=C sort > /package/before &&
             cd /package/new && apt-ftparchive packages . > Packages &&
             echo "deb [trusted=yes] file:/package/new ./" > /etc/apt/sources.list.d/skwir-new.list &&
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt upgrade -y -q' >/dev/null
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y -q &&
+            dpkg-query -W -f="\${db:Status-Status} \${Package}\n" | sed -n "s/^installed //p" | LC_ALL=C sort > /package/after' >/dev/null
+        removed="$(LC_ALL=C comm -23 "$update/package/before" "$update/package/after" | tr '\n' ' ')"
+        if [ -n "$removed" ]; then
+            echo "$distribution: the update removed $removed" >&2
+            exit 1
+        fi
+        echo "ok: $distribution: the update removed nothing"
         ;;
     fedora)
         enter "$update" 0 sh -c 'dnf -y -q install /package/old/*.rpm createrepo_c &&
@@ -433,7 +451,7 @@ else
             fi
             echo "ok: fedora: $package obsoleted by the update"
         elif ! enter "$update" 0 sh -c "$installed"; then
-            echo "$distribution: $package removed by the update, which removes nothing" >&2
+            echo "$distribution: $package removed by the update, not updated to the empty one" >&2
             exit 1
         elif held="$(enter "$update" 0 sh -c "$files")" && [ -n "$held" ]; then
             echo "$distribution: $package, updated, still holds: $held" >&2

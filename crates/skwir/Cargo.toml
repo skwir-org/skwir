@@ -150,9 +150,10 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # before 0.7.3, the first that can be split (0.7.3~ sorts before any
 # 0.7.3 and after every 0.7.2), so that apt updates them as it brings
 # these in. The three merged into skwir-documents (tools/package/packages'
-# `merged`) are made again, empty, depending on it: apt's `upgrade`, which
-# removes nothing, updates them to these and brings skwir-documents,
-# rather than keeping skwir back. Built while the workspace's version is
+# `merged`) are made again, empty, depending on it: an update that
+# removes nothing (apt's `full-upgrade` here, which the README says)
+# updates them to these and brings skwir-documents, rather than taking
+# them out or keeping skwir back. Built while the workspace's version is
 # still 0.7.2, before docs/RELEASING.md's step 1 sets the next, the
 # `skwir` tier breaks itself and cannot be installed: `just package-try`
 # wants that step taken.
@@ -388,7 +389,7 @@ assets = []
 # The packages merged into skwir-documents (tools/package/packages'
 # `merged`), made again with nothing in them but their copyright: each
 # depends on skwir-documents, which breaks and replaces the versions
-# before the merge, so that `apt upgrade` updates them to these and brings
+# before the merge, so that apt's update updates them to these and brings
 # it. Once skwir is updated they can be removed.
 [package.metadata.deb.variants.skwir-djvulibre]
 name = "skwir-djvulibre"

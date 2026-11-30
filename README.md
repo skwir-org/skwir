@@ -128,8 +128,11 @@ that had them (0.7.2 and before) is updated to these, which bring
 `skwir-documents` in their place, and they can be removed afterwards. The
 first line above installs them too, on a system that never had them: remove
 them afterwards (`sudo apt remove skwir-djvulibre skwir-mermaid skwir-math`).
-Update with `sudo apt upgrade`: `apt-get upgrade` installs no new package,
-and so keeps skwir back.
+Update with `sudo apt full-upgrade`, which removes nothing here. Plain `apt
+upgrade` may keep Skwir back on Debian 13 where GVfs's backends are not
+installed yet, as Debian's `gvfs-backends`, which `skwir-remote` needs,
+recommends a `wsdd` Debian 13 lacks; `apt-get upgrade` installs no new
+package, and keeps it back too.
 
 ### Fedora 44
 
