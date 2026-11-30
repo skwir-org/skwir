@@ -58,6 +58,12 @@ fn resolved() -> &'static Mutex<Option<String>> {
 /// itself, never the cache.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// How many times the theme in use was chosen anew (`choose_theme`): what
+/// was found by name before it may name another file now. No I/O.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::SeqCst)
+}
+
 /// Use `theme` (a folder's name, `breeze`), or the desktop's when `None`:
 /// the icon theme setting. What was looked up is forgotten, so the next
 /// lookups read the new theme. No I/O: callable while drawing.

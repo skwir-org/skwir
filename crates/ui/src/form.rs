@@ -482,18 +482,17 @@ impl FormState {
     /// What the icon fields name, for the window to find their pictures
     /// as a frame begins (`Shell::named_icons`): what each holds, and what
     /// none comes to where it is drawn (`Field::unset`).
-    pub(crate) fn icon_values(&self) -> Vec<String> {
+    pub(crate) fn icon_values(&self) -> impl Iterator<Item = &str> {
         self.form
             .fields
             .iter()
             .zip(&self.controls)
             .filter_map(|(field, control)| match control {
-                Control::Icon { value, .. } if !value.is_empty() => Some(value.clone()),
-                Control::Icon { .. } => field.unset.as_ref().map(|unset| unset.icon.clone()),
+                Control::Icon { value, .. } if !value.is_empty() => Some(value.as_str()),
+                Control::Icon { .. } => field.unset.as_ref().map(|unset| unset.icon.as_str()),
                 _ => None,
             })
             .filter(|named| !named.is_empty())
-            .collect()
     }
 
     /// The fields drawn, in order: shown (`shows`), and while the form

@@ -571,6 +571,9 @@ pub struct Shell {
     /// draw while holding the window, and a theme's icon is asked of a
     /// worker the first time.
     pub named_icons: HashMap<String, crate::icons::Named>,
+    /// What `named_icons` was found for (the names asked, the icon theme),
+    /// once nothing it names is still on its way: kept until that changes.
+    named_icons_settled: Option<u64>,
     pub type_names: crate::typenames::TypeNames,
     /// Switches of the settings, resolved when their revision changes.
     pub prefs: Preferences,
@@ -1028,6 +1031,7 @@ impl Shell {
             thumbs: ThumbCache::default(),
             icons: IconCache::default(),
             named_icons: HashMap::new(),
+            named_icons_settled: None,
             type_names: crate::typenames::TypeNames::default(),
             prefs: Preferences::default(),
             unsaved: std::collections::BTreeMap::new(),
@@ -5866,33 +5870,60 @@ fn split_gutter(stacked: bool, cx: &mut Context<Shell>) -> gpui::AnyElement {
 }
 
 impl Shell {
-    /// The icons the menus open name, for this frame (`named_icons`): the
-    /// context menu's and the preview's More's, items and submenus.
+    /// The icons the menus open and a form's icon fields name, for this
+    /// frame (`named_icons`): the context menu's and the preview's More's,
+    /// items and submenus. Found again only when what they name or the
+    /// icon theme changed, or while a theme's icon is on its way: a frame
+    /// that changes neither (a scroll, a wake) clones nothing.
     fn gather_named_icons(&mut self) {
-        let mut wanted: Vec<String> = Vec::new();
-        let mut add = |items: &[skwir_core::registry::MenuItem]| {
-            for item in items {
-                wanted.extend(item.icon.iter().cloned());
-                wanted.extend(item.submenu.iter().filter_map(|s| s.icon.clone()));
-            }
+        use std::hash::{Hash as _, Hasher as _};
+        let menu = self.menu.as_ref().map(|menu| menu.items.as_slice());
+        let entry = &self.preview.menu_entry;
+        let form = self.form.as_ref();
+        let named = || {
+            menu.unwrap_or_default()
+                .iter()
+                .chain(entry)
+                .flat_map(|item| {
+                    let submenu = item.submenu.as_ref().and_then(|s| s.icon.as_deref());
+                    item.icon.as_deref().into_iter().chain(submenu)
+                })
+                // A form's icon fields' buttons.
+                .chain(
+                    form.into_iter()
+                        .flat_map(crate::form::FormState::icon_values),
+                )
         };
-        if let Some(menu) = &self.menu {
-            add(&menu.items);
+        let mut hasher = std::hash::DefaultHasher::new();
+        skwir_platform::icons::generation().hash(&mut hasher);
+        for name in named() {
+            name.hash(&mut hasher);
         }
-        add(&self.preview.menu_entry);
-        // A form's icon fields' buttons.
-        if let Some(form) = &self.form {
-            wanted.extend(form.icon_values());
+        let key = hasher.finish();
+        if self.named_icons_settled == Some(key) {
+            return;
         }
-        let mut named = HashMap::new();
+        let wanted: Vec<String> = named().map(str::to_owned).collect();
+        let mut found = HashMap::new();
         for name in wanted {
-            if !named.contains_key(&name)
+            if !found.contains_key(&name)
                 && let Some(icon) = crate::icons::Named::of(&mut self.icons, &name, 16)
             {
-                named.insert(name, icon);
+                found.insert(name, icon);
             }
         }
-        self.named_icons = named;
+        // Settled once every theme's icon named is found (one of Skwir's is
+        // there or not at once); until then found again at each frame.
+        let theme_found = |name: &str| {
+            found.contains_key(name)
+                || !matches!(
+                    skwir_core::registry::Icon::read(name),
+                    Some(skwir_core::registry::Icon::Theme(_))
+                )
+        };
+        let settled = named().all(theme_found);
+        self.named_icons_settled = settled.then_some(key);
+        self.named_icons = found;
     }
 }
 
