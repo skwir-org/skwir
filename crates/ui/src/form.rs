@@ -468,14 +468,19 @@ impl FormState {
     }
 
     /// What the icon fields name, for the window to find their pictures
-    /// as a frame begins (`Shell::named_icons`).
+    /// as a frame begins (`Shell::named_icons`): what each holds, and what
+    /// none comes to where it is drawn (`Field::unset`).
     pub(crate) fn icon_values(&self) -> Vec<String> {
-        self.controls
+        self.form
+            .fields
             .iter()
-            .filter_map(|control| match control {
+            .zip(&self.controls)
+            .filter_map(|(field, control)| match control {
                 Control::Icon { value, .. } if !value.is_empty() => Some(value.clone()),
+                Control::Icon { .. } => field.unset.as_ref().map(|unset| unset.icon.clone()),
                 _ => None,
             })
+            .filter(|named| !named.is_empty())
             .collect()
     }
 
@@ -1036,17 +1041,20 @@ impl Shell {
                 InputEvent::Cancel => this.form_cancel(window, cx),
             },
         );
+        let unset = form
+            .form
+            .fields
+            .get(at)
+            .and_then(|field| field.unset.clone());
         let mut grid = icons::Grid {
             at,
             filter,
             focus: cx.focus_handle(),
-            highlighted: 0,
             scroll: gpui::UniformListScrollHandle::new(),
+            unset,
             theme: None,
             reading: Latest::default(),
-            shown: Vec::new(),
-            own: 0,
-            lines: Vec::new(),
+            cells: icons::Cells::default(),
             _sub: sub,
         };
         // Read once a theme, then from memory: what the theme has, on a
@@ -1061,9 +1069,11 @@ impl Shell {
             |_| skwir_platform::icons::names(),
         );
         grid.refilter(&filtered);
-        grid.highlight_named(&value);
-        grid.scroll
-            .scroll_to_item(grid.line_of(grid.highlighted), gpui::ScrollStrategy::Center);
+        grid.cells.highlight_named(&value);
+        grid.scroll.scroll_to_item(
+            grid.cells.line_of(grid.cells.highlighted),
+            gpui::ScrollStrategy::Center,
+        );
         let focus = grid.focus.clone();
         form.icons = Some(grid);
         form.open = Some(at);
@@ -1131,17 +1141,17 @@ impl Shell {
         }
         match mv {
             ListMove::By(delta) => {
-                if !grid.lines_by(delta) && delta < 0 {
+                if !grid.cells.lines_by(delta) && delta < 0 {
                     window.focus(&filter, cx);
                 }
             }
             ListMove::Page(delta) => {
-                grid.lines_by(delta * icons::LINES as isize);
+                grid.cells.lines_by(delta * icons::LINES as isize);
             }
-            ListMove::First => grid.go_to_end(false),
-            ListMove::Last => grid.go_to_end(true),
+            ListMove::First => grid.cells.go_to_end(false),
+            ListMove::Last => grid.cells.go_to_end(true),
         }
-        let line = grid.line_of(grid.highlighted);
+        let line = grid.cells.line_of(grid.cells.highlighted);
         grid.scroll
             .scroll_to_item(line, gpui::ScrollStrategy::Nearest);
         cx.notify();
@@ -1154,8 +1164,8 @@ impl Shell {
         let Some(grid) = self.form_grid() else {
             return false;
         };
-        grid.across(across);
-        let line = grid.line_of(grid.highlighted);
+        grid.cells.across(across);
+        let line = grid.cells.line_of(grid.cells.highlighted);
         grid.scroll
             .scroll_to_item(line, gpui::ScrollStrategy::Nearest);
         cx.notify();
@@ -1181,8 +1191,9 @@ impl Shell {
             return;
         };
         let Some(chosen) = grid
+            .cells
             .shown
-            .get(cell.unwrap_or(grid.highlighted))
+            .get(cell.unwrap_or(grid.cells.highlighted))
             .map(icons::Cell::named)
         else {
             return;
@@ -1192,8 +1203,20 @@ impl Shell {
             let focus = focus.clone();
             window.focus(&focus, cx);
         }
+        // What an icon chosen is given in place of: a picture's path,
+        // emptied (`Field::clears`).
+        let cleared = form
+            .form
+            .fields
+            .get(open)
+            .and_then(|field| field.clears.as_deref());
+        let cleared = cleared.and_then(|key| form.form.fields.iter().position(|f| f.key == key));
+        if let Some(Control::Input(input)) = cleared.and_then(|at| form.controls.get(at)) {
+            input.update(cx, |input, cx| input.set_text(String::new(), cx));
+        }
         form.open = None;
         form.refusal = None;
+        self.form_changed(cx);
         cx.notify();
     }
 
@@ -2924,14 +2947,21 @@ fn icon_button(
     let Some(Control::Icon { value, focus }) = state.controls.get(at) else {
         return div().into_any_element();
     };
-    let title = state.form.fields[at].title.say();
+    let field = &state.form.fields[at];
+    let title = field.title.say();
     let open = state.open == Some(at);
     let muted = theme.text_muted;
     let accent = theme.accent;
     let hover = theme.hover;
+    // None chosen: what none comes to, where its field draws it.
+    let unset = field.unset.as_ref();
+    let named = match unset {
+        Some(unset) if value.is_empty() => &unset.icon,
+        _ => value,
+    };
     let shown = shell
         .named_icons
-        .get(value)
+        .get(named)
         .map(|named| named.element(16., muted, crate::icons::Ink::beside(theme, false)));
     let face = div()
         .id(SharedString::from(format!("form-icon-{at}")))
@@ -2939,7 +2969,7 @@ fn icon_button(
         .role(gpui::Role::ComboBox)
         .when(shell.a11y, |d| {
             d.aria_label(title)
-                .aria_value(icons::said_of(value))
+                .aria_value(icons::said_of(value, unset))
                 .aria_expanded(open)
         })
         .flex()
@@ -3031,7 +3061,8 @@ fn grid_panel(
 ) -> AnyElement {
     let focused = grid.filter.read(cx).is_focused(window);
     let filter = controls::field(&grid.filter, None, focused, false, Some("search"), theme);
-    let body = if grid.shown.is_empty() {
+    // What is typed leaves no icon: said under the row of none.
+    let nothing = grid.cells.nothing_matches().then(|| {
         div()
             .h(px(icons::CELL))
             .flex()
@@ -3046,9 +3077,9 @@ fn grid_panel(
                 )
                 .say(),
             )
-            .into_any_element()
-    } else {
-        let lines = grid.lines.len();
+    });
+    let body = {
+        let lines = grid.cells.lines.len();
         #[allow(clippy::cast_precision_loss, reason = "a few lines")]
         let tall = px(icons::CELL * lines.min(icons::LINES) as f32);
         let list = gpui::uniform_list(
@@ -3069,7 +3100,7 @@ fn grid_panel(
                 note = "What a screen reader calls the grid of icons a form offers."
             )
             .say(),
-            grid.shown.len(),
+            grid.cells.shown.len(),
             shell.a11y,
         )
         .track_focus(&grid.focus)
@@ -3094,6 +3125,7 @@ fn grid_panel(
         }))
         .child(filter)
         .child(body)
+        .children(nothing)
         .into_any_element()
 }
 
@@ -3110,26 +3142,28 @@ impl Shell {
         let Some(grid) = self.form.as_ref().and_then(|form| form.icons.as_ref()) else {
             return Vec::new();
         };
-        let end = range.end.min(grid.lines.len());
-        let lines: Vec<icons::Line> = grid.lines[range.start.min(end)..end].to_vec();
-        let (highlighted, focus) = (grid.highlighted, grid.focus.clone());
+        let end = range.end.min(grid.cells.lines.len());
+        let lines: Vec<icons::Line> = grid.cells.lines[range.start.min(end)..end].to_vec();
+        let (highlighted, focus) = (grid.cells.highlighted, grid.focus.clone());
+        let unset = grid.unset.clone();
         let cells: Vec<(usize, icons::Cell)> = lines
             .iter()
-            .flat_map(|line| match line {
-                icons::Line::Cells(cells) => cells.clone().collect(),
-                icons::Line::Heading(_) => Vec::new(),
-            })
-            .filter_map(|at| Some((at, grid.shown.get(at)?.clone())))
+            .flat_map(icons::Line::cells)
+            .filter_map(|at| Some((at, grid.cells.shown.get(at)?.clone())))
             .collect();
-        // What the theme draws, found from memory or asked of a worker.
+        // What the theme draws, found from memory or asked of a worker;
+        // for none, what its field says none comes to.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let size = icons::ICON as u16;
         let mut pictures: HashMap<usize, crate::icons::Named> = HashMap::new();
         for (at, cell) in &cells {
             let named = match cell {
-                icons::Cell::None => continue,
+                icons::Cell::None => unset
+                    .as_ref()
+                    .filter(|unset| !unset.icon.is_empty())
+                    .and_then(|unset| crate::icons::Named::of(&mut self.icons, &unset.icon, size)),
                 icons::Cell::Own(name) => Some(crate::icons::Named::Own((*name).to_owned())),
                 icons::Cell::Theme(_) => {
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let size = icons::ICON as u16;
                     crate::icons::Named::of(&mut self.icons, &cell.named(), size)
                 }
             };
@@ -3137,26 +3171,23 @@ impl Shell {
                 pictures.insert(*at, named);
             }
         }
+        let picture_of = |at: usize, lit: bool| {
+            pictures.get(&at).map_or_else(
+                || div().size(px(icons::ICON)).flex_none().into_any_element(),
+                |named| {
+                    named.element(
+                        icons::ICON,
+                        theme.text,
+                        crate::icons::Ink::beside(&theme, lit),
+                    )
+                },
+            )
+        };
+        let hover = theme.hover;
         let cell_of = |at: usize, cell: &icons::Cell, cx: &mut Context<Self>| {
             let lit = at == highlighted;
-            let said = cell.said();
-            let picture = match cell {
-                icons::Cell::None => {
-                    controls::glyph("close", theme.text_muted, icons::ICON).into_any_element()
-                }
-                _ => pictures.get(&at).map_or_else(
-                    || div().size(px(icons::ICON)).into_any_element(),
-                    |named| {
-                        named.element(
-                            icons::ICON,
-                            theme.text,
-                            crate::icons::Ink::beside(&theme, lit),
-                        )
-                    },
-                ),
-            };
+            let said = cell.said(unset.as_ref());
             let tip: SharedString = said.clone().into();
-            let hover = theme.hover;
             let el = div()
                 .id(("form-icon-cell", at))
                 .size(px(icons::CELL))
@@ -3169,7 +3200,7 @@ impl Shell {
                 .when(lit, |d| d.chosen(&theme))
                 .when(!lit, |d| d.hover(move |s| s.bg(hover)))
                 .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
-                .child(picture)
+                .child(picture_of(at, lit))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.form_icon_choose(Some(at), window, cx);
                 }));
@@ -3179,6 +3210,41 @@ impl Shell {
         let mut cells = cells.into_iter().peekable();
         for line in lines {
             match line {
+                // None, a row of its own across the grid, in words: it is
+                // no icon among the others, and no filter hides it.
+                icons::Line::Unset => {
+                    let Some((at, cell)) = cells.next_if(|(at, _)| *at == 0) else {
+                        continue;
+                    };
+                    let lit = at == highlighted;
+                    let said = cell.said(unset.as_ref());
+                    let el = div()
+                        .id(("form-icon-cell", at))
+                        .h(px(icons::CELL))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px(px((icons::CELL - icons::ICON) / 2.))
+                        .rounded_md()
+                        .cursor_pointer()
+                        .whitespace_nowrap()
+                        .text_body()
+                        .when(lit, |d| d.chosen(&theme))
+                        .when(!lit, |d| d.hover(move |s| s.bg(hover)))
+                        .child(picture_of(at, lit))
+                        .child(crate::elements::clip::clipped(
+                            div().id("form-icon-unset").flex_1().min_w_0().truncate(),
+                            said.clone(),
+                        ))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.form_icon_choose(Some(at), window, cx);
+                        }));
+                    drawn.push(
+                        modal::option(el, a11y.then(|| said.into()), at, lit, &focus)
+                            .into_any_element(),
+                    );
+                }
                 icons::Line::Heading(section) => drawn.push(
                     div()
                         .h(px(icons::CELL))

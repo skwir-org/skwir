@@ -3048,7 +3048,7 @@ form_icon_music = Music
 # The name of an icon offered for a custom action.
 form_icon_network = Network
 
-# The first cell of the picker of icons: the action, or its submenu, shows none.
+# The row above the picker of icons: the action, or its submenu, shows none.
 form_icon_none = No icon
 
 # The name of an icon offered for a custom action: an arrow leaving a box.

@@ -71,6 +71,9 @@ folder_icons_set_description = Give the folders given, or the selected ones, the
 # Why a step that sets a folder's icon cannot run. name: the .directory file. error: what went wrong.
 folder_icons_unreadable = { $name } could not be read: { $error }
 
+# The row above the grid of icons that gives a folder back the icon theme's folder icon, which every folder has.
+folder_icons_unset = The theme's folder
+
 # A step of a plan, in its review. Begins in lower case.
 folder_icons_will = give { $name } the icon { $icon }
 

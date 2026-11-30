@@ -374,7 +374,18 @@ fn ask(
         note =
             "Said under the icon's button: a folder with no icon chosen is drawn as every folder."
     ))
-    .filtered("folder");
+    .filtered("folder")
+    // None, offered above the grid whatever is typed: the theme's folder,
+    // which also takes the place of a picture given.
+    .unset_as(
+        words!(
+            folder_icons_unset = "The theme's folder",
+            note = "The row above the grid of icons that gives a folder back the icon theme's \
+                folder icon, which every folder has."
+        ),
+        Icon::Theme("folder".to_owned()).named(),
+    )
+    .clears(PATH_FIELD);
     if let Some(now) = now.filter(|_| picture_now.is_none()) {
         icon = icon.value(Icon::Theme(now.to_owned()).named());
     }

@@ -2,13 +2,15 @@
 //! whose name it decorates where it says so (`Field::inside`), opening a
 //! grid of icons under that field: Skwir's own, each named in the reader's
 //! language, then the desktop theme's (`skwir_platform::icons::names`,
-//! read on a worker once), filtered by what is typed. Its value names the
-//! icon as `registry::Icon` reads it: empty for none.
+//! read on a worker once), filtered by what is typed, under a row of its
+//! own for none (`form::Field::unset`), shown whatever is typed. Its value
+//! names the icon as `registry::Icon` reads it: empty for none.
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{Entity, FocusHandle, Subscription, UniformListScrollHandle};
+use skwir_core::form::Unset;
 use skwir_core::registry::Icon;
 use skwir_core::words;
 use skwir_core::words::Words;
@@ -315,19 +317,21 @@ pub(super) fn own_name(id: &str) -> Words {
     }
 }
 
-/// What `named` names, as a screen reader hears it and a tooltip says it.
-pub(super) fn said_of(named: &str) -> String {
+/// What `named` names, as a screen reader hears it and a tooltip says it:
+/// none as `unset` says.
+pub(super) fn said_of(named: &str, unset: Option<&Unset>) -> String {
     match Icon::read(named) {
-        None => Cell::None.said(),
+        None => Cell::None.said(unset),
         Some(Icon::Own(name)) => match OWN.iter().find(|own| **own == name) {
-            Some(own) => Cell::Own(own).said(),
+            Some(own) => Cell::Own(own).said(unset),
             None => name,
         },
         Some(Icon::Theme(name)) => name,
     }
 }
 
-/// A cell of the grid: no icon, one of Skwir's own, one of the theme's.
+/// A cell of the grid: none (the row above it), one of Skwir's own, one of
+/// the theme's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Cell {
     None,
@@ -346,26 +350,42 @@ impl Cell {
     }
 
     /// What it is called: an own icon by its name, a theme's as the theme
-    /// names it, none as such.
-    pub(super) fn said(&self) -> String {
+    /// names it, none as `unset` says, else as such.
+    pub(super) fn said(&self, unset: Option<&Unset>) -> String {
         match self {
-            Cell::None => words!(
-                form_icon_none = "No icon",
-                note = "The first cell of the picker of icons: the action, or its submenu, shows none."
-            )
-            .say(),
+            Cell::None => match unset {
+                Some(unset) => unset.said.say(),
+                None => words!(
+                    form_icon_none = "No icon",
+                    note = "The row above the picker of icons: the action, or its submenu, shows none."
+                )
+                .say(),
+            },
             Cell::Own(name) => own_name(name).say(),
             Cell::Theme(name) => name.to_string(),
         }
     }
 }
 
-/// A line of the grid: a section's heading, or cells of `shown` side by
-/// side, [`COLUMNS`] at most.
+/// A line of the grid: the row of none (the first of `shown`, whatever is
+/// typed), a section's heading, or cells of `shown` side by side,
+/// [`COLUMNS`] at most.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Line {
+    Unset,
     Heading(Section),
     Cells(Range<usize>),
+}
+
+impl Line {
+    /// The cells of `shown` it holds: none for a heading.
+    pub(super) fn cells(&self) -> Range<usize> {
+        match self {
+            Line::Unset => 0..1,
+            Line::Heading(_) => 0..0,
+            Line::Cells(cells) => cells.clone(),
+        }
+    }
 }
 
 /// Where the cells after a heading come from.
@@ -398,37 +418,51 @@ pub(super) struct Grid {
     /// The grid's own, which holds the keyboard while it is open: what is
     /// typed there goes to the filter.
     pub focus: FocusHandle,
-    /// The cell highlighted, in `shown`.
-    pub highlighted: usize,
     pub scroll: UniformListScrollHandle,
+    /// What none comes to, as its field says (`Field::unset`).
+    pub unset: Option<Unset>,
     /// The theme's names, once read.
     pub theme: Option<Arc<[Box<str>]>>,
     pub reading: Latest<Arc<[Box<str>]>>,
-    /// The cells the filter leaves, Skwir's first (`own` of them).
-    pub shown: Vec<Cell>,
-    pub own: usize,
-    pub lines: Vec<Line>,
+    pub cells: Cells,
     pub _sub: Subscription,
 }
 
 impl Grid {
-    /// The cells what is typed leaves, laid in lines; the highlight kept
-    /// on the cell it was on where it is still shown, else the first.
+    /// The cells what is typed leaves (see [`Cells::refilter`]).
     pub(super) fn refilter(&mut self, typed: &str) {
+        self.cells.refilter(typed, self.theme.as_deref());
+    }
+}
+
+/// The cells the filter leaves, laid in lines, and the one highlighted.
+#[derive(Debug, Default)]
+pub(super) struct Cells {
+    /// None first, whatever is typed, then Skwir's (to `own`), then the
+    /// theme's.
+    pub shown: Vec<Cell>,
+    pub own: usize,
+    pub lines: Vec<Line>,
+    /// The cell highlighted, in `shown`.
+    pub highlighted: usize,
+}
+
+impl Cells {
+    /// The cells what is typed leaves of Skwir's and of `theme`'s, laid
+    /// in lines; the highlight kept on the cell it was on where it is
+    /// still shown, else the first.
+    pub(super) fn refilter(&mut self, typed: &str, theme: Option<&[Box<str>]>) {
         let was = self.shown.get(self.highlighted).cloned();
         let words = skwir_core::collate::Words::new(typed.trim());
-        let mut shown = Vec::new();
-        if words.is_empty() {
-            shown.push(Cell::None);
-        }
+        let mut shown = vec![Cell::None];
         for id in OWN {
             if words.is_empty() || words.found_in(&[own_name(id).say().as_str()]) {
                 shown.push(Cell::Own(id));
             }
         }
         self.own = shown.len();
-        if let Some(theme) = &self.theme {
-            for name in theme.iter() {
+        if let Some(theme) = theme {
+            for name in theme {
                 if words.is_empty() || words.found_in(&[name]) {
                     shown.push(Cell::Theme(name.clone()));
                 }
@@ -452,8 +486,13 @@ impl Grid {
     pub(super) fn line_of(&self, at: usize) -> usize {
         self.lines
             .iter()
-            .position(|line| matches!(line, Line::Cells(cells) if cells.contains(&at)))
+            .position(|line| line.cells().contains(&at))
             .unwrap_or(0)
+    }
+
+    /// Whether the filter left nothing but none.
+    pub(super) fn nothing_matches(&self) -> bool {
+        self.shown.len() <= 1
     }
 
     /// One cell before or after, along the lines (Left, Right), stopping
@@ -468,13 +507,11 @@ impl Grid {
     /// over. False where there is no line further: Up from the first is
     /// the filter's.
     pub(super) fn lines_by(&mut self, delta: isize) -> bool {
-        let cells: Vec<&Range<usize>> = self
+        let cells: Vec<Range<usize>> = self
             .lines
             .iter()
-            .filter_map(|line| match line {
-                Line::Cells(cells) => Some(cells),
-                Line::Heading(_) => None,
-            })
+            .map(Line::cells)
+            .filter(|cells| !cells.is_empty())
             .collect();
         let Some(here) = cells
             .iter()
@@ -492,7 +529,7 @@ impl Grid {
         if there == here {
             return false;
         }
-        let line = cells[there];
+        let line = &cells[there];
         self.highlighted = (line.start + column).min(line.end - 1);
         true
     }
@@ -507,11 +544,11 @@ impl Grid {
     }
 }
 
-/// `count` cells, the first `own` Skwir's, in lines of [`COLUMNS`] under
-/// their sections' headings.
+/// `count` cells: none first, on its own line, then Skwir's to `own`, then
+/// the theme's, in lines of [`COLUMNS`] under their sections' headings.
 fn lay(own: usize, count: usize) -> Vec<Line> {
-    let mut lines = Vec::new();
-    for (section, cells) in [(Section::Own, 0..own), (Section::Theme, own..count)] {
+    let mut lines = vec![Line::Unset];
+    for (section, cells) in [(Section::Own, 1..own), (Section::Theme, own..count)] {
         if cells.is_empty() {
             continue;
         }
@@ -530,24 +567,71 @@ fn lay(own: usize, count: usize) -> Vec<Line> {
 mod tests {
     use super::*;
 
-    /// Skwir's own icons come first under their heading, the theme's
-    /// after under theirs, each in lines of COLUMNS.
+    /// None comes first on a line of its own, Skwir's own icons after
+    /// under their heading, the theme's after under theirs, each in lines
+    /// of COLUMNS.
     #[test]
-    fn the_grid_lays_skwir_s_then_the_theme_s_in_lines() {
+    fn the_grid_lays_none_then_skwir_s_then_the_theme_s_in_lines() {
         assert_eq!(
             lay(10, 13),
             [
+                Line::Unset,
                 Line::Heading(Section::Own),
-                Line::Cells(0..8),
-                Line::Cells(8..10),
+                Line::Cells(1..9),
+                Line::Cells(9..10),
                 Line::Heading(Section::Theme),
                 Line::Cells(10..13),
             ]
         );
         assert_eq!(
-            lay(0, 2),
-            [Line::Heading(Section::Theme), Line::Cells(0..2)]
+            lay(1, 3),
+            [
+                Line::Unset,
+                Line::Heading(Section::Theme),
+                Line::Cells(1..3)
+            ]
         );
+        assert_eq!(lay(1, 1), [Line::Unset]);
+    }
+
+    fn names(theme: &[&str]) -> Vec<Box<str>> {
+        theme.iter().map(|name| Box::from(*name)).collect()
+    }
+
+    /// Whatever is typed, none stays the first cell, on its own line: a
+    /// filter that hides every icon still leaves the way back to none.
+    #[test]
+    fn none_is_offered_whatever_is_typed() {
+        let theme = names(&["folder", "folder-music", "text-x-generic"]);
+        let mut grid = Cells::default();
+        for typed in ["", "folder", "nothing-has-this-name"] {
+            grid.refilter(typed, Some(&theme));
+            assert_eq!(grid.shown.first(), Some(&Cell::None), "{typed:?}");
+            assert_eq!(grid.lines.first(), Some(&Line::Unset), "{typed:?}");
+        }
+        assert!(grid.nothing_matches());
+        grid.refilter("folder", Some(&theme));
+        assert!(!grid.nothing_matches());
+        assert!(grid.shown[grid.own..].contains(&Cell::Theme("folder-music".into())));
+    }
+
+    /// Up from the first icons goes to none, Down from none to the first
+    /// icons, and Up from none is the filter's.
+    #[test]
+    fn the_arrows_reach_none_and_leave_it() {
+        let theme = names(&["folder", "folder-music"]);
+        let mut grid = Cells::default();
+        grid.refilter("folder", Some(&theme));
+        grid.highlighted = grid.own;
+        while grid.lines_by(-1) {}
+        assert_eq!(grid.highlighted, 0);
+        assert!(!grid.lines_by(-1), "Up from none goes to the filter");
+        assert!(grid.lines_by(1));
+        assert_ne!(grid.highlighted, 0);
+        grid.go_to_end(false);
+        assert_eq!(grid.highlighted, 0);
+        grid.across(1);
+        assert_eq!(grid.highlighted, 1);
     }
 
     /// Every icon offered is one Skwir draws, named, once.

@@ -99,6 +99,25 @@ pub struct Field {
     /// folder's icons first), the filter left to the user to change;
     /// empty for every icon.
     pub filtered: String,
+    /// What an icon field's first choice, in a row of its own above its
+    /// grid whatever is typed, comes to: none chosen. `None`: "No icon",
+    /// drawn with none.
+    pub unset: Option<Unset>,
+    /// The field an icon chosen in its grid empties: a picture's path,
+    /// given in its place.
+    pub clears: Option<String>,
+}
+
+/// What an icon field left with none chosen comes to (see
+/// [`Field::unset`]): a folder's, the theme's folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unset {
+    /// What it is called: "The theme's folder".
+    pub said: Words,
+    /// The icon it comes to, as `registry::Icon` names it, drawn beside
+    /// its words and on the field's button while none is chosen; empty for
+    /// none.
+    pub icon: String,
 }
 
 /// When a field is shown (see [`Field::when`]): while the field `key`
@@ -421,6 +440,25 @@ impl Field {
     #[must_use]
     pub fn filtered(mut self, text: impl Into<String>) -> Self {
         self.filtered = text.into();
+        self
+    }
+
+    /// An icon field whose none comes to `said`, drawn with `icon` (see
+    /// [`Field::unset`]).
+    #[must_use]
+    pub fn unset_as(mut self, said: impl Into<Words>, icon: impl Into<String>) -> Self {
+        self.unset = Some(Unset {
+            said: said.into(),
+            icon: icon.into(),
+        });
+        self
+    }
+
+    /// An icon field whose choice empties the field `key` (see
+    /// [`Field::clears`]).
+    #[must_use]
+    pub fn clears(mut self, key: impl Into<String>) -> Self {
+        self.clears = Some(key.into());
         self
     }
 
