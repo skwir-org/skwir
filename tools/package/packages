@@ -4,7 +4,7 @@
 # release-tools-check), their notices made from (tools/package/notices.py),
 # their installation checked against (tools/package/linux/check.sh), and
 # the window names a missing helper's package from (skwir_platform's
-# `process::brings`, in a build its packages made, SKWIR_PACKAGES).
+# `packaged::installer`, in a build its packages made, SKWIR_PACKAGES).
 #
 # A program and the package that holds it, and the flag of Nix's package
 # that builds it (tools/package/nix/package.nix; `-` for skwir itself):

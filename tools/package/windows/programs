@@ -2,7 +2,7 @@
 # (tools/package/windows.sh, ADR-074): skwir; the helpers that link no
 # library the package would have to carry for them, the formulas' among
 # them (ADR-129: one package here, nothing to add it apart), but
-# Mermaid's, kept apart as Linux's packages keep it (ADR-041), and the
+# Mermaid's, which ADR-041 leaves out here (decision 4), and the
 # phone helper, which is Linux's alone; the archive helper, libarchive
 # linked in statically (tools/package/libarchive.sh, ADR-041); and the
 # media helper, with GStreamer beside it (tools/package/gstreamer.py,

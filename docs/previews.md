@@ -632,7 +632,7 @@ external program or network service.
 | RTF (or every text document with Pandoc chosen) | | | Pandoc, bubblewrap; Word and OpenDocument read as text need nothing |
 | SQLite databases | | | `libsqlite3`, which Skwir links |
 | Mermaid diagrams | `skwir-mermaid-worker` | `skwir-documents` | Nothing (Rust, built by default; separate because its layout engine is about 16 MB) |
-| Formulas (TeX, MathML's TeX) | `skwir-math-worker` | `skwir-documents` | Nothing (RaTeX and KaTeX's fonts, Rust, built by default; a package of its own on Linux because the typesetter and its fonts are about 5 MB; in Windows' and macOS's packages) |
+| Formulas (TeX, MathML's TeX) | `skwir-math-worker` | `skwir-documents` | Nothing (RaTeX and KaTeX's fonts, Rust, built by default; a helper of its own because the typesetter and its fonts are about 5 MB; in Windows' and macOS's packages) |
 | Histories of commits | `skwir-git-worker` | `skwir-tools` | Nothing (gitoxide, Rust, built by default, about 2 MB); not the `git` program |
 | 3D meshes without a stored picture | `skwir-model-worker` | `skwir-maps-models` | Nothing (Rust, built by default); without it, an installed thumbnailer (f3d) draws them, if any |
 | HEIC, AVIF | `skwir-heif-worker` | `skwir-heif` | libheif with its HEVC and AV1 decoders (libde265, dav1d); without the helper, a thumbnailer for them (libheif's `heif-thumbnailer`, for example), else ImageMagick (`magick`, or ImageMagick 6's `convert`) and bubblewrap; with neither they show no picture |
