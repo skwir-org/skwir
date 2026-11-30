@@ -123,11 +123,18 @@ fn own_icon_folders() -> Vec<PathBuf> {
 
 impl Watcher {
     /// Watch the bookmarks' folders that exist, and the folders whose own
-    /// icon the sidebar shows (`follow`). Reads the bookmarks' files and
-    /// adds watches, which resolve each folder's path (a disk that sleeps
-    /// is woken): on a worker, or the watcher's own thread.
-    fn watch_bookmarks(&self) {
-        let folders = own_icon_folders().into_iter().collect();
+    /// icon the sidebar shows (`follow`), while a plugin answers a folder's
+    /// own icon (none: watching them would be for nothing, and on Windows
+    /// a folder watched and deleted stays there, pending, until the watch
+    /// lets go). Reads the bookmarks' files and adds watches, which resolve
+    /// each folder's path (a disk that sleeps is woken): on a worker, or
+    /// the watcher's own thread.
+    fn watch_bookmarks(&self, app: &App) {
+        let folders = if app.fields.knows(skwir_core::entry::keys::ICON) {
+            own_icon_folders().into_iter().collect()
+        } else {
+            std::collections::HashSet::new()
+        };
         let settings = skwir_platform::places::bookmarks_folders()
             .into_iter()
             .collect();
@@ -224,6 +231,7 @@ struct Publisher {
 }
 
 /// An unlocked container's volume, as `lsblk` lists it in its stead.
+#[derive(Clone)]
 struct Cleartext {
     volume: Location,
     container: Location,
@@ -917,6 +925,13 @@ impl Places {
             )
         };
         let Some(lifetime) = lifetime else { return };
+        // The folders' own icons shown until asked again (`carry_over`),
+        // place by place as the scan lists them.
+        let carried: Vec<Option<String>> = quick
+            .iter()
+            .take(scanned.places.len())
+            .map(|place| place.icon.clone())
+            .collect();
         self.publish(app, generation, quick, None);
         let (this, weak) = (self.clone(), app.weak());
         let cancel = lifetime.child();
@@ -926,8 +941,13 @@ impl Places {
             cancel.clone(),
             move || {
                 let Scanned { mut places, own } = scanned;
-                if let Some(app) = weak.upgrade() {
-                    give_own_icons(&app, &mut places, &own, &cancel);
+                // As the scan has them, asked again below: an own icon taken
+                // off goes.
+                let fresh: Vec<Option<String>> = places.iter().map(|p| p.icon.clone()).collect();
+                for ((place, own), icon) in places.iter_mut().zip(&own).zip(carried) {
+                    if *own {
+                        place.icon = icon;
+                    }
                 }
                 let mut measured: Vec<Place> = places
                     .into_iter()
@@ -958,7 +978,7 @@ impl Places {
                 // process, so it belongs here and not in the synchronous scan.
                 let volumes = skwir_platform::places::unmounted_volumes();
                 measured.extend(volumes.iter().map(volume_place));
-                let cleartext = volumes
+                let cleartext: Vec<Cleartext> = volumes
                     .iter()
                     .filter_map(|v| {
                         Some(Cleartext {
@@ -967,7 +987,25 @@ impl Places {
                         })
                     })
                     .collect();
-                if let Some(app) = weak.upgrade() {
+                let Some(app) = weak.upgrade() else { return };
+                // What the sidebar must say right first (a bookmark gone, a
+                // volume's space), then the folders' own icons: a slow
+                // `.directory` read (a sleeping disk) delays neither.
+                let asked = measured.len() - volumes.len();
+                this.publish(&app, generation, measured.clone(), Some(cleartext.clone()));
+                let before: Vec<Option<String>> =
+                    measured[..asked].iter().map(|p| p.icon.clone()).collect();
+                for ((place, own), icon) in measured[..asked].iter_mut().zip(&own).zip(fresh) {
+                    if *own {
+                        place.icon = icon;
+                    }
+                }
+                give_own_icons(&app, &mut measured[..asked], &own, &cancel);
+                if measured[..asked]
+                    .iter()
+                    .map(|p| &p.icon)
+                    .ne(before.iter())
+                {
                     this.publish(&app, generation, measured, Some(cleartext));
                 }
             },
@@ -1415,7 +1453,7 @@ impl PlacesPlugin {
                     return false;
                 };
                 if let Some(held) = held.upgrade() {
-                    Watcher(held).watch_bookmarks();
+                    Watcher(held).watch_bookmarks(&app);
                 }
                 places.populate(&app);
                 true
@@ -1436,12 +1474,16 @@ impl PlacesPlugin {
         let Some(lifetime) = self.places.0.lock().lifetime.clone() else {
             return;
         };
-        let following = self.watcher.clone();
+        let (following, weak) = (self.watcher.clone(), app.weak());
         app.scheduler.spawn(
             Priority::Background,
             "places-follow",
             lifetime.child(),
-            move || following.watch_bookmarks(),
+            move || {
+                if let Some(app) = weak.upgrade() {
+                    following.watch_bookmarks(&app);
+                }
+            },
         );
     }
 }
@@ -2062,7 +2104,7 @@ impl Places {
             None => done,
         };
         if let Some(inverse) = skwir_platform::places::edit_bookmarks(edit)? {
-            watcher.watch_bookmarks();
+            watcher.watch_bookmarks(app);
             self.populate(app);
             if let Some(text) = describe(edit, shown.as_deref(), true) {
                 app.notify_undoable(said(text), undo, invocation(&inverse, !undo));
@@ -2153,23 +2195,25 @@ impl Plugin for PlacesPlugin {
         ));
         self.places.populate(app);
         // A folder's own icon answered otherwise (the plugin that answers
-        // it turned on or off): scanned again, on a worker. The icon's
-        // providers alone: the others that plugins register as the
-        // program starts change nothing the scan asks.
-        let (places, weak) = (self.places.clone(), app.weak());
+        // it turned on or off): its folders followed or no longer, and
+        // scanned again, on a worker. The icon's providers alone: the
+        // others that plugins register as the program starts change
+        // nothing the scan asks.
+        let (places, watcher, weak) = (self.places.clone(), self.watcher.clone(), app.weak());
         app.fields
             .follow(ID, skwir_core::entry::keys::ICON, move || {
                 let Some(app) = weak.upgrade() else { return };
                 let Some(lifetime) = places.0.lock().lifetime.clone() else {
                     return;
                 };
-                let (places, weak) = (places.clone(), app.weak());
+                let (places, watcher, weak) = (places.clone(), watcher.clone(), app.weak());
                 app.scheduler.spawn(
                     Priority::Background,
                     "places-icons",
                     lifetime.child(),
                     move || {
                         if let Some(app) = weak.upgrade() {
+                            watcher.watch_bookmarks(&app);
                             places.populate(&app);
                         }
                     },

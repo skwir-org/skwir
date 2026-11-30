@@ -25994,5 +25994,18 @@ a66d788c..6c90b36b and the release's, none pushed until the tag.
   name up in an icon theme, Linux's. Tests alone: each made true on every
   system; the three crates then passed under Wine (core 892, shell 3,
   skwir-ui 881) and on Linux.
+- **The third run** stopped at `test-windows` on the places plugin: a
+  bookmark whose folder was removed was not shown missing within its
+  10 s, twice. Since #24 the places watched every bookmarked folder, to
+  follow its `.directory`, even where nothing answers a folder's own
+  icon (the folder-icons plugin is Linux's, and absent from that test);
+  on Windows a folder watched and deleted stays, pending, until its
+  watch lets go. They are followed now only while a plugin answers the
+  icon (its arrival or leaving re-checks them), and the scan says a
+  bookmark gone and a volume's space before it asks the folders' own
+  icons, which a sleeping disk could hold. The places'
+  tests passed twice under Wine (15, in 4 s where they took 23) and on
+  Linux (21), with `plugins_toggle`, `places_kept`, `places_plain` and
+  `paste_on_places`.
 - **Left**: PLAN's "Review fixes before 0.8.0" names what is the user's;
   "What is left" what the fixers left by area.
