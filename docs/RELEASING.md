@@ -291,7 +291,10 @@ and its SHA256 checksum filled; each of `skwir-bin`'s packages is
 downloaded too and must be the bundle's own (so the GitHub release must be
 published);
 `skwir-git` is named after the release's commit (`0.1.0.r0.g34a7b9b`) and
-its Git source stays unsummed. `.SRCINFO` comes from `makepkg`. Only when
+its Git source stays unsummed. Its `skwir-documents-git` conflicts with the
+packages merged into it before 0.7.3, compared with `git describe`: a
+`skwir-git` built from a tree whose last tag is before v0.8.0 conflicts with
+itself, so build it only from v0.8.0's tag or a later commit. `.SRCINFO` comes from `makepkg`. Only when
 all three are made does it write them, each in a separate AUR checkout it
 clones or fast-forwards (`target/aur-publish/<base>`), staging only
 `PKGBUILD` and `.SRCINFO`. The source repository's templates keep their

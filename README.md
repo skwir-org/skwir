@@ -125,9 +125,11 @@ sudo apt install ./skwir-minimal_0.7.2-1_amd64.deb      # the program alone
 
 `skwir-djvulibre`, `skwir-mermaid` and `skwir-math` hold nothing: a system
 that had them (0.7.2 and before) is updated to these, which bring
-`skwir-documents` in their place, and they can be removed afterwards. Update
-with `sudo apt upgrade`: `apt-get upgrade` installs no new package, and so
-keeps skwir back.
+`skwir-documents` in their place, and they can be removed afterwards. The
+first line above installs them too, on a system that never had them: remove
+them afterwards (`sudo apt remove skwir-djvulibre skwir-mermaid skwir-math`).
+Update with `sudo apt upgrade`: `apt-get upgrade` installs no new package,
+and so keeps skwir back.
 
 ### Fedora 44
 
@@ -161,7 +163,10 @@ The AUR's `skwir` builds every package of the tables above; `skwir-minimal` and
 the latest commit (`skwir-git`, `skwir-minimal-git`…). `skwir-mermaid` and
 `skwir-math` (and their `-git` twins) hold nothing: an AUR helper updates a
 system that had them (0.7.2 and before) to these, which bring
-`skwir-documents` in their place, and they can be removed afterwards.
+`skwir-documents` in their place, and they can be removed afterwards. On
+that update from 0.7.2, yay installs the new packages a few at a time and
+shows pacman's file conflicts on the way before it succeeds; paru, or one
+`sudo pacman -U` of them all, installs them at once without those errors.
 
 ### Any other distribution: AppImage or tarball
 

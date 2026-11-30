@@ -127,6 +127,11 @@ package_skwir-minimal-git() {
 
 package_skwir-documents-git() {
   provides=("skwir-documents=$pkgver")
+  # The packages merged into it before 0.7.3, compared with pkgver(),
+  # which is `git describe`: built from a tree whose last tag is before
+  # v0.8.0 (0.7.2.rN), its own skwir-mermaid-git and skwir-math-git are
+  # below 0.7.3 too, and the base conflicts with itself. aur-prepare
+  # publishes it from the release's tag, after which every build is newer.
   conflicts=(
     'skwir-documents' 'skwir-mermaid<0.7.3' 'skwir-math<0.7.3'
     'skwir-mermaid-git<0.7.3' 'skwir-math-git<0.7.3'
