@@ -1581,10 +1581,12 @@ closes an item removes its line; work that leaves one adds it here.
 **A folder keeps its own icon** (ADR-156, built 2026-11-29): Linux
 alone. Left: Windows' `desktop.ini` and Finder's custom icons (each
 system's own way, ADR-035); GIO's metadata as a second reader, if GNOME's
-users ask; a row in Properties; `just check-cross` (not run here: no
-cross targets installed); the views showing an icon taken away by a
-plugin turned off before the folder is read again (as every metadata
-provider's fields, until F5).
+users ask; a row in Properties; Wine (`just test-windows`, where the
+commands say it is not there yet: compiled for Windows and macOS
+2026-11-30); the views showing an icon taken away by a plugin turned off
+before the folder is read again (as every metadata provider's fields,
+until F5); the form's wait outside a server's lane read in code, never
+tried on a server (no test mounts one).
 
 **A dialog goes to the folder of your window** (ADR-157, built
 2026-11-29): checked on Linux in a headless Umbriel. Left: the setting

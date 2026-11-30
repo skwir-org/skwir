@@ -25787,3 +25787,51 @@ times), `just words --check`, `just check-cross`.
 the full `release-check`, the window's new words in a
 window (tested in `a_lack_says_what_installs_it`), the site's download
 page (another repository).
+
+## 2026-11-30: after #23 and #24, their follow-ups (ADR-156, ADR-157)
+
+Both pull requests are on main: #24 squash-merged on GitHub, #23
+squashed by hand onto it (`a044808b`, Christian its author), its
+conflicts with #24 in the docs and the catalogs' counts keeping both.
+The eight commits of the Linux packages, unpushed, were rebased onto
+them, and their record's commit hashes written again. Then, from the
+review of both pull requests, commits ebee898b to a9a7c639 and this
+record:
+
+- **The form waits outside a server's lane** (folder-icons): Change
+  Icon… read the folder's icon and waited for the form's answer in one
+  job of the folder's lane, which runs two at once
+  (`scheduler::LANE_RUNS`): an open form on a server's folder held one
+  of them from everything else asked of that server. The icon is read
+  there, and the answer waited for on the shared pool.
+- **The places scan again for the icon's providers alone** (core):
+  `Fields::follow` takes the key it follows. Told of every key's, it
+  scanned the places again each time a plugin registered a field's
+  provider as the program started (query's, xmp's, the folder icons',
+  geo's, plugins' from outside).
+- **A link is read where it leads** (folder-icons): by its resolved
+  path, and only where that is in the lane of the folder listing it; a
+  link whose path is not known is not read through.
+- **Words:** the folder icons' 27 messages drafted in French, Italian
+  and Simplified Chinese (each 100% translated again, a release needing
+  it). The dialog setting's description says what stops it (a folder
+  gone to, files selected, a filter), and ADR-157 says what is built (it
+  said "for good"). #23's Chinese drafts say 您, as the glossary has it,
+  and 应答, as the dialogs' other commands; its French names the
+  sidebar's Onglets de Skwir as the sidebar does.
+- **Guide:** a folder's own icon (Tags, ratings and comments), and
+  Ctrl+G and Dialogs follow your windows (Skwir for other programs).
+
+**Checked**, in a capped scope: `cargo fmt --check` of the crates
+changed, `tools/words/extract.py --check`, `cargo clippy --all-targets
+-D warnings` (default members); the tests of folder-icons and places
+(31, among them the two new: the form opens on the folder's icon and
+gives the one chosen; a link's icon is read where it leads), core's
+fields and windows tests (12), the UI's dialog, chooser and keymap
+tests (29), skwir's catalogs and `plugins_toggle` (11); clippy for
+Windows (core, both plugins, the UI, skwir) and macOS (core, both
+plugins), compiled only.
+
+**Not checked:** Wine (`just test-windows`), the full `release-check`,
+a window, the form's lane on a real server (no test mounts one: read in
+code).

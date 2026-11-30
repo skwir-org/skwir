@@ -749,6 +749,14 @@ and the comment.
 - **Copies keep them**: tags, rating, comment and where a download came
   from, even onto a drive without attributes (Settings › Tags and
   notes). A move always keeps them.
+- **A folder's own icon.** Change Icon… in a folder's menu gives it one
+  of the icon theme's icons (the grid opens on its folder icons) or a
+  picture (under More options), shown in every view and, for Home, your
+  folders and bookmarks, in the sidebar. It is kept in the folder's
+  `.directory`, as Dolphin keeps it: it goes where the folder goes, and
+  Dolphin shows it too. Undo puts that file back as it was. On a server,
+  a folder's icon is read only where its thumbnails are. On Linux for
+  now; the plugin is Folder icons, in Tags and notes.
 
 ## Previews
 
@@ -1330,7 +1338,13 @@ that program last chose in, newest first, none that is gone and none
 another place of the sidebar shows. Remove From Sidebar forgets one, and
 Clear Recent Folders, in the heading's menu, forgets them all, each with
 Undo beside what it says; with none left, the program's next dialog
-starts as if it had chosen nowhere. Two places of a sidebar section that
+starts as if it had chosen nowhere. `Ctrl+G` takes a dialog to the
+folder of the window you used last, the first of Skwir Tabs, and Back
+returns. With Dialogs follow your windows on (Settings › General,
+beside Open and save dialogs; off unless you turn it on), coming back to
+a dialog from one of your windows takes it there by itself, unless you
+went to another folder, selected files or typed a filter in it; a name
+typed to save under does not count. Two places of a sidebar section that
 share a name (two folders named `src`) say after it the folder above
 that tells them apart, and a folder's place shows its whole path when
 pointed at. Saving, choosing another filter changes the name's extension

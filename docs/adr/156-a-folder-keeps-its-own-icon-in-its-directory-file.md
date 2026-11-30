@@ -55,9 +55,11 @@ was. Built on Linux the same day, checked in a window.
    bookmarks), whose place then carries the folder's own icon, drawn in
    the sidebar and, through the places' icons, in the views. With the
    plugin off nothing answers: every folder, a place's included, keeps
-   the theme's or its place's icon. The places scan again when a field's
-   providers come or go (`Fields::follow`, new: told as a plugin turns on
-   or off), naming no plugin.
+   the theme's or its place's icon. The places scan again when a
+   provider of `keys::ICON` comes or goes (`Fields::follow`, new, by key:
+   told as a plugin answering it turns on or off, never for another
+   key's, which plugins register as the program starts), naming no
+   plugin (amended 2026-11-30: told at first of every key's).
 3. **A plugin of its own, `folder-icons`** (title Folder icons, group Tags
    and notes: kept as another application keeps it), on by default,
    writes it: `folder_icons.set` (the folders given or selected, `icon` a
@@ -87,8 +89,14 @@ was. Built on Linux the same day, checked in a window.
    the views' provider reads the `.directory` of a remote folder's
    subfolders only where its thumbnails are made unasked
    (`App::shows_thumbnail`, a `.directory` read being 64 KiB at most):
-   elsewhere each would be a round trip per folder listed. The form reads
-   the folder's icon in that folder's lane.
+   elsewhere each would be a round trip per folder listed. A link is read
+   where it leads, by its resolved path, only where that is in the lane
+   of the folder listing it: a link onto another mount would read that
+   server in this folder's lane. The form reads the folder's icon in that
+   folder's lane, and waits for its answer on the shared pool: an open
+   form holds none of the few jobs a server's lane runs at once
+   (amended 2026-11-30: the link's rule added, and the form waited in
+   the lane at first).
 7. **Linux's alone for now** (ADR-035). Windows (`desktop.ini`) and
    macOS (Finder's custom icons) keep a folder's icon their own way, and
    have no icon theme to choose from (`icons::names()` is empty there):
