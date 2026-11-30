@@ -89,7 +89,7 @@ pub(crate) struct Tree {
     /// Where its cursor is in its order.
     pub cursor: Option<usize>,
     /// Its cursor's entry.
-    cursor_id: Option<EntryId>,
+    pub cursor_id: Option<EntryId>,
     /// A row its view was asked to bring into view, into the middle or not.
     reveal: Option<(usize, bool)>,
     /// How tall a row is: a place's of one line (ADR-155, 5).
@@ -229,13 +229,25 @@ impl Shell {
         let rows = crate::elements::stretch::stretch(
             range.len(),
             height,
-            cx.processor(move |this: &mut Shell, shown: Range<usize>, _, cx| {
+            cx.processor(move |this: &mut Shell, shown: Range<usize>, window, cx| {
                 this.with_pane(pane, |this| {
                     let theme = cx.global::<Theme>().clone();
                     let at = start + shown.start..start + shown.end;
-                    let list = &mut this.ui_mut().list;
-                    list.visible_rows = shown.len().max(1);
-                    list.visible_items = shown.len();
+                    // A page of the keys' paging: the rows the column
+                    // shows, as tall as it is, said by the stretch with the
+                    // keys alone (another's may peek in at an edge).
+                    if keys {
+                        let rows = f32::from(window.content_mask().bounds.size.height) / height;
+                        #[allow(
+                            clippy::cast_possible_truncation,
+                            clippy::cast_sign_loss,
+                            reason = "floored, at least one, a count of rows a window shows"
+                        )]
+                        let rows = rows.floor().max(1.) as usize;
+                        let list = &mut this.ui_mut().list;
+                        list.visible_rows = rows;
+                        list.visible_items = shown.len();
+                    }
                     let mut data = this.rows(at.clone(), SIDEBAR_ICON, true);
                     // The cursor's ring and what a screen reader hears as
                     // focused, while the folders have the keyboard alone:
@@ -293,46 +305,37 @@ impl Shell {
         cx.notify();
     }
 
-    /// A move of the Folders pane's cursor to `target` that leaves the
-    /// folders the sidebar draws it in (ADR-155, 6): the keys go back to
-    /// the sidebar, onto the place or heading above them, or what follows
-    /// it. Whether they went.
+    /// A move of the Folders pane's cursor to `target` from the folders the
+    /// sidebar draws it in (ADR-155, 6): where it goes among them, or
+    /// `None` where it left them, the keys back to the sidebar, onto the
+    /// place or heading above them or what follows it (`crossing`).
     pub(crate) fn leave_folders(
         &mut self,
         target: isize,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(cursor) = self.cursor_index() else {
-            return false;
+    ) -> Option<isize> {
+        let Some((item, range)) = self
+            .cursor_index()
+            .and_then(|cursor| self.sidebar_keys.tree_holding(cursor))
+        else {
+            return Some(target);
         };
-        let Some((item, range)) = self.sidebar_keys.tree_holding(cursor) else {
-            return false;
-        };
-        let inside = isize::try_from(range.start).unwrap_or(isize::MAX)
-            ..isize::try_from(range.end).unwrap_or(isize::MAX);
-        if inside.contains(&target) {
-            return false;
-        }
-        let to = if target < inside.start {
-            Some(item)
-        } else {
-            self.sidebar_keys.after(&item)
-        };
-        let Some(to) = to else {
-            return false;
+        let after = self.sidebar_keys.after(&item);
+        let to = match crossing(&range, target, after.is_some()) {
+            Crossing::Within(target) => return Some(target),
+            Crossing::Above => item,
+            Crossing::Below => after?,
         };
         window.focus(&self.sidebar_keys.focus, cx);
         self.sidebar_keys.cursor = Some(to);
         self.sidebar_keys.reveal = true;
         cx.notify();
-        true
+        None
     }
 
-    /// What a key of the sidebar does with the folders (ADR-155, 6): Down
-    /// on a place or heading with folders under it goes to the first, Up
-    /// below them to the last; Right unfolds a place and goes in, Left
-    /// folds it. Whether it was the folders' to answer.
+    /// What a key of the sidebar does with the folders (ADR-155, 6), as
+    /// `folders_step` says. Whether it was the folders' to answer.
     pub(crate) fn sidebar_folders_key(
         &mut self,
         key: &str,
@@ -342,55 +345,26 @@ impl Shell {
         let Some(cursor) = self.sidebar_keys.cursor.clone() else {
             return false;
         };
-        let under = |item: &Item| self.sidebar_keys.tree_of(item);
-        match (key, &cursor) {
-            ("down", _) => {
-                if let Some(range) = under(&cursor) {
-                    self.enter_folders(range.start, window, cx);
-                    return true;
-                }
-                false
+        let before = self.sidebar_keys.before(&cursor);
+        let unfolded = match &cursor {
+            Item::Place { key, .. } => self.sidebar_keys.unfolding.get(key).copied(),
+            _ => None,
+        };
+        let step = folders_step(
+            key,
+            &cursor,
+            before.as_ref(),
+            self.sidebar_keys.trees(),
+            unfolded,
+        );
+        match (step, &cursor) {
+            (Some(FoldersStep::Enter(ix)), _) => self.enter_folders(ix, window, cx),
+            (Some(FoldersStep::Unfold(open)), Item::Place { key, .. }) => {
+                self.unfold_place(key, open, window, cx);
             }
-            ("up", _) => {
-                let last = self
-                    .sidebar_keys
-                    .before(&cursor)
-                    .and_then(|before| under(&before));
-                if let Some(range) = last {
-                    self.enter_folders(range.end - 1, window, cx);
-                    return true;
-                }
-                false
-            }
-            ("right", Item::Place { key, .. }) => {
-                if let Some(range) = under(&cursor) {
-                    self.enter_folders(range.start, window, cx);
-                    return true;
-                }
-                match self.sidebar_keys.unfolding.get(key) {
-                    Some(false) => {
-                        self.unfold_place(key, true, window, cx);
-                        true
-                    }
-                    _ => false,
-                }
-            }
-            ("right", Item::Group(group)) if group == SECTION => match under(&cursor) {
-                Some(range) => {
-                    self.enter_folders(range.start, window, cx);
-                    true
-                }
-                None => false,
-            },
-            ("left", Item::Place { key, .. }) => {
-                if self.sidebar_keys.unfolding.get(key) == Some(&true) {
-                    self.unfold_place(key, false, window, cx);
-                    return true;
-                }
-                false
-            }
-            _ => false,
+            _ => return false,
         }
+        true
     }
 
     /// What the Folders section's heading's menu adds (ADR-155, 3): every
@@ -530,6 +504,84 @@ impl Shell {
     }
 }
 
+/// Where a move of the Folders pane's cursor goes from the folders the
+/// sidebar draws (ADR-155, 6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Crossing {
+    /// To this row of them.
+    Within(isize),
+    /// Out, to the place or heading above them.
+    Above,
+    /// Out, to what the sidebar draws after them.
+    Below,
+}
+
+/// Where a move to row `target` of the pane's order goes from folders
+/// drawn as its rows `range`, `below` saying whether the sidebar draws
+/// anything after them. Past their last with nothing after, it stays on
+/// their last: the rows after them in the pane's order (another place's
+/// root, under the places) are drawn nowhere.
+fn crossing(range: &Range<usize>, target: isize, below: bool) -> Crossing {
+    let start = isize::try_from(range.start).unwrap_or(isize::MAX);
+    let end = isize::try_from(range.end).unwrap_or(isize::MAX);
+    if (start..end).contains(&target) {
+        Crossing::Within(target)
+    } else if target < start {
+        Crossing::Above
+    } else if below {
+        Crossing::Below
+    } else {
+        Crossing::Within(end - 1)
+    }
+}
+
+/// What a key of the sidebar does with the folders it draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FoldersStep {
+    /// The keys onto this row of the Folders pane's order.
+    Enter(usize),
+    /// The place under the cursor unfolded, or folded.
+    Unfold(bool),
+}
+
+/// What `key` on the sidebar's `cursor` does with the folders it draws
+/// (ADR-155, 6), from what the last frame drew: `before` the cursor,
+/// `trees` the folders under each item, `unfolded` whether the place
+/// under the cursor is (`None`: it does not unfold). Down on a place or
+/// heading with folders under it goes to the first, Up below them to the
+/// last; Right on a place goes in, or unfolds it, Left folds it; Right on
+/// the Folders section's heading goes in. `None`: the sidebar's own.
+pub(crate) fn folders_step(
+    key: &str,
+    cursor: &Item,
+    before: Option<&Item>,
+    trees: &[(Item, Range<usize>)],
+    unfolded: Option<bool>,
+) -> Option<FoldersStep> {
+    let under = |item: &Item| {
+        trees
+            .iter()
+            .find(|(i, range)| i == item && !range.is_empty())
+            .map(|(_, range)| range.clone())
+    };
+    match (key, cursor) {
+        ("down", _) => under(cursor).map(|range| FoldersStep::Enter(range.start)),
+        ("up", _) => before
+            .and_then(under)
+            .map(|range| FoldersStep::Enter(range.end - 1)),
+        ("right", Item::Place { .. }) => under(cursor)
+            .map(|range| FoldersStep::Enter(range.start))
+            .or_else(|| (unfolded == Some(false)).then_some(FoldersStep::Unfold(true))),
+        ("right", Item::Group(group)) if group == SECTION => {
+            under(cursor).map(|range| FoldersStep::Enter(range.start))
+        }
+        ("left", Item::Place { .. }) => {
+            (unfolded == Some(true)).then_some(FoldersStep::Unfold(false))
+        }
+        _ => None,
+    }
+}
+
 /// The icon of a folder unfolded in the sidebar, in pixels: a place's.
 const SIDEBAR_ICON: u16 = 16;
 
@@ -572,7 +624,74 @@ const CHEVRON: f32 = 12.;
 
 #[cfg(test)]
 mod tests {
-    use super::FoldersWay;
+    use super::{Crossing, FoldersStep, FoldersWay, Item, SECTION, crossing, folders_step};
+
+    /// The keys leave a place's folders past either end, to the place
+    /// above or what follows it; past the last of what the sidebar draws
+    /// last they stay on its last folder, never on a row drawn nowhere
+    /// (ADR-155, 6).
+    #[test]
+    fn the_keys_leave_the_folders_past_their_ends() {
+        let range = 4..9;
+        assert_eq!(crossing(&range, 5, true), Crossing::Within(5));
+        assert_eq!(crossing(&range, 8, false), Crossing::Within(8));
+        assert_eq!(crossing(&range, 3, true), Crossing::Above);
+        assert_eq!(crossing(&range, -1, false), Crossing::Above);
+        assert_eq!(crossing(&range, 9, true), Crossing::Below);
+        // Nothing drawn after: Down, End and Page Down stay inside.
+        assert_eq!(crossing(&range, 9, false), Crossing::Within(8));
+        assert_eq!(crossing(&range, 40, false), Crossing::Within(8));
+    }
+
+    /// The sidebar's keys go into the folders it draws and unfold or fold
+    /// a place (ADR-155, 6); elsewhere they are the sidebar's own.
+    #[test]
+    fn the_keys_cross_from_a_place_into_its_folders() {
+        let place = |key: &str| Item::Place {
+            group: "places".into(),
+            key: key.into(),
+        };
+        let (home, docs) = (place("home"), place("docs"));
+        let trees = [(home.clone(), 1..4)];
+        let step = |key, cursor: &Item, before: Option<&Item>, unfolded| {
+            folders_step(key, cursor, before, &trees, unfolded)
+        };
+        // Down from Home unfolded, Up from the place after its folders.
+        assert_eq!(
+            step("down", &home, None, Some(true)),
+            Some(FoldersStep::Enter(1))
+        );
+        assert_eq!(
+            step("up", &docs, Some(&home), Some(false)),
+            Some(FoldersStep::Enter(3))
+        );
+        assert_eq!(step("down", &docs, Some(&home), Some(false)), None);
+        assert_eq!(step("up", &home, None, Some(true)), None);
+        // Right goes in, or unfolds a folded place; Left folds.
+        assert_eq!(
+            step("right", &home, None, Some(true)),
+            Some(FoldersStep::Enter(1))
+        );
+        assert_eq!(
+            step("right", &docs, None, Some(false)),
+            Some(FoldersStep::Unfold(true))
+        );
+        assert_eq!(
+            step("left", &home, None, Some(true)),
+            Some(FoldersStep::Unfold(false))
+        );
+        assert_eq!(step("left", &docs, None, Some(false)), None);
+        // A place that does not unfold, and a heading, are the sidebar's.
+        assert_eq!(step("right", &docs, None, None), None);
+        let heading = Item::Group("places".into());
+        assert_eq!(step("right", &heading, None, None), None);
+        // The Folders section's heading goes into its tree.
+        let section = Item::Group(SECTION.into());
+        assert_eq!(
+            folders_step("right", &section, None, &[(section.clone(), 0..5)], None),
+            Some(FoldersStep::Enter(0))
+        );
+    }
 
     /// The sidebar is its places until the folders are asked for (ADR-155,
     /// 1): not shown by default, and a value no way has names none.

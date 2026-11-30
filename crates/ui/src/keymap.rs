@@ -236,6 +236,10 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     ("secondary-shift-n", "ui.mkdir_prompt", Some("pane folder")),
     // In the Folders pane, in the folder under the cursor (ADR-154, 7).
     ("secondary-shift-n", "ui.mkdir_prompt", Some("pane folders")),
+    // Up in the files from a folder unfolded in the sidebar, as from the
+    // files: bound in the pane, below the sidebar's context, whose Alt+Up
+    // (moving a place) would take it otherwise (ADR-155, 6).
+    ("alt-up", "up", Some("pane folders")),
     // A new place where the location makes them (a tag's: a tag in it).
     ("secondary-shift-n", "ui.create_here", Some("pane creates")),
     ("secondary-l", "ui.focus_address", None),
@@ -3799,6 +3803,45 @@ mod tests {
         assert_ne!(
             run(root, super::VIEW_BUTTONS).as_deref(),
             Some("ui.chooser_cancel")
+        );
+    }
+
+    /// On a folder unfolded in the sidebar, whose stretch holds the Folders
+    /// pane's context inside the sidebar's (ADR-155, 6), Alt+Up goes up in
+    /// the files as it does from them, never the sidebar's move of a place;
+    /// on a place, it is still the sidebar's.
+    #[test]
+    fn alt_up_on_a_folder_in_the_sidebar_goes_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let run = |stack: &[&str]| -> Option<(String, serde_json::Value)> {
+            let stack: Vec<gpui::KeyContext> = stack
+                .iter()
+                .map(|context| gpui::KeyContext::parse(context).unwrap())
+                .collect();
+            let stroke = super::parse_keystroke("alt-up").unwrap();
+            let (found, _) = keymap.bindings_for_input(&[stroke], &stack);
+            found.first().and_then(|binding| {
+                let run = binding
+                    .action()
+                    .as_any()
+                    .downcast_ref::<super::RunCommand>()?;
+                Some((run.name.clone(), run.args.clone()))
+            })
+        };
+        let folder = format!("{} folders selection single dir", super::PANE);
+        assert_eq!(
+            run(&[super::ROOT, super::SIDEBAR, &folder]).map(|(name, _)| name),
+            Some("up".to_owned())
+        );
+        assert_eq!(
+            run(&[super::ROOT, super::SIDEBAR]),
+            Some((
+                "ui.sidebar_key".to_owned(),
+                serde_json::json!({ "key": "move_up" })
+            ))
         );
     }
 

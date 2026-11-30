@@ -1485,13 +1485,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         // Past the folders a place of the sidebar unfolds, the keys go back
-        // to the sidebar (ADR-155, 6).
-        if self.is_folders(self.pane)
-            && self.folders_keys(window).is_some()
-            && self.leave_folders(target, window, cx)
-        {
-            return;
-        }
+        // to the sidebar; past the last it draws, they stay on its last
+        // folder (ADR-155, 6).
+        let target = if self.is_folders(self.pane) && self.folders_keys(window).is_some() {
+            match self.leave_folders(target, window, cx) {
+                Some(target) => target,
+                None => return,
+            }
+        } else {
+            target
+        };
         self.cursor_onto_row(target, step, window, cx);
     }
 

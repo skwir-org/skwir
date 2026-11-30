@@ -443,12 +443,9 @@ impl Keys {
         }
     }
 
-    /// The folders drawn under `item`.
-    pub(crate) fn tree_of(&self, item: &Item) -> Option<std::ops::Range<usize>> {
-        self.trees
-            .iter()
-            .find(|(i, _)| i == item)
-            .map(|(_, range)| range.clone())
+    /// The folders drawn under each item, in order.
+    pub(crate) fn trees(&self) -> &[(Item, std::ops::Range<usize>)] {
+        &self.trees
     }
 
     /// The item whose folders hold row `row` of the Folders pane's order.
@@ -1335,8 +1332,12 @@ pub fn render(
     let focused = shell.sidebar_keys.focus.is_focused(window);
     let items = drawn_items(&places, &sections, &tabs, section);
     // The folders drawn, in order: the stretch that holds the Folders
-    // pane's cursor carries its keys, else the first (ADR-155, 6). None
-    // drawn, the keyboard comes back to the sidebar.
+    // pane's cursor carries its keys, else, while they have no keyboard,
+    // the first (ADR-155, 6). With the keyboard and none drawn holding
+    // the cursor (its place in a section folded by a click, the folder
+    // shown a place's own), it comes back to the sidebar, on the place
+    // whose root the cursor is on if it is one: the keys never move a
+    // cursor no one sees.
     let drawn_trees: Vec<std::ops::Range<usize>> = match (&tree, way) {
         (Some(tree), FoldersWay::Places) => places
             .iter()
@@ -1355,10 +1356,22 @@ pub fn render(
         drawn_trees
             .iter()
             .find(|range| tree.cursor.is_some_and(|c| range.contains(&c)))
-            .or_else(|| drawn_trees.first())
+            .or_else(|| drawn_trees.first().filter(|_| !tree.focused))
             .cloned()
     });
-    if keys_range.is_none() && tree.as_ref().is_some_and(|tree| tree.focused) {
+    if let Some(tree) = tree.as_ref().filter(|tree| tree.focused)
+        && keys_range.is_none()
+    {
+        if let Some(place) = tree.cursor_id.and_then(|id| {
+            places.iter().find(|a| {
+                a.shown
+                    && !sections.folded.contains(&a.place.group)
+                    && skwir_core::roots::row_id(&a.place.key()) == id
+            })
+        }) {
+            shell.sidebar_keys.cursor = Some(Item::of(&place.place));
+            shell.sidebar_keys.reveal = true;
+        }
         let focus = shell.sidebar_keys.focus.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
     }
@@ -2798,6 +2811,14 @@ impl Shell {
     /// `remove` takes out a place the user keeps, hides another, and
     /// closes a tab.
     pub fn sidebar_key(&mut self, key: &str, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        // On a folder unfolded in it the keys are the Folders pane's
+        // (ADR-155, 6): one its context does not bind (Alt+Down, Delete
+        // with nothing selected) reaches the sidebar's context around it,
+        // and must not move, rename or hide the place under the sidebar's
+        // cursor.
+        if self.folders_keys(window).is_some() {
+            return;
+        }
         // Into the folders a place or the Folders section unfolds, and
         // places unfolded and folded (ADR-155, 6).
         if self.sidebar_folders_key(key, window, cx) {

@@ -1783,8 +1783,18 @@ asks the direction.
     cursor carries its focus and keys (`Shell::pane_keys`), so a pane's
     keys work there. Down from an unfolded place, or Up from below its
     folders, goes in (`enter_folders`); a move past them goes back to the
-    place or what follows it (`leave_folders`, from `cursor_to`); Right
-    unfolds a place and goes in, Left folds it (`sidebar_folders_key`).
+    place or what follows it, and stays on their last where the sidebar
+    draws nothing after (`leave_folders`, `crossing`, from `cursor_to`):
+    the rows after them in the pane's order are drawn nowhere; Right
+    unfolds a place and goes in, Left folds it (`sidebar_folders_key`,
+    `folders_step`). With the keyboard and no stretch drawn holding the
+    cursor, the keyboard comes back to the sidebar. The sidebar's own
+    keys never act from a folder (`sidebar_key` refuses while the
+    Folders pane has the keyboard): its context holds the stretch's, so
+    a key the pane does not bind reaches it, and Alt+Up, which would move
+    a place, is the pane's there (`up`, `pane folders`). Page Up and Page
+    Down page by the rows the column shows, which the stretch with the
+    keys alone says (`ListState::visible_rows`).
     Their rows claim a screen reader's active descendant only while the
     pane has the keyboard, a level below their place.
   - It is never the active pane (`activate_pane` leaves it): what is
