@@ -1536,10 +1536,12 @@ alone) and apart from the sidebar; mockups compared the places
 unfolding, a section and the pane given a section's look. Built on
 Linux and checked in a window on Xvfb. A setting (`ui.folders`, Views ›
 Folders, and Show Folders in the sidebar headings' menu) unfolds the
-folders under the places (the default: a chevron before each place that
-is a folder, its folders under it), in a Folders section of its own
-(arranged as the others, its heading's menu the roots' checklist and
-Fold All), or not at all; F7 puts them away and back. The rows are the
+folders under the places (a chevron before each place that is a folder,
+its folders under it), in a Folders section of its own (arranged as the
+others, its heading's menu the roots' checklist and Fold All), or not at
+all; F7 puts them away and back, its first press under the places. Not
+shown is the default (the user's choice, 2026-11-30): the sidebar is its
+places until the folders are asked for. The rows are the
 Folders pane's, drawn in the sidebar's one scrolled column at a place's
 size, each root's folders one child built only where the column shows
 it (`elements::stretch`: 3,000 folders unfolded scroll as a few). The

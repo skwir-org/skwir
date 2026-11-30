@@ -1753,9 +1753,11 @@ asks the direction.
   under the places (each place that is a folder unfolds where it stands,
   `unfold::unfolds_here`), in a section of their own (`unfold::SECTION`,
   arranged, folded and put away as any section, its heading's menu adding
-  the roots' checklist, `folders.choose`, and Fold All), or not at all.
-  F7 (`ui.toggle_folders`) puts them away and back the way they were
-  (`folders_last`), and the headings' menu says where they unfold (Show
+  the roots' checklist, `folders.choose`, and Fold All), or not at all,
+  the default (`FoldersWay::Off`): the sidebar is its places until they
+  are asked for. F7 (`ui.toggle_folders`) puts them away and back the way
+  they were (`folders_last`, under the places when they never showed,
+  never Not shown), and the headings' menu says where they unfold (Show
   Folders) and, under the places, Expand to the Folder Shown
   (`ui.folders_follow`). Their rows are the entries of the window's
   Folders pane, its own pane in none of its tabs (`WindowTabs::folders`,

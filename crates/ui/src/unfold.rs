@@ -33,11 +33,11 @@ use crate::theme::Theme;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FoldersWay {
     /// Under each place that is a folder.
-    #[default]
     Places,
     /// In a Folders section of their own.
     Section,
-    /// Nowhere.
+    /// Nowhere, by default: the sidebar is its places until asked.
+    #[default]
     Off,
 }
 
@@ -51,12 +51,12 @@ impl FoldersWay {
         }
     }
 
-    /// The way `ui.folders` names, under the places by default.
+    /// The way `ui.folders` names, not shown by default.
     pub fn named(name: Option<&str>) -> Self {
         match name {
+            Some("places") => FoldersWay::Places,
             Some("section") => FoldersWay::Section,
-            Some("off") => FoldersWay::Off,
-            _ => FoldersWay::Places,
+            _ => FoldersWay::Off,
         }
     }
 }
@@ -567,3 +567,20 @@ pub(crate) fn place_chevron(
 /// The chevron's side: the Tree view's disclosure's, so a place's icon
 /// stands where its folders' chevrons do.
 const CHEVRON: f32 = 12.;
+
+#[cfg(test)]
+mod tests {
+    use super::FoldersWay;
+
+    /// The sidebar is its places until the folders are asked for (ADR-155,
+    /// 1): not shown by default, and a value no way has names none.
+    #[test]
+    fn the_folders_are_not_shown_until_asked_for() {
+        assert_eq!(FoldersWay::default(), FoldersWay::Off);
+        assert_eq!(FoldersWay::named(None), FoldersWay::Off);
+        assert_eq!(FoldersWay::named(Some("tree")), FoldersWay::Off);
+        for way in [FoldersWay::Places, FoldersWay::Section, FoldersWay::Off] {
+            assert_eq!(FoldersWay::named(Some(way.as_str())), way);
+        }
+    }
+}

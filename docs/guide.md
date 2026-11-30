@@ -18,9 +18,11 @@ work where the keyboard is, by topic.
   folds it), `Enter` opens a place, `Ctrl+Enter` opens it in a tab,
   `Alt+Up`/`Alt+Down` move it, `Delete` removes or hides it, `Escape`
   goes back to the files.
-- **Folders in the sidebar.** Each place that is a folder (Home,
-  Documents, a bookmark, a drive, a server) has a chevron that unfolds
-  its folders under it, as in Explorer. A click, `Enter` or the arrows
+- **Folders in the sidebar.** Press `F7`, or right-click a heading and
+  choose Show Folders › Under the Places: each place that is a folder
+  (Home, Documents, a bookmark, a drive, a server) gains a chevron that
+  unfolds its folders under it, as in Explorer. They are not shown until
+  you ask. A click, `Enter` or the arrows
   show a folder in the files, and a place you unfolded follows the files
   as they go; `Ctrl`+arrows, `Ctrl`+click and `Space` select without
   showing, `Ctrl+Enter` or the middle button open a tab. Paste

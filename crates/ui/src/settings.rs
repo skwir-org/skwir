@@ -2330,7 +2330,7 @@ pub fn declare(app: &App) {
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
             ),
-            crate::sidebar::FoldersWay::Places.as_str(),
+            crate::sidebar::FoldersWay::Off.as_str(),
             vec![
                 (
                     crate::sidebar::FoldersWay::Places.as_str(),
@@ -5953,6 +5953,11 @@ mod tests {
                     |(section, key)| section == skwir_core::settings::section::TABS.id
                         && key == TABS_AT_KEY
                 )
+        );
+        // The folders are not shown until asked for (ADR-155, 1).
+        assert_eq!(
+            app.settings.get::<String>(super::FOLDERS_KEY).as_deref(),
+            Some(crate::sidebar::FoldersWay::Off.as_str())
         );
         // Thumbnails' are the plugin's, not declared here.
         assert_eq!(

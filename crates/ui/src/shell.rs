@@ -435,7 +435,7 @@ impl Default for Preferences {
             notify_desktop: true,
             keep_awake: true,
             title_bar: crate::title_bar::TitleBar::Automatic,
-            folders: crate::sidebar::FoldersWay::Places,
+            folders: crate::sidebar::FoldersWay::Off,
             folders_follow: false,
         }
     }
@@ -535,7 +535,9 @@ pub struct Shell {
     pub(crate) folders_revealed: Option<skwir_core::EntryId>,
     /// Whether the Folders pane is awake: folders shown, and the sidebar.
     pub(crate) folders_awake: bool,
-    /// The way the folders were shown before F7 put them away (ADR-155, 1).
+    /// The way the folders were shown before F7 put them away (ADR-155, 1),
+    /// under the places until they were shown another way: F7 shows them
+    /// though they were never shown, as they are not by default.
     pub(crate) folders_last: crate::sidebar::FoldersWay,
     /// The folder last shown in the Folders pane, as the files showed it:
     /// followed again only once the files show another.
@@ -1238,8 +1240,10 @@ impl Shell {
         // drawn.
         self.app
             .choose_roots(self.window_id, session.folders_roots.clone());
-        if let Some(last) = session.folders_last.as_deref() {
-            self.folders_last = crate::sidebar::FoldersWay::named(Some(last));
+        // The way F7 brings back: never Not shown, so F7 shows them.
+        let last = crate::sidebar::FoldersWay::named(session.folders_last.as_deref());
+        if last != crate::sidebar::FoldersWay::Off {
+            self.folders_last = last;
         }
         let open = skwir_core::roots::Unfolded {
             folders: session.folders_open.iter().map(|p| p.0.clone()).collect(),

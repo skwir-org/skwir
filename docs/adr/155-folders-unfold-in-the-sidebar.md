@@ -6,8 +6,10 @@ alone) and apart from the sidebar it stood in: a panel of its own, with the
 files' ground, rows and scroll. Four mockups were compared: the places
 unfolding, a section, a section's look, the pane as it was. The user chose
 the places unfolding, and asked that a setting choose between that, a
-section of its own and none at all. The default unfolds under the places,
-and a folded place does not follow the files. Revises ADR-154: its 4 (the
+section of its own and none at all. Shown, they unfold under the places
+when first asked for, and a folded place does not follow the files. The
+default was first under the places; on 2026-11-30 the user made it Not
+shown, the sidebar its places until the folders are asked for. Revises ADR-154: its 4 (the
 heading) and 9 (the pane under the places, F7) are replaced, which roots 3
 shows under the places is new, and 8 (following) and 10 (what is
 remembered) are amended.
@@ -36,16 +38,22 @@ remembered) are amended.
   its folders are listed, so both would be constant.
 - **Explorer has "Expand to open folder"**, off by default, offered in its
   navigation pane's right-click menu.
+- **Explorer alone shows a tree at first.** Dolphin's Folders panel is
+  hidden until F7; Thunar, Nemo, Caja and PCManFM start their side pane on
+  the places, the tree a mode of it; Nautilus and Finder have none.
 
 ## Decision
 
 1. **Three ways, chosen in one setting.** `ui.folders` (Views › Folders)
    is one of:
-   - Under the places (the default);
+   - Under the places;
    - In a section;
-   - Not shown.
+   - Not shown (the default).
    F7 (`ui.toggle_folders`) turns it to Not shown and back to the way it
-   was; the menu of the sidebar's headings offers the three.
+   was, under the places when they were never shown; the menu of the
+   sidebar's headings offers the three, Not shown or not. Not shown by
+   default, a window shows what it showed before them, and an update
+   brings no chevron to the places of someone who never asked.
    Each window has one Folders pane, as ADR-154 built it: core's `roots:`,
    folders alone, walks, a folder open once. It is made the first time a
    folder unfolds, or when the window reopens what it had open. Not shown,
@@ -151,6 +159,14 @@ Rejected:
 - **Tree rows drawn by the sidebar as its own:** they would not be
   entries, so no rename, copy or drag of a folder, and one row would have
   two looks.
+- **Under the places by default:** every place would gain a chevron at
+  the update, unasked, where most file managers show no tree at first;
+  the headings' menu and F7 find them in one step.
+- **The folders as a plugin, off in Essentials only:** the rows, chevrons,
+  keys and stretch are the shell's, which no plugin draws; only `roots:`
+  could move, nothing measured in size or memory, and the plugin's switch
+  would be a second Not shown beside the setting's, the setting saying
+  Under the places while nothing shows.
 - **Following everywhere by default:** the sidebar would grow at each move
   for someone who never opened a place; Explorer's option is off.
 - **A setting per window:** F9 is the window's, but which way the folders

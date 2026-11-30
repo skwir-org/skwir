@@ -25860,3 +25860,22 @@ code).
   (`automator` runs a workflow, but nothing says it does on GitHub's
   runners, and the newer ones are Shortcuts whose types no command
   reads): not done. Windows' verbs: left for a Windows user.
+
+## 2026-11-30: the folders not shown until asked for (ADR-155, 1)
+
+- The user's choice: `ui.folders` is Not shown by default (`FoldersWay::Off`),
+  the sidebar its places as before ADR-154; a value no way names is Not
+  shown too. F7's first press unfolds them under the places (`folders_last`
+  starts there, and a session's never restores Not shown). The headings'
+  Show Folders submenu is offered while they are not shown. A plugin for
+  them, off in Essentials only, was weighed and left out (ADR-155,
+  Rejected).
+- Tests: `unfold::tests::the_folders_are_not_shown_until_asked_for`, the
+  settings' page test reading the declared default; clippy on `skwir-ui`
+  (all targets) and the sidebar, unfold, stretch and settings page tests
+  (27) green.
+- Checked in a window on Xvfb (debug, lavapipe, settings and state of its
+  own): the first start's sidebar has no chevron; F7 gives Home, Root,
+  home and the sshfs mount a chevron, saved as `folders = "places"`; F7
+  again saves `"off"`, and a heading's right-click menu shows Show Folders
+  › Not shown.
