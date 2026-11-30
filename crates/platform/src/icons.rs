@@ -171,10 +171,12 @@ pub fn lookup(name: &str, size: u16) -> Option<PathBuf> {
 
 /// Every icon name of the theme in use, its parents and hicolor, sorted:
 /// what a picker of icons offers (a custom action's). Read once a theme,
-/// then from memory. Reads the themes on a cache miss: a worker's. Empty
-/// where the system draws its own icons (macOS, Windows).
+/// then from memory while a picker holds them: none is kept for the
+/// program's life (a large theme's tens of thousands are a megabyte).
+/// Reads the themes on a cache miss: a worker's. Empty where the system
+/// draws its own icons (macOS, Windows).
 pub fn names() -> std::sync::Arc<[Box<str>]> {
-    type Kept = Option<(u64, String, std::sync::Arc<[Box<str>]>)>;
+    type Kept = Option<(u64, String, std::sync::Weak<[Box<str>]>)>;
     static NAMES: Mutex<Kept> = Mutex::new(None);
     let generation = GENERATION.load(Ordering::SeqCst);
     let theme = theme_name();
@@ -182,12 +184,13 @@ pub fn names() -> std::sync::Arc<[Box<str>]> {
         && let Some((at, of, names)) = kept.as_ref()
         && *at == generation
         && *of == theme
+        && let Some(names) = names.upgrade()
     {
-        return std::sync::Arc::clone(names);
+        return names;
     }
     let names: std::sync::Arc<[Box<str>]> = imp::names().into();
     if let Ok(mut kept) = NAMES.lock() {
-        *kept = Some((generation, theme, std::sync::Arc::clone(&names)));
+        *kept = Some((generation, theme, std::sync::Arc::downgrade(&names)));
     }
     names
 }

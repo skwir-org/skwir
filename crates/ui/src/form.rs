@@ -1098,6 +1098,16 @@ impl Shell {
     /// field holds highlighted in sight where it is one of them, unless
     /// the keys moved or typed since it unfolded.
     pub(crate) fn sync_form_icons(&mut self, cx: &mut Context<Self>) {
+        // No grid unfolded (chosen, Escape, Tab away, the form gone): what
+        // one drew of the theme's is given back as the next frame begins.
+        let unfolded = self.form.as_ref().is_some_and(|form| {
+            form.icons
+                .as_ref()
+                .is_some_and(|grid| form.open == Some(grid.at))
+        });
+        if !unfolded {
+            self.icons.forget_apart();
+        }
         let Some(form) = self.form.as_mut() else {
             return;
         };
@@ -3118,8 +3128,8 @@ fn grid_panel(
             "form-icon-lines",
             lines,
             cx.processor(
-                |this: &mut Shell, range: std::ops::Range<usize>, _window, cx| {
-                    this.form_icon_lines(range, cx)
+                |this: &mut Shell, range: std::ops::Range<usize>, window, cx| {
+                    this.form_icon_lines(range, window, cx)
                 },
             ),
         )
@@ -3167,6 +3177,7 @@ impl Shell {
     fn form_icon_lines(
         &mut self,
         range: std::ops::Range<usize>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let theme = cx.global::<Theme>().clone();
@@ -3194,8 +3205,14 @@ impl Shell {
                     .filter(|unset| !unset.icon.is_empty())
                     .and_then(|unset| crate::icons::Named::of(&mut self.icons, &unset.icon, size)),
                 icons::Cell::Own(name) => Some(crate::icons::Named::Own((*name).to_owned())),
-                icons::Cell::Theme(_) => {
-                    crate::icons::Named::of(&mut self.icons, &cell.named(), size)
+                // Drawn apart: given back past a page or two of them, and
+                // once the grid folds, never kept for the program's life.
+                icons::Cell::Theme(name) => {
+                    let named = crate::icons::Named::of(&mut self.icons, &cell.named(), size);
+                    if named.is_some() {
+                        self.icons.drawn_apart(name, size, window.scale_factor());
+                    }
+                    named
                 }
             };
             if let Some(named) = named {
