@@ -2320,13 +2320,13 @@ pub fn declare(app: &App) {
     app.settings.declare(
         SettingSpec::choice_words(
             FOLDERS_KEY,
-            words!(settings_folders = "Show folders"),
+            words!(settings_folders = "Folder tree"),
             (
                 words!(
                     settings_folders_description = "Where the sidebar unfolds a tree of folders."
                 ),
                 words!(
-                    settings_folders_description_more = "Under the places, each place that is a folder unfolds where it stands: Home, Documents, a drive, a server. In a section, a Folders section of its own holds Home, the drives and the servers, each unfolding.",
+                    settings_folders_description_more = "Under each place, every place that is a folder unfolds where it stands: Home, Documents, a drive, a server. In its own section, a Folders section holds Home, the drives and the servers, each unfolding.",
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
             ),
@@ -2335,21 +2335,21 @@ pub fn declare(app: &App) {
                 (
                     crate::sidebar::FoldersWay::Places.as_str(),
                     words!(
-                        settings_folders_places = "Under the places",
+                        settings_folders_places = "Under each place",
                         note = "Where the sidebar unfolds folders: under each place that is a folder (ADR-155)."
                     ),
                 ),
                 (
                     crate::sidebar::FoldersWay::Section.as_str(),
                     words!(
-                        settings_folders_section = "In a section",
+                        settings_folders_section = "In its own section",
                         note = "Where the sidebar unfolds folders: a Folders section of its own (ADR-155)."
                     ),
                 ),
                 (
                     crate::sidebar::FoldersWay::Off.as_str(),
                     words!(
-                        settings_folders_off = "Not shown",
+                        settings_folders_off = "Off",
                         note = "Where the sidebar unfolds folders: nowhere, no place unfolding (ADR-155)."
                     ),
                 ),
@@ -2364,7 +2364,7 @@ pub fn declare(app: &App) {
             words!(settings_folders_follow = "Expand to the folder shown"),
             (
                 words!(
-                    settings_folders_follow_description = "Under the places, unfold the place holding the folder the files show, down to that folder, even while the place is folded."
+                    settings_folders_follow_description = "With the tree under each place, unfold the place holding the folder the files show, down to that folder, even while the place is folded."
                 ),
                 words!(
                     settings_folders_follow_description_more = "Off, the folders follow the files only under a place you unfolded.",

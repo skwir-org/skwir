@@ -2925,11 +2925,11 @@ pub fn declare_all(app: &App) {
         Topic::View,
         "ui.toggle_folders",
         words!(
-            commands_toggle_folders = "Toggle folders",
+            commands_toggle_folders = "Toggle folder tree",
             note = "An action's name: show or hide the folders unfolding in the sidebar (ADR-155)."
         ),
         words!(
-            commands_toggle_folders_description = "Show or hide the folders unfolding in the sidebar, or choose where they unfold: under the places or in a section"
+            commands_toggle_folders_description = "Show or hide the folder tree in the sidebar, or choose where it unfolds: under each place or in its own section"
         ),
     );
     declare::<Key>(

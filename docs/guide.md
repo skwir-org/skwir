@@ -19,7 +19,7 @@ work where the keyboard is, by topic.
   `Alt+Up`/`Alt+Down` move it, `Delete` removes or hides it, `Escape`
   goes back to the files.
 - **Folders in the sidebar.** Press `F7`, or right-click a heading and
-  choose Show Folders › Under the Places: each place that is a folder
+  choose Folder Tree › Under Each Place: each place that is a folder
   (Home, Documents, a bookmark, a drive, a server) gains a chevron that
   unfolds its folders under it, as in Explorer. They are not shown until
   you ask. A click, `Enter` or the arrows
@@ -27,10 +27,10 @@ work where the keyboard is, by topic.
   as they go; `Ctrl`+arrows, `Ctrl`+click and `Space` select without
   showing, `Ctrl+Enter` or the middle button open a tab. Paste
   (`Ctrl+V`) and New Folder (`Ctrl+Shift+N`) act in the folder under the
-  cursor. Right-click a heading, Show Folders: under the places, in a
-  Folders section of its own (Home, the drives and the servers, a
-  right-click on its heading choosing which), or not shown; `F7` puts
-  them away and back. Expand to the Folder Shown unfolds a folded place
+  cursor. Right-click a heading, Folder Tree: Under Each Place, In Its
+  Own Section (a Folders section holding Home, the drives and the
+  servers, a right-click on its heading choosing which), or Off; `F7`
+  puts it away and back. Expand to the Folder Shown unfolds a folded place
   down to the folder the files show. The folders left open come back at
   the next start on the drives of Home and of the folder shown; Views ›
   Folders › Reopen folders on other drives and servers brings back the

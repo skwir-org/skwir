@@ -2572,10 +2572,10 @@ commands_timeline_subtree = Chronologie : avec les sous-dossiers
 commands_timeline_subtree_description = Compter aussi les fichiers des sous-dossiers
 
 # draft
-commands_toggle_folders = Afficher ou masquer les dossiers
+commands_toggle_folders = Afficher ou masquer l’arborescence
 
 # draft
-commands_toggle_folders_description = Afficher ou masquer les dossiers qui se déplient dans la barre latérale, ou choisir où ils se déplient : sous les emplacements ou dans une section
+commands_toggle_folders_description = Afficher ou masquer l’arborescence dans la barre latérale, ou choisir où elle se déplie : sous chaque emplacement ou dans sa propre section
 
 # draft
 commands_toggle_preview = Afficher ou masquer l’aperçu
@@ -5718,7 +5718,7 @@ palette_text_size_files_reset = Texte des fichiers : 100 %
 palette_timeline = Chronologie
 
 # draft
-palette_toggle_folders = Afficher ou masquer les dossiers
+palette_toggle_folders = Afficher ou masquer l’arborescence
 
 # draft
 palette_toggle_preview = Afficher ou masquer l’aperçu
@@ -7643,13 +7643,13 @@ settings_folder_preview_names_description = Les fichiers recherchés, le premier
 settings_folder_preview_names_description_more = La casse est ignorée. Un dossier est montré par le fichier du premier nom qu’il contient dont Skwir peut afficher l’aperçu ; un fichier dont il ne peut pas afficher l’aperçu est passé au profit du suivant trouvé.
 
 # draft
-settings_folders = Afficher les dossiers
+settings_folders = Arborescence
 
 # draft
 settings_folders_description = Où la barre latérale déplie une arborescence de dossiers.
 
 # draft
-settings_folders_description_more = Sous les emplacements, chaque emplacement qui est un dossier se déplie là où il se trouve : le dossier personnel, Documents, un disque, un serveur. Dans une section, une section Dossiers à part contient le dossier personnel, les disques et les serveurs, chacun se dépliant.
+settings_folders_description_more = Sous chaque emplacement, tout emplacement qui est un dossier se déplie là où il se trouve : le dossier personnel, Documents, un disque, un serveur. Dans sa propre section, une section Dossiers contient le dossier personnel, les disques et les serveurs, chacun se dépliant.
 
 # draft
 settings_folders_everywhere = Rouvrir les dossiers des autres disques et des serveurs
@@ -7664,19 +7664,19 @@ settings_folders_everywhere_description_more = Les lire peut réveiller des disq
 settings_folders_follow = Déplier jusqu’au dossier affiché
 
 # draft
-settings_folders_follow_description = Sous les emplacements, déplier l’emplacement qui contient le dossier affiché par les fichiers, jusqu’à ce dossier, même quand l’emplacement est replié.
+settings_folders_follow_description = Avec l’arborescence sous chaque emplacement, déplier l’emplacement qui contient le dossier affiché par les fichiers, jusqu’à ce dossier, même quand l’emplacement est replié.
 
 # draft
 settings_folders_follow_description_more = Désactivé, les dossiers suivent les fichiers uniquement sous un emplacement que vous avez déplié.
 
 # draft
-settings_folders_off = Masqués
+settings_folders_off = Désactivée
 
 # draft
-settings_folders_places = Sous les emplacements
+settings_folders_places = Sous chaque emplacement
 
 # draft
-settings_folders_section = Dans une section
+settings_folders_section = Dans sa propre section
 
 # draft
 settings_font = Police
@@ -8587,16 +8587,16 @@ sidebar_folders_fold_all = Tout replier
 sidebar_folders_follow = Déplier jusqu’au dossier affiché
 
 # draft
-sidebar_folders_in_section = Dans une section
+sidebar_folders_in_section = Dans sa propre section
 
 # draft
-sidebar_folders_not_shown = Masqués
+sidebar_folders_not_shown = Désactivée
 
 # draft
-sidebar_folders_under_places = Sous les emplacements
+sidebar_folders_under_places = Sous chaque emplacement
 
 # draft
-sidebar_folders_way = Afficher les dossiers
+sidebar_folders_way = Arborescence
 
 # draft
 sidebar_hid = { GENDER($place) ->
@@ -8645,7 +8645,7 @@ sidebar_root_home = Dossier personnel
     .de = du Dossier personnel
 
 # draft
-sidebar_show_folders = Afficher les dossiers
+sidebar_show_folders = Arborescence
 
 # draft
 sidebar_space = { $free } libres sur { $total }

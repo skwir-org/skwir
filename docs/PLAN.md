@@ -1535,7 +1535,8 @@ The same day, the user found the pane hard to find (F7 and the palette
 alone) and apart from the sidebar; mockups compared the places
 unfolding, a section and the pane given a section's look. Built on
 Linux and checked in a window on Xvfb. A setting (`ui.folders`, Views ›
-Folders, and Show Folders in the sidebar headings' menu) unfolds the
+Folders, Folder tree, and the Folder Tree submenu of the sidebar
+headings' menu) unfolds the
 folders under the places (a chevron before each place that is a folder,
 its folders under it), in a Folders section of its own (arranged as the
 others, its heading's menu the roots' checklist and Fold All), or not at

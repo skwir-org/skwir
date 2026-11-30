@@ -44,14 +44,19 @@ remembered) are amended.
 
 ## Decision
 
-1. **Three ways, chosen in one setting.** `ui.folders` (Views › Folders)
-   is one of:
-   - Under the places;
-   - In a section;
-   - Not shown (the default).
-   F7 (`ui.toggle_folders`) turns it to Not shown and back to the way it
-   was, under the places when they were never shown; the menu of the
-   sidebar's headings offers the three, Not shown or not. Not shown by
+1. **Three ways, chosen in one setting.** `ui.folders`, Folder tree
+   (Views › Folders), is one of:
+   - Under each place;
+   - In its own section;
+   - Off (the default).
+   F7 (`ui.toggle_folders`, Toggle folder tree) turns it off and back to
+   the way it was, under each place when it was never on; the menu of the
+   sidebar's headings offers the three in its Folder Tree submenu, off or
+   not, Expand to the Folder Shown after a line, being no fourth way. The
+   names (2026-11-30) say the thing, a folder tree, as Nemo, Thunar and
+   PCManFM do, not "Show folders", which read "Show folders: Not shown";
+   "each place", not "the places", which read as the Places section
+   alone where drives and servers unfold too. Off by
    default, a window shows what it showed before them, and an update
    brings no chevron to the places of someone who never asked.
    Each window has one Folders pane, as ADR-154 built it: core's `roots:`,
@@ -165,8 +170,8 @@ Rejected:
 - **The folders as a plugin, off in Essentials only:** the rows, chevrons,
   keys and stretch are the shell's, which no plugin draws; only `roots:`
   could move, nothing measured in size or memory, and the plugin's switch
-  would be a second Not shown beside the setting's, the setting saying
-  Under the places while nothing shows.
+  would be a second Off beside the setting's, the setting saying Under
+  each place while nothing shows.
 - **Following everywhere by default:** the sidebar would grow at each move
   for someone who never opened a place; Explorer's option is off.
 - **A setting per window:** F9 is the window's, but which way the folders

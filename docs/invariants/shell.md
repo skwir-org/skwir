@@ -1757,9 +1757,10 @@ asks the direction.
   the default (`FoldersWay::Off`): the sidebar is its places until they
   are asked for. F7 (`ui.toggle_folders`) puts them away and back the way
   they were (`folders_last`, under the places when they never showed,
-  never Not shown), and the headings' menu says where they unfold (Show
-  Folders) and, under the places, Expand to the Folder Shown
-  (`ui.folders_follow`). Their rows are the entries of the window's
+  never off), and the headings' menu says where they unfold (Folder
+  Tree: Under Each Place, In Its Own Section, Off) and, under the places,
+  after a line (a group of its own, being no fourth way), Expand to the
+  Folder Shown (`ui.folders_follow`). Their rows are the entries of the window's
   Folders pane, its own pane in none of its tabs (`WindowTabs::folders`,
   `Shell::folders`, ADR-154), made the first time a place unfolds or a
   section shows, asleep while the folders or the sidebar are put away

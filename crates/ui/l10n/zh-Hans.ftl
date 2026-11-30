@@ -2519,10 +2519,10 @@ commands_timeline_subtree = 时间线：包含子文件夹
 commands_timeline_subtree_description = 同时统计子文件夹中的文件
 
 # draft
-commands_toggle_folders = 切换文件夹
+commands_toggle_folders = 切换文件夹树
 
 # draft
-commands_toggle_folders_description = 显示或隐藏在侧边栏中展开的文件夹，或选择它们展开的位置：位置下方或单独的分区中
+commands_toggle_folders_description = 显示或隐藏侧边栏中的文件夹树，或选择它展开的位置：每个位置下方或独立分区中
 
 # draft
 commands_toggle_preview = 切换预览
@@ -5513,7 +5513,7 @@ palette_text_size_files_reset = 文件文字：100%
 palette_timeline = 时间线
 
 # draft
-palette_toggle_folders = 切换文件夹
+palette_toggle_folders = 切换文件夹树
 
 # draft
 palette_toggle_preview = 切换预览
@@ -7373,13 +7373,13 @@ settings_folder_preview_names_description = 要查找的文件，按先后顺序
 settings_folder_preview_names_description_more = 不区分大小写。文件夹以其包含的、排在最前且 Skwir 能预览的名称对应的文件显示；无法预览的文件会被跳过，改用找到的下一个。
 
 # draft
-settings_folders = 显示文件夹
+settings_folders = 文件夹树
 
 # draft
 settings_folders_description = 侧边栏在何处展开文件夹树。
 
 # draft
-settings_folders_description_more = 位于位置下方时，每个文件夹位置都在原处展开：主文件夹、文档、驱动器、服务器。位于分区中时，单独的“文件夹”分区包含主文件夹、各驱动器和服务器，每个都可以展开。
+settings_folders_description_more = 位于每个位置下方时，每个文件夹位置都在原处展开：主文件夹、文档、驱动器、服务器。位于独立分区时，“文件夹”分区包含主文件夹、各驱动器和服务器，每个都可以展开。
 
 # draft
 settings_folders_everywhere = 重新打开其他驱动器和服务器上的文件夹
@@ -7394,19 +7394,19 @@ settings_folders_everywhere_description_more = 读取它们可能会唤醒休眠
 settings_folders_follow = 展开到显示的文件夹
 
 # draft
-settings_folders_follow_description = 位于位置下方时，即使位置已折叠，也展开包含文件区所显示文件夹的位置，直到该文件夹。
+settings_folders_follow_description = 文件夹树位于每个位置下方时，即使位置已折叠，也展开包含文件区所显示文件夹的位置，直到该文件夹。
 
 # draft
 settings_folders_follow_description_more = 关闭后，文件夹只在你展开的位置下跟随文件区。
 
 # draft
-settings_folders_off = 不显示
+settings_folders_off = 关闭
 
 # draft
-settings_folders_places = 位置下方
+settings_folders_places = 每个位置下方
 
 # draft
-settings_folders_section = 单独分区
+settings_folders_section = 独立分区
 
 # draft
 settings_font = 字体
@@ -8300,16 +8300,16 @@ sidebar_folders_fold_all = 全部折叠
 sidebar_folders_follow = 展开到显示的文件夹
 
 # draft
-sidebar_folders_in_section = 单独分区
+sidebar_folders_in_section = 独立分区
 
 # draft
-sidebar_folders_not_shown = 不显示
+sidebar_folders_not_shown = 关闭
 
 # draft
-sidebar_folders_under_places = 位置下方
+sidebar_folders_under_places = 每个位置下方
 
 # draft
-sidebar_folders_way = 显示文件夹
+sidebar_folders_way = 文件夹树
 
 # draft
 sidebar_hid = 已从侧边栏隐藏{ $place }
@@ -8351,7 +8351,7 @@ sidebar_reset_sections = 重置所有部分
 sidebar_root_home = 主文件夹
 
 # draft
-sidebar_show_folders = 显示文件夹
+sidebar_show_folders = 文件夹树
 
 # draft
 sidebar_space = 可用 { $free }，共 { $total }

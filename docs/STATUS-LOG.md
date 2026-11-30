@@ -25879,3 +25879,21 @@ code).
   home and the sshfs mount a chevron, saved as `folders = "places"`; F7
   again saves `"off"`, and a heading's right-click menu shows Show Folders
   › Not shown.
+
+## 2026-11-30: the folder tree's words (ADR-155, 1)
+
+- On the user's word: the headings' submenu Show Folders is Folder Tree,
+  its ways Under Each Place, In Its Own Section and Off (were Under the
+  Places, In a Section, Not Shown), Expand to the Folder Shown after a
+  line (its own group, 800); the setting Folder tree (Under each place,
+  In its own section, Off); the palette's and the command's name Toggle
+  folder tree. Ids kept (reworded, same meaning); the French, Italian and
+  Chinese drafts reworded (Arborescence, Albero delle cartelle, 文件夹树),
+  still drafts.
+- Checks: `tools/words/extract.py --check`; clippy on `skwir-ui`;
+  nextest on core, ui and skwir for words, catalogs, settings pages,
+  unfold, sidebar, palette and plugins' toggle (137 passed). In a window
+  on Xvfb, in French and in English: the submenu reads Folder Tree ›
+  Under Each Place, In Its Own Section, Off, a line, Expand to the Folder
+  Shown (Arborescence › Sous chaque emplacement, Dans sa propre section,
+  Désactivée, Déplier jusqu’au dossier affiché).

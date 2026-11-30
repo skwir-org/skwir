@@ -445,14 +445,14 @@ impl Shell {
         items
     }
 
-    /// The Show Folders submenu of the sidebar's headings (ADR-155, 1):
+    /// The Folder Tree submenu of the sidebar's headings (ADR-155, 1):
     /// where the folders unfold, and, under the places, whether the folder
     /// shown unfolds a folded place.
     pub(crate) fn folders_way_items(&self) -> Vec<MenuItem> {
         let submenu = Submenu::new(
             "sidebar.folders",
             words!(
-                sidebar_show_folders = "Show Folders",
+                sidebar_show_folders = "Folder Tree",
                 note = "A submenu of the sidebar's headings' menu: where the tree of folders unfolds (ADR-155)."
             ),
         );
@@ -472,7 +472,7 @@ impl Shell {
             .value_of(
                 "ui.folders",
                 words!(
-                    sidebar_folders_way = "Show folders",
+                    sidebar_folders_way = "Folder tree",
                     note = "The name of the choice of where the sidebar unfolds folders (ADR-155)."
                 ),
                 ChoiceLook::Icons,
@@ -482,24 +482,24 @@ impl Shell {
         let mut items = vec![
             value(
                 words!(
-                    sidebar_folders_under_places = "Under the Places",
-                    note = "A value of the Show Folders submenu: each place that is a folder unfolds where it stands (ADR-155)."
+                    sidebar_folders_under_places = "Under Each Place",
+                    note = "A value of the Folder Tree submenu: each place that is a folder (Home, a drive, a server, whatever section it is in) unfolds where it stands (ADR-155)."
                 ),
                 FoldersWay::Places,
                 700,
             ),
             value(
                 words!(
-                    sidebar_folders_in_section = "In a Section",
-                    note = "A value of the Show Folders submenu: a Folders section of its own (ADR-155)."
+                    sidebar_folders_in_section = "In Its Own Section",
+                    note = "A value of the Folder Tree submenu: the tree in a Folders section of its own (ADR-155)."
                 ),
                 FoldersWay::Section,
                 701,
             ),
             value(
                 words!(
-                    sidebar_folders_not_shown = "Not Shown",
-                    note = "A value of the Show Folders submenu: no folder unfolds in the sidebar (ADR-155)."
+                    sidebar_folders_not_shown = "Off",
+                    note = "A value of the Folder Tree submenu: no folder tree in the sidebar (ADR-155)."
                 ),
                 FoldersWay::Off,
                 702,
@@ -513,7 +513,7 @@ impl Shell {
                     "sidebar",
                     words!(
                         sidebar_folders_follow = "Expand to the Folder Shown",
-                        note = "An item of the Show Folders submenu: unfold the place holding the folder the files show, down to it, even while folded (ADR-155)."
+                        note = "A switch of the Folder Tree submenu, after its values: unfold the place holding the folder the files show, down to it, even while folded (ADR-155)."
                     ),
                     "",
                     800,
