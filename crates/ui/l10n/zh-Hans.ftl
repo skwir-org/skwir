@@ -4035,7 +4035,7 @@ keymap_flag_filtered = 已按名称筛选
 keymap_flag_folder = 在文件夹中
 
 # draft
-keymap_flag_folders = 在侧边栏的文件夹中
+keymap_flag_folders = 在文件夹树中
 
 # draft
 keymap_flag_labelling = 链接已标记时

@@ -151,6 +151,9 @@ custom_actions_form_kept = 运行{ $action }（{ $manager }）
 custom_actions_found_code = 其命令使用了{ $code }，这是 { $manager } 专有的代码
 
 # draft
+custom_actions_found_code_format = 其命令使用了{ $code }，这是 FileManager-Actions 格式专有的代码
+
+# draft
 custom_actions_found_condition = 它按 Skwir 无法判断的条件显示
 
 # draft
@@ -193,6 +196,9 @@ custom_actions_found_list_description = Dolphin、Nemo、Thunar、Nautilus、PCM
 custom_actions_found_missing = 它运行的 { $program } 未安装
 
 # draft
+custom_actions_found_names_and_types = 它同时限定名称和类型，而 Skwir 只按其中之一判断
+
+# draft
 custom_actions_found_not_executable = Dolphin 只有在您的服务菜单被标记为可执行后才会运行它
 
 # draft
@@ -206,6 +212,9 @@ custom_actions_found_profiles = 它有多个配置方案，按 Skwir 不读取�
 
 # draft
 custom_actions_found_setting = 来自其他文件管理器
+
+# draft
+custom_actions_found_terminal_each = 它为每个所选项目各打开一个终端，且在选中多个项目时显示
 
 # draft
 custom_actions_found_tick = 启用或停用其他文件管理器的动作

@@ -4196,7 +4196,7 @@ keymap_flag_filtered = filtré par nom
 keymap_flag_folder = dans un dossier
 
 # draft
-keymap_flag_folders = dans les dossiers de la barre latérale
+keymap_flag_folders = dans l’arborescence
 
 # draft
 keymap_flag_labelling = quand les liens portent des repères

@@ -151,6 +151,9 @@ custom_actions_form_kept = Esegui { $action } ({ $manager })
 custom_actions_found_code = il suo comando usa { $code }, un codice proprio di { $manager }
 
 # draft
+custom_actions_found_code_format = il suo comando usa { $code }, un codice proprio del formato FileManager-Actions
+
+# draft
 custom_actions_found_condition = compare in base a una condizione che Skwir non conosce
 
 # draft
@@ -193,6 +196,9 @@ custom_actions_found_list_description = Le azioni che Dolphin, Nemo, Thunar, Nau
 custom_actions_found_missing = avvia { $program }, che non è installato
 
 # draft
+custom_actions_found_names_and_types = riguarda nomi e tipi insieme, mentre Skwir chiede gli uni o gli altri
+
+# draft
 custom_actions_found_not_executable = Dolphin esegue un tuo menu di servizio solo dopo che è stato contrassegnato come eseguibile
 
 # draft
@@ -206,6 +212,9 @@ custom_actions_found_profiles = ha più profili, scelti in base a condizioni che
 
 # draft
 custom_actions_found_setting = Da altri gestori di file
+
+# draft
+custom_actions_found_terminal_each = apre un terminale per ogni elemento scelto, e compare quando ne sono scelti più
 
 # draft
 custom_actions_found_tick = Attiva o disattiva un’azione di un altro gestore di file

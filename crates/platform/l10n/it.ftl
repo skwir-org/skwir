@@ -496,7 +496,7 @@ media_missing_plugin = Per riprodurre questo serve un plugin di GStreamer non in
 media_missing_plugin_carried = Skwir non può riprodurre questo file: il GStreamer incluso in Skwir non dispone di { $what }.
 
 # draft
-media_missing_plugin_full = Per riprodurre questo serve un plugin di GStreamer non installato: { $what }. I gruppi di plugin «bad» e «ugly» di GStreamer aggiungono la maggior parte dei formati; skwir-full li installa.
+media_missing_plugin_full = Per riprodurre questo serve un plugin di GStreamer non installato: { $what }. I gruppi di plugin «bad» e «ugly» di GStreamer aggiungono la maggior parte dei formati; { $package } li installa.
 
 # draft
 media_missing_plugin_nix = Per riprodurre questo serve un plugin di GStreamer non installato: { $what }. I gruppi di plugin «bad» e «ugly» di GStreamer aggiungono la maggior parte dei formati; la variante full del pacchetto Nix di Skwir li include, oppure indicali in gstPlugins.

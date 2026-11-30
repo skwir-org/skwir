@@ -37,6 +37,9 @@ folder_icons_form_title = Icona di { $count } cartelle
 folder_icons_form_title_one = Icona di { $name }
 
 # draft
+folder_icons_linked = { $name } è un collegamento, che Skwir lascia com’è
+
+# draft
 folder_icons_menu = Cambia icona…
 
 # draft
@@ -46,6 +49,9 @@ folder_icons_no_picture = { $path } non è un file immagine
 folder_icons_not_folder = { $name } non è una cartella
 
 # draft
+folder_icons_not_svg_png = { $path } non è un’immagine SVG né PNG
+
+# draft
 folder_icons_not_yet = L’icona propria di una cartella non è ancora disponibile su { $system }
 
 # draft
@@ -53,6 +59,15 @@ folder_icons_path = Oppure un’immagine
 
 # draft
 folder_icons_path_help = Un file SVG o PNG, con il suo percorso completo.
+
+# draft
+folder_icons_picture_too_large = { $path } supera la dimensione da cui si ricava l’icona di una cartella ({ $size })
+
+# draft
+folder_icons_picture_unnamed = { $path } non può essere scritto in un .directory, che contiene solo testo UTF-8
+
+# draft
+folder_icons_picture_unread = non è stato possibile leggere { $path } come immagine: { $error }
 
 # draft
 folder_icons_plan = imposta l’icona della cartella { $icon }
@@ -70,10 +85,13 @@ folder_icons_plugin_title = Icone delle cartelle
 folder_icons_set = Imposta icona della cartella
 
 # draft
-folder_icons_set_description = Dà alle cartelle indicate, o a quelle selezionate, l’icona `icon`: un nome del tema di icone (folder-cloud) o il percorso assoluto di un’immagine; se omessa, ritrovano l’icona della cartella del tema. Conservata nel .directory di ogni cartella.
+folder_icons_set_description = Dà alle cartelle indicate, o a quelle selezionate, l’icona `icon`: un nome del tema di icone (folder-cloud) o il percorso assoluto di un’immagine SVG o PNG; se omessa, ritrovano l’icona della cartella del tema. Conservata nel .directory di ogni cartella.
 
 # draft
 folder_icons_unreadable = non è stato possibile leggere { $name }: { $error }
+
+# draft
+folder_icons_unset = La cartella del tema
 
 # draft
 folder_icons_will = dai a { $name } l’icona { $icon }

@@ -4205,7 +4205,7 @@ keymap_flag_filtered = filtrato per nome
 keymap_flag_folder = in una cartella
 
 # draft
-keymap_flag_folders = nelle cartelle della barra laterale
+keymap_flag_folders = nell’albero delle cartelle
 
 # draft
 keymap_flag_labelling = mentre i collegamenti hanno un’etichetta
@@ -5726,7 +5726,7 @@ palette_text_size_files_reset = Testo dei file: 100%
 palette_timeline = Linea del tempo
 
 # draft
-palette_toggle_folders = Attiva/disattiva albero delle cartelle
+palette_toggle_folders = Mostra o nascondi l’albero delle cartelle
 
 # draft
 palette_toggle_preview = Attiva/disattiva anteprima
