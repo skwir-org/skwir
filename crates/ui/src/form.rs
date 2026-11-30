@@ -3266,6 +3266,10 @@ impl Shell {
                 }
             }
         }
+        // The pictures these lines missed, asked now: they are built after
+        // the window asked for its own (`Shell::render`), as a view's rows.
+        let app = std::sync::Arc::clone(&self.app);
+        self.icons.request(&app);
         drawn
     }
 }
