@@ -489,21 +489,16 @@ pub(crate) fn read_pictures(app: &Arc<App>, clashes: &mut Clashes, cx: &mut Cont
     }));
     let (tx, rx) = flume::unbounded();
     let token = cancel.clone();
-    // A folder's own icon, as the panes listing it have it.
-    let listed = crate::icons::listed_icons(
-        &app.workspace.read(),
-        wanted.iter().filter_map(|wanted| match wanted {
-            Wanted::At { path, .. } => Some(path.as_path()),
-            Wanted::Made { .. } => None,
-        }),
-    );
+    let weak = app.weak();
     app.scheduler.spawn_in(
         lane,
         skwir_core::scheduler::Priority::Visible,
         "clash pictures",
         cancel,
         move || {
-            let pictured = |e: &skwir_core::Entry, path: &Path| Pictured::listed(e, path, &listed);
+            let Some(app) = weak.upgrade() else { return };
+            // A folder's own icon, as the pane listing it has it.
+            let pictured = |e: &skwir_core::Entry, path: &Path| Pictured::listed(&app, e, path);
             picture_each(&wanted, &token, pictured, |read| {
                 let _ = tx.send(read);
             });

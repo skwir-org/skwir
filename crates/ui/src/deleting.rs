@@ -784,19 +784,16 @@ impl Shell {
         // In the lane of what it deletes: a server that stopped answering
         // holds its own alone (ADR-077).
         let lane = crate::shell::lane_of(paths.iter().map(|(_, path)| path));
-        // A folder's own icon, as the panes listing it have it.
-        let listed = crate::icons::listed_icons(
-            &self.app.workspace.read(),
-            paths.iter().map(|(_, path)| path.as_path()),
-        );
+        let app = self.app.weak();
         self.app.scheduler.spawn_in(
             lane,
             skwir_core::scheduler::Priority::Visible,
             "deleting",
             cancel,
             move || {
-                let pictured =
-                    |e: &skwir_core::Entry, path: &Path| Pictured::listed(e, path, &listed);
+                let Some(app) = app.upgrade() else { return };
+                // A folder's own icon, as the pane listing it has it.
+                let pictured = |e: &skwir_core::Entry, path: &Path| Pictured::listed(&app, e, path);
                 read(&paths, &companions, &token, pictured, |found| {
                     let _ = tx.send(found);
                 });
@@ -1267,13 +1264,13 @@ mod tests {
         companions.register("test", std::sync::Arc::new(Sidecar));
         let found = std::sync::Mutex::new(Vec::new());
         // The first folder as a pane lists it, with an icon its user gave it.
-        let icons: crate::icons::Listed =
-            [(folder.clone(), Some(std::sync::Arc::from("folder-music")))].into();
+        let icon =
+            |path: &Path| (path == folder.as_path()).then(|| std::sync::Arc::from("folder-music"));
         read(
             &paths,
             &companions,
             &CancelToken::new(),
-            |e: &skwir_core::Entry, path: &Path| Pictured::listed(e, path, &icons),
+            |e: &skwir_core::Entry, path: &Path| Pictured::given(e, path, icon(path)),
             |f| {
                 found.lock().unwrap().push(f);
             },
@@ -1302,7 +1299,7 @@ mod tests {
         let stat = skwir_core::fs::stat_path(&folder).unwrap();
         assert_eq!(
             listed.rows[0].picture,
-            Some(Pictured::listed(&stat, &folder, &icons))
+            Some(Pictured::given(&stat, &folder, icon(&folder)))
         );
         assert_ne!(listed.rows[0].picture, Some(Pictured::of(&stat, &folder)));
         let weights: Vec<_> = listed

@@ -2490,40 +2490,26 @@ pub fn entry_picture(
     marked(picture, size, marks, theme)
 }
 
-/// The own icons (ADR-156) of the paths a dialog lists, as the panes
-/// listing them have them (`listed_icons`): `None` for one listed without
-/// one; a path no pane lists is absent.
-pub type Listed = HashMap<PathBuf, Option<Arc<str>>>;
-
-/// The own icons of `paths` as the panes listing them drew them: the
-/// providers' pass gave their entries what each folder's `.directory`
-/// says, which a dialog's stat does not, and which is read again nowhere.
-/// From memory, linear in the paths: the window's thread asks it, under
-/// the workspace's lock.
-pub fn listed_icons<'a>(
-    workspace: &skwir_core::workspace::Workspace,
-    paths: impl IntoIterator<Item = &'a Path>,
-) -> Listed {
-    let mut listed = Listed::new();
-    for path in paths {
-        let Some(name) = path.file_name() else {
-            continue;
-        };
-        let found = workspace.panes().iter().find_map(|pane| {
-            pane.listing
-                .named(name)
-                .find(|e| pane.path_of(e.id).as_deref() == Some(path))
-        });
-        if let Some(e) = found {
-            let icon = e
-                .metadata
-                .value(skwir_core::entry::keys::ICON)
-                .and_then(skwir_core::Value::as_str)
-                .map(Arc::from);
-            listed.insert(path.to_path_buf(), icon);
-        }
-    }
-    listed
+/// The own icon (ADR-156) the panes listing `e`, at `path`, have of it
+/// from the providers' pass: `Some(None)` where one lists it without one,
+/// `None` where none lists it. Found by the file `e` is and its name
+/// (`Pane::entry_at`), never by walking a name's entries (a search lists
+/// thousands under one name): what a dialog lists is linear in its rows.
+/// From memory, the workspace's lock taken for the lookup alone: a
+/// dialog's worker asks it of each folder as it reads it.
+pub fn listed_icon(app: &App, e: &Entry, path: &Path) -> Option<Option<Arc<str>>> {
+    let workspace = app.workspace.read();
+    let listed = workspace
+        .panes()
+        .iter()
+        .find_map(|pane| pane.entry_at(e.file(), path))?;
+    Some(
+        listed
+            .metadata
+            .value(skwir_core::entry::keys::ICON)
+            .and_then(skwir_core::Value::as_str)
+            .map(Arc::from),
+    )
 }
 
 /// An entry's picture kept without the entry: what a dialog lists by path
@@ -2560,15 +2546,26 @@ impl Pictured {
     /// `e`, stat-ed at `path` for a dialog, as the views picture it: a
     /// folder with the icon its user gave it (ADR-156), which a stat alone
     /// does not say, as the pane listing it has it from the providers'
-    /// pass (`listed_icons`). One no pane lists is pictured from its stat
-    /// alone: its place's, or a folder.
-    pub fn listed(e: &Entry, path: &Path, listed: &Listed) -> Self {
-        match listed.get(path) {
-            Some(Some(icon)) if e.is_dir() => {
+    /// pass (`listed_icon`). One no pane lists is pictured from its stat
+    /// alone: its place's, or a folder. On a dialog's worker.
+    pub fn listed(app: &App, e: &Entry, path: &Path) -> Self {
+        let icon = e
+            .is_dir()
+            .then(|| listed_icon(app, e, path))
+            .flatten()
+            .flatten();
+        Pictured::given(e, path, icon)
+    }
+
+    /// `e` at `path` as the views picture it, a folder with the own icon
+    /// `icon` where it has one (`listed`).
+    pub fn given(e: &Entry, path: &Path, icon: Option<Arc<str>>) -> Self {
+        match icon {
+            Some(icon) if e.is_dir() => {
                 let mut e = e.clone();
                 e.metadata.set(
                     skwir_core::entry::keys::ICON,
-                    skwir_core::Value::Text(Arc::clone(icon)),
+                    skwir_core::Value::Text(icon),
                     skwir_core::Provenance::User,
                 );
                 Pictured::of(&e, path)
@@ -3313,30 +3310,121 @@ mod tests {
         );
     }
 
+    /// A place listing what a search lists: folders of one name in many
+    /// folders, each with the icon its entry is given (`None`: none).
+    struct Hits(Vec<(std::path::PathBuf, Option<&'static str>)>);
+
+    struct OpenHits {
+        location: skwir_core::location::Location,
+        rx: crossbeam_channel::Receiver<skwir_core::location::ListingEvent>,
+        paths: std::collections::HashMap<skwir_core::EntryId, std::path::PathBuf>,
+    }
+
+    /// The entry of the `n`th hit at `path`: a folder, its own file.
+    fn hit(n: u64, path: &Path) -> skwir_core::Entry {
+        folder_at(path, 1000 + n)
+    }
+
+    impl skwir_core::location::LocationProvider for Hits {
+        fn scheme(&self) -> &'static str {
+            "hits"
+        }
+
+        fn open(
+            &self,
+            location: &skwir_core::location::Location,
+            ctx: skwir_core::location::OpenContext,
+        ) -> anyhow::Result<Arc<dyn skwir_core::location::OpenLocation>> {
+            use skwir_core::location::ListingEvent;
+            let (sink, rx) = ctx.channel();
+            let mut paths = std::collections::HashMap::new();
+            let mut entries = Vec::new();
+            for (n, (path, icon)) in (0..).zip(&self.0) {
+                let mut entry = hit(n, path);
+                if let Some(icon) = icon {
+                    entry.metadata.set(
+                        skwir_core::entry::keys::ICON,
+                        skwir_core::Value::Text(Arc::from(*icon)),
+                        skwir_core::Provenance::User,
+                    );
+                }
+                paths.insert(entry.id, path.clone());
+                entries.push(entry);
+            }
+            sink.send(ListingEvent::Added(entries));
+            sink.send(ListingEvent::Complete);
+            Ok(Arc::new(OpenHits {
+                location: location.clone(),
+                rx,
+                paths,
+            }))
+        }
+    }
+
+    impl skwir_core::location::OpenLocation for OpenHits {
+        fn location(&self) -> &skwir_core::location::Location {
+            &self.location
+        }
+        fn events(&self) -> &crossbeam_channel::Receiver<skwir_core::location::ListingEvent> {
+            &self.rx
+        }
+        fn hydrate(&self, _: &[skwir_core::EntryId], _: skwir_core::scheduler::Priority) {}
+        fn path_of(&self, id: skwir_core::EntryId) -> Option<std::path::PathBuf> {
+            self.paths.get(&id).cloned()
+        }
+        fn refresh(&self) {}
+        fn close(&self) {}
+    }
+
     /// A dialog pictures a folder as the views draw it: with the icon its
     /// user gave it, as the pane listing it has it, which a stat alone does
-    /// not say; one no pane lists, or listed without one, from its stat.
+    /// not say; one listed without one, or that no pane lists, from its
+    /// stat. Found by its file among thousands of one name, as a search
+    /// lists them (`Pane::entry_at`), each lookup its own.
     #[test]
     fn a_dialogs_folder_is_drawn_with_the_icon_it_was_given() {
+        use skwir_core::location::Location;
+        let tmp = tempfile::tempdir().unwrap();
+        let app = Arc::new(
+            skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+                tmp.path().join("state"),
+            ))
+            .unwrap(),
+        );
         let home = std::env::temp_dir().join("skwir-dialog home");
-        let folder = home.join("l'été");
-        let stat = folder_at(&folder, 8);
-        let mut listed = super::Listed::new();
+        let hits: Vec<(std::path::PathBuf, Option<&'static str>)> = (0..2000)
+            .map(|n| {
+                let path = home.join(format!("l'été {n}")).join("node_modules");
+                (path, (n % 2 == 0).then_some("folder-music"))
+            })
+            .collect();
+        app.register_provider("hits", Arc::new(Hits(hits.clone())));
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::new("hits", "")).unwrap();
+        assert!(app.pump_until_complete(pane, std::time::Duration::from_secs(10)));
+        for (n, (path, icon)) in (0..).zip(&hits) {
+            let stat = hit(n, path);
+            let pictured = Pictured::listed(&app, &stat, path);
+            match icon {
+                Some(icon) => {
+                    assert_eq!(pictured.want, Want::Place(Arc::from(*icon)), "{n}");
+                    assert_eq!(pictured.folder, None, "its own icon before its place's");
+                }
+                None => assert_eq!(pictured, Pictured::of(&stat, path), "{n}"),
+            }
+        }
+        // Not listed: the same name and file elsewhere, another file there.
+        let elsewhere = home.join("elsewhere").join("node_modules");
+        let stat = hit(0, &elsewhere);
         assert_eq!(
-            Pictured::listed(&stat, &folder, &listed),
-            Pictured::of(&stat, &folder),
-            "no pane lists it"
+            Pictured::listed(&app, &stat, &elsewhere),
+            Pictured::of(&stat, &elsewhere)
         );
-        listed.insert(folder.clone(), None);
+        let other = folder_at(&hits[0].0, 7);
         assert_eq!(
-            Pictured::listed(&stat, &folder, &listed),
-            Pictured::of(&stat, &folder),
-            "listed without one"
+            Pictured::listed(&app, &other, &hits[0].0),
+            Pictured::of(&other, &hits[0].0)
         );
-        listed.insert(folder.clone(), Some(Arc::from("folder-music")));
-        let read = Pictured::listed(&stat, &folder, &listed);
-        assert_eq!(read.want, Want::Place(Arc::from("folder-music")));
-        assert_eq!(read.folder, None, "its own icon before its place's");
     }
 
     /// A picture an icon names by its path is the file at that path,
@@ -3483,16 +3571,21 @@ mod tests {
         let name = cover.to_str().unwrap();
         let place = Want::Place(Arc::from(name));
         let mut cache = IconCache::default();
-        let folder = cache.lookup(Want::Folder, 48);
+        // The theme's folder, known: what a place's picture is meanwhile.
+        let folder = Pic::Theme(Path::new("/icons/folder.svg").into());
+        for size in [16, 48] {
+            cache
+                .known
+                .entry(size)
+                .or_default()
+                .insert(Want::Folder, Some(folder.clone()));
+        }
         assert_eq!(
             cache.lookup(place.clone(), 48),
-            folder,
+            Some(folder.clone()),
             "a folder meanwhile"
         );
-        assert_eq!(
-            cache.lookup(place.clone(), 16),
-            cache.lookup(Want::Folder, 16)
-        );
+        assert_eq!(cache.lookup(place.clone(), 16), Some(folder));
         assert!(
             cache.wanted.iter().all(|(want, _)| *want != place),
             "never with the theme's icons"
