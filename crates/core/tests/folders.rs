@@ -212,6 +212,35 @@ fn a_root_hidden_comes_back_while_it_holds_the_folder_shown() {
     wait(&app, pane, "the root gone again", |p| p.listing.is_empty());
 }
 
+/// A folder kept under a root that shows and no longer holds it (its
+/// place's folder changed) is forgotten: no opening under that root would
+/// release it, and it would be remembered for good (ADR-155, 8).
+#[test]
+fn a_folder_its_root_no_longer_holds_is_forgotten() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let elsewhere = home_tempdir();
+    let app = app(dir.path());
+    offer_root(&app, dir.path());
+    let (window, _) = folders(&app);
+    app.restore_folders(
+        window,
+        waiting(
+            "disk",
+            vec![elsewhere.path().join("x"), dir.path().join("a")],
+        ),
+        None,
+        None,
+        false,
+    );
+    app.pump();
+    assert_eq!(
+        app.folders_open(window).folders,
+        [(dir.path().join("a"), "disk".to_owned())],
+        "what Disk holds waits, the rest is forgotten"
+    );
+}
+
 #[test]
 fn what_waits_opens_once_the_folder_above_is_opened() {
     let dir = home_tempdir();

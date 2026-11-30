@@ -2735,13 +2735,19 @@ impl App {
             let mut later = Vec::new();
             for (folder, key) in folders {
                 let root = crate::roots::row_id(&key);
-                match open.get(&root) {
-                    // Its root leads elsewhere now: nothing to open under it.
-                    Some(at) if !folder.starts_with(at) => continue,
-                    Some(_) if now_here(&folder) => {
-                        p.walk_to(folder, false, Under::Root(root));
-                    }
-                    _ => later.push((folder, Some(root))),
+                // Its root shows and leads elsewhere now (its place's
+                // folder changed): nothing to open, nor to wait for, under
+                // it, which no opening there would release.
+                if shown_now
+                    .get(&root)
+                    .is_some_and(|at| !folder.starts_with(at))
+                {
+                    continue;
+                }
+                if open.contains_key(&root) && now_here(&folder) {
+                    p.walk_to(folder, false, Under::Root(root));
+                } else {
+                    later.push((folder, Some(root)));
                 }
                 p.root_keys.insert(root, key);
             }

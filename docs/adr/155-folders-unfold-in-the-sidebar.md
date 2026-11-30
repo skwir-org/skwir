@@ -146,7 +146,9 @@ and 8 (following) and 10 (what is remembered) are amended.
    under its own place only: one whose place shows nowhere now (hidden,
    its section put away, the folders shown another way, a drive
    unplugged) waits, folded, until that place is unfolded, and is never
-   opened under another place holding it. What the window remembers is
+   opened under another place holding it; one whose place is removed for
+   good (a bookmark deleted) waits, and is remembered, for good. One that
+   its place, shown, no longer holds (its folder changed) is forgotten. What the window remembers is
    the same while the folders are put away.
 9. **What goes:** the pane under the places, the edge and share between
    them, the heading of its own, and F7 showing a panel.
