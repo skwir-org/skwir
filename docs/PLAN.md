@@ -1664,9 +1664,11 @@ day for this release, before the review round). Left:
 - a terminal on macOS (a script `open -a` hands Terminal, saying when
   it ended) and Windows' kept open on PowerShell are compiled and their
   parts tested on Linux, never run (no Mac; Wine has no PowerShell);
-- other file managers' actions: their names in the reader's language
-  (`Name[fr]`), Nemo's and Thunar's own codes (left out), and their list
-  in Settings looked at in a window;
+- other file managers' actions: Nemo's, Thunar's and FileManager-Actions'
+  own codes (left out), an action of the latter with several profiles
+  (left out), whether Caja keeps its actions as files in
+  `file-manager/actions` (its manual says its configuration is in DConf:
+  not checked), and their list in Settings looked at in a window;
 - two found actions of one file manager with one label in one submenu
   (Thunar's and Nemo's files allow it) still read alike in the palette
   (R4-2): the file manager named tells others apart, not those;

@@ -312,3 +312,22 @@ action naming it holds it; one put there takes it. Other file managers'
 actions bring theirs where it is a theme's name (Dolphin's `Icon`,
 Nemo's `Icon-Name`, Thunar's `<icon>`; a path is left).
 
+### 2026-11-30: two more file managers, names in the reader's language
+
+- **PCManFM-Qt and Caja**: the FileManager-Actions files in
+  `~/.local/share/file-manager/actions` (PCManFM-Qt reads them there;
+  Caja, where it keeps them as files, not checked). An action with one
+  profile is read with its conditions (types, `*.ext` names, count, the
+  folder's background, how it runs, a menu holding it, its icon); one
+  with several, or a condition Skwir cannot tell (`ShowIfRunning`,
+  capabilities, folders, another desktop, a folder of its own to run
+  in), is listed as left out, saying why.
+- **Names in the reader's language**: Dolphin's, Nemo's and the
+  FileManager-Actions' `Name[fr]`, Dolphin's submenu, Thunar's
+  `xml:lang`, chosen as an application's name is
+  (`apps::translated`). Ids stay the untranslated ones'.
+- Not done, by choice: Windows' context-menu verbs (most repeat Open
+  With; wait for a Windows user), macOS's Quick Actions (Automator
+  workflows run by `automator`, untestable here; the newer ones are
+  Shortcuts, whose types no command reads).
+

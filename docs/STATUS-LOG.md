@@ -25835,3 +25835,28 @@ plugins), compiled only.
 **Not checked:** Wine (`just test-windows`), the full `release-check`,
 a window, the form's lane on a real server (no test mounts one: read in
 code).
+
+## 2026-11-30: custom actions from PCManFM-Qt and Caja, in the reader's language
+
+- Other file managers' actions are named in the reader's language where
+  their files say it: Dolphin's and Nemo's `Name[…]` (and Dolphin's
+  `X-KDE-Submenu[…]`), Thunar's `xml:lang`, chosen as applications'
+  names are (`apps::translated`, now public). A Thunar action with no
+  unique id keeps its untranslated name's id. Test: a French reader sees
+  "Réduire", "Compter", "Modifier", "Imprimer", the submenu "Outils".
+- The FileManager-Actions format (`~/.local/share/file-manager/actions`):
+  PCManFM-Qt's, per LXQt's wiki; Caja's where caja-actions keeps them as
+  files, not checked (its manual says its configuration is in DConf).
+  One profile read with the action's and the profile's conditions;
+  `MimeTypes` as Dolphin's, `Basenames` `*.ext`, `SelectionCount`
+  (`>0`, `=1`, `>1`…), `TargetLocation` as the folder's background,
+  `ExecutionMode` (Terminal; DisplayOutput a terminal kept open), a
+  `Type=Menu` naming it as its submenu, its icon. Left out, saying why:
+  several profiles, `ShowIfRunning`/`ShowIfTrue`/`ShowIfRegistered`,
+  capabilities, folders, another desktop (`OnlyShowIn`/`NotShowIn`), a
+  `TryExec` not installed, remote schemes, a `Path` of its own, a
+  negated type, its own codes (`%b`…). Test of each.
+- Searched first, before deciding (2026-11-29): macOS Quick Actions
+  (`automator` runs a workflow, but nothing says it does on GitHub's
+  runners, and the newer ones are Shortcuts whose types no command
+  reads): not done. Windows' verbs: left for a Windows user.

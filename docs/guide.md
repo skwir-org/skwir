@@ -442,8 +442,9 @@ configuration names is run, and nothing is written to it.
   holds, is one argument and never a command; to run a shell, write
   `sh -c "…" sh %F`. The row's tick turns one off. Each is in the
   palette too, as Run “its name”, and takes a key on the Keyboard page;
-  an agent is asked first. The actions Dolphin, Nemo, Thunar and
-  Nautilus keep for you are offered too, listed under yours by file
+  an agent is asked first. The actions Dolphin, Nemo, Thunar,
+  Nautilus, PCManFM-Qt and Caja keep for you are offered too, named in
+  your language where their files say it, listed under yours by file
   manager, each with its tick, or why it is left out (a shell's syntax,
   a code of its own, a condition); the palette names their file manager,
   Run “its name” (Thunar). What an action does is the program's:
