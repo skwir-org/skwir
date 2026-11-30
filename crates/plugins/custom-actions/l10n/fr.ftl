@@ -157,10 +157,13 @@ custom_actions_found_condition = elle s’affiche selon une condition que Skwir 
 custom_actions_found_count = elle demande un nombre d’éléments que Skwir ne propose pas
 
 # draft
-custom_actions_found_description = Les actions que Dolphin, Nemo, Thunar et Nautilus gardent pour vous, exécutées comme les vôtres.
+custom_actions_found_description = Les actions que Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt et Caja gardent pour vous, exécutées comme les vôtres.
 
 # draft
 custom_actions_found_description_more = Seules les vôtres sont lues, là où chaque gestionnaire de fichiers les garde ; celle qui demande ce que Skwir ne sait pas faire est listée avec la raison.
+
+# draft
+custom_actions_found_desktop = elle s’affiche sur d’autres bureaux que le vôtre
 
 # draft
 custom_actions_found_expands = sa commande contient { $character } entre guillemets doubles, où un shell l’interprète, contrairement à Skwir
@@ -169,10 +172,13 @@ custom_actions_found_expands = sa commande contient { $character } entre guillem
 custom_actions_found_first_only = elle s’affiche pour plusieurs éléments et ne reçoit que le premier d’entre eux
 
 # draft
+custom_actions_found_folder = elle s’exécute dans un dossier qui lui est propre, pas dans celui des éléments choisis
+
+# draft
 custom_actions_found_follow = Lire ou non les actions d’un autre gestionnaire de fichiers
 
 # draft
-custom_actions_found_follow_description = Proposer ou non les actions que garde le gestionnaire de fichiers `manager` (dolphin, nemo, thunar ou nautilus), selon `on`
+custom_actions_found_follow_description = Proposer ou non les actions que garde le gestionnaire de fichiers `manager` (dolphin, nemo, thunar, nautilus, ou file-manager-actions pour PCManFM-Qt et Caja), selon `on`
 
 # draft
 custom_actions_found_left_out = Écartée : { $why }
@@ -181,7 +187,7 @@ custom_actions_found_left_out = Écartée : { $why }
 custom_actions_found_list = Lister les actions des autres gestionnaires de fichiers
 
 # draft
-custom_actions_found_list_description = Les actions que Dolphin, Nemo, Thunar et Nautilus gardent pour vous, telles que les Paramètres les listent : par gestionnaire de fichiers, chacune avec sa case, ou la raison pour laquelle elle est écartée
+custom_actions_found_list_description = Les actions que Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt et Caja gardent pour vous, telles que les Paramètres les listent : par gestionnaire de fichiers, chacune avec sa case, ou la raison pour laquelle elle est écartée
 
 # draft
 custom_actions_found_missing = elle lance { $program }, qui n’est pas installé
@@ -194,6 +200,9 @@ custom_actions_found_not_files = elle s’applique à d’autres emplacements qu
 
 # draft
 custom_actions_found_pattern = elle s’applique à des noms que Skwir ne lit pas comme des types
+
+# draft
+custom_actions_found_profiles = elle a plusieurs profils, choisis selon des conditions que Skwir ne lit pas, ou n’en a aucun
 
 # draft
 custom_actions_found_setting = Issues d’autres gestionnaires de fichiers
@@ -292,7 +301,7 @@ custom_actions_needs_id = chaque action doit avoir un identifiant : donnez-lui-
 custom_actions_needs_label = chaque action doit avoir un nom
 
 # draft
-custom_actions_no_manager = { $manager } n’est pas un gestionnaire de fichiers dont Skwir lit les actions : dolphin, nemo, thunar ou nautilus
+custom_actions_no_manager = { $manager } n’est pas un gestionnaire de fichiers dont Skwir lit les actions : dolphin, nemo, thunar, nautilus ou file-manager-actions
 
 # draft
 custom_actions_no_such = aucune action personnalisée n’a l’identifiant { $id } : elle a peut-être été supprimée
@@ -304,7 +313,7 @@ custom_actions_not_a_type = { $word } ne nomme aucun type : écrivez un genre (
 custom_actions_off = L’action { $action } est désactivée
 
 # draft
-custom_actions_off_data = Les gestionnaires de fichiers dont les actions ne sont pas lues : dolphin, nemo, thunar, nautilus
+custom_actions_off_data = Les gestionnaires de fichiers dont les actions ne sont pas lues : dolphin, nemo, thunar, nautilus, file-manager-actions (celles de PCManFM-Qt et de Caja)
 
 # draft
 custom_actions_output_too_much = ses exécutions ont écrit en tout plus de { $size }, trop pour le copier

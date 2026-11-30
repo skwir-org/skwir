@@ -157,10 +157,13 @@ custom_actions_found_condition = compare in base a una condizione che Skwir non 
 custom_actions_found_count = richiede un numero di elementi che Skwir non prevede
 
 # draft
-custom_actions_found_description = Le azioni che Dolphin, Nemo, Thunar e Nautilus conservano per te, eseguite come le tue.
+custom_actions_found_description = Le azioni che Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt e Caja conservano per te, eseguite come le tue.
 
 # draft
 custom_actions_found_description_more = Vengono lette solo le tue, dove ogni gestore di file le conserva; quella che chiede ciò che Skwir non sa fare è elencata con il motivo.
+
+# draft
+custom_actions_found_desktop = compare su desktop diversi dal tuo
 
 # draft
 custom_actions_found_expands = il suo comando contiene { $character } tra virgolette doppie, dove una shell lo interpreta e Skwir no
@@ -169,10 +172,13 @@ custom_actions_found_expands = il suo comando contiene { $character } tra virgol
 custom_actions_found_first_only = compare per più elementi ma riceve solo il primo
 
 # draft
+custom_actions_found_folder = viene eseguita in una cartella propria, non in quella degli elementi scelti
+
+# draft
 custom_actions_found_follow = Leggi o no le azioni di un altro gestore di file
 
 # draft
-custom_actions_found_follow_description = Offre o no le azioni conservate dal gestore di file `manager` (dolphin, nemo, thunar o nautilus), come dice `on`
+custom_actions_found_follow_description = Offre o no le azioni conservate dal gestore di file `manager` (dolphin, nemo, thunar, nautilus, o file-manager-actions per PCManFM-Qt e Caja), come dice `on`
 
 # draft
 custom_actions_found_left_out = Esclusa: { $why }
@@ -181,7 +187,7 @@ custom_actions_found_left_out = Esclusa: { $why }
 custom_actions_found_list = Elenca le azioni degli altri gestori di file
 
 # draft
-custom_actions_found_list_description = Le azioni che Dolphin, Nemo, Thunar e Nautilus conservano per te, come le elenca Impostazioni: per gestore di file, ognuna con la sua spunta, o il motivo per cui è esclusa
+custom_actions_found_list_description = Le azioni che Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt e Caja conservano per te, come le elenca Impostazioni: per gestore di file, ognuna con la sua spunta, o il motivo per cui è esclusa
 
 # draft
 custom_actions_found_missing = avvia { $program }, che non è installato
@@ -194,6 +200,9 @@ custom_actions_found_not_files = si applica a posizioni diverse dai file di ques
 
 # draft
 custom_actions_found_pattern = si applica a nomi che Skwir non legge come tipi
+
+# draft
+custom_actions_found_profiles = ha più profili, scelti in base a condizioni che Skwir non legge, o nessuno
 
 # draft
 custom_actions_found_setting = Da altri gestori di file
@@ -292,7 +301,7 @@ custom_actions_needs_id = ogni azione richiede un id: assegnagliene uno con id =
 custom_actions_needs_label = ogni azione richiede un nome
 
 # draft
-custom_actions_no_manager = { $manager } non è un gestore di file di cui Skwir legge le azioni: dolphin, nemo, thunar o nautilus
+custom_actions_no_manager = { $manager } non è un gestore di file di cui Skwir legge le azioni: dolphin, nemo, thunar, nautilus o file-manager-actions
 
 # draft
 custom_actions_no_such = nessuna azione personalizzata ha l’id { $id }: potrebbe essere stata rimossa
@@ -304,7 +313,7 @@ custom_actions_not_a_type = { $word } non indica alcun tipo: scrivi un genere (i
 custom_actions_off = L’azione { $action } è disattivata
 
 # draft
-custom_actions_off_data = I gestori di file le cui azioni non vengono lette: dolphin, nemo, thunar, nautilus
+custom_actions_off_data = I gestori di file le cui azioni non vengono lette: dolphin, nemo, thunar, nautilus, file-manager-actions (quelle di PCManFM-Qt e Caja)
 
 # draft
 custom_actions_output_too_much = nel complesso le sue esecuzioni hanno scritto più di { $size }, troppo per copiarlo

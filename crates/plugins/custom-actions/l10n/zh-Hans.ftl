@@ -157,10 +157,13 @@ custom_actions_found_condition = 它按 Skwir 无法判断的条件显示
 custom_actions_found_count = 它要求的项目数量 Skwir 不支持
 
 # draft
-custom_actions_found_description = Dolphin、Nemo、Thunar 和 Nautilus 为您保存的动作，与您自己的动作一样运行。
+custom_actions_found_description = Dolphin、Nemo、Thunar、Nautilus、PCManFM-Qt 和 Caja 为您保存的动作，与您自己的动作一样运行。
 
 # draft
 custom_actions_found_description_more = 只读取属于您的动作，从各文件管理器保存它们的位置读取；若某个动作要求 Skwir 做不到的事，会列出并说明原因。
+
+# draft
+custom_actions_found_desktop = 它在其他桌面上显示，而不是在您的桌面上
 
 # draft
 custom_actions_found_expands = 其命令在双引号内含有{ $character }，shell 会解析它，而 Skwir 不会
@@ -169,10 +172,13 @@ custom_actions_found_expands = 其命令在双引号内含有{ $character }，sh
 custom_actions_found_first_only = 它针对多个项目显示，却只接收其中的第一个
 
 # draft
+custom_actions_found_folder = 它在自己的文件夹中运行，而不是在所选项目所在的文件夹中
+
+# draft
 custom_actions_found_follow = 是否读取其他文件管理器的动作
 
 # draft
-custom_actions_found_follow_description = 按 `on` 的值，提供或不提供文件管理器 `manager`（dolphin、nemo、thunar 或 nautilus）保存的动作
+custom_actions_found_follow_description = 按 `on` 的值，提供或不提供文件管理器 `manager`（dolphin、nemo、thunar、nautilus，或用于 PCManFM-Qt 和 Caja 的 file-manager-actions）保存的动作
 
 # draft
 custom_actions_found_left_out = 未采用：{ $why }
@@ -181,7 +187,7 @@ custom_actions_found_left_out = 未采用：{ $why }
 custom_actions_found_list = 列出其他文件管理器的动作
 
 # draft
-custom_actions_found_list_description = Dolphin、Nemo、Thunar 和 Nautilus 为您保存的动作，与设置中的列表相同：按文件管理器分组，每个动作附带其勾选状态，或未采用的原因
+custom_actions_found_list_description = Dolphin、Nemo、Thunar、Nautilus、PCManFM-Qt 和 Caja 为您保存的动作，与设置中的列表相同：按文件管理器分组，每个动作附带其勾选状态，或未采用的原因
 
 # draft
 custom_actions_found_missing = 它运行的 { $program } 未安装
@@ -194,6 +200,9 @@ custom_actions_found_not_files = 它适用于本机文件以外的位置
 
 # draft
 custom_actions_found_pattern = 它适用的名称 Skwir 无法识别为类型
+
+# draft
+custom_actions_found_profiles = 它有多个配置方案，按 Skwir 不读取的条件选用，或者一个也没有
 
 # draft
 custom_actions_found_setting = 来自其他文件管理器
@@ -292,7 +301,7 @@ custom_actions_needs_id = 每个动作都需要一个 ID：用 id = "…" 为其
 custom_actions_needs_label = 每个动作都需要一个名称
 
 # draft
-custom_actions_no_manager = { $manager }不是 Skwir 会读取其动作的文件管理器：dolphin、nemo、thunar 或 nautilus
+custom_actions_no_manager = { $manager }不是 Skwir 会读取其动作的文件管理器：dolphin、nemo、thunar、nautilus 或 file-manager-actions
 
 # draft
 custom_actions_no_such = 没有 ID 为{ $id }的自定义动作：它可能已被删除
@@ -304,7 +313,7 @@ custom_actions_not_a_type = { $word }不是任何类型：请写种类（image�
 custom_actions_off = { $action }已停用
 
 # draft
-custom_actions_off_data = 不读取其动作的文件管理器：dolphin、nemo、thunar、nautilus
+custom_actions_off_data = 不读取其动作的文件管理器：dolphin、nemo、thunar、nautilus、file-manager-actions（即 PCManFM-Qt 和 Caja 的动作）
 
 # draft
 custom_actions_output_too_much = 其各次运行共输出超过 { $size }，内容过多，无法复制
