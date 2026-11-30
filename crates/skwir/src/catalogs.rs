@@ -215,6 +215,21 @@ pub static CATALOGS: &[skwir_core::words::Shipped] = &[
         source: include_str!("../../plugins/email/l10n/zh-Hans.ftl"),
     },
     skwir_core::words::Shipped {
+        domain: "skwir-plugin-folder-icons",
+        language: "fr",
+        source: include_str!("../../plugins/folder-icons/l10n/fr.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-folder-icons",
+        language: "it",
+        source: include_str!("../../plugins/folder-icons/l10n/it.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-folder-icons",
+        language: "zh-Hans",
+        source: include_str!("../../plugins/folder-icons/l10n/zh-Hans.ftl"),
+    },
+    skwir_core::words::Shipped {
         domain: "skwir-plugin-fonts",
         language: "fr",
         source: include_str!("../../plugins/fonts/l10n/fr.ftl"),
@@ -764,7 +779,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "fr",
         messages: 7_471,
-        translated: 7_444,
+        translated: 7_471,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Français",
@@ -772,7 +787,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "it",
         messages: 7_471,
-        translated: 7_444,
+        translated: 7_471,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Italiano",
@@ -780,7 +795,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "zh-Hans",
         messages: 7_471,
-        translated: 7_444,
+        translated: 7_471,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "简体中文",
