@@ -56,6 +56,16 @@ around the views is in [shell.md](shell.md).
   mark. A dialog's picture, read on a worker, looks its place up as it
   is drawn (`Pictured`). Never a list of folders or of icon names in a
   view: with the places plugin off, a folder is a folder.
+- **A picture an icon names by its path** (a folder's own, ADR-156; an
+  application's) is the file named, whatever its name says, read once
+  in its path's lane in a job of its own (on a remote only where its
+  thumbnails are made unasked; a regular file of at most a preview's
+  bytes), held drawn within the largest side an icon is drawn at, and
+  drawn from memory at every size (`icons::Pic::Picture`,
+  `read_picture`): never looked up as a theme's file, never read or
+  decoded whole where it is drawn, never with the theme's icons a frame
+  missed. Ask it by name (`IconCache::named`, `Want::Place`), never as a
+  `Pic` made of the path.
 - **One way to say each kind of thing about an entry**, in every view:
   - *What the file is* is a mark on its picture (`icons::marked`,
     `icons::Marks`), whatever the view: a link (leading nowhere, in the

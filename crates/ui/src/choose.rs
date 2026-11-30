@@ -313,16 +313,12 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
             .shown(c.filtered.len())
             .map(|row| c.choices[c.filtered[row]].icon.clone())
             .collect();
+        // A path names a picture (an application's `Icon=/…png`): read once
+        // in its lane, held drawn small, drawn from memory, as every icon
+        // named by a path is (`icons::Pic::Picture`).
         wanted
             .into_iter()
-            .map(|icon| {
-                let icon = icon?;
-                if std::path::Path::new(&icon).is_absolute() {
-                    Some(crate::icons::Pic::Theme(std::path::Path::new(&icon).into()))
-                } else {
-                    shell.icons.named(&icon, ICON_PX as u16)
-                }
-            })
+            .map(|icon| shell.icons.named(&icon?, ICON_PX as u16))
             .collect()
     };
     let option_keys = shell.keys_for("ui.choose_option", &serde_json::json!({}));

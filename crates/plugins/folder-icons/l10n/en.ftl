@@ -81,7 +81,7 @@ folder_icons_plugin_title = Folder icons
 folder_icons_set = Set folder icon
 
 # Read by agents and in F1's list of actions. folder-cloud and .directory are written as is.
-folder_icons_set_description = Give the folders given, or the selected ones, the icon `icon`: an icon theme's name (folder-cloud) or a picture's absolute path; omitted, they get the theme's folder icon back. Kept in each folder's .directory.
+folder_icons_set_description = Give the folders given, or the selected ones, the icon `icon`: an icon theme's name (folder-cloud) or the absolute path of an SVG or PNG picture; omitted, they get the theme's folder icon back. Kept in each folder's .directory.
 
 # Why a step that sets a folder's icon cannot run. name: the .directory file. error: what went wrong.
 folder_icons_unreadable = { $name } could not be read: { $error }
