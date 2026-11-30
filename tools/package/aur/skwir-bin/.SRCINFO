@@ -88,8 +88,8 @@ pkgname = skwir-documents-bin
 	optdepends = pandoc-cli: text documents read by Pandoc
 	provides = skwir-documents=0.7.2
 	conflicts = skwir-documents
-	conflicts = skwir-mermaid
-	conflicts = skwir-math
+	conflicts = skwir-mermaid<0.7.3
+	conflicts = skwir-math<0.7.3
 
 pkgname = skwir-media-bin
 	pkgdesc = skwir's audio and video player, through GStreamer

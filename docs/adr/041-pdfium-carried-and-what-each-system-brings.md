@@ -5,7 +5,10 @@ ADR-040; builds on ADR-004 (PDFium), ADR-005 (Poppler), ADR-014
 (MuPDF). Built on Linux; macOS and Windows compiled only. Amended
 2026-11-28 (ADR-153): packages by group in three tiers, `skwir-minimal`,
 `skwir` and `skwir-full`, the same in every format; `skwir-bin` made of
-the release's Arch packages; built 2026-11-29, Install… aside.
+the release's Arch packages; built 2026-11-29, Install… aside. Amended
+2026-11-30: the packages merged made again, empty, so that an update
+that removes nothing takes them along; Fedora's packages conflict with
+the skwir whose files they took.
 
 ## Context
 
@@ -294,3 +297,46 @@ features.
       the three packages merged since, from a repository of the root's
       own, as apt's `full-upgrade`, dnf's `upgrade` and pacman's `-Syu`
       update.
+  - **Updates that remove nothing, amended 2026-11-30** (the review
+    before the release, the user's approval that night). Most update with
+    a command that removes no package: apt's `upgrade`, an AUR helper's
+    `pacman -U` of what it built. Before this, both stopped at a package
+    merged away: `skwir-documents` breaks `skwir-djvulibre`, `-mermaid`
+    and `-math` before 0.7.3, and with no newer version of them apt kept
+    the whole update back; an AUR helper ignores `replaces`, which pacman
+    applies from a repository alone, and left the removal to pacman's
+    question, whose answer is no by default (`--noconfirm` fails).
+    - **The table names them**, `merged <name> <into> <first version
+      without it> <formats that had it>` in `tools/package/packages`
+      (`skwir-djvulibre` deb and rpm, `skwir-mermaid` and `skwir-math`
+      deb, rpm and Arch). Debian's and Arch's make each again, empty, at
+      the release's version, depending on `skwir-documents` (Debian's in
+      `oldlibs`, Arch's holding only its licence, `skwir-git`'s with
+      their `-git` twins). `skwir-documents` breaks and replaces
+      (Debian) or conflicts with (Arch, versioned, `<0.7.3`) the versions
+      before, so the update updates them to the empty ones, brings
+      `skwir-documents`, which takes their files in the same
+      transaction, and asks nothing. They can be removed afterwards.
+      Fedora's keep the `Obsoletes`, which dnf's `upgrade` applies:
+      none is made again. `skwir-bin` makes none either: it was one
+      package until the split, its update taking every file along.
+      test_packages.py holds each format's metadata to the table
+      (`packages.py made <format>`), and release.py takes their names
+      from the metadata and the PKGBUILD as before.
+    - `apt-get upgrade` (without `--with-new-pkgs`) still keeps skwir
+      back for everyone, since `skwir` now depends on packages not yet
+      installed: the README says `apt upgrade`.
+    - **Fedora's packages that took a file of skwir 0.7.2** (the eight
+      Debian's break it) conflict with `skwir < 0.7.3`. Installing one
+      beside 0.7.2 (`dnf install skwir-full`, whose `skwir` the old one
+      satisfies) then updates skwir in the same transaction, rather than
+      failing on `/usr/bin/skwir`. A test holds the two formats to one
+      set.
+    - **`just package-try`** now updates as users do: Debian and Ubuntu
+      with `apt upgrade`, Fedora with `dnf upgrade`, Arch with one
+      `pacman -U --noconfirm` of the base's packages that are installed
+      and of what they need of it. It then checks that every skwir
+      package installed is the tree's version (none kept back), that the
+      merged ones were updated to the empty ones (Debian, Arch) or
+      obsoleted (Fedora), removes the empty ones, and checks the root as
+      `skwir`.

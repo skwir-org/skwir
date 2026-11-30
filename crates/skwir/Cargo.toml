@@ -148,11 +148,14 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # helpers, skwir-djvulibre, skwir-mermaid, skwir-math) are replaced by
 # those holding their files now: `Replaces` and `Breaks` the versions
 # before 0.7.3, the first that can be split (0.7.3~ sorts before any
-# 0.7.3 and after every 0.7.2), so that apt takes them out as it brings
-# these in. Built while the workspace's version is still 0.7.2, before
-# docs/RELEASING.md's step 1 sets the next, the `skwir` tier breaks
-# itself and cannot be installed: `just package-try` wants that step
-# taken.
+# 0.7.3 and after every 0.7.2), so that apt updates them as it brings
+# these in. The three merged into skwir-documents (tools/package/packages'
+# `merged`) are made again, empty, depending on it: apt's `upgrade`, which
+# removes nothing, updates them to these and brings skwir-documents,
+# rather than keeping skwir back. Built while the workspace's version is
+# still 0.7.2, before docs/RELEASING.md's step 1 sets the next, the
+# `skwir` tier breaks itself and cannot be installed: `just package-try`
+# wants that step taken.
 
 # Debian and Ubuntu (cargo-deb). The base is the `skwir` tier, which holds
 # nothing a variant could inherit: no relation of its own but its tier's,
@@ -379,6 +382,38 @@ name = "skwir-full"
 extended-description = "skwir with everything it can use: every feature `skwir` installs, the Poppler and MuPDF PDF engines, plugins from outside run as WebAssembly, and GStreamer's bad and ugly plugin sets for more audio and video formats."
 depends = "skwir, skwir-wasm, skwir-poppler, skwir-mupdf, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly"
 recommends = "skwird"
+suggests = ""
+assets = []
+
+# The packages merged into skwir-documents (tools/package/packages'
+# `merged`), made again with nothing in them but their copyright: each
+# depends on skwir-documents, which breaks and replaces the versions
+# before the merge, so that `apt upgrade` updates them to these and brings
+# it. Once skwir is updated they can be removed.
+[package.metadata.deb.variants.skwir-djvulibre]
+name = "skwir-djvulibre"
+section = "oldlibs"
+extended-description = "A transitional package: skwir-documents holds the DjVuLibre reader now. Once skwir is updated it can be removed."
+depends = "skwir-documents"
+recommends = ""
+suggests = ""
+assets = []
+
+[package.metadata.deb.variants.skwir-mermaid]
+name = "skwir-mermaid"
+section = "oldlibs"
+extended-description = "A transitional package: skwir-documents holds the Mermaid diagrams' helper now. Once skwir is updated it can be removed."
+depends = "skwir-documents"
+recommends = ""
+suggests = ""
+assets = []
+
+[package.metadata.deb.variants.skwir-math]
+name = "skwir-math"
+section = "oldlibs"
+extended-description = "A transitional package: skwir-documents holds the formulas' helper now. Once skwir is updated it can be removed."
+depends = "skwir-documents"
+recommends = ""
 suggests = ""
 assets = []
 

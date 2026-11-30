@@ -85,12 +85,14 @@ class Table(unittest.TestCase):
 
 
 class Formats(unittest.TestCase):
-    def check(self, made, programs, depends):
-        """`made`: the format's package names; `programs(name)` and
-        `depends(name)` its programs and relations for one."""
-        self.assertEqual(sorted(made), sorted(packages.names()))
+    def check(self, format, made, programs, depends):
+        """`made`: the package names of `format` (deb, rpm, arch);
+        `programs(name)` and `depends(name)` its programs and relations for
+        one. A merged package made again holds nothing and needs the one
+        that holds its files now."""
+        self.assertEqual(sorted(made), sorted(packages.made(format)))
         held = packages.packages()
-        for name in packages.names():
+        for name in packages.made(format):
             with self.subTest(package=name):
                 self.assertEqual(sorted(programs(name)), sorted(held.get(name, [])), "programs")
                 self.assertEqual(ours(depends(name)), set(packages.needs(name)), "skwir's packages it needs")
@@ -99,19 +101,19 @@ class Formats(unittest.TestCase):
         made = metadata("deb")
         for key, config in made.items():
             self.assertEqual(config.get("name", key), key, "a variant is named by its key")
-        self.check(made, lambda n: programs_of(made[n]["assets"]), lambda n: relation(made[n]["depends"]))
+        self.check("deb", made, lambda n: programs_of(made[n]["assets"]), lambda n: relation(made[n]["depends"]))
 
     def test_rpm(self):
         made = metadata("generate-rpm")
         for key, config in made.items():
             self.assertEqual(config.get("name", key), key, "a variant is named by its key")
         base = made["skwir"]
-        self.check(made, lambda n: programs_of(made[n]["assets"]),
+        self.check("rpm", made, lambda n: programs_of(made[n]["assets"]),
                    lambda n: made[n].get("requires", base["requires"]))
 
     def test_arch(self):
         names = bash('printf "%s\\n" "${pkgname[@]}"').split()
-        self.assertEqual(names, packages.names(), "in the table's order")
+        self.assertEqual(names, packages.made("arch"), "in the table's order")
 
         def programs(name):
             body = bash(f"declare -f package_{name}")
@@ -120,14 +122,54 @@ class Formats(unittest.TestCase):
                 found += loop.split()
             return found
 
-        self.check(names, programs, self.arch_depends)
+        self.check("arch", names, programs, self.arch_depends)
 
     def arch_depends(self, name):
         """A package's depends, as its function sets them, read from its
         text: running it would install files."""
+        return self.arch_array(name, "depends")
+
+    def arch_array(self, name, key):
+        """A package's array `key`, as its function sets it."""
         body = bash(f"declare -f package_{name}")
-        match = re.search(r"\bdepends=\(([^)]*)\)", body)
+        match = re.search(rf"\b{key}=\(([^)]*)\)", body)
         return [word.strip("'\"") for word in match[1].split()] if match else []
+
+    def test_a_merged_package_is_updated_away(self):
+        # A package merged into another (the table's `merged`): the other
+        # breaks and replaces (Debian), obsoletes (Fedora) or conflicts with
+        # and replaces (Arch) its versions before the merge, in each format
+        # that had it; Debian's and Arch's make it again, empty, its section
+        # Debian's for what is left from an update.
+        deb, rpm = metadata("deb"), metadata("generate-rpm")
+        self.assertTrue(packages.merged())
+        for name, (into, since, formats) in packages.merged().items():
+            with self.subTest(package=name):
+                if "deb" in formats:
+                    for field in ("breaks", "replaces"):
+                        self.assertIn(f"{name} (<< {since}~)", relation_items(deb[into][field]), field)
+                    self.assertEqual(deb[name].get("section"), "oldlibs")
+                    self.assertEqual(deb[name]["assets"], [])
+                if "rpm" in formats:
+                    self.assertEqual(rpm[into].get("obsoletes", {}).get(name), f"< {since}")
+                self.assertNotIn(name, rpm, "Fedora's obsoletes it, which dnf's upgrade applies")
+                if "arch" in formats:
+                    self.assertIn(f"{name}<{since}", self.arch_array(into, "conflicts"))
+                    self.assertIn(name, self.arch_array(into, "replaces"))
+                    # Only its licence, which the check below asks of each.
+                    body = bash(f"declare -f package_{name}")
+                    self.assertNotIn("install ", body, "holds nothing but its licence")
+                else:
+                    self.assertNotIn(name, packages.made("arch"))
+        # What a merged package's other names: none but those the table has.
+        for into in {into for into, _, _ in packages.merged().values()}:
+            with self.subTest(package=into):
+                named = {item.split()[0] for field in ("breaks", "replaces")
+                         for item in relation_items(deb[into].get(field, ""))} - {"skwir"}
+                self.assertEqual(named, set(packages.merged("deb")))
+                self.assertEqual(set(rpm[into].get("obsoletes", {})), set(packages.merged("rpm")))
+                self.assertEqual({c.split("<")[0] for c in self.arch_array(into, "conflicts")},
+                                 set(packages.merged("arch")))
 
     def test_the_packages_that_took_skwir_s_files_update_it(self):
         # Those holding a file skwir's own held before the split break that
@@ -150,7 +192,7 @@ class Formats(unittest.TestCase):
                 self.assertIn(f"skwir (<< {version}~)", relation_items(deb[name]["replaces"]))
 
     def test_each_arch_package_keeps_its_licences_by_its_name(self):
-        for name in packages.names():
+        for name in packages.made("arch"):
             with self.subTest(name):
                 self.assertIn(f"_licences {name}\n", bash(f"declare -f package_{name}"))
 

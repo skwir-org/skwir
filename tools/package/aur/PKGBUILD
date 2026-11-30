@@ -4,7 +4,8 @@
 # they agree). The packages are those tools/package/packages lists, as
 # Debian's and Fedora's (crates/skwir/Cargo.toml), with the same files:
 # skwir-minimal the program, each group's helpers a package depending on
-# it and on what they link, `skwir` and `skwir-full` the tiers.
+# it and on what they link, `skwir` and `skwir-full` the tiers, and the
+# packages merged into skwir-documents made again, empty, to be updated.
 # skwir-git/ builds the same packages from main, skwir-bin/ installs those
 # a release built from this PKGBUILD. `just package-aur` writes each
 # .SRCINFO beside its PKGBUILD. `just aur-prepare <tag>` fills the source
@@ -16,7 +17,7 @@ pkgbase=skwir
 pkgname=(
   skwir-minimal skwir-documents skwir-media skwir-maps-models skwir-remote
   skwir-tools skwir-print skwir-heif skwir-tree-sitter skwir-wasm
-  skwir-poppler skwir-mupdf skwir skwir-full
+  skwir-poppler skwir-mupdf skwir skwir-full skwir-mermaid skwir-math
 )
 pkgver=0.7.2
 pkgrel=1
@@ -121,8 +122,9 @@ package_skwir-documents() {
     'pandoc-cli: text documents read by Pandoc'
   )
   # Its helpers were skwir's own, and Mermaid's and the formulas' packages
-  # of their own, up to 0.7.2.
-  conflicts=('skwir-mermaid' 'skwir-math')
+  # of their own, up to 0.7.2 (tools/package/packages' `merged`): their
+  # packages of before conflict with it, those made below hold nothing.
+  conflicts=('skwir-mermaid<0.7.3' 'skwir-math<0.7.3')
   replaces=('skwir-mermaid' 'skwir-math')
   # skwir's own, PDFium's, the DjVuLibre reader's (a program linking
   # DjVuLibre, GPL v2 or later, with code under Apache-2.0 is under the
@@ -273,4 +275,24 @@ package_skwir-full() {
   optdepends=('skwird: name searches answered from an index kept current')
   cd "$pkgbase-$pkgver"
   _licences skwir-full
+}
+
+# The packages merged into skwir-documents (tools/package/packages'
+# `merged`), holding only their licence and depending on it: an AUR
+# helper that updates what is installed, with `pacman -U`, which leaves
+# `replaces` to repositories, updates them to these and installs
+# skwir-documents in the same transaction, which takes their files.
+# Once skwir is updated they can be removed.
+package_skwir-mermaid() {
+  pkgdesc='A transitional package: skwir-documents holds Mermaid diagrams now; it can be removed'
+  depends=('skwir-documents')
+  cd "$pkgbase-$pkgver"
+  _licences skwir-mermaid
+}
+
+package_skwir-math() {
+  pkgdesc='A transitional package: skwir-documents holds the formulas now; it can be removed'
+  depends=('skwir-documents')
+  cd "$pkgbase-$pkgver"
+  _licences skwir-math
 }

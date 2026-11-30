@@ -72,10 +72,10 @@ pkgname = skwir-documents-git
 	optdepends = pandoc-cli: text documents read by Pandoc
 	provides = skwir-documents=0.1.0.r0.g34a7b9b
 	conflicts = skwir-documents
-	conflicts = skwir-mermaid
-	conflicts = skwir-math
-	conflicts = skwir-mermaid-git
-	conflicts = skwir-math-git
+	conflicts = skwir-mermaid<0.7.3
+	conflicts = skwir-math<0.7.3
+	conflicts = skwir-mermaid-git<0.7.3
+	conflicts = skwir-math-git<0.7.3
 	replaces = skwir-mermaid-git
 	replaces = skwir-math-git
 
@@ -215,3 +215,15 @@ pkgname = skwir-full-git
 	optdepends = skwird: name searches answered from an index kept current
 	provides = skwir-full=0.1.0.r0.g34a7b9b
 	conflicts = skwir-full
+
+pkgname = skwir-mermaid-git
+	pkgdesc = A transitional package: skwir-documents holds Mermaid diagrams now; it can be removed
+	depends = skwir-documents-git
+	provides = skwir-mermaid=0.1.0.r0.g34a7b9b
+	conflicts = skwir-mermaid
+
+pkgname = skwir-math-git
+	pkgdesc = A transitional package: skwir-documents holds the formulas now; it can be removed
+	depends = skwir-documents-git
+	provides = skwir-math=0.1.0.r0.g34a7b9b
+	conflicts = skwir-math

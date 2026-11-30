@@ -296,14 +296,21 @@ if [ "$distribution" = fedora ]; then
     echo "ok: fedora: /usr/bin/skw gone with skwir-minimal"
 fi
 # An update from the last release (git's last tag before this commit), as
-# someone who has `skwir` and what it recommended, and the packages merged
-# since into another (skwir-djvulibre, skwir-mermaid, skwir-math), gets it
-# from a repository: the old packages installed from the release's files,
-# then the new ones in a repository of the root's own, and the system
-# updated as its package manager updates it (apt's full-upgrade, dnf's
-# upgrade, pacman's -Syu). It ends with `skwir`'s tier, the files that
-# moved between packages taken by the new ones and the packages merged
-# away gone.
+# someone who has `skwir`, what it recommended and the packages merged
+# since into another (tools/package/packages' `merged`), and updates as
+# most do, nothing removed and no question answered: the old packages
+# installed from the release's files, then
+# - Debian and Ubuntu: the new ones in a repository of the root's own,
+#   and apt's `upgrade`, which installs what is new but removes nothing;
+# - Fedora: the same with dnf's `upgrade`;
+# - Arch: as an AUR helper updates what the AUR built, one `pacman -U` of
+#   the base's packages that are installed and of what they need of it,
+#   `--noconfirm` answering no to any question (a conflict's removal).
+# It ends with every skwir package installed at this tree's version (an
+# update kept back leaves the old one), the merged packages updated to
+# the empty ones (Debian, Arch) or obsoleted (Fedora), the empty ones
+# removed without taking any file of skwir's along, and `skwir`'s tier
+# working.
 previous="$(git -C "$tree" describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
 # The tree's version, which its packages carry: an update needs it newer
 # than the release's (between releases, until step 1 of
@@ -318,11 +325,12 @@ else
     olds="$roots/previous/$previous/$distribution"
     mkdir -p "$olds"
     case "$distribution" in
-    debian) suffix="-1_amd64.deb" separator=_ ;;
-    ubuntu) suffix="-1ubuntu24.04_amd64.deb" separator=_ ;;
-    fedora) suffix="-1.x86_64.rpm" separator=- ;;
-    arch) suffix="-1-x86_64.pkg.tar.zst" separator=- ;;
+    debian) suffix="-1_amd64.deb" separator=_ format=deb ;;
+    ubuntu) suffix="-1ubuntu24.04_amd64.deb" separator=_ format=deb ;;
+    fedora) suffix="-1.x86_64.rpm" separator=- format=rpm ;;
+    arch) suffix="-1-x86_64.pkg.tar.zst" separator=- format=arch ;;
     esac
+    merged="$(python3 "$tree/tools/package/packages.py" merged "$format" | tr '\n' ' ')"
     # The release's files, as GitHub lists them, once.
     assets="$roots/previous/$previous/assets"
     if [ ! -s "$assets" ]; then
@@ -333,28 +341,30 @@ else
     fi
     # What `skwir` installed then, by the names it had then or has now,
     # where the release made a package of that name for this system.
-    for package in $(python3 "$tree/tools/package/packages.py" closure skwir) skwir-djvulibre skwir-mermaid skwir-math; do
+    had=""
+    for package in $(python3 "$tree/tools/package/packages.py" closure skwir) $merged; do
         name="$package$separator$version$suffix"
-        if grep -qxF "$name" "$assets" && [ ! -f "$olds/$name" ]; then
-            curl -fsSL -o "$olds/$name.part" "https://github.com/skwir-org/skwir/releases/download/$previous/$name"
-            mv "$olds/$name.part" "$olds/$name"
+        if grep -qxF "$name" "$assets"; then
+            had="$had $package"
+            if [ ! -f "$olds/$name" ]; then
+                curl -fsSL -o "$olds/$name.part" "https://github.com/skwir-org/skwir/releases/download/$previous/$name"
+                mv "$olds/$name.part" "$olds/$name"
+            fi
         fi
     done
     update="$roots/$distribution-update"
     fresh_root "$update"
     mkdir -p "$update/package/old"
-    cp "$olds"/* "$update/package/old/"
-    said=""
-    for package in "$update"/package/old/*; do
-        said="$said ${package##*/}"
+    for package in $had; do
+        cp "$olds/$package$separator$version$suffix" "$update/package/old/"
     done
-    echo "== $distribution: updating from $previous's$said"
+    echo "== $distribution: updating from $previous's$had"
     case "$distribution" in
     debian | ubuntu)
         enter "$update" 0 sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q /package/old/*.deb apt-utils &&
             cd /package/new && apt-ftparchive packages . > Packages &&
             echo "deb [trusted=yes] file:/package/new ./" > /etc/apt/sources.list.d/skwir-new.list &&
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y -q' >/dev/null
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt upgrade -y -q' >/dev/null
         ;;
     fedora)
         enter "$update" 0 sh -c 'dnf -y -q install /package/old/*.rpm createrepo_c &&
@@ -363,29 +373,87 @@ else
             dnf -y -q upgrade' >/dev/null
         ;;
     arch)
-        enter "$update" 0 sh -c 'pacman -U --noconfirm /package/old/*.pkg.tar.zst &&
+        # The base's packages an AUR helper updates: those installed, each
+        # with what it needs of skwir's (packages.py's closure).
+        targets="$(for package in $had; do
+            if python3 "$tree/tools/package/packages.py" made arch | grep -qx "$package"; then
+                python3 "$tree/tools/package/packages.py" closure "$package"
+            fi
+        done | sort -u | tr '\n' ' ')"
+        files=""
+        for package in $targets; do
+            files="$files $(file_of "$package")"
+        done
+        echo "== arch: pacman -U of $targets"
+        enter "$update" 0 sh -c "pacman -U --noconfirm /package/old/*.pkg.tar.zst &&
             pacman -S --noconfirm --needed inter-font ttf-jetbrains-mono &&
-            repo-add -q /package/new/skwir-new.db.tar.gz /package/new/*.pkg.tar.zst &&
-            printf "[skwir-new]\nSigLevel = Never\nServer = file:///package/new\n" >> /etc/pacman.conf &&
-            pacman -Syu --noconfirm' >/dev/null
+            pacman -U --noconfirm $files" >/dev/null
         ;;
     esac
-    echo "== $distribution: skwir, updated from $previous"
-    enter "$update" 0 /tools/package/linux/check.sh tier=skwir ${fonts:+"$fonts"} "channel=$channel"
-    # The packages merged into another are gone, not left installed with
-    # files another package took.
-    for package in skwir-djvulibre skwir-mermaid skwir-math; do
+    # Every skwir package installed is this tree's: none was kept back.
+    for package in $(python3 "$tree/tools/package/packages.py" made "$format"); do
         case "$distribution" in
-        debian | ubuntu) query="dpkg-query -W -f='\${db:Status-Status}' $package 2>/dev/null | grep -qx installed" ;;
-        fedora) query="rpm -q $package >/dev/null 2>&1" ;;
-        arch) query="pacman -Q $package >/dev/null 2>&1" ;;
+        debian | ubuntu) query="dpkg-query -W -f='\${db:Status-Status} \${Version}' $package 2>/dev/null | sed -n 's/^installed //p'" ;;
+        fedora) query="if rpm -q $package >/dev/null 2>&1; then rpm -q --qf '%{VERSION}-%{RELEASE}' $package; fi" ;;
+        arch) query="pacman -Q $package 2>/dev/null | cut -d' ' -f2" ;;
         esac
-        if enter "$update" 0 sh -c "$query"; then
-            echo "$distribution: $package still installed after the update" >&2
+        installed="$(enter "$update" 0 sh -c "$query")"
+        case "$installed" in
+        "" | "$current"-*) ;;
+        *)
+            echo "$distribution: $package $installed kept back, not updated to $current" >&2
             exit 1
+            ;;
+        esac
+    done
+    echo "ok: $distribution: every skwir package installed is $current's"
+    # The packages merged into another: Fedora's obsoleted, gone; Debian's
+    # and Arch's updated to the empty ones, which hold only their
+    # documents or licence, and removed now as their description says.
+    for package in $merged; do
+        case "$distribution" in
+        debian | ubuntu)
+            installed="dpkg-query -W -f='\${db:Status-Status}' $package 2>/dev/null | grep -qx installed"
+            files="dpkg-query -L $package | grep -vx -e /. -e /usr -e /usr/share -e /usr/share/doc | grep -v '^/usr/share/doc/$package\(/\|\$\)'"
+            ;;
+        fedora) installed="rpm -q $package >/dev/null 2>&1" files="" ;;
+        arch)
+            installed="pacman -Q $package >/dev/null 2>&1"
+            files="pacman -Qlq $package | grep -vx -e /usr/ -e /usr/share/ -e /usr/share/licenses/ | grep -v '^/usr/share/licenses/$package/'"
+            ;;
+        esac
+        case " $had " in
+        *" $package "*) ;;
+        *) continue ;;
+        esac
+        if [ "$distribution" = fedora ]; then
+            if enter "$update" 0 sh -c "$installed"; then
+                echo "fedora: $package still installed after the update" >&2
+                exit 1
+            fi
+            echo "ok: fedora: $package obsoleted by the update"
+        elif ! enter "$update" 0 sh -c "$installed"; then
+            echo "$distribution: $package removed by the update, which removes nothing" >&2
+            exit 1
+        elif held="$(enter "$update" 0 sh -c "$files")" && [ -n "$held" ]; then
+            echo "$distribution: $package, updated, still holds: $held" >&2
+            exit 1
+        else
+            echo "ok: $distribution: $package updated to the empty $current"
         fi
     done
-    echo "ok: $distribution: skwir-djvulibre, skwir-mermaid and skwir-math gone with the update"
+    case "$distribution" in
+    debian | ubuntu) remove="DEBIAN_FRONTEND=noninteractive apt-get remove -y -q" ;;
+    arch) remove="pacman -R --noconfirm" ;;
+    fedora) remove="" ;;
+    esac
+    left="$(for package in $merged; do case " $had " in *" $package "*) printf ' %s' "$package" ;; esac; done)"
+    if [ -n "$remove" ] && [ -n "$left" ]; then
+        enter "$update" 0 sh -c "$remove$left" >/dev/null
+        echo "ok: $distribution: removed the empty$left"
+    fi
+    echo "== $distribution: skwir, updated from $previous"
+    enter "$update" 0 /tools/package/linux/check.sh tier=skwir ${fonts:+"$fonts"} "channel=$channel"
     chmod -R u+rwX "$update"
     rm -rf "${update:?}"
 fi

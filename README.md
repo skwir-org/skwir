@@ -123,6 +123,12 @@ sudo apt install ./skwir*_0.7.2-1_amd64.deb             # all of them; Ubuntu: .
 sudo apt install ./skwir-minimal_0.7.2-1_amd64.deb      # the program alone
 ```
 
+`skwir-djvulibre`, `skwir-mermaid` and `skwir-math` hold nothing: a system
+that had them (0.7.2 and before) is updated to these, which bring
+`skwir-documents` in their place, and they can be removed afterwards. Update
+with `sudo apt upgrade`: `apt-get upgrade` installs no new package, and so
+keeps skwir back.
+
 ### Fedora 44
 
 Skwir's own dnf repository keeps it updated with the rest of the system: the
@@ -152,7 +158,10 @@ The AUR's `skwir` builds every package of the tables above; `skwir-minimal` and
 `skwir-full` are the other sizes. Two other bases make the same packages:
 `skwir-bin` installs the ones each release builds for Arch, nothing compiled
 (`skwir-bin`, `skwir-minimal-bin`, `skwir-full-bin`…), and `skwir-git` builds
-the latest commit (`skwir-git`, `skwir-minimal-git`…).
+the latest commit (`skwir-git`, `skwir-minimal-git`…). `skwir-mermaid` and
+`skwir-math` (and their `-git` twins) hold nothing: an AUR helper updates a
+system that had them (0.7.2 and before) to these, which bring
+`skwir-documents` in their place, and they can be removed afterwards.
 
 ### Any other distribution: AppImage or tarball
 

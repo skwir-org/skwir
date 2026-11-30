@@ -1,16 +1,20 @@
 """The AUR's PKGBUILDs agree (tools/package/aur): skwir-git builds and
 installs what the release's PKGBUILD does, skwir-bin unpacks the packages
-that one makes, each with the release's dependencies, and each .SRCINFO
-is makepkg's own."""
+that one makes (but those merged since a release, made again empty to be
+updated, which skwir-bin, one package before, never had), each with the
+release's dependencies, and each .SRCINFO is makepkg's own."""
 
 from collections import Counter
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 AUR = Path(__file__).resolve().parents[1] / "package/aur"
+sys.path.insert(0, str(AUR.parent))
+import packages  # noqa: E402
 RELEASE = AUR / "PKGBUILD"
 GIT = AUR / "skwir-git/PKGBUILD"
 BIN = AUR / "skwir-bin/PKGBUILD"
@@ -79,7 +83,7 @@ class Pkgbuilds(unittest.TestCase):
                 self.assertEqual(array(GIT, name), array(RELEASE, name))
 
     def test_bin_unpacks_the_release_packages(self):
-        names = array(RELEASE, "pkgname")
+        names = [name for name in array(RELEASE, "pkgname") if name not in packages.merged()]
         self.assertEqual(array(BIN, "pkgname"), [f"{name}-bin" for name in names])
         self.assertEqual(array(BIN, "pkgver"), array(RELEASE, "pkgver"))
         self.assertEqual(array(BIN, "_rel"), array(RELEASE, "pkgrel"))

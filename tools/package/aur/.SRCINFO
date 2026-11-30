@@ -67,8 +67,8 @@ pkgname = skwir-documents
 	depends = djvulibre
 	optdepends = libreoffice-fresh: office documents shown as pages
 	optdepends = pandoc-cli: text documents read by Pandoc
-	conflicts = skwir-mermaid
-	conflicts = skwir-math
+	conflicts = skwir-mermaid<0.7.3
+	conflicts = skwir-math<0.7.3
 	replaces = skwir-mermaid
 	replaces = skwir-math
 
@@ -184,3 +184,11 @@ pkgname = skwir-full
 	depends = gst-plugins-bad
 	depends = gst-plugins-ugly
 	optdepends = skwird: name searches answered from an index kept current
+
+pkgname = skwir-mermaid
+	pkgdesc = A transitional package: skwir-documents holds Mermaid diagrams now; it can be removed
+	depends = skwir-documents
+
+pkgname = skwir-math
+	pkgdesc = A transitional package: skwir-documents holds the formulas now; it can be removed
+	depends = skwir-documents

@@ -6,7 +6,10 @@
 # compares. They hold while the libraries Arch had at the release keep
 # their sonames (libpoppler-glib.so.8, libarchive.so.13, libheif.so.1,
 # GStreamer 1.0, libdjvulibre.so.21), as any of the AUR's: one that moves
-# asks for a release. makepkg downloads every package of the base.
+# asks for a release. makepkg downloads every package of the base. The
+# packages merged into skwir-documents, which ../PKGBUILD makes again,
+# empty, to be updated, have no -bin twin: skwir-bin was one package
+# until the split, and its update takes their files along.
 # `just aur-prepare <tag>` fills their checksums, the release's own;
 # `just aur-publish <tag>` pushes it (docs/RELEASING.md).
 # Maintainer: venator <venator at tutamail dot com>
@@ -73,7 +76,7 @@ package_skwir-minimal-bin() {
 
 package_skwir-documents-bin() {
   provides=("skwir-documents=$pkgver")
-  conflicts=('skwir-documents' 'skwir-mermaid' 'skwir-math')
+  conflicts=('skwir-documents' 'skwir-mermaid<0.7.3' 'skwir-math<0.7.3')
   pkgdesc="skwir's documents and reading: PDFs through PDFium, DjVu, Mermaid diagrams and formulas"
   depends=('skwir-minimal-bin' 'skwir-print-bin' 'libgcc' 'glibc' 'djvulibre')
   optdepends=(

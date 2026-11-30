@@ -14,7 +14,7 @@ pkgname=(
   skwir-maps-models-git skwir-remote-git skwir-tools-git
   skwir-print-git skwir-heif-git skwir-tree-sitter-git
   skwir-wasm-git skwir-poppler-git skwir-mupdf-git skwir-git
-  skwir-full-git
+  skwir-full-git skwir-mermaid-git skwir-math-git
 )
 pkgver=0.1.0.r0.g34a7b9b
 pkgrel=1
@@ -126,7 +126,10 @@ package_skwir-minimal-git() {
 
 package_skwir-documents-git() {
   provides=("skwir-documents=$pkgver")
-  conflicts=('skwir-documents' 'skwir-mermaid' 'skwir-math' 'skwir-mermaid-git' 'skwir-math-git')
+  conflicts=(
+    'skwir-documents' 'skwir-mermaid<0.7.3' 'skwir-math<0.7.3'
+    'skwir-mermaid-git<0.7.3' 'skwir-math-git<0.7.3'
+  )
   pkgdesc="skwir's documents and reading: PDFs through PDFium, DjVu, Mermaid diagrams and formulas"
   depends=('skwir-minimal-git' 'skwir-print-git' 'libgcc' 'glibc' 'djvulibre')
   optdepends=(
@@ -134,7 +137,8 @@ package_skwir-documents-git() {
     'pandoc-cli: text documents read by Pandoc'
   )
   # Its helpers were skwir's own, and Mermaid's and the formulas' packages
-  # of their own, up to 0.7.2.
+  # of their own, up to 0.7.2 (tools/package/packages' `merged`): their
+  # packages of before conflict with it, those made below hold nothing.
   replaces=('skwir-mermaid-git' 'skwir-math-git')
   # skwir's own, PDFium's, the DjVuLibre reader's (a program linking
   # DjVuLibre, GPL v2 or later, with code under Apache-2.0 is under the
@@ -309,4 +313,28 @@ package_skwir-full-git() {
   optdepends=('skwird: name searches answered from an index kept current')
   cd skwir
   _licences skwir-full
+}
+
+# The packages merged into skwir-documents (tools/package/packages'
+# `merged`), holding only their licence and depending on it: an AUR
+# helper that updates what is installed, with `pacman -U`, which leaves
+# `replaces` to repositories, updates them to these and installs
+# skwir-documents-git in the same transaction, which takes their files.
+# Once skwir is updated they can be removed.
+package_skwir-mermaid-git() {
+  provides=("skwir-mermaid=$pkgver")
+  conflicts=('skwir-mermaid')
+  pkgdesc='A transitional package: skwir-documents holds Mermaid diagrams now; it can be removed'
+  depends=('skwir-documents-git')
+  cd skwir
+  _licences skwir-mermaid
+}
+
+package_skwir-math-git() {
+  provides=("skwir-math=$pkgver")
+  conflicts=('skwir-math')
+  pkgdesc='A transitional package: skwir-documents holds the formulas now; it can be removed'
+  depends=('skwir-documents-git')
+  cd skwir
+  _licences skwir-math
 }

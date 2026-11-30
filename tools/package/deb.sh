@@ -7,7 +7,8 @@
 # (tools/package/linux/l10n.sh), then cargo-deb, from
 # crates/skwir/Cargo.toml's
 # [package.metadata.deb]: every package tools/package/packages names
-# (ADR-041 amended), the `skwir` tier its base and the others its
+# (ADR-041 amended), and those merged since a release made again, empty
+# (`packages.py made deb`), the `skwir` tier their base and the others its
 # variants, each by its name.
 #
 #     tools/package/deb.sh        # into target/debian/
@@ -53,6 +54,6 @@ if [ -r /etc/os-release ]; then
     esac
 fi
 cargo deb --locked -p skwir --no-build --deb-revision "$revision"
-for variant in $(python3 tools/package/packages.py names | grep -vx skwir); do
+for variant in $(python3 tools/package/packages.py made deb | grep -vx skwir); do
     cargo deb --locked -p skwir --no-build --deb-revision "$revision" --variant "$variant"
 done
