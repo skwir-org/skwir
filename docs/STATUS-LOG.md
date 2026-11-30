@@ -25976,5 +25976,14 @@ a66d788c..6c90b36b and the release's, none pushed until the tag.
   decoded without holding the rest; the Delete dialog's folder icon.
   `release-check` (Wine, smoke, a11y, the PDF engines, bench-check) runs
   in `release-build`; its result goes in the release's record.
+- **The release build's first run** stopped in `release-check`'s tests:
+  `plugins_toggle`'s group test failed as on 2026-11-29 (the app built
+  without the group lacked the tags' sidebar place). The cause, found:
+  the test registered one plugin instance in both its apps, and a plugin
+  keeps one lifetime, so the tags' registration in the second cancelled
+  the first's sidebar job when it had not run yet (under a whole run's
+  load). Each app now has its own plugins; the test passed three runs
+  of the file. Not a fault of Skwir's: a window registers each plugin
+  once.
 - **Left**: PLAN's "Review fixes before 0.8.0" names what is the user's;
   "What is left" what the fixers left by area.

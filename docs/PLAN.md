@@ -1678,11 +1678,6 @@ on Linux 2026-11-29 and seen in a window; amended as built). Left:
   version's additions held off in memory are marked New at every start
   until a start that can write records them (PG-1, 0c776428); tried
   with a read-only file, not a Home Manager link;
-- `plugins_toggle`'s `a_group_switched_off_withdraws_its_plugins_without_a_trace`
-  failed once under a whole run's load (2026-11-29: with Maps and models
-  switched off the app held the tags plugin's sidebar place, the app
-  built without that group not yet), then passed alone five times and in
-  the next whole run: why the place came late there is not found.
 
 **Packages by group, in three tiers** (ADR-041 amended 2026-11-28, with
 ADR-040, ADR-063 and ADR-124; built 2026-11-29, as the user chose that

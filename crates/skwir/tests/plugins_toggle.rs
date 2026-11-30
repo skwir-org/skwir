@@ -343,10 +343,16 @@ fn a_group_switched_off_withdraws_its_plugins_without_a_trace() {
             tmp.path().join(format!("{}-not", group.id())),
         ))
         .unwrap();
+        // Each app its own plugins: one registered in two apps takes
+        // its work back from the first (a plugin keeps one lifetime), so
+        // the first's jobs not yet run never would (the tags' sidebar
+        // place, under a whole run's load).
         for plugin in all_plugins() {
             if plugin.group() != Some(group) {
-                others.plugins.add(Arc::clone(&plugin), &others);
+                others.plugins.add(plugin, &others);
             }
+        }
+        for plugin in all_plugins() {
             app.plugins.add(plugin, &app);
         }
         let all = snapshot(&app);
