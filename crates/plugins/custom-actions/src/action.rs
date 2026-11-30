@@ -308,7 +308,10 @@ impl Action {
     pub fn told(&self) -> Told {
         match self.from {
             Some(Manager::Nautilus) => Told::Nautilus,
-            Some(Manager::Dolphin | Manager::Nemo | Manager::Thunar) | None => Told::Arguments,
+            Some(
+                Manager::Dolphin | Manager::Nemo | Manager::Thunar | Manager::FileManagerActions,
+            )
+            | None => Told::Arguments,
         }
     }
 

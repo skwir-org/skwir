@@ -111,7 +111,7 @@ struct TickArgs {
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct FollowArgs {
-    /// A file manager: dolphin, nemo, thunar or nautilus.
+    /// A file manager: dolphin, nemo, thunar, nautilus or file-manager-actions (PCManFM-Qt's and Caja's format).
     manager: String,
     /// Whether its actions are read.
     on: bool,
@@ -524,7 +524,7 @@ impl Plugin for CustomActionsPlugin {
                     FOUND_LIST,
                     words!(custom_actions_found_list = "List other file managers' actions"),
                     words!(
-                        custom_actions_found_list_description = "The actions Dolphin, Nemo, Thunar and Nautilus keep for you, as Settings lists them: by file manager, each with its tick, or why it is left out"
+                        custom_actions_found_list_description = "The actions Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt and Caja keep for you, as Settings lists them: by file manager, each with its tick, or why it is left out"
                     ),
                     move |_, app| Ok(Outcome::Value(state.found_list(app))),
                 )
@@ -553,12 +553,12 @@ impl Plugin for CustomActionsPlugin {
                     FOUND_FOLLOW,
                     words!(custom_actions_found_follow = "Read another file manager's actions, or not"),
                     words!(
-                        custom_actions_found_follow_description = "Offer the actions the file manager `manager` (dolphin, nemo, thunar or nautilus) keeps, or not, as `on` says"
+                        custom_actions_found_follow_description = "Offer the actions the file manager `manager` (dolphin, nemo, thunar, nautilus, or file-manager-actions for PCManFM-Qt and Caja) keeps, or not, as `on` says"
                     ),
                     move |a, app| {
                         let Some(manager) = Manager::of_id(&a.manager) else {
                             anyhow::bail!(words!(
-                                custom_actions_no_manager = "{ $manager } is no file manager whose actions Skwir reads: dolphin, nemo, thunar or nautilus",
+                                custom_actions_no_manager = "{ $manager } is no file manager whose actions Skwir reads: dolphin, nemo, thunar, nautilus or file-manager-actions",
                                 manager = skwir_core::words::Name(a.manager.clone()),
                                 note = "An error of the command following another file manager's actions: manager is what was asked, as written; dolphin, nemo, thunar and nautilus are the values it takes, as written."
                             ));
@@ -683,14 +683,14 @@ fn declare_others(app: &App, source: &RecordSource) {
         HIDDEN_KEY,
         words!(
             custom_actions_hidden_data = "The actions other file managers keep that are turned off, by id",
-            note = "Read by agents: the data holding which of the actions Dolphin, Nemo, Thunar or Nautilus keep are not offered."
+            note = "Read by agents: the data holding which of the actions other file managers keep are not offered."
         ),
         toml::Value::Array(Vec::new()),
     ));
     app.settings.declare(SettingSpec::data(
         OFF_KEY,
         words!(
-            custom_actions_off_data = "The file managers whose actions are not read: dolphin, nemo, thunar, nautilus",
+            custom_actions_off_data = "The file managers whose actions are not read: dolphin, nemo, thunar, nautilus, file-manager-actions (PCManFM-Qt's and Caja's)",
             note = "Read by agents: the data holding which file managers' actions are not offered; the names are values, as written."
         ),
         toml::Value::Array(Vec::new()),
@@ -700,11 +700,11 @@ fn declare_others(app: &App, source: &RecordSource) {
             FOUND_KEY,
             words!(
                 custom_actions_found_setting = "From other file managers",
-                note = "The list, in Settings, of the actions Dolphin, Nemo, Thunar and Nautilus keep, which Skwir offers too."
+                note = "The list, in Settings, of the actions other file managers keep (Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt, Caja), which Skwir offers too."
             ),
             (
                 words!(
-                    custom_actions_found_description = "The actions Dolphin, Nemo, Thunar and Nautilus keep for you, run as yours are."
+                    custom_actions_found_description = "The actions Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt and Caja keep for you, run as yours are."
                 ),
                 words!(
                     custom_actions_found_description_more = "Only yours are read, where each file manager keeps them; one that asks what Skwir cannot do is listed with why.",

@@ -145,10 +145,13 @@ custom_actions_found_condition = it is shown on a condition Skwir does not know
 # Why an action another file manager keeps is left out: it asks for, say, exactly three items.
 custom_actions_found_count = it is for a number of items Skwir does not ask for
 
-custom_actions_found_description = The actions Dolphin, Nemo, Thunar and Nautilus keep for you, run as yours are.
+custom_actions_found_description = The actions Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt and Caja keep for you, run as yours are.
 
 # What a setting's description says after its first sentence, in its tooltip.
 custom_actions_found_description_more = Only yours are read, where each file manager keeps them; one that asks what Skwir cannot do is listed with why.
+
+# Why an action another file manager keeps is left out: it names the desktops it is shown on (OnlyShowIn, NotShowIn), and the user's is not among them.
+custom_actions_found_desktop = it is shown on other desktops than yours
 
 # Why an action another file manager keeps is left out: its command holds $ or ` inside double quotes, which that file manager's shell would expand. character: the sign, as written.
 custom_actions_found_expands = its command has { $character } within double quotes, where a shell reads it and Skwir does not
@@ -156,16 +159,19 @@ custom_actions_found_expands = its command has { $character } within double quot
 # Why an action Thunar keeps is left out: it is for two items or more, and its command (%f) is given only the first chosen one.
 custom_actions_found_first_only = it is shown for several items and given the first of them alone
 
+# Why an action of PCManFM-Qt's or Caja's format is left out: it names the folder its command runs in (Path), where Skwir runs it in the folder of what is chosen.
+custom_actions_found_folder = it runs in a folder of its own, not in the chosen items' folder
+
 custom_actions_found_follow = Read another file manager's actions, or not
 
-custom_actions_found_follow_description = Offer the actions the file manager `manager` (dolphin, nemo, thunar or nautilus) keeps, or not, as `on` says
+custom_actions_found_follow_description = Offer the actions the file manager `manager` (dolphin, nemo, thunar, nautilus, or file-manager-actions for PCManFM-Qt and Caja) keeps, or not, as `on` says
 
 # Under an action another file manager keeps, in Settings: why Skwir does not offer it.
 custom_actions_found_left_out = Left out: { $why }
 
 custom_actions_found_list = List other file managers' actions
 
-custom_actions_found_list_description = The actions Dolphin, Nemo, Thunar and Nautilus keep for you, as Settings lists them: by file manager, each with its tick, or why it is left out
+custom_actions_found_list_description = The actions Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt and Caja keep for you, as Settings lists them: by file manager, each with its tick, or why it is left out
 
 # Why an action another file manager keeps is left out: the program its command starts is not found. program: its name, as written there.
 custom_actions_found_missing = it runs { $program }, which is not installed
@@ -179,7 +185,10 @@ custom_actions_found_not_files = it is for places other than files on this compu
 # Why an action another file manager keeps is left out: the names it is for are patterns other than an extension (*.jpg).
 custom_actions_found_pattern = it is for names Skwir does not read as types
 
-# The list, in Settings, of the actions Dolphin, Nemo, Thunar and Nautilus keep, which Skwir offers too.
+# Why an action of PCManFM-Qt's or Caja's format is left out: it holds several ways to run it (profiles), the first whose conditions hold being run, or none at all.
+custom_actions_found_profiles = it has several profiles, chosen by conditions Skwir does not read, or none
+
+# The list, in Settings, of the actions other file managers keep (Dolphin, Nemo, Thunar, Nautilus, PCManFM-Qt, Caja), which Skwir offers too.
 custom_actions_found_setting = From other file managers
 
 custom_actions_found_tick = Turn another file manager's action on or off
@@ -207,7 +216,7 @@ custom_actions_group_open = Opening
 # A group of a file's menu: the views and tools it opens.
 custom_actions_group_tools = Views and tools
 
-# Read by agents: the data holding which of the actions Dolphin, Nemo, Thunar or Nautilus keep are not offered.
+# Read by agents: the data holding which of the actions other file managers keep are not offered.
 custom_actions_hidden_data = The actions other file managers keep that are turned off, by id
 
 custom_actions_line_example_compare = Compare the chosen files
@@ -268,7 +277,7 @@ custom_actions_needs_id = every action needs an id: give it one with id = "…"
 custom_actions_needs_label = every action needs a name
 
 # An error of the command following another file manager's actions: manager is what was asked, as written; dolphin, nemo, thunar and nautilus are the values it takes, as written.
-custom_actions_no_manager = { $manager } is no file manager whose actions Skwir reads: dolphin, nemo, thunar or nautilus
+custom_actions_no_manager = { $manager } is no file manager whose actions Skwir reads: dolphin, nemo, thunar, nautilus or file-manager-actions
 
 # A key or a script ran a custom action that is no longer in the list. id: what names it, as written.
 custom_actions_no_such = no custom action has the id { $id }: it may have been removed
@@ -280,7 +289,7 @@ custom_actions_not_a_type = { $word } names no type: write a kind (image), a typ
 custom_actions_off = { $action } is turned off
 
 # Read by agents: the data holding which file managers' actions are not offered; the names are values, as written.
-custom_actions_off_data = The file managers whose actions are not read: dolphin, nemo, thunar, nautilus
+custom_actions_off_data = The file managers whose actions are not read: dolphin, nemo, thunar, nautilus, file-manager-actions (PCManFM-Qt's and Caja's)
 
 # Why a custom action whose output is copied failed: run once for each item (%f), what its runs wrote in all is more than the clipboard is given. size: the bound, a size (1 MiB).
 custom_actions_output_too_much = together its runs wrote more than { $size }, too much to copy
