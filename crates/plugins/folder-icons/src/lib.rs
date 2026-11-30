@@ -137,8 +137,23 @@ impl MetadataProvider for Provider {
         if !app.shows_thumbnail(&dir.join(directory::FILE), Some(directory::LIMIT)) {
             return;
         }
+        // What is read is the folder each entry opens (a link's, where it
+        // leads, by its resolved path), and only where this folder's work
+        // runs: a link onto another mount would read that server in this
+        // folder's lane (ADR-077), so its icon is read where its own
+        // folder is listed. A link whose path could not be resolved is
+        // not read through.
+        let here = skwir_core::fs::reach::lane(dir);
         for e in entries.iter_mut().filter(|e| e.is_dir()) {
-            if let Some(icon) = directory::read(&dir.join(&e.name)) {
+            let unresolved =
+                e.is_link() && e.target.as_ref().and_then(|t| t.path.as_ref()).is_none();
+            let Some(opens) = e.content(&dir.join(&e.name)).filter(|_| !unresolved) else {
+                continue;
+            };
+            if skwir_core::fs::reach::lane(&opens.path) != here {
+                continue;
+            }
+            if let Some(icon) = directory::read(&opens.path) {
                 e.metadata.set(
                     keys::ICON,
                     Value::Text(Arc::from(icon.as_str())),
@@ -760,6 +775,65 @@ mod tests {
         assert!(dir.path().join(directory::FILE).exists());
         undo.apply(&ctx).unwrap();
         assert!(!dir.path().join(directory::FILE).exists());
+    }
+
+    /// A link to a folder shows the icon of the folder it leads to, read
+    /// there by its resolved path; a link whose path is not known is not
+    /// read through.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_shows_the_icon_of_the_folder_it_leads_to() {
+        use skwir_core::entry::{EntryId, EntryKind, LinkTarget};
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let dir = tmp.path().join("files");
+        let music = dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        std::fs::write(
+            music.join(directory::FILE),
+            "[Desktop Entry]\nIcon=folder-music\n",
+        )
+        .unwrap();
+        for name in ["to music", "unresolved"] {
+            std::os::unix::fs::symlink(&music, dir.join(name)).unwrap();
+        }
+        let entry = |n: u64, name: &str, kind: EntryKind, path: Option<&Path>| {
+            let mut entry = Entry::new(
+                EntryId::at_path(FileId::new(1, n), &dir.join(name)),
+                name,
+                kind,
+            );
+            if kind == EntryKind::Symlink {
+                entry.target = Some(LinkTarget {
+                    kind: EntryKind::Directory,
+                    id: FileId::new(1, 1),
+                    path: path.map(Path::to_path_buf),
+                });
+            }
+            entry
+        };
+        let mut entries = [
+            entry(1, "music", EntryKind::Directory, None),
+            entry(2, "to music", EntryKind::Symlink, Some(&music)),
+            entry(3, "unresolved", EntryKind::Symlink, None),
+        ];
+        Provider { app: app.weak() }.fill(&dir, &mut entries);
+        let icon = |e: &Entry| {
+            e.metadata
+                .value(keys::ICON)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        assert_eq!(icon(&entries[0]).as_deref(), Some("folder-music"));
+        assert_eq!(
+            icon(&entries[1]).as_deref(),
+            Some("folder-music"),
+            "the link's"
+        );
+        assert_eq!(icon(&entries[2]), None, "not read through");
     }
 
     /// Change Icon… opens on the folder's icon, read before the form is
