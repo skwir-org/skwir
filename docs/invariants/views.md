@@ -301,16 +301,17 @@ around the views is in [shell.md](shell.md).
   core refuses it, `App::open_in`). It walks down to a folder
   (`Pane::walk_to`, `advance_walks` at each pump): each folder on the way
   opened in place as the listing above has it, the last selected or
-  opened; what it had open waits for the folder above it to be opened
-  (`Pane::wait_for`). A location is open once in a pane, its listing kept
-  once, each of its entries one row: opened at another entry (a folder
-  under two roots, Home under `/`), it moves there with what is open
-  inside it (`Pane::expand`, `reopen_at`), the entry it left folds, and a
-  reveal (a walk to select) opens it under the deepest root, and a place
-  unfolded (a walk under its root, `Under::Root`) takes it as the user's
-  opening, while a walk reopening what was left open goes through it
-  where it is; whether a row is open is asked of the row
-  (`Pane::is_open_at`), never of its location. A handler
+  opened; what it had open waits for a folder above it to be opened under
+  the root it was under (`Pane::wait_for`, `Opened::root`). A location is
+  open once in a pane, its listing kept once, each of its entries one
+  row: opened at another entry (a folder under two roots, Home under
+  `/`), it moves there with what is open inside it (`Pane::expand`,
+  `reopen_at`), the entry it left folds, and a reveal (a walk to select)
+  opens it under the deepest root, and a walk to a root's own folder (a
+  place unfolded, a start's root reopened, `Under::Root`) takes it as the
+  user's opening, while a walk reopening what was left open goes under
+  its root and through a folder where it is; whether a row is open is
+  asked of the row (`Pane::is_open_at`), never of its location. A handler
   drawn for a pane takes that pane, never the shell's at the time of the
   press (`disclosure`): the Folders pane is never the active one.
 - **A folder that moves is shown where it went.** Its listing follows it

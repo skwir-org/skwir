@@ -1255,7 +1255,11 @@ impl Shell {
             self.folders_last = last;
         }
         let open = skwir_core::roots::Unfolded {
-            folders: session.folders_open.iter().map(|p| p.0.clone()).collect(),
+            folders: session
+                .folders_under
+                .iter()
+                .map(|f| (f.folder.0.clone(), f.under.clone()))
+                .collect(),
             roots: session.folders_roots_open.clone(),
         };
         if !open.folders.is_empty() || !open.roots.is_empty() {

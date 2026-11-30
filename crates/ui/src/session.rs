@@ -126,6 +126,15 @@ fn dialogs_own(app: &skwir_core::App, kept: &DialogShape) -> Session {
     session
 }
 
+/// A folder the folders in the sidebar had open, and the root it was open
+/// under, by its place's key (ADR-155, 8).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct FolderUnder {
+    pub folder: skwir_core::os_path::PathArg,
+    pub under: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 // Each is one independent toggle of the window.
@@ -150,11 +159,11 @@ pub struct Session {
     /// Which roots the Folders section shows, by place key, where the user
     /// chose (ADR-154, 3).
     pub folders_roots: std::collections::BTreeMap<String, bool>,
-    /// What the folders had open in place, opened again as a start allows
-    /// (ADR-154, 10).
-    pub folders_open: Vec<skwir_core::os_path::PathArg>,
-    /// The roots they had open, by place key: each folder comes back under
-    /// the root it was under (ADR-155, 8).
+    /// What the folders had open in place, each with the root it was open
+    /// under, opened again under it as a start allows (ADR-154, 10;
+    /// ADR-155, 8).
+    pub folders_under: Vec<FolderUnder>,
+    /// The roots they had open, by place key (ADR-155, 8).
     pub folders_roots_open: Vec<String>,
     /// The way the folders showed before F7 put them away (ADR-155, 1).
     pub folders_last: Option<String>,
@@ -488,10 +497,13 @@ impl Shell {
                 .map(|w| w.folders_choice().shown.clone())
                 .unwrap_or_default(),
             // Still to be opened again (before the first frame), as kept.
-            folders_open: unfolded
+            folders_under: unfolded
                 .folders
                 .into_iter()
-                .map(skwir_core::os_path::PathArg)
+                .map(|(folder, under)| FolderUnder {
+                    folder: skwir_core::os_path::PathArg(folder),
+                    under,
+                })
                 .collect(),
             folders_roots_open: unfolded.roots,
             folders_last: Some(self.folders_last.as_str().to_owned()),

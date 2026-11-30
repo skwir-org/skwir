@@ -142,9 +142,12 @@ and 8 (following) and 10 (what is remembered) are amended.
    it was open under, by place key. A folder open under Home comes back
    under Home, not under the Documents place below it. A start reopens them
    as ADR-154 (10) says, `ui.folders_reopen_everywhere` included; with
-   the folders off at the start, once they are shown. What was open under
-   a place no longer shown (hidden, its section put away) is not
-   remembered: it would come back under another place.
+   the folders off at the start, once they are shown. Each comes back
+   under its own place only: one whose place shows nowhere now (hidden,
+   its section put away, the folders shown another way, a drive
+   unplugged) waits, folded, until that place is unfolded, and is never
+   opened under another place holding it. What the window remembers is
+   the same while the folders are put away.
 9. **What goes:** the pane under the places, the edge and share between
    them, the heading of its own, and F7 showing a panel.
 

@@ -72,10 +72,11 @@ fn tree(root: &Path) {
     std::fs::write(root.join("a/inside.txt"), b"i").unwrap();
 }
 
-/// Folders kept from the last start, under no root open.
-fn waiting(folders: Vec<std::path::PathBuf>) -> Unfolded {
+/// Folders kept from the last start under the root of `key`, that root
+/// not open.
+fn waiting(key: &str, folders: Vec<std::path::PathBuf>) -> Unfolded {
     Unfolded {
-        folders,
+        folders: folders.into_iter().map(|f| (f, key.to_owned())).collect(),
         roots: Vec::new(),
     }
 }
@@ -221,7 +222,7 @@ fn what_waits_opens_once_the_folder_above_is_opened() {
     // Neither Home's mount nor the folder shown's: it waits.
     app.restore_folders(
         window,
-        waiting(vec![dir.path().join("a")]),
+        waiting("disk", vec![dir.path().join("a")]),
         None,
         None,
         false,
@@ -230,8 +231,8 @@ fn what_waits_opens_once_the_folder_above_is_opened() {
     assert_eq!(drawn(&app, pane), ["Disk"], "nothing opened at once");
     assert_eq!(
         app.folders_open(window).folders,
-        [dir.path().join("a")],
-        "remembered still"
+        [(dir.path().join("a"), "disk".to_owned())],
+        "remembered still, under its root"
     );
     let row = {
         let ws = app.workspace.read();
@@ -263,7 +264,10 @@ fn what_is_on_the_mounts_read_anyway_opens_at_once() {
     app.restore_folders(
         window,
         Unfolded {
-            folders: vec![dir.path().to_path_buf(), dir.path().join("a")],
+            folders: vec![
+                (dir.path().to_path_buf(), "disk".to_owned()),
+                (dir.path().join("a"), "disk".to_owned()),
+            ],
             roots: vec!["disk".to_owned()],
         },
         Some(dir.path()),
@@ -467,7 +471,7 @@ fn what_an_opening_releases_reopens_under_the_copy_opened() {
     // Left open last time, on no mount a start reads: it waits for the
     // folder above it.
     let x = dir.path().join("a/x");
-    app.restore_folders(window, waiting(vec![x.clone()]), None, None, false);
+    app.restore_folders(window, waiting("disk", vec![x.clone()]), None, None, false);
     app.pump();
     assert_eq!(drawn(&app, pane), ["Disk", "  a", "  b", "Inner"]);
     let a_under_disk = {
@@ -511,7 +515,7 @@ fn an_agent_opens_in_the_tree_only_what_it_may_open() {
     // Kept from the last start, waiting for the folder above it: the
     // private folder itself and one inside it.
     let kept = [private.clone(), private.join("x")];
-    app.restore_folders(window, waiting(kept.to_vec()), None, None, false);
+    app.restore_folders(window, waiting("disk", kept.to_vec()), None, None, false);
     // The tree marks its root, as it would the folder the files show.
     let row = skwir_core::roots::row_id("disk");
     app.dispatch(&Invocation::with_args(
@@ -549,7 +553,7 @@ fn an_agent_opens_in_the_tree_only_what_it_may_open() {
         let open = p.folders_open();
         for folder in &kept {
             assert!(
-                open.contains(folder),
+                open.iter().any(|(f, _)| f == folder),
                 "{} waits for the user, remembered",
                 folder.display()
             );
@@ -570,7 +574,8 @@ fn an_agent_opens_in_the_tree_only_what_it_may_open() {
         "the private folder is still not listed"
     );
     assert!(
-        kept.iter().all(|folder| p.folders_open().contains(folder)),
+        kept.iter()
+            .all(|folder| p.folders_open().iter().any(|(f, _)| f == folder)),
         "what the user kept still waits"
     );
 }
@@ -626,13 +631,13 @@ fn a_walk_that_cannot_reach_its_folder_marks_nothing_and_ends() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     app.restore_folders(
         window,
-        waiting(vec![inner.clone()]),
+        waiting("disk", vec![inner.clone()]),
         Some(dir.path()),
         None,
         false,
     );
     wait(&app, pane, "the walk through it ended", |p| {
-        !p.folders_open().contains(&inner)
+        !p.folders_open().iter().any(|(f, _)| *f == inner)
     });
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -866,12 +871,64 @@ fn a_place_open_under_another_place_unfolds() {
     assert_eq!(app.folders_open(window).roots, ["home", "docs"]);
 }
 
-/// What was open under a place no longer given (hidden, its section put
-/// away) is not remembered: a start would open it under another place
-/// holding it, Docs' folders under Home, where the user never opened
-/// them (ADR-155, 8).
+/// Collapse everything, as a start finds the tree, the pane awake.
+fn as_at_a_start(app: &App, window: WindowId, pane: PaneId) {
+    app.show_folders(window, true).expect("shown");
+    wait(app, pane, "awake", |p| p.listing.is_complete());
+    app.dispatch(&Invocation::with_args(
+        "expand",
+        &serde_json::json!({ "pane": pane, "mode": "collapse_all" }),
+    ))
+    .expect("folded");
+    app.pump();
+}
+
+/// The window remembers what the tree had open while the tree is put away
+/// (F7 off, the sidebar hidden: the pane asleep, its listing let go) as
+/// while it shows, and a start opens it again (ADR-155, 8).
 #[test]
-fn what_is_open_under_a_place_gone_is_not_remembered() {
+fn the_tree_put_away_remembers_what_it_had_open() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let app = app(dir.path());
+    let (window, pane) = under_the_places(&app, dir.path());
+    app.unfold_place(window, "home", true).expect("unfolded");
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x")), Under::Open);
+    wait(&app, pane, "x under Home", |p| {
+        p.kept(&Location::from_path(dir.path().join("a")))
+            .is_some_and(Listing::is_complete)
+    });
+    let awake = app.folders_open(window);
+    assert_eq!(awake.roots, ["home"]);
+    assert!(
+        awake
+            .folders
+            .contains(&(dir.path().join("a"), "home".to_owned()))
+    );
+
+    // F7 off: the pane sleeps, and a save of the window's shape then.
+    app.show_folders(window, false).expect("put away");
+    app.pump();
+    let asleep = app.folders_open(window);
+    assert_eq!(asleep, awake, "the same, asleep");
+
+    // A start: Home and `a` open again under it.
+    as_at_a_start(&app, window, pane);
+    assert_eq!(drawn(&app, pane), ["Docs", "Home"]);
+    app.restore_folders(window, asleep, Some(dir.path()), None, false);
+    wait(&app, pane, "a open again", |p| {
+        p.kept(&Location::from_path(dir.path().join("a")))
+            .is_some_and(Listing::is_complete)
+    });
+    assert_eq!(drawn(&app, pane), ["Docs", "Home", "  a", "    x", "  b"]);
+}
+
+/// What was open under a place no longer shown (hidden, its section put
+/// away), saved while the tree is put away too, is kept with that place
+/// and comes back under it alone (ADR-155, 8): never under another place
+/// holding it, Docs' folders under Home, where the user never opened them.
+#[test]
+fn what_was_open_under_a_place_gone_comes_back_under_it_alone() {
     let dir = home_tempdir();
     tree(dir.path());
     std::fs::create_dir_all(dir.path().join("a/x/deep")).unwrap();
@@ -886,36 +943,26 @@ fn what_is_open_under_a_place_gone_is_not_remembered() {
             .and_then(|id| p.entry(id))
             .is_some_and(|e| e.name_str() == "deep")
     });
-    assert_eq!(
-        drawn(&app, pane),
-        ["Docs", "  x", "    deep", "Home", "  a", "  b"]
-    );
-    let kept = app.folders_open(window);
-    assert!(kept.folders.contains(&dir.path().join("a/x")));
+    let under_docs = ["Docs", "  x", "    deep", "Home", "  a", "  b"];
+    assert_eq!(drawn(&app, pane), under_docs);
 
-    // Docs hidden: what was open under it is not kept, Home's is.
+    // Docs hidden, then the tree put away: saved asleep.
     app.give_roots(window, Some(vec!["home".to_owned()]));
     wait(&app, pane, "Docs gone with its place", |p| {
         p.listing.len() == 1
     });
-    let kept = app.folders_open(window);
-    assert_eq!(kept.roots, ["home"]);
-    assert!(kept.folders.contains(&dir.path().to_path_buf()), "{kept:?}");
-    assert!(
-        !kept
-            .folders
-            .iter()
-            .any(|f| f.starts_with(dir.path().join("a"))),
-        "nothing of Docs: {kept:?}"
-    );
-
-    // A start: Home comes back unfolded, `a` folded under it.
-    app.dispatch(&Invocation::with_args(
-        "expand",
-        &serde_json::json!({ "pane": pane, "mode": "collapse_all" }),
-    ))
-    .expect("folded");
+    app.show_folders(window, false).expect("put away");
     app.pump();
+    let kept = app.folders_open(window);
+    assert!(
+        kept.folders
+            .contains(&(dir.path().join("a/x"), "docs".to_owned())),
+        "kept under Docs: {kept:?}"
+    );
+    assert!(kept.roots.contains(&"home".to_owned()), "{kept:?}");
+
+    // A start with Docs hidden: Home open, `a` folded under it.
+    as_at_a_start(&app, window, pane);
     assert_eq!(drawn(&app, pane), ["Home"]);
     app.restore_folders(window, kept, Some(dir.path()), None, false);
     wait(&app, pane, "Home open again", |p| {
@@ -927,6 +974,17 @@ fn what_is_open_under_a_place_gone_is_not_remembered() {
         app.pump();
     }
     assert_eq!(drawn(&app, pane), ["Home", "  a", "  b"]);
+
+    // Docs shown again comes folded; unfolded, what it had open with it.
+    app.give_roots(window, Some(vec!["home".to_owned(), "docs".to_owned()]));
+    wait(&app, pane, "Docs back", |p| p.listing.len() == 2);
+    assert_eq!(drawn(&app, pane), ["Docs", "Home", "  a", "  b"]);
+    app.unfold_place(window, "docs", true).expect("unfolded");
+    wait(&app, pane, "x open under Docs", |p| {
+        p.kept(&Location::from_path(dir.path().join("a/x")))
+            .is_some_and(Listing::is_complete)
+    });
+    assert_eq!(drawn(&app, pane), under_docs);
 }
 
 /// Under the places, the files are followed only under a place unfolded
@@ -983,7 +1041,10 @@ fn a_folder_comes_back_under_the_root_it_was_open_under() {
     });
     let kept = app.folders_open(window);
     assert_eq!(kept.roots, ["home"]);
-    assert!(kept.folders.contains(&dir.path().join("a")));
+    assert!(
+        kept.folders
+            .contains(&(dir.path().join("a"), "home".to_owned()))
+    );
     let restore = |kept: Unfolded| {
         app.dispatch(&Invocation::with_args(
             "expand",

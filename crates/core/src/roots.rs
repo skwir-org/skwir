@@ -199,10 +199,10 @@ pub fn shown(app: &App, window: WindowId) -> Vec<Root> {
 
 /// What a window's Folders pane has unfolded, as the window remembers it
 /// (ADR-155, 8): the folders open in place, those waiting or on their
-/// way, and the roots open, by place key.
+/// way, each with the root it was under, and the roots open, by place key.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unfolded {
-    pub folders: Vec<PathBuf>,
+    pub folders: Vec<(PathBuf, String)>,
     pub roots: Vec<String>,
 }
 

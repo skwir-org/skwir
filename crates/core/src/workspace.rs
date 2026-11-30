@@ -715,6 +715,10 @@ pub struct Opened {
     pub location: Location,
     pub at: EntryId,
     pub within: Option<Location>,
+    /// The entry of the shown listing it is under, the folders it was
+    /// opened inside followed up: in the Folders pane, the root it is open
+    /// under (ADR-155, 8). Its own `at` where `within` is `None`.
+    pub root: EntryId,
 }
 
 /// The folders a pane opened in place, with their listings: a walk over
@@ -1265,8 +1269,13 @@ pub struct Pane {
     /// the way opened in place as its listing has it.
     walks: Vec<Walk>,
     /// Folders the Folders pane had open, waiting for the user to open the
-    /// one above them (a drive's, a server's, ADR-154, 10): opened then.
-    waiting: Vec<PathBuf>,
+    /// one above them under the root they were under (a drive's, a
+    /// server's, ADR-154, 10; ADR-155, 8): opened then.
+    waiting: Vec<Waiting>,
+    /// The place key of each root something was open under, as a start
+    /// gave it or the places named it: what the window remembers a folder
+    /// under once its place is gone (a drive unplugged, ADR-149).
+    pub(crate) root_keys: HashMap<EntryId, String>,
     /// The folders opened in place for an agent's call, not listed yet:
     /// each is opened as that call (`App::open_expanded`), whenever it is
     /// (a walk goes on at the pumps after the call). Taken as it opens.
@@ -1277,7 +1286,7 @@ pub struct Pane {
     /// The folders kept from the last start (`waiting`) that a folder
     /// opened for an agent's call released, until each is opened: refused
     /// to the agent, they are the user's still and wait again.
-    released_to_agent: std::collections::HashSet<PathBuf>,
+    released_to_agent: HashMap<PathBuf, Option<EntryId>>,
 }
 
 /// A walk of the Folders pane down to a folder (ADR-154): the root holding
@@ -1309,20 +1318,31 @@ pub enum Under {
     Root(EntryId),
 }
 
-/// What of `waiting` opening `folder` in place releases (ADR-154, 10), and
-/// what still waits: a folder below it on its volume (`reach::volume_of`,
-/// the table in memory, nothing read). A drive or a server mounted below
-/// it keeps its folders waiting for its own root, or a folder of its own
-/// above them, to be opened: opening `/`, restored at the start, wakes no
-/// other disk and reads no server.
-/// The folder opened waits no more.
-fn released_by(waiting: Vec<PathBuf>, folder: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+/// A folder the Folders pane had open, waiting for the user to open the
+/// one above it, and the root it was open under, if known (ADR-155, 8).
+type Waiting = (PathBuf, Option<EntryId>);
+
+/// What of `waiting` opening `folder` in place under `root` releases
+/// (ADR-154, 10), and what still waits: a folder below it on its volume
+/// (`reach::volume_of`, the table in memory, nothing read), kept under
+/// that root (ADR-155, 8). A drive or a server mounted below it keeps its
+/// folders waiting for its own root, or a folder of its own above them,
+/// to be opened: opening `/`, restored at the start, wakes no other disk
+/// and reads no server; a folder kept under Home waits for Home, not for
+/// another place holding it. The folder opened waits no more.
+fn released_by(
+    waiting: Vec<Waiting>,
+    folder: &Path,
+    root: EntryId,
+) -> (Vec<Waiting>, Vec<Waiting>) {
     let volume = crate::fs::reach::volume_of(folder);
     waiting
         .into_iter()
-        .filter(|waits| waits != folder)
-        .partition(|waits| {
-            waits.starts_with(folder) && crate::fs::reach::volume_of(waits) == volume
+        .filter(|(waits, _)| waits != folder)
+        .partition(|(waits, under)| {
+            waits.starts_with(folder)
+                && under.is_none_or(|under| under == root)
+                && crate::fs::reach::volume_of(waits) == volume
         })
 }
 
@@ -2342,9 +2362,10 @@ impl Pane {
             folders: false,
             walks: Vec::new(),
             waiting: Vec::new(),
+            root_keys: HashMap::new(),
             opened_as: HashMap::new(),
             walking_as: None,
-            released_to_agent: std::collections::HashSet::new(),
+            released_to_agent: HashMap::new(),
         }
     }
 
@@ -3765,10 +3786,10 @@ impl Pane {
         // What the agent's opening released of the folders kept from the
         // last start, this one and those below it, is the user's still:
         // it waits again for the user, and the window remembers it.
-        let (back, kept): (Vec<PathBuf>, Vec<PathBuf>) =
+        let (back, kept): (Vec<Waiting>, Vec<Waiting>) =
             std::mem::take(&mut self.released_to_agent)
                 .into_iter()
-                .partition(|released| released.starts_with(&path));
+                .partition(|(released, _)| released.starts_with(&path));
         self.released_to_agent = kept.into_iter().collect();
         self.wait_for(back);
     }
@@ -4648,16 +4669,16 @@ impl Pane {
         if self.location().is_none() || self.is_open_at(at) {
             return false;
         }
-        let within = if self.listing.get(at).is_some() {
-            None
+        let (within, root) = if self.listing.get(at).is_some() {
+            (None, at)
         } else {
             match self.opened_of(at) {
-                Some((o, _)) => Some(o.location.clone()),
+                Some((o, _)) => (Some(o.location.clone()), o.root),
                 None => return false,
             }
         };
         if let Some(i) = self.expanded.iter().position(|o| o.location == location) {
-            return self.reopen_at(i, at, within);
+            return self.reopen_at(i, at, within, root);
         }
         // Opened for an agent's call (a walk it asked, its `expand`), it
         // is opened as that call, and so is what it releases.
@@ -4673,17 +4694,17 @@ impl Pane {
         if self.folders
             && let Some(folder) = location.path()
         {
-            let (below, rest) = released_by(std::mem::take(&mut self.waiting), &folder);
+            let (below, rest) = released_by(std::mem::take(&mut self.waiting), &folder, root);
             self.waiting = rest;
             if asker.is_some() {
                 self.released_to_agent.extend(below.iter().cloned());
             }
-            // Each goes through the folders open as it was left (ADR-155,
-            // 8).
-            self.walks.extend(below.into_iter().map(|to| Walk {
+            // Each under the root it was under, through the folders open as
+            // it was left (ADR-155, 8).
+            self.walks.extend(below.into_iter().map(|(to, under)| Walk {
                 to,
                 select: false,
-                under: Under::Open,
+                under: under.map_or(Under::Open, Under::Root),
                 asked_by: asker.clone(),
             }));
         }
@@ -4691,6 +4712,7 @@ impl Pane {
             location,
             at,
             within,
+            root,
         });
         self.expanded_changed();
         true
@@ -4702,7 +4724,13 @@ impl Pane {
     /// They go last, in the order they were opened, so each stays after
     /// the one holding it. Refused where `at` is inside it, which would
     /// hold itself.
-    fn reopen_at(&mut self, i: usize, at: EntryId, within: Option<Location>) -> bool {
+    fn reopen_at(
+        &mut self,
+        i: usize,
+        at: EntryId,
+        within: Option<Location>,
+        root: EntryId,
+    ) -> bool {
         // It and what is opened inside it, found by the folder holding
         // each: one pass, however deep.
         let inside = {
@@ -4734,8 +4762,10 @@ impl Pane {
         self.expanded[i].within = within;
         let mut stay = Vec::with_capacity(inside.len());
         let mut moved = Vec::new();
-        for (o, inside) in std::mem::take(&mut self.expanded).into_iter().zip(inside) {
+        for (mut o, inside) in std::mem::take(&mut self.expanded).into_iter().zip(inside) {
             if inside {
+                // Under the root it moved to, with what is inside it.
+                o.root = root;
                 moved.push(o);
             } else {
                 stay.push(o);
@@ -4769,76 +4799,46 @@ impl Pane {
     }
 
     /// Keep `folders` waiting until the user opens one above them in place
-    /// (ADR-154, 10).
-    pub(crate) fn wait_for(&mut self, folders: impl IntoIterator<Item = PathBuf>) {
-        let mut waits: HashSet<PathBuf> = self.waiting.iter().cloned().collect();
-        for folder in folders {
+    /// under the root each was under, if known (ADR-154, 10; ADR-155, 8).
+    pub(crate) fn wait_for(&mut self, folders: impl IntoIterator<Item = Waiting>) {
+        let mut waits: HashSet<PathBuf> = self.waiting.iter().map(|(w, _)| w.clone()).collect();
+        for (folder, root) in folders {
             if waits.insert(folder.clone()) {
-                self.waiting.push(folder);
+                self.waiting.push((folder, root));
             }
         }
     }
 
     /// The folders the Folders pane has open in place, and those waiting
-    /// or on their way to it: what its window remembers (ADR-154, 10).
-    /// What is open under a root its listing no longer holds (a place
-    /// hidden, its section put away, the folders shown another way) is
-    /// left out: a start would open it under another root holding it,
-    /// where the user never opened it (ADR-155, 8).
-    pub fn folders_open(&self) -> Vec<PathBuf> {
-        let gone = self.under_gone_roots();
-        let mut open: Vec<PathBuf> = self
+    /// or on their way to it, each with the root it is under (`None`: not
+    /// known): what its window remembers (ADR-154, 10; ADR-155, 8). Read
+    /// from what it holds, not from its listing, so a pane asleep (the
+    /// folders or the sidebar put away) answers as awake.
+    pub fn folders_open(&self) -> Vec<(PathBuf, Option<EntryId>)> {
+        let mut seen = HashSet::new();
+        let open = self
             .expanded
             .iter()
-            .zip(gone)
-            .filter(|(_, gone)| !gone)
-            .filter_map(|(o, _)| o.location.path())
-            .collect();
-        open.extend(
-            self.walks
-                .iter()
-                .filter(|w| !w.select)
-                .map(|w| w.to.clone()),
-        );
-        open.extend(self.waiting.iter().cloned());
-        open.sort();
-        open.dedup();
-        open
-    }
-
-    /// For each folder opened in place, in order, whether it is under a
-    /// root the pane's own listing no longer holds, the folders it was
-    /// opened inside followed up to the one opened at a root. While that
-    /// listing is not there whole (asleep, woken and listed again), none
-    /// is: what it held is not known.
-    fn under_gone_roots(&self) -> Vec<bool> {
-        if self.open.is_none() || !self.listing.is_complete() {
-            return vec![false; self.expanded.len()];
-        }
-        let by_location: HashMap<&Location, &Opened> =
-            self.expanded.iter().map(|o| (&o.location, o)).collect();
-        self.expanded
-            .iter()
-            .map(|o| {
-                let mut top = o;
-                // Bounded: no folder is opened inside itself (`reopen_at`).
-                for _ in 0..self.expanded.len() {
-                    match top.within.as_ref().and_then(|w| by_location.get(w)) {
-                        Some(up) => top = up,
-                        None => break,
-                    }
-                }
-                top.within.is_none() && self.listing.get(top.at).is_none()
-            })
+            .filter_map(|o| Some((o.location.path()?, Some(o.root))));
+        let on_the_way = self.walks.iter().filter(|w| !w.select).map(|w| {
+            let root = match w.under {
+                Under::Root(root) => Some(root),
+                Under::Any | Under::Open => None,
+            };
+            (w.to.clone(), root)
+        });
+        open.chain(on_the_way)
+            .chain(self.waiting.iter().cloned())
+            .filter(|(folder, _)| seen.insert(folder.clone()))
             .collect()
     }
 
-    /// The roots of the Folders pane open in place: the rows of its own
-    /// listing whose folder is open (ADR-155, 8).
+    /// The roots of the Folders pane open in place: the rows whose folder
+    /// is open (ADR-155, 8), by what it holds, asleep or awake.
     pub fn roots_open(&self) -> Vec<EntryId> {
         self.expanded
             .iter()
-            .filter(|o| o.within.is_none() && self.listing.get(o.at).is_some())
+            .filter(|o| o.within.is_none())
             .map(|o| o.at)
             .collect()
     }
@@ -4859,7 +4859,13 @@ impl Pane {
             self.walking_as = None;
             match walked {
                 Walked::Wait => left.push(walk),
-                Walked::Rootless if !walk.select => self.waiting.push(walk.to),
+                Walked::Rootless if !walk.select => {
+                    let root = match walk.under {
+                        Under::Root(root) => Some(root),
+                        Under::Any | Under::Open => None,
+                    };
+                    self.waiting.push((walk.to, root));
+                }
                 // The folder the files show, not reached: the tree marks
                 // nothing rather than the folder it showed before
                 // (ADR-154, 8).
@@ -4906,6 +4912,8 @@ impl Pane {
                     .collect()
             })
             .unwrap_or_default();
+        // To a root's own folder: a place unfolded, or a start's root.
+        let to_root = names.is_empty();
         for name in names {
             let location = Location::from_path(&folder);
             // Open under another root (`/` holding Home), a reveal moves it
@@ -4940,13 +4948,14 @@ impl Pane {
         if walk.select {
             self.selection.set([at]);
         } else {
-            // Open already, it stays where it is; but a place the user
-            // unfolds (its own root named) is the user's opening, as the
-            // `expand` command's: open under another place (Documents under
-            // Home), it moves under this one with what is open inside it,
-            // and the row it left folds (ADR-154, 6; ADR-155, 2).
+            // Open already, it stays where it is; but a place unfolded (a
+            // walk to its root's own folder, the user's or a start's) is
+            // the user's opening, as the `expand` command's: open under
+            // another place (Documents under Home), it moves under this one
+            // with what is open inside it, and the row it left folds
+            // (ADR-154, 6; ADR-155, 2).
             let location = Location::from_path(&folder);
-            let moves = matches!(walk.under, Under::Root(_));
+            let moves = to_root && matches!(walk.under, Under::Root(_));
             if (moves || !self.is_expanded(&location)) && self.expand(location.clone(), at) {
                 opened.insert(location);
             }
@@ -8846,17 +8855,30 @@ mod tests {
         p.folders = true;
         let on_disk = base.join("a/b");
         let on_server = server.join("c/d");
-        p.wait_for([on_disk.clone(), on_server.clone()]);
+        // Kept under another root (ADR-155, 8): it waits for that one.
+        let elsewhere = base.join("e/f");
+        p.wait_for([
+            (on_disk.clone(), None),
+            (on_server.clone(), None),
+            (elsewhere.clone(), Some(mount.id)),
+        ]);
         assert!(p.expand(Location::from_path(&base), root.id));
         let walks: Vec<&Path> = p.walks.iter().map(|w| w.to.as_path()).collect();
         assert_eq!(walks, [on_disk.as_path()], "its own volume's alone");
         assert_eq!(
             p.waiting,
-            std::slice::from_ref(&on_server),
-            "the server's waits"
+            [
+                (on_server.clone(), None),
+                (elsewhere.clone(), Some(mount.id))
+            ],
+            "the server's waits, and what was under another root"
         );
         assert!(p.expand(Location::from_path(&server), mount.id));
-        assert!(p.waiting.is_empty(), "released by its own root");
+        assert_eq!(
+            p.waiting,
+            [(elsewhere, Some(mount.id))],
+            "released by its own root"
+        );
         assert!(p.walks.iter().any(|w| w.to == on_server && !w.select));
     }
 

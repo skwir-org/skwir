@@ -1756,8 +1756,9 @@ asks the direction.
   the roots' checklist, `folders.choose`, and Fold All), or not at all,
   the default (`FoldersWay::Off`): the sidebar is its places until they
   are asked for. F7 (`ui.toggle_folders`) puts them away and back the way
-  they were (`folders_last`, under the places when they never showed,
-  never off), and the headings' menu says where they unfold (Folder
+  they were last shown (`folders_last`, recorded wherever the setting is
+  read, so chosen in Settings too; under the places when they never
+  showed, never off), and the headings' menu says where they unfold (Folder
   Tree: Under Each Place, In Its Own Section, Off) and, under the places,
   after a line (a group of its own, being no fourth way), Expand to the
   Folder Shown (`ui.folders_follow`). Their rows are the entries of the window's
@@ -1819,12 +1820,17 @@ asks the direction.
     under the places, under a place unfolded alone (`Under::Open`) unless
     Expand to the Folder Shown; in a section, under any root
     (`Under::Any`); and their hidden files. The window remembers what it
-    had open and the roots open (`Session::folders_open`,
-    `folders_roots_open`), reopened under the roots they were under once
-    the first frame is drawn, as a start allows (`folders_reopen`,
-    `ui.folders_reopen_everywhere`). What is open under a root no longer
-    shown (its place hidden, its section put away) is not remembered
-    (`Pane::folders_open`): a start would open it under another root.
+    had open, each folder with the root it was under by place key, and
+    the roots open (`Session::folders_under`, `folders_roots_open`),
+    read from what the pane holds, so the same while it sleeps (put away,
+    the sidebar hidden). A start reopens each under its own root, where
+    that root shows now (`App::restore_folders`), once the first frame is
+    drawn, or, the folders off then, once they show
+    (`folders_reopen_waits`), as a start allows
+    (`ui.folders_reopen_everywhere`); a folder whose root shows nowhere
+    (its place hidden, its section put away, the folders shown another
+    way, a drive unplugged) waits for that root to be opened, never opened
+    under another.
 
 ## Asking the user
 

@@ -2640,32 +2640,50 @@ impl App {
     /// or waits to open, and the roots open: what the window remembers
     /// (ADR-154, 10; ADR-155, 8).
     pub fn folders_open(&self, window: WindowId) -> crate::roots::Unfolded {
-        let (folders, open) = {
-            let ws = self.workspace.read();
-            let Some(p) = ws
-                .window(window)
-                .and_then(crate::workspace::WindowTabs::folders)
-                .and_then(|pane| ws.pane(pane))
-            else {
-                return crate::roots::Unfolded::default();
-            };
-            (p.folders_open(), p.roots_open())
+        // The pane's own, asleep or awake: what it holds, not its listing.
+        let mut ws = self.workspace.write();
+        let Some(p) = ws
+            .window(window)
+            .and_then(crate::workspace::WindowTabs::folders)
+            .and_then(|pane| ws.pane_mut(pane))
+        else {
+            return crate::roots::Unfolded::default();
         };
-        let roots = crate::roots::shown(self, window)
-            .into_iter()
-            .filter(|root| open.contains(&root.id))
-            .map(|root| root.key)
+        let (folders, open) = (p.folders_open(), p.roots_open());
+        // Each root by its place's key: as the places name it now (a place
+        // hidden still is one), else as the pane last knew it (a drive
+        // unplugged, ADR-149), remembered for when its place is gone.
+        let wanted: std::collections::HashSet<EntryId> = folders
+            .iter()
+            .filter_map(|(_, root)| *root)
+            .chain(open.iter().copied())
             .collect();
-        crate::roots::Unfolded { folders, roots }
+        for place in self.registry.places.all() {
+            let key = place.key();
+            let id = crate::roots::row_id(&key);
+            if wanted.contains(&id) {
+                p.root_keys.insert(id, key);
+            }
+        }
+        let key = |id: &EntryId| p.root_keys.get(id).cloned();
+        crate::roots::Unfolded {
+            folders: folders
+                .iter()
+                .filter_map(|(folder, root)| Some((folder.clone(), key(&(*root)?)?)))
+                .collect(),
+            roots: open.iter().filter_map(key).collect(),
+        }
     }
 
     /// Open again what the Folders pane of `window` had open (ADR-154,
-    /// 10): now what is on the mounts holding `home` and `shown` (what a
-    /// start reads anyway), or on any mount when `everywhere`; the rest
-    /// once the user opens a folder above it. The roots open first, each
-    /// folder then under the deepest root open holding it, where it was
-    /// (ADR-155, 8). Which mount holds a path is asked of the table in
-    /// memory, nothing read.
+    /// 10): the roots open, each folder under the root it was under, where
+    /// that root shows now (ADR-155, 8); now what is on the mounts holding
+    /// `home` and `shown` (what a start reads anyway), or on any mount when
+    /// `everywhere`. The rest waits for the user to open, under its root, a
+    /// folder above it; a folder whose root shows nowhere now (a place
+    /// hidden, the folders shown another way, a drive not plugged in)
+    /// waits for it, never opened under another root. Which mount holds a
+    /// path is asked of the table in memory, nothing read.
     pub fn restore_folders(
         &self,
         window: WindowId,
@@ -2676,19 +2694,7 @@ impl App {
     ) {
         use crate::fs::reach;
         use crate::workspace::Under;
-        let crate::roots::Unfolded {
-            folders: open,
-            roots,
-        } = unfolded;
-        // The roots' folders, as the window's roots are now.
-        let roots: Vec<(EntryId, PathBuf)> = {
-            let now = crate::roots::shown(self, window);
-            roots
-                .iter()
-                .filter_map(|key| now.iter().find(|r| &r.key == key))
-                .map(|r| (r.id, r.folder.clone()))
-                .collect()
-        };
+        let crate::roots::Unfolded { folders, roots } = unfolded;
         let read_anyway: Vec<PathBuf> = [home, shown]
             .into_iter()
             .flatten()
@@ -2697,8 +2703,13 @@ impl App {
         let now_here = |folder: &Path| {
             everywhere || reach::volume_of(folder).is_some_and(|v| read_anyway.contains(&v))
         };
-        let (now, later): (Vec<PathBuf>, Vec<PathBuf>) =
-            open.into_iter().partition(|folder| now_here(folder));
+        // The roots shown in the window as it is now, by row.
+        let shown_now: HashMap<EntryId, PathBuf> = crate::roots::shown(self, window)
+            .into_iter()
+            .map(|r| (r.id, r.folder))
+            .collect();
+        let reopened: std::collections::HashSet<EntryId> =
+            roots.iter().map(|key| crate::roots::row_id(key)).collect();
         {
             let mut ws = self.workspace.write();
             let pane = ws
@@ -2707,11 +2718,32 @@ impl App {
             let Some(p) = pane.and_then(|pane| ws.pane_mut(pane)) else {
                 return;
             };
-            for (root, folder) in roots.into_iter().filter(|(_, f)| now_here(f)) {
-                p.walk_to(folder, false, Under::Root(root));
+            // The roots open now: those it had open, shown, on a mount read
+            // anyway, and those open already.
+            let mut open: HashMap<EntryId, PathBuf> = HashMap::new();
+            for (root, folder) in &shown_now {
+                if reopened.contains(root) && now_here(folder) {
+                    p.walk_to(folder.clone(), false, Under::Root(*root));
+                    open.insert(*root, folder.clone());
+                }
             }
-            for folder in now {
-                p.walk_to(folder, false, Under::Open);
+            for root in p.roots_open() {
+                if let Some(folder) = shown_now.get(&root) {
+                    open.insert(root, folder.clone());
+                }
+            }
+            let mut later = Vec::new();
+            for (folder, key) in folders {
+                let root = crate::roots::row_id(&key);
+                match open.get(&root) {
+                    // Its root leads elsewhere now: nothing to open under it.
+                    Some(at) if !folder.starts_with(at) => continue,
+                    Some(_) if now_here(&folder) => {
+                        p.walk_to(folder, false, Under::Root(root));
+                    }
+                    _ => later.push((folder, Some(root))),
+                }
+                p.root_keys.insert(root, key);
             }
             p.wait_for(later);
         }
