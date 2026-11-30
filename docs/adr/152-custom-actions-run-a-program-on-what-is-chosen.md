@@ -263,7 +263,11 @@ At the user's asking, what was left for later:
   the first chosen item alone, run once: such an action is shown for one
   item, and left out where Thunar shows it only for several. Nautilus's
   scripts are told its variables (`NAUTILUS_SCRIPT_SELECTED_FILE_PATHS`,
-  `_SELECTED_URIS`, `_CURRENT_URI`). A line holding `$` or `` ` ``
+  `_SELECTED_URIS`, `_CURRENT_URI`). A line that names no file is given
+  what is chosen only where its file manager gives it: Dolphin's runner
+  (KIO) adds `%f` to it, as the desktop runs an entry; Nemo, Thunar,
+  PCManFM-Qt and Caja run it as written (amended after the review of
+  2026-11-30: every found line had the files appended). A line holding `$` or `` ` ``
   within double quotes, which a shell reads there (Dolphin's runner hands
   such a line to `sh -c`), is left out, saying which.
 - **Copying the output** is bound in all its runs (1 MiB), each run's

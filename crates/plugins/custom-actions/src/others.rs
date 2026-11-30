@@ -65,6 +65,15 @@ impl Manager {
     pub fn of_id(id: &str) -> Option<Manager> {
         Manager::ALL.into_iter().find(|m| m.id() == id)
     }
+
+    /// Whether its file manager gives what is chosen to a line that names
+    /// none: Dolphin's runner (KIO) adds `%f` to it, as the desktop runs an
+    /// application's entry; Nemo, Thunar, PCManFM-Qt and Caja run it as
+    /// written, giving a file only where the line names one (Nautilus's
+    /// scripts are given theirs by the line made here, which names them).
+    fn appends(self) -> bool {
+        self == Manager::Dolphin
+    }
 }
 
 /// An action another file manager keeps: what it is in Skwir, or why it
@@ -183,11 +192,13 @@ fn localized(group: &HashMap<String, String>, key: &str) -> Option<String> {
         .or_else(|| group.get(key).cloned())
 }
 
-/// The action a line from another file manager runs, as the desktop reads
-/// an entry's (`Line::desktop`: the files appended where it names none),
-/// once it holds nothing Skwir would not run as written there (a shell's
-/// syntax, a code of its own: `Line::imported`'s refusals, a typed line's
-/// but for a backslash, which the desktop reads before anything).
+/// The action a line from another file manager runs, as that file manager
+/// runs it, once it holds nothing Skwir would not run as written there (a
+/// shell's syntax, a code of its own: `Line::imported`'s refusals, a typed
+/// line's but for a backslash, which the desktop reads before anything):
+/// Dolphin's as the desktop reads an entry's (`Line::desktop`: the files
+/// appended where it names none), the others' as read, given no file it
+/// does not name (`Manager::appends`).
 #[allow(clippy::too_many_arguments)] // what an action is, from what its file says
 fn made(
     manager: Manager,
@@ -243,14 +254,18 @@ fn made(
                 id,
                 label: label.to_owned(),
                 written: exec.to_owned(),
-                line: Line::desktop(
-                    exec,
-                    Entry {
-                        name: label,
-                        icon: None,
-                        source,
-                    },
-                ),
+                line: if manager.appends() {
+                    Line::desktop(
+                        exec,
+                        Entry {
+                            name: label,
+                            icon: None,
+                            source,
+                        },
+                    )
+                } else {
+                    line
+                },
                 applies,
                 count,
                 types,
@@ -1293,6 +1308,63 @@ mod tests {
         assert_eq!(label, "Escaped");
         let action = action.as_ref().unwrap();
         assert_eq!(runs(action, &["/p/a b.txt"]), [["true", "/p/a b.txt"]]);
+    }
+
+    /// A line that names no file is given none where its file manager
+    /// gives none (Nemo, Thunar, PCManFM-Qt and Caja run it as written),
+    /// the folder's background's included, and what is chosen where its
+    /// runner adds it (Dolphin's KIO, as the desktop runs an entry).
+    #[test]
+    fn a_found_line_naming_no_file_is_given_what_its_file_manager_gives() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = Dirs {
+            data: tmp.path().join("data"),
+            config: tmp.path().join("config"),
+        };
+        write(
+            &dirs.data.join("kio/servicemenus/plain.desktop"),
+            "[Desktop Entry]\nType=Service\nMimeType=all/all;\nActions=a;\n[Desktop Action a]\nName=Dolphin\nExec=true --plain\n",
+            true,
+        );
+        write(
+            &dirs.data.join("nemo/actions/plain.nemo_action"),
+            "[Nemo Action]\nName=Nemo\nExec=true --plain\nSelection=any\nExtensions=any;\n",
+            false,
+        );
+        write(
+            &dirs.config.join("Thunar/uca.xml"),
+            "<?xml version=\"1.0\"?>\n<actions><action><name>Thunar</name><unique-id>p</unique-id><command>true --plain</command><patterns>*</patterns><other-files/></action></actions>\n",
+            false,
+        );
+        write(
+            &dirs.data.join("file-manager/actions/plain.desktop"),
+            "[Desktop Entry]\nType=Action\nName=Plain\nTargetLocation=true\nProfiles=p;\n[X-Action-Profile p]\nExec=true --plain\nPath=%d\n",
+            false,
+        );
+        let found = found(&dirs);
+        // Each of its actions: whether on the folder's background, and its
+        // runs on one item.
+        let given = |label: &str| -> Vec<(bool, Vec<Vec<String>>)> {
+            found
+                .iter()
+                .filter(|(l, _)| l == label)
+                .map(|(_, action)| {
+                    let action = action.as_ref().unwrap();
+                    (action.applies == Applies::Here, runs(action, &["/p/a b"]))
+                })
+                .collect()
+        };
+        let plain = || vec![vec!["true".to_owned(), "--plain".to_owned()]];
+        let mut appended = plain();
+        appended[0].push("/p/a b".to_owned());
+        assert_eq!(given("Dolphin"), [(false, appended)]);
+        assert_eq!(given("Nemo"), [(false, plain())]);
+        assert_eq!(given("Thunar"), [(false, plain())]);
+        assert_eq!(
+            given("Plain"),
+            [(false, plain()), (true, plain())],
+            "for what is chosen and on the folder's background alike"
+        );
     }
 
     #[test]
