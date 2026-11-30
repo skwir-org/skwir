@@ -801,6 +801,71 @@ fn a_place_unfolds_and_folds() {
     assert_eq!(drawn(&app, pane), ["Home"]);
 }
 
+/// A place whose folder is open under another place unfolds all the same
+/// (ADR-154, 6; ADR-155, 2): Docs unfolded while its folder is open under
+/// Home takes it with what is open inside it, listed once, and Home's row
+/// of it folds; Home unfolded again, nothing else changes there.
+#[test]
+fn a_place_open_under_another_place_unfolds() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    std::fs::create_dir_all(dir.path().join("a/x/deep")).unwrap();
+    let app = app(dir.path());
+    let (window, pane) = under_the_places(&app, dir.path());
+    let a = Location::from_path(dir.path().join("a"));
+    app.unfold_place(window, "home", true).expect("unfolded");
+    app.reveal_in_folders(window, Some(&dir.path().join("a/x/deep")), Under::Open);
+    wait(&app, pane, "deep under Home", |p| {
+        p.selection
+            .cursor
+            .and_then(|id| p.entry(id))
+            .is_some_and(|e| e.name_str() == "deep")
+    });
+    assert_eq!(
+        drawn(&app, pane),
+        ["Docs", "Home", "  a", "    x", "      deep", "  b"],
+        "Docs' folder open under Home, Docs folded"
+    );
+    let a_under_home = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).expect("pane");
+        p.kept(&Location::from_path(dir.path()))
+            .and_then(|l| l.find_by_name("a".as_ref()))
+            .map(|e| e.id)
+            .expect("a under Home")
+    };
+
+    app.unfold_place(window, "docs", true).expect("unfolded");
+    wait(&app, pane, "Docs unfolded", |p| {
+        p.is_open_at(skwir_core::roots::row_id("docs"))
+    });
+    assert_eq!(
+        drawn(&app, pane),
+        ["Docs", "  x", "    deep", "Home", "  a", "  b"],
+        "moved under Docs with what is open inside it"
+    );
+    {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).expect("pane");
+        assert!(!p.is_open_at(a_under_home), "Home's row of it folds");
+        assert_eq!(
+            p.expanded().iter().filter(|o| o.location == a).count(),
+            1,
+            "open once"
+        );
+        assert!(
+            p.kept(&a).is_some_and(Listing::is_complete),
+            "listed once, as it was"
+        );
+    }
+    assert_eq!(
+        selected(&app, pane).as_deref(),
+        Some("deep"),
+        "still chosen"
+    );
+    assert_eq!(app.folders_open(window).roots, ["home", "docs"]);
+}
+
 /// Under the places, the files are followed only under a place unfolded
 /// (ADR-155, 7): a folded place stays folded, and a place that is the
 /// folder shown is marked whether unfolded or not.

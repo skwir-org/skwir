@@ -4902,9 +4902,14 @@ impl Pane {
         if walk.select {
             self.selection.set([at]);
         } else {
-            // Open already, it stays where it is.
+            // Open already, it stays where it is; but a place the user
+            // unfolds (its own root named) is the user's opening, as the
+            // `expand` command's: open under another place (Documents under
+            // Home), it moves under this one with what is open inside it,
+            // and the row it left folds (ADR-154, 6; ADR-155, 2).
             let location = Location::from_path(&folder);
-            if !self.is_expanded(&location) && self.expand(location.clone(), at) {
+            let moves = matches!(walk.under, Under::Root(_));
+            if (moves || !self.is_expanded(&location)) && self.expand(location.clone(), at) {
                 opened.insert(location);
             }
         }

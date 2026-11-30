@@ -296,10 +296,11 @@ around the views is in [shell.md](shell.md).
   once, each of its entries one row: opened at another entry (a folder
   under two roots, Home under `/`), it moves there with what is open
   inside it (`Pane::expand`, `reopen_at`), the entry it left folds, and a
-  reveal (a walk to select) opens it under the deepest root, while a walk
-  reopening what was left open goes through it where it is; whether a
-  row is open is asked of the row (`Pane::is_open_at`), never of its
-  location. A handler
+  reveal (a walk to select) opens it under the deepest root, and a place
+  unfolded (a walk under its root, `Under::Root`) takes it as the user's
+  opening, while a walk reopening what was left open goes through it
+  where it is; whether a row is open is asked of the row
+  (`Pane::is_open_at`), never of its location. A handler
   drawn for a pane takes that pane, never the shell's at the time of the
   press (`disclosure`): the Folders pane is never the active one.
 - **A folder that moves is shown where it went.** Its listing follows it
