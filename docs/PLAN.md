@@ -1634,9 +1634,10 @@ closes an item removes its line; work that leaves one adds it here.
 typed by the system (an application's type says "APP file", Open With
 lists nothing for an `.rtfd`); searches, the indexes, the cleaners and
 Usage stopping at packages, as the lens does; files dropped on an
-application opened with it; every macOS call run on a Mac (the
-`UTType` test, `/usr/bin/open`, the system's icon of a package); opening
-a package by Open never run in a test (it starts the desktop's opener).
+application opened with it; the macOS calls but the `UTType` test run
+on a Mac (`/usr/bin/open`, the system's icon of a package; the test
+passed in the full checks' macOS job, run 46730434290); opening a
+package by Open never run in a test (it starts the desktop's opener).
 
 **A folder keeps its own icon** (ADR-156, built 2026-11-29): Linux
 alone. Left: Windows' `desktop.ini` and Finder's custom icons (each
@@ -2069,6 +2070,38 @@ Wine says text/csv: to check, as it would reach users); the two DjVu
 tests fail on the runner with no word said (DjVuLibre absent, djvu-rs
 answering nothing); `a11y-check` finds no session bus there; the
 AppImage checks in Docker fail on bubblewrap (`Can't mount proc`).
+
+**The full workflow's second run** (2026-12-01, on #25's head, run
+46730434290; the native jobs now run every test, ad4d49d6). Nothing
+failed from #25. Left, all main's:
+- **No type database in the native jobs' tests**: a test program in
+  `target/debug/deps` has none beside it, and the runners none where
+  `found_database` looks (Homebrew's share, the XDG data folders). About
+  40 failures on macOS and 50 on Windows are probably that: books (FB2,
+  Mobipocket, Palm) not typed, an XML dialect (`ofx`, `xliff`) where
+  XML was expected, `text/x-markdown`, Theora in an `.ogg`, a shell
+  script not text, the previews and fields that follow. The jobs could
+  point the tests at the database the packages compile from
+  `vendor/shared-mime-info`.
+- **macOS** (97 of 4,133 failed): names not UTF-8 refused by APFS
+  (`Illegal byte sequence`: listing, ops, query, folder-icons); watches
+  (Usage's 9, tags' counts, notes' stores, the remote's sources,
+  skwird's drive questions); Linux's mount table (`places`) and `/proc`
+  (terminal); the modules' builds waiting on Cargo's lock (7);
+  edit-as-buffer's stand-in terminal refused by `open` (3); keys said
+  `⌥` where `Alt` was expected, and new settings' keys (3); rclone
+  copies' `Invalid argument` (4); `cli`'s `ui.icon_theme`.
+- **Windows** (96 of 3,733): names Windows refuses (`InvalidFilename`:
+  the harvest's 4, fields, the index, query's content, the contents
+  index); git-worker's 24 tests miss an environment variable
+  (`NotPresent`); the registry's names for types ("PNG File" for "PNG
+  image"); a login unit's command.
+- **Linux**: `test-all` stops at the two DjVu failures, so 26 of 4,774
+  tests ran; `notices-check` finds `skwir-documents`' notices stale,
+  though they are current locally on the same commit; the Ubuntu
+  package lacks `skwir-minimal`'s notices and skwir's fonts (Debian's,
+  Fedora's and Arch's passed); `bench-check` never runs, after
+  `a11y-check` fails.
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and

@@ -26341,3 +26341,11 @@ the branch, its per-site changes taken back, then the rework.
   on a Mac (the `UTType` calls, `/usr/bin/open`, the system's icon of a
   package), Open on a package (it would start the desktop's opener),
   `just release-check`.
+- **Then, the full checks** on the PR's head (run 46730434290, from a
+  branch of this repository made for it and deleted after): on
+  macos-latest the `UTType` test passed, with the package, icon and
+  Show Package Contents tests. No other failure came from the PR: no
+  test but the package tests installs a test, so `is_dir` is what it
+  was everywhere else. What failed is main's, in PLAN (the full
+  workflow's second run). Squashed on GitHub as 31dd0394, its author
+  the contributor's.
