@@ -673,6 +673,41 @@ def run(w):
     check("Escape: the list put away, the field heard", hears(w, "entry 'Mode' focused"))
     w.keys("Escape")
 
+    # A form's grid of icons (Change Icon, ADR-156): its filter keeps the
+    # keyboard (what is typed, an input method's, a reader's echo), the
+    # cell the keys reach said as focused, as a picker's option is; Escape
+    # folds it back to its button.
+    w.cmd("folder_icons.choose")
+    for _ in range(8):
+        if until(lambda: w.focused().get_role_name() == "combo box", seconds=2):
+            break
+        w.keys("Tab")
+    check("Change Icon: its icon field, a combo box",
+          until(lambda: said(w.focused()).startswith("combo box 'Icon'"))
+          or print("  focused:", said(w.focused())))
+    w.keys("Return")
+    check("Return: the grid unfolds, none said as focused, in its list",
+          until(lambda: said(w.focused()).startswith("list item \"The theme's folder\"")
+                and within(w.focused())[0] == "Icons")
+          or print("  focused:", said(w.focused()), within(w.focused())))
+    w.keys("Down")
+    check("Down: the first icon the filter leaves",
+          until(lambda: said(w.focused()).startswith("list item 'Folder'"))
+          or print("  focused:", said(w.focused())))
+    w.keys("Right")
+    check("Right: the next along its row",
+          until(lambda: said(w.focused()).startswith("list item 'New folder'"))
+          or print("  focused:", said(w.focused())))
+    w.keys("Home")
+    check("Home: none again",
+          until(lambda: said(w.focused()).startswith("list item \"The theme's folder\""))
+          or print("  focused:", said(w.focused())))
+    w.keys("Escape")
+    check("Escape: the grid folded, its button heard",
+          until(lambda: said(w.focused()).startswith("combo box 'Icon'"))
+          or print("  focused:", said(w.focused())))
+    w.keys("Escape")
+
     w.keys("ctrl+comma")
     check("Ctrl+,: the settings, their page said as the selected tab",
           hears(w, "page tab 'General' selected focused")

@@ -305,9 +305,9 @@ impl FormState {
                     continue;
                 }
                 walk.extend(control.stops(cx));
-                // An icon's grid unfolded: its filter, then its cells, right
-                // after its button, so Tab from them goes on to what
-                // follows and Shift+Tab goes back to the button.
+                // An icon's grid unfolded: its filter, which keeps the
+                // keyboard, right after its button, so Tab from it goes on
+                // to what follows and Shift+Tab goes back to the button.
                 if let Some(grid) = self
                     .icons
                     .as_ref()
@@ -315,7 +315,6 @@ impl FormState {
                 {
                     use gpui::Focusable as _;
                     walk.push(grid.filter.read(cx).focus_handle(cx));
-                    walk.push(grid.focus.clone());
                 }
                 if let Some(Some(forget)) = self.forget.get(at)
                     && !self.forgotten.contains(&at)
@@ -562,9 +561,7 @@ impl FormState {
                 .any(|focus| focus.is_focused(window))
         }) || self.icons.as_ref().is_some_and(|grid| {
             use gpui::Focusable as _;
-            grid.at == at
-                && (grid.focus.is_focused(window)
-                    || grid.filter.read(cx).focus_handle(cx).is_focused(window))
+            grid.at == at && grid.filter.read(cx).focus_handle(cx).is_focused(window)
         });
         if held {
             return false;
@@ -1001,8 +998,8 @@ impl Shell {
     }
 
     /// Unfold the grid of icon field `at` under it: Skwir's icons at once,
-    /// the theme's once a worker read their names; the keyboard on the
-    /// grid, its icon highlighted.
+    /// the theme's once a worker read their names; the keyboard in its
+    /// filter, its icon highlighted.
     fn form_icon_unfold(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let app = std::sync::Arc::clone(&self.app);
         let wake = self.waker();
@@ -1060,7 +1057,6 @@ impl Shell {
         let mut grid = icons::Grid {
             at,
             filter,
-            focus: cx.focus_handle(),
             scroll: gpui::UniformListScrollHandle::new(),
             unset,
             reading: Latest::default(),
@@ -1086,7 +1082,10 @@ impl Shell {
             grid.cells.line_of(grid.cells.highlighted),
             gpui::ScrollStrategy::Center,
         );
-        let focus = grid.focus.clone();
+        let focus = {
+            use gpui::Focusable as _;
+            grid.filter.read(cx).focus_handle(cx)
+        };
         form.icons = Some(grid);
         form.open = Some(at);
         form.typed = false;
@@ -1151,35 +1150,17 @@ impl Shell {
         form.icons.as_mut().filter(|grid| grid.at == open)
     }
 
-    /// Up, Down, the page keys and the ends in the grid open: from line to
-    /// line, Up from the first to its filter, Down from the filter to the
-    /// grid. Whether a grid took the move.
-    fn form_icons_move(
-        &mut self,
-        mv: ListMove,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        use gpui::Focusable as _;
+    /// Up, Down, the page keys and the ends in the grid open, the keyboard
+    /// in its filter: from line to line, headings passed over, stopping at
+    /// the first (none) and the last. Whether a grid took the move.
+    fn form_icons_move(&mut self, mv: ListMove, cx: &mut Context<Self>) -> bool {
         let Some(grid) = self.form_grid() else {
             return false;
         };
-        let filter = grid.filter.read(cx).focus_handle(cx);
         grid.moved = true;
-        if filter.is_focused(window) {
-            // From the filter, Down goes into the grid.
-            if matches!(mv, ListMove::By(delta) | ListMove::Page(delta) if delta > 0) {
-                let focus = grid.focus.clone();
-                window.focus(&focus, cx);
-            }
-            cx.notify();
-            return true;
-        }
         match mv {
             ListMove::By(delta) => {
-                if !grid.cells.lines_by(delta) && delta < 0 {
-                    window.focus(&filter, cx);
-                }
+                grid.cells.lines_by(delta);
             }
             ListMove::Page(delta) => {
                 grid.cells.lines_by(delta * icons::LINES as isize);
@@ -1194,8 +1175,8 @@ impl Shell {
         true
     }
 
-    /// Left and Right in the grid open: a cell before or after. Whether a
-    /// grid took them (the filter keeps them, for its caret).
+    /// Left and Right in the grid open, from its filter: a cell before or
+    /// after. Whether a grid took them (none open: the caret keeps them).
     pub(crate) fn form_icons_across(&mut self, across: isize, cx: &mut Context<Self>) -> bool {
         let Some(grid) = self.form_grid() else {
             return false;
@@ -1254,66 +1235,6 @@ impl Shell {
         form.refusal = None;
         self.form_changed(cx);
         cx.notify();
-    }
-
-    /// A key on the grid (not its filter): Enter chooses, Home and End
-    /// reach its ends; what is typed, and Backspace, go to the filter,
-    /// which the keyboard stays off.
-    fn form_icon_key(
-        &mut self,
-        event: &gpui::KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(grid) = self.form_grid() else {
-            return;
-        };
-        if !grid.focus.is_focused(window) {
-            return;
-        }
-        let keystroke = &event.keystroke;
-        let modifiers = keystroke.modifiers;
-        if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
-            return;
-        }
-        let filter = grid.filter.clone();
-        match keystroke.key.as_str() {
-            "enter" => self.form_icon_choose(None, window, cx),
-            // The first cell (none) and the last, as a list's ends.
-            "home" | "end" => {
-                let last = keystroke.key == "end";
-                self.form_icons_move(
-                    if last {
-                        ListMove::Last
-                    } else {
-                        ListMove::First
-                    },
-                    window,
-                    cx,
-                );
-            }
-            "backspace" => {
-                filter.update(cx, |input, cx| {
-                    let mut text = input.text().to_owned();
-                    text.pop();
-                    input.set_text(text, cx);
-                });
-                // Text put there says no change: the grid follows here.
-                self.form_icons_typed(cx);
-            }
-            _ => match keystroke.key_char.as_deref() {
-                Some(typed) if !typed.chars().any(char::is_control) => {
-                    let typed = typed.to_owned();
-                    filter.update(cx, |input, cx| {
-                        let text = format!("{}{typed}", input.text());
-                        input.set_text(text, cx);
-                    });
-                    self.form_icons_typed(cx);
-                }
-                _ => return,
-            },
-        }
-        cx.stop_propagation();
     }
 
     /// Take what the form's fields' texts were said to come to, as the
@@ -1742,7 +1663,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.form_icons_move(mv, window, cx) {
+        if self.form_icons_move(mv, cx) {
             return true;
         }
         let Some(form) = self.form.as_mut() else {
@@ -3158,7 +3079,6 @@ fn grid_panel(
             grid.cells.len(),
             shell.a11y,
         )
-        .track_focus(&grid.focus)
         .child(list)
         .into_any_element()
     };
@@ -3175,8 +3095,30 @@ fn grid_panel(
         .occlude()
         // A press in it is no press outside it (`form_fold`).
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-            this.form_icon_key(event, window, cx);
+        // The keyboard stays in the filter: Left and Right step the grid
+        // along a row, Home and End reach its first cell (none) and its
+        // last, taken before the field's caret would take them. Up, Down
+        // and the page keys come as `ui.list_move` (`form_move`), Enter
+        // and Escape as the field's own (`InputEvent`).
+        .capture_action(cx.listener(|this, _: &crate::input::Left, _, cx| {
+            if this.form_icons_across(-1, cx) {
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|this, _: &crate::input::Right, _, cx| {
+            if this.form_icons_across(1, cx) {
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|this, _: &crate::input::Home, _, cx| {
+            if this.form_icons_move(ListMove::First, cx) {
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|this, _: &crate::input::End, _, cx| {
+            if this.form_icons_move(ListMove::Last, cx) {
+                cx.stop_propagation();
+            }
         }))
         .child(filter)
         .child(body)
@@ -3199,7 +3141,11 @@ impl Shell {
             return Vec::new();
         };
         let lines: Vec<icons::Line> = range.filter_map(|at| grid.cells.line(at)).collect();
-        let (highlighted, focus) = (grid.cells.highlighted, grid.focus.clone());
+        // Said as the filter's active descendant: it keeps the keyboard.
+        let (highlighted, focus) = (grid.cells.highlighted, {
+            use gpui::Focusable as _;
+            grid.filter.read(cx).focus_handle(cx)
+        });
         let unset = grid.unset.clone();
         let cells: Vec<(usize, icons::Cell)> = lines
             .iter()
