@@ -33,6 +33,12 @@ pub struct SelectionCtx {
     pub count: usize,
     pub all_dirs: bool,
     pub all_files: bool,
+    /// Every selected entry is a package (ADR-158): a folder the system
+    /// shows as one file, counted among the files.
+    pub all_packages: bool,
+    /// Some selected entry holds entries on disk, a package's included
+    /// (`Entry::is_folder_on_disk`): what a count of the selection walks.
+    pub holds_folders: bool,
     /// How many of those selected are folders, and how many files (what
     /// a dialog's answer gives, ADR-144, 11).
     pub dirs: usize,
@@ -68,13 +74,15 @@ pub struct SelectionCtx {
 /// alike: one vocabulary, one table. `empty` is nothing selected; `folder`
 /// is the pane showing a folder, which an item about the folder shown (New
 /// Folder, Bookmark This Folder) needs beside `empty`; `search` is the pane
-/// showing a search.
-pub const SELECTION_TOKENS: [&str; 13] = [
+/// showing a search; `package`, every entry selected a package (ADR-158),
+/// which `file` holds of too.
+pub const SELECTION_TOKENS: [&str; 14] = [
     "empty",
     "selection",
     "single",
     "dir",
     "file",
+    "package",
     "folder",
     "search",
     "place",
@@ -94,6 +102,7 @@ impl SelectionCtx {
             "single" => self.count == 1,
             "dir" => self.count > 0 && self.all_dirs,
             "file" => self.count > 0 && self.all_files,
+            "package" => self.count > 0 && self.all_packages,
             "folder" => self.folder,
             "search" => self.search,
             "place" => self.count > 0 && self.all_places,
@@ -2880,6 +2889,24 @@ mod tests {
                 }
             ),
             "nothing selected is no place"
+        );
+        // A package is a file the menus tell apart (ADR-158).
+        let package = SelectionCtx {
+            all_packages: true,
+            ..ctx(1, false, true)
+        };
+        assert!(when_holds(Some("package single"), package));
+        assert!(when_holds(Some("file"), package));
+        assert!(!when_holds(Some("package"), ctx(1, false, true)));
+        assert!(
+            !when_holds(
+                Some("package"),
+                SelectionCtx {
+                    all_packages: true,
+                    ..ctx(0, true, true)
+                }
+            ),
+            "nothing selected is no package"
         );
     }
 

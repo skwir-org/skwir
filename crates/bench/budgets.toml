@@ -31,6 +31,11 @@ listing_sort_update_us = 4_000
 # Every name typed by name (`mime::by_name`): 0.12 s for 100,000 names
 # (2.25 s before the glob index of vendored xdg-mime, patch 0003).
 mime_by_name_us = 400_000
+# 100,000 folders named with a dot, each asked whether it is a package
+# (ADR-158) as a sort asks on a Mac, a test standing for macOS's: 2.9-3.7
+# ms under a load of 5 to 17 (6.3 ms finding the extension with
+# `Path::extension`).
+packages_asked_us = 10_000
 # The folder listed in a pane, all of it selected, each selected entry
 # found again by its reference (`Pane::entry_at`, as `tags.toggle` finds
 # them): 38 ms (100 s before the pane's index of names, core#1).

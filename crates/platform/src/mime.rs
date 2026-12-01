@@ -1134,6 +1134,21 @@ mod database {
 mod selection;
 pub use selection::{SelectionTypes, names_types};
 
+/// The system's test of which folders are packages (ADR-158), for the
+/// binary to give core at start (`skwir_core::package::set_test`):
+/// macOS's, by the type it declares for a folder's extension; `None`
+/// where folders are only folders.
+#[cfg(target_os = "macos")]
+pub fn package_test() -> Option<skwir_core::package::Test> {
+    Some(uttype::is_package_extension)
+}
+
+/// Folders are only folders here: see the macOS one.
+#[cfg(not(target_os = "macos"))]
+pub fn package_test() -> Option<skwir_core::package::Test> {
+    None
+}
+
 // The system's own registry, asked before the database (ADR-037).
 #[cfg(target_os = "macos")]
 mod uttype;

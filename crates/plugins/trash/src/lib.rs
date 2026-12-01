@@ -597,7 +597,9 @@ impl LocationProvider for TrashProvider {
                 .lock()
                 .items
                 .iter()
-                .filter(|i| i.entry.is_dir())
+                // A package too: it is looked into here, not opened
+                // (ADR-158).
+                .filter(|i| i.entry.is_folder_on_disk())
                 .map(|i| {
                     (
                         i.entry.name_str().into_owned(),
@@ -887,10 +889,11 @@ impl OpenLocation for TrashLocation {
             .map(|i| i.trashed.file.clone())
     }
 
-    /// A trashed folder stays in the trash when opened.
+    /// A trashed folder stays in the trash when opened; a trashed package
+    /// is looked into as one, never started or opened (ADR-158).
     fn location_of(&self, id: EntryId) -> Option<Location> {
         let s = self.trashes.state.lock();
-        let item = s.item(id).filter(|i| i.entry.is_dir())?;
+        let item = s.item(id).filter(|i| i.entry.is_folder_on_disk())?;
         Some(folder_location(&item.trashed.file))
     }
 

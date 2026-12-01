@@ -4220,6 +4220,9 @@ keymap_flag_lists = mentre il suo elenco è visibile
 keymap_flag_offers = mentre un campo propone una voce da scegliere
 
 # draft
+keymap_flag_package = su un pacchetto
+
+# draft
 keymap_flag_place = su un’etichetta o un’altra posizione
 
 # draft

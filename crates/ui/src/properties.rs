@@ -832,8 +832,8 @@ pub fn entry_groups(
 
     // The header already shows the name and the type; the exact byte count
     // is the one general fact it rounds. A folder's is what it holds,
-    // counted when asked.
-    let general = if entry.is_dir() {
+    // counted when asked, a package's too (ADR-158).
+    let general = if entry.is_folder_on_disk() {
         vec![Row {
             show: Show::Count { selection: false },
             ..Row::new(label::size().say(), "")
@@ -974,7 +974,8 @@ pub fn entry_groups(
         }
         rows
     };
-    if let Some(links) = uint(keys::NLINK).filter(|links| *links > 1 && !entry.is_dir()) {
+    if let Some(links) = uint(keys::NLINK).filter(|links| *links > 1 && !entry.is_folder_on_disk())
+    {
         permissions.push(Row::new(
             words!(
                 properties_hard_links = "Hard links",
@@ -987,7 +988,7 @@ pub fn entry_groups(
 
     // Each says which time it is over its row: they are easily confused,
     // a folder's most of all.
-    let (modified, accessed) = if entry.is_dir() {
+    let (modified, accessed) = if entry.is_folder_on_disk() {
         (
             words!(
                 properties_modified_folder_tip = "When a name in it was last added, removed or renamed; not when a file in it changed.",
@@ -1321,6 +1322,9 @@ pub fn selection_groups(
     user: &User,
 ) -> Vec<Group> {
     let folders = entries.iter().filter(|e| e.is_dir()).count();
+    // What is counted when asked: the folders, and the packages shown
+    // among the files (ADR-158).
+    let counted = entries.iter().any(|e| e.is_folder_on_disk());
     let mut rows = vec![
         Row::new(
             words!(
@@ -1349,7 +1353,7 @@ pub fn selection_groups(
         )
         .say()
     };
-    if folders > 0 {
+    if counted {
         rows.push(Row {
             show: Show::Count { selection: true },
             ..Row::new(total(), "")
@@ -1518,8 +1522,8 @@ impl Subject {
             mode: uint(keys::MODE)? & 0o7777,
             uid: uint(keys::UID)?,
             gid: uint(keys::GID)?,
-            folder: entry.is_dir(),
-            regular: !entry.is_dir() && entry.inode_type().is_none(),
+            folder: entry.is_folder_on_disk(),
+            regular: !entry.is_folder_on_disk() && entry.inode_type().is_none(),
         })
     }
 }
@@ -2419,7 +2423,7 @@ pub fn places(
     path: &std::path::Path,
 ) -> Vec<SourceRow> {
     use skwir_core::registry::PlaceOf;
-    let of = if entry.is_dir() {
+    let of = if entry.is_folder_on_disk() {
         PlaceOf::Folders
     } else if entry.content(path).is_some() {
         PlaceOf::Files
@@ -3495,6 +3499,36 @@ mod tests {
         let general = entry_groups(&folder, path, None, &User::default());
         let size = &general.iter().find(|g| g.title == "General").unwrap().rows[0];
         assert_eq!(size.show, Show::Count { selection: false });
+        // A package's too, shown as a file (ADR-158), and among a
+        // selection of files, which then counts.
+        skwir_core::package::stand_in();
+        let package = Entry::new(folder.id, "Ünïcode Mail.app", EntryKind::Directory);
+        assert!(package.is_package());
+        let general = entry_groups(&package, path, None, &User::default());
+        let size = &general.iter().find(|g| g.title == "General").unwrap().rows[0];
+        assert_eq!(size.show, Show::Count { selection: false });
+        let file = Entry::new(
+            EntryId {
+                file: skwir_core::FileId::new(1, 4),
+                at: 0,
+            },
+            "notes.txt",
+            EntryKind::File,
+        );
+        let selection = selection_groups(
+            &[&package, &file],
+            2,
+            Some(0),
+            skwir_core::workspace::PaneId(0),
+            &User::default(),
+        );
+        assert!(
+            selection[0]
+                .rows
+                .iter()
+                .any(|row| row.show == Show::Count { selection: true }),
+            "a package among them is counted when asked"
+        );
     }
 
     fn entry(ino: u64, name: &str, kind: EntryKind, uid: u64, mode: Option<u64>) -> Entry {

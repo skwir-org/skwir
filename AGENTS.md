@@ -286,6 +286,12 @@ working in an area, also read that area's rules (see
   `EntryRef::from_path`, `Entry::is_only_name`, carried into inverses with
   `with_only_name`), never to another name of a file with several. Not
   known, it resolves at its path.
+- **An entry keeps what its source read** (its name, kind, link target,
+  hidden marks, metadata); what follows from those is a method of
+  `Entry` (`is_dir`, `type_name`, `content`, `is_package`), never a field
+  another path must remember to set: entries are made in about twenty
+  places, and renamed. (Core's private `NameKey`, which the listing works
+  out again when it is missing, is the one exception.)
 - **Symlinks.** A link is an entry of its own (`kind: Symlink`, the
   link's identity) that knows its target (`Entry::target`: kind, identity
   and resolved path, followed to the end when listed or stat-ed). It is
@@ -309,6 +315,14 @@ working in an area, also read that area's rules (see
   are `None` for it (and for a link that leads nowhere), so no preview,
   thumbnail, field or plugin is asked to read it. Type an entry through
   `mime::of_entry` (its `Entry::inode_type` first, then its type name).
+- **Packages (ADR-158).** A folder the system shows as one file (a Mac's
+  application, an `.rtfd`), or a link to one, is a package
+  (`Entry::is_package`): its kind stays `Directory`, and it is shown,
+  typed and opened as a file (`is_dir` false, `inode_type` and `content`
+  `None`, opened by the system's opener). What sizes, counts or walks
+  asks `Entry::is_folder_on_disk`; what is shown or opened asks `is_dir`.
+  Which folders are packages is the system's answer for the type name's
+  extension (`skwir_core::package`, installed by the binary), never a list.
 - Code that opens a file it was handed uses `file::open_regular` (core's
   `fs::file`, re-exported by the platform). A file another application
   keeps beside a file (a sidecar, a `.trashinfo`, a `._` file) is read
@@ -579,7 +593,8 @@ working in an area, also read that area's rules (see
   `g g` for a sequence. gpui leaves out the Shift a symbol took: bind
   `ctrl-?` and `ctrl-+`; `ctrl-shift-?` parses and never fires.
 - `when` is a space-separated list of tokens that must all hold:
-  `selection`, `single`, `dir`, `file`, `empty`, `folder`, `search`,
+  `selection`, `single`, `dir`, `file`, `package` (a package, which
+  `file` holds of too, ADR-158), `empty`, `folder`, `search`,
   `sweep`, `place`, `refs`, `drops`, `creates`, `restores`, `split` (the
   panes split), `filtered` (a folder filtered by name), `completes`,
   `labelling` (a preview's links labelled for keys), `reference` (a

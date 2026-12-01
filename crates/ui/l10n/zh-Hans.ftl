@@ -4050,6 +4050,9 @@ keymap_flag_lists = 其列表显示时
 keymap_flag_offers = 字段提供可选行时
 
 # draft
+keymap_flag_package = 在包上
+
+# draft
 keymap_flag_place = 在标签或其他位置上
 
 # draft

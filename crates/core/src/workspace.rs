@@ -2254,6 +2254,7 @@ impl<'a> Test<'a> {
                     || reached.is_some_and(|reached| {
                         entry.kind == crate::entry::EntryKind::Directory
                             && !entry.is_place()
+                            && !entry.is_package()
                             && !reached.contains_key(&entry.id)
                     });
                 (read.keeps)(entry)
@@ -3000,6 +3001,7 @@ impl Pane {
         let first = !self.leading.asked.contains_key(&id);
         if entry.kind != crate::entry::EntryKind::Directory
             || entry.is_place()
+            || entry.is_package()
             || !(first || pass.again || pass.named.contains(&id))
             || !(read.keeps)(entry)
             || !self.listed_by_a_folder(id)
@@ -5200,11 +5202,12 @@ impl Pane {
     }
 
     /// Where a place the pane shows leads, or a folder that does not open
-    /// at its path (a trashed folder: `OpenLocation::location_of`): plugin
-    /// code, called under the caller's lock, like `path_of`. Opening it,
-    /// in a tab, in place, and dropping on it, all go there.
+    /// at its path (a trashed folder: `OpenLocation::location_of`; a
+    /// trashed package too, ADR-158): plugin code, called under the
+    /// caller's lock, like `path_of`. Opening it, in a tab, in place, and
+    /// dropping on it, all go there.
     pub fn location_of(&self, id: EntryId) -> Option<Location> {
-        if !id.is_place() && !self.entry(id).is_some_and(crate::Entry::is_dir) {
+        if !id.is_place() && !self.entry(id).is_some_and(crate::Entry::is_folder_on_disk) {
             return None;
         }
         if self.listing.get(id).is_some() {
@@ -5528,7 +5531,7 @@ impl Pane {
                     && at.fields_version == listing.fields_version()
             });
             let lacking = |e: &Entry| {
-                if e.is_dir() || e.is_place() {
+                if e.is_folder_on_disk() || e.is_place() {
                     return None;
                 }
                 let lacks: Vec<&'static str> = fields
@@ -5915,7 +5918,7 @@ impl Pane {
         let from = from.min(order.len());
         let unknown = |id: &EntryId| {
             self.entry(*id)
-                .is_some_and(|e| !e.is_dir() && !e.is_place() && !e.metadata.is_filled())
+                .is_some_and(|e| !e.is_folder_on_disk() && !e.is_place() && !e.metadata.is_filled())
         };
         order[from..]
             .iter()
@@ -5934,7 +5937,7 @@ impl Pane {
         let from = from.min(items.len());
         let unknown = |id: &EntryId| {
             self.entry(*id).is_some_and(|e| {
-                !e.is_dir()
+                !e.is_folder_on_disk()
                     && e.metadata
                         .value(crate::entry::keys::SIZE)
                         .and_then(crate::entry::Value::as_u64)

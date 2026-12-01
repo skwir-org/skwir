@@ -42,6 +42,24 @@ pub fn by_extension(extension: &str) -> Option<Mime> {
     })
 }
 
+/// Whether a folder named `*.extension` is a package (ADR-158): macOS
+/// declares a type for the extension among packages, conforming to
+/// `com.apple.package` (an application, an `.rtfd`, a photo library).
+/// The extension comes lowercased (`skwir_core::package`); the system
+/// matches it in any case.
+pub fn is_package_extension(extension: &str) -> bool {
+    autoreleasepool(|_| {
+        let Some(package) = UTType::typeWithIdentifier(&NSString::from_str("com.apple.package"))
+        else {
+            return false;
+        };
+        // Asked among packages: asked alone, an extension is typed among
+        // data, as a file's.
+        UTType::typeWithFilenameExtension_conformingToType(&NSString::from_str(extension), &package)
+            .is_some_and(|declared| !declared.isDynamic() && declared.conformsToType(&package))
+    })
+}
+
 fn mime_of(declared: &UTType) -> Option<Mime> {
     let mime = declared.preferredMIMEType()?.to_string();
     let mime = mime.trim();
@@ -106,4 +124,21 @@ pub fn kinds(m: &Mime, database: u16) -> u16 {
                 })
                 .fold(0, |bits, (_, kind)| bits | kind.bit())
         })
+}
+
+#[cfg(test)]
+mod tests {
+    /// An application and a document of several files are packages by
+    /// their extension, in any case; a text file's is none, nor one no
+    /// type is declared for (ADR-158). Run where macOS is: the full
+    /// checks' macOS job.
+    #[test]
+    fn a_package_is_known_by_its_extension() {
+        for extension in ["app", "rtfd"] {
+            assert!(super::is_package_extension(extension), "{extension}");
+        }
+        for extension in ["txt", "skwir-made-up", ""] {
+            assert!(!super::is_package_extension(extension), "{extension}");
+        }
+    }
 }

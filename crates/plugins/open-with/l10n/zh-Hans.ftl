@@ -140,6 +140,9 @@ open_with_now_opens = 现在用 { $app } 打开{ $kind ->
     }
 
 # draft
+open_with_one_package = 请只选择一个包以显示其内容
+
+# draft
 open_with_one_type_at_a_time = 一次只能为一种文件类型选择默认应用
 
 # draft
@@ -208,3 +211,9 @@ open_with_set_default = 设置某个类型的默认应用
 
 # draft
 open_with_set_default_description = 在用户的 mimeapps.list 中，将桌面文件 ID 为 `app` 的应用设为 MIME 类型 `mime` 的默认应用；通知中提供撤销
+
+# draft
+open_with_show_package_contents = 显示包内容
+
+# draft
+open_with_show_package_contents_description = 以文件夹的形式显示所选包（macOS 显示为单个文件的文件夹：应用、.rtfd 文稿）包含的内容，而不是打开它

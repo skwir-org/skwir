@@ -3661,6 +3661,9 @@ keymap_flag_lists = while its list shows
 
 keymap_flag_offers = while a field offers a row to take
 
+# Where a key works: a package selected, a folder macOS shows as one file (an application).
+keymap_flag_package = on a package
+
 keymap_flag_place = on a tag or another place
 
 keymap_flag_planning = while a plan is worked out

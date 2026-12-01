@@ -1064,12 +1064,16 @@ fn summarize(pane: &skwir_core::workspace::Pane) -> SelectionCtx {
         count: pane.selection.len(),
         all_dirs: true,
         all_files: true,
+        all_packages: true,
         all_places: true,
         ..SelectionCtx::default()
     };
     for id in pane.selection.iter() {
         ctx.all_places &= id.is_place();
-        match pane.entry(id) {
+        let entry = pane.entry(id);
+        ctx.all_packages &= entry.is_some_and(skwir_core::Entry::is_package);
+        ctx.holds_folders |= entry.is_some_and(skwir_core::Entry::is_folder_on_disk);
+        match entry {
             Some(e) if e.is_dir() => {
                 ctx.all_files = false;
                 ctx.dirs += 1;
@@ -1326,7 +1330,7 @@ impl Shell {
                 .iter()
                 .filter(|id| {
                     p.entry(*id)
-                        .is_some_and(|e| !e.is_dir() && !e.metadata.is_hydrated())
+                        .is_some_and(|e| !e.is_folder_on_disk() && !e.metadata.is_hydrated())
                 })
                 .collect();
             (revision, unknown)

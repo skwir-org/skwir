@@ -666,7 +666,7 @@ fn start_session(
                 Some((
                     EntryRef::new(id.file, open.path_of(id)?).with_only_name(e.is_only_name()),
                     e.name.clone(),
-                    e.is_dir(),
+                    e.is_folder_on_disk(),
                 ))
             })
             .collect()
