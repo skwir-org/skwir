@@ -402,3 +402,20 @@ features.
     (`tools/package/packages.py pin`, RELEASING's step 1) and
     test_packages.py holds every such relation, in the three formats, to
     the workspace's version.
+  - **`skwir-bin`'s update from 0.7.2, tried 2026-12-01** (in an Arch
+    root of its own, the AUR checkout's 0.7.2 and 0.8.0 PKGBUILDs, the
+    release's packages; no AUR remote touched). 0.7.2's `skwir-bin` was
+    one package, the tarball in `/opt/skwir`, its links in `/usr/bin`.
+    makepkg on 0.8.0's base, then:
+    - paru's way, one `pacman -U` of `skwir-bin` and what it needs of
+      the base: updated at once, nothing asked, `/opt/skwir` gone, and
+      `check.sh tier=skwir` passes.
+    - yay's way, a dependency layer at a time, deepest first, a failed
+      layer rolled into the next: `skwir-minimal-bin` alone and with the
+      next layer fail on `/usr/bin/skwir` and the other files 0.7.2's
+      `skwir-bin` owns; the third asks "Remove skwir-bin? [y/N]" (its
+      `provides` of `skwir-mermaid` meet `skwir-documents-bin`'s
+      conflict), and the last, with `skwir-bin`, installs. Answered no or
+      yes, it ends updated, and `check.sh` passes. No relation avoids
+      the layers: a conflict on 0.7.2's `skwir-bin` would only ask
+      earlier. The README says so.
