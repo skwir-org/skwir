@@ -137,6 +137,9 @@ fn index() -> i32 {
         }
     };
     let indexing = std::sync::Arc::new(skwir_plugin_index::IndexPlugin::default());
+    // What a later version added is on or off as in the window (ADR-153).
+    app.plugins
+        .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
     for plugin in crate::plugins() {
         if !matches!(
             plugin.id(),
@@ -149,6 +152,7 @@ fn index() -> i32 {
         std::sync::Arc::clone(&indexing) as std::sync::Arc<dyn skwir_core::plugin::Plugin>,
         &app,
     );
+    app.plugins.found_all(&app);
     if !app.plugins.is_enabled(skwir_plugin_index::ID) {
         eprintln!("skwir: the index plugin is off: nothing to read");
         return 0;
@@ -181,11 +185,15 @@ fn without_window(
         "{name} acts on skwir's window: open skwir and turn on Agents and scripts in Settings, Plugins"
     );
     let app = App::new(AppConfig::default())?;
+    // What a later version added is on or off as in the window (ADR-153).
+    app.plugins
+        .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
     for plugin in crate::plugins() {
         if !matches!(plugin.id(), skwir_plugin_control::ID | "mpris") {
             app.plugins.add(plugin, &app);
         }
     }
+    app.plugins.found_all(&app);
     // The window's own settings (how it looks, how it reads, its state),
     // declared as the window declares them: then a script sets or checks
     // them with no window open.

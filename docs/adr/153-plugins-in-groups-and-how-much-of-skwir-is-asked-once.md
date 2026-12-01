@@ -282,9 +282,10 @@ Rejected:
   ugly sets) is said on its plugin's row alone: on every group's line it
   would stand for nearly everyone. Until the packages are split
   (ADR-041), a lack names the helper's program, not its package.
-- **Only the window's start** takes stock and asks: `take_stock` before
-  its plugins are added, `found_all` after; `skwir view` and `skwir cmd`
-  add theirs without either. A tool that starts a window over empty
+- **Only the window's start** keeps the record and asks: `take_stock`
+  before its plugins are added, `found_all` after; `skwir view`,
+  `skwir cmd` and `skwir index` decide alike in memory and keep nothing
+  (`take_stock_apart`, amended 2026-12-01 below). A tool that starts a window over empty
   settings to measure or picture it (`idle-pss.py`, `startup_order.py`,
   `readme.py`) seeds `core.plugins_asked`.
 - **Not built:** Changed by you listing the groups switched off with a
@@ -295,7 +296,9 @@ Rejected:
 
 On the user's answer after the review (PG-1). As built, rule 3 decided
 nothing where the settings file cannot be written (Home Manager's link,
-ADR-124): a later version's plugins came on there whatever
+ADR-124; with `programs.skwir.mutableSettings`, ADR-055 and ADR-056, the
+file is writable and the record is kept as anywhere else: what follows
+is for the read-only default): a later version's plugins came on there whatever
 `core.later_plugins` said, and the record, which the state file keeps,
 then counted them known, so they stayed on. The switch's own words say
 "an update turns on nothing by itself", wherever it is declared.
@@ -314,6 +317,25 @@ then counted them known, so they stayed on. The switch's own words say
 - Unchanged: the first record adds nothing, the settings writable or
   not; the question of rule 5 is still never asked where its answer
   could not be kept.
+
+### 2026-12-01: a start without the window decides too
+
+On the user's answer after the review (CO-7). Only the window's start
+took stock: a start without it (`skwir cmd` with no window running,
+`skwir view`, `skwir index`) added a later version's plugins as their
+own defaults say. Where the settings file can be written, the window's
+first start after the update writes its decision, which the others then
+read; before it, and wherever the file cannot be written (Home
+Manager's read-only default), a script or a viewer ran with plugins on
+that the window holds off.
+
+- **Every start decides, the window's alone keeps.** A start without
+  the window takes stock too (`PluginHost::take_stock_apart`) and
+  decides as rule 3 says, in memory alone (`unkept`), the settings
+  writable or not: nothing is written in them, no record is kept, and
+  nothing is asked. The window's start writes and records as before.
+- So a script, a viewer, the index's reader and the window agree on
+  which plugins are on.
 
 
 ### 2026-12-01: a group for models, AI (designed)

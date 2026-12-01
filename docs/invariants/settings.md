@@ -528,16 +528,20 @@ The key is the owner's; the page is the subject's (ADR-072).
   whose tick is off, one off by default included; a tick changed while
   its group is off is kept. A page shows the tick (`PluginInfo::ticked`),
   what is on is `enabled`, and `settings.check` holds both kinds.
-- **What a later version adds is decided once** (ADR-153, 3), by the
-  window's start alone: `PluginHost::take_stock` before the plugins are
-  added, `found_all` after, never by `skwir view` or `skwir cmd`. The
-  record is the state file's `core.plugins_known` (each plugin and group
+- **What a later version adds is decided once** (ADR-153, 3), written
+  and recorded by the window's start alone: `PluginHost::take_stock`
+  before the plugins are added, `found_all` after. A start without the
+  window (`skwir cmd`, `skwir view`, `skwir index`) decides alike, in
+  memory alone (`take_stock_apart`): nothing written, nothing recorded,
+  the same plugins on as in the window. The record is the state file's `core.plugins_known` (each plugin and group
   with the version that first found it, `""` for what was there when it
   began; none from outside skwir). With `core.later_plugins` off, an
   addition to a group that is on is written unticked, a group added is
   switched off; one in a group that is off waits for its group;
   Essentials' come. Where the settings cannot keep it
-  (`Settings::writable`: Home Manager's file), the same is decided in
+  (`Settings::writable`: Home Manager's read-only file; with
+  `mutableSettings` it is writable and kept as anywhere else), the same
+  is decided in
   memory (`PluginHost::unkept`, off while the settings say nothing of
   that tick or switch), nothing is written, and the addition is left out
   of the record: decided again at each start, New until one that can
