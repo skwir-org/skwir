@@ -796,6 +796,9 @@ chooser_name_placeholder = Nom du fichier
 chooser_no_folder = Le dossier { $folder } n’existe pas
 
 # draft
+chooser_no_window_folder = Aucune de vos fenêtres n’affiche de dossier où aller
+
+# draft
 chooser_not_given = Impossible de choisir les fichiers { GENDER($place) ->
         [masculine] { FORM($place, case: "de") }
         [feminine] { FORM($place, case: "de") }

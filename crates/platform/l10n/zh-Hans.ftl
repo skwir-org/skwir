@@ -490,6 +490,9 @@ media_missing_plugin = 播放此文件需要一个未安装的 GStreamer 插件�
 media_missing_plugin_carried = Skwir 无法播放此文件：其自带的 GStreamer 缺少 { $what }。
 
 # draft
+media_missing_plugin_elsewhere = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。此处已安装的 GStreamer 插件集都不包含它。
+
+# draft
 media_missing_plugin_full = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。GStreamer 的 bad 和 ugly 插件集提供大多数格式；{ $package } 会安装它们。
 
 # draft

@@ -497,6 +497,9 @@ media_missing_plugin = Lire ceci demande un greffon GStreamer qui n’est pas in
 media_missing_plugin_carried = Skwir ne peut pas lire ceci : il manque { $what } au GStreamer fourni avec Skwir.
 
 # draft
+media_missing_plugin_elsewhere = Lire ceci demande un greffon GStreamer qui n’est pas installé : { $what }. Aucun des jeux de greffons GStreamer installés ici ne l’a.
+
+# draft
 media_missing_plugin_full = Lire ceci demande un greffon GStreamer qui n’est pas installé : { $what }. Les jeux de greffons GStreamer « bad » et « ugly » apportent la plupart des formats ; { $package } les installe.
 
 # draft

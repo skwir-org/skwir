@@ -768,6 +768,9 @@ chooser_name_placeholder = 文件名
 chooser_no_folder = 文件夹 { $folder } 不存在
 
 # draft
+chooser_no_window_folder = 您的窗口都没有显示可前往的文件夹
+
+# draft
 chooser_not_given = 无法选择 { $place } 中的文件
 
 # draft

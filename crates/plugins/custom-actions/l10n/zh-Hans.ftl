@@ -145,7 +145,13 @@ custom_actions_form_in = 运行{ $submenu }中的{ $action }
 custom_actions_form_in_kept = 运行{ $submenu }中的{ $action }（{ $manager }）
 
 # draft
+custom_actions_form_in_kept_here = 在显示的文件夹中运行{ $submenu }中的{ $action }（{ $manager }）
+
+# draft
 custom_actions_form_kept = 运行{ $action }（{ $manager }）
+
+# draft
+custom_actions_form_kept_here = 在显示的文件夹中运行{ $action }（{ $manager }）
 
 # draft
 custom_actions_found_code = 其命令使用了{ $code }，这是 { $manager } 专有的代码
@@ -182,6 +188,9 @@ custom_actions_found_follow = 是否读取其他文件管理器的动作
 
 # draft
 custom_actions_found_follow_description = 按 `on` 的值，提供或不提供文件管理器 `manager`（dolphin、nemo、thunar、nautilus，或用于 PCManFM-Qt 和 Caja 的 file-manager-actions）保存的动作
+
+# draft
+custom_actions_found_here = { $action }（在显示的文件夹中）
 
 # draft
 custom_actions_found_left_out = 未采用：{ $why }

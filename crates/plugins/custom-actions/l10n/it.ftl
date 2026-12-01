@@ -145,7 +145,13 @@ custom_actions_form_in = Esegui { $action } in { $submenu }
 custom_actions_form_in_kept = Esegui { $action } in { $submenu } ({ $manager })
 
 # draft
+custom_actions_form_in_kept_here = Esegui { $action } da { $submenu } nella cartella mostrata ({ $manager })
+
+# draft
 custom_actions_form_kept = Esegui { $action } ({ $manager })
+
+# draft
+custom_actions_form_kept_here = Esegui { $action } nella cartella mostrata ({ $manager })
 
 # draft
 custom_actions_found_code = il suo comando usa { $code }, un codice proprio di { $manager }
@@ -182,6 +188,9 @@ custom_actions_found_follow = Leggi o no le azioni di un altro gestore di file
 
 # draft
 custom_actions_found_follow_description = Offre o no le azioni conservate dal gestore di file `manager` (dolphin, nemo, thunar, nautilus, o file-manager-actions per PCManFM-Qt e Caja), come dice `on`
+
+# draft
+custom_actions_found_here = { $action } (nella cartella mostrata)
 
 # draft
 custom_actions_found_left_out = Esclusa: { $why }
