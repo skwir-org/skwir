@@ -97,7 +97,12 @@ was. Built on Linux the same day, checked in a window.
    a picture in another lane than the folder's: read in its own lane, it
    is drawn as the theme's folder where it cannot be (amended 2026-11-30:
    any file was taken, and what the views could not draw was a folder).
-   A theme's name is kept (without `theme:`, as a `.directory` names it).
+   The pair is deliberate: SVG and PNG are what the desktops that read a
+   `.directory` draw, so a picture given here shows in Dolphin as in
+   Skwir. The views draw any picture a `.directory` names by its content
+   (a JPEG Dolphin was given included); the form offers the pair alone
+   (kept 2026-12-01, the user's choice). A theme's name is kept (without
+   `theme:`, as a `.directory` names it).
 5. **What shows a folder whose icon changed reads it again.** The
    `.directory` is written inside the folder, which no watch of the folder
    holding it sees: the step says so (`StepContext::changed_beside`, made
