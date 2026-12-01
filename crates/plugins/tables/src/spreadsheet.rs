@@ -415,6 +415,62 @@ pub fn table(
     })
 }
 
+/// A workbook's text (`keys::TEXT`, ADR-091): each sheet the preview
+/// shows, a part each, its cells as the sheet shows them, parted by a tab
+/// in a row and a line between rows, within the preview's quick bounds
+/// (its columns, a cell's characters). `None` for a workbook of no words.
+/// `mime` is its type, one of `TYPES`.
+pub fn read_text(
+    held: &Arc<Held>,
+    mime: &str,
+    cancel: &CancelToken,
+) -> anyhow::Result<Option<skwir_core::Value>> {
+    let bounds = limits::Bounds::QUICK;
+    let keeps = held.keeps().min(bounds.binary_input() as u64);
+    held.whole(keeps, cancel)?;
+    bounded(held, limits::CONTAINER_EXPANSION, cancel)?;
+    let mut book = Book::open(held, mime)?;
+    let most = bounds.table_columns();
+    let mut parts = Vec::new();
+    let mut kept = 0;
+    for name in book.sheets() {
+        if kept >= skwir_core::fields::TEXT_MAX {
+            break;
+        }
+        let mut sheet = String::new();
+        let mut row_at = None;
+        let (mut seen, mut cut) = (0usize, 0usize);
+        let walked = book.cells(&name, |(row, column), value| {
+            seen += 1;
+            if seen.is_multiple_of(4096) {
+                inspection::check(cancel)?;
+            }
+            if matches!(value, DataRef::Empty) || column as usize >= most {
+                return Ok(());
+            }
+            // What is past the field's bound is not read.
+            if kept + sheet.len() >= skwir_core::fields::TEXT_MAX {
+                return Err(PageRead.into());
+            }
+            match row_at {
+                Some(at) if at == row => sheet.push('\t'),
+                Some(_) => sheet.push('\n'),
+                None => {}
+            }
+            row_at = Some(row);
+            sheet.push_str(&crate::bounded_cell(&text(value), &mut cut));
+            Ok(())
+        });
+        match walked {
+            Err(error) if error.is::<PageRead>() => {}
+            walked => walked?,
+        }
+        kept += sheet.len();
+        parts.push(sheet);
+    }
+    Ok(skwir_core::fields::text_of(parts))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -606,5 +662,70 @@ pub(crate) mod tests {
         assert_eq!(letters(26), "AA");
         assert_eq!(letters(701), "ZZ");
         assert_eq!(letters(16_383), "XFD");
+    }
+
+    /// What the text field holds of the workbook at `path`, read at its
+    /// path and from what was held, which must agree.
+    fn text_field(path: &Path) -> Option<String> {
+        use skwir_core::{entry::keys::TEXT, fields::FieldProvider};
+        let cancel = CancelToken::new();
+        let read = crate::Text.read(TEXT, path, &cancel).unwrap();
+        let from_held = crate::Text
+            .read_held(&[TEXT], &held(path), &cancel)
+            .pop()
+            .unwrap()
+            .unwrap();
+        assert_eq!(read, from_held, "read at its path and from what was held");
+        read.map(|value| value.as_str().unwrap().to_owned())
+    }
+
+    /// A workbook's text is its sheets, a part each, its cells as the
+    /// table shows them, a row a line; past the columns the table shows,
+    /// nothing; a workbook of no words has none.
+    #[test]
+    fn a_workbook_s_text_is_its_sheets_a_part_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = workbook(
+            dir.path(),
+            &[
+                (
+                    "Data",
+                    r#"<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="3"><c r="A3" t="s"><v>2</v></c><c r="B3" s="1"><v>45943</v></c><c r="D3"><v>3.5</v></c></row><row r="4"><c r="XFD4"><v>1</v></c></row>"#,
+                ),
+                ("Other", r#"<row r="1"><c r="A1" t="b"><v>1</v></c></row>"#),
+            ],
+            &["name", "when", "quokka café"],
+        );
+        assert_eq!(
+            text_field(&path).as_deref(),
+            Some("name\twhen\nquokka café\t2025-10-13\t3.5\u{c}TRUE")
+        );
+        let empty = tempfile::tempdir().unwrap();
+        let path = workbook(empty.path(), &[("Data", "")], &[]);
+        assert_eq!(text_field(&path), None);
+    }
+
+    /// The plugin answers the text field for workbooks, by their type, and
+    /// withdraws it when turned off; tables written as text are left to
+    /// what reads text files.
+    #[test]
+    fn the_text_field_is_the_plugin_s_while_it_is_on() {
+        use skwir_core::entry::keys::TEXT;
+        use std::ffi::OsStr;
+        let dir = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+            dir.path().join("state"),
+        ))
+        .unwrap();
+        app.plugins.add(Arc::new(crate::PreviewPlugin), &app);
+        for name in ["a.xlsx", "a.xlsm", "a.xlsb"] {
+            assert!(app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
+        }
+        for name in ["a.csv", "a.tsv", "a.jsonl", "a.sqlite", "a.ods"] {
+            assert!(!app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
+        }
+        app.unregister_owner(crate::ID);
+        assert!(!app.fields.ids().contains(&"tables-text"));
+        assert!(!app.fields.read_by_reader(TEXT, OsStr::new("a.xlsx")));
     }
 }

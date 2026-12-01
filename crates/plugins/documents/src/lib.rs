@@ -13,6 +13,7 @@ mod odt;
 mod package;
 mod pandoc;
 mod stored;
+mod text;
 
 use pandoc::Pandoc;
 use skwir_core::{
@@ -261,6 +262,7 @@ impl Plugin for PreviewPlugin {
         .section(skwir_core::settings::section::DOCUMENTS));
         register_reading(app);
         register_reader(app);
+        app.fields.register(ID, Arc::new(text::Text));
         *self.pdfium_library.write() = pdfium_library(app);
         let cache = app.cache.namespace(ID);
         // A fallback stage: the desktop's cache and thumbnailers come first
@@ -360,17 +362,21 @@ fn builtin(held: &Arc<Held>) -> Option<Engine> {
     package::is_zip(held).then_some(engine)
 }
 
-/// Pandoc for the file `held`, if it is installed and reads its format.
-fn by_pandoc(held: &Arc<Held>) -> Option<Engine> {
+/// The Pandoc format of the file `held`: the one its name says, when its
+/// first bytes are of that format.
+fn pandoc_format(held: &Arc<Held>) -> Option<&'static str> {
     let format = pandoc::format_of(&inspection::extension(held.path()))?;
     let readable = if format == "rtf" {
         held.head().starts_with(b"{\\rtf")
     } else {
         package::is_zip(held)
     };
-    if !readable {
-        return None;
-    }
+    readable.then_some(format)
+}
+
+/// Pandoc for the file `held`, if it is installed and reads its format.
+fn by_pandoc(held: &Arc<Held>) -> Option<Engine> {
+    let format = pandoc_format(held)?;
     let tool = Pandoc::find()?;
     tool.reads(format).then_some(Engine::Pandoc(tool, format))
 }
@@ -499,6 +505,15 @@ impl Reading {
             ..Inspection::default()
         })
     }
+}
+
+/// The error for a text document neither skwir nor Pandoc reads.
+fn no_reader() -> words::Words {
+    words!(
+        documents_no_reader = "Nothing installed reads this document as text",
+        note =
+            "An error in place of a text document when neither skwir nor Pandoc reads its format."
+    )
 }
 
 /// The error for a picture a document does not name.
@@ -710,12 +725,7 @@ impl PreviewProvider for Reading {
         let held = req.held()?;
         let engine = self
             .engine(&held)
-            .ok_or_else(|| {
-                anyhow::anyhow!(words!(
-                    documents_no_reader = "Nothing installed reads this document as text",
-                    note = "An error in place of a text document when neither skwir nor Pandoc reads its format."
-                ))
-            })?;
+            .ok_or_else(|| anyhow::anyhow!(no_reader()))?;
         Ok(Some(match engine {
             Engine::Word => shown(docx::read(&held, view.offset, cancel)?),
             Engine::OpenDocument => shown(odt::read(&held, view.offset, cancel)?),

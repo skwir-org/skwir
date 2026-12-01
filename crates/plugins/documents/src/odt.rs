@@ -929,6 +929,28 @@ pub(crate) fn read<S: FileSource + ?Sized>(
     wanted: u64,
     cancel: &CancelToken,
 ) -> anyhow::Result<Read> {
+    let (builder, parts, details) = walked(file, Builder::new(wanted), cancel)?;
+    Ok(builder.into_read(parts, details))
+}
+
+/// Every part's text, as the reading mode cuts it into parts, the notes
+/// after the last: the document's text (`keys::TEXT`).
+pub(crate) fn text<S: FileSource + ?Sized>(
+    file: &S,
+    cancel: &CancelToken,
+) -> anyhow::Result<Vec<String>> {
+    Ok(walked(file, Builder::whole(), cancel)?.0.into_texts())
+}
+
+/// The document walked into `builder`: the part it keeps and its notes,
+/// or every part's text; with how many parts there are, and what the
+/// document says about itself.
+fn walked<S: FileSource + ?Sized>(
+    file: &S,
+    builder: Builder,
+    cancel: &CancelToken,
+) -> anyhow::Result<(Builder, u64, Vec<(&'static str, String)>)> {
+    let wanted = builder.kept_part();
     let mut package = Package::open(file, cancel)?;
     if let Some(manifest) = package.text("META-INF/manifest.xml", Part::Manifest, cancel)?
         && manifest.contains("encryption-data")
@@ -970,7 +992,7 @@ pub(crate) fn read<S: FileSource + ?Sized>(
     let details = details(&mut package, cancel);
     let mut notes = Notes::new();
     let mut walk = Walk {
-        builder: Builder::new(wanted),
+        builder,
         styles,
         package: &mut package,
         cancel,
@@ -989,9 +1011,9 @@ pub(crate) fn read<S: FileSource + ?Sized>(
     let (referenced, parts) = walk.builder.body_end();
     // Asked past the end (the document shrank): the last part, read again
     // with its pictures read.
-    if wanted >= parts && parts > 0 {
+    if !walk.builder.is_whole() && wanted >= parts && parts > 0 {
         drop(walk);
-        return read(file, parts - 1, cancel);
+        return walked(file, Builder::new(parts - 1), cancel);
     }
     for (ordinal, target) in referenced.iter().enumerate() {
         let Some((label, body)) = notes
@@ -1048,17 +1070,7 @@ pub(crate) fn read<S: FileSource + ?Sized>(
         }
         walk.builder.end_paragraph();
     }
-    let part = walk.builder.kept_part();
-    let words = walk.builder.words;
-    let (blocks, truncated) = std::mem::take(&mut walk.builder).into_blocks();
-    Ok(Read {
-        blocks,
-        truncated,
-        part,
-        parts,
-        words,
-        details,
-    })
+    Ok((std::mem::take(&mut walk.builder), parts, details))
 }
 
 impl Walk<'_> {

@@ -768,3 +768,145 @@ fn an_open_document_list_counts_on_from_the_largest_start() {
     let read = odt::read(&path, 0, &CancelToken::new()).unwrap();
     assert_eq!(texts(&read.blocks), ["Last", "After"]);
 }
+
+/// What the text field holds of the file at `path`, read at its path and
+/// from what was held, which must agree.
+fn text_field(path: &Path) -> Option<String> {
+    use skwir_core::fields::FieldProvider;
+    let cancel = CancelToken::new();
+    let read = text::Text
+        .read(skwir_core::entry::keys::TEXT, path, &cancel)
+        .unwrap();
+    let held = Arc::new(Held::open(path, skwir_core::preview::WHOLE).unwrap());
+    let from_held = text::Text
+        .read_held(&[skwir_core::entry::keys::TEXT], &held, &cancel)
+        .pop()
+        .unwrap()
+        .unwrap();
+    assert_eq!(read, from_held, "read at its path and from what was held");
+    read.map(|value| value.as_str().unwrap().to_owned())
+}
+
+/// A Word document's text is its parts as the reading mode cuts them,
+/// parted by a form feed, the notes they refer to after the last; a
+/// document of no words, or a Word file in name only, has none.
+#[test]
+fn a_word_document_s_text_is_its_parts_then_its_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("l’été long report.docx");
+    let total = blocks::PART_BLOCKS * 2 + 10;
+    let mut body = String::new();
+    for i in 0..total {
+        let note = match i {
+            0 => r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#,
+            i if i == blocks::PART_BLOCKS + 3 => r#"<w:r><w:footnoteReference w:id="2"/></w:r>"#,
+            _ => "",
+        };
+        write!(
+            body,
+            r"<w:p><w:r><w:t>Item {i} quokka</w:t></w:r>{note}</w:p>"
+        )
+        .unwrap();
+    }
+    word(
+        &path,
+        &body,
+        &[(1, "First note."), (2, "Second ptarmigan note.")],
+        false,
+    );
+    let text = text_field(&path).expect("its text");
+    let parts: Vec<&str> = text.split(skwir_core::fields::PART).collect();
+    assert_eq!(parts.len(), 3, "the reading mode's three parts");
+    assert!(parts[0].starts_with("Item 0 quokka"), "{}", &parts[0][..40]);
+    assert!(parts[1].starts_with(&format!("Item {} quokka", blocks::PART_BLOCKS)));
+    assert!(parts[2].contains(&format!("Item {} quokka", total - 1)));
+    // The notes, each once, after the last part.
+    assert!(parts[2].contains("First note."));
+    assert!(parts[2].ends_with("Second ptarmigan note."), "{}", parts[2]);
+    assert_eq!(text.matches("First note.").count(), 1);
+
+    // The short one: its text, its table's cells, its note, its box.
+    let short = dir.path().join("report.docx");
+    word(&short, BODY, &[(1, "The note.")], false);
+    let text = text_field(&short).unwrap();
+    assert!(!text.contains(skwir_core::fields::PART), "one part");
+    for words in ["Café report", "Name\tValue\tNote", "The note.", "In a box"] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    assert!(
+        !text.contains("hidden"),
+        "what the document hides is no text"
+    );
+
+    let empty = dir.path().join("empty.docx");
+    word(&empty, "<w:p/>", &[], false);
+    assert_eq!(text_field(&empty), None);
+    let fake = dir.path().join("locked.docx");
+    std::fs::write(&fake, b"\xd0\xcf\x11\xe0 not a zip").unwrap();
+    assert_eq!(text_field(&fake), None);
+}
+
+#[test]
+fn an_open_document_text_s_text_is_read_as_the_preview_reads_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("l’été report.odt");
+    open_document(&path, ODF_BODY);
+    let text = text_field(&path).unwrap();
+    for words in ["Café report", "Plain,", "Inner", "Name\tValue", "The note."] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    assert!(!text.contains("gone"), "a deletion tracked is no text");
+}
+
+/// The plugin answers the text field for the documents it reads, by name,
+/// and withdraws it when turned off.
+#[test]
+fn the_text_field_is_the_plugin_s_while_it_is_on() {
+    use skwir_core::entry::keys::TEXT;
+    let dir = tempfile::tempdir().unwrap();
+    let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+        dir.path().join("state"),
+    ))
+    .unwrap();
+    app.plugins.add(Arc::new(PreviewPlugin::default()), &app);
+    for name in ["a.docx", "a.dotm", "a.odt", "a.ott", "a.rtf"] {
+        assert!(
+            app.fields.read_by_reader(TEXT, std::ffi::OsStr::new(name)),
+            "{name}"
+        );
+    }
+    for name in ["a.doc", "a.txt", "a.pdf"] {
+        assert!(
+            !app.fields.read_by_reader(TEXT, std::ffi::OsStr::new(name)),
+            "{name}"
+        );
+    }
+    let path = dir.path().join("report.docx");
+    word(&path, BODY, &[(1, "The note.")], false);
+    let text = app.fields.get(TEXT, &path, &CancelToken::new()).unwrap();
+    assert!(text.as_str().unwrap().contains("Café report"));
+    app.unregister_owner(ID);
+    assert!(!app.fields.ids().contains(&"documents-text"));
+    assert!(
+        !app.fields
+            .read_by_reader(TEXT, std::ffi::OsStr::new("a.docx"))
+    );
+}
+
+/// An RTF file's text is Pandoc's reading of it. Needs Pandoc and
+/// bubblewrap, which the dev shell has and a CI runner may not let run.
+#[test]
+#[ignore = "runs Pandoc in bubblewrap"]
+fn an_rtf_file_s_text_is_pandoc_s_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let rtf = dir.path().join("notes été.rtf");
+    std::fs::write(
+        &rtf,
+        br"{\rtf1\ansi{\b Bold} and {\i italic}\par Second paragraph\par}",
+    )
+    .unwrap();
+    assert_eq!(
+        text_field(&rtf).as_deref(),
+        Some("Bold and italic\nSecond paragraph")
+    );
+}

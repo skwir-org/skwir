@@ -5,7 +5,9 @@
 //!
 //! A long document is cut into parts between paragraphs or table rows
 //! once a part holds `PART_BLOCKS`; only the part asked for is kept, the
-//! others are counted. Its notes follow it under a rule.
+//! others are counted. Its notes follow it under a rule. Read for its text
+//! (`Builder::whole`, `keys::TEXT`), every part's text is kept instead,
+//! cut where the reading mode cuts it.
 use skwir_core::inspection::{Align, Block, BlockKind, Picture, Run, Script};
 use skwir_platform::inspection::limits;
 
@@ -92,6 +94,22 @@ pub(crate) struct Builder {
     pub words: usize,
     /// The body ended: what is written now (its notes) is the part kept.
     ended: bool,
+    /// Read whole for its text (`Builder::whole`): every part's text, and
+    /// the notes they refer to, each once. `None` keeps one part.
+    whole: Option<Whole>,
+}
+
+/// What a document read whole for its text keeps.
+#[derive(Default)]
+struct Whole {
+    /// Each part's text, in order, within `fields::TEXT_MAX` together:
+    /// what is past it is not kept.
+    texts: Vec<String>,
+    held: usize,
+    /// The notes every part refers to, in order, and the same, to tell a
+    /// note met again.
+    notes: Vec<String>,
+    named: std::collections::HashSet<String>,
 }
 
 impl Builder {
@@ -107,11 +125,28 @@ impl Builder {
         !self.current.text.is_empty() || self.current.picture.is_some()
     }
 
+    /// A builder keeping no part but every part's text (`into_texts`): a
+    /// document's text (`keys::TEXT`), its parts those the reading mode
+    /// shows, the notes they refer to after the last. No picture is read.
+    pub(crate) fn whole() -> Self {
+        Self {
+            wanted: u64::MAX,
+            whole: Some(Whole::default()),
+            ..Self::default()
+        }
+    }
+
+    /// Whether it reads the whole document for its text (`whole`).
+    pub(crate) fn is_whole(&self) -> bool {
+        self.whole.is_some()
+    }
+
     /// Whether what is written now is shown: the part kept, or its notes.
     /// What another part holds is only counted (its words, its blocks,
-    /// where it ends), so its pictures need not be read for their size.
+    /// where it ends), so its pictures need not be read for their size;
+    /// nothing is shown of a document read for its text.
     pub(crate) fn shows_this_part(&self) -> bool {
-        self.ended || self.part == self.wanted
+        self.whole.is_none() && (self.ended || self.part == self.wanted)
     }
 
     /// A paragraph begins. In a table cell it is a new line of the cell's
@@ -350,7 +385,20 @@ impl Builder {
         let blocks = std::mem::take(&mut self.blocks);
         let notes = std::mem::take(&mut self.notes);
         self.words += words(&blocks);
-        if self.part == self.wanted {
+        if let Some(whole) = &mut self.whole {
+            let text = if whole.held < skwir_core::fields::TEXT_MAX {
+                plain(&blocks)
+            } else {
+                String::new()
+            };
+            whole.held += text.len();
+            whole.texts.push(text);
+            for note in notes {
+                if whole.named.insert(note.clone()) {
+                    whole.notes.push(note);
+                }
+            }
+        } else if self.part == self.wanted {
             self.kept = Some((blocks, notes));
         } else if self.kept.is_none() {
             self.last = Some((self.part, blocks, notes));
@@ -367,6 +415,9 @@ impl Builder {
         }
         self.ended = true;
         let parts = self.part;
+        if let Some(whole) = &mut self.whole {
+            return (std::mem::take(&mut whole.notes), parts);
+        }
         let (blocks, notes) = if let Some(kept) = self.kept.take() {
             kept
         } else {
@@ -408,6 +459,57 @@ impl Builder {
     pub(crate) fn kept_part(&self) -> u64 {
         self.wanted
     }
+
+    /// The document read, of `parts` parts, the part kept and its notes.
+    pub(crate) fn into_read(self, parts: u64, details: Vec<(&'static str, String)>) -> Read {
+        let part = self.kept_part();
+        let words = self.words;
+        let (blocks, truncated) = self.into_blocks();
+        Read {
+            blocks,
+            truncated,
+            part,
+            parts,
+            words,
+            details,
+        }
+    }
+
+    /// Every part's text, read whole (`whole`), the notes after the last
+    /// part's: empty for a builder that kept one part.
+    pub(crate) fn into_texts(mut self) -> Vec<String> {
+        if self.filled() {
+            self.finish();
+        }
+        let Some(mut whole) = self.whole.take() else {
+            return Vec::new();
+        };
+        let notes = plain(&self.blocks);
+        if !notes.is_empty() && whole.held < skwir_core::fields::TEXT_MAX {
+            match whole.texts.last_mut() {
+                Some(last) if !last.is_empty() => {
+                    last.push('\n');
+                    last.push_str(&notes);
+                }
+                Some(last) => *last = notes,
+                None => whole.texts.push(notes),
+            }
+        }
+        whole.texts
+    }
+}
+
+/// The text of `blocks`, a line each: a table row's cells parted by tabs,
+/// a picture by what it says where it is not shown.
+pub(crate) fn plain(blocks: &[Block]) -> String {
+    let mut text = String::new();
+    for block in blocks.iter().filter(|block| !block.text.is_empty()) {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&block.text);
+    }
+    text
 }
 
 /// A document read: the part asked for, and what the document says about

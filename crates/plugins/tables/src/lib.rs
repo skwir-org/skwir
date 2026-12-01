@@ -88,6 +88,7 @@ impl Plugin for PreviewPlugin {
         .page(skwir_core::settings::page::READING)
         .section(skwir_core::settings::section::SPREADSHEETS));
         Self::provider(app);
+        app.fields.register(ID, Arc::new(Text));
     }
     fn on_settings_changed(&self, app: &App, keys: &[String]) {
         if keys.iter().any(|key| key == SPREADSHEETS) {
@@ -163,6 +164,71 @@ impl PreviewProvider for Provider {
             None => Ok(None),
         }
     }
+}
+
+/// A workbook's text (`keys::TEXT`, ADR-091), read as its table is
+/// whichever way the setting shows it, a sheet a part. Tables written as
+/// text (CSV, TSV, JSON Lines) are text files, whose bytes the text field
+/// reads elsewhere; a database is no document.
+struct Text;
+impl skwir_core::fields::FieldProvider for Text {
+    fn id(&self) -> &'static str {
+        "tables-text"
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[skwir_core::entry::keys::TEXT]
+    }
+    fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
+        key == skwir_core::entry::keys::TEXT && workbook(name).is_some()
+    }
+    fn read(
+        &self,
+        key: &str,
+        path: &std::path::Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::Value>> {
+        if key != skwir_core::entry::keys::TEXT {
+            return Ok(None);
+        }
+        workbook_text(
+            &Arc::new(Held::open(path, skwir_core::preview::WHOLE)?),
+            cancel,
+        )
+    }
+    /// Read from what was held, as the preview reads it (ADR-101).
+    fn read_held(
+        &self,
+        asked: &[&str],
+        held: &Arc<Held>,
+        cancel: &CancelToken,
+    ) -> Vec<anyhow::Result<Option<skwir_core::Value>>> {
+        asked
+            .iter()
+            .map(|key| {
+                if *key == skwir_core::entry::keys::TEXT {
+                    workbook_text(held, cancel)
+                } else {
+                    Ok(None)
+                }
+            })
+            .collect()
+    }
+}
+
+/// The type of a workbook named `name`, one whose cells are read here.
+fn workbook(name: &std::ffi::OsStr) -> Option<skwir_platform::mime::Mime> {
+    skwir_platform::mime::by_name(name).filter(|mime| spreadsheet::TYPES.contains(mime.as_str()))
+}
+
+/// The text of the workbook `held`, by the type its name gives it.
+fn workbook_text(
+    held: &Arc<Held>,
+    cancel: &CancelToken,
+) -> anyhow::Result<Option<skwir_core::Value>> {
+    let Some(mime) = held.path().file_name().and_then(workbook) else {
+        return Ok(None);
+    };
+    spreadsheet::read_text(held, mime.as_str(), cancel)
 }
 
 /// What reads a table, chosen by its file's type.

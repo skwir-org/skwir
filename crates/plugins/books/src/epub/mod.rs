@@ -45,11 +45,27 @@ impl EpubBook {
         file: &S,
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<Self>> {
+        let (book, fixed) = Self::opened(file, cancel)?;
+        Ok((!fixed).then_some(book))
+    }
+
+    /// The book in `file`, its pages read as reading mode reads chapters
+    /// where it lays them out itself: what its text is read from
+    /// (`keys::TEXT`), whatever shows it.
+    pub(crate) fn open_any_layout<S: FileSource + ?Sized>(
+        file: &S,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Self> {
+        Ok(Self::opened(file, cancel)?.0)
+    }
+
+    /// The book in `file`, and whether it is laid out in pages.
+    fn opened<S: FileSource + ?Sized>(
+        file: &S,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<(Self, bool)> {
         let mut container = Container::open(file, cancel)?;
         let (book, layout) = package(&mut container, cancel)?;
-        if layout.fixed {
-            return Ok(None);
-        }
         let chapters = book
             .spine()
             .iter()
@@ -63,13 +79,16 @@ impl EpubBook {
                 },
             })
             .collect();
-        Ok(Some(Self {
-            container,
-            book,
-            chapters,
-            direction: layout.direction,
-            sizes: Sizes::default(),
-        }))
+        Ok((
+            Self {
+                container,
+                book,
+                chapters,
+                direction: layout.direction,
+                sizes: Sizes::default(),
+            },
+            layout.fixed,
+        ))
     }
 }
 
