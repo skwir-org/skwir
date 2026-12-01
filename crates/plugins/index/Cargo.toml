@@ -19,6 +19,11 @@ schemars.workspace = true
 tracing.workspace = true
 toml.workspace = true
 
+# The session's idle hint, for a run without a window (logind's, on the
+# system bus): the zbus the platform links.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
 [dev-dependencies]
 tempfile.workspace = true
 

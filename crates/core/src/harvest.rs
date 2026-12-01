@@ -404,6 +404,9 @@ impl Harvest {
     /// go of what went. One run at a time: a second waits for the first.
     pub fn run(&self, run: &Run<'_>) -> Summary {
         let _one = self.running.lock();
+        // One run at a time for a user too (ADR-089, 4): a window's and a
+        // windowless one share the records.
+        let _theirs = user_lock(run.slot);
         let mut summary = Summary {
             whole: true,
             ..Summary::default()
@@ -626,6 +629,21 @@ impl Harvest {
         }
         ended
     }
+}
+
+/// The lock one run at a time for a user holds, waited for: `None` where
+/// it cannot be made (the run goes on alone).
+fn user_lock(slot: &CacheSlot) -> Option<std::fs::File> {
+    let folder = slot.folder("harvest");
+    std::fs::create_dir_all(&folder).ok()?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("run.lock"))
+        .ok()?;
+    file.lock().ok()?;
+    Some(file)
 }
 
 /// Wait while the pace says to, telling `paused` each time it changes;

@@ -29,7 +29,8 @@ use skwir_core::words;
 
 mod run;
 
-const ID: &str = "index";
+/// The plugin's id.
+pub const ID: &str = "index";
 
 /// The plugin: the providers read what they are asked; the runner reads
 /// the indexed folders when the settings or the user say so.
@@ -82,6 +83,15 @@ impl Plugin for IndexPlugin {
 
     fn on_disable(&self, _app: &App) {
         self.runner.stop();
+    }
+}
+
+impl IndexPlugin {
+    /// `skwir index`: read the indexed folders without a window, as the
+    /// session's idle signal allows (ADR-089, 4), and say what was done.
+    /// The plugin is registered in the app first.
+    pub fn windowless(&self, app: &App) -> skwir_core::harvest::Summary {
+        self.runner.windowless(app)
     }
 }
 

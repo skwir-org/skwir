@@ -44,6 +44,9 @@ const QUIET: Duration = Duration::from_secs(2);
 /// The runs of this program, and what the user paused.
 #[derive(Default)]
 pub(crate) struct Runner {
+    /// Held while a window of Skwir's runs: a run without a window that
+    /// finds it held leaves the harvest to the window (ADR-089, 4).
+    window: Mutex<Option<std::fs::File>>,
     /// The background runs' token: cancelled when the setting or the
     /// plugin turns them off.
     background: Mutex<Option<CancelToken>>,
@@ -55,6 +58,12 @@ impl Runner {
     /// Start or stop the background runs as the setting says now; the
     /// record of each root read back first, on the runs' thread.
     pub(crate) fn follow_settings(self: &Arc<Self>, app: &App) {
+        {
+            let mut window = self.window.lock();
+            if window.is_none() {
+                *window = window_lock(app).filter(|file| file.try_lock().is_ok());
+            }
+        }
         let room = room_bytes(app);
         app.fields.set_room(keys::TEXT, room);
         if let Some(before) = self.background.lock().take() {
@@ -107,6 +116,73 @@ impl Runner {
     pub(crate) fn stop(&self) {
         if let Some(before) = self.background.lock().take() {
             before.cancel();
+        }
+        self.window.lock().take();
+    }
+
+    /// Run as `skwir index` does, without a window: let go of what says a
+    /// window runs, stop the background runs, read every root as the
+    /// session's idle signal allows, and say what was done.
+    pub(crate) fn windowless(&self, app: &App) -> Summary {
+        self.stop();
+        app.harvest.read_back(&roots(app), &slot(app));
+        let pace = WindowlessPace {
+            window: window_lock(app),
+            waited: Mutex::new(None),
+        };
+        run_now(app, &pace, &app.lifetime().child())
+    }
+}
+
+/// The file whose lock a window holds while it runs.
+fn window_lock(app: &App) -> Option<std::fs::File> {
+    let folder = slot(app).folder("harvest");
+    std::fs::create_dir_all(&folder).ok()?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("window.lock"))
+        .ok()
+}
+
+/// How long a run without a window waits for the user to leave the
+/// session alone before it gives up until its next start.
+const WINDOWLESS_WAIT: Duration = Duration::from_mins(10);
+
+/// The pace without a window (ADR-089, 4): the session's idle signal is
+/// the only sign of the user; where none can be read, nothing is read.
+/// A window that opens takes the harvest over.
+struct WindowlessPace {
+    window: Option<std::fs::File>,
+    /// Since when it waits for the session to be idle.
+    waited: Mutex<Option<std::time::Instant>>,
+}
+
+impl Pace for WindowlessPace {
+    fn may_read(&self) -> Result<(), Paused> {
+        // A window holds the lock: the window's harvest goes on.
+        if let Some(window) = &self.window {
+            if window.try_lock().is_err() {
+                return Err(Paused::Off);
+            }
+            let _ = window.unlock();
+        }
+        match signals::session_idle() {
+            None => Err(Paused::NoIdleSignal),
+            Some(false) => {
+                let mut waited = self.waited.lock();
+                let since = *waited.get_or_insert_with(std::time::Instant::now);
+                if since.elapsed() > WINDOWLESS_WAIT {
+                    Err(Paused::Off)
+                } else {
+                    Err(Paused::Input)
+                }
+            }
+            Some(true) => {
+                self.waited.lock().take();
+                machine(false)
+            }
         }
     }
 }
@@ -276,6 +352,42 @@ mod signals {
                 avg.parse::<f64>().ok()
             })
             .is_some_and(|share| share >= 10.0)
+    }
+
+    /// Whether the user's graphical session says it is idle (logind's
+    /// idle hint, which the desktop sets); `None` where nothing can be
+    /// asked.
+    #[cfg(target_os = "linux")]
+    pub(super) fn session_idle() -> Option<bool> {
+        use zbus::blocking::{Connection, Proxy};
+        use zbus::zvariant::OwnedObjectPath;
+        let bus = Connection::system().ok()?;
+        let user = Proxy::new(
+            &bus,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1/user/self",
+            "org.freedesktop.login1.User",
+        )
+        .ok()?;
+        let (_, session): (String, OwnedObjectPath) = user.get_property("Display").ok()?;
+        if session.as_str() == "/" {
+            return None;
+        }
+        let session = Proxy::new(
+            &bus,
+            "org.freedesktop.login1",
+            session,
+            "org.freedesktop.login1.Session",
+        )
+        .ok()?;
+        session.get_property::<bool>("IdleHint").ok()
+    }
+
+    /// macOS and Windows: the system's idle time is not read yet
+    /// (`docs/PORTING.md`), so a run without a window reads nothing.
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn session_idle() -> Option<bool> {
+        None
     }
 
     #[cfg(not(target_os = "linux"))]
