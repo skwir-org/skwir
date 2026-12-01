@@ -133,8 +133,14 @@ custom_actions_form_in = Run { $action } from { $submenu }
 # A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”.
 custom_actions_form_in_kept = Run { $action } from { $submenu } ({ $manager })
 
+# A way to run, on the folder shown, an action another file manager keeps for a folder's background, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Nemo), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”.
+custom_actions_form_in_kept_here = Run { $action } from { $submenu } in the folder shown ({ $manager })
+
 # A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”.
 custom_actions_form_kept = Run { $action } ({ $manager })
+
+# A way to run, on the folder shown, an action another file manager keeps for a folder's background, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Nemo), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”.
+custom_actions_form_kept_here = Run { $action } in the folder shown ({ $manager })
 
 # Why an action another file manager keeps is left out: its command holds a code of that file manager (%P, %N…). code: as written; manager: the file manager's name.
 custom_actions_found_code = its command uses { $code }, which is { $manager }'s own
@@ -168,6 +174,9 @@ custom_actions_found_folder = it runs in a folder of its own, not in the chosen 
 custom_actions_found_follow = Read another file manager's actions, or not
 
 custom_actions_found_follow_description = Offer the actions the file manager `manager` (dolphin, nemo, thunar, nautilus, or file-manager-actions for PCManFM-Qt and Caja) keeps, or not, as `on` says
+
+# In Settings, the list of the actions other file managers keep: one run on the folder shown, from a folder's background (where the same action may be listed for what is chosen too). action: its name, as written there.
+custom_actions_found_here = { $action } (in the folder shown)
 
 # Under an action another file manager keeps, in Settings: why Skwir does not offer it.
 custom_actions_found_left_out = Left out: { $why }

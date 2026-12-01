@@ -344,3 +344,15 @@ Nemo's `Icon-Name`, Thunar's `<icon>`; a path is left).
   workflows run by `automator`, untestable here; the newer ones are
   Shortcuts, whose types no command reads).
 
+
+### 2026-12-01: an action on the folder's background reads apart
+
+On the user's answer after the review (CO-3). One action of PCManFM-Qt's
+or Caja's shown both for what is chosen and on the folder's background
+(`TargetContext` and `TargetLocation`) is two actions, of one name and
+one file manager, which the palette said alike. Another file manager's
+action on the folder's background says so: "Run “Open Terminal” in the
+folder shown (PCManFM-Qt, Caja)" in the palette and F1's list, "Open
+Terminal (in the folder shown)" in Settings' list (Nemo's too, whose
+`Selection=none` is the same place). The menus say it as written, each
+in its own menu.

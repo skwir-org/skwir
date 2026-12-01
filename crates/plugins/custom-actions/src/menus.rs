@@ -141,10 +141,13 @@ pub fn forms(actions: &[Action]) -> Vec<Form> {
 /// the user's naming it is in (one of the menu's has no words here: the
 /// action alone says it, `Action::said_in`), and the file manager that
 /// keeps it, if another does, so that it never reads as one of the
-/// user's nor as another file manager's (ADR-152, 4). The list's check
+/// user's nor as another file manager's (ADR-152, 4); another's on the
+/// folder's background says so, as one action of a file of PCManFM-Qt's
+/// or Caja's is shown for what is chosen and there too. The list's check
 /// refuses two of the user's that would read alike (`action::check`).
 fn form_title(action: &Action) -> Words {
     let submenu = |name: &str| Named(Words::name_alone(name.to_owned()));
+    let here = action.applies == Applies::Here;
     match (action.said_in(), action.from) {
         (Some(name), None) => words!(
             custom_actions_form_in = "Run { $action } from { $submenu }",
@@ -157,12 +160,26 @@ fn form_title(action: &Action) -> Words {
             action = action.named(),
             note = "A way to run a custom action, in the palette and F1's list of actions: action is its name, as the user wrote it."
         ),
+        (Some(name), Some(manager)) if here => words!(
+            custom_actions_form_in_kept_here =
+                "Run { $action } from { $submenu } in the folder shown ({ $manager })",
+            action = action.named(),
+            submenu = submenu(name),
+            manager = manager.name(),
+            note = "A way to run, on the folder shown, an action another file manager keeps for a folder's background, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Nemo), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”."
+        ),
         (Some(name), Some(manager)) => words!(
             custom_actions_form_in_kept = "Run { $action } from { $submenu } ({ $manager })",
             action = action.named(),
             submenu = submenu(name),
             manager = manager.name(),
             note = "A way to run an action another file manager keeps, in the palette and F1's list of actions: action is its name, submenu the submenu it is in, both as written there; manager is that file manager's name (Dolphin, Nemo, Thunar, Nautilus), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”."
+        ),
+        (None, Some(manager)) if here => words!(
+            custom_actions_form_kept_here = "Run { $action } in the folder shown ({ $manager })",
+            action = action.named(),
+            manager = manager.name(),
+            note = "A way to run, on the folder shown, an action another file manager keeps for a folder's background, in the palette and F1's list of actions: action is its name, as written there; manager is that file manager's name (Nemo), or PCManFM-Qt's and Caja's together, written “PCManFM-Qt, Caja”."
         ),
         (None, Some(manager)) => words!(
             custom_actions_form_kept = "Run { $action } ({ $manager })",
