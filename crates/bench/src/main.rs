@@ -68,11 +68,11 @@ enum Cmd {
         runs: u16,
         profile: Profile,
     },
-    /// Build a trigram index of what a `content:` search under `dir`
-    /// reads, and time its answers against the search's own, query by
-    /// query (the question of ADR-003). Prints counts and times as JSON
-    /// lines, never a path. Cold runs drop `dir`'s files from the page
-    /// cache first.
+    /// Build the trigram index of what a `content:` search under `dir`
+    /// reads (ADR-090, `skwir_plugin_fulltext`), in a scratch folder under
+    /// `--root`, and time its answers against the search's own, query by
+    /// query. Prints counts and times as JSON lines, never a path. Cold
+    /// runs drop `dir`'s files from the page cache first.
     Trigram {
         dir: PathBuf,
         /// A query as typed in the address field, one `content:` term
@@ -211,6 +211,7 @@ fn main() -> Result<()> {
             runs,
         } => trigram::run(
             &dir,
+            &cli.root,
             &trigram::Options {
                 queries,
                 cold: !warm_only,

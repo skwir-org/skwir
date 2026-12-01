@@ -146,11 +146,20 @@ pub struct Report {
     /// draws it. What a person waits for: its names read, keyed and
     /// placed.
     pub folder_whole: Stat,
+    /// The trigram index of `content:` (ADR-090, `skwir_plugin_fulltext`):
+    /// a segment of made-up text (`trigram::synthetic`, about 31 MB in
+    /// some 2,500 files) built as the plugin builds one, file by file on
+    /// one thread, and written.
+    pub trigram_segment: Stat,
+    /// Then the default queries (`trigram::QUERIES`) asked of it: each
+    /// planned and its candidates looked up, its posting lists read once
+    /// before. The files are not read.
+    pub trigram_query: Stat,
 }
 
 impl Report {
     /// Each measurement by its key in the budgets file.
-    fn metrics(&self) -> [(&'static str, &Stat); 38] {
+    fn metrics(&self) -> [(&'static str, &Stat); 40] {
         [
             ("first_batch_us", &self.first_batch),
             ("list_getdents_us", &self.list_getdents),
@@ -190,13 +199,15 @@ impl Report {
             ("collate_prefix_us", &self.collate_prefix),
             ("collate_prefix_folded_us", &self.collate_prefix_folded),
             ("folder_whole_us", &self.folder_whole),
+            ("trigram_segment_us", &self.trigram_segment),
+            ("trigram_query_us", &self.trigram_query),
         ]
     }
 }
 
 /// The measurements made in memory or in a scratch folder of their own:
 /// they read no generated tree.
-const OWN_DATA: [&str; 11] = [
+const OWN_DATA: [&str; 13] = [
     "tags_index_learn_us",
     "tags_index_tally_us",
     "tags_index_change_us",
@@ -208,10 +219,12 @@ const OWN_DATA: [&str; 11] = [
     "history_put_folder_us",
     "history_read_us",
     "history_meets_whole_us",
+    "trigram_segment_us",
+    "trigram_query_us",
 ];
 
 /// The measurements of the flat tree alone.
-const FLAT_ONLY: [&str; 17] = [
+const FLAT_ONLY: [&str; 19] = [
     "folder_whole_us",
     "collate_keys_us",
     "collate_keys_folded_us",
@@ -229,6 +242,8 @@ const FLAT_ONLY: [&str; 17] = [
     "history_put_folder_us",
     "history_read_us",
     "history_meets_whole_us",
+    "trigram_segment_us",
+    "trigram_query_us",
 ];
 
 /// The metrics a run measures, by their keys in the budgets file: those
@@ -287,7 +302,7 @@ impl Stat {
     };
 
     /// Min and median of `samples`; `NONE` for no samples.
-    fn of(mut samples: Vec<Duration>) -> Stat {
+    pub(crate) fn of(mut samples: Vec<Duration>) -> Stat {
         samples.sort();
         let us = |d: &Duration| u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
         match (samples.first(), samples.get(samples.len() / 2)) {
@@ -1594,6 +1609,12 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
     let arriving_placed_again = measured(flat && want("arriving_placed_again_us"), || {
         arriving_placed_again(&app, &single, runs)
     });
+    let (trigram_segment, trigram_query) =
+        if flat && (want("trigram_segment_us") || want("trigram_query_us")) {
+            crate::trigram::budgets(runs)
+        } else {
+            (Stat::NONE, Stat::NONE)
+        };
     Report {
         files: profile.file_count(),
         runs,
@@ -1652,6 +1673,8 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
         folder_whole: measured(flat && want("folder_whole_us"), || {
             folder_whole(&single, runs)
         }),
+        trigram_segment,
+        trigram_query,
     }
 }
 

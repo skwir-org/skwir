@@ -133,6 +133,7 @@ skwir-plugin-shrink = { path = "crates/plugins/shrink" }
 skwir-plugin-updates = { path = "crates/plugins/updates" }
 skwir-plugin-skwird = { path = "crates/plugins/skwird" }
 skwir-plugin-index = { path = "crates/plugins/index" }
+skwir-plugin-fulltext = { path = "crates/plugins/fulltext" }
 
 # UI toolkit (ADR-001): Zed's gpui at a commit of its main branch, vendored
 # with skwir's patches (ADR-064, vendor/zed/README.skwir.md). gpui_platform

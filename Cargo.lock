@@ -9470,6 +9470,7 @@ dependencies = [
  "skwir-alloc",
  "skwir-core",
  "skwir-platform",
+ "skwir-plugin-fulltext",
  "skwir-plugin-name-tags",
  "skwir-plugin-query",
  "skwir-plugin-tags",
@@ -9990,6 +9991,20 @@ dependencies = [
  "tempfile",
  "wuff",
  "zeno",
+]
+
+[[package]]
+name = "skwir-plugin-fulltext"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "memchr",
+ "regex",
+ "regex-syntax",
+ "skwir-core",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
