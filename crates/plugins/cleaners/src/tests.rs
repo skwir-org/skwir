@@ -1,0 +1,457 @@
+// Synthetic trees under the tests' own folder (`~/.cache/skwir-tests`, on
+// the home filesystem: a plan applied there trashes into the tests' own
+// XDG data home, `tools/test/isolate-xdg.sh`).
+
+use std::collections::HashSet;
+use std::ffi::OsStr;
+use std::fs::{File, FileTimes};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use skwir_core::app::{App, AppConfig};
+use skwir_core::cancel::CancelToken;
+use skwir_core::command::{Invocation, Outcome};
+use skwir_core::entry::{Value, keys};
+use skwir_core::fields::FieldProvider;
+use skwir_core::op::{Change, Plan};
+use skwir_core::os_path::PathArg;
+use skwir_core::words::Words;
+
+use crate::stale_downloads::{self, Age};
+use crate::walk::Scope;
+use crate::{CleanersPlugin, empty_folders};
+
+const DAY: u64 = 24 * 60 * 60;
+
+fn base() -> tempfile::TempDir {
+    let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
+    std::fs::create_dir_all(&base).unwrap();
+    tempfile::tempdir_in(base).unwrap()
+}
+
+/// A file's BLAKE3, as the index answers it: what the tests' app hashes
+/// with, the index being no dependency of a plugin's.
+struct Blake3;
+
+impl FieldProvider for Blake3 {
+    fn id(&self) -> &'static str {
+        "test-blake3"
+    }
+
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::HASH]
+    }
+
+    fn accepts(&self, _key: &str, _name: &OsStr) -> bool {
+        true
+    }
+
+    fn read(
+        &self,
+        _key: &str,
+        path: &Path,
+        _cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Value>> {
+        let bytes = std::fs::read(path)?;
+        Ok(Some(Value::Text(
+            blake3::hash(&bytes).to_hex().as_str().into(),
+        )))
+    }
+}
+
+/// An app of the test's own with the plugin on, and a provider of hashes
+/// where `hashes`.
+fn app(dir: &Path, hashes: bool) -> Arc<App> {
+    let app = App::new(AppConfig::ephemeral(dir.join("app"))).unwrap();
+    if hashes {
+        app.fields.register("test", Arc::new(Blake3));
+    }
+    app.plugins.add(Arc::new(CleanersPlugin::default()), &app);
+    app
+}
+
+fn scope(app: &App) -> Scope {
+    Scope {
+        left_out: app.left_out(),
+        privacy: app.privacy(),
+    }
+}
+
+/// `path` given `days` ago as both its times (a time set alone reads as a
+/// write to inotify, AGENTS.md).
+fn dated(path: &Path, days_ago: i64) {
+    let now = SystemTime::now();
+    let shift = Duration::from_secs(days_ago.unsigned_abs() * DAY);
+    let at = if days_ago >= 0 {
+        now - shift
+    } else {
+        now + shift
+    };
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(FileTimes::new().set_accessed(at).set_modified(at))
+        .unwrap();
+}
+
+/// A file of `bytes` at `path`, its folders made, modified `days_ago`.
+fn file(path: &Path, bytes: &[u8], days_ago: i64) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+    dated(path, days_ago);
+}
+
+fn folder(path: &Path) {
+    std::fs::create_dir_all(path).unwrap();
+}
+
+fn plan(app: &App, name: &str, root: &Path) -> anyhow::Result<Plan> {
+    let args = serde_json::json!({ "root": PathArg::from(root) });
+    match app.dispatch(&Invocation::with_args(name, &args))? {
+        Outcome::Plan(plan) => Ok(plan),
+        other => panic!("{name}: no plan but {other:?}"),
+    }
+}
+
+/// The paths a plan's steps put in the trash; a step that is not a trash
+/// fails the test.
+fn trashed(plan: &Plan) -> Vec<PathBuf> {
+    plan.steps
+        .iter()
+        .map(|step| match step.describe() {
+            Change::Trash { path } => path,
+            other => panic!("not a trash: {other:?}"),
+        })
+        .collect()
+}
+
+fn under(root: &Path, names: &[&str]) -> Vec<PathBuf> {
+    names.iter().map(|name| root.join(name)).collect()
+}
+
+fn english(words: Option<&Words>) -> String {
+    words.map(Words::english).unwrap_or_default()
+}
+
+/// Two groups of copies, the oldest of each kept, a tie by the shortest
+/// path; a file's hard link is no copy of it, and where the file is a copy
+/// every name of it goes; empty files, links, a private folder and one the
+/// exclusions keep from searches are left out.
+#[cfg(unix)]
+#[test]
+fn duplicates_keep_the_oldest_copy_and_trash_the_others_hard_links_one_file() {
+    let tmp = base();
+    let root = tmp.path().join("dupes ‘root’");
+    let photo = b"the bytes of a photo, the same in every copy";
+    file(&root.join("it's a photo.jpg"), photo, 300);
+    file(&root.join("copies/it's a photo (copy).jpg"), photo, 10);
+    file(&root.join("copies/“quoted” café/ün photo.jpg"), photo, 5);
+    folder(&root.join("links"));
+    std::fs::hard_link(
+        root.join("it's a photo.jpg"),
+        root.join("links/same file.jpg"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        root.join("it's a photo.jpg"),
+        root.join("link to photo.jpg"),
+    )
+    .unwrap();
+    // Modified at the same moment: the shorter path is kept.
+    file(&root.join("notes/a b.txt"), b"notes, twice", 20);
+    file(&root.join("notes/deep/a b.txt"), b"notes, twice", 20);
+    // The same size, other bytes.
+    file(&root.join("notes/other.txt"), b"notes, other", 50);
+    file(&root.join("empty one"), b"", 3);
+    file(&root.join("empty two"), b"", 4);
+    // One file of two names, no copy elsewhere.
+    file(&root.join("solo.bin"), b"alone", 7);
+    std::fs::hard_link(root.join("solo.bin"), root.join("solo link.bin")).unwrap();
+    // A copy of two names: both go.
+    file(&root.join("old.dat"), b"data", 100);
+    file(&root.join("new.dat"), b"data", 1);
+    std::fs::hard_link(root.join("new.dat"), root.join("new link.dat")).unwrap();
+    // Never looked in.
+    file(&root.join("private stuff/.private"), b"", 3);
+    file(&root.join("private stuff/photo.jpg"), photo, 1);
+    file(&root.join(".cache/photo.jpg"), photo, 1);
+    let app = app(tmp.path(), true);
+
+    let plan = plan(&app, "cleaners.duplicates", &root).unwrap();
+    let mut got = trashed(&plan);
+    got.sort();
+    let mut expected = under(
+        &root,
+        &[
+            "copies/it's a photo (copy).jpg",
+            "copies/“quoted” café/ün photo.jpg",
+            "notes/deep/a b.txt",
+            "new.dat",
+            "new link.dat",
+        ],
+    );
+    expected.sort();
+    assert_eq!(got, expected);
+    assert_eq!(plan.title.english(), "move 5 duplicate copies to the trash");
+    let note = english(plan.note.as_ref());
+    assert!(note.contains("it's a photo.jpg"), "{note}");
+    assert!(note.contains("old.dat"), "{note}");
+    assert!(note.contains("2 empty files are left out"), "{note}");
+    assert!(!note.contains("could not be read"), "{note}");
+    // Each step names the file by its identity, as stat-ed.
+    let data = plan.to_data();
+    assert!(
+        data.steps.iter().all(|step| step.kind == "trash"),
+        "{:?}",
+        data.steps
+    );
+}
+
+/// Where nothing reads a file's hash, nothing is taken for a copy: the
+/// error says how many files could not be compared.
+#[test]
+fn without_hashes_no_file_is_a_duplicate_and_the_error_says_why() {
+    let tmp = base();
+    let root = tmp.path().join("no hashes");
+    file(&root.join("a.txt"), b"same", 9);
+    file(&root.join("b.txt"), b"same", 8);
+    let app = app(tmp.path(), false);
+    let error = plan(&app, "cleaners.duplicates", &root).unwrap_err();
+    let said = Words::of_error(error).english();
+    assert!(
+        said.contains("2 files whose size others have could not be read"),
+        "{said}"
+    );
+}
+
+/// Two names of one file are no duplicates.
+#[cfg(unix)]
+#[test]
+fn hard_links_alone_are_no_duplicates() {
+    let tmp = base();
+    let root = tmp.path().join("one file");
+    file(&root.join("it's here.txt"), b"one file", 2);
+    std::fs::hard_link(root.join("it's here.txt"), root.join("and here.txt")).unwrap();
+    let app = app(tmp.path(), true);
+    let error = plan(&app, "cleaners.duplicates", &root).unwrap_err();
+    let said = Words::of_error(error).english();
+    assert!(said.contains("no duplicates below"), "{said}");
+}
+
+/// A root given relative, a private one or one in a trash is refused
+/// before anything is read below it.
+#[test]
+fn a_root_relative_private_or_in_a_trash_is_refused() {
+    let tmp = base();
+    let app = app(tmp.path(), true);
+    assert!(plan(&app, "cleaners.duplicates", Path::new("relative/folder")).is_err());
+    let private = tmp.path().join("keys ‘kept’");
+    file(&private.join(".private"), b"", 1);
+    file(&private.join("a"), b"x", 1);
+    file(&private.join("b"), b"x", 1);
+    let said = Words::of_error(plan(&app, "cleaners.duplicates", &private).unwrap_err()).english();
+    assert!(said.contains("is private"), "{said}");
+    let said =
+        Words::of_error(plan(&app, "cleaners.empty_folders", &private).unwrap_err()).english();
+    assert!(said.contains("is private"), "{said}");
+    // A volume's trash, by its path alone: nothing is put in it.
+    let trashed = tmp.path().join(".Trash-1000/files/old ‘thing’");
+    folder(&trashed.join("empty"));
+    let said =
+        Words::of_error(plan(&app, "cleaners.empty_folders", &trashed).unwrap_err()).english();
+    assert!(said.contains("is in the trash"), "{said}");
+}
+
+/// The plan applied puts the copies in the trash and keeps the oldest;
+/// undone, the tree is as it was.
+#[cfg(target_os = "linux")]
+#[test]
+fn duplicates_trashed_come_back_with_undo() {
+    let tmp = base();
+    let root = tmp.path().join("undo ‘them’");
+    file(&root.join("kept café.txt"), b"twice over", 30);
+    file(&root.join("sub/copy “one”.txt"), b"twice over", 2);
+    let app = app(tmp.path(), true);
+    let plan = plan(&app, "cleaners.duplicates", &root).unwrap();
+    assert_eq!(trashed(&plan), under(&root, &["sub/copy “one”.txt"]));
+    let cancel = CancelToken::new();
+    let done = app.executor.execute_blocking(&plan, &cancel);
+    assert_eq!(done.applied, 1, "{:?}", done.error);
+    assert!(!root.join("sub/copy “one”.txt").exists());
+    assert_eq!(
+        std::fs::read(root.join("kept café.txt")).unwrap(),
+        b"twice over"
+    );
+    let undone = app.executor.undo_blocking(&cancel).expect("an undo");
+    assert!(undone.error.is_none(), "{:?}", undone.error);
+    assert_eq!(
+        std::fs::read(root.join("sub/copy “one”.txt")).unwrap(),
+        b"twice over"
+    );
+}
+
+/// The outermost folder of each empty branch is taken, hidden folders
+/// alike; a folder holding a hidden file, a link, a file or a folder a
+/// walk does not enter is kept, with every folder above it.
+#[cfg(unix)]
+#[test]
+fn empty_folders_take_the_outermost_and_keep_what_holds_anything() {
+    let tmp = base();
+    let root = tmp.path().join("empties ‘root’");
+    folder(&root.join("a/b/c"));
+    file(&root.join("keep/.hidden"), b"", 1);
+    folder(&root.join("keep2/sub"));
+    file(&root.join("keep2/file.txt"), b"x", 1);
+    folder(&root.join("it's “empty” café"));
+    folder(&root.join("nested/.x"));
+    folder(&root.join("nested/y"));
+    folder(&root.join("with link"));
+    std::os::unix::fs::symlink(root.join("nowhere"), root.join("with link/link")).unwrap();
+    // What the exclusions keep from searches is not looked in.
+    folder(&root.join("excluded/.cache"));
+    let app = app(tmp.path(), false);
+
+    let plan = plan(&app, "cleaners.empty_folders", &root).unwrap();
+    assert_eq!(
+        trashed(&plan),
+        under(&root, &["a", "it's “empty” café", "keep2/sub", "nested"])
+    );
+    assert_eq!(plan.title.english(), "move 4 empty folders to the trash");
+    let note = english(plan.note.as_ref());
+    assert!(
+        note.contains("4 empty folders within them go with them"),
+        "{note}"
+    );
+}
+
+/// The root is never taken, however empty: what it holds is.
+#[test]
+fn the_root_is_never_taken() {
+    let tmp = base();
+    let app = app(tmp.path(), false);
+    let root = tmp.path().join("only ‘one’");
+    folder(&root.join("only/inner"));
+    let plan = plan(&app, "cleaners.empty_folders", &root).unwrap();
+    assert_eq!(trashed(&plan), under(&root, &["only"]));
+    let bare = tmp.path().join("bare");
+    folder(&bare);
+    let said = Words::of_error(plan_err(&app, &bare)).english();
+    assert!(said.contains("no empty folders below"), "{said}");
+}
+
+fn plan_err(app: &App, root: &Path) -> anyhow::Error {
+    plan(app, "cleaners.empty_folders", root).unwrap_err()
+}
+
+/// A place (the desktop's Templates, a bookmark) stays however empty, and
+/// so does the folder holding it.
+#[test]
+fn places_stay_however_empty() {
+    let tmp = base();
+    let app = app(tmp.path(), false);
+    let root = tmp.path().join("home ‘like’");
+    folder(&root.join("Templates"));
+    folder(&root.join("parent/Public"));
+    folder(&root.join("Old stuff"));
+    let kept: HashSet<PathBuf> = [root.join("Templates"), root.join("parent/Public")].into();
+    let plan = empty_folders::plan(&scope(&app), &root, &kept, &CancelToken::new()).unwrap();
+    assert_eq!(trashed(&plan), under(&root, &["Old stuff"]));
+    let note = english(plan.note.as_ref());
+    assert!(
+        note.contains("2 folders of your desktop's own or bookmarked are kept"),
+        "{note}"
+    );
+}
+
+/// Files older than the age asked are taken, below the folder too; a
+/// younger one stays, one dated in the future is left out and said, a
+/// link stays.
+#[test]
+fn stale_downloads_take_what_lay_there_longer_than_asked() {
+    let tmp = base();
+    let downloads = tmp.path().join("Downloads ‘x’");
+    file(&downloads.join("old ‘report’.pdf"), b"report", 100);
+    file(&downloads.join("fresh café.txt"), b"fresh", 10);
+    file(&downloads.join("sub/older “x”.zip"), b"zip", 200);
+    file(&downloads.join("future.txt"), b"later", -30);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        downloads.join("old ‘report’.pdf"),
+        downloads.join("a link to it"),
+    )
+    .unwrap();
+    let app = app(tmp.path(), false);
+    let cancel = CancelToken::new();
+    let now = SystemTime::now();
+
+    let plan = stale_downloads::plan(&scope(&app), &downloads, 90, now, &cancel).unwrap();
+    assert_eq!(
+        trashed(&plan),
+        under(&downloads, &["old ‘report’.pdf", "sub/older “x”.zip"])
+    );
+    assert_eq!(plan.title.english(), "move 2 old downloads to the trash");
+    let note = english(plan.note.as_ref());
+    assert!(note.contains("more than 90 days"), "{note}");
+    assert!(
+        note.contains("1 file being written, or dated in the future"),
+        "{note}"
+    );
+
+    let plan = stale_downloads::plan(&scope(&app), &downloads, 5, now, &cancel).unwrap();
+    assert_eq!(
+        trashed(&plan),
+        under(
+            &downloads,
+            &["fresh café.txt", "old ‘report’.pdf", "sub/older “x”.zip"]
+        )
+    );
+
+    let said = Words::of_error(
+        stale_downloads::plan(&scope(&app), &downloads, 365, now, &cancel).unwrap_err(),
+    )
+    .english();
+    assert!(said.contains("older than 365 days"), "{said}");
+}
+
+/// A file being written or modified after now is never taken; the age is
+/// a duration, taken past it.
+#[test]
+fn an_age_is_a_duration_and_what_is_written_is_never_taken() {
+    let now = SystemTime::now();
+    let day = Duration::from_secs(DAY);
+    let at = |days: u32| now - day * days;
+    assert_eq!(
+        stale_downloads::age(at(91), false, now, day * 90),
+        Age::Taken
+    );
+    assert_eq!(
+        stale_downloads::age(at(90), false, now, day * 90),
+        Age::Young
+    );
+    assert_eq!(
+        stale_downloads::age(at(10), false, now, day * 90),
+        Age::Young
+    );
+    assert_eq!(
+        stale_downloads::age(at(400), true, now, day * 90),
+        Age::Unsure
+    );
+    assert_eq!(
+        stale_downloads::age(now + day, false, now, day * 90),
+        Age::Unsure
+    );
+}
+
+/// An age of no days is refused before anything is read.
+#[test]
+fn an_age_of_no_days_is_refused() {
+    let tmp = base();
+    let app = app(tmp.path(), false);
+    let args = serde_json::json!({ "older_than_days": 0 });
+    let error = app
+        .dispatch(&Invocation::with_args("cleaners.stale_downloads", &args))
+        .unwrap_err();
+    assert!(Words::of_error(error).english().contains("at least 1"));
+}

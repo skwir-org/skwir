@@ -1,0 +1,215 @@
+//! `cleaners.empty_folders {root?, pane?}`: folders below a folder that
+//! hold nothing at all, or only folders that hold nothing themselves, put
+//! in the trash (ADR-095, 7).
+//!
+//! A folder holding anything else is kept, and every folder above it: a
+//! file, a link, a pipe, a hidden file, a name the exclusions or the
+//! privacy keep a walk from (what it holds is not known), a folder that
+//! could not be listed. A hidden folder is a folder: empty, it is taken
+//! like any other. What is taken is the outermost empty folder of each
+//! branch (`a` for an empty `a/b/c`, one step whose trash holds the rest),
+//! never the root itself, never a folder on another volume than the root's
+//! (one mounted below it, whose mount point `builtin::mounted_there` would
+//! refuse to trash, and what is on it), never one of the user's own folders
+//! (the desktop's Music, Templates…, which are empty often and are places)
+//! nor a bookmark.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use schemars::JsonSchema;
+use serde::Deserialize;
+use skwir_core::app::App;
+use skwir_core::cancel::CancelToken;
+use skwir_core::command::Topic;
+use skwir_core::entry::FileId;
+use skwir_core::op::{EntryRef, Operation, Plan, Trash};
+use skwir_core::os_path::PathArg;
+use skwir_core::words;
+use skwir_core::words::Words;
+use skwir_core::workspace::PaneId;
+
+use crate::walk::{self, Met, Scope};
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct Args {
+    /// The folder looked through, with everything below it (never put in
+    /// the trash itself); the pane's folder when omitted.
+    #[serde(default)]
+    root: Option<PathArg>,
+    /// The pane whose folder is looked through when `root` is omitted; the
+    /// active pane when omitted.
+    #[serde(default)]
+    pane: Option<PaneId>,
+}
+
+pub(crate) fn register(app: &App, lifetime: &CancelToken) {
+    let lifetime = lifetime.clone();
+    app.commands
+        .register::<Args, _>(
+            crate::ID,
+            Topic::Files,
+            "cleaners.empty_folders",
+            words!(
+                cleaners_empty_folders = "Find empty folders to trash",
+                note = "A command's title (the palette, F1's list): look below a folder for folders that hold nothing, and offer to put them in the trash."
+            ),
+            words!(
+                cleaners_empty_folders_description = "Folders below a folder that hold nothing at all, not even a hidden file, or only empty folders, put in the trash, the outermost of each (plan, reviewed). The folder itself, the desktop's own folders and bookmarks are kept",
+                note = "What the command Find empty folders to trash does, read by agents and in F1's list of actions."
+            ),
+            move |args, app| {
+                let root = crate::root_of(app, args.root, args.pane)?;
+                let scope = Scope {
+                    left_out: app.left_out(),
+                    privacy: app.privacy(),
+                };
+                crate::planned(
+                    app,
+                    &lifetime,
+                    Box::new(move || Ok(root)),
+                    Box::new(move |root, cancel| plan(&scope, root, &places(), cancel)),
+                )
+            },
+        )
+        .plans();
+}
+
+/// The folders a person goes to by name, which stay however empty: the
+/// desktop's own (`places::user_dirs`: Music, Templates, Public…) and the
+/// bookmarks. Reads their lists (on a worker).
+fn places() -> HashSet<PathBuf> {
+    skwir_platform::places::user_dirs()
+        .into_iter()
+        .map(|dir| dir.path)
+        .chain(
+            skwir_platform::places::bookmarks()
+                .into_iter()
+                .map(|bookmark| bookmark.path),
+        )
+        .collect()
+}
+
+/// A folder the walk entered.
+struct Folder {
+    path: PathBuf,
+    parent: Option<usize>,
+    file: Option<FileId>,
+    /// Whether it holds anything but empty folders, or must stay.
+    holds: bool,
+}
+
+/// The plan of the empty folders below `root`, `kept` staying however
+/// empty. In `root`'s lane.
+///
+/// # Errors
+/// When the walk fails, or nothing is empty.
+pub(crate) fn plan(
+    scope: &Scope,
+    root: &Path,
+    kept: &HashSet<PathBuf>,
+    cancel: &CancelToken,
+) -> anyhow::Result<Plan> {
+    let mut folders: Vec<Folder> = Vec::new();
+    let mut device = None;
+    let mut kept_places = 0;
+    walk::walk(scope, root, false, cancel, &mut |met| match met {
+        Met::Folder { parent, path, dir } => {
+            let here = dir.device().ok();
+            let root_device = *device.get_or_insert(here);
+            // Another volume mounted here: never trashed whole.
+            let mounted = here.is_none() || here != root_device;
+            let place = parent.is_some() && kept.contains(path);
+            kept_places += usize::from(place);
+            folders.push(Folder {
+                path: path.to_owned(),
+                parent,
+                file: dir.identity().ok(),
+                holds: mounted || place,
+            });
+        }
+        Met::Other { parent } => folders[parent].holds = true,
+        Met::File { .. } => {}
+    })?;
+    // A folder is entered after the one holding it: from the last, each
+    // folder that holds something says so to the one above it.
+    for index in (0..folders.len()).rev() {
+        if folders[index].holds
+            && let Some(parent) = folders[index].parent
+        {
+            folders[parent].holds = true;
+        }
+    }
+    // The outermost empty folders: each one the root holds, or one held
+    // by a folder that holds something. The others empty go with them.
+    let mut taken: Vec<(&Path, FileId)> = Vec::new();
+    let mut within = 0;
+    for folder in &folders {
+        let Some(parent) = folder.parent.map(|parent| &folders[parent]) else {
+            continue;
+        };
+        if folder.holds {
+            continue;
+        }
+        if parent.parent.is_some() && !parent.holds {
+            within += 1;
+        } else if let Some(file) = folder.file {
+            taken.push((folder.path.as_path(), file));
+        }
+    }
+    taken.sort_unstable_by_key(|(path, _)| *path);
+    anyhow::ensure!(
+        !taken.is_empty(),
+        words!(
+            cleaners_empty_none = "no empty folders below { $root }",
+            root = root,
+            note =
+                "An error: a search for empty folders found none. root: the folder looked through."
+        )
+    );
+    let mut sentences = Vec::new();
+    if within > 0 {
+        sentences.push(words!(
+            cleaners_empty_within = "{ $count ->
+                [one] { $count } empty folder within them goes with them.
+               *[other] { $count } empty folders within them go with them.
+            }",
+            count = within,
+            note = "Said in the review of a plan putting empty folders in the trash: folders holding only empty folders are taken whole, with those."
+        ));
+    }
+    if kept_places > 0 {
+        sentences.push(words!(
+            cleaners_empty_places = "{ $count ->
+                [one] { $count } folder of your desktop's own or bookmarked is kept, however empty.
+               *[other] { $count } folders of your desktop's own or bookmarked are kept, however empty.
+            }",
+            count = kept_places,
+            note = "Said in the review of a plan putting empty folders in the trash: the desktop's folders (Music, Templates, Public…) and bookmarked folders are never taken."
+        ));
+    }
+    let steps: Vec<Box<dyn Operation>> = taken
+        .iter()
+        .map(|(path, file)| {
+            Box::new(Trash {
+                entry: EntryRef::new(*file, path.to_path_buf()).with_only_name(true),
+            }) as Box<dyn Operation>
+        })
+        .collect();
+    let plan = Plan::with_steps(title(steps.len()), steps);
+    Ok(match crate::note_of(sentences) {
+        Some(note) => plan.with_note(note),
+        None => plan,
+    })
+}
+
+fn title(count: usize) -> Words {
+    words!(
+        cleaners_empty_title = "{ $count ->
+            [one] move { $count } empty folder to the trash
+           *[other] move { $count } empty folders to the trash
+        }",
+        count = count,
+        note = "An action's title: putting folders that hold nothing in the trash. Begins in lower case: said inside other words too (undo move 3 empty folders to the trash)."
+    )
+}

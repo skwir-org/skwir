@@ -9383,6 +9383,7 @@ dependencies = [
  "skwir-plugin-books",
  "skwir-plugin-checksums",
  "skwir-plugin-circuits",
+ "skwir-plugin-cleaners",
  "skwir-plugin-comics",
  "skwir-plugin-control",
  "skwir-plugin-custom-actions",
@@ -9873,6 +9874,22 @@ dependencies = [
  "skwir-core",
  "skwir-platform",
  "tempfile",
+]
+
+[[package]]
+name = "skwir-plugin-cleaners"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "parking_lot 0.12.5",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
