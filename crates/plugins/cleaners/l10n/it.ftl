@@ -1,0 +1,136 @@
+# Italian catalog of skwir-plugin-cleaners, drafted by a model from en.ftl (ADR-139, docs/glossary-it.md): every message is a draft until reviewed.
+
+# draft
+cleaners_cancelled = interrotto prima della fine
+
+# draft
+cleaners_duplicates = Trova i duplicati da spostare nel cestino
+
+# draft
+cleaners_duplicates_description = I file sotto una cartella con lo stesso contenuto (in base al loro hash): di ciascuno viene conservata la copia più vecchia, le altre vengono spostate nel cestino (piano, da esaminare). I collegamenti fisici sono un solo file, mai duplicati; i file vuoti vengono tralasciati
+
+# draft
+cleaners_duplicates_empty = { $count ->
+        [one] { $count } file vuoto viene tralasciato: tutti i file vuoti sono uguali.
+       *[other] { $count } file vuoti vengono tralasciati: tutti i file vuoti sono uguali.
+    }
+
+# draft
+cleaners_duplicates_kept = { $groups ->
+        [one] Viene conservata la copia modificata per prima: { $kept }.
+       *[other] Di ogni gruppo di copie viene conservata quella modificata per prima: { $kept }.
+    }
+
+# draft
+cleaners_duplicates_none = nessun duplicato sotto { $root }
+
+# draft
+cleaners_duplicates_none_unread = { $count ->
+        [one] nessun duplicato sotto { $root }; { $count } file con la stessa dimensione di un altro non è leggibile
+       *[other] nessun duplicato sotto { $root }; { $count } file con la stessa dimensione di altri non sono leggibili
+    }
+
+# draft
+cleaners_duplicates_title = { $count ->
+        [one] sposta { $count } copia duplicata nel cestino
+       *[other] sposta { $count } copie duplicate nel cestino
+    }
+
+# draft
+cleaners_duplicates_unread = { $count ->
+        [one] { $count } file con la stessa dimensione di un altro non è leggibile e viene tralasciato.
+       *[other] { $count } file con la stessa dimensione di altri non sono leggibili e vengono tralasciati.
+    }
+
+# draft
+cleaners_empty_folders = Trova le cartelle vuote da spostare nel cestino
+
+# draft
+cleaners_empty_folders_description = Le cartelle sotto una cartella che non contengono nulla, nemmeno un file nascosto, o solo cartelle vuote, spostate nel cestino, la più esterna di ciascun gruppo (piano, da esaminare). La cartella stessa, le cartelle standard del desktop e i segnalibri vengono conservati
+
+# draft
+cleaners_empty_none = nessuna cartella vuota sotto { $root }
+
+# draft
+cleaners_empty_places = { $count ->
+        [one] { $count } cartella standard del desktop o tra i segnalibri viene conservata, per quanto vuota.
+       *[other] { $count } cartelle standard del desktop o tra i segnalibri vengono conservate, per quanto vuote.
+    }
+
+# draft
+cleaners_empty_title = { $count ->
+        [one] sposta { $count } cartella vuota nel cestino
+       *[other] sposta { $count } cartelle vuote nel cestino
+    }
+
+# draft
+cleaners_empty_within = { $count ->
+        [one] { $count } cartella vuota al loro interno va con loro.
+       *[other] { $count } cartelle vuote al loro interno vanno con loro.
+    }
+
+# draft
+cleaners_in_trash = { $folder } è nel cestino
+
+# draft
+cleaners_more = { $count ->
+        [one] { $count } altro
+       *[other] { $count } altri
+    }
+
+# draft
+cleaners_no_downloads = non c’è una cartella Scaricati
+
+# draft
+cleaners_no_trash_there = { $folder } è in una cartella di rete montata da un programma, che non ha un cestino: ciò che uno strumento di pulizia trova va nel cestino
+
+# draft
+cleaners_note_three = { $first } { $second } { $third }
+
+# draft
+cleaners_note_two = { $first } { $second }
+
+# draft
+cleaners_plugin_description = Trova file duplicati, cartelle vuote e vecchi download, e propone di spostarli nel cestino: esamini ciò che ha trovato prima che qualcosa venga spostato
+
+# draft
+cleaners_plugin_title = Strumenti di pulizia
+
+# draft
+cleaners_root_not_read = non è stato possibile leggere { $folder }: { $error }
+
+# draft
+cleaners_root_private = { $root } è privata: niente al suo interno viene esaminato
+
+# draft
+cleaners_stale_downloads = Trova i vecchi download da spostare nel cestino
+
+# draft
+cleaners_stale_downloads_description = I file nella tua cartella Scaricati, e nelle sue sottocartelle, non modificati da 90 giorni (o dai giorni indicati, di 24 ore ciascuno), spostati nel cestino (piano, da esaminare). Un download ancora in scrittura non viene mai preso
+
+# draft
+cleaners_stale_no_days = older_than_days deve essere almeno 1
+
+# draft
+cleaners_stale_none = { $days ->
+        [one] niente in { $folder } è più vecchio di un giorno
+       *[other] niente in { $folder } è più vecchio di { $days } giorni
+    }
+
+# draft
+cleaners_stale_note = { $days ->
+        [one] I file in { $folder } non modificati da più di un giorno di 24 ore.
+       *[other] I file in { $folder } non modificati da più di { $days } giorni di 24 ore.
+    }
+
+# draft
+cleaners_stale_title = { $count ->
+        [one] sposta { $count } vecchio download nel cestino
+       *[other] sposta { $count } vecchi download nel cestino
+    }
+
+# draft
+cleaners_stale_unsure = { $count ->
+        [one] { $count } file in scrittura, o con una data nel futuro, viene tralasciato.
+       *[other] { $count } file in scrittura, o con una data nel futuro, vengono tralasciati.
+    }

@@ -88,6 +88,9 @@ query_complete_description = { $shape }：以 `caret`（按字节计；省略时
 query_contains_placeholder = 文件包含的文本
 
 # draft
+query_contents_index = 内容索引
+
+# draft
 query_custom = 自定义…
 
 # draft

@@ -917,3 +917,12 @@ service_entry_journal = { $error }（journalctl --user -u { $unit } 会说明原
 
 # draft
 service_entry_no_user = Windows 未说明当前用户是谁（USERNAME）
+
+# draft
+service_entry_no_systemd = 没有 systemd（缺少 systemctl）
+
+# draft
+service_entry_not_yet = { $system } 上尚不支持通过系统的服务管理器运行程序
+
+# draft
+service_entry_read_only = { $file } 为只读；请在管理它的地方修改

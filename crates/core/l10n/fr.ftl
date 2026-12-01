@@ -2777,6 +2777,9 @@ settings_section_code = Code
 settings_section_commands = Commandes
 
 # draft
+settings_section_contents_index = Index des contenus
+
+# draft
 settings_section_documents = Documents
 
 # draft

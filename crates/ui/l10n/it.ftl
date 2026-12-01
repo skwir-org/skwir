@@ -7909,7 +7909,7 @@ settings_intro_exclusions_no_index = I file e le cartelle che Skwir lascia fuori
 settings_intro_general = La lingua che parla Skwir, cosa fa all’avvio e con le cartelle che altri programmi aprono, con le schede, la divisione e l’indirizzo, con ciò che trascini e rilasci, e mentre un’operazione è in corso. Le modifiche hanno effetto man mano che le fai.
 
 # draft
-settings_intro_index = Ciò che rende veloci le ricerche: un indice che dice quali file hanno un dato nome, dove dimostra di essere aggiornato, e quali cartelle tiene aggiornate man mano che cambiano. Dove nessun indice risponde, una ricerca guarda in ogni cartella.
+settings_intro_index_contents = Ciò che rende veloci le ricerche: un indice dei nomi, che dice quali file hanno un dato nome, e un indice dei contenuti, che dice quali file contengono una parola, ciascuno dove dimostra di essere aggiornato. Dove nessun indice risponde, una ricerca guarda in ogni cartella.
 
 # draft
 settings_intro_keyboard = Ogni azione e i suoi tasti, raggruppati per dove funzionano. Fai clic su un tasto per cambiarlo, o su + per aggiungerne uno: i tuoi sostituiscono quelli di Skwir sugli stessi tasti in quel contesto.

@@ -184,7 +184,7 @@ skwird_volume_answer_description = La risposta alla domanda posta una volta quan
 skwird_volume_as_of = Indicizzata, aggiornata al { $when }, in verifica
 
 # draft
-skwird_volume_ask = Indicizzare i nomi su { $label } perché le ricerche li trovino subito? L’indice resta su questo computer, mai sull’unità.
+skwird_volume_ask_contents = Indicizzare { $label } perché le ricerche ne trovino subito i file, e ciò che contengono se l’indicizzazione in background è attiva? L’indice resta su questo computer, mai sull’unità.
 
 # draft
 skwird_volume_away = Non collegata

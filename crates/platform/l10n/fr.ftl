@@ -940,3 +940,12 @@ service_entry_journal = { $error } (journalctl --user -u { $unit } dit pourquoi)
 
 # draft
 service_entry_no_user = Windows ne dit pas qui est l’utilisateur (USERNAME)
+
+# draft
+service_entry_no_systemd = systemd est absent (pas de systemctl)
+
+# draft
+service_entry_not_yet = Le lancement d’un programme par le gestionnaire de services du système n’est pas encore disponible sous { $system }
+
+# draft
+service_entry_read_only = { $file } est en lecture seule ; modifiez-le là où il est géré

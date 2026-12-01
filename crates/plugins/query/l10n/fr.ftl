@@ -88,6 +88,9 @@ query_complete_description = { $shape } : ce qui peut prolonger le terme qui fi
 query_contains_placeholder = Texte que contiennent les fichiers
 
 # draft
+query_contents_index = l’index des contenus
+
+# draft
 query_custom = Personnalisé…
 
 # draft
