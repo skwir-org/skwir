@@ -2638,7 +2638,7 @@ SOFTWARE.
 ------------------------------------------------------------------------
 MIT License (MIT)
 
-Used by: md-5 0.11.0, sha2 0.11.2
+Used by: md-5 0.11.0, sha2 0.11.3
 
 Copyright (c) 2016-2026 The RustCrypto Project Developers
 Copyright (c) 2016 Artyom Pavlov
