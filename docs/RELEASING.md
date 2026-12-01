@@ -12,7 +12,10 @@ workers, check performance or build packages.
    `tools/package/aur/PKGBUILD` and `tools/package/aur/skwir-bin/PKGBUILD`
    (`skwir-git` names its own), the AppStream release version and date
    in `tools/package/linux/org.skwir.skwir.metainfo.xml`, and the file
-   names in `README.md`'s install commands. Then run `cargo update
+   names in `README.md`'s install commands. Then run
+   `python3 tools/package/packages.py pin`, which writes that version into
+   the relations skwir's Debian and Fedora packages have with each other
+   (`crates/skwir/Cargo.toml`; the PKGBUILDs say `$pkgver`), and `cargo update
    --workspace`, which writes the workspace's crates into `Cargo.lock` at
    that version and changes nothing else (the packages build `--locked`),
    and `just package-aur`, which makes each `.SRCINFO` again from its

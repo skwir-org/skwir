@@ -11,7 +11,8 @@ that removes nothing takes them along; Fedora's packages conflict with
 the skwir whose files they took; `skwir-git`'s words name its packages.
 Amended 2026-12-01 (the user's decisions on the review's design calls):
 what a format GStreamer lacks names the sets, and `skwir-full`, only
-where one of them is missing.
+where one of them is missing; skwir's packages ask each other at their
+own version.
 
 ## Context
 
@@ -256,7 +257,7 @@ features.
     - **Unversioned dependencies** between skwir's packages, as
       `skwir-media`'s on `skwir` were: cargo-deb has no way to put the
       version in one. A helper from another build is refused by its
-      `--build` all the same. The packages merged away are taken out by
+      `--build` all the same. (Versioned since 2026-12-01, below.) The packages merged away are taken out by
       the versions before the split: Debian's `Replaces` and `Breaks`
       `(<< 0.7.3~)` (every package holding a file `skwir` held, and
       `skwir-documents` for `skwir-djvulibre`, `skwir-mermaid` and
@@ -380,3 +381,24 @@ features.
     they say only what is missing, which no set installed here has; the
     probe saying nothing of them, the sets are named. A carried
     GStreamer names none, as before.
+  - **Skwir's packages ask each other at their own version, amended
+    2026-12-01** (the user's decision on the review's PK-6). Unversioned,
+    a partial update (`apt install --only-upgrade skwir-media`, `dnf
+    upgrade skwir-media`, one `.deb` of a later release installed by
+    hand) put one build's helpers beside another's program, which skwir
+    tells apart only once a call fails. Every relation of one of skwir's
+    packages to another (a helper's package to `skwir-minimal` and
+    `skwir-print`, a tier to its packages, a merged package to
+    `skwir-documents`) carries the version:
+    - Arch: `skwir-minimal=$pkgver`, which makepkg fills; `skwir-git`'s
+      and `skwir-bin`'s alike, with their names.
+    - Debian: `skwir-minimal (>= V-1), skwir-minimal (<< V-1.~)`, the
+      version and the revision `deb.sh` gives. One literal serves Debian
+      and Ubuntu, whose revision adds `ubuntu24.04` to it (`1ubuntu24.04`
+      sorts between `1` and `1.~`); a revision `2` is outside it.
+    - Fedora: `= V-1`, the version and cargo-generate-rpm's release.
+    Neither cargo-deb nor cargo-generate-rpm puts the package's own
+    version in a relation, so the version bump writes it
+    (`tools/package/packages.py pin`, RELEASING's step 1) and
+    test_packages.py holds every such relation, in the three formats, to
+    the workspace's version.

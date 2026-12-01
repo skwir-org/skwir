@@ -36,7 +36,8 @@ skwir-mupdf-worker          skwir-mupdf          withMupdf
 #
 # What a package needs of skwir's others beside skwir-minimal, which every
 # one needs: the print helper serves Documents (printing) and Tools
-# (Smaller copies).
+# (Smaller copies). Each asks them, and a tier its packages, at its own
+# version (`packages.py pin`, ADR-041 amended 2026-12-01).
 needs skwir-documents       skwir-print
 needs skwir-tools           skwir-print
 #

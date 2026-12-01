@@ -79,8 +79,8 @@ pkgname = skwir-documents-bin
 	license = BSD-3-Clause
 	license = GPL-3.0-only
 	license = OFL-1.1
-	depends = skwir-minimal-bin
-	depends = skwir-print-bin
+	depends = skwir-minimal-bin=0.8.0
+	depends = skwir-print-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	depends = djvulibre
@@ -93,7 +93,7 @@ pkgname = skwir-documents-bin
 
 pkgname = skwir-media-bin
 	pkgdesc = skwir's audio and video player, through GStreamer
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	depends = gstreamer
@@ -110,7 +110,7 @@ pkgname = skwir-maps-models-bin
 	pkgdesc = skwir's 3D models, drawings and G-code drawn in its previews
 	license = Apache-2.0
 	license = LGPL-2.1-only
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	optdepends = perl-image-exiftool: writing and removing pictures locations
@@ -119,7 +119,7 @@ pkgname = skwir-maps-models-bin
 
 pkgname = skwir-remote-bin
 	pkgdesc = skwir's remote folders, through sshfs and GVfs, and the phones KDE holds
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	depends = fuse3
@@ -140,8 +140,8 @@ pkgname = skwir-remote-bin
 
 pkgname = skwir-tools-bin
 	pkgdesc = skwir's tools: Git's state and histories beside the files
-	depends = skwir-minimal-bin
-	depends = skwir-print-bin
+	depends = skwir-minimal-bin=0.8.0
+	depends = skwir-print-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	provides = skwir-tools=0.8.0
@@ -149,7 +149,7 @@ pkgname = skwir-tools-bin
 
 pkgname = skwir-print-bin
 	pkgdesc = skwir's printing, booklets and Smaller copies
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	provides = skwir-print=0.8.0
@@ -157,7 +157,7 @@ pkgname = skwir-print-bin
 
 pkgname = skwir-heif-bin
 	pkgdesc = HEIC and AVIF pictures read by libheif for skwir
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	depends = libheif
@@ -166,7 +166,7 @@ pkgname = skwir-heif-bin
 
 pkgname = skwir-tree-sitter-bin
 	pkgdesc = Code colored in skwir by the tree-sitter grammars editors installed
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	provides = skwir-tree-sitter=0.8.0
@@ -174,7 +174,7 @@ pkgname = skwir-tree-sitter-bin
 
 pkgname = skwir-wasm-bin
 	pkgdesc = skwir's plugins from outside that run as WebAssembly modules
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	provides = skwir-wasm=0.8.0
@@ -183,7 +183,7 @@ pkgname = skwir-wasm-bin
 pkgname = skwir-poppler-bin
 	pkgdesc = skwir's PDF reader through Poppler
 	license = GPL-3.0-only
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	depends = poppler-glib
@@ -195,22 +195,22 @@ pkgname = skwir-poppler-bin
 pkgname = skwir-mupdf-bin
 	pkgdesc = skwir's MuPDF engine: PDFs, and books laid out into pages
 	license = AGPL-3.0-or-later
-	depends = skwir-minimal-bin
+	depends = skwir-minimal-bin=0.8.0
 	depends = libgcc
 	depends = glibc
 	provides = skwir-mupdf=0.8.0
 	conflicts = skwir-mupdf
 
 pkgname = skwir-bin
-	depends = skwir-minimal-bin
-	depends = skwir-documents-bin
-	depends = skwir-media-bin
-	depends = skwir-maps-models-bin
-	depends = skwir-remote-bin
-	depends = skwir-tools-bin
-	depends = skwir-print-bin
-	depends = skwir-heif-bin
-	depends = skwir-tree-sitter-bin
+	depends = skwir-minimal-bin=0.8.0
+	depends = skwir-documents-bin=0.8.0
+	depends = skwir-media-bin=0.8.0
+	depends = skwir-maps-models-bin=0.8.0
+	depends = skwir-remote-bin=0.8.0
+	depends = skwir-tools-bin=0.8.0
+	depends = skwir-print-bin=0.8.0
+	depends = skwir-heif-bin=0.8.0
+	depends = skwir-tree-sitter-bin=0.8.0
 	optdepends = skwird: name searches answered from an index kept current
 	optdepends = skwir-full-bin: the other PDF engines, WebAssembly plugins, more audio and video formats
 	provides = skwir=0.8.0
@@ -218,10 +218,10 @@ pkgname = skwir-bin
 
 pkgname = skwir-full-bin
 	pkgdesc = An augmented file manager, for humans and agents, with everything it can use
-	depends = skwir-bin
-	depends = skwir-wasm-bin
-	depends = skwir-poppler-bin
-	depends = skwir-mupdf-bin
+	depends = skwir-bin=0.8.0
+	depends = skwir-wasm-bin=0.8.0
+	depends = skwir-poppler-bin=0.8.0
+	depends = skwir-mupdf-bin=0.8.0
 	depends = gst-plugins-bad
 	depends = gst-plugins-ugly
 	optdepends = skwird: name searches answered from an index kept current

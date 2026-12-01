@@ -78,7 +78,7 @@ package_skwir-documents-bin() {
   provides=("skwir-documents=$pkgver")
   conflicts=('skwir-documents' 'skwir-mermaid<0.7.3' 'skwir-math<0.7.3')
   pkgdesc="skwir's documents and reading: PDFs through PDFium, DjVu, Mermaid diagrams and formulas"
-  depends=('skwir-minimal-bin' 'skwir-print-bin' 'libgcc' 'glibc' 'djvulibre')
+  depends=("skwir-minimal-bin=$pkgver" "skwir-print-bin=$pkgver" 'libgcc' 'glibc' 'djvulibre')
   optdepends=(
     'libreoffice-fresh: office documents shown as pages'
     'pandoc-cli: text documents read by Pandoc'
@@ -99,8 +99,9 @@ package_skwir-media-bin() {
   # most files. The bad and ugly sets, for the rest, are skwir-full's:
   # the player says when a file needs them (ADR-041 amended).
   depends=(
-    'skwir-minimal-bin' 'libgcc' 'glibc' 'gstreamer' 'gst-plugins-base-libs'
-    'gst-plugins-base' 'gst-plugins-good' 'gst-libav'
+    "skwir-minimal-bin=$pkgver" 'libgcc' 'glibc' 'gstreamer'
+    'gst-plugins-base-libs' 'gst-plugins-base' 'gst-plugins-good'
+    'gst-libav'
   )
   optdepends=(
     'gst-plugins-bad: more audio and video formats'
@@ -113,7 +114,7 @@ package_skwir-maps-models-bin() {
   provides=("skwir-maps-models=$pkgver")
   conflicts=('skwir-maps-models')
   pkgdesc="skwir's 3D models, drawings and G-code drawn in its previews"
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc')
   optdepends=('perl-image-exiftool: writing and removing pictures locations')
   # The STEP reader the model helper is built with (ogeom) is under the
   # LGPL 2.1.
@@ -127,7 +128,7 @@ package_skwir-remote-bin() {
   pkgdesc="skwir's remote folders, through sshfs and GVfs, and the phones KDE holds"
   # What remote folders mount through (ADR-077): sshfs for sftp://, GVfs
   # for SMB and the other addresses, and the FUSE the phone helper needs.
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc' 'fuse3' 'sshfs' 'gvfs' 'gvfs-smb')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc' 'fuse3' 'sshfs' 'gvfs' 'gvfs-smb')
   optdepends=(
     'rclone: opening rclone remotes, s3:// and servers that ask a password'
     'gvfs-mtp: phones over MTP'
@@ -146,7 +147,7 @@ package_skwir-tools-bin() {
   provides=("skwir-tools=$pkgver")
   conflicts=('skwir-tools')
   pkgdesc="skwir's tools: Git's state and histories beside the files"
-  depends=('skwir-minimal-bin' 'skwir-print-bin' 'libgcc' 'glibc')
+  depends=("skwir-minimal-bin=$pkgver" "skwir-print-bin=$pkgver" 'libgcc' 'glibc')
   _unpack skwir-tools
 }
 
@@ -154,7 +155,7 @@ package_skwir-print-bin() {
   provides=("skwir-print=$pkgver")
   conflicts=('skwir-print')
   pkgdesc="skwir's printing, booklets and Smaller copies"
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc')
   _unpack skwir-print
 }
 
@@ -162,7 +163,7 @@ package_skwir-heif-bin() {
   provides=("skwir-heif=$pkgver")
   conflicts=('skwir-heif')
   pkgdesc='HEIC and AVIF pictures read by libheif for skwir'
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc' 'libheif')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc' 'libheif')
   _unpack skwir-heif
 }
 
@@ -170,7 +171,7 @@ package_skwir-tree-sitter-bin() {
   provides=("skwir-tree-sitter=$pkgver")
   conflicts=('skwir-tree-sitter')
   pkgdesc='Code colored in skwir by the tree-sitter grammars editors installed'
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc')
   _unpack skwir-tree-sitter
 }
 
@@ -178,7 +179,7 @@ package_skwir-wasm-bin() {
   provides=("skwir-wasm=$pkgver")
   conflicts=('skwir-wasm')
   pkgdesc="skwir's plugins from outside that run as WebAssembly modules"
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc')
   _unpack skwir-wasm
 }
 
@@ -186,7 +187,7 @@ package_skwir-poppler-bin() {
   provides=("skwir-poppler=$pkgver")
   conflicts=('skwir-poppler')
   pkgdesc="skwir's PDF reader through Poppler"
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc' 'poppler-glib' 'cairo' 'glib2')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc' 'poppler-glib' 'cairo' 'glib2')
   # skwir's code, linking Poppler (GPL v2 or v3, ADR-042).
   license=('GPL-3.0-only')
   _unpack skwir-poppler
@@ -196,7 +197,7 @@ package_skwir-mupdf-bin() {
   provides=("skwir-mupdf=$pkgver")
   conflicts=('skwir-mupdf')
   pkgdesc="skwir's MuPDF engine: PDFs, and books laid out into pages"
-  depends=('skwir-minimal-bin' 'libgcc' 'glibc')
+  depends=("skwir-minimal-bin=$pkgver" 'libgcc' 'glibc')
   # skwir's code, linking MuPDF (ADR-014).
   license=('AGPL-3.0-or-later')
   _unpack skwir-mupdf
@@ -208,8 +209,11 @@ package_skwir-bin() {
   # Every feature that shows with nothing added (ADR-041 amended): a
   # package holding only its licence, depending on its tier's packages.
   depends=(
-    'skwir-minimal-bin' 'skwir-documents-bin' 'skwir-media-bin' 'skwir-maps-models-bin'
-    'skwir-remote-bin' 'skwir-tools-bin' 'skwir-print-bin' 'skwir-heif-bin' 'skwir-tree-sitter-bin'
+    "skwir-minimal-bin=$pkgver" "skwir-documents-bin=$pkgver"
+    "skwir-media-bin=$pkgver" "skwir-maps-models-bin=$pkgver"
+    "skwir-remote-bin=$pkgver" "skwir-tools-bin=$pkgver"
+    "skwir-print-bin=$pkgver" "skwir-heif-bin=$pkgver"
+    "skwir-tree-sitter-bin=$pkgver"
   )
   optdepends=(
     'skwird: name searches answered from an index kept current'
@@ -223,8 +227,8 @@ package_skwir-full-bin() {
   conflicts=('skwir-full')
   pkgdesc='An augmented file manager, for humans and agents, with everything it can use'
   depends=(
-    'skwir-bin' 'skwir-wasm-bin' 'skwir-poppler-bin' 'skwir-mupdf-bin'
-    'gst-plugins-bad' 'gst-plugins-ugly'
+    "skwir-bin=$pkgver" "skwir-wasm-bin=$pkgver" "skwir-poppler-bin=$pkgver"
+    "skwir-mupdf-bin=$pkgver" 'gst-plugins-bad' 'gst-plugins-ugly'
   )
   optdepends=('skwird: name searches answered from an index kept current')
   _unpack skwir-full

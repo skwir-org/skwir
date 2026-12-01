@@ -31,13 +31,20 @@ def ours(names):
 
 
 def relation(text):
-    """The package names a Debian relation field gives (`a, b (>= 1)`)."""
-    return [item.split()[0] for item in text.split(",") if item.strip() and item.strip() != "$auto"]
+    """The package names a Debian relation field gives (`a, b (>= 1)`, or
+    a list of them), each once."""
+    return list(dict.fromkeys(item.split()[0] for item in relation_items(text) if item != "$auto"))
 
 
 def relation_items(text):
-    """A Debian relation field's items, as written (`b (>= 1)`)."""
+    """A Debian relation field's items, as written (`b (>= 1)`): a string
+    of them, or a list (cargo-deb takes both)."""
+    text = ", ".join(text) if isinstance(text, list) else text
     return [item.strip() for item in text.split(",") if item.strip()]
+
+
+def workspace_version():
+    return tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 
 
 def metadata(key):
@@ -126,8 +133,42 @@ class Formats(unittest.TestCase):
 
     def arch_depends(self, name):
         """A package's depends, as its function sets them, read from its
-        text: running it would install files."""
-        return self.arch_array(name, "depends")
+        text (running it would install files): their names."""
+        return [re.split(r"[<>=]", word)[0] for word in self.arch_array(name, "depends")]
+
+    def test_skwir_s_packages_ask_each_other_at_this_version(self):
+        # A package of skwir's asks the others it needs at its own version
+        # (ADR-041, amended 2026-12-01), so a partial update never mixes
+        # two builds: Debian's the version and the revision deb.sh gives
+        # (Ubuntu's adding to it), Fedora's the version and the release,
+        # Arch's `$pkgver`. Debian's and Fedora's are written at the
+        # version bump, the workspace's.
+        version = workspace_version()
+        # `packages.py pin` writes it, and changes nothing more.
+        text = packages.METADATA.read_text()
+        self.assertEqual(packages.pinned(text, version), text, "run tools/package/packages.py pin")
+        self.assertEqual(packages.pinned(packages.pinned(text, "9.9.9"), version), text)
+        revision = re.search(r"^revision=(\d+)$", (ROOT / "tools/package/deb.sh").read_text(), re.M)[1]
+        ours = set(packages.names()) | set(packages.merged())
+        for name, config in metadata("deb").items():
+            with self.subTest(format="deb", package=name):
+                for needed in ours & set(relation(config["depends"])):
+                    asked = [item for item in relation_items(config["depends"])
+                             if item.split()[0] == needed]
+                    self.assertEqual(asked, [f"{needed} (>= {version}-{revision})",
+                                             f"{needed} (<< {version}-{revision}.~)"])
+        rpm = metadata("generate-rpm")
+        for name, config in rpm.items():
+            requires = config.get("requires", rpm["skwir"]["requires"])
+            release = config.get("release", rpm["skwir"].get("release", "1"))
+            with self.subTest(format="rpm", package=name):
+                for needed in ours & set(requires):
+                    self.assertEqual(requires[needed], f"= {version}-{release}", needed)
+        for name in packages.made("arch"):
+            with self.subTest(format="arch", package=name):
+                for word in self.arch_array(name, "depends"):
+                    if re.split(r"[<>=]", word)[0] in ours:
+                        self.assertRegex(word, r"^[a-z-]+=\$pkgver$")
 
     def arch_array(self, name, key):
         """A package's array `key`, as its function sets it."""
