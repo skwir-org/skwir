@@ -12,7 +12,8 @@ the skwir whose files they took; `skwir-git`'s words name its packages.
 Amended 2026-12-01 (the user's decisions on the review's design calls):
 what a format GStreamer lacks names the sets, and `skwir-full`, only
 where one of them is missing; skwir's packages ask each other at their
-own version.
+own version; Debian's GVfs backends one of three alternatives, so that
+apt's `upgrade` updates skwir from 0.7.2.
 
 ## Context
 
@@ -419,3 +420,35 @@ features.
       yes, it ends updated, and `check.sh` passes. No relation avoids
       the layers: a conflict on 0.7.2's `skwir-bin` would only ask
       earlier. The README says so.
+  - **Debian's GVfs backends one of three alternatives, amended
+    2026-12-01** (the user's choice of the review's option c, tried
+    first). `skwir-remote` depended on `gvfs-backends`, whose Debian 13
+    package recommends a `wsdd` trixie lacks; apt's `upgrade` keeps a
+    new package whose recommends cannot be met, and with it
+    `skwir-remote`, `skwir` and the whole update, where the backends
+    were not installed (from 0.7.2, which only suggested them), so the
+    README said `full-upgrade`. In Debian 13's root, at a throwaway
+    0.8.1, `apt upgrade` simulated with each of `skwir-remote`'s
+    dependencies:
+
+    | Depends (beside `fuse3`, `sshfs`) | from 0.7.2 | from 0.7.2, kio-fuse installed | from 0.8.0 |
+    |---|---|---|---|
+    | `gvfs-fuse, gvfs-backends` (0.8.0's) | kept back | kept back | updated |
+    | `gvfs-fuse, gvfs-backends \| kio-fuse` | kept back | updated | updated |
+    | `gvfs-fuse \| kio-fuse, gvfs-backends \| kio-fuse` | kept back | updated | updated |
+    | `gvfs-fuse, gvfs-backends \| kio-fuse \| sshfs` | updated | updated | updated |
+    | `gvfs-fuse, gvfs-backends` recommended, not depended on | kept back | kept back | updated |
+
+    The third alternative is taken: `gvfs-fuse, gvfs-backends | kio-fuse
+    | sshfs`. `sshfs`, there anyway, lets the update go on without the
+    backends, which 0.7.2's system never had. Nothing anyone had goes:
+    from 0.8.0 the backends stay, and `apt autoremove` takes nothing
+    afterwards; a fresh `apt install skwir` takes them, the first
+    alternative, on a system without kio-fuse, and on KDE's, with
+    kio-fuse, it takes kio-fuse's place (KIO opens SMB, WebDAV and FTP,
+    sshfs SFTP; GVfs's phones, cameras, AFP and NFS come with the
+    backends, installed by hand). `try.sh` updates Debian and Ubuntu
+    with `apt upgrade` again, from 0.8.0's and 0.7.2's packages, checked
+    to remove nothing and keep nothing back; the README says `apt
+    upgrade`. Fedora's (`gvfs-smb`) and Arch's (`gvfs`) are as they
+    were: dnf and pacman have no such rule.

@@ -164,9 +164,9 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # 0.7.3 and after every 0.7.2), so that apt updates them as it brings
 # these in. The three merged into skwir-documents (tools/package/packages'
 # `merged`) are made again, empty, depending on it: an update that
-# removes nothing (apt's `full-upgrade` here, which the README says)
-# updates them to these and brings skwir-documents, rather than taking
-# them out or keeping skwir back. Built while the workspace's version is
+# removes nothing (apt's `upgrade`, which the README says) updates them
+# to these and brings skwir-documents, rather than taking them out or
+# keeping skwir back. Built while the workspace's version is
 # still 0.7.2, before docs/RELEASING.md's step 1 sets the next, the
 # `skwir` tier breaks itself and cannot be installed: `just package-try`
 # wants that step taken.
@@ -302,8 +302,15 @@ extended-description = "skwir's remote folders: servers opened by their address 
 # What remote folders mount through: sshfs for sftp://, GVfs for SMB and
 # the other addresses, and the FUSE the phone helper needs. The other
 # tools (ADR-077), rsync for copies over sftp, and what finds servers
-# nearby (ADR-084) are suggested.
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~), fuse3, sshfs, gvfs-fuse, gvfs-backends"
+# nearby (ADR-084) are suggested. GVfs's backends are the first of three
+# that do (ADR-041, amended 2026-12-01): Debian 13's recommend a wsdd it
+# lacks, so apt's `upgrade`, which keeps a new package whose recommends
+# cannot be met, kept the whole update back where they were not installed
+# (from 0.7.2, which only suggested them). With kio-fuse, or sshfs, which
+# is there anyway, as alternatives, that update goes on without them;
+# `apt install skwir` still takes them, the first, on a desktop without
+# kio-fuse, and who had them keeps them.
+depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~), fuse3, sshfs, gvfs-fuse, gvfs-backends | kio-fuse | sshfs"
 recommends = ""
 suggests = "rclone, kio-fuse, rsync, avahi-daemon, wsdd"
 breaks = "skwir (<< 0.7.3~)"
