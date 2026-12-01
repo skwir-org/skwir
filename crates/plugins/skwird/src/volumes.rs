@@ -645,6 +645,17 @@ impl Volumes {
                     }
                 }
             }
+            if let Some(answer) = &answer {
+                // One answer covers a drive's contents too (ADR-092, 1): the
+                // drives kept, where mounted, are the harvest's to read.
+                let mounted: Vec<std::path::PathBuf> = answer
+                    .kept
+                    .iter()
+                    .filter_map(|kept| kept.at.as_ref())
+                    .map(protocol::WirePath::to_path)
+                    .collect();
+                app.harvest.ask_roots(ID, mounted);
+            }
             let changed = memory.said != answer;
             memory.said = answer;
             (changed, relabelled)
@@ -1044,9 +1055,9 @@ fn label_of(volume: &protocol::SeenVolume) -> String {
 /// The question about the drive `label`.
 fn question(label: &str) -> Words {
     skwir_core::words!(
-        skwird_volume_ask = "Index the names on { $label } so searches find them at once? The index stays on this computer, never on the drive.",
+        skwird_volume_ask_contents = "Index { $label } so searches find its files at once, and what they hold where indexing runs in the background? The index stays on this computer, never on the drive.",
         label = Name(label.to_owned()),
-        note = "Asked once, in a message that stays, as a removable drive (a USB stick, a card) is plugged in: whether skwird indexes the names of its files. label: the drive's label, else the name of the folder it is mounted on."
+        note = "Asked once, in a message that stays, as a removable drive (a USB stick, a card) is plugged in: whether skwird indexes the names of its files, and Skwir what they hold when the Index page's Index in the background is on. label: the drive's label, else the name of the folder it is mounted on."
     )
 }
 

@@ -161,8 +161,8 @@ skwird_volume_answer_description = The answer to the question asked once as a re
 # Under a drive's name in the list of drives indexed: its index was read back as it was then, and is being compared with its folders. when: the date and time.
 skwird_volume_as_of = Indexed as of { $when }, being checked
 
-# Asked once, in a message that stays, as a removable drive (a USB stick, a card) is plugged in: whether skwird indexes the names of its files. label: the drive's label, else the name of the folder it is mounted on.
-skwird_volume_ask = Index the names on { $label } so searches find them at once? The index stays on this computer, never on the drive.
+# Asked once, in a message that stays, as a removable drive (a USB stick, a card) is plugged in: whether skwird indexes the names of its files, and Skwir what they hold when the Index page's Index in the background is on. label: the drive's label, else the name of the folder it is mounted on.
+skwird_volume_ask_contents = Index { $label } so searches find its files at once, and what they hold where indexing runs in the background? The index stays on this computer, never on the drive.
 
 # Under a drive's name in the list of drives indexed: not mounted now; its index is kept.
 skwird_volume_away = Not plugged in

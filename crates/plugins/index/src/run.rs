@@ -153,12 +153,20 @@ fn room_bytes(app: &App) -> u64 {
     u64::try_from(mb).unwrap_or(512) << 20
 }
 
-/// The roots: the setting's, else the user's folders.
+/// The roots: the setting's, else the user's folders; then the drives
+/// the user said yes to (`Harvest::asked_roots`), each but one under a
+/// root already read.
 pub(crate) fn roots(app: &App) -> Vec<PathBuf> {
-    match app.settings.get::<Vec<String>>(ROOTS) {
+    let mut roots: Vec<PathBuf> = match app.settings.get::<Vec<String>>(ROOTS) {
         Some(roots) if !roots.is_empty() => roots.into_iter().map(PathBuf::from).collect(),
         _ => default_roots(),
+    };
+    for asked in app.harvest.asked_roots() {
+        if !roots.iter().any(|root| asked.starts_with(root)) {
+            roots.push(asked);
+        }
     }
+    roots
 }
 
 /// The user's own folders a person searches by what they hold: never the

@@ -245,6 +245,9 @@ pub struct Run<'a> {
 pub struct Harvest {
     indexers: Contributions<Arc<dyn Indexer>>,
     status: RwLock<HashMap<PathBuf, Status>>,
+    /// Roots others asked to have read, by owner: a drive whose names the
+    /// user asked to have indexed (one answer covers its contents too).
+    asked: RwLock<Vec<(Arc<str>, Vec<PathBuf>)>>,
     /// One run at a time in this process.
     running: Mutex<()>,
 }
@@ -254,6 +257,7 @@ impl Harvest {
         Harvest {
             indexers: Contributions::gated(gate),
             status: RwLock::default(),
+            asked: RwLock::default(),
             running: Mutex::new(()),
         }
     }
@@ -264,6 +268,30 @@ impl Harvest {
 
     pub fn unregister_owner(&self, owner: &str) {
         self.indexers.remove_owner(owner);
+        self.asked.write().retain(|(o, _)| &**o != owner);
+    }
+
+    /// The roots `owner` asks to have read beside the settings' (a drive
+    /// the user said yes to, ADR-092, 1), in place of those it asked
+    /// before; withdrawn with it.
+    pub fn ask_roots(&self, owner: &str, roots: Vec<PathBuf>) {
+        let mut asked = self.asked.write();
+        asked.retain(|(o, _)| &**o != owner);
+        if !roots.is_empty() {
+            asked.push((owner.into(), roots));
+        }
+    }
+
+    /// Every root asked by others, in the order asked.
+    pub fn asked_roots(&self) -> Vec<PathBuf> {
+        let asked = self.asked.read();
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for root in asked.iter().flat_map(|(_, roots)| roots) {
+            if !roots.contains(root) {
+                roots.push(root.clone());
+            }
+        }
+        roots
     }
 
     pub fn ids(&self) -> Vec<&'static str> {
@@ -1310,6 +1338,30 @@ mod tests {
             *kept.forgot.lock(),
             [to, f.root.join("l'été \"notes\".txt")]
         );
+    }
+
+    #[test]
+    fn roots_asked_by_others_are_kept_by_owner_and_withdrawn_with_it() {
+        let h = Harvest::gated(Arc::default());
+        h.ask_roots(
+            "skwird",
+            vec![PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")],
+        );
+        h.ask_roots("other", vec![PathBuf::from("/media/STICK")]);
+        assert_eq!(
+            h.asked_roots(),
+            [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
+        );
+        // Asked again: in place of what it asked before.
+        h.ask_roots("skwird", vec![PathBuf::from("/media/CARD")]);
+        assert_eq!(
+            h.asked_roots(),
+            [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
+        );
+        h.unregister_owner("other");
+        assert_eq!(h.asked_roots(), [PathBuf::from("/media/CARD")]);
+        h.ask_roots("skwird", Vec::new());
+        assert!(h.asked_roots().is_empty());
     }
 
     #[test]
