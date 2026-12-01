@@ -631,6 +631,17 @@ impl Harvest {
     }
 }
 
+/// Lower the calling thread to the system's lowest priority (ADR-092, 3):
+/// what a harvest's thread does first, so the user's work goes first. On
+/// Linux the thread's niceness, which the disk's best-effort class follows
+/// too; elsewhere nothing yet (`docs/PORTING.md`).
+pub fn lower_this_thread() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = rustix::process::setpriority_process(Some(rustix::thread::gettid()), 19) {
+        tracing::debug!(%error, "the harvest's thread kept its priority");
+    }
+}
+
 /// The lock one run at a time for a user holds, waited for: `None` where
 /// it cannot be made (the run goes on alone).
 fn user_lock(slot: &CacheSlot) -> Option<std::fs::File> {

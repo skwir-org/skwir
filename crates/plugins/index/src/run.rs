@@ -85,6 +85,7 @@ impl Runner {
     }
 
     fn background_runs(&self, weak: &Weak<App>, mode: Mode, cancel: &CancelToken) {
+        skwir_core::harvest::lower_this_thread();
         // What each root's record says, as of when it was made.
         {
             let Some(app) = weak.upgrade() else {
@@ -129,6 +130,7 @@ impl Runner {
     /// session's idle signal allows, and say what was done.
     pub(crate) fn windowless(&self, app: &App) -> Summary {
         self.stop();
+        skwir_core::harvest::lower_this_thread();
         app.harvest.read_back(&roots(app), &slot(app));
         let pace = WindowlessPace {
             window: window_lock(app),
@@ -575,6 +577,7 @@ pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
                 std::thread::Builder::new()
                     .name("skwir-index-now".into())
                     .spawn(move || {
+                        skwir_core::harvest::lower_this_thread();
                         let Some(app) = weak.upgrade() else {
                             return;
                         };
