@@ -204,6 +204,12 @@ tree. First builds still take substantial time and disk space.
 Distribution roots are cached under `~/.cache/skwir-tests/roots`; AppImage
 inputs and build cache live in `target/appimage`. Package scripts also
 accept `SKWIR_PACKAGE_OUT` to direct their verified outputs elsewhere.
+`package-try` updates from the release before the tree's commit, and
+only once the tree's version is newer: `SKWIR_TRY_FROM="v0.8.0 v0.7.2"`
+names the releases to update from instead, each in a root of its own,
+and `SKWIR_TRY_KEEP=1` keeps those roots to look into. Before the
+version bump, a throwaway worktree with the next version (never merged)
+tries the update all the same.
 
 Manually try the AppImage on the desktop and hardware you intend to support.
 The automated AppImage and tarball checks use software Vulkan in their

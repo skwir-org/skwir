@@ -285,17 +285,20 @@ fi
 # update kept back leaves the old one), the merged packages updated to
 # the empty ones (Debian, Arch) or obsoleted (Fedora), the empty ones
 # removed without taking any file of skwir's along, and `skwir`'s tier
-# working.
-previous="$(git -C "$tree" describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+# working. The release updated from is git's last tag before this commit,
+# or each SKWIR_TRY_FROM names (`v0.8.0 v0.7.2`), each in a root of its
+# own; SKWIR_TRY_KEEP=1 keeps those roots, to look into after.
+#
 # The tree's version, which its packages carry: an update needs it newer
 # than the release's (between releases, until step 1 of
 # docs/RELEASING.md sets it, it is the last release's own).
 current="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$tree/Cargo.toml" | head -1)"
-if [ -z "$previous" ]; then
-    echo "== $distribution: no release before this commit to update from"
-elif [ "$current" = "${previous#v}" ]; then
-    echo "== $distribution: no update tried: this tree's version is $previous's own"
-else
+update_from() {
+    previous="$1"
+    if [ "$current" = "${previous#v}" ]; then
+        echo "== $distribution: no update tried: this tree's version is $previous's own"
+        return
+    fi
     version="${previous#v}"
     olds="$roots/previous/$previous/$distribution"
     mkdir -p "$olds"
@@ -327,7 +330,7 @@ else
             fi
         fi
     done
-    update="$roots/$distribution-update"
+    update="$roots/$distribution-update-$previous"
     fresh_root "$update"
     mkdir -p "$update/package/old"
     for package in $had; do
@@ -446,9 +449,20 @@ else
     fi
     echo "== $distribution: skwir, updated from $previous"
     enter "$update" 0 /tools/package/linux/check.sh tier=skwir ${fonts:+"$fonts"} "channel=$channel"
-    chmod -R u+rwX "$update"
-    rm -rf "${update:?}"
+    if [ -n "${SKWIR_TRY_KEEP:-}" ]; then
+        echo "kept: $update"
+    else
+        chmod -R u+rwX "$update"
+        rm -rf "${update:?}"
+    fi
+}
+from="${SKWIR_TRY_FROM:-$(git -C "$tree" describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)}"
+if [ -z "$from" ]; then
+    echo "== $distribution: no release before this commit to update from"
 fi
+for previous in $from; do
+    update_from "$previous"
+done
 # Only packages that passed every installation leave the test root.
 for package in "$fresh"/package/new/*; do
     cp "$package" "$out/"
