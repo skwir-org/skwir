@@ -1306,6 +1306,11 @@ pub struct Plan {
     /// history keeps it: what tells of the run says it apart from the
     /// run's own `title`, never by taking that apart (ADR-139, 8).
     pub undoes: Option<Words>,
+    /// Shown for review before it applies, even where the user asked for
+    /// it in the window: what a plugin found to do over many files (the
+    /// duplicates a cleaner found, ADR-095) is the user's to look over,
+    /// where a gesture's own plan applies at once.
+    pub asks_review: bool,
 }
 
 /// A folder as a title names it (ADR-135): by its name, "/" by itself.
@@ -1495,7 +1500,16 @@ impl Plan {
             on_conflict: None,
             items: None,
             undoes: None,
+            asks_review: false,
         }
+    }
+
+    /// The same plan, shown for review before it applies wherever it was
+    /// asked from ([`Plan::asks_review`]).
+    #[must_use]
+    pub fn asking_review(mut self) -> Self {
+        self.asks_review = true;
+        self
     }
 
     /// The same plan, settling the names it finds taken as `policy` says.
