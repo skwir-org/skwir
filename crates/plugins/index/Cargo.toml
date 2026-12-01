@@ -1,0 +1,25 @@
+[package]
+name = "skwir-plugin-index"
+description = "skwir plugin: what files read as text and their hashes, asked ahead by the harvest; the Index page's settings (ADR-089, ADR-091, ADR-092)"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+skwir-core.workspace = true
+skwir-platform.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

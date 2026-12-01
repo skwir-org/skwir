@@ -44,6 +44,9 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         Arc::new(skwir_plugin_query::QueryPlugin::default()),
         // skwird's index of names, which searches ask first (ADR-150).
         Arc::new(skwir_plugin_skwird::SkwirdPlugin::default()),
+        // What files read as text and their hashes, for `content:` and the
+        // harvest (ADR-091).
+        Arc::new(skwir_plugin_index::IndexPlugin),
         Arc::new(skwir_plugin_shelf::ShelfPlugin::default()),
         Arc::new(skwir_plugin_rename_bulk::RenameBulkPlugin),
         Arc::new(skwir_plugin_edit_as_buffer::EditAsBufferPlugin::default()),

@@ -9395,6 +9395,7 @@ dependencies = [
  "skwir-plugin-geo",
  "skwir-plugin-git",
  "skwir-plugin-hex",
+ "skwir-plugin-index",
  "skwir-plugin-jump",
  "skwir-plugin-map-tiles",
  "skwir-plugin-markdown",
@@ -10031,6 +10032,22 @@ dependencies = [
  "skwir-core",
  "skwir-platform",
  "tempfile",
+]
+
+[[package]]
+name = "skwir-plugin-index"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "parking_lot 0.12.5",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

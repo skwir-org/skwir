@@ -606,8 +606,9 @@ impl Fields {
 }
 
 /// The identity of the file at `path`, through a link: `None` for what is
-/// no file, or cannot be stat-ed.
-fn identity_of(path: &Path) -> Option<Identity> {
+/// no file, or cannot be stat-ed. A stat, on a worker: what teaches an
+/// answer it read ([`Fields::teach`]) asks it of the file it read.
+pub fn identity_of(path: &Path) -> Option<Identity> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
