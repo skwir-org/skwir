@@ -332,12 +332,15 @@ fn seeds_of(
         holding(&path, &mut seeds);
         seeds.push((path, true));
     }
-    // Each once, below the root, nothing the walk leaves out; one inside a
-    // folder read with what it holds read with it.
+    // Each once, below the root, nothing the walk leaves out nor a package
+    // or what one holds (ADR-158); one inside a folder read with what it
+    // holds read with it.
     seeds.retain(|(path, _)| {
         path.starts_with(root)
             && !below.leaves_out(path)
             && below.stops_above(path).is_none()
+            && !below.is_package(path)
+            && below.package_above(path).is_none()
             && !reach::is_point(path)
     });
     (nearest_kept(seeds), removed)
@@ -422,10 +425,13 @@ fn walk_with(
     }
     let mut learned = walk.learned.into_inner();
     // What the index knew in folders no longer there (not those left out
-    // below, which the walk did not read: asking costs a read for each).
+    // below, nor packages, which the walk did not read: asking costs a
+    // read for each).
     for (dir, paths) in walk.known.into_inner() {
         if !below.leaves_out(&dir)
             && below.stops_above(&dir).is_none()
+            && !below.is_package(&dir)
+            && below.package_above(&dir).is_none()
             && std::fs::symlink_metadata(&dir).is_err()
         {
             learned.extend(paths.into_iter().map(|p| (p, Vec::new())));
@@ -621,6 +627,9 @@ impl Walk<'_> {
                 ) {
                     // A snapshot (ADR-125, 14): a copy, not counted again.
                     self.left_out.fetch_add(1, Ordering::Relaxed);
+                } else if below.is_package(&path) {
+                    // A package is a file as shown (ADR-158): its own tags
+                    // read, never entered, no folder left out.
                 } else {
                     inside.push(path);
                 }

@@ -62,8 +62,8 @@ tests run in the full checks' macOS job.
      a selection;
    - its permissions and times read as a folder's.
 
-   Copies, moves, the trash, searches and indexes go by the kind,
-   unchanged.
+   Copies, moves and the trash go by the kind, unchanged; a walk below a
+   root finds a package and does not enter it (amended below, 2026-12-01).
 5. **Opened by the system's opener, wherever a file opens**: in a
    folder, a search's results, the shelf. Open hands a package to the
    desktop's opener (`open_path`: `/usr/bin/open` on macOS), never to an
@@ -96,11 +96,11 @@ tests run in the full checks' macOS job.
 
 To amend this, after it lands:
 
-- packages typed by the system ("Application" rather than "APP file";
-  Open With for an `.rtfd`);
-- searches, indexes, the cleaners and Usage stopping at packages, as the
-  lens does;
+- packages typed by the system ("Application" rather than "APP file");
 - files dropped on an application opened with it.
+
+Open With for an `.rtfd` waits for Open With off Linux (Launch Services
+is not read: `docs/PORTING.md`).
 
 ## Rejected
 
@@ -118,3 +118,26 @@ To amend this, after it lands:
   listing, a server's too.
 - **Starting it only from a folder, browsing it elsewhere** (as #25 first
   proposed): an application found by a search opened as a folder.
+
+## Amendments
+
+**2026-12-01: walks stop at packages** (the user's call 6B on #25).
+What a walk below a root finds as it would a file, it does not enter: a
+package below the root is found itself, as the file it is shown as, and
+what it holds is not (`walks::Below::is_package`; an index's answer or a
+change inside one, `Below::package_above`, from `package::above`). It is
+no folder left out: never counted as one (`ListingEvent::LeftOut`), no
+hole in an index's coverage, and `excluded:yes`, which walks what the
+exclusions leave out, does not open it; a walk asked of a package (Show
+Package Contents, then a search) walks what it holds. So do the search
+(its walk, the names indexes' answers and holes, the changes it
+follows), the harvest of the indexes (what a plan moves into one, or a
+folder renamed into one, let go of), the cleaners (met as an entry they
+do not judge, so a folder holding one is not empty), tags' counts and
+index (its own tags read), and the timeline (dated as a file). Usage
+draws it as one block of all it holds, nothing drawn inside it nor lent
+(`Node::drawn_as_folder`); its bytes and files are all it holds. Copies,
+moves, the trash, Count and sizes go through it, as before. The walks'
+fingerprint says whether the system has packages, so what was counted
+where they were entered is counted again, and nothing is on Linux or
+Windows.

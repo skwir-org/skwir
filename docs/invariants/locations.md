@@ -264,6 +264,10 @@ sends by itself:
   are left out alike (`Below::stops_above`, `in_walk`). Each run says how
   many files and folders it walked past (`ListingEvent::LeftOut`, the footer's "·
   N excluded", `entries`' `excluded`), none included.
+  A package below the root (ADR-158) is found as the file it is shown as
+  and never entered, whatever `excluded:yes` says, and is not counted as
+  walked past; what one holds, in an index's answer, a hole or a change,
+  is left alike (`Below::is_package`, `Below::package_above`).
 - **A search and hidden files.** One that does not say follows its
   pane's switch: the pane says whether it shows them as it opens
   (`OpenContext::hidden_shown`), and what follows it says so

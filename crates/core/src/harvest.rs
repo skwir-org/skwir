@@ -369,8 +369,9 @@ impl Harvest {
 
     /// What Skwir's own plans changed under a root (`Executor::observe`):
     /// a file renamed or moved within its root is the indexes' still;
-    /// one trashed, deleted or moved out is let go of. A file written is
-    /// read again at the next run (its version moved).
+    /// one trashed, deleted or moved out, or into a package (ADR-158), is
+    /// let go of. A file written is read again at the next run (its
+    /// version moved).
     pub fn observe(&self, changes: &[crate::op::Change]) {
         use crate::op::Change;
         let roots: Vec<PathBuf> = self.status.read().keys().cloned().collect();
@@ -379,7 +380,14 @@ impl Harvest {
         for change in changes {
             match change {
                 Change::Rename { from, to } | Change::Move { from, to } => {
-                    match (under(from), under(to)) {
+                    // Into a package, or made one by its new name, which no
+                    // run enters (ADR-158): let go of.
+                    let into_package = |root: &PathBuf| {
+                        crate::package::above(root, to).is_some()
+                            || to.file_name().is_some_and(crate::package::named)
+                    };
+                    let to_root = under(to).filter(|root| !into_package(root));
+                    match (under(from), to_root) {
                         (Some(a), Some(b)) if a == b => {
                             for indexer in &indexers {
                                 indexer.rename(&a, from, to);
@@ -820,7 +828,9 @@ fn walk(
                 EntryKind::Directory => {
                     if let Some(why) = scope.leaves_out(&below, &path) {
                         walked.holes.push(Hole { path, why });
-                    } else {
+                    } else if !below.is_package(&path) {
+                        // A package is a file as shown, with nothing to
+                        // read as one (ADR-158): never entered, no hole.
                         folders.push(path);
                     }
                 }
@@ -1402,6 +1412,40 @@ mod tests {
             *kept.forgot.lock(),
             [to, f.root.join("l'été \"notes\".txt")]
         );
+    }
+
+    #[test]
+    fn a_package_is_never_entered_nor_a_hole_and_what_goes_into_one_is_let_go() {
+        use crate::op::Change;
+        crate::package::stand_in();
+        let f = fixture();
+        let package = f.root.join("Notes ü.rtfd");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("TXT.txt"), "inside a document").unwrap();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        let texts = kept.texts.lock().clone();
+        assert!(!texts.keys().any(|p| p.starts_with(&package)), "{texts:?}");
+        assert!(texts.contains_key(&f.root.join("sub/deeper/plan.md")));
+        assert!(
+            h.status(&f.root).holes.iter().all(|h| h.path != package),
+            "a file as shown, no folder left out"
+        );
+        let plan = f.root.join("sub/deeper/plan.md");
+        let deeper = f.root.join("sub/deeper");
+        h.observe(&[
+            Change::Move {
+                from: plan.clone(),
+                to: package.join("plan.md"),
+            },
+            Change::Rename {
+                from: deeper.clone(),
+                to: f.root.join("sub/Tool.app"),
+            },
+        ]);
+        assert!(kept.renamed.lock().is_empty());
+        assert_eq!(*kept.forgot.lock(), [plan, deeper]);
     }
 
     /// Holds what it is handed until told it lost it.

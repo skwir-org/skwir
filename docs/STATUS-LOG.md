@@ -26349,3 +26349,41 @@ the branch, its per-site changes taken back, then the rework.
   was everywhere else. What failed is main's, in PLAN (the full
   workflow's second run). Squashed on GitHub as 31dd0394, its author
   the contributor's.
+
+## 2026-12-01: walks stop at packages (ADR-158 amended)
+
+The user's call 6B on #25, after its squash: what a walk below a root
+finds, it does not enter when it is a package, as the lens already did.
+
+- **One question, in core** (`walks::Below::is_package`; for a path
+  named without walking, `Below::package_above`, from `package::above`):
+  a package below the root, by its name alone. It is no folder left out:
+  never counted in `ListingEvent::LeftOut`, no hole in an index's
+  coverage, and `excluded:yes` does not open it; a walk asked of a
+  package walks what it holds. The walks' fingerprint carries whether
+  the system has packages (`PACKAGES_PASSED`), so a Mac counts again once
+  and Linux and Windows do not.
+- **The walkers**: the search (its walk finds a package as it finds a
+  folder left out, then counts it as none; the names indexes' answers,
+  their holes and the changes it follows leave what one holds), the
+  harvest (never entered, no hole; what a plan moves into one, or a
+  folder renamed into one, let go of in `Harvest::observe`), the
+  cleaners (met as an entry they do not judge, so its folder is not
+  empty), tags' counts (its own tags read, its folders never seeds) and
+  index (`load_reached`), the timeline (dated as a file). Usage draws it
+  as one block of all it holds (`Node::drawn_as_folder`), nothing inside
+  it drawn or lent. Unchanged: copies, moves, the trash, Count, sizes,
+  and Usage's totals (skwird's include what a package holds).
+- **Docs**: ADR-158 amended (decision 4, Next, Amendments; Open With for
+  an `.rtfd` moved to Open With off Linux), its row in the index,
+  AGENTS.md's packages, the search's walk (`locations.md`), Usage
+  (`views.md`), the indexes' scope (`indexes.md`).
+- **Checked**: rustfmt and `cargo clippy --all-targets -D warnings` on
+  core, query, tags, cleaners, timeline and the UI; their tests, 2,365,
+  all passed, five new or grown: `Below`'s answers with and without a
+  test, the fingerprint; the harvest's walk and `observe`; a search
+  finding a package and an `.rtfd` themselves, nothing inside them, none
+  counted left out, and a search of the package finding what it holds;
+  Usage's block. Not run: clippy for macOS and Windows (nothing here is
+  one system's), Wine, a window, anything on a Mac, skwird itself (its
+  answers are filtered on this side).

@@ -769,7 +769,10 @@ fn walk_days(
                 if m.is_dir() {
                     let path = e.path();
                     let ino = skwir_core::fs::stat::identity(&path, &m).map(|id| id.ino);
+                    // A package is dated as the file it is shown as,
+                    // never entered (ADR-158).
                     if !below.named(&path)
+                        && !below.is_package(&path)
                         && !below.beside_among(&path, beside)
                         && !below.passes_over(&path, ino)
                     {

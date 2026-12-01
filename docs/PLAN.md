@@ -1615,12 +1615,15 @@ From skwir-org/skwir#25 (a Mac's applications opened as folders). A
 folder the system shows as one file (an application, an `.rtfd`), known
 by the type macOS declares for its extension, is shown, typed and
 opened as a file (by the system's opener, wherever a file opens), and
-stays a folder on disk for sizes, counts, copies and walks; a trashed
-one is looked into, as a trashed folder; Show Package Contents shows
-what one holds. Worked out from the name when asked, never stored on the
-entry. Built on Linux with a test standing for macOS's; the macOS calls
-compiled only. Left: packages typed, walkers stopping at them, files
-dropped on an application opened with it (ADR-158, Next).
+stays a folder on disk for sizes, counts and copies; a trashed one is
+looked into, as a trashed folder; Show Package Contents shows what one
+holds. Worked out from the name when asked, never stored on the entry.
+Walks below a root find a package and never enter it (amended the same
+day): the search, the indexes' harvest, the cleaners, tags' counts and
+the timeline; Usage draws it as one block. Built on Linux with a test
+standing for macOS's; the macOS calls compiled only but the `UTType`
+test, run on a Mac. Left: packages typed, files dropped on an
+application opened with it (ADR-158, Next).
 
 ## What is left
 
@@ -1631,10 +1634,12 @@ closes an item removes its line; work that leaves one adds it here.
 
 **A package is shown and opened as one file** (ADR-158, built
 2026-12-01 on Linux with a test standing for macOS's). Left: packages
-typed by the system (an application's type says "APP file", Open With
-lists nothing for an `.rtfd`); searches, the indexes, the cleaners and
-Usage stopping at packages, as the lens does; files dropped on an
-application opened with it; the macOS calls but the `UTType` test run
+typed by the system (an application's type says "APP file"; a Keynote,
+Pages or Numbers document kept as a package is typed by its name as the
+zip it would be as a file; the search's `type:` and `kind:` terms take
+a package for a folder: the design is the user's to choose); files
+dropped on an application opened with it (after the typing, which tells
+an application from a document); the macOS calls but the `UTType` test run
 on a Mac (`/usr/bin/open`, the system's icon of a package; the test
 passed in the full checks' macOS job, run 46730434290); opening a
 package by Open never run in a test (it starts the desktop's opener).

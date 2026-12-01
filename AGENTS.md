@@ -323,6 +323,9 @@ working in an area, also read that area's rules (see
   asks `Entry::is_folder_on_disk`; what is shown or opened asks `is_dir`.
   Which folders are packages is the system's answer for the type name's
   extension (`skwir_core::package`, installed by the binary), never a list.
+  A walk below a root finds a package and never enters it, and counts it
+  as no folder left out (`walks::Below::is_package`, `package_above` for
+  a path named without walking); a walk asked of one walks what it holds.
 - Code that opens a file it was handed uses `file::open_regular` (core's
   `fs::file`, re-exported by the platform). A file another application
   keeps beside a file (a sidecar, a `.trashinfo`, a `._` file) is read

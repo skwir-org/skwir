@@ -1558,8 +1558,9 @@ fn marked_hidden(_: &Path, _: &Path, _: &mut HashMap<PathBuf, bool>) -> bool {
 }
 
 /// Reject paths the walk cannot reach: hidden names, excess depth, a
-/// network mount anywhere below the root, and a folder on the way the walk
-/// leaves out (`below`, a cache's tag read once a folder).
+/// network mount anywhere below the root, a folder on the way the walk
+/// leaves out (`below`, a cache's tag read once a folder), and a package on
+/// the way, which the walk finds and never enters (ADR-158).
 fn in_walk<'a>(q: &Query, below: &Below, path: &'a Path) -> Option<&'a Path> {
     let relative = path.strip_prefix(&q.root).ok()?;
     if !crate::plocate::visible(relative, q.hidden, q.depth)
@@ -1568,6 +1569,7 @@ fn in_walk<'a>(q: &Query, below: &Below, path: &'a Path) -> Option<&'a Path> {
             .take_while(|above| *above != q.root)
             .any(reach::is_point)
         || below.stops_above(path).is_some()
+        || below.package_above(path).is_some()
         || below.leaves_out_path(path)
     {
         return None;
@@ -1593,7 +1595,8 @@ impl Reached {
 /// (ADR-150, 5), as paths below its root as written, each once (one inside
 /// another walked with it): a snapshot passed over unless `excluded:yes`,
 /// and what the walk would not reach (hidden, too deep, left out, a
-/// network mount) left. The root itself, where it is one, is all of it.
+/// network mount, a package or what one holds) left. The root itself,
+/// where it is one, is all of it.
 fn holes_walked(q: &Query, below: &Below, holes: &[Hole], real_root: &Path) -> Vec<PathBuf> {
     let mut holes: Vec<&Path> = holes
         .iter()
@@ -1611,7 +1614,9 @@ fn holes_walked(q: &Query, below: &Below, holes: &[Hole], real_root: &Path) -> V
         above = Some(relative);
         let path = q.root.join(relative);
         if !relative.as_os_str().is_empty()
-            && (in_walk(q, below, &path).is_none() || below.leaves_out(&path))
+            && (in_walk(q, below, &path).is_none()
+                || below.leaves_out(&path)
+                || below.is_package(&path))
         {
             continue;
         }
@@ -1745,6 +1750,11 @@ impl<'a> Reach<'a> {
             return;
         }
         let path = q.root.join(relative);
+        // What a package holds, which the walk never enters (ADR-158):
+        // no folder left out.
+        if self.below.package_above(&path).is_some() {
+            return;
+        }
         if let Some(folder) = self.below.stops_above(&path) {
             self.left.insert(folder);
             return;
@@ -2235,10 +2245,15 @@ impl Shared {
         let below = root.strip_prefix(&q.root).unwrap().components().count();
         let search_root = q.root.clone();
         let skipped: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+        let packages: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
         let mounts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let filter = {
-            let (left, skipped, mounts) =
-                (Arc::clone(left), Arc::clone(&skipped), Arc::clone(&mounts));
+            let (left, skipped, packages, mounts) = (
+                Arc::clone(left),
+                Arc::clone(&skipped),
+                Arc::clone(&packages),
+                Arc::clone(&mounts),
+            );
             move |dent: &ignore::DirEntry| {
                 let path = dent.path();
                 if path == search_root || !dent.file_type().is_some_and(|t| t.is_dir()) {
@@ -2255,6 +2270,12 @@ impl Shared {
                 // may hold one: btrfs lists a subvolume by its id.
                 if left.leaves_out(path) {
                     skipped.lock().push(path.to_path_buf());
+                    return false;
+                }
+                // A package is found as the file it is shown as, never
+                // entered (ADR-158): no folder left out.
+                if left.is_package(path) {
+                    packages.lock().push(path.to_path_buf());
                     return false;
                 }
                 true
@@ -2323,10 +2344,12 @@ impl Shared {
         if mounts.load(Ordering::Relaxed) > 0 {
             batcher.shared.unlooked.store(true, Ordering::Relaxed);
         }
-        // The folders left out, found themselves (`name:node_modules`).
+        // The folders left out, found themselves (`name:node_modules`), and
+        // the packages, which count as none.
         let skipped = std::mem::take(&mut *skipped.lock());
+        let packages = std::mem::take(&mut *packages.lock());
         let mut statter = Statter::default();
-        for path in &skipped {
+        for path in skipped.iter().chain(&packages) {
             if cancel.is_cancelled() {
                 return 0;
             }
@@ -2606,9 +2629,9 @@ impl Shared {
                 continue;
             }
             if path != q.root {
-                // A folder left out is found itself (the change that
-                // brought it is checked), never walked.
-                if reached.below.leaves_out(&path) {
+                // A folder left out, or a package, is found itself (the
+                // change that brought it is checked), never walked.
+                if reached.below.leaves_out(&path) || reached.below.is_package(&path) {
                     continue;
                 }
                 let Some(relative) = in_walk(q, &reached.below, &path) else {
@@ -2963,6 +2986,63 @@ mod tests {
         );
         received.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(scheduler.wait_idle_here(Duration::from_secs(10)));
+    }
+
+    /// A package below the root (ADR-158) is found as the file it is shown
+    /// as and never entered, and it is no folder left out; a search of the
+    /// package itself walks what it holds.
+    #[test]
+    fn a_package_is_found_itself_and_never_entered() {
+        skwir_core::package::stand_in();
+        let tmp = tempfile::tempdir().unwrap();
+        for folder in ["Mail ü.app/Contents", "it's Notes.rtfd", "one"] {
+            std::fs::create_dir_all(tmp.path().join(folder)).unwrap();
+        }
+        for file in [
+            "Mail ü.app/Contents/Info.txt",
+            "it's Notes.rtfd/TXT.txt",
+            "one/a.txt",
+        ] {
+            std::fs::write(tmp.path().join(file), "x").unwrap();
+        }
+        let found = |root: &Path| {
+            let (open, _) = open_with(root, "ext:txt,app,rtfd", Arc::default());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut left_out = 0;
+            loop {
+                match open.rx.recv_deadline(deadline).expect("the walk completes") {
+                    ListingEvent::LeftOut(n) => left_out += n,
+                    ListingEvent::Complete => break,
+                    ListingEvent::Error(e) => panic!("{e}"),
+                    _ => {}
+                }
+            }
+            let mut found: Vec<PathBuf> = open
+                .shared
+                .results
+                .lock()
+                .by_id
+                .values()
+                .map(|p| p.strip_prefix(root).unwrap().to_path_buf())
+                .collect();
+            found.sort();
+            (found, left_out)
+        };
+        assert_eq!(
+            found(tmp.path()),
+            (
+                vec![
+                    PathBuf::from("Mail ü.app"),
+                    PathBuf::from("it's Notes.rtfd"),
+                    PathBuf::from("one/a.txt"),
+                ],
+                0
+            )
+        );
+        assert_eq!(
+            found(&tmp.path().join("Mail ü.app")).0,
+            [PathBuf::from("Contents/Info.txt")]
+        );
     }
 
     /// A remote's tree is walked in its lane, on the job's own thread: it

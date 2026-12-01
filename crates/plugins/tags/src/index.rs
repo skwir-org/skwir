@@ -1036,15 +1036,20 @@ impl TagIndex {
 
     /// [`load_under`](Self::load_under), but the folders a walk of `root`
     /// reaches: none that it leaves out below it (`walks::Below`: the
-    /// list, a cache found, a network mount, ADR-077, ADR-125), which a
-    /// count never enters and a search never walks, though a pane shown
-    /// there taught the index its files. What the index answers of `root`
-    /// is what a count of it covers, and nothing there is read to tell.
+    /// list, a cache found, a network mount, ADR-077, ADR-125) nor a
+    /// package or one inside it (ADR-158), which a count never enters and
+    /// a search never walks, though a pane shown there taught the index
+    /// its files. What the index answers of `root` is what a count of it
+    /// covers, and nothing there is read to tell.
     fn load_reached(&self, state: &mut State, root: &Path) -> Vec<(PathBuf, usize)> {
         let mounts: HashSet<PathBuf> = mounts_below(root).into_iter().collect();
         let named = Named::below(&state.rule, root);
+        let in_package = |dir: &Path| {
+            skwir_core::package::above(root, dir).is_some()
+                || (dir != root && dir.file_name().is_some_and(skwir_core::package::named))
+        };
         let mut under = state.under(root);
-        under.retain(|(path, _)| !state.left_out(path, root, &named, &mounts));
+        under.retain(|(path, _)| !state.left_out(path, root, &named, &mounts) && !in_package(path));
         self.load_pieces(state, &under);
         under
     }

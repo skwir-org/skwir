@@ -221,6 +221,13 @@ pub struct Node {
 }
 
 impl Node {
+    /// Whether it is drawn as a folder: a package (ADR-158), a folder
+    /// shown as one file, is one block, what it holds never drawn inside
+    /// it, though its bytes and files are all it holds.
+    fn drawn_as_folder(&self) -> bool {
+        self.is_dir && !skwir_core::package::named(std::ffi::OsStr::new(&self.name))
+    }
+
     /// What it is lent to the pane as when drawn inside the folder's own:
     /// `None` for what the scan could not say the kind of, which is not
     /// lent rather than taken for a file to read.
@@ -886,7 +893,7 @@ impl Build<'_> {
     /// the kind of what fills it.
     fn color(&self, node: &Node, hue: usize, depth: usize) -> BlockFill {
         match self.mode {
-            Mode::Size | Mode::Files => self.theme.block(hue, node.is_dir, depth),
+            Mode::Size | Mode::Files => self.theme.block(hue, node.drawn_as_folder(), depth),
             Mode::Age => self.theme.block_age(age(node.modified, &self.ages), depth),
             Mode::Types => {
                 let kinds = node.kinds();
@@ -1248,7 +1255,7 @@ fn drawn(child: &Node, show_hidden: bool) -> bool {
 /// Whether what `child` holds is drawn inside it, `depth` folders inside
 /// the one shown, at `levels`.
 fn opens(child: &Node, depth: usize, levels: usize) -> bool {
-    child.is_dir && depth + 1 < levels
+    child.drawn_as_folder() && depth + 1 < levels
 }
 
 /// Where the pane names `path`, which the plugin names inside `tree` (it
@@ -2294,6 +2301,41 @@ mod tests {
             node.children.iter().find_map(|c| find(c, path))
         }
         find(tree, path).and_then(|n| n.id).expect("in the tree")
+    }
+
+    /// A package (ADR-158) is one block weighing all it holds: what it
+    /// holds is never drawn inside it, nor lent to the pane.
+    #[test]
+    fn a_package_is_one_block_of_all_it_holds() {
+        skwir_core::package::stand_in();
+        let mut tree = holding();
+        let plist = Node {
+            entry_kind: Some(EntryKind::File),
+            ..node(
+                "/tree/Mail ü.app/Contents/Info.plist",
+                70,
+                false,
+                Vec::new(),
+            )
+        };
+        let contents = node("/tree/Mail ü.app/Contents", 71, true, vec![plist]);
+        tree.children
+            .push(node("/tree/Mail ü.app", 72, true, vec![contents]));
+        let map = built(&tree, 3);
+        let mail = map.keys[&id_of(&tree, "/tree/Mail ü.app")];
+        assert_eq!(map.blocks[mail].size, 72);
+        assert!(
+            !map.keys
+                .contains_key(&id_of(&tree, "/tree/Mail ü.app/Contents"))
+        );
+        let photos = id_of(&tree, "/tree/l'été photos/a.jpg");
+        assert!(map.keys.contains_key(&photos), "a folder still opens");
+        let lent = lent_of(&tree, Path::new("/shown"), 3, false);
+        assert!(
+            lent.iter()
+                .all(|l| !l.path.starts_with("/shown/Mail ü.app")),
+            "{lent:?}"
+        );
     }
 
     /// A block drawn inside the folder's own entries is its own entry,

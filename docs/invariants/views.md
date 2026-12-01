@@ -958,6 +958,10 @@ around the views is in [shell.md](shell.md).
   The footer weighs the selection by its blocks (`usage::weigh`): what
   lies in a folder selected counts with it once. Leaving the view lets
   go of what it lent.
+- **A package** (ADR-158) is one block weighing all it holds
+  (`Node::drawn_as_folder`, by its name): what it holds is never drawn
+  inside it nor lent, and it is drawn as a file's block; its bytes and
+  files are all it holds.
 - Its toolbar holds the zoom's steps (`ui.zoom`, in the View menu's
   words: `usage::STEPS`) around the count of levels, which goes first
   when the pane is narrow (`elements::adaptive::AdaptiveRow`). The
