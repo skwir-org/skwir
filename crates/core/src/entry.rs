@@ -298,6 +298,63 @@ impl EntryKind {
     }
 }
 
+/// How an entry is typed (ADR-158): what it is whatever its name, a
+/// package by the name that types it, or a file by that name. The
+/// platform types it (`mime::of_typed`); what types an entry after a
+/// lock is let go (a selection, a column, a drop) carries this, never the
+/// entry's name and inode type apart, which take a package for a file.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Typed {
+    /// What it is whatever its name (`inode/directory`, `inode/fifo`, a
+    /// link that leads nowhere's `inode/symlink`).
+    Inode(&'static str),
+    /// A file, or a link to one, by its type name (`Entry::type_name`).
+    Name(OsString),
+    /// A package (ADR-158), or a link to one, by its type name: typed as
+    /// the system declares its extension among packages, never as a
+    /// file of that name.
+    Package(OsString),
+}
+
+impl Typed {
+    /// How what opens as `kind` (a link's target's kind; `Symlink` for a
+    /// link that leads nowhere) under the type name `name` is typed: what
+    /// a walk knows of what it found, without an entry.
+    pub fn of(kind: EntryKind, name: &OsStr) -> Typed {
+        match kind {
+            EntryKind::Symlink => Typed::Inode("inode/symlink"),
+            EntryKind::Directory if crate::package::named(name) => Typed::Package(name.to_owned()),
+            kind => match kind.inode_type() {
+                Some(inode) => Typed::Inode(inode),
+                None => Typed::Name(name.to_owned()),
+            },
+        }
+    }
+
+    /// The name it is typed by: `None` for what it is whatever its name.
+    pub fn name(&self) -> Option<&OsStr> {
+        match self {
+            Typed::Inode(_) => None,
+            Typed::Name(name) | Typed::Package(name) => Some(name),
+        }
+    }
+
+    /// The name of a file it is typed by: `None` for what no reader takes
+    /// (a folder, a pipe, a device, a package), whatever its name says.
+    pub fn file(&self) -> Option<&OsStr> {
+        match self {
+            Typed::Name(name) => Some(name),
+            Typed::Inode(_) | Typed::Package(_) => None,
+        }
+    }
+
+    /// Whether it is a folder as shown (`inode/directory`): never a
+    /// package.
+    pub fn is_folder(&self) -> bool {
+        *self == Typed::Inode("inode/directory")
+    }
+}
+
 /// Where a metadata value came from. Nothing AI-derived is authoritative on its own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "source")]
@@ -736,9 +793,9 @@ impl Entry {
     /// Whether the entry is a package (ADR-158, `crate::package`): a
     /// folder, or a link to one, that the system shows and opens as one
     /// file (a Mac's application, an `.rtfd`), known by its name. It is
-    /// shown as a file, typed by its name, opened by the system's opener,
-    /// and has nothing read to show it (`content`); its size is a
-    /// folder's, counted when asked.
+    /// shown as a file, typed as the system's package (`typed`), opened by
+    /// the system's opener, and has nothing read to show it (`content`);
+    /// its size is a folder's, counted when asked.
     pub fn is_package(&self) -> bool {
         self.is_folder_on_disk() && self.names_a_package()
     }
@@ -762,10 +819,24 @@ impl Entry {
         self.target.as_ref().map_or(self.kind, |target| target.kind)
     }
 
+    /// How the entry is typed (`Typed`): what it is whatever its name, a
+    /// package by its name, or a file by its name. What types an entry
+    /// asks this, or carries it past a lock, never `inode_type` and
+    /// `type_name` apart, which take a package for a file.
+    pub fn typed(&self) -> Typed {
+        if self.is_package() {
+            return Typed::Package(self.type_name().to_owned());
+        }
+        match self.inode_type() {
+            Some(inode) => Typed::Inode(inode),
+            None => Typed::Name(self.type_name().to_owned()),
+        }
+    }
+
     /// The MIME type the entry has whatever its name: a folder, a pipe,
     /// a device (or a link to one), a link that leads nowhere
     /// (`inode/symlink`). `None` for a file or a package, whose name says
-    /// its type (`type_name`).
+    /// its type (`type_name`); [`typed`](Self::typed) tells them apart.
     pub fn inode_type(&self) -> Option<&'static str> {
         match self.opens() {
             EntryKind::Symlink => Some("inode/symlink"),
@@ -1018,8 +1089,25 @@ mod tests {
         assert_eq!(folder.inode_type(), Some("inode/directory"));
         let place = Entry {
             id: EntryId::place(7),
-            ..app
+            ..app.clone()
         };
         assert!(place.is_dir() && !place.is_package(), "a tag named so");
+
+        // Typed as a package, never as a file of its name; a walk without
+        // an entry types what it found alike.
+        let name = OsStr::new("Ünïcode Mail.app");
+        assert_eq!(app.typed(), Typed::Package(name.into()));
+        assert_eq!(link.typed(), Typed::Package(name.into()));
+        assert_eq!(file.typed(), Typed::Name(name.into()));
+        assert!(folder.typed().is_folder() && !app.typed().is_folder());
+        assert_eq!(place.typed(), Typed::Inode("inode/directory"));
+        assert_eq!(Typed::of(EntryKind::Directory, name), app.typed());
+        assert_eq!(Typed::of(EntryKind::File, name), file.typed());
+        assert_eq!(
+            Typed::of(EntryKind::Symlink, name),
+            Typed::Inode("inode/symlink")
+        );
+        assert_eq!(app.typed().name(), Some(name));
+        assert_eq!(folder.typed().name(), None);
     }
 }

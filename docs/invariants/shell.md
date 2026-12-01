@@ -1132,6 +1132,12 @@ asks the direction.
   from the cursor's row: extracting across a split is a drop's row.
 - A drop on a place uses its location's verb (`Verbs::drop`). A drag
   carrying places is not asked about.
+- **A drop on an application** (a package whose type is a program,
+  ADR-158: `mime::is_application`, `Look::application`) opens what was
+  dropped with it, never moves it in, and asks nothing: the core command
+  `open` with `entries` and `with`, the application itself left out
+  (`dnd::droppable_application`). A document package takes no drop:
+  it is a file.
 - **A drag of files shows what it took** as the views draw it
   (`dragicon.rs`): the row pressed, else the selection's first, and as
   many more as `ui.drag_image` lays out (`dragicon::Layout`: a fan, the

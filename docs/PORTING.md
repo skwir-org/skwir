@@ -343,9 +343,12 @@ Left:
   conformances as kinds (`uttype::KINDS`) are unverified **(5b)**.
 - Packages (ADR-158): which folders a Mac shows as one file
   (`uttype::is_package_extension`, by the type declared for an extension
-  among `com.apple.package`'s) and their opening by `/usr/bin/open` are
-  compiled only; the rest runs on Linux with a test standing in **(5b)**.
-  Elsewhere no folder is a package.
+  among `com.apple.package`'s) and their types (`uttype::package_type`,
+  `x-uti/` for one with no MIME name) are checked on a Mac by the full
+  checks' macOS job; their opening by `/usr/bin/open`, and files dropped
+  on an application by `open -a`, are compiled only; the rest runs on
+  Linux with a test standing in **(5b)**. Elsewhere no folder is a
+  package.
 - A type in a sentence on Windows is the registry's own name for it
   ("PNG File"), so Open With would say "Open PNG File files with"; a
   type no system names is said by its extension ("PNG"), never its id.

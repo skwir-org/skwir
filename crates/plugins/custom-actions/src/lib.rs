@@ -663,40 +663,42 @@ fn prefill(
     let Ok(refs) = app.targets(Some(pane), entries) else {
         return fill;
     };
-    let typed: Vec<(std::ffi::OsString, Option<&'static str>)> = {
+    let typed: Vec<skwir_core::Typed> = {
         let ws = app.workspace.read();
         let Some(listed) = ws.pane(pane) else {
             return fill;
         };
         refs.iter()
             .filter_map(|r| listed.entry_at(r.id, &r.path))
-            .map(|e| (e.type_name().to_owned(), e.inode_type()))
+            .map(skwir_core::Entry::typed)
             .collect()
     };
     if typed.is_empty() {
         return fill;
     }
-    let folders = typed
-        .iter()
-        .filter(|(_, inode)| *inode == Some("inode/directory"))
-        .count();
+    let folders = typed.iter().filter(|t| t.is_folder()).count();
     let applies = match folders {
         0 => "files",
         n if n == typed.len() => "folders",
         _ => "both",
     };
     fill.insert("applies".into(), applies.into());
-    if folders > 0 || typed.iter().any(|(_, inode)| inode.is_some()) {
+    if folders > 0
+        || typed
+            .iter()
+            .any(|t| matches!(t, skwir_core::Typed::Inode(_)))
+    {
         return fill;
     }
     let mimes: Option<Vec<skwir_platform::mime::Mime>> =
-        skwir_platform::mime::by_names(typed.iter().map(|(name, _)| name.as_os_str()))
-            .into_iter()
-            .collect();
+        skwir_platform::mime::of_all(&typed).into_iter().collect();
     let Some(mimes) = mimes.filter(|m| !m.is_empty()) else {
         return fill;
     };
-    let shared = if mimes.iter().all(|m| *m == mimes[0]) {
+    // A type the system names by its identifier (a Mac's application) is
+    // written as its kind, never its id.
+    let said = |m: &skwir_platform::mime::Mime| !m.as_str().starts_with(skwir_platform::mime::UTI);
+    let shared = if mimes.iter().all(|m| *m == mimes[0]) && said(&mimes[0]) {
         Some(mimes[0].as_str().to_owned())
     } else {
         skwir_platform::mime::kinds(&mimes[0])

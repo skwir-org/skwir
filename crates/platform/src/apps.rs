@@ -609,18 +609,20 @@ impl Application {
 
 /// The type `entry`, at `path`, is opened as: what it is when that is no
 /// file (a folder is `inode/directory`, a pipe `inode/fifo`, a link that
-/// leads nowhere `inode/symlink`), never read; else what [`mime::identify`]
+/// leads nowhere `inode/symlink`, a package the system's type for it),
+/// never read; else what [`mime::identify`]
 /// says of what it opens (a link's target, by the target's name), and
 /// `application/octet-stream` when nothing does. Reads the head of the
 /// file: call from a worker.
 pub fn type_of(entry: &skwir_core::Entry, path: &Path) -> Mime {
-    if let Some(mime) = entry.inode_type() {
-        return Mime(mime.to_owned());
-    }
-    entry
-        .content(path)
-        .and_then(|content| mime::identify(entry.type_name(), &content.path))
-        .unwrap_or_else(|| Mime("application/octet-stream".into()))
+    let found = match entry.typed() {
+        skwir_core::Typed::Name(name) => entry
+            .content(path)
+            .and_then(|content| mime::identify(&name, &content.path)),
+        // A folder, a pipe, a package: what it is, nothing read.
+        typed => mime::of_typed(&typed),
+    };
+    found.unwrap_or_else(|| Mime("application/octet-stream".into()))
 }
 
 // ------------------------------------------------------ the default named

@@ -26387,3 +26387,54 @@ finds, it does not enter when it is a package, as the lens already did.
   Usage's block. Not run: clippy for macOS and Windows (nothing here is
   one system's), Wine, a window, anything on a Mac, skwird itself (its
   answers are filtered on this side).
+
+## 2026-12-01: packages typed by the system, drops on an application (ADR-158 amended)
+
+The user's calls 5A (1A–5A) and 8B on #25, after its squash.
+
+- **One value says how an entry is typed** (`skwir_core::Typed`,
+  `Entry::typed`, `Typed::of` for what a walk found): what it is
+  whatever its name, a package by its name, a file by its name. It
+  replaces the pairs of a type name and an inode type carried past a
+  lock, which took a package for a file of its name: `App::selected_typed`
+  and `targets_typed` (a path held alone stat-ed by `fs::typed_path`,
+  where it was typed by the file name of what it leads to), a drop's
+  types (paths from another program were typed by their own name, a link
+  not as what it leads to), a menu's `kind:` (`SelectionTypes::of`),
+  the preview's, the player's queue (`media::types_of` became
+  `mime::of_all`), quick filters, custom actions, Find Similar, the
+  chooser's filter, recent files, an application's type. Geotagging,
+  Extract, Print and Shrink take only a file (`Typed::file`).
+- **A package's type is the system's**: `mime::package_type`, macOS's
+  `uttype::package_type` (the type declared for the extension among
+  `com.apple.package`'s), remembered once an extension; `x-uti/` and the
+  identifier for a type with no MIME name, found again by
+  `typeWithIdentifier`. `uttype::KINDS` reads `public.composite-content`
+  as a document. A selection's package is its type alone, no
+  `application/octet-stream`; a custom action written from a selection
+  says its kind, never an `x-uti/` id. `mime::of_entry` asks it.
+- **The search** takes a package for a file: `type:file`, `kind:` and
+  `mime:` by its type, never `type:dir` or `kind:folder`; a names index
+  is asked its folders for `type:file` where the system has packages,
+  and the term has the last word (`whole` false).
+- **Drops on an application** (8B): a package whose type is a program
+  (`mime::is_application`) is a drop target (`Look::application`,
+  `dnd::droppable_application`); the window runs `open` with `entries`
+  and `with`, which the open-with plugin hands to
+  `open::open_with_package` (`/usr/bin/open -a`, on a worker), the
+  application left out. Elsewhere `with` is "not available yet".
+- **Words**: two messages (the drop's failure, the system without
+  packages), drafted in French, Italian and Simplified Chinese.
+- **Docs**: ADR-158 amended twice (decision 3, the typed, the drop), its
+  row; AGENTS.md (typing an entry, packages), `shell.md` (a drop on an
+  application), PORTING.md.
+- **Checked**: rustfmt; `cargo clippy --all-targets -D warnings` on the
+  default members; clippy for `aarch64-apple-darwin` on core, the
+  platform, query, custom actions, geo, archives, print, shrink and
+  open-with; every default member's tests, 4,727, all passed, eight new
+  or grown (an entry typed, a selection's package, many typed at once,
+  which names are applications, the opener's arguments, the type terms,
+  Find Similar, a menu's types); the words check. A macOS test of
+  `package_type` (`x-uti/com.apple.application-bundle` said
+  "Application", a program; an `.rtfd` a document) for the full checks'
+  macOS job. Not run: anything on a Mac, a drop in a window, Wine.

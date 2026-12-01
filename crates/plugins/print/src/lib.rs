@@ -812,15 +812,16 @@ fn offers(
             sheet: SHEET.to_owned(),
         },
     };
-    let mime = |name: &Option<OsString>| name.as_deref().and_then(skwir_platform::mime::by_name);
+    // A file by its name: a folder, a pipe or a package is no picture.
+    let mime = |typed: &skwir_core::Typed| typed.file().and_then(skwir_platform::mime::by_name);
     let what = match typed.as_slice() {
         [(entry, _)] => Printed::File(display_name(&entry.path)),
         many => Printed::Files(many.len()),
     };
     let several = typed.len() > 1;
     let sheet = several
-        && typed.iter().any(|(_, name)| {
-            mime(name).is_some_and(|mime| {
+        && typed.iter().any(|(_, typed)| {
+            mime(typed).is_some_and(|mime| {
                 skwir_platform::mime::is_kind(&mime, skwir_platform::mime::Kind::Image)
             })
         });

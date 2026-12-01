@@ -1701,7 +1701,7 @@ impl Shell {
     /// The entries of `pane` that `wanted` picks, in the order shown, that
     /// `keep` takes by their type and name: at most `QUEUE_TRACKS`. What it
     /// needs is read under the workspace's lock and typed once it is let
-    /// go, as a selection is (`media::types_of`): a hundred thousand
+    /// go, as a selection is (`mime::of_all`): a hundred thousand
     /// entries are a few hundred questions, never one each on the window's
     /// thread under the lock.
     pub(crate) fn typed_in_order<T>(
@@ -1711,11 +1711,7 @@ impl Shell {
         keep: impl Fn(&skwir_platform::mime::Mime, &std::ffi::OsStr) -> Option<T>,
     ) -> Vec<(skwir_core::EntryId, T)> {
         let sorted = Arc::clone(&self.ui().list.sorted);
-        let parts: Vec<(
-            skwir_core::EntryId,
-            Option<&'static str>,
-            std::ffi::OsString,
-        )> = {
+        let parts: Vec<(skwir_core::EntryId, skwir_core::Typed)> = {
             let ws = self.app.workspace.read();
             let Some(p) = ws.pane(pane) else {
                 return Vec::new();
@@ -1723,21 +1719,16 @@ impl Shell {
             sorted
                 .iter()
                 .filter(|id| wanted(p, **id))
-                .filter_map(|&id| {
-                    let entry = p.entry(id)?;
-                    Some((id, entry.inode_type(), entry.type_name().to_owned()))
-                })
+                .filter_map(|&id| Some((id, p.entry(id)?.typed())))
                 .collect()
         };
-        let types = crate::media::types_of(
-            parts
-                .iter()
-                .map(|(_, inode, name)| (*inode, name.as_os_str())),
-        );
+        let types = skwir_platform::mime::of_all(parts.iter().map(|(_, typed)| typed));
         parts
             .iter()
             .zip(types)
-            .filter_map(|((id, _, name), mime)| Some((*id, keep(&mime?, name)?)))
+            .filter_map(|((id, typed), mime)| {
+                Some((*id, keep(&mime?, typed.name().unwrap_or_default())?))
+            })
             .take(Self::QUEUE_TRACKS)
             .collect()
     }

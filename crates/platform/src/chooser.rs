@@ -111,9 +111,15 @@ impl Filter {
             if types.is_empty() {
                 return false;
             }
-            let mime = match entry.inode_type() {
-                Some(mime) => Some(crate::mime::Mime(mime.to_owned())),
-                None => by_suffix.of(entry.type_name()),
+            // As `mime::of_entry` types it, a file's name through the
+            // dialog's suffixes.
+            let mime = if entry.is_package() {
+                crate::mime::package_type(entry.type_name())
+            } else {
+                match entry.inode_type() {
+                    Some(mime) => Some(crate::mime::Mime(mime.to_owned())),
+                    None => by_suffix.of(entry.type_name()),
+                }
             };
             let Some(mime) = mime else {
                 return false;

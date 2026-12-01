@@ -297,6 +297,7 @@ impl Shell {
             ring: None,
             place: None,
             path: None,
+            application: None,
             plays: None,
             vcs: None,
             writing: false,

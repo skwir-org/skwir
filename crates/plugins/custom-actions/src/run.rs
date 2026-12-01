@@ -32,9 +32,9 @@ struct Asked {
     /// Where it runs.
     dir: PathBuf,
     files: Vec<PathBuf>,
-    /// The types of those the pane lists, as their names say, and what it
-    /// has whatever its name (a folder).
-    typed: Vec<(OsString, Option<&'static str>)>,
+    /// How those the pane lists are typed (`Entry::typed`: a folder
+    /// whatever its name, a package as one, a file by its name).
+    typed: Vec<skwir_core::Typed>,
     /// Those it does not list (named by a script or an agent), typed where
     /// it runs, as they lead.
     unlisted: Vec<PathBuf>,
@@ -182,7 +182,7 @@ fn gather(
         let listed = ws.pane(pane);
         for r in &refs {
             match listed.and_then(|p| p.entry_at(r.id, &r.path)) {
-                Some(entry) => typed.push((entry.type_name().to_owned(), entry.inode_type())),
+                Some(entry) => typed.push(entry.typed()),
                 None => unlisted.push(r.path.clone()),
             }
         }
@@ -221,13 +221,11 @@ fn holds(asked: &Asked) -> anyhow::Result<()> {
     }
     let mut typed = asked.typed.clone();
     for path in &asked.unlisted {
-        typed.push(type_of(path));
+        // Stat-ed as a listing would, where it runs (a worker).
+        typed.push(skwir_core::fs::typed_path(path));
     }
     let n = asked.files.len();
-    let dirs = typed
-        .iter()
-        .filter(|(_, inode)| *inode == Some("inode/directory"))
-        .count();
+    let dirs = typed.iter().filter(|t| t.is_folder()).count();
     let said = match (action.applies, action.count) {
         (Applies::Files, _) if dirs > 0 => Some(words!(
             custom_actions_for_files = "{ $action } is for files",
@@ -255,9 +253,7 @@ fn holds(asked: &Asked) -> anyhow::Result<()> {
         anyhow::bail!(said);
     }
     if !action.types.is_empty() {
-        let selection = skwir_platform::mime::SelectionTypes::of(
-            typed.iter().map(|(name, inode)| (name.as_os_str(), *inode)),
-        );
+        let selection = skwir_platform::mime::SelectionTypes::of(&typed);
         anyhow::ensure!(
             selection.every(&action.types.join(",")),
             words!(
@@ -269,22 +265,6 @@ fn holds(asked: &Asked) -> anyhow::Result<()> {
         );
     }
     Ok(())
-}
-
-/// What an entry no pane lists is, typed as a listing types it
-/// (`Entry::type_name`, `Entry::inode_type`: a link as what it leads to, a
-/// folder, a pipe or a link that leads nowhere whatever its name): stat-ed,
-/// on a worker. One gone is typed by its name, as it was given.
-fn type_of(path: &Path) -> (OsString, Option<&'static str>) {
-    match skwir_core::fs::stat_path(path) {
-        Some(entry) => (entry.type_name().to_owned(), entry.inode_type()),
-        None => (
-            path.file_name()
-                .map(OsStr::to_os_string)
-                .unwrap_or_default(),
-            None,
-        ),
-    }
 }
 
 /// Run what was asked, where it runs, once what it is given is what it

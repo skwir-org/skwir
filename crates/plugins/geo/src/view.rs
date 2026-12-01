@@ -334,7 +334,10 @@ fn to_look_at(
         entries.extend(
             (at..end)
                 .filter_map(|i| p.listing.get_index(i))
-                .filter(|entry| entry.inode_type().is_none() && !skip.contains(&entry.id))
+                .filter(|entry| {
+                    // A file, typed by its name: no folder, pipe or package.
+                    entry.inode_type().is_none() && !entry.is_package() && !skip.contains(&entry.id)
+                })
                 .map(|entry| {
                     let target = entry.target.as_ref().and_then(|t| t.path.clone());
                     let size = entry.metadata.value(keys::SIZE).and_then(Value::as_u64);

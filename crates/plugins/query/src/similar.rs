@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use skwir_core::app::{App, NotifyLevel};
 use skwir_core::cancel::CancelToken;
-use skwir_core::entry::{Entry, Value, keys};
+use skwir_core::entry::{Entry, Typed, Value, keys};
 use skwir_core::location::Location;
 use skwir_core::scheduler::Priority;
 use skwir_core::words;
@@ -37,12 +37,10 @@ pub enum By {
 #[derive(Clone, Debug, Default)]
 pub struct Sample<'a> {
     pub name: &'a OsStr,
-    /// The name that says its type, when it is not its own: a link's
-    /// target's (`Entry::type_name`).
-    pub type_name: Option<&'a OsStr>,
-    /// The type it has whatever its name (`Entry::inode_type`): a pipe,
-    /// a device.
-    pub inode: Option<&'static str>,
+    /// How it is typed (`Entry::typed`: a link by its target's name, a
+    /// pipe whatever its name, a package as the system types it); `None`
+    /// for a file typed by its own name.
+    pub typed: Option<Typed>,
     pub dir: bool,
     pub size: Option<u64>,
     pub modified: Option<SystemTime>,
@@ -68,16 +66,25 @@ pub fn terms(s: &Sample<'_>, by: By, cal: &Calendar) -> Result<String, Words> {
     let name = || Name(s.name.to_string_lossy().into_owned());
     match by {
         By::Kind if s.dir => Ok("kind:folder".into()),
-        By::Kind if let Some(inode) = s.inode => Ok(format!("mime:{}", lang::quote(inode))),
+        By::Kind if let Some(Typed::Inode(inode)) = s.typed => {
+            Ok(format!("mime:{}", lang::quote(inode)))
+        }
         By::Kind => {
-            let typed = s.type_name.unwrap_or(s.name);
-            let mime = mime::by_name(typed);
+            let typed = s
+                .typed
+                .clone()
+                .unwrap_or_else(|| Typed::Name(s.name.into()));
+            let mime = mime::of_typed(&typed);
             // The first kind is the one its generic icon gives, before text.
             if let Some(kind) = mime.as_ref().and_then(|m| mime::kinds(m).first().copied()) {
                 return Ok(format!("kind:{}", kind.name()));
             }
             // A type the desktop does not group: its extension.
-            let lowered = typed.to_string_lossy().to_lowercase();
+            let lowered = typed
+                .name()
+                .unwrap_or(s.name)
+                .to_string_lossy()
+                .to_lowercase();
             match lowered.rsplit_once('.') {
                 Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
                     Ok(format!("ext:{}", lang::quote(ext)))
@@ -216,8 +223,7 @@ pub fn start(
             }
             let sample = Sample {
                 name: &entry.name,
-                type_name: Some(entry.type_name()),
-                inode: entry.inode_type(),
+                typed: Some(entry.typed()),
                 dir: entry.is_dir(),
                 size: entry.metadata.value(keys::SIZE).and_then(Value::as_u64),
                 modified: entry
@@ -276,7 +282,7 @@ mod tests {
         assert_eq!(t(&folder, By::Kind).unwrap(), "kind:folder");
         // A pipe is one whatever its name says.
         let pipe = Sample {
-            inode: Some("inode/fifo"),
+            typed: Some(Typed::Inode("inode/fifo")),
             ..sample("stream.png")
         };
         assert_eq!(t(&pipe, By::Kind).unwrap(), "mime:inode/fifo");

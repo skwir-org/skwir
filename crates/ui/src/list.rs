@@ -1170,11 +1170,11 @@ impl Shell {
         here(SelectionCtx { bytes, ..ctx })
     }
 
-    /// What the selected entries are, by name (a link's target's), for a
-    /// menu's `kind:` and `has:` tokens. Walks the selection: when a menu
-    /// opens, never per frame.
+    /// What the selected entries are, as each is typed (`Entry::typed`: a
+    /// link's target, a package as one), for a menu's `kind:` and `has:`
+    /// tokens. Walks the selection: when a menu opens, never per frame.
     pub fn selection_types(&self) -> skwir_platform::mime::SelectionTypes {
-        let entries: Vec<(std::ffi::OsString, Option<&'static str>)> = {
+        let entries: Vec<skwir_core::Typed> = {
             let ws = self.app.workspace.read();
             let Some(pane) = ws.pane(self.pane) else {
                 return skwir_platform::mime::SelectionTypes::default();
@@ -1182,14 +1182,10 @@ impl Shell {
             pane.selection
                 .iter()
                 .filter_map(|id| pane.entry(id))
-                .map(|e| (e.type_name().to_owned(), e.inode_type()))
+                .map(skwir_core::Entry::typed)
                 .collect()
         };
-        skwir_platform::mime::SelectionTypes::of(
-            entries
-                .iter()
-                .map(|(name, inode)| (name.as_os_str(), *inode)),
-        )
+        skwir_platform::mime::SelectionTypes::of(&entries)
     }
 
     pub fn sort_spec(&self) -> SortSpec {

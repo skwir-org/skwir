@@ -976,10 +976,10 @@ pub fn register(app: &App, owner: &str) {
                     .transpose()?;
                 let archives = app.targets_typed(a.pane, a.entries)?;
                 let mut extracts = Vec::new();
-                for (entry, type_name) in archives {
-                    // No name to type it by: a folder, a device.
+                for (entry, typed) in archives {
+                    // No file to read: a folder, a device, a package.
                     anyhow::ensure!(
-                        type_name.as_deref().is_some_and(is_archive),
+                        typed.file().is_some_and(is_archive),
                         words!(
                             archives_not_an_archive = "{ $name } is not an archive",
                             name = Name::of(&entry.path)

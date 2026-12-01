@@ -73,6 +73,51 @@ pub fn open_path(path: &Path) -> anyhow::Result<()> {
     })
 }
 
+/// Open `files` with the application `app`, a package (ADR-158: files
+/// dropped on a Mac's application), detached: the system's opener hands
+/// them to it at once (`open -a`). Paths are whole (from `/`), as
+/// entries name them, so none is taken for an option. Elsewhere no
+/// folder is an application.
+pub fn open_with_package(app: &Path, files: &[std::path::PathBuf]) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = crate::process::command("/usr/bin/open");
+        command
+            .args(with_package_args(app, files))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        crate::process::spawn_detached(&mut command).map_err(|e| {
+            words!(
+                open_with_package_failed = "open with { $app }: { $error }",
+                app = app.display().to_string(),
+                error = anyhow::Error::from(e),
+                note = "Files dropped on an application (a Mac's .app) could not be handed to it. app: the application's path; error: why."
+            )
+            .into()
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, files);
+        Err(skwir_core::system::not_yet_words(words!(
+            open_with_package_not_yet = "Opening files with an application package is not available on { $system } yet",
+            system = skwir_core::system::named(),
+            note = "An agent or a script asked to open files with a Mac's application (a folder shown as one file) where the system has none."
+        ))
+        .into())
+    }
+}
+
+/// The opener's arguments for [`open_with_package`]: the application, then
+/// every file.
+#[cfg(any(target_os = "macos", test))]
+fn with_package_args(app: &Path, files: &[std::path::PathBuf]) -> Vec<OsString> {
+    let mut args = vec![OsString::from("-a"), app.as_os_str().to_owned()];
+    args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
+    args
+}
+
 /// Open a terminal in `dir` running `argv`, and call `on_exit` once the
 /// program, and so the terminal, has ended (on the reaper thread, see
 /// [`crate::process::OnExit`]). Terminals that would hand the command to an
@@ -806,6 +851,32 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::{encoded_command, is_mail_uri, is_web_uri, powershell_start, windows_start};
+
+    /// Files dropped on an application go to the system's opener with it,
+    /// each whole and as it is named, in one call (ADR-158).
+    #[test]
+    fn files_dropped_on_an_application_are_handed_to_it_at_once() {
+        let app = std::path::Path::new("/Applications/Text Edit ü.app");
+        let files = [
+            std::path::PathBuf::from("/Users/a/it's notes.txt"),
+            std::path::PathBuf::from("/Users/a/-dash.md"),
+        ];
+        let args = super::with_package_args(app, &files);
+        assert_eq!(
+            args,
+            [
+                "-a",
+                "/Applications/Text Edit ü.app",
+                "/Users/a/it's notes.txt",
+                "/Users/a/-dash.md"
+            ]
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert!(
+            super::open_with_package(app, &files).is_err(),
+            "no application here"
+        );
+    }
     /// A command a terminal hands to a window and returns from (a Mac's)
     /// is waited for through the script it runs: its status once it
     /// ended, each word and the folder as given, a quote, a `$(…)` and a

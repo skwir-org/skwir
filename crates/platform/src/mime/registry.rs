@@ -42,6 +42,11 @@ pub fn by_extension(extension: &str) -> Option<Mime> {
 }
 
 /// The extensions of the type `m` the registry knows: the one its MIME
+/// Windows shows no folder as one file (ADR-158): no package has a type.
+pub fn package_type(_extension: &str) -> Option<Mime> {
+    None
+}
+
 /// database saves it with, and the one it was asked by.
 pub fn extensions(m: &Mime) -> Vec<String> {
     let listed = classes::value(

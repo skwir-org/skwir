@@ -574,6 +574,12 @@ open_not_web_or_mail = 此处只能打开网页链接和邮件链接
 open_path_failed = 无法打开 { $path }：{ $error }
 
 # draft
+open_with_package_failed = 无法用 { $app } 打开：{ $error }
+
+# draft
+open_with_package_not_yet = { $system } 暂不支持用应用程序包打开文件
+
+# draft
 open_terminal_never_ran = 终端未运行该命令
 
 # draft

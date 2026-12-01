@@ -184,9 +184,12 @@ fn the_selection_says_what_a_link_leads_to_without_reading() {
     let mut typed: Vec<(String, Option<String>)> = app
         .selected_typed(active(&app))
         .into_iter()
-        .map(|(r, name)| {
+        .map(|(r, typed)| {
             let own = r.path.file_name().unwrap().to_string_lossy().into_owned();
-            (own, name.map(|name| name.to_string_lossy().into_owned()))
+            (
+                own,
+                typed.name().map(|name| name.to_string_lossy().into_owned()),
+            )
         })
         .collect();
     typed.sort();

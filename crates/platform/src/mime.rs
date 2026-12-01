@@ -7,6 +7,7 @@
 //! more precisely where it can (`refine`), reads the bytes, and holds the
 //! hierarchy and the aliases, whose names are the ones skwir speaks.
 
+use skwir_core::Typed;
 use skwir_core::locale::Ranker;
 use skwir_core::preview::FileSource;
 use std::collections::HashMap;
@@ -15,9 +16,17 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{OnceLock, RwLock};
 
-/// A MIME type such as `image/png`.
+/// A MIME type such as `image/png`, or a type the system declares without
+/// a MIME name, by its identifier after [`UTI`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Mime(pub String);
+
+/// What names a type the system declares without a MIME name, before its
+/// identifier (ADR-158): `x-uti/com.apple.application-bundle`, a Mac's
+/// application. A form no MIME type takes, of no kind's top level
+/// (`image`, `text`); never said to people, who are told the system's
+/// words for it ([`Mime::description`]).
+pub const UTI: &str = "x-uti/";
 
 impl Mime {
     pub fn as_str(&self) -> &str {
@@ -137,20 +146,67 @@ pub fn by_name(name: &OsStr) -> Option<Mime> {
 
 /// The type an entry of a listing is shown as. No I/O. What it is whatever
 /// its name comes first (`Entry::inode_type`: a folder, a pipe, a device,
-/// a link that leads nowhere); a file, or a link to one, is typed by the
-/// name that says its type (`Entry::type_name`). Type an entry through
-/// this, never by `by_name` of a name of your choosing.
+/// a link that leads nowhere); a package as the system types it
+/// ([`package_type`]); a file, or a link to one, by the name that says
+/// its type (`Entry::type_name`). Type an entry through this, or what it
+/// carries past a lock through [`of_typed`], never by `by_name` of a name
+/// of your choosing.
 pub fn of_entry(entry: &skwir_core::Entry) -> Option<Mime> {
-    of_parts(entry.inode_type(), entry.type_name())
+    if entry.is_package() {
+        return package_type(entry.type_name());
+    }
+    match entry.inode_type() {
+        Some(mime) => Some(Mime(mime.to_owned())),
+        None => by_name(entry.type_name()),
+    }
 }
 
-/// [`of_entry`] from what was read of an entry ([`skwir_core::Entry::inode_type`],
-/// [`skwir_core::Entry::type_name`]) under a lock, typed once it is let go.
-pub fn of_parts(inode_type: Option<&str>, type_name: &OsStr) -> Option<Mime> {
-    match inode_type {
-        Some(mime) => Some(Mime(mime.to_owned())),
-        None => by_name(type_name),
+/// [`of_entry`] of what was read of an entry under a lock
+/// (`Entry::typed`), typed once it is let go.
+pub fn of_typed(typed: &Typed) -> Option<Mime> {
+    match typed {
+        Typed::Inode(mime) => Some(Mime((*mime).to_owned())),
+        Typed::Package(name) => package_type(name),
+        Typed::Name(name) => by_name(name),
     }
+}
+
+/// [`of_typed`] for many at once (a selection), in their order: the
+/// files' names asked as [`by_names`] asks them, so a hundred thousand
+/// cost a few hundred questions.
+pub fn of_all<'a>(typed: impl IntoIterator<Item = &'a Typed>) -> Vec<Option<Mime>> {
+    let typed: Vec<&Typed> = typed.into_iter().collect();
+    let files: Vec<&OsStr> = typed.iter().filter_map(|t| t.file()).collect();
+    let mut of_files = by_names(files.iter().copied()).into_iter();
+    typed
+        .into_iter()
+        .map(|t| match t {
+            Typed::Name(_) => of_files.next().flatten(),
+            other => of_typed(other),
+        })
+        .collect()
+}
+
+/// Whether a package named `name` is an application (ADR-158): its type is
+/// a program, which opens what is dropped on it (`open::open_with_package`).
+/// Never where the system has no packages.
+pub fn is_application(name: &OsStr) -> bool {
+    package_type(name).is_some_and(|m| is_kind(&m, Kind::Program))
+}
+
+/// The type of a package named `name` (ADR-158): what the system declares
+/// for its extension among packages (on macOS an application's is
+/// `x-uti/com.apple.application-bundle`, it has no MIME name), never the
+/// database's, whose globs name files (`*.pages`, the zip a Pages document
+/// is as one file). `None` where the system has no packages. Asked once an
+/// extension.
+pub fn package_type(name: &OsStr) -> Option<Mime> {
+    static PACKAGES: Memo = OnceLock::new();
+    let extension = Path::new(name).extension()?.to_str()?.to_lowercase();
+    if extension.is_empty() {
+        return None;
+    }
+    remembered(&PACKAGES, &extension, || system::package_type(&extension))
 }
 
 /// Whether the name leaves the type to the bytes: several types claim it
@@ -1170,6 +1226,9 @@ mod system {
     pub fn by_extension(_extension: &str) -> Option<Mime> {
         None
     }
+    pub fn package_type(_extension: &str) -> Option<Mime> {
+        None
+    }
     pub fn description(_m: &Mime) -> Option<String> {
         None
     }
@@ -1968,5 +2027,44 @@ mod tests {
             assert!(heif.iter().any(|e| e == "heic"), "{heif:?}");
             assert!(extensions(&Mime("image/x-unknown-to-anyone".into())).is_empty());
         }
+    }
+
+    /// Entries past a few are typed by their suffix, once each; a folder
+    /// whatever its name, a package as the system types it (no type but
+    /// on a Mac): what Play and a pin's queue ask of a whole folder, and a
+    /// menu of a selection.
+    #[test]
+    fn many_entries_are_typed_as_one_selection() {
+        let mut typed: Vec<Typed> = (0..200)
+            .map(|n| Typed::Name(format!("song {n}.flac").into()))
+            .collect();
+        typed.push(Typed::Inode("inode/directory"));
+        typed.push(Typed::Package("Mail.app".into()));
+        let found = of_all(&typed);
+        assert_eq!(found.len(), 202);
+        let flac = by_name(OsStr::new("song.flac"));
+        assert!(flac.is_some() || !cfg!(target_os = "linux"));
+        assert!(found[..200].iter().all(|mime| *mime == flac));
+        assert_eq!(
+            found[200].as_ref().map(Mime::as_str),
+            Some("inode/directory")
+        );
+        assert_eq!(
+            found[201].is_some(),
+            cfg!(target_os = "macos"),
+            "a package's type is the system's"
+        );
+    }
+
+    /// An application takes what is dropped on it; a document package or
+    /// a file does not (ADR-158). Only a Mac has either.
+    #[test]
+    fn only_an_application_opens_what_is_dropped_on_it() {
+        assert_eq!(
+            is_application(OsStr::new("Text Edit ü.app")),
+            cfg!(target_os = "macos")
+        );
+        assert!(!is_application(OsStr::new("Notes.rtfd")));
+        assert!(!is_application(OsStr::new("notes.txt")));
     }
 }

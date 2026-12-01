@@ -4185,11 +4185,11 @@ impl App {
         }
     }
 
-    /// [`App::targets`], each with the name that says its type, as
+    /// [`App::targets`], each with how its type is told, as
     /// [`App::selected_typed`] gives the selection's: an entry the pane
-    /// lists is typed from memory, any other by what it leads to
-    /// (`fs::content_path`, which reads: one named by a script or an
-    /// agent, on its thread).
+    /// lists is typed from memory, any other stat-ed as a listing would
+    /// (`fs::stat_path`, which reads: one named by a script or an agent,
+    /// on its thread), one gone by its name.
     ///
     /// # Errors
     /// As [`App::targets`].
@@ -4197,7 +4197,7 @@ impl App {
         &self,
         pane: Option<PaneId>,
         entries: Vec<op::EntryArg>,
-    ) -> anyhow::Result<Vec<(EntryRef, Option<std::ffi::OsString>)>> {
+    ) -> anyhow::Result<Vec<(EntryRef, crate::Typed)>> {
         let pane = self.pane_or_active(pane);
         if entries.is_empty() {
             let typed = self.selected_typed(pane);
@@ -4207,25 +4207,19 @@ impl App {
             return Ok(typed);
         }
         let refs = op::EntryArg::refs(entries)?;
-        let listed: Vec<Option<Option<std::ffi::OsString>>> = {
+        let listed: Vec<Option<crate::Typed>> = {
             let ws = self.workspace.read();
             let p = ws.pane(pane);
             refs.iter()
-                .map(|r| {
-                    let e = p?.entry_at(r.id, &r.path)?;
-                    Some(e.inode_type().is_none().then(|| e.type_name().to_owned()))
-                })
+                .map(|r| Some(p?.entry_at(r.id, &r.path)?.typed()))
                 .collect()
         };
         Ok(refs
             .into_iter()
             .zip(listed)
             .map(|(r, listed)| {
-                let name = listed.unwrap_or_else(|| {
-                    crate::fs::content_path(&r.path)
-                        .and_then(|c| c.file_name().map(std::ffi::OsStr::to_os_string))
-                });
-                (r, name)
+                let typed = listed.unwrap_or_else(|| crate::fs::typed_path(&r.path));
+                (r, typed)
             })
             .collect())
     }
@@ -4269,13 +4263,12 @@ impl App {
         items
     }
 
-    /// `selected_refs`, each with the name that says its type
-    /// (`Entry::type_name`: a link's target's), as the listings know it:
-    /// for a caller that may not touch the disk. `None` for what its name
-    /// does not type (`Entry::inode_type`: a folder, a pipe, a device, a
-    /// link that leads nowhere). A worker holding only a path asks
-    /// `fs::content_path`.
-    pub fn selected_typed(&self, pane: PaneId) -> Vec<(EntryRef, Option<std::ffi::OsString>)> {
+    /// `selected_refs`, each with how its type is told (`Entry::typed`: a
+    /// link by what it leads to, a folder or a pipe whatever its name, a
+    /// package as one), as the listings know it: for a caller that may
+    /// not touch the disk. One the pane no longer lists is typed by its
+    /// name. A worker holding only a path asks `fs::typed_path`.
+    pub fn selected_typed(&self, pane: PaneId) -> Vec<(EntryRef, crate::Typed)> {
         let typed = {
             let ws = self.workspace.read();
             let Some(p) = ws.pane(pane) else {
@@ -4286,12 +4279,12 @@ impl App {
                 .filter_map(|id| {
                     let path = p.path_of(id)?;
                     let entry = p.entry(id);
-                    let type_name = match entry {
-                        Some(e) => e.inode_type().is_none().then(|| e.type_name().to_owned()),
-                        None => path.file_name().map(std::ffi::OsStr::to_os_string),
+                    let typed = match entry {
+                        Some(e) => e.typed(),
+                        None => crate::fs::typed_by_name(&path),
                     };
                     let only = entry.is_some_and(Entry::is_only_name);
-                    Some((EntryRef::new(id.file, path).with_only_name(only), type_name))
+                    Some((EntryRef::new(id.file, path).with_only_name(only), typed))
                 })
                 .collect()
         };

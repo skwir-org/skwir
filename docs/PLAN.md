@@ -1620,10 +1620,12 @@ looked into, as a trashed folder; Show Package Contents shows what one
 holds. Worked out from the name when asked, never stored on the entry.
 Walks below a root find a package and never enter it (amended the same
 day): the search, the indexes' harvest, the cleaners, tags' counts and
-the timeline; Usage draws it as one block. Built on Linux with a test
-standing for macOS's; the macOS calls compiled only but the `UTType`
-test, run on a Mac. Left: packages typed, files dropped on an
-application opened with it (ADR-158, Next).
+the timeline; Usage draws it as one block. Typed as the system declares
+it (`Typed`, carried where a type was a name and an inode type; an
+application `x-uti/com.apple.application-bundle`, "Application"), a file
+to the search's type terms; files dropped on an application open with
+it. Built on Linux with a test standing for macOS's; the macOS calls
+compiled only but the `UTType` tests, run on a Mac.
 
 ## What is left
 
@@ -1633,16 +1635,14 @@ may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
 **A package is shown and opened as one file** (ADR-158, built
-2026-12-01 on Linux with a test standing for macOS's). Left: packages
-typed by the system (an application's type says "APP file"; a Keynote,
-Pages or Numbers document kept as a package is typed by its name as the
-zip it would be as a file; the search's `type:` and `kind:` terms take
-a package for a folder: the design is the user's to choose); files
-dropped on an application opened with it (after the typing, which tells
-an application from a document); the macOS calls but the `UTType` test run
-on a Mac (`/usr/bin/open`, the system's icon of a package; the test
-passed in the full checks' macOS job, run 46730434290); opening a
-package by Open never run in a test (it starts the desktop's opener).
+2026-12-01 on Linux with a test standing for macOS's). Left: the new
+`UTType` test of packages' types (`package_type`: an application's
+identifier and words, an `.rtfd` a document) to run in the full checks'
+macOS job; the macOS calls but the `UTType` tests run on a Mac
+(`/usr/bin/open`, `open -a` for a drop on an application, the system's
+icon of a package; the first test passed in run 46730434290); opening a
+package by Open, or a drop on one, never run in a test (it starts the
+desktop's opener).
 
 **A folder keeps its own icon** (ADR-156, built 2026-11-29): Linux
 alone. Left: Windows' `desktop.ini` and Finder's custom icons (each

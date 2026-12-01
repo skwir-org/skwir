@@ -2481,8 +2481,6 @@ fn choice_element(
 #[cfg(test)]
 mod tests {
     use skwir_core::words::Words;
-    #[cfg(target_os = "linux")]
-    use std::ffi::OsStr;
 
     use skwir_core::command::Invocation;
     use skwir_core::registry::{MenuItem, MenuSource};
@@ -2496,11 +2494,17 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn types(entries: &[(&str, bool)]) -> SelectionTypes {
-        SelectionTypes::of(
-            entries
-                .iter()
-                .map(|(name, dir)| (OsStr::new(*name), dir.then_some("inode/directory"))),
-        )
+        let typed: Vec<skwir_core::Typed> = entries
+            .iter()
+            .map(|(name, dir)| {
+                if *dir {
+                    skwir_core::Typed::Inode("inode/directory")
+                } else {
+                    skwir_core::Typed::Name((*name).into())
+                }
+            })
+            .collect();
+        SelectionTypes::of(&typed)
     }
 
     #[test]

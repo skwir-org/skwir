@@ -3244,7 +3244,9 @@ impl Shell {
             self.preview.properties_at = None;
             let app = Arc::clone(&self.app);
             self.type_names.request(&app);
-            let typing = if entry.inode_type().is_some()
+            // What its name does not type (a folder, a pipe, a package) is
+            // settled: no bytes say more.
+            let typing = if !matches!(entry.typed(), skwir_core::Typed::Name(_))
                 || (mime.is_some() && !skwir_platform::mime::ambiguous(entry.type_name()))
             {
                 Typing::Settled
@@ -4884,7 +4886,7 @@ impl Shell {
         {
             return;
         }
-        let settled = entry.inode_type().is_some()
+        let settled = !matches!(entry.typed(), skwir_core::Typed::Name(_))
             || (mime.is_some() && !skwir_platform::mime::ambiguous(entry.type_name()));
         let (Some(mime), Some(content)) = (mime.filter(|_| settled), key.content.clone()) else {
             return;
@@ -5437,12 +5439,11 @@ impl Shell {
             });
             self.preview.read_only = false;
         }
-        // A folder, a pipe, a device: no file to read a field of. Their
-        // access is read all the same: without opening anything.
-        let shown = if entry.inode_type().is_some() {
-            Vec::new()
-        } else {
-            self.app.fields.shown_for(entry.type_name())
+        // A folder, a pipe, a device, a package: no file to read a field
+        // of. Their access is read all the same: without opening anything.
+        let shown = match entry.typed() {
+            skwir_core::Typed::Name(name) => self.app.fields.shown_for(&name),
+            skwir_core::Typed::Inode(_) | skwir_core::Typed::Package(_) => Vec::new(),
         };
         let generation = self.preview.fields_generation;
         let tx = self.preview.fields_tx.clone();
@@ -6457,7 +6458,7 @@ impl Shell {
             let ws = self.app.workspace.read();
             ws.pane(key.pane)
                 .and_then(|pane| pane.entry(key.id))
-                .map(|entry| (entry.type_name().to_owned(), entry.inode_type()))
+                .map(skwir_core::Entry::typed)
         };
         shown_types(listed, key.content.as_ref())
     }
@@ -7253,21 +7254,22 @@ impl Shell {
 }
 
 /// What the entry the preview shows is, for a menu's `kind:` and `has:`,
-/// as the file menu reads a selection's (`selection_types`): `listed`, the
-/// listed entry's type name (a link's target's) and the type it has
-/// whatever its name (a folder, a pipe, a device). An entry no longer
-/// listed is typed by the name of what is read to show it (`content`,
+/// as the file menu reads a selection's (`selection_types`): `listed`, how
+/// the listed entry is typed (`Entry::typed`). An entry no longer listed
+/// is typed by the name of what is read to show it (`content`,
 /// `Entry::content`); when nothing is read (a pipe, a link that leads
-/// nowhere), it is no type a menu names.
+/// nowhere, a package), it is no type a menu names.
 fn shown_types(
-    listed: Option<(std::ffi::OsString, Option<&'static str>)>,
+    listed: Option<skwir_core::Typed>,
     content: Option<&EntryRef>,
 ) -> skwir_platform::mime::SelectionTypes {
-    let named = listed.or_else(|| Some((content?.path.file_name()?.to_owned(), None)));
-    match named {
-        Some((name, inode)) => {
-            skwir_platform::mime::SelectionTypes::of([(name.as_os_str(), inode)])
-        }
+    let typed = listed.or_else(|| {
+        Some(skwir_core::Typed::Name(
+            content?.path.file_name()?.to_owned(),
+        ))
+    });
+    match typed {
+        Some(typed) => skwir_platform::mime::SelectionTypes::of([&typed]),
         None => skwir_platform::mime::SelectionTypes::default(),
     }
 }
@@ -9787,7 +9789,7 @@ mod tests {
             id: FileId::new(1, 3),
             path: Some("/docs/scan-2026.pdf".into()),
         });
-        let listed = |entry: &Entry| Some((entry.type_name().to_owned(), entry.inode_type()));
+        let listed = |entry: &Entry| Some(entry.typed());
         let pdf = "kind:application/pdf";
         let holds = |types: &skwir_platform::mime::SelectionTypes| types.token(pdf) == Some(true);
         assert!(holds(&super::shown_types(listed(&link), None)));

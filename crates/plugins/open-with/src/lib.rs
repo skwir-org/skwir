@@ -112,10 +112,18 @@ struct OpenArgs {
     /// Files to open, by absolute path, instead of a pane's entries.
     #[serde(default)]
     entries: Vec<skwir_core::op::EntryArg>,
+    /// An application to hand them all to instead of each one's default:
+    /// a Mac's `.app`, a package (ADR-158), by its absolute path. What files
+    /// dropped on one ask.
+    #[serde(default)]
+    with: Option<PathArg>,
 }
 
 fn open(args: OpenArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
     let pane = app.pane_or_active(args.pane);
+    if let Some(with) = args.with {
+        return open_in(with.into(), pane, args.ids, args.entries, app);
+    }
     if on_window_thread() && !args.entries.is_empty() {
         let lifetime = pane_lifetime(app, pane)?;
         let cache = Arc::clone(cache);
@@ -162,6 +170,52 @@ fn open(args: OpenArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
         )
     };
     open_targets(pane, targets, &places, lifetime, cache, app)
+}
+
+/// The entries named, or `pane`'s (its selection when `ids` is empty),
+/// handed to the application `with` (a package, ADR-158: what files
+/// dropped on one ask), the application itself left out. Nothing is typed:
+/// it takes what it is given. Started on a worker, in the lane of the
+/// first: the system's opener may wait.
+fn open_in(
+    with: PathBuf,
+    pane: PaneId,
+    ids: Vec<EntryId>,
+    entries: Vec<skwir_core::op::EntryArg>,
+    app: &App,
+) -> anyhow::Result<Outcome> {
+    let paths: Vec<PathBuf> = if entries.is_empty() {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).ok_or_else(no_such_pane)?;
+        let ids: Vec<EntryId> = if ids.is_empty() {
+            p.selection.iter().collect()
+        } else {
+            ids
+        };
+        ids.into_iter().filter_map(|id| p.path_of(id)).collect()
+    } else {
+        skwir_core::op::EntryArg::refs(entries)?
+            .into_iter()
+            .map(|r| r.path)
+            .collect()
+    };
+    let paths: Vec<PathBuf> = paths.into_iter().filter(|path| *path != with).collect();
+    anyhow::ensure!(!paths.is_empty(), nothing_to_open());
+    let weak = app.weak();
+    app.scheduler.spawn_in(
+        reach::lane(&paths[0]),
+        Priority::Normal,
+        "open-with.in-application",
+        app.lifetime().child(),
+        move || {
+            if let Err(e) = skwir_platform::open::open_with_package(&with, &paths)
+                && let Some(app) = weak.upgrade()
+            {
+                app.notify(NotifyLevel::Error, Words::of_error(e));
+            }
+        },
+    );
+    Ok(Outcome::Done)
 }
 
 fn pane_lifetime(app: &App, pane: PaneId) -> anyhow::Result<CancelToken> {

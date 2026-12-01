@@ -314,18 +314,28 @@ working in an area, also read that area's rules (see
   a writer, and a device may act. `Entry::content` and `fs::content_path`
   are `None` for it (and for a link that leads nowhere), so no preview,
   thumbnail, field or plugin is asked to read it. Type an entry through
-  `mime::of_entry` (its `Entry::inode_type` first, then its type name).
+  `mime::of_entry`; what is typed after a lock is let go (a selection, a
+  column, a drop) carries `Entry::typed` (what it is whatever its name, a
+  package as one, a file by its name) to `mime::of_typed` or `of_all`, a
+  path held alone `fs::typed_path`, never its name and inode type apart,
+  which take a package for a file. What only a file can be (an archive,
+  a picture) asks `Typed::file`.
 - **Packages (ADR-158).** A folder the system shows as one file (a Mac's
   application, an `.rtfd`), or a link to one, is a package
-  (`Entry::is_package`): its kind stays `Directory`, and it is shown,
-  typed and opened as a file (`is_dir` false, `inode_type` and `content`
-  `None`, opened by the system's opener). What sizes, counts or walks
-  asks `Entry::is_folder_on_disk`; what is shown or opened asks `is_dir`.
+  (`Entry::is_package`): its kind stays `Directory`, and it is shown and
+  opened as a file (`is_dir` false, `content` `None`, opened by the
+  system's opener), typed as the system declares its extension among
+  packages (`Typed::Package`, `mime::package_type`: a Mac's application
+  is `x-uti/com.apple.application-bundle`, said "Application"), never as
+  a file of its name; the search's `type:` and `kind:` take it for a
+  file. What sizes, counts or walks asks `Entry::is_folder_on_disk`;
+  what is shown or opened asks `is_dir`.
   Which folders are packages is the system's answer for the type name's
   extension (`skwir_core::package`, installed by the binary), never a list.
   A walk below a root finds a package and never enters it, and counts it
   as no folder left out (`walks::Below::is_package`, `package_above` for
   a path named without walking); a walk asked of one walks what it holds.
+  Files dropped on an application open with it (`open` with `with`).
 - Code that opens a file it was handed uses `file::open_regular` (core's
   `fs::file`, re-exported by the platform). A file another application
   keeps beside a file (a sidecar, a `.trashinfo`, a `._` file) is read
