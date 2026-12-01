@@ -779,7 +779,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "fr",
         messages: 7_539,
-        translated: 7_478,
+        translated: 7_477,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Français",
@@ -787,7 +787,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "it",
         messages: 7_539,
-        translated: 7_478,
+        translated: 7_477,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Italiano",
@@ -795,7 +795,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "zh-Hans",
         messages: 7_539,
-        translated: 7_478,
+        translated: 7_477,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "简体中文",

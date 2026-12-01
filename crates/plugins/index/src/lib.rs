@@ -68,10 +68,11 @@ impl Plugin for IndexPlugin {
     fn register(&self, app: &App) {
         app.fields.register(ID, Arc::new(Bytes));
         app.fields.register(ID, Arc::new(Pages));
+        // The folders first, then how they are read.
+        folders::register(&self.runner.folders, app);
         run::declare(app);
         closed::declare(app);
         run::commands(&self.runner, app);
-        folders::register(&self.runner.folders, app);
         // Skwir's own plans reach the indexes at once (ADR-089, 5).
         let harvest = Arc::clone(&app.harvest);
         app.executor

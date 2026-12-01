@@ -7099,8 +7099,8 @@ settings_intro_exclusions_no_index = The files and folders Skwir leaves out: of 
 # What a page of the settings window says under its title.
 settings_intro_general = The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop, and while an operation runs. Changes apply as you make them.
 
-# What a page of the settings window says under its title.
-settings_intro_index = What makes searches fast: an index that answers which files have a name, where it proves it is current, and which folders it keeps current as they change. Where no index answers, a search looks through every folder.
+# What a page of the settings window says under its title: the Index page, with skwird's index of names and Skwir's index of what files hold.
+settings_intro_index_contents = What makes searches fast: an index of names, which answers which files have a name, and an index of contents, which answers which files hold a word, each where it proves it is current. Where no index answers, a search looks through every folder.
 
 # What a page of the settings window says under its title.
 settings_intro_keyboard = Every action and its keys, grouped by where they work. Click a key to change it, or + to add one: yours replace Skwir's on the same keys there.
