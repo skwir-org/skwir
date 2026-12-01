@@ -280,6 +280,23 @@ fn start(dir: &std::path::Path, running: &str, plugins: &[Arc<Sample>]) -> Start
     Start { app }
 }
 
+/// A start without the window (`skwir cmd`, `skwir view`, `skwir index`)
+/// of `running` over the files in `dir`: it decides in memory alone. Its
+/// one test makes a settings file read-only by its mode, Unix's alone.
+#[cfg(unix)]
+fn apart(dir: &std::path::Path, running: &str, plugins: &[Arc<Sample>]) -> Arc<App> {
+    let mut config = AppConfig::ephemeral(dir.join("cache"));
+    config.settings_path = Some(dir.join("settings.toml"));
+    config.state_path = Some(dir.join("state.toml"));
+    let app = App::new(config).unwrap();
+    app.plugins.take_stock_apart(&app, running);
+    for plugin in plugins {
+        app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
+    }
+    app.plugins.found_all(&app);
+    app
+}
+
 fn plugin_info(app: &App, id: &str) -> skwir_core::plugin::PluginInfo {
     app.plugins
         .list()
@@ -852,6 +869,56 @@ fn a_part_of_a_missing_helper_is_not_said_missing() {
             assert_eq!(names, [("player-helper", true), ("more-formats", false)]);
         } else {
             assert_eq!(names, [("player-helper", false)]);
+        }
+    }
+}
+
+/// A start without the window decides what a later version adds as the
+/// window's start does (ADR-153, 3, amended), in memory alone, settings
+/// that can be written or not: a script, a viewer and the window agree on
+/// which plugins are on, and nothing is written in the settings nor kept
+/// in the record, which stays the window's to keep.
+#[cfg(unix)]
+#[test]
+fn a_start_without_the_window_decides_as_the_window_does_in_memory() {
+    use std::os::unix::fs::PermissionsExt;
+    for writable in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = tmp.path().join("settings.toml");
+        let declared = "[core]\nlater_plugins = false\n";
+        std::fs::write(&settings, declared).unwrap();
+        let reader = Sample::new("reader", Group::Documents, true);
+        drop(start(tmp.path(), "0.8.0", &[Arc::clone(&reader)]));
+        if !writable {
+            std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o444)).unwrap();
+        }
+        let written = std::fs::read_to_string(&settings).unwrap();
+        let state = tmp.path().join("state.toml");
+        let recorded = std::fs::read_to_string(&state).unwrap();
+        let added = Sample::new("added", Group::Documents, true);
+        let plugins = [Arc::clone(&reader), Arc::clone(&added)];
+
+        let script = apart(tmp.path(), "0.9.0", &plugins);
+        assert!(script.plugins.is_enabled("reader"), "writable: {writable}");
+        assert!(!script.plugins.is_enabled("added"), "writable: {writable}");
+        assert_eq!(script.settings.get::<bool>("plugins.added.enabled"), None);
+        drop(script);
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), written);
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), recorded);
+
+        // The window's start decides alike; one apart after it agrees.
+        let window = start(tmp.path(), "0.9.0", &plugins);
+        assert!(!window.app.plugins.is_enabled("added"));
+        drop(window);
+        let viewer = apart(tmp.path(), "0.9.0", &plugins);
+        assert!(!viewer.plugins.is_enabled("added"), "writable: {writable}");
+        assert_eq!(
+            viewer.settings.stored::<bool>("plugins.added.enabled"),
+            writable.then_some(false),
+            "written by the window's start alone, where it can"
+        );
+        if !writable {
+            std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
     }
 }

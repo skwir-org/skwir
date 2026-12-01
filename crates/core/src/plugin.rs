@@ -826,6 +826,14 @@ impl Known {
 }
 
 /// How this start meets what later versions add (`PluginHost::take_stock`).
+/// A start that takes stock: the window's, which writes and records what
+/// it decides, or one without it, which decides in memory alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Start {
+    Window,
+    Apart,
+}
+
 struct Stock {
     /// The version running.
     running: String,
@@ -834,11 +842,15 @@ struct Stock {
     /// Whether additions are decided: there is a record, and
     /// `core.later_plugins` is off.
     decides: bool,
-    /// Whether a decision is written in the settings (`Settings::writable`);
-    /// where not (Home Manager's file), it is held in memory for this start
-    /// and the addition left out of the record, decided again at each start
-    /// until one can write it.
+    /// Whether a decision is written in the settings (`Settings::writable`,
+    /// the window's start alone); where not (Home Manager's file, a start
+    /// without the window), it is held in memory for this start and the
+    /// addition left out of the record, decided again at each start until
+    /// the window's can write it.
     keeps: bool,
+    /// Which start it is: the window's alone keeps the record
+    /// (`found_all`).
+    start: Start,
     /// The record as read.
     known: Known,
     /// The record as this start leaves it.
@@ -913,7 +925,8 @@ pub struct PluginHost {
     /// Advances on every enable/disable/add.
     revision: std::sync::atomic::AtomicU64,
     /// What this start meets of later versions' additions, from
-    /// `take_stock` (the window's start alone) to `found_all`.
+    /// `take_stock` (the window's start) or `take_stock_apart` (one
+    /// without the window) to `found_all`.
     stock: parking_lot::Mutex<Option<Stock>>,
     /// The groups the version running is the first to have.
     new_groups: RwLock<std::collections::BTreeSet<Group>>,
@@ -998,20 +1011,36 @@ impl PluginHost {
     /// Take stock of what later versions add, before the window's start
     /// adds its plugins (ADR-153, 3): what the state file's record says
     /// was found before, and, for a group it does not name, a decision.
-    /// Only the window's start does: a viewer's program and a script's
-    /// (`skwir cmd`) add plugins without deciding or recording anything.
-    /// The start that first keeps the record (a new user's, or the first
-    /// after the update that brings it) records everything as known, so
-    /// nothing is an addition then. Where the settings cannot keep a
-    /// decision (Home Manager's file), it is made all the same, in memory:
-    /// nothing is written, and the addition is left out of the record, to
-    /// be decided again at the next start (New until one can write it).
+    /// The window's start alone writes the decision and keeps the record
+    /// (`found_all`); a start without it decides alike, in memory
+    /// ([`PluginHost::take_stock_apart`]). The start that first keeps the
+    /// record (a new user's, or the first after the update that brings it)
+    /// records everything as known, so nothing is an addition then. Where
+    /// the settings cannot keep a decision (Home Manager's file, unless
+    /// `mutableSettings`), it is made all the same, in memory: nothing is
+    /// written, and the addition is left out of the record, to be decided
+    /// again at the next start (New until one can write it).
     pub fn take_stock(&self, app: &App, running: &str) {
+        self.stock_taken(app, running, Start::Window);
+    }
+
+    /// Take stock as a start without the window does (`skwir cmd` with no
+    /// window running, `skwir view`, `skwir index`): later versions'
+    /// additions decided as the window's start decides them (ADR-153, 3,
+    /// amended), in memory alone, so that a script, a viewer and the
+    /// window agree on which plugins are on: nothing is written in the
+    /// settings, no record is kept, nothing is asked.
+    pub fn take_stock_apart(&self, app: &App, running: &str) {
+        self.stock_taken(app, running, Start::Apart);
+    }
+
+    fn stock_taken(&self, app: &App, running: &str, start: Start) {
+        let window = start == Start::Window;
         let known = Known::read(app);
         let first = known.is_none();
         let known = known.unwrap_or_default();
         let decides = !first && !app.settings.get::<bool>(LATER_KEY).unwrap_or(true);
-        let keeps = app.settings.writable();
+        let keeps = window && app.settings.writable();
         let mut found = Known {
             plugins: std::collections::BTreeMap::new(),
             groups: known.groups.clone(),
@@ -1044,13 +1073,16 @@ impl PluginHost {
         }
         *self.new_groups.write() = new_groups;
         *self.unkept.write() = unkept;
-        self.window_start
-            .store(true, std::sync::atomic::Ordering::Release);
+        if window {
+            self.window_start
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
         *self.stock.lock() = Some(Stock {
             running: running.to_owned(),
             first,
             decides,
             keeps,
+            start,
             known,
             found,
         });
@@ -1102,9 +1134,16 @@ impl PluginHost {
 
     /// The window's start has added its plugins: the record keeps what it
     /// found (the plugins named before and not built in here kept, for
-    /// another build), and what was decided is saved, on a worker.
+    /// another build), and what was decided is saved, on a worker. A start
+    /// without the window (`take_stock_apart`) is done deciding: nothing
+    /// is kept.
     pub fn found_all(&self, app: &App) {
-        let Some(stock) = self.stock.lock().take() else {
+        let Some(stock) = self
+            .stock
+            .lock()
+            .take()
+            .filter(|stock| stock.start == Start::Window)
+        else {
             return;
         };
         let mut found = stock.found;

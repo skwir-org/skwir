@@ -128,11 +128,8 @@ that had them (0.7.2 and before) is updated to these, which bring
 `skwir-documents` in their place, and they can be removed afterwards. The
 first line above installs them too, on a system that never had them: remove
 them afterwards (`sudo apt remove skwir-djvulibre skwir-mermaid skwir-math`).
-Update with `sudo apt full-upgrade`, which removes nothing here. Plain `apt
-upgrade` may keep Skwir back on Debian 13 where GVfs's backends are not
-installed yet, as Debian's `gvfs-backends`, which `skwir-remote` needs,
-recommends a `wsdd` Debian 13 lacks; `apt-get upgrade` installs no new
-package, and keeps it back too.
+Update with `sudo apt upgrade`: `apt-get upgrade` installs no new package,
+and so keeps skwir back.
 
 ### Fedora 44
 
@@ -167,9 +164,11 @@ the latest commit (`skwir-git`, `skwir-minimal-git`…). `skwir-mermaid` and
 `skwir-math` (and their `-git` twins) hold nothing: an AUR helper updates a
 system that had them (0.7.2 and before) to these, which bring
 `skwir-documents` in their place, and they can be removed afterwards. On
-that update from 0.7.2, yay installs the new packages a few at a time and
-shows pacman's file conflicts on the way before it succeeds; paru, or one
-`sudo pacman -U` of them all, installs them at once without those errors.
+that update from 0.7.2, yay installs the new packages a few at a time: it
+shows pacman's file conflicts on the way, and may ask whether to remove the
+old package (`skwir-bin` asks so), and it ends updated whatever the answer.
+paru, or one `sudo pacman -U` of them all, installs them at once and asks
+nothing.
 
 ### Any other distribution: AppImage or tarball
 

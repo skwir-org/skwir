@@ -5922,7 +5922,7 @@ dependencies = [
  "nom 8.0.0",
  "rand 0.10.4",
  "rangemap",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "stringprep",
  "thiserror 2.0.21",
  "weezl 0.2.1",
@@ -6285,7 +6285,7 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "svgtypes",
  "thiserror 2.0.21",
  "unicode-segmentation",
@@ -8645,7 +8645,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
@@ -8734,7 +8734,7 @@ version = "8.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b"
 dependencies = [
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "walkdir",
 ]
 
@@ -9224,9 +9224,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -9383,6 +9383,7 @@ dependencies = [
  "skwir-plugin-books",
  "skwir-plugin-checksums",
  "skwir-plugin-circuits",
+ "skwir-plugin-cleaners",
  "skwir-plugin-comics",
  "skwir-plugin-control",
  "skwir-plugin-custom-actions",
@@ -9392,9 +9393,11 @@ dependencies = [
  "skwir-plugin-email",
  "skwir-plugin-folder-icons",
  "skwir-plugin-fonts",
+ "skwir-plugin-fulltext",
  "skwir-plugin-geo",
  "skwir-plugin-git",
  "skwir-plugin-hex",
+ "skwir-plugin-index",
  "skwir-plugin-jump",
  "skwir-plugin-map-tiles",
  "skwir-plugin-markdown",
@@ -9469,6 +9472,7 @@ dependencies = [
  "skwir-alloc",
  "skwir-core",
  "skwir-platform",
+ "skwir-plugin-fulltext",
  "skwir-plugin-name-tags",
  "skwir-plugin-query",
  "skwir-plugin-tags",
@@ -9856,7 +9860,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "skwir-core",
  "tempfile",
  "tracing",
@@ -9870,6 +9874,22 @@ dependencies = [
  "skwir-core",
  "skwir-platform",
  "tempfile",
+]
+
+[[package]]
+name = "skwir-plugin-cleaners"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "parking_lot 0.12.5",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -9992,6 +10012,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "skwir-plugin-fulltext"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "memchr",
+ "parking_lot 0.12.5",
+ "regex",
+ "regex-syntax",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "skwir-plugin-geo"
 version = "0.8.0"
 dependencies = [
@@ -10031,6 +10067,24 @@ dependencies = [
  "skwir-core",
  "skwir-platform",
  "tempfile",
+]
+
+[[package]]
+name = "skwir-plugin-index"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "parking_lot 0.12.5",
+ "schemars",
+ "serde",
+ "serde_json",
+ "skwir-core",
+ "skwir-platform",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "zbus 5.19.0",
 ]
 
 [[package]]
@@ -10231,6 +10285,7 @@ dependencies = [
  "ignore",
  "parking_lot 0.12.5",
  "proptest",
+ "regex-syntax",
  "rustix",
  "schemars",
  "serde",

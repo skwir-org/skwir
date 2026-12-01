@@ -9,6 +9,11 @@ the release's Arch packages; built 2026-11-29, Install… aside. Amended
 2026-11-30: the packages merged made again, empty, so that an update
 that removes nothing takes them along; Fedora's packages conflict with
 the skwir whose files they took; `skwir-git`'s words name its packages.
+Amended 2026-12-01 (the user's decisions on the review's design calls):
+what a format GStreamer lacks names the sets, and `skwir-full`, only
+where one of them is missing; skwir's packages ask each other at their
+own version; Debian's GVfs backends one of three alternatives, so that
+apt's `upgrade` updates skwir from 0.7.2.
 
 ## Context
 
@@ -253,7 +258,7 @@ features.
     - **Unversioned dependencies** between skwir's packages, as
       `skwir-media`'s on `skwir` were: cargo-deb has no way to put the
       version in one. A helper from another build is refused by its
-      `--build` all the same. The packages merged away are taken out by
+      `--build` all the same. (Versioned since 2026-12-01, below.) The packages merged away are taken out by
       the versions before the split: Debian's `Replaces` and `Breaks`
       `(<< 0.7.3~)` (every package holding a file `skwir` held, and
       `skwir-documents` for `skwir-djvulibre`, `skwir-mermaid` and
@@ -366,3 +371,84 @@ features.
       merged ones were updated to the empty ones (Debian, Arch) or
       obsoleted (Fedora), removes the empty ones, and checks the root as
       `skwir`.
+  - **The sets named only where one is missing, amended 2026-12-01**
+    (the user's decision on the review's PK-9). Who has GStreamer's bad
+    and ugly sets (`skwir-full`, or Fedora's `-free` sets, which lack
+    some formats) was told to install them again. Once a file needs a
+    plugin GStreamer lacks, skwir asks the helper's probe, which says
+    each set (`set bad|ugly yes|no`, read by the media plugin's needs
+    too): one missing, the words name the sets and what installs them
+    as before (`skwir-full`, Nix's `full` and `gstPlugins`); both there,
+    they say only what is missing, which no set installed here has; the
+    probe saying nothing of them, the sets are named. A carried
+    GStreamer names none, as before.
+  - **Skwir's packages ask each other at their own version, amended
+    2026-12-01** (the user's decision on the review's PK-6). Unversioned,
+    a partial update (`apt install --only-upgrade skwir-media`, `dnf
+    upgrade skwir-media`, one `.deb` of a later release installed by
+    hand) put one build's helpers beside another's program, which skwir
+    tells apart only once a call fails. Every relation of one of skwir's
+    packages to another (a helper's package to `skwir-minimal` and
+    `skwir-print`, a tier to its packages, a merged package to
+    `skwir-documents`) carries the version:
+    - Arch: `skwir-minimal=$pkgver`, which makepkg fills; `skwir-git`'s
+      and `skwir-bin`'s alike, with their names.
+    - Debian: `skwir-minimal (>= V-1), skwir-minimal (<< V-1.~)`, the
+      version and the revision `deb.sh` gives. One literal serves Debian
+      and Ubuntu, whose revision adds `ubuntu24.04` to it (`1ubuntu24.04`
+      sorts between `1` and `1.~`); a revision `2` is outside it.
+    - Fedora: `= V-1`, the version and cargo-generate-rpm's release.
+    Neither cargo-deb nor cargo-generate-rpm puts the package's own
+    version in a relation, so the version bump writes it
+    (`tools/package/packages.py pin`, RELEASING's step 1) and
+    test_packages.py holds every such relation, in the three formats, to
+    the workspace's version.
+  - **`skwir-bin`'s update from 0.7.2, tried 2026-12-01** (in an Arch
+    root of its own, the AUR checkout's 0.7.2 and 0.8.0 PKGBUILDs, the
+    release's packages; no AUR remote touched). 0.7.2's `skwir-bin` was
+    one package, the tarball in `/opt/skwir`, its links in `/usr/bin`.
+    makepkg on 0.8.0's base, then:
+    - paru's way, one `pacman -U` of `skwir-bin` and what it needs of
+      the base: updated at once, nothing asked, `/opt/skwir` gone, and
+      `check.sh tier=skwir` passes.
+    - yay's way, a dependency layer at a time, deepest first, a failed
+      layer rolled into the next: `skwir-minimal-bin` alone and with the
+      next layer fail on `/usr/bin/skwir` and the other files 0.7.2's
+      `skwir-bin` owns; the third asks "Remove skwir-bin? [y/N]" (its
+      `provides` of `skwir-mermaid` meet `skwir-documents-bin`'s
+      conflict), and the last, with `skwir-bin`, installs. Answered no or
+      yes, it ends updated, and `check.sh` passes. No relation avoids
+      the layers: a conflict on 0.7.2's `skwir-bin` would only ask
+      earlier. The README says so.
+  - **Debian's GVfs backends one of three alternatives, amended
+    2026-12-01** (the user's choice of the review's option c, tried
+    first). `skwir-remote` depended on `gvfs-backends`, whose Debian 13
+    package recommends a `wsdd` trixie lacks; apt's `upgrade` keeps a
+    new package whose recommends cannot be met, and with it
+    `skwir-remote`, `skwir` and the whole update, where the backends
+    were not installed (from 0.7.2, which only suggested them), so the
+    README said `full-upgrade`. In Debian 13's root, at a throwaway
+    0.8.1, `apt upgrade` simulated with each of `skwir-remote`'s
+    dependencies:
+
+    | Depends (beside `fuse3`, `sshfs`) | from 0.7.2 | from 0.7.2, kio-fuse installed | from 0.8.0 |
+    |---|---|---|---|
+    | `gvfs-fuse, gvfs-backends` (0.8.0's) | kept back | kept back | updated |
+    | `gvfs-fuse, gvfs-backends \| kio-fuse` | kept back | updated | updated |
+    | `gvfs-fuse \| kio-fuse, gvfs-backends \| kio-fuse` | kept back | updated | updated |
+    | `gvfs-fuse, gvfs-backends \| kio-fuse \| sshfs` | updated | updated | updated |
+    | `gvfs-fuse, gvfs-backends` recommended, not depended on | kept back | kept back | updated |
+
+    The third alternative is taken: `gvfs-fuse, gvfs-backends | kio-fuse
+    | sshfs`. `sshfs`, there anyway, lets the update go on without the
+    backends, which 0.7.2's system never had. Nothing anyone had goes:
+    from 0.8.0 the backends stay, and `apt autoremove` takes nothing
+    afterwards; a fresh `apt install skwir` takes them, the first
+    alternative, on a system without kio-fuse, and on KDE's, with
+    kio-fuse, it takes kio-fuse's place (KIO opens SMB, WebDAV and FTP,
+    sshfs SFTP; GVfs's phones, cameras, AFP and NFS come with the
+    backends, installed by hand). `try.sh` updates Debian and Ubuntu
+    with `apt upgrade` again, from 0.8.0's and 0.7.2's packages, checked
+    to remove nothing and keep nothing back; the README says `apt
+    upgrade`. Fedora's (`gvfs-smb`) and Arch's (`gvfs`) are as they
+    were: dnf and pacman have no such rule.

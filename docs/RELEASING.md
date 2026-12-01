@@ -12,7 +12,10 @@ workers, check performance or build packages.
    `tools/package/aur/PKGBUILD` and `tools/package/aur/skwir-bin/PKGBUILD`
    (`skwir-git` names its own), the AppStream release version and date
    in `tools/package/linux/org.skwir.skwir.metainfo.xml`, and the file
-   names in `README.md`'s install commands. Then run `cargo update
+   names in `README.md`'s install commands. Then run
+   `python3 tools/package/packages.py pin`, which writes that version into
+   the relations skwir's Debian and Fedora packages have with each other
+   (`crates/skwir/Cargo.toml`; the PKGBUILDs say `$pkgver`), and `cargo update
    --workspace`, which writes the workspace's crates into `Cargo.lock` at
    that version and changes nothing else (the packages build `--locked`),
    and `just package-aur`, which makes each `.SRCINFO` again from its
@@ -164,7 +167,7 @@ It then runs the existing packagers with separate fresh output directories:
 | Command | Build and installation checks |
 | --- | --- |
 | `just package-appimage` | Ubuntu 22.04 build root; the AppImage, and its tree as a tarball, each checked in a separate runtime root: ELF/glibc checks, helpers, PDFs, audio and window commands |
-| `just package-try debian` | Debian 13 build of every package `tools/package/packages` names, and of the three merged since a release, made again empty; in a fresh root, each tier installed in turn (`skwir-minimal` without what it only recommends, then `skwir`, then `skwir-full`) and checked to hold its programs, working, and none of the others'; then an update from the last release's packages (`skwir`, what it recommended, and the three merged since) through a repository of the root's own with `apt full-upgrade`, as the README says (plain `upgrade` keeps it back where GVfs's backends were not installed: Debian 13's `gvfs-backends`, which `skwir-remote` needs, recommends a `wsdd` Debian 13 lacks), checked to remove nothing (every package installed before is installed after); every skwir package installed then this tree's (none kept back), the three updated to the empty ones and removed, and the root checked as `skwir` |
+| `just package-try debian` | Debian 13 build of every package `tools/package/packages` names, and of the three merged since a release, made again empty; in a fresh root, each tier installed in turn (`skwir-minimal` without what it only recommends, then `skwir`, then `skwir-full`) and checked to hold its programs, working, and none of the others'; then an update from the last release's packages (`skwir`, what it recommended, and the three merged since) through a repository of the root's own with `apt upgrade`, as the README says, checked to remove nothing (every package installed before is installed after); every skwir package installed then this tree's (none kept back), the three updated to the empty ones and removed, and the root checked as `skwir` |
 | `just package-try ubuntu` | Ubuntu 24.04 build, its revision naming the release (`-1ubuntu24.04`); the same installations |
 | `just package-try fedora` | Fedora 44 build, each `.rpm` signed here by the repositories' key (`SKWIR_RPM_KEY` names its file, `tools/package/rpm-sign.sh`); in the fresh root, every package read back as signed by Fedora's rpm with `skwir.asc` alone, then each tier and the update as Debian's (`dnf upgrade`, the three merged obsoleted rather than made again), and `skw` kept through a reinstall and gone with `skwir-minimal` |
 | `just package-try arch` | Arch build of the AUR's `skwir` base, its sixteen packages (`skwir-mermaid` and `skwir-math` empty); each tier, and the update as Debian's but as an AUR helper makes it: one `pacman -U --noconfirm` of the base's packages that are installed and of what they need of it, no question answered; the packages are those `skwir-bin` unpacks once uploaded, but the two empty ones |
@@ -201,6 +204,12 @@ tree. First builds still take substantial time and disk space.
 Distribution roots are cached under `~/.cache/skwir-tests/roots`; AppImage
 inputs and build cache live in `target/appimage`. Package scripts also
 accept `SKWIR_PACKAGE_OUT` to direct their verified outputs elsewhere.
+`package-try` updates from the release before the tree's commit, and
+only once the tree's version is newer: `SKWIR_TRY_FROM="v0.8.0 v0.7.2"`
+names the releases to update from instead, each in a root of its own,
+and `SKWIR_TRY_KEEP=1` keeps those roots to look into. Before the
+version bump, a throwaway worktree with the next version (never merged)
+tries the update all the same.
 
 Manually try the AppImage on the desktop and hardware you intend to support.
 The automated AppImage and tarball checks use software Vulkan in their

@@ -184,7 +184,7 @@ skwird_volume_answer_description = 插入可移动驱动器时只问一次的问
 skwird_volume_as_of = 已编入索引，截至 { $when }，正在核对
 
 # draft
-skwird_volume_ask = 为{ $label }上的文件名编制索引，让搜索立即找到它们吗？索引保存在这台计算机上，绝不写入驱动器。
+skwird_volume_ask_contents = 要为{ $label }编制索引吗？这样搜索能立即找到其中的文件，开启后台编制索引时还能找到文件的内容。索引保存在这台计算机上，绝不写入驱动器。
 
 # draft
 skwird_volume_away = 未插入

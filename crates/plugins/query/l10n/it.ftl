@@ -88,6 +88,9 @@ query_complete_description = { $shape }: ciò con cui può proseguire il termine
 query_contains_placeholder = Testo contenuto nei file
 
 # draft
+query_contents_index = l’indice dei contenuti
+
+# draft
 query_custom = Personalizzato…
 
 # draft

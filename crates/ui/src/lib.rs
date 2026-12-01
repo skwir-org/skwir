@@ -341,7 +341,10 @@ fn run_as(
         // (the arrows through files) leave it, which gpui's default would not.
         cx.set_cursor_hide_mode(gpui::CursorHideMode::OnTyping);
         // Debug aid: `RUST_LOG=skwir_ui=trace` shows every keystroke GPUI saw.
-        cx.observe_keystrokes(|ev, _, _| {
+        // Each one is a sign of the user the harvest waits for (ADR-092, 2).
+        let typed = Arc::clone(&app);
+        cx.observe_keystrokes(move |ev, _, _| {
+            typed.note_input();
             tracing::trace!(keystroke = %keymap::unparse(&ev.keystroke), "keystroke");
         })
         .detach();

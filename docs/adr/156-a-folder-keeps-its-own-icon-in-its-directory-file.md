@@ -48,7 +48,11 @@ was. Built on Linux the same day, checked in a window.
    two owners share. The `folder-icons` plugin reads it twice over: its
    metadata provider fills `keys::ICON` for the folders of a batch (one
    small read per folder, in the providers' pass, never while drawing), so
-   every view draws it as it draws a place's (no change to the views); and
+   every view draws it as it draws a place's; a folder that is a place is
+   drawn as its place before what its own `.directory` names, as the
+   sidebar and the tabs draw it: a drive as the drive, a server's folder
+   as the server, a folder bookmarked as the sidebar's row (amended
+   2026-12-01: the views drew the folder's own icon first); and
    it answers `keys::ICON` of a `.directory` through `App::fields`
    (ADR-023), kept by that file's identity, which the places plugin asks
    for the folders the sidebar lists (Home, the user's folders, the
@@ -93,7 +97,12 @@ was. Built on Linux the same day, checked in a window.
    a picture in another lane than the folder's: read in its own lane, it
    is drawn as the theme's folder where it cannot be (amended 2026-11-30:
    any file was taken, and what the views could not draw was a folder).
-   A theme's name is kept (without `theme:`, as a `.directory` names it).
+   The pair is deliberate: SVG and PNG are what the desktops that read a
+   `.directory` draw, so a picture given here shows in Dolphin as in
+   Skwir. The views draw any picture a `.directory` names by its content
+   (a JPEG Dolphin was given included); the form offers the pair alone
+   (kept 2026-12-01, the user's choice). A theme's name is kept (without
+   `theme:`, as a `.directory` names it).
 5. **What shows a folder whose icon changed reads it again.** The
    `.directory` is written inside the folder, which no watch of the folder
    holding it sees: the step says so (`StepContext::changed_beside`, made

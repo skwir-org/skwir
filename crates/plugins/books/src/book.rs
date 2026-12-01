@@ -11,8 +11,9 @@ use std::{
 };
 
 use skwir_core::{
-    CancelToken,
+    CancelToken, Value,
     direction::Direction,
+    fields,
     inspection::{Inspection, InspectionKind, Picture, PrintedPage, Row},
     preview::Held,
     words,
@@ -260,6 +261,58 @@ pub(crate) fn inspect<B: Book>(
         whole_available: page.truncated && bounds.cut(),
         ..frame
     })
+}
+
+/// A book's text (`keys::TEXT`, ADR-091): each chapter as reading mode
+/// reads it (`inspect`), with its stylesheets (what the book hides is no
+/// text) and within the preview's quick bounds, a part each in reading
+/// order. A chapter that cannot be read is an empty part, as a search
+/// passes it over; a book none of whose chapters can be read is an error,
+/// tried again later.
+pub(crate) fn text<B: Book>(book: &mut B, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
+    let chapters = book.chapters().to_vec();
+    let mut sheets = Sheets::new();
+    let mut parts = Vec::with_capacity(chapters.len());
+    let (mut held, mut read, mut failed) = (0, false, None);
+    for chapter in &chapters {
+        inspection::check(cancel)?;
+        if held >= fields::TEXT_MAX {
+            break;
+        }
+        let page = book.text(&chapter.href, cancel).and_then(|(text, _)| {
+            let resources = book.resources(base(&chapter.href), false, &mut sheets, cancel);
+            rich_preview::html(&text, chapter.markup, Bounds::QUICK, cancel, resources)
+        });
+        let part = match page {
+            Ok(page) => {
+                read = true;
+                plain(&page.blocks)
+            }
+            Err(error) => {
+                inspection::check(cancel)?;
+                failed.get_or_insert(error);
+                String::new()
+            }
+        };
+        held += part.len();
+        parts.push(part);
+    }
+    match failed {
+        Some(error) if !read => Err(error),
+        _ => Ok(fields::text_of(parts)),
+    }
+}
+
+/// The text of `blocks`, a line each.
+fn plain(blocks: &[skwir_core::inspection::Block]) -> String {
+    let mut text = String::new();
+    for block in blocks.iter().filter(|block| !block.text.is_empty()) {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&block.text);
+    }
+    text
 }
 
 /// A chapter's folder in the book, which its links start from.

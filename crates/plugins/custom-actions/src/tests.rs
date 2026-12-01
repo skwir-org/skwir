@@ -869,6 +869,55 @@ fn a_nautilus_variable_too_long_is_left_out_and_the_script_runs() {
     );
 }
 
+/// One action of PCManFM-Qt's or Caja's shown both for what is chosen and
+/// on the folder's background reads apart in the palette and in Settings'
+/// list (CO-3): the second says it runs in the folder shown.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn a_found_action_on_the_folder_s_background_reads_apart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let actions = tmp.path().join("data/file-manager/actions");
+    std::fs::create_dir_all(&actions).unwrap();
+    std::fs::write(
+        actions.join("terminal.desktop"),
+        "[Desktop Entry]\nType=Action\nName=Open Terminal\nTargetLocation=true\nProfiles=p;\n[X-Action-Profile p]\nExec=true %f\n",
+    )
+    .unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+    let plugin = Arc::new(CustomActionsPlugin::reading(others::Dirs {
+        data: tmp.path().join("data"),
+        config: tmp.path().join("config"),
+    }));
+    app.plugins.add(plugin.clone(), &app);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while forms(&app).len() < 2 {
+        assert!(std::time::Instant::now() < deadline, "nothing was read");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        forms(&app),
+        [
+            "Run “Open Terminal” (PCManFM-Qt, Caja)",
+            "Run “Open Terminal” in the folder shown (PCManFM-Qt, Caja)"
+        ]
+    );
+    let listed = plugin.state.found_list(&app);
+    let labels: Vec<String> = listed["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            skwir_core::words::data::deserialize(record["label"].clone())
+                .unwrap()
+                .english()
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["Open Terminal", "Open Terminal (in the folder shown)"]
+    );
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn other_file_managers_actions_are_offered_until_turned_off() {

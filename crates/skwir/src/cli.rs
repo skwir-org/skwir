@@ -22,6 +22,9 @@ usage: skwir [<folder>]        open a window on the folder (the last one, or hom
        skwir cmd [--apply] <command> [<arguments, a JSON object>]
                                run a command in the open window, print its result
        skwir mcp               serve an agent's MCP to the open window
+       skwir index             read the indexed folders without a window, while
+                               the session is idle (what Settings › Index's
+                               \"Also while Skwir is closed\" runs)
        skwir view [<file>…]    a file's preview in a window of its own (skw for short)
        skwir --version         say which version this is
 
@@ -34,6 +37,7 @@ pub fn run(args: &[OsString]) -> Option<i32> {
     match args.first()?.to_str()? {
         "mcp" => Some(mcp()),
         "cmd" => Some(cmd(&args[1..])),
+        "index" => Some(index()),
         "--version" | "-V" => {
             println!("skwir {}", env!("SKWIR_BUILD"));
             Some(0)
@@ -120,6 +124,54 @@ fn cmd(args: &[OsString]) -> i32 {
     }
 }
 
+/// `skwir index` (ADR-089, 4): what the service manager's entry runs, a
+/// skwir without a window that reads the indexed folders while the session
+/// says it is idle, ends when a window takes the harvest over, and prints
+/// what it did as JSON. Nothing where the index plugin is off.
+fn index() -> i32 {
+    let app = match App::new(AppConfig::default()) {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("skwir: {error:#}");
+            return 1;
+        }
+    };
+    let indexing = std::sync::Arc::new(skwir_plugin_index::IndexPlugin::default());
+    // What a later version added is on or off as in the window (ADR-153).
+    app.plugins
+        .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
+    for plugin in crate::plugins() {
+        if !matches!(
+            plugin.id(),
+            skwir_plugin_control::ID | "mpris" | skwir_plugin_index::ID
+        ) {
+            app.plugins.add(plugin, &app);
+        }
+    }
+    app.plugins.add(
+        std::sync::Arc::clone(&indexing) as std::sync::Arc<dyn skwir_core::plugin::Plugin>,
+        &app,
+    );
+    app.plugins.found_all(&app);
+    if !app.plugins.is_enabled(skwir_plugin_index::ID) {
+        eprintln!("skwir: the index plugin is off: nothing to read");
+        return 0;
+    }
+    skwir_platform::shell_environment::follow(&app);
+    let summary = indexing.windowless(&app);
+    println!(
+        "{}",
+        serde_json::json!({
+            "read": summary.read,
+            "unread": summary.unread,
+            "forgotten": summary.forgotten,
+            "whole": summary.whole,
+            "ended_by": summary.ended_by.map(|why| format!("{why:?}").to_lowercase()),
+        })
+    );
+    0
+}
+
 /// No window listens: `name` runs in a skwir of its own without a window,
 /// its plugins but those that would answer the desktop or listen
 /// themselves (agents and scripts, media controls).
@@ -133,11 +185,15 @@ fn without_window(
         "{name} acts on skwir's window: open skwir and turn on Agents and scripts in Settings, Plugins"
     );
     let app = App::new(AppConfig::default())?;
+    // What a later version added is on or off as in the window (ADR-153).
+    app.plugins
+        .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
     for plugin in crate::plugins() {
         if !matches!(plugin.id(), skwir_plugin_control::ID | "mpris") {
             app.plugins.add(plugin, &app);
         }
     }
+    app.plugins.found_all(&app);
     // The window's own settings (how it looks, how it reads, its state),
     // declared as the window declares them: then a script sets or checks
     // them with no window open.

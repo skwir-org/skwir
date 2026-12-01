@@ -51,11 +51,16 @@ around the views is in [shell.md](shell.md).
   again only when the registry's places change,
   `IconCache::follow_places`), asked once per folder drawn; a place kept
   with a filter (ADR-109) names no folder, and a bookmark's plain folder
-  says nothing more. A link that is a place (a user folder on another
-  disk) is drawn as its own, else a link to one as that, with its link's
-  mark. A dialog's picture, read on a worker, looks its place up as it
-  is drawn (`Pictured`). Never a list of folders or of icon names in a
-  view: with the places plugin off, a folder is a folder.
+  counts after any other place's of that folder. A place's icon comes
+  before a folder's own (its `.directory`'s, ADR-156), as the sidebar
+  and the tabs draw it: a drive's root is the drive whatever it says of
+  itself, a server's folder bookmarked a folder; the places give Home,
+  the user's folders and this machine's bookmarks their own icons
+  themselves. A link that is a place (a user folder on another disk) is
+  drawn as its own, else a link to one as that, with its link's mark. A
+  dialog's picture, read on a worker, looks its place up as it is drawn
+  (`Pictured`), before its own icon. Never a list of folders or of icon
+  names in a view: with the places plugin off, a folder is a folder.
 - **A picture an icon names by its path** (a folder's own, ADR-156; an
   application's) is the file named, whatever its name says (one named
   without an extension, the file beside it with an icon's), read once

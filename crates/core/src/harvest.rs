@@ -1,0 +1,1521 @@
+//! The harvest (ADR-089, ADR-092): what reads the files in scope once, for
+//! every index that wants them, in Skwir's own run, never in a daemon.
+//!
+//! An index of what files hold (the trigram index of `content:`, vectors)
+//! is an [`Indexer`], registered by the plugin that keeps it and withdrawn
+//! with it. The plugin that owns the harvest's settings (`index`) starts a
+//! [`Run`]: every root of its [`Scope`] is walked, every file an indexer
+//! wants is stat-ed and compared with what was read of it before (a record
+//! kept per root in the cache), and what is new or changed is read once
+//! ([`crate::fields::Fields::answer_all_held`]) for the keys every indexer
+//! asks, in batches, the [`Pace`] asked before each. What went is
+//! forgotten. A file not read (too large, a read that failed) is counted
+//! unread with its reason and read again at the next run, never kept as
+//! empty.
+//!
+//! What a root's index can be trusted for is said in core's words
+//! ([`crate::coverage::Proof`]): checked at the time its last whole run
+//! began, as of that time once read back before this session's run ends,
+//! not covered before any run; the folders left out are its holes. Every
+//! index is an accelerator (`docs/invariants/indexes.md`): what an index
+//! says nothing of, a search walks.
+//!
+//! Everything here blocks: a run is on a thread of its own, at the
+//! system's lowest priority where the plugin set one, cancelled by its
+//! token between files.
+
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use parking_lot::{Mutex, RwLock};
+
+use crate::cache::CacheSlot;
+use crate::cancel::CancelToken;
+use crate::coverage::{Hole, Proof, Why};
+use crate::entry::{EntryId, EntryKind, Value};
+use crate::fields::{Fields, Identity};
+use crate::permissions::Privacy;
+use crate::preview::Held;
+use crate::registry::{Contributions, OwnerGate};
+use crate::walks::LeftOut;
+
+/// Files read at most between two looks at the [`Pace`].
+pub const BATCH_FILES: usize = 64;
+/// Bytes read at most between two looks at the [`Pace`].
+pub const BATCH_BYTES: u64 = 32 << 20;
+/// How long a paused harvest waits before asking the pace again.
+const PAUSED_FOR: Duration = Duration::from_millis(500);
+/// Batches between two writes of a root's record, so a run cut short
+/// keeps most of what it read.
+const SAVE_EVERY: usize = 32;
+
+/// A file as an indexer is handed it: where it is under its root, its
+/// identity, and the facts read of it, by key.
+#[derive(Clone, Debug)]
+pub struct Harvested {
+    /// Its path, absolute.
+    pub path: PathBuf,
+    pub identity: Identity,
+    /// The answers of the keys its indexers asked: `None` where the file
+    /// says nothing of one (no text).
+    pub fields: Vec<(&'static str, Option<Value>)>,
+}
+
+impl Harvested {
+    /// The answer of `key`, when it was asked.
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.fields
+            .iter()
+            .find(|(k, _)| *k == key)
+            .and_then(|(_, v)| v.as_ref())
+    }
+}
+
+/// One index fed by the harvest. Registered by a plugin, withdrawn with
+/// it. Its calls block, on the harvest's thread.
+pub trait Indexer: Send + Sync {
+    fn id(&self) -> &'static str;
+    /// The field keys it needs of a file (`keys::TEXT`…).
+    fn keys(&self) -> &'static [&'static str];
+    /// Cheap, from the name and size alone (no read): whether it wants
+    /// the facts of a file.
+    fn wants(&self, name: &OsStr, size: u64) -> bool;
+    /// Take a batch read under `root`: files new or changed since it last
+    /// had them.
+    ///
+    /// # Errors
+    /// When it could not keep them: they are read again at the next run.
+    fn index(&self, root: &Path, batch: &[Harvested], cancel: &CancelToken) -> anyhow::Result<()>;
+    /// Let go of files that went from under `root` (absolute paths).
+    fn forget(&self, root: &Path, paths: &[PathBuf]);
+    /// A file of `root` renamed or moved within it by one of Skwir's
+    /// plans: what it holds of it is the file's still.
+    fn rename(&self, root: &Path, from: &Path, to: &Path) {
+        self.forget(root, &[from.to_owned()]);
+        let _ = to;
+    }
+    /// What it may still take under its cap; zero stops the harvest
+    /// reading for it (said on the Index page).
+    fn room_left(&self) -> u64 {
+        u64::MAX
+    }
+    /// A run over `root` ended, whole or not: what its record says now.
+    /// An index writes out what it holds here.
+    fn ended(&self, _root: &Path, _status: &Status) {}
+    /// Whether it still holds what it was handed under `root`: an index
+    /// found damaged, or deleted with the cache, says no, and the next run
+    /// reads every file of the root again for every index.
+    fn holds(&self, _root: &Path) -> bool {
+        true
+    }
+}
+
+/// Why a harvest does not read now (the [`Pace`]'s answer), said on the
+/// Index page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paused {
+    /// The user used the window (or the session) lately.
+    Input,
+    /// The machine is busy (its load).
+    Busy,
+    /// On battery.
+    Battery,
+    /// The system is short of memory.
+    Memory,
+    /// No sign of the user can be read without a window: nothing is read
+    /// (ADR-089, 4). Final: the run ends.
+    NoIdleSignal,
+    /// Indexing was turned off, or a window took the harvest over. Final.
+    Off,
+}
+
+impl Paused {
+    /// Whether the run ends rather than waits.
+    pub fn ends(self) -> bool {
+        matches!(self, Paused::NoIdleSignal | Paused::Off)
+    }
+}
+
+/// When the harvest may read (ADR-092, 2): asked before every batch.
+pub trait Pace: Send + Sync {
+    /// `Ok` to read a batch now; else why not.
+    ///
+    /// # Errors
+    /// Why the harvest waits, or ends.
+    fn may_read(&self) -> Result<(), Paused>;
+}
+
+/// A pace that always reads: tests, and an index built because the user
+/// asked for it now.
+pub struct Always;
+
+impl Pace for Always {
+    fn may_read(&self) -> Result<(), Paused> {
+        Ok(())
+    }
+}
+
+/// Where the harvest reads (ADR-092, 1).
+pub struct Scope {
+    /// The roots: the XDG user folders by default (`index.roots`).
+    pub roots: Vec<PathBuf>,
+    /// Whether hidden entries are read (off by default).
+    pub hidden: bool,
+    /// Past it a file is not read: counted unread (`index.max_mb`).
+    pub max_bytes: u64,
+    /// What the exclusions keep from the index (`exclusions::Role::Index`,
+    /// with what is always left out: a trash, a mount below a root).
+    pub left_out: Arc<LeftOut>,
+    /// The folders that are private (ADR-044): never entered.
+    pub privacy: Privacy,
+}
+
+/// Markers a folder holds to be left out of every desktop's index, beside
+/// `CACHEDIR.TAG` (read by the exclusions, `exclusions::is_cache`).
+const MARKERS: [&str; 3] = [".noindex", ".nomedia", ".trackerignore"];
+
+impl Scope {
+    /// Why `dir`, a folder found below `root`, is not entered; `None`
+    /// where it is.
+    fn leaves_out(&self, below: &crate::walks::Below, dir: &Path) -> Option<Why> {
+        if self.privacy.holds(dir) {
+            return Some(Why::Private);
+        }
+        if below.leaves_out(dir) || crate::exclusions::is_cache(dir) {
+            return Some(Why::Excluded);
+        }
+        if MARKERS.iter().any(|marker| dir.join(marker).exists()) {
+            return Some(Why::Excluded);
+        }
+        None
+    }
+}
+
+/// A root's state: what its last runs read, and how far it can be
+/// trusted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub proof: Proof,
+    /// The folders below it left out, and why.
+    pub holes: Vec<Hole>,
+    /// Files read, and those not read (too large, a read that failed).
+    pub read: u64,
+    pub unread: u64,
+    /// Why it waits, while it does.
+    pub paused: Option<Paused>,
+    /// Whether a run reads it now.
+    pub running: bool,
+}
+
+impl Status {
+    fn not_covered() -> Self {
+        Status {
+            proof: Proof::NotCovered(Why::Unread),
+            holes: Vec::new(),
+            read: 0,
+            unread: 0,
+            paused: None,
+            running: false,
+        }
+    }
+}
+
+/// What a run did, for its caller (`index.build`, `skwir index`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Files read now, and those found unread.
+    pub read: u64,
+    pub unread: u64,
+    /// Files let go of, gone from under their root.
+    pub forgotten: u64,
+    /// Whether every root was walked and read to its end.
+    pub whole: bool,
+    /// Why it stopped before its end, when the pace ended it.
+    pub ended_by: Option<Paused>,
+}
+
+/// What a run is given.
+pub struct Run<'a> {
+    pub scope: &'a Scope,
+    pub fields: &'a Fields,
+    /// Where each root's record is kept (the `index` plugin's namespace).
+    pub slot: &'a CacheSlot,
+    pub pace: &'a dyn Pace,
+    pub cancel: &'a CancelToken,
+}
+
+/// The indexers, and what each root's runs found.
+pub struct Harvest {
+    indexers: Contributions<Arc<dyn Indexer>>,
+    status: RwLock<HashMap<PathBuf, Status>>,
+    /// Roots others asked to have read, by owner: a drive whose names the
+    /// user asked to have indexed (one answer covers its contents too).
+    asked: RwLock<Vec<(Arc<str>, Vec<PathBuf>)>>,
+    /// One run at a time in this process.
+    running: Mutex<()>,
+}
+
+impl Harvest {
+    pub fn gated(gate: Arc<OwnerGate>) -> Self {
+        Harvest {
+            indexers: Contributions::gated(gate),
+            status: RwLock::default(),
+            asked: RwLock::default(),
+            running: Mutex::new(()),
+        }
+    }
+
+    pub fn register(&self, owner: &str, indexer: Arc<dyn Indexer>) {
+        self.indexers.add(owner, indexer);
+    }
+
+    pub fn unregister_owner(&self, owner: &str) {
+        self.indexers.remove_owner(owner);
+        self.asked.write().retain(|(o, _)| &**o != owner);
+    }
+
+    /// The roots `owner` asks to have read beside the settings' (a drive
+    /// the user said yes to, ADR-092, 1), in place of those it asked
+    /// before; withdrawn with it.
+    pub fn ask_roots(&self, owner: &str, roots: Vec<PathBuf>) {
+        let mut asked = self.asked.write();
+        asked.retain(|(o, _)| &**o != owner);
+        if !roots.is_empty() {
+            asked.push((owner.into(), roots));
+        }
+    }
+
+    /// Every root asked by others, in the order asked.
+    pub fn asked_roots(&self) -> Vec<PathBuf> {
+        let asked = self.asked.read();
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for root in asked.iter().flat_map(|(_, roots)| roots) {
+            if !roots.contains(root) {
+                roots.push(root.clone());
+            }
+        }
+        roots
+    }
+
+    pub fn ids(&self) -> Vec<&'static str> {
+        self.indexers.all().iter().map(|i| i.id()).collect()
+    }
+
+    /// Whether any index is fed by the harvest: none, and a run reads
+    /// nothing.
+    pub fn has_indexers(&self) -> bool {
+        !self.indexers.all().is_empty()
+    }
+
+    /// What is known of `root`: as of its record's time where one was read
+    /// back ([`Harvest::read_back`]) and no run of this session ended, not
+    /// covered where none was.
+    pub fn status(&self, root: &Path) -> Status {
+        self.status
+            .read()
+            .get(root)
+            .cloned()
+            .unwrap_or_else(Status::not_covered)
+    }
+
+    /// The root of the scope `path` is under, with its status: what a
+    /// search below a root asks.
+    pub fn covering(&self, path: &Path) -> Option<(PathBuf, Status)> {
+        self.status
+            .read()
+            .iter()
+            .filter(|(root, _)| path.starts_with(root))
+            .max_by_key(|(root, _)| root.as_os_str().len())
+            .map(|(root, status)| (root.clone(), status.clone()))
+    }
+
+    /// Forget what is known of every root but `roots` (a root taken out of
+    /// the settings), and read back what the records of `roots` say, as
+    /// of when they were made: a start, before any run.
+    pub fn read_back(&self, roots: &[PathBuf], slot: &CacheSlot) {
+        let mut status = self.status.write();
+        status.retain(|root, _| roots.contains(root));
+        for root in roots {
+            if status
+                .get(root)
+                .is_some_and(|s| s.running || s.proof.proves())
+            {
+                continue;
+            }
+            let Some(record) = Record::load(slot, root) else {
+                status.insert(root.clone(), Status::not_covered());
+                continue;
+            };
+            status.insert(root.clone(), record.status_as_of());
+        }
+    }
+
+    /// Forget a root: its record and what every index holds of it.
+    pub fn forget_root(&self, root: &Path, slot: &CacheSlot) {
+        if let Some(record) = Record::load(slot, root) {
+            let paths: Vec<PathBuf> = record.files.keys().map(|rel| root.join(rel)).collect();
+            for indexer in self.indexers.all() {
+                indexer.forget(root, &paths);
+            }
+        }
+        Record::remove(slot, root);
+        self.status
+            .write()
+            .insert(root.to_owned(), Status::not_covered());
+    }
+
+    /// What Skwir's own plans changed under a root (`Executor::observe`):
+    /// a file renamed or moved within its root is the indexes' still;
+    /// one trashed, deleted or moved out is let go of. A file written is
+    /// read again at the next run (its version moved).
+    pub fn observe(&self, changes: &[crate::op::Change]) {
+        use crate::op::Change;
+        let roots: Vec<PathBuf> = self.status.read().keys().cloned().collect();
+        let under = |path: &Path| roots.iter().find(|root| path.starts_with(root)).cloned();
+        let indexers = self.indexers.all();
+        for change in changes {
+            match change {
+                Change::Rename { from, to } | Change::Move { from, to } => {
+                    match (under(from), under(to)) {
+                        (Some(a), Some(b)) if a == b => {
+                            for indexer in &indexers {
+                                indexer.rename(&a, from, to);
+                            }
+                        }
+                        (Some(a), _) => {
+                            for indexer in &indexers {
+                                indexer.forget(&a, std::slice::from_ref(from));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Change::Trash { path } | Change::Delete { path } | Change::Remove { path } => {
+                    if let Some(root) = under(path) {
+                        for indexer in &indexers {
+                            indexer.forget(&root, std::slice::from_ref(path));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Read every root of the scope as the run says: walk, compare with
+    /// what was read before, read what is new or changed in batches, let
+    /// go of what went. One run at a time: a second waits for the first.
+    pub fn run(&self, run: &Run<'_>) -> Summary {
+        let _one = self.running.lock();
+        // One run at a time for a user too (ADR-089, 4): a window's and a
+        // windowless one share the records.
+        let _theirs = user_lock(run.slot);
+        let mut summary = Summary {
+            whole: true,
+            ..Summary::default()
+        };
+        let indexers = self.indexers.all();
+        if indexers.is_empty() {
+            return summary;
+        }
+        for root in &run.scope.roots {
+            if run.cancel.is_cancelled() {
+                summary.whole = false;
+                break;
+            }
+            let ended = self.run_root(run, root, &indexers, &mut summary);
+            if let Some(paused) = ended {
+                summary.whole = false;
+                summary.ended_by = Some(paused);
+                break;
+            }
+        }
+        if run.cancel.is_cancelled() {
+            summary.whole = false;
+        }
+        summary
+    }
+
+    fn set_status(&self, root: &Path, change: impl FnOnce(&mut Status)) {
+        let mut status = self.status.write();
+        let status = status
+            .entry(root.to_owned())
+            .or_insert_with(Status::not_covered);
+        change(status);
+    }
+
+    /// One root's run; `Some` where the pace ended it.
+    fn run_root(
+        &self,
+        run: &Run<'_>,
+        root: &Path,
+        indexers: &[Arc<dyn Indexer>],
+        summary: &mut Summary,
+    ) -> Option<Paused> {
+        let began = SystemTime::now();
+        let mut record = Record::load(run.slot, root).unwrap_or_default();
+        // Every file read again for every index where the indexes are not
+        // those it was read for, or one no longer holds what it was handed.
+        let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
+        ids.sort_unstable();
+        let anew = record.indexers != ids || indexers.iter().any(|i| !i.holds(root));
+        if anew {
+            record.files.clear();
+            record.checked = None;
+            record.indexers = ids;
+        }
+        self.set_status(root, |s| {
+            if anew || !s.proof.answers() {
+                *s = record.status_as_of();
+            }
+            s.running = true;
+            s.paused = None;
+        });
+        // What is there now.
+        let Some(walked) = walk(run.scope, root, indexers, run.cancel) else {
+            self.set_status(root, |s| {
+                s.running = false;
+                s.proof = Proof::NotCovered(Why::Gone);
+            });
+            return None;
+        };
+        if run.cancel.is_cancelled() {
+            self.set_status(root, |s| s.running = false);
+            return None;
+        }
+        // What went.
+        let gone: Vec<PathBuf> = record
+            .files
+            .keys()
+            .filter(|rel| !walked.files.contains_key(*rel))
+            .cloned()
+            .collect();
+        if !gone.is_empty() {
+            let paths: Vec<PathBuf> = gone.iter().map(|rel| root.join(rel)).collect();
+            for indexer in indexers {
+                indexer.forget(root, &paths);
+            }
+            for rel in &gone {
+                record.files.remove(rel);
+            }
+            summary.forgotten += gone.len() as u64;
+        }
+        // What is to read: new, changed, or not read before.
+        let mut to_read: Vec<(&PathBuf, &Found)> = walked
+            .files
+            .iter()
+            .filter(|(rel, found)| {
+                record
+                    .files
+                    .get(*rel)
+                    .is_none_or(|kept| kept.version != found.version() || kept.state != State::Read)
+            })
+            .collect();
+        to_read.sort_by(|a, b| a.0.cmp(b.0));
+        let keys: Vec<&'static str> = {
+            let mut keys: Vec<&'static str> = Vec::new();
+            for indexer in indexers {
+                for key in indexer.keys() {
+                    if !keys.contains(key) {
+                        keys.push(key);
+                    }
+                }
+            }
+            keys
+        };
+        let mut ended = None;
+        let mut batches = 0;
+        let mut at = 0;
+        while at < to_read.len() {
+            if run.cancel.is_cancelled() {
+                break;
+            }
+            if let Err(paused) = wait_for(run.pace, run.cancel, |p| {
+                self.set_status(root, |s| s.paused = p);
+            }) {
+                ended = Some(paused);
+                break;
+            }
+            if indexers.iter().all(|i| i.room_left() == 0) {
+                break;
+            }
+            // A batch: files up to its count or its bytes.
+            let mut batch = Vec::new();
+            let mut bytes = 0;
+            while at < to_read.len() && batch.len() < BATCH_FILES && bytes < BATCH_BYTES {
+                let (rel, found) = to_read[at];
+                at += 1;
+                if run.cancel.is_cancelled() {
+                    break;
+                }
+                let path = root.join(rel);
+                let state = if found.size > run.scope.max_bytes {
+                    State::TooLarge
+                } else {
+                    bytes += found.size;
+                    match read_one(run.fields, &path, found.identity, &keys, run.cancel) {
+                        Some(fields) => {
+                            batch.push(Harvested {
+                                path,
+                                identity: found.identity,
+                                fields,
+                            });
+                            State::Read
+                        }
+                        None if run.cancel.is_cancelled() => break,
+                        None => State::Failed,
+                    }
+                };
+                record.files.insert(
+                    rel.clone(),
+                    Kept {
+                        version: found.version(),
+                        state,
+                    },
+                );
+            }
+            if !batch.is_empty() {
+                let mut kept = true;
+                for indexer in indexers {
+                    let wanted: Vec<Harvested> = batch
+                        .iter()
+                        .filter(|h| {
+                            h.path
+                                .file_name()
+                                .is_some_and(|name| indexer.wants(name, h.identity.1))
+                        })
+                        .cloned()
+                        .collect();
+                    if wanted.is_empty() {
+                        continue;
+                    }
+                    if let Err(error) = indexer.index(root, &wanted, run.cancel) {
+                        tracing::warn!(%error, indexer = indexer.id(), "an index did not take a batch");
+                        kept = false;
+                    }
+                }
+                if !kept {
+                    // Read again at the next run.
+                    for h in &batch {
+                        if let Ok(rel) = h.path.strip_prefix(root) {
+                            record.files.remove(rel);
+                        }
+                    }
+                }
+            }
+            batches += 1;
+            let (read, unread) = record.counts();
+            self.set_status(root, |s| {
+                s.read = read;
+                s.unread = unread;
+            });
+            if batches % SAVE_EVERY == 0 {
+                record.save(run.slot, root);
+            }
+        }
+        let whole = at >= to_read.len() && !run.cancel.is_cancelled() && ended.is_none();
+        if whole {
+            record.checked = Some(began);
+        }
+        let (read, unread) = record.counts();
+        summary.read += to_read.iter().take(at).count() as u64;
+        summary.unread += unread;
+        record.holes = walked.holes;
+        record.save(run.slot, root);
+        let status = {
+            let mut status = self.status.write();
+            let status = status
+                .entry(root.to_owned())
+                .or_insert_with(Status::not_covered);
+            status.running = false;
+            status.paused = None;
+            status.read = read;
+            status.unread = unread;
+            status.holes.clone_from(&record.holes);
+            if whole {
+                status.proof = Proof::Checked { at: began };
+            }
+            status.clone()
+        };
+        for indexer in indexers {
+            indexer.ended(root, &status);
+        }
+        ended
+    }
+}
+
+/// What names `root` in the cache, for its record and its indexes: its
+/// folder as its file is kept (`FileId::kept_as`), so a root moved keeps
+/// them (`docs/invariants/indexes.md`, "Formats"). `None` where it cannot
+/// be stat-ed.
+pub fn root_key(root: &Path) -> Option<String> {
+    let id = crate::fs::stat::id_of(root)?;
+    Some(blake3::hash(&id.kept_as(root)).to_hex()[..32].to_owned())
+}
+
+/// Lower the calling thread to the system's lowest priority (ADR-092, 3):
+/// what a harvest's thread does first, so the user's work goes first. On
+/// Linux the thread's niceness, which the disk's best-effort class follows
+/// too; elsewhere nothing yet (`docs/PORTING.md`).
+pub fn lower_this_thread() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = rustix::process::setpriority_process(Some(rustix::thread::gettid()), 19) {
+        tracing::debug!(%error, "the harvest's thread kept its priority");
+    }
+}
+
+/// The lock one run at a time for a user holds, waited for: `None` where
+/// it cannot be made (the run goes on alone).
+fn user_lock(slot: &CacheSlot) -> Option<std::fs::File> {
+    let folder = slot.folder("harvest");
+    std::fs::create_dir_all(&folder).ok()?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("run.lock"))
+        .ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
+/// Wait while the pace says to, telling `paused` each time it changes;
+/// the pace's answer where it ends the run, or a cancel.
+fn wait_for(
+    pace: &dyn Pace,
+    cancel: &CancelToken,
+    paused: impl Fn(Option<Paused>),
+) -> Result<(), Paused> {
+    let mut told = None;
+    loop {
+        match pace.may_read() {
+            Ok(()) => {
+                if told.is_some() {
+                    paused(None);
+                }
+                return Ok(());
+            }
+            Err(why) if why.ends() => {
+                paused(Some(why));
+                return Err(why);
+            }
+            Err(why) => {
+                if told != Some(why) {
+                    paused(Some(why));
+                    told = Some(why);
+                }
+                if cancel.is_cancelled() {
+                    return Err(Paused::Off);
+                }
+                std::thread::sleep(PAUSED_FOR);
+            }
+        }
+    }
+}
+
+/// Read the facts `keys` of one file: once, what was held handed to every
+/// provider. `None` where any answer is missing (a read that failed, a
+/// cancel): read again at the next run.
+fn read_one(
+    fields: &Fields,
+    path: &Path,
+    identity: Identity,
+    keys: &[&'static str],
+    cancel: &CancelToken,
+) -> Option<Vec<(&'static str, Option<Value>)>> {
+    let held = Arc::new(Held::open(path, crate::preview::WHOLE).ok()?);
+    let answers = fields.answer_all_held(keys, &held, identity, cancel);
+    let read = keys
+        .iter()
+        .zip(answers)
+        .map(|(key, answer)| answer.map(|value| (*key, value)))
+        .collect::<Option<Vec<_>>>()?;
+    Some(read)
+}
+
+/// A file found by the walk.
+struct Found {
+    identity: Identity,
+    size: u64,
+}
+
+impl Found {
+    fn version(&self) -> (u64, u64) {
+        (self.identity.1, self.identity.2)
+    }
+}
+
+/// What a walk of a root found.
+#[derive(Default)]
+struct Walked {
+    /// The files some indexer wants, by their path under the root.
+    files: BTreeMap<PathBuf, Found>,
+    holes: Vec<Hole>,
+}
+
+/// Walk `root`: every folder the scope enters, every file an indexer
+/// wants stat-ed. `None` where the root itself cannot be listed.
+fn walk(
+    scope: &Scope,
+    root: &Path,
+    indexers: &[Arc<dyn Indexer>],
+    cancel: &CancelToken,
+) -> Option<Walked> {
+    // A root on a remote is never read unasked (`docs/invariants/remote.md`).
+    if crate::fs::reach::of(root).is_some() {
+        return Some(Walked {
+            holes: vec![Hole {
+                path: root.to_owned(),
+                why: Why::NetworkMount,
+            }],
+            ..Walked::default()
+        });
+    }
+    let below = scope.left_out.below(root, true);
+    let mut walked = Walked::default();
+    let mut folders = vec![root.to_owned()];
+    let mut first = true;
+    while let Some(folder) = folders.pop() {
+        if cancel.is_cancelled() {
+            return Some(walked);
+        }
+        let dir = match crate::fs::Dir::open(&folder) {
+            Ok(dir) => dir,
+            Err(error) if first => {
+                tracing::debug!(%error, "a root not listed");
+                return None;
+            }
+            Err(error) => {
+                walked.holes.push(Hole {
+                    path: folder,
+                    why: why_of(&error),
+                });
+                continue;
+            }
+        };
+        first = false;
+        let names = match dir.read() {
+            Ok(names) => names,
+            Err(error) => {
+                walked.holes.push(Hole {
+                    path: folder,
+                    why: why_of(&error),
+                });
+                continue;
+            }
+        };
+        for listed in names {
+            let Ok(listed) = listed else {
+                continue;
+            };
+            let hidden = listed.hidden || listed.name.as_encoded_bytes().starts_with(b".");
+            if hidden && !scope.hidden {
+                continue;
+            }
+            let path = folder.join(&listed.name);
+            match listed.kind {
+                EntryKind::Directory => {
+                    if let Some(why) = scope.leaves_out(&below, &path) {
+                        walked.holes.push(Hole { path, why });
+                    } else {
+                        folders.push(path);
+                    }
+                }
+                EntryKind::File => {
+                    if below.leaves_out_file(&path) {
+                        continue;
+                    }
+                    let mut entry =
+                        crate::Entry::new(EntryId::UNKNOWN, listed.name.clone(), EntryKind::File);
+                    if !crate::fs::stat::stat_entry(&dir, &mut entry)
+                        || entry.kind != EntryKind::File
+                    {
+                        continue;
+                    }
+                    let Some(identity) = crate::fields::identity_of_entry(&entry) else {
+                        continue;
+                    };
+                    let size = identity.1;
+                    if !indexers.iter().any(|i| i.wants(&listed.name, size)) {
+                        continue;
+                    }
+                    if let Ok(rel) = path.strip_prefix(root) {
+                        walked
+                            .files
+                            .insert(rel.to_owned(), Found { identity, size });
+                    }
+                }
+                // A link's own entry is not read, nor a special file.
+                _ => {}
+            }
+        }
+    }
+    Some(walked)
+}
+
+/// Why a folder could not be listed.
+fn why_of(error: &std::io::Error) -> Why {
+    match error.kind() {
+        std::io::ErrorKind::PermissionDenied => Why::Denied,
+        std::io::ErrorKind::NotFound => Why::Gone,
+        _ => Why::Failed(error.raw_os_error().unwrap_or(0)),
+    }
+}
+
+/// What was read of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Read,
+    /// Past the scope's largest file.
+    TooLarge,
+    /// Its read failed: read again at the next run.
+    Failed,
+}
+
+impl State {
+    fn byte(self) -> u8 {
+        match self {
+            State::Read => 0,
+            State::TooLarge => 1,
+            State::Failed => 2,
+        }
+    }
+
+    fn of(byte: u8) -> Option<State> {
+        Some(match byte {
+            0 => State::Read,
+            1 => State::TooLarge,
+            2 => State::Failed,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Kept {
+    version: (u64, u64),
+    state: State,
+}
+
+/// What a root's runs read, kept in the cache: each file's path under the
+/// root, its version when read, and whether it was; when the last whole
+/// run began; the folders left out.
+#[derive(Default)]
+struct Record {
+    files: BTreeMap<PathBuf, Kept>,
+    checked: Option<SystemTime>,
+    holes: Vec<Hole>,
+    /// The indexes its files were handed to: another set reads them all
+    /// again, so an index that came since is handed every file.
+    indexers: Vec<String>,
+}
+
+/// The record's layout: read back only when it is this one.
+const MAGIC: &[u8; 8] = b"SKWHRV02";
+
+impl Record {
+    fn counts(&self) -> (u64, u64) {
+        let read = self
+            .files
+            .values()
+            .filter(|k| k.state == State::Read)
+            .count() as u64;
+        (read, self.files.len() as u64 - read)
+    }
+
+    /// What the record says, read back: as of when its last whole run
+    /// began, nothing proved since.
+    fn status_as_of(&self) -> Status {
+        let (read, unread) = self.counts();
+        Status {
+            proof: match self.checked {
+                Some(at) => Proof::AsOf { at: Some(at) },
+                None => Proof::NotCovered(Why::Unread),
+            },
+            holes: self.holes.clone(),
+            read,
+            unread,
+            paused: None,
+            running: false,
+        }
+    }
+
+    /// Where `root`'s record is kept: named by the root's folder as its
+    /// file is kept (`FileId::kept_as`), so a root moved keeps its record.
+    fn file(slot: &CacheSlot, root: &Path) -> Option<PathBuf> {
+        Some(slot.folder("harvest").join(root_key(root)?))
+    }
+
+    fn load(slot: &CacheSlot, root: &Path) -> Option<Record> {
+        let bytes = std::fs::read(Self::file(slot, root)?).ok()?;
+        Self::decode(&bytes)
+    }
+
+    fn remove(slot: &CacheSlot, root: &Path) {
+        if let Some(file) = Self::file(slot, root) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    fn save(&self, slot: &CacheSlot, root: &Path) {
+        let Some(file) = Self::file(slot, root) else {
+            return;
+        };
+        let write = || -> std::io::Result<()> {
+            use std::io::Write as _;
+            let folder = file.parent().unwrap_or(Path::new("."));
+            std::fs::create_dir_all(folder)?;
+            let mut staged = tempfile::NamedTempFile::new_in(folder)?;
+            staged.write_all(&self.encode())?;
+            crate::fs::file::take_place(staged, &file)
+        };
+        if let Err(error) = write() {
+            tracing::debug!(%error, "a harvest's record not kept");
+        }
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(64 + self.files.len() * 48);
+        out.extend_from_slice(MAGIC);
+        let checked = self
+            .checked
+            .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+        out.extend_from_slice(&checked.to_le_bytes());
+        put_len(&mut out, self.holes.len());
+        for hole in &self.holes {
+            put_bytes(&mut out, hole.path.as_os_str().as_encoded_bytes());
+            let (kind, errno) = why_code(hole.why);
+            out.push(kind);
+            out.extend_from_slice(&errno.to_le_bytes());
+        }
+        put_len(&mut out, self.indexers.len());
+        for id in &self.indexers {
+            put_bytes(&mut out, id.as_bytes());
+        }
+        put_len(&mut out, self.files.len());
+        for (rel, kept) in &self.files {
+            put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
+            out.extend_from_slice(&kept.version.0.to_le_bytes());
+            out.extend_from_slice(&kept.version.1.to_le_bytes());
+            out.push(kept.state.byte());
+        }
+        out
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Record> {
+        let mut at = Reader {
+            bytes: bytes.strip_prefix(MAGIC.as_slice())?,
+        };
+        let checked = at.u64()?;
+        let checked = (checked != 0)
+            .then(|| SystemTime::UNIX_EPOCH.checked_add(Duration::from_nanos(checked)))
+            .flatten();
+        let mut holes = Vec::new();
+        for _ in 0..at.len()? {
+            let path = os_path(at.bytes()?);
+            let kind = at.u8()?;
+            let errno = i32::from_le_bytes(at.take(4)?.try_into().ok()?);
+            holes.push(Hole {
+                path,
+                why: why_of_code(kind, errno)?,
+            });
+        }
+        let mut indexers = Vec::new();
+        for _ in 0..at.len()? {
+            indexers.push(String::from_utf8(at.bytes()?.to_vec()).ok()?);
+        }
+        let mut files = BTreeMap::new();
+        for _ in 0..at.len()? {
+            let rel = os_path(at.bytes()?);
+            let size = at.u64()?;
+            let modified = at.u64()?;
+            let state = State::of(at.u8()?)?;
+            files.insert(
+                rel,
+                Kept {
+                    version: (size, modified),
+                    state,
+                },
+            );
+        }
+        at.bytes.is_empty().then_some(Record {
+            files,
+            checked,
+            holes,
+            indexers,
+        })
+    }
+}
+
+fn os_path(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(crate::os_path::from_bytes(bytes.to_vec()))
+}
+
+fn put_len(out: &mut Vec<u8>, len: usize) {
+    out.extend_from_slice(&u64::try_from(len).unwrap_or(u64::MAX).to_le_bytes());
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put_len(out, bytes.len());
+    out.extend_from_slice(bytes);
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (head, rest) = self.bytes.split_at_checked(n)?;
+        self.bytes = rest;
+        Some(head)
+    }
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+    fn len(&mut self) -> Option<usize> {
+        usize::try_from(self.u64()?).ok()
+    }
+    fn bytes(&mut self) -> Option<&'a [u8]> {
+        let n = self.len()?;
+        self.take(n)
+    }
+}
+
+/// A reason as the record keeps it: a code, and an error number for the
+/// reasons that carry one.
+fn why_code(why: Why) -> (u8, i32) {
+    match why {
+        Why::Outside => (0, 0),
+        Why::Excluded => (1, 0),
+        Why::Private => (2, 0),
+        Why::Denied => (3, 0),
+        Why::Failed(n) => (4, n),
+        Why::CutShort(n) => (5, n),
+        Why::Gone => (6, 0),
+        Why::Replaced => (7, 0),
+        Why::Mount => (8, 0),
+        Why::NetworkMount => (9, 0),
+        Why::Snapshot => (10, 0),
+        Why::Unread => (11, 0),
+        Why::WatchLimit => (12, 0),
+    }
+}
+
+fn why_of_code(code: u8, errno: i32) -> Option<Why> {
+    Some(match code {
+        0 => Why::Outside,
+        1 => Why::Excluded,
+        2 => Why::Private,
+        3 => Why::Denied,
+        4 => Why::Failed(errno),
+        5 => Why::CutShort(errno),
+        6 => Why::Gone,
+        7 => Why::Replaced,
+        8 => Why::Mount,
+        9 => Why::NetworkMount,
+        10 => Why::Snapshot,
+        11 => Why::Unread,
+        12 => Why::WatchLimit,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry::keys;
+    use crate::fields::FieldProvider;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Answers `keys::TEXT` for every file, from its bytes; a name with
+    /// "broken" fails to be read.
+    struct Bytes(Arc<AtomicUsize>);
+    impl FieldProvider for Bytes {
+        fn id(&self) -> &'static str {
+            "bytes"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn accepts(&self, _: &str, _: &OsStr) -> bool {
+            true
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            anyhow::ensure!(
+                !path.to_string_lossy().contains("broken"),
+                "a read that fails"
+            );
+            Ok(crate::fields::text_of([std::fs::read_to_string(path)?]))
+        }
+    }
+
+    /// Keeps what it is handed: the paths and texts of every batch, what
+    /// it let go of and what was renamed.
+    #[derive(Default)]
+    struct Index {
+        texts: Mutex<BTreeMap<PathBuf, String>>,
+        batches: AtomicUsize,
+        forgot: Mutex<Vec<PathBuf>>,
+        renamed: Mutex<Vec<(PathBuf, PathBuf)>>,
+        ended: Mutex<Vec<Status>>,
+    }
+    impl Indexer for Index {
+        fn id(&self) -> &'static str {
+            "kept"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, _: u64) -> bool {
+            !name.to_string_lossy().ends_with(".jpg")
+        }
+        fn index(&self, _: &Path, batch: &[Harvested], _: &CancelToken) -> anyhow::Result<()> {
+            self.batches.fetch_add(1, Ordering::SeqCst);
+            let mut texts = self.texts.lock();
+            for h in batch {
+                let text = h.get(keys::TEXT).and_then(Value::as_str).unwrap_or("");
+                texts.insert(h.path.clone(), text.to_owned());
+            }
+            Ok(())
+        }
+        fn forget(&self, _: &Path, paths: &[PathBuf]) {
+            let mut texts = self.texts.lock();
+            for path in paths {
+                texts.remove(path);
+            }
+            self.forgot.lock().extend_from_slice(paths);
+        }
+        fn rename(&self, _: &Path, from: &Path, to: &Path) {
+            self.renamed.lock().push((from.to_owned(), to.to_owned()));
+        }
+        fn ended(&self, _: &Path, status: &Status) {
+            self.ended.lock().push(status.clone());
+        }
+    }
+
+    struct Fixture {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        slot: CacheSlot,
+        fields: Fields,
+        reads: Arc<AtomicUsize>,
+        scope: Scope,
+    }
+
+    fn fixture() -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Documents");
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("l'été \"notes\".txt", "a summer note");
+        write("sub/deeper/plan.md", "the plan");
+        write("sub/photo.jpg", "not wanted");
+        write(".hidden/secret.txt", "hidden away");
+        write("left out/.noindex", "");
+        write("left out/inside.txt", "never read");
+        write(
+            "cache/CACHEDIR.TAG",
+            "Signature: 8a477f597d28d172789f06886806bc55",
+        );
+        write("cache/built.txt", "never read");
+        write("private/diary.txt", "never read");
+        write("broken.txt", "fails");
+        write("large.txt", &"x".repeat(2048));
+        let slot = crate::cache::Cache::new(tmp.path().join("cache-root")).namespace("index");
+        let fields = Fields::default();
+        let reads = Arc::new(AtomicUsize::new(0));
+        fields.register("test", Arc::new(Bytes(Arc::clone(&reads))));
+        let scope = Scope {
+            roots: vec![root.clone()],
+            hidden: false,
+            max_bytes: 1024,
+            left_out: Arc::new(LeftOut::none()),
+            privacy: Privacy::folders([root.join("private")]),
+        };
+        Fixture {
+            root,
+            slot,
+            fields,
+            reads,
+            scope,
+            _tmp: tmp,
+        }
+    }
+
+    fn harvest(kept: &Arc<Index>) -> Harvest {
+        let harvest = Harvest::gated(Arc::default());
+        harvest.register("test", Arc::clone(kept) as Arc<dyn Indexer>);
+        harvest
+    }
+
+    fn run(f: &Fixture, harvest: &Harvest, pace: &dyn Pace) -> Summary {
+        harvest.run(&Run {
+            scope: &f.scope,
+            fields: &f.fields,
+            slot: &f.slot,
+            pace,
+            cancel: &CancelToken::new(),
+        })
+    }
+
+    #[test]
+    fn a_run_reads_what_its_scope_holds_once_and_says_what_it_left_out() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Unread));
+        let summary = run(&f, &h, &Always);
+        assert!(summary.whole);
+        let texts = kept.texts.lock().clone();
+        let names: Vec<String> = texts
+            .keys()
+            .map(|p| {
+                p.strip_prefix(&f.root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(names, ["l'été \"notes\".txt", "sub/deeper/plan.md"]);
+        assert_eq!(texts[&f.root.join("sub/deeper/plan.md")], "the plan");
+        let status = h.status(&f.root);
+        assert!(matches!(status.proof, Proof::Checked { .. }), "{status:?}");
+        // Read: the two texts; unread: one too large, one whose read failed.
+        assert_eq!((status.read, status.unread), (2, 2));
+        let holes: BTreeMap<String, Why> = status
+            .holes
+            .iter()
+            .map(|h| {
+                (
+                    h.path
+                        .strip_prefix(&f.root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    h.why,
+                )
+            })
+            .collect();
+        assert_eq!(holes.get("left out"), Some(&Why::Excluded));
+        assert_eq!(holes.get("cache"), Some(&Why::Excluded));
+        assert_eq!(holes.get("private"), Some(&Why::Private));
+        assert_eq!(kept.ended.lock().len(), 1);
+
+        // Again: nothing new is read but what failed before.
+        let reads = f.reads.load(Ordering::SeqCst);
+        let batches = kept.batches.load(Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(
+            f.reads.load(Ordering::SeqCst),
+            reads + 1,
+            "the failed one, again"
+        );
+        assert_eq!(kept.batches.load(Ordering::SeqCst), batches);
+
+        // A file changed is read again; one gone is let go of.
+        std::fs::write(f.root.join("sub/deeper/plan.md"), "the plan, changed").unwrap();
+        std::fs::remove_file(f.root.join("l'été \"notes\".txt")).unwrap();
+        run(&f, &h, &Always);
+        let texts = kept.texts.lock().clone();
+        assert_eq!(texts.len(), 1);
+        assert_eq!(
+            texts[&f.root.join("sub/deeper/plan.md")],
+            "the plan, changed"
+        );
+        assert_eq!(*kept.forgot.lock(), [f.root.join("l'été \"notes\".txt")]);
+    }
+
+    /// A pace with no sign of the user: a windowless run's, where the
+    /// desktop gives none.
+    struct Never;
+    impl Pace for Never {
+        fn may_read(&self) -> Result<(), Paused> {
+            Err(Paused::NoIdleSignal)
+        }
+    }
+
+    #[test]
+    fn a_record_read_back_is_as_of_its_run_and_a_pace_that_ends_reads_nothing() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        let Proof::Checked { at } = h.status(&f.root).proof else {
+            panic!("checked");
+        };
+        // Another run of the program: as of that time, nothing proved.
+        let again = harvest(&Arc::new(Index::default()));
+        again.read_back(std::slice::from_ref(&f.root), &f.slot);
+        let status = again.status(&f.root);
+        assert_eq!(status.proof, Proof::AsOf { at: Some(at) });
+        assert_eq!((status.read, status.unread), (2, 2));
+
+        // A pace that ends the run: nothing is read, nothing proved.
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        let summary = run(&f, &h, &Never);
+        assert_eq!(summary.ended_by, Some(Paused::NoIdleSignal));
+        assert!(!summary.whole);
+        assert!(kept.texts.lock().is_empty());
+        assert_eq!(f.reads.load(Ordering::SeqCst), 0);
+        assert!(!h.status(&f.root).proof.proves());
+    }
+
+    #[test]
+    fn a_plans_renames_and_trashing_reach_the_indexes() {
+        use crate::op::Change;
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        let from = f.root.join("sub/deeper/plan.md");
+        let to = f.root.join("sub/plan.md");
+        let outside = f.root.parent().unwrap().join("elsewhere.md");
+        h.observe(&[
+            Change::Rename {
+                from: from.clone(),
+                to: to.clone(),
+            },
+            Change::Move {
+                from: to.clone(),
+                to: outside,
+            },
+            Change::Trash {
+                path: f.root.join("l'été \"notes\".txt"),
+            },
+        ]);
+        assert_eq!(*kept.renamed.lock(), [(from, to.clone())]);
+        assert_eq!(
+            *kept.forgot.lock(),
+            [to, f.root.join("l'été \"notes\".txt")]
+        );
+    }
+
+    /// Holds what it is handed until told it lost it.
+    struct Losing {
+        index: Arc<Index>,
+        lost: std::sync::atomic::AtomicBool,
+    }
+    impl Indexer for Losing {
+        fn id(&self) -> &'static str {
+            "losing"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, size: u64) -> bool {
+            self.index.wants(name, size)
+        }
+        fn index(
+            &self,
+            root: &Path,
+            batch: &[Harvested],
+            cancel: &CancelToken,
+        ) -> anyhow::Result<()> {
+            self.index.index(root, batch, cancel)
+        }
+        fn forget(&self, root: &Path, paths: &[PathBuf]) {
+            self.index.forget(root, paths);
+        }
+        fn holds(&self, _: &Path) -> bool {
+            !self.lost.load(Ordering::SeqCst)
+        }
+    }
+
+    #[test]
+    fn an_index_that_came_since_or_lost_what_it_held_is_handed_every_file() {
+        let f = fixture();
+        let first = Arc::new(Index::default());
+        let h = harvest(&first);
+        run(&f, &h, &Always);
+        assert_eq!(first.texts.lock().len(), 2);
+        // Another index comes: every file is read again, for both.
+        let second = Arc::new(Losing {
+            index: Arc::new(Index::default()),
+            lost: std::sync::atomic::AtomicBool::new(false),
+        });
+        h.register("second", Arc::clone(&second) as Arc<dyn Indexer>);
+        run(&f, &h, &Always);
+        assert_eq!(second.index.texts.lock().len(), 2);
+        // Nothing new: nothing read.
+        let batches = second.index.batches.load(Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(second.index.batches.load(Ordering::SeqCst), batches);
+        // It lost what it held (damaged, deleted): read again.
+        second.index.texts.lock().clear();
+        second.lost.store(true, Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(second.index.texts.lock().len(), 2);
+    }
+
+    #[test]
+    fn roots_asked_by_others_are_kept_by_owner_and_withdrawn_with_it() {
+        let h = Harvest::gated(Arc::default());
+        h.ask_roots(
+            "skwird",
+            vec![PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")],
+        );
+        h.ask_roots("other", vec![PathBuf::from("/media/STICK")]);
+        assert_eq!(
+            h.asked_roots(),
+            [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
+        );
+        // Asked again: in place of what it asked before.
+        h.ask_roots("skwird", vec![PathBuf::from("/media/CARD")]);
+        assert_eq!(
+            h.asked_roots(),
+            [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
+        );
+        h.unregister_owner("other");
+        assert_eq!(h.asked_roots(), [PathBuf::from("/media/CARD")]);
+        h.ask_roots("skwird", Vec::new());
+        assert!(h.asked_roots().is_empty());
+    }
+
+    #[test]
+    fn a_record_is_read_back_as_it_was_written_and_refused_when_damaged() {
+        let mut record = Record::default();
+        record.files.insert(
+            PathBuf::from("a/l'été.txt"),
+            Kept {
+                version: (12, 34),
+                state: State::Read,
+            },
+        );
+        record.files.insert(
+            PathBuf::from("big.bin"),
+            Kept {
+                version: (1 << 40, 5),
+                state: State::TooLarge,
+            },
+        );
+        record.checked = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+        record.holes.push(Hole {
+            path: PathBuf::from("/x/denied"),
+            why: Why::Failed(13),
+        });
+        let bytes = record.encode();
+        let back = Record::decode(&bytes).unwrap();
+        assert_eq!(back.checked, record.checked);
+        assert_eq!(back.holes, record.holes);
+        assert_eq!(back.files.len(), 2);
+        assert_eq!(back.files[Path::new("big.bin")].state, State::TooLarge);
+        assert!(Record::decode(&bytes[..bytes.len() - 1]).is_none());
+        let mut other = bytes.clone();
+        other[7] = b'9';
+        assert!(Record::decode(&other).is_none());
+    }
+}

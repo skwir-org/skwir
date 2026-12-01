@@ -3478,13 +3478,14 @@ static BUILTIN: [Builtin; 15] = [
         icon: "search",
         intro: || {
             words!(
-                settings_intro_index = "What makes searches fast: an index that answers which files have a name, where it proves it is current, and which folders it keeps current as they change. Where no index answers, a search looks through every folder.",
-                note = "What a page of the settings window says under its title."
+                settings_intro_index_contents = "What makes searches fast: an index of names, which answers which files have a name, and an index of contents, which answers which files hold a word, each where it proves it is current. Where no index answers, a search looks through every folder.",
+                note = "What a page of the settings window says under its title: the Index page, with skwird's index of names and Skwir's index of what files hold."
             )
         },
-        // Listed while an index has settings here (skwird's plugin on).
+        // Listed while an index has settings here (skwird's plugin on, or
+        // the index plugin).
         when_used: true,
-        sections: &[section::NAMES_INDEX],
+        sections: &[section::NAMES_INDEX, section::CONTENTS_INDEX],
     },
     Builtin {
         page: Page::Plugins,

@@ -95,6 +95,13 @@ collate_prefix_folded_us = 7_000
 # takes them, alternated (ADR-139, 15). Then 67.3-71.3 ms in English and
 # 68.1-70.9 ms folded, both keyed on the workers, under a load of 6 to 8.
 folder_whole_us = 200_000
+# The trigram index of `content:` (ADR-090, the fulltext plugin), in a
+# scratch folder of its own: a segment of made-up text (31 MB in files of
+# 256 B to 64 KB, `trigram::synthetic`) built file by file on one thread and
+# written: 223 to 326 ms under loads of 6 to 9; then the twelve default
+# queries planned and their candidates looked up in it: 0.34 to 0.47 ms.
+trigram_segment_us = 700_000
+trigram_query_us = 1_100
 
 [deep1m]
 first_batch_us = 500

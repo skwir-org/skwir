@@ -1422,7 +1422,7 @@ fn a_drive_plugged_in_is_asked_about_once_whatever_the_answer() {
         assert_eq!(asked.len(), 1, "{answer:?}: asked once");
         assert_eq!(
             asked[0].text.english(),
-            "Index the names on \u{201c}STICK\u{201d} so searches find them at once? The index stays on this computer, never on the drive."
+            "Index \u{201c}STICK\u{201d} so searches find its files at once, and what they hold where indexing runs in the background? The index stays on this computer, never on the drive."
         );
         let buttons: Vec<String> = asked[0].actions.iter().map(|a| a.label.english()).collect();
         assert_eq!(buttons, ["Yes", "No"]);

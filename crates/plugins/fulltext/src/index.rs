@@ -1,0 +1,975 @@
+//! The trigram index of one root (ADR-090): what its files read as text,
+//! for `content:`. It names the files a pattern can match, never fewer,
+//! and the searcher decides on each.
+//!
+//! Documents are buffered as they come ([`Index::add`]) and written as a
+//! segment ([`Index::flush`]) once about [`SEGMENT_BYTES`] of text is
+//! buffered, or when the caller chooses; a segment is written once and
+//! never again. A document removed, replaced or renamed is told in the
+//! list of segments (tombstones, paths since), and a merge
+//! ([`Index::merge_job`], run without the index) folds segments whose
+//! tombstones pass a quarter of them, or segments past
+//! [`MAX_SEGMENTS`], into new ones in the background. Nothing is
+//! global: an index is opened when a search or the harvest needs it and
+//! let go of after, its posting lists read when a search first needs
+//! them. One writer at a time: the plugin of one Skwir.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+use std::io;
+use std::ops::Bound;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use skwir_core::CancelToken;
+
+use crate::plan::{self, Pattern, Tq};
+use crate::segment::{self, DocEntry, List, Listed, Postings, Segment, Version, Why};
+
+/// A segment holds about this much text: it bounds what building one
+/// holds at once, and few segments keep the trigram tables each repeats
+/// few.
+pub const SEGMENT_BYTES: u64 = 32 << 20;
+/// Trigrams of the buffered documents (four bytes each) past which they
+/// are written whatever their text: writing a segment holds three times
+/// them.
+const PENDING_TRIGRAMS: usize = 8 << 20;
+/// Segments past which the smallest are merged.
+pub const MAX_SEGMENTS: usize = 16;
+/// Merges run in place at most this many times in one call.
+const MERGES_AT_ONCE: usize = 64;
+
+/// A file's text, to be indexed.
+#[derive(Clone, Copy, Debug)]
+pub struct Doc<'a> {
+    /// Its path under the root.
+    pub path: &'a Path,
+    /// Its file's kept identity (`FileId::kept_as`), opaque here.
+    pub identity: &'a [u8],
+    pub version: Version,
+    /// What `content:` matches of it: a document's text as `keys::TEXT`
+    /// keeps it, its parts parted by a form feed (`fields::PART`), or a
+    /// text file's bytes as the searcher reads them (not always UTF-8).
+    pub text: &'a [u8],
+}
+
+/// The files a pattern can match under the root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Candidates {
+    /// Any: the plan narrows nothing (no trigram is left of it), or the
+    /// search was cancelled. The caller scans.
+    All,
+    /// These, by their paths under the root; every other file indexed
+    /// cannot match.
+    Some(Vec<PathBuf>),
+}
+
+/// Where a document is: a segment's, or the buffer's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    Stored { seg: u64, doc: u32 },
+    Pending(u32),
+}
+
+/// A segment as the index holds it now: what its file says, with the
+/// documents removed and renamed since.
+#[derive(Debug)]
+struct Live {
+    seg: Arc<Segment>,
+    /// One bit a document: removed or replaced.
+    dead: Vec<u64>,
+    dead_count: usize,
+    dead_text: u64,
+    /// Documents' paths since they were renamed.
+    renamed: HashMap<u32, Arc<[u8]>>,
+}
+
+impl Live {
+    fn new(seg: Arc<Segment>) -> Live {
+        Live {
+            dead: vec![0; seg.docs.len().div_ceil(64)],
+            dead_count: 0,
+            dead_text: 0,
+            renamed: HashMap::new(),
+            seg,
+        }
+    }
+
+    fn is_dead(&self, d: u32) -> bool {
+        is_set(&self.dead, d)
+    }
+
+    fn kill(&mut self, d: u32) {
+        if !self.is_dead(d) {
+            self.dead[d as usize / 64] |= 1 << (d % 64);
+            self.dead_count += 1;
+            self.dead_text += self.seg.docs[d as usize].text;
+            self.renamed.remove(&d);
+        }
+    }
+
+    fn path(&self, d: u32) -> &Arc<[u8]> {
+        self.renamed
+            .get(&d)
+            .unwrap_or(&self.seg.docs[d as usize].path)
+    }
+
+    fn live_text(&self) -> u64 {
+        self.seg.text - self.dead_text
+    }
+
+    /// Whether its tombstones and renames pass a quarter of it.
+    fn dirty(&self) -> bool {
+        (self.dead_count + self.renamed.len()) * 4 > self.seg.docs.len()
+    }
+
+    fn listed(&self) -> Listed {
+        let dead = (0..self.seg.docs.len() as u32)
+            .filter(|&d| self.is_dead(d))
+            .collect();
+        let mut renamed: Vec<(u32, Arc<[u8]>)> =
+            self.renamed.iter().map(|(&d, p)| (d, p.clone())).collect();
+        renamed.sort_unstable_by_key(|(d, _)| *d);
+        Listed {
+            number: self.seg.number,
+            file_bytes: self.seg.file_bytes,
+            table_hash: self.seg.table_hash,
+            dead,
+            renamed,
+        }
+    }
+}
+
+fn is_set(bits: &[u64], d: u32) -> bool {
+    bits.get(d as usize / 64)
+        .is_some_and(|w| w & (1 << (d % 64)) != 0)
+}
+
+#[derive(Debug)]
+struct PendingDoc {
+    entry: DocEntry,
+    /// Its trigrams in the buffer's.
+    tris: Range<usize>,
+    dead: bool,
+}
+
+/// Documents added since the last segment was written.
+#[derive(Debug, Default)]
+struct Pending {
+    docs: Vec<PendingDoc>,
+    /// Each document's distinct trigrams, sorted, one after the other.
+    tris: Vec<u32>,
+    /// Their text, the replaced ones' included.
+    text: u64,
+    /// A map of every trigram, while documents are added.
+    seen: Option<Box<[u64]>>,
+}
+
+/// The trigram index of one root's files, kept in a folder of its own.
+#[derive(Debug)]
+pub struct Index {
+    dir: PathBuf,
+    /// The next segment's number.
+    next: u64,
+    segments: BTreeMap<u64, Live>,
+    pending: Pending,
+    /// Every document by its path now.
+    paths: BTreeMap<Arc<[u8]>, Slot>,
+    /// Every document by its file's identity.
+    identities: HashMap<Arc<[u8]>, Vec<Slot>>,
+    /// Files to remove once the list no longer names them.
+    dropped: Vec<PathBuf>,
+    /// Whether the list on disk is behind.
+    changed: bool,
+    list_bytes: u64,
+    /// Why it opened empty.
+    opened: Option<Why>,
+    /// A segment's posting lists were found damaged since.
+    damaged: AtomicBool,
+}
+
+fn bytes_of(path: &Path) -> &[u8] {
+    path.as_os_str().as_encoded_bytes()
+}
+
+fn path_of_bytes(bytes: &[u8]) -> Cow<'_, Path> {
+    match skwir_core::os_path::from_bytes_ref(bytes) {
+        Cow::Borrowed(s) => Cow::Borrowed(Path::new(s)),
+        Cow::Owned(s) => Cow::Owned(PathBuf::from(s)),
+    }
+}
+
+impl Index {
+    fn empty(dir: &Path) -> Index {
+        Index {
+            dir: dir.to_owned(),
+            next: 0,
+            segments: BTreeMap::new(),
+            pending: Pending::default(),
+            paths: BTreeMap::new(),
+            identities: HashMap::new(),
+            dropped: Vec::new(),
+            changed: false,
+            list_bytes: 0,
+            opened: None,
+            damaged: AtomicBool::new(false),
+        }
+    }
+
+    /// The index kept in `dir`: empty where there is none, and where it
+    /// cannot be read as written (another layout, damaged, unreadable:
+    /// [`Index::rebuild_because`] says why), to be built again. Reads its
+    /// list and its segments' tables, not their posting lists; never
+    /// panics. Segment files the list does not name (a write cut short,
+    /// an index that opened empty) and files a write left beside them
+    /// are removed once a list is written.
+    pub fn open(dir: &Path) -> Index {
+        let mut index = match Self::read(dir) {
+            Ok(Some(index)) => index,
+            Ok(None) => Index::empty(dir),
+            Err(why) => {
+                tracing::debug!(?why, "the text index opened empty");
+                let mut index = Index::empty(dir);
+                index.opened = Some(why);
+                index.changed = true;
+                index
+            }
+        };
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name
+                    .as_encoded_bytes()
+                    .starts_with(segment::STAGED.as_bytes())
+                {
+                    index.dropped.push(entry.path());
+                    continue;
+                }
+                let Some(number) = segment::segment_number(&name) else {
+                    continue;
+                };
+                if !index.segments.contains_key(&number) {
+                    index.dropped.push(entry.path());
+                    index.next = index.next.max(number.saturating_add(1));
+                }
+            }
+        }
+        index
+    }
+
+    fn read(dir: &Path) -> Result<Option<Index>, Why> {
+        let Some(list) = segment::read_list(dir)? else {
+            return Ok(None);
+        };
+        let mut index = Index::empty(dir);
+        index.next = list.next;
+        index.list_bytes = segment::encode_list(&list).len() as u64;
+        for listed in list.segments {
+            if listed.number >= list.next || index.segments.contains_key(&listed.number) {
+                return Err(Why::Damaged);
+            }
+            let seg = segment::read(dir, listed.number, listed.file_bytes, listed.table_hash)?;
+            let docs = seg.docs.len();
+            let mut live = Live::new(Arc::new(seg));
+            for d in listed.dead {
+                if d as usize >= docs || live.is_dead(d) {
+                    return Err(Why::Damaged);
+                }
+                live.kill(d);
+            }
+            for (d, path) in listed.renamed {
+                if d as usize >= docs || live.is_dead(d) {
+                    return Err(Why::Damaged);
+                }
+                live.renamed.insert(d, path);
+            }
+            for d in 0..docs as u32 {
+                if live.is_dead(d) {
+                    continue;
+                }
+                let slot = Slot::Stored {
+                    seg: listed.number,
+                    doc: d,
+                };
+                if index.paths.insert(live.path(d).clone(), slot).is_some() {
+                    return Err(Why::Damaged);
+                }
+                index
+                    .identities
+                    .entry(live.seg.docs[d as usize].identity.clone())
+                    .or_default()
+                    .push(slot);
+            }
+            index.segments.insert(listed.number, live);
+        }
+        Ok(Some(index))
+    }
+
+    /// Why the index must be built again: it opened empty for this, or a
+    /// segment's posting lists were found damaged since (a search then
+    /// named every file of that segment). `None` for an index as written,
+    /// or none yet.
+    pub fn rebuild_because(&self) -> Option<Why> {
+        self.opened
+            .or_else(|| self.damaged.load(Ordering::Relaxed).then_some(Why::Damaged))
+    }
+
+    /// Forget every document; the next [`Index::flush`] writes an empty
+    /// list and removes every segment: to build it again.
+    pub fn clear(&mut self) {
+        self.dropped
+            .extend(self.segments.values().map(|l| l.seg.file.clone()));
+        self.segments.clear();
+        self.pending = Pending::default();
+        self.paths.clear();
+        self.identities.clear();
+        self.changed = true;
+        self.opened = None;
+        self.damaged.store(false, Ordering::Relaxed);
+    }
+
+    /// Index `doc`, replacing what was indexed at its path. Buffered:
+    /// [`Index::flush`] writes it, once [`Index::flush_due`] says so or
+    /// when the caller chooses.
+    pub fn add(&mut self, doc: Doc<'_>) {
+        let path: Arc<[u8]> = bytes_of(doc.path).into();
+        if let Some(slot) = self.paths.remove(&*path) {
+            self.kill(slot);
+        }
+        let seen = self
+            .pending
+            .seen
+            .get_or_insert_with(|| vec![0; plan::SEEN_WORDS].into_boxed_slice());
+        let start = self.pending.tris.len();
+        plan::trigrams_into(doc.text, seen, &mut self.pending.tris);
+        let identity: Arc<[u8]> = match self.identities.get_key_value(doc.identity) {
+            Some((kept, _)) => kept.clone(),
+            None => doc.identity.into(),
+        };
+        let slot = Slot::Pending(self.pending.docs.len() as u32);
+        self.identities
+            .entry(identity.clone())
+            .or_default()
+            .push(slot);
+        self.paths.insert(path.clone(), slot);
+        self.pending.text += doc.text.len() as u64;
+        self.pending.docs.push(PendingDoc {
+            entry: DocEntry {
+                path,
+                identity,
+                version: doc.version,
+                text: doc.text.len() as u64,
+                parts: segment::parts_of(doc.text),
+            },
+            tris: start..self.pending.tris.len(),
+            dead: false,
+        });
+    }
+
+    /// Whether the buffer holds a segment's worth: time to flush.
+    pub fn flush_due(&self) -> bool {
+        self.pending.text >= SEGMENT_BYTES || self.pending.tris.len() >= PENDING_TRIGRAMS
+    }
+
+    /// Mark the document in `slot` removed, and forget its identity there;
+    /// its path is the caller's to forget.
+    fn kill(&mut self, slot: Slot) {
+        let identity = match slot {
+            Slot::Stored { seg, doc } => {
+                let Some(live) = self.segments.get_mut(&seg) else {
+                    return;
+                };
+                live.kill(doc);
+                self.changed = true;
+                live.seg.docs[doc as usize].identity.clone()
+            }
+            Slot::Pending(i) => {
+                let p = &mut self.pending.docs[i as usize];
+                p.dead = true;
+                p.entry.identity.clone()
+            }
+        };
+        if let Some(slots) = self.identities.get_mut(&identity) {
+            slots.retain(|s| *s != slot);
+            if slots.is_empty() {
+                self.identities.remove(&identity);
+            }
+        }
+    }
+
+    fn entry_of(&self, slot: Slot) -> &DocEntry {
+        match slot {
+            Slot::Stored { seg, doc } => &self.segments[&seg].seg.docs[doc as usize],
+            Slot::Pending(i) => &self.pending.docs[i as usize].entry,
+        }
+    }
+
+    fn path_of_slot(&self, slot: Slot) -> &Arc<[u8]> {
+        match slot {
+            Slot::Stored { seg, doc } => self.segments[&seg].path(doc),
+            Slot::Pending(i) => &self.pending.docs[i as usize].entry.path,
+        }
+    }
+
+    /// The paths indexed at `path` or below it, as a folder holds them.
+    fn at_or_below(&self, path: &Path) -> Vec<Arc<[u8]>> {
+        let prefix = bytes_of(path);
+        self.paths
+            .range::<[u8], _>((Bound::Included(prefix), Bound::Unbounded))
+            .take_while(|(k, _)| k.starts_with(prefix))
+            .filter(|(k, _)| path_of_bytes(k).starts_with(path))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
+    /// Remove what is indexed at `path`, and below it for a folder: the
+    /// number of files removed.
+    pub fn remove(&mut self, path: &Path) -> usize {
+        let gone = self.at_or_below(path);
+        for key in &gone {
+            if let Some(slot) = self.paths.remove(&**key) {
+                self.kill(slot);
+            }
+        }
+        gone.len()
+    }
+
+    /// Remove what is indexed of the files of these identities, wherever
+    /// they are: the number of files removed.
+    pub fn forget(&mut self, identities: &[&[u8]]) -> usize {
+        let mut gone = 0;
+        for identity in identities {
+            let Some(slots) = self.identities.remove(*identity) else {
+                continue;
+            };
+            for slot in slots {
+                let path = self.path_of_slot(slot).clone();
+                self.paths.remove(&path);
+                self.kill(slot);
+                gone += 1;
+            }
+        }
+        gone
+    }
+
+    /// `from` moved to `to`, a file or a folder: what is indexed at and
+    /// below it is there now, its text kept, and what was indexed there
+    /// before is removed. The number of files moved.
+    pub fn rename(&mut self, from: &Path, to: &Path) -> usize {
+        let keys = self.at_or_below(from);
+        let (from, to) = (bytes_of(from), bytes_of(to));
+        // Every moved path out first: a new path may be an old one's.
+        let moved: Vec<(Arc<[u8]>, Slot)> = keys
+            .into_iter()
+            .filter_map(|k| self.paths.remove(&*k).map(|slot| (k, slot)))
+            .collect();
+        for (old, slot) in &moved {
+            let new: Arc<[u8]> = [to, &old[from.len()..]].concat().into();
+            if let Some(other) = self.paths.remove(&*new) {
+                self.kill(other);
+            }
+            match *slot {
+                Slot::Stored { seg, doc } => {
+                    if let Some(live) = self.segments.get_mut(&seg) {
+                        if live.seg.docs[doc as usize].path == new {
+                            live.renamed.remove(&doc);
+                        } else {
+                            live.renamed.insert(doc, new.clone());
+                        }
+                        self.changed = true;
+                    }
+                }
+                Slot::Pending(i) => self.pending.docs[i as usize].entry.path = new.clone(),
+            }
+            self.paths.insert(new, *slot);
+        }
+        moved.len()
+    }
+
+    /// The version of the file indexed at `path`: what the harvest
+    /// compares, so a file read at this version is not read again.
+    pub fn version_of(&self, path: &Path) -> Option<Version> {
+        self.paths
+            .get(bytes_of(path))
+            .map(|&slot| self.entry_of(slot).version)
+    }
+
+    /// Every file indexed, by its path under the root, with its version.
+    pub fn files(&self) -> impl Iterator<Item = (Cow<'_, Path>, Version)> + '_ {
+        self.paths
+            .iter()
+            .map(|(k, &slot)| (path_of_bytes(k), self.entry_of(slot).version))
+    }
+
+    /// How many files are indexed.
+    pub fn len(&self) -> usize {
+        self.paths.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
+
+    /// How many segments it has on disk.
+    pub fn segments(&self) -> usize {
+        self.segments.len()
+    }
+
+    /// What it takes: its files on disk, and what the buffer will.
+    pub fn bytes(&self) -> u64 {
+        let stored: u64 = self.segments.values().map(|l| l.seg.file_bytes).sum();
+        let pending: u64 = self
+            .pending
+            .docs
+            .iter()
+            .map(|p| {
+                (p.entry.path.len() + p.entry.identity.len() + p.entry.parts.len() + 40) as u64
+            })
+            .sum();
+        stored + self.list_bytes + pending + 4 * self.pending.tris.len() as u64
+    }
+
+    /// The files under the root that can match `pattern`: every file
+    /// indexed whose text can hold a match, those it cannot told apart
+    /// by their trigrams. [`Candidates::All`] when the pattern narrows
+    /// nothing, or when `cancel` is cancelled. A segment whose posting
+    /// lists cannot be read names all of its files (and one damaged is
+    /// told by [`Index::rebuild_because`]): never fewer than match.
+    pub fn candidates(&self, pattern: &Pattern, cancel: &CancelToken) -> Candidates {
+        let tq = pattern.query();
+        if *tq == Tq::All {
+            return Candidates::All;
+        }
+        let mut out = Vec::new();
+        for live in self.segments.values() {
+            if cancel.is_cancelled() {
+                return Candidates::All;
+            }
+            let docs = match live.seg.postings() {
+                Ok(p) => eval(p, tq),
+                Err(why) => {
+                    tracing::debug!(?why, "a text index segment's lists");
+                    if why == Why::Damaged {
+                        self.damaged.store(true, Ordering::Relaxed);
+                    }
+                    None
+                }
+            };
+            let docs: Box<dyn Iterator<Item = u32>> = match docs {
+                Some(docs) => Box::new(docs.into_iter()),
+                None => Box::new(
+                    (0..live.seg.docs.len() as u32).filter(|&d| live.seg.docs[d as usize].text > 0),
+                ),
+            };
+            for d in docs {
+                if (d as usize) < live.seg.docs.len() && !live.is_dead(d) {
+                    out.push(path_of_bytes(live.path(d)).into_owned());
+                }
+            }
+        }
+        for p in &self.pending.docs {
+            if !p.dead && plan::holds(tq, &self.pending.tris[p.tris.clone()]) {
+                out.push(path_of_bytes(&p.entry.path).into_owned());
+            }
+        }
+        Candidates::Some(out)
+    }
+
+    /// Write what was added as a segment, and the list of segments with
+    /// what was removed and renamed. On failure what is in memory stays,
+    /// to be written by a later call; nothing on disk changed but a file
+    /// beside it, removed.
+    pub fn flush(&mut self) -> io::Result<()> {
+        let live: Vec<usize> = (0..self.pending.docs.len())
+            .filter(|&i| !self.pending.docs[i].dead)
+            .collect();
+        if live.is_empty() {
+            self.pending = Pending::default();
+            return if self.changed { self.save() } else { Ok(()) };
+        }
+        let number = self.next;
+        let mut pairs =
+            Vec::with_capacity(live.iter().map(|&i| self.pending.docs[i].tris.len()).sum());
+        let mut docs = Vec::with_capacity(live.len());
+        for (j, &i) in live.iter().enumerate() {
+            let p = &self.pending.docs[i];
+            pairs.extend(
+                self.pending.tris[p.tris.clone()]
+                    .iter()
+                    .map(|&t| u64::from(t) << 32 | j as u64),
+            );
+            docs.push(p.entry.clone());
+        }
+        let seg = segment::write(&self.dir, number, docs, segment::postings(pairs)?)?;
+        let file = seg.file.clone();
+        self.segments.insert(number, Live::new(Arc::new(seg)));
+        self.next = number + 1;
+        if let Err(e) = self.save() {
+            self.segments.remove(&number);
+            self.next = number;
+            let _ = std::fs::remove_file(file);
+            return Err(e);
+        }
+        for (j, &i) in live.iter().enumerate() {
+            let (old, new) = (
+                Slot::Pending(i as u32),
+                Slot::Stored {
+                    seg: number,
+                    doc: j as u32,
+                },
+            );
+            let p = &self.pending.docs[i];
+            if let Some(slot) = self.paths.get_mut(&*p.entry.path) {
+                *slot = new;
+            }
+            if let Some(slots) = self.identities.get_mut(&*p.entry.identity) {
+                slots
+                    .iter_mut()
+                    .filter(|s| **s == old)
+                    .for_each(|s| *s = new);
+            }
+        }
+        self.pending = Pending::default();
+        Ok(())
+    }
+
+    /// Write the list as the index stands, then remove what it no longer
+    /// names.
+    fn save(&mut self) -> io::Result<()> {
+        let list = List {
+            next: self.next,
+            segments: self.segments.values().map(Live::listed).collect(),
+        };
+        self.list_bytes = segment::write_list(&self.dir, &list)?;
+        self.changed = false;
+        for file in self.dropped.drain(..) {
+            if let Err(error) = std::fs::remove_file(&file)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                tracing::debug!(%error, "removing a text index segment");
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether segments are to be merged: one's tombstones and renames
+    /// pass a quarter of it, or there are more than [`MAX_SEGMENTS`].
+    pub fn merge_due(&self) -> bool {
+        self.segments.len() > MAX_SEGMENTS || self.segments.values().any(Live::dirty)
+    }
+
+    /// The segments to merge into one now: past [`MAX_SEGMENTS`], the
+    /// smallest, enough to come back to it and more while they hold less
+    /// than a segment's text together; else one whose tombstones pass a
+    /// quarter of it, written again without them.
+    fn merge_group(&self) -> Option<Vec<u64>> {
+        if self.segments.len() > MAX_SEGMENTS {
+            let mut by_text: Vec<(u64, u64)> = self
+                .segments
+                .values()
+                .map(|l| (l.live_text(), l.seg.number))
+                .collect();
+            by_text.sort_unstable();
+            let need = self.segments.len() - MAX_SEGMENTS + 1;
+            let (mut group, mut text) = (Vec::new(), 0u64);
+            for (t, n) in by_text {
+                if group.len() >= need && text + t > SEGMENT_BYTES {
+                    break;
+                }
+                group.push(n);
+                text += t;
+            }
+            group.sort_unstable();
+            return Some(group);
+        }
+        self.segments
+            .values()
+            .find(|l| l.dirty())
+            .map(|l| vec![l.seg.number])
+    }
+
+    /// A merge due, taken from the index to run without it
+    /// ([`Merge::run`], on a worker, the caller's lock let go of), then
+    /// handed back ([`Index::merged`]). `None` when none is due.
+    pub fn merge_job(&mut self) -> Option<Merge> {
+        let group = self.merge_group()?;
+        let number = self.next;
+        self.next += 1;
+        Some(Merge {
+            dir: self.dir.clone(),
+            number,
+            sources: group
+                .iter()
+                .map(|n| {
+                    let live = &self.segments[n];
+                    Source {
+                        seg: live.seg.clone(),
+                        dead: live.dead.clone(),
+                        renamed: live.renamed.clone(),
+                    }
+                })
+                .collect(),
+        })
+    }
+
+    /// Take a merge's segment in place of those it merged: what was
+    /// removed or renamed of them meanwhile is told of it. Discarded when
+    /// one of them is gone since (another merge, a clear).
+    pub fn merged(&mut self, merged: Merged) -> io::Result<()> {
+        let Merged {
+            number,
+            segment,
+            sources,
+        } = merged;
+        if sources.iter().any(|(n, _)| !self.segments.contains_key(n)) {
+            if let Some(seg) = segment {
+                let _ = std::fs::remove_file(&seg.file);
+            }
+            return Ok(());
+        }
+        let mut fresh = segment.map(|s| Live::new(Arc::new(s)));
+        for (n, map) in &sources {
+            let Some(old) = self.segments.remove(n) else {
+                continue;
+            };
+            self.dropped.push(old.seg.file.clone());
+            for (d, &new) in map.iter().enumerate() {
+                let Some(fresh) = fresh.as_mut().filter(|_| new != u32::MAX) else {
+                    continue;
+                };
+                let d = d as u32;
+                if old.is_dead(d) {
+                    // Removed meanwhile: its path and identity are gone.
+                    fresh.kill(new);
+                    continue;
+                }
+                let now = old.path(d);
+                if *now != fresh.seg.docs[new as usize].path {
+                    fresh.renamed.insert(new, now.clone());
+                }
+                let (was, is) = (
+                    Slot::Stored { seg: *n, doc: d },
+                    Slot::Stored {
+                        seg: number,
+                        doc: new,
+                    },
+                );
+                if let Some(slot) = self.paths.get_mut(&**now) {
+                    *slot = is;
+                }
+                if let Some(slots) = self.identities.get_mut(&*old.seg.docs[d as usize].identity) {
+                    slots
+                        .iter_mut()
+                        .filter(|s| **s == was)
+                        .for_each(|s| *s = is);
+                }
+            }
+        }
+        if let Some(fresh) = fresh {
+            self.segments.insert(number, fresh);
+        }
+        self.changed = true;
+        self.save()
+    }
+
+    /// Merge what is due, in place: for a caller that holds the index
+    /// alone (a test, the bench). Whether a merge was made; stops when
+    /// `cancel` is.
+    pub fn merge(&mut self, cancel: &CancelToken) -> io::Result<bool> {
+        let mut merged = false;
+        for _ in 0..MERGES_AT_ONCE {
+            let Some(job) = self.merge_job() else {
+                break;
+            };
+            let Some(done) = job.run(cancel)? else {
+                break;
+            };
+            self.merged(done)?;
+            merged = true;
+        }
+        Ok(merged)
+    }
+}
+
+/// A segment as a merge took it.
+#[derive(Debug)]
+struct Source {
+    seg: Arc<Segment>,
+    dead: Vec<u64>,
+    renamed: HashMap<u32, Arc<[u8]>>,
+}
+
+/// Segments to merge into one, taken from the index ([`Index::merge_job`]).
+#[derive(Debug)]
+pub struct Merge {
+    dir: PathBuf,
+    number: u64,
+    sources: Vec<Source>,
+}
+
+/// A merge's segment, written, for [`Index::merged`].
+#[derive(Debug)]
+pub struct Merged {
+    number: u64,
+    /// `None` when none of the documents merged lives.
+    segment: Option<Segment>,
+    /// Each source's number, and its documents' numbers in the new
+    /// segment (`u32::MAX` for those removed).
+    sources: Vec<(u64, Vec<u32>)>,
+}
+
+impl Merge {
+    /// Write the merged segment, its documents those that live, their
+    /// trigrams the sources' posting lists, read again where they were
+    /// let go of: no text is read. `None` when `cancel` was cancelled
+    /// first; an error when a source cannot be read (one damaged: the
+    /// index is to be built again).
+    pub fn run(self, cancel: &CancelToken) -> io::Result<Option<Merged>> {
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let mut maps = Vec::with_capacity(self.sources.len());
+        let mut docs = Vec::new();
+        for s in &self.sources {
+            let mut map = vec![u32::MAX; s.seg.docs.len()];
+            for (d, slot) in map.iter_mut().enumerate() {
+                if is_set(&s.dead, d as u32) {
+                    continue;
+                }
+                *slot = docs.len() as u32;
+                let mut entry = s.seg.docs[d].clone();
+                if let Some(path) = s.renamed.get(&(d as u32)) {
+                    entry.path = path.clone();
+                }
+                docs.push(entry);
+            }
+            maps.push(map);
+        }
+        let sources = self
+            .sources
+            .iter()
+            .map(|s| s.seg.number)
+            .zip(maps)
+            .collect::<Vec<_>>();
+        if docs.is_empty() {
+            return Ok(Some(Merged {
+                number: self.number,
+                segment: None,
+                sources,
+            }));
+        }
+        let lists: Vec<&Postings> = self
+            .sources
+            .iter()
+            .map(|s| {
+                s.seg.postings().map_err(|why| match why {
+                    Why::Unreadable(kind) => io::Error::from(kind),
+                    _ => io::Error::new(io::ErrorKind::InvalidData, "a damaged text index segment"),
+                })
+            })
+            .collect::<io::Result<_>>()?;
+        let mut keys: Vec<u32> = lists
+            .iter()
+            .flat_map(|p| p.keys().iter().copied())
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        let mut at = vec![0usize; lists.len()];
+        let mut w = segment::ListWriter::default();
+        for (n, &key) in keys.iter().enumerate() {
+            if n % 4096 == 0 && cancel.is_cancelled() {
+                return Ok(None);
+            }
+            w.start(key);
+            for (i, p) in lists.iter().enumerate() {
+                if p.keys().get(at[i]) != Some(&key) {
+                    continue;
+                }
+                for d in segment::decode_list(p.list_at(at[i])) {
+                    if let Some(&new) = sources[i].1.get(d as usize)
+                        && new != u32::MAX
+                    {
+                        w.push(new);
+                    }
+                }
+                at[i] += 1;
+            }
+            w.end();
+        }
+        let postings = w.finish()?;
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let segment = segment::write(&self.dir, self.number, docs, postings)?;
+        Ok(Some(Merged {
+            number: self.number,
+            segment: Some(segment),
+            sources,
+        }))
+    }
+}
+
+/// The documents of a segment `tq` names: `None` for all of them.
+fn eval(p: &Postings, tq: &Tq) -> Option<Vec<u32>> {
+    match tq {
+        Tq::All => None,
+        Tq::Tri(t) => Some(p.docs(*t)),
+        Tq::And(v) => {
+            // The shortest lists first: each intersection is no longer.
+            let mut v: Vec<&Tq> = v.iter().collect();
+            v.sort_by_cached_key(|q| cost(p, q));
+            let mut acc: Option<Vec<u32>> = None;
+            for q in v {
+                if let Some(list) = eval(p, q) {
+                    let next = match acc {
+                        None => list,
+                        Some(a) => intersect(&a, &list),
+                    };
+                    let empty = next.is_empty();
+                    acc = Some(next);
+                    if empty {
+                        break;
+                    }
+                }
+            }
+            acc
+        }
+        Tq::Or(v) => {
+            let mut out = Vec::new();
+            for q in v {
+                out.extend(eval(p, q)?);
+            }
+            out.sort_unstable();
+            out.dedup();
+            Some(out)
+        }
+    }
+}
+
+/// What reading `tq`'s lists costs, in bytes.
+fn cost(p: &Postings, tq: &Tq) -> usize {
+    match tq {
+        Tq::All => usize::MAX,
+        Tq::Tri(t) => p.list(*t).len(),
+        Tq::And(v) => v.iter().map(|q| cost(p, q)).min().unwrap_or(usize::MAX),
+        Tq::Or(v) => v.iter().map(|q| cost(p, q)).fold(0, usize::saturating_add),
+    }
+}
+
+fn intersect(a: &[u32], b: &[u32]) -> Vec<u32> {
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                out.push(a[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    out
+}

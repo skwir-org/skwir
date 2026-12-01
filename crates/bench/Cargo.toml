@@ -21,6 +21,7 @@ skwir-alloc.workspace = true
 skwir-core.workspace = true
 skwir-platform.workspace = true
 skwir-plugin-query.workspace = true
+skwir-plugin-fulltext.workspace = true
 skwir-plugin-tags.workspace = true
 skwir-plugin-xmp.workspace = true
 skwir-plugin-tagspaces.workspace = true

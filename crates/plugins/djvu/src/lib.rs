@@ -104,6 +104,7 @@ impl Plugin for PreviewPlugin {
         register_reader(app);
         // A fallback stage: the desktop's cache and thumbnailers come first.
         app.thumbnails.register(ID, Arc::new(FirstPages));
+        app.fields.register(ID, Arc::new(Text));
     }
 }
 
@@ -158,59 +159,64 @@ impl PreviewProvider for Reader {
                 _held: held,
             })));
         }
-        // What is missing, in the words every helper's absence is said in:
-        // one engine chosen, or the two Automatic tries (`DJVU_AUTO`); by
-        // what installs it where a package or a flag can be named
-        // (ADR-041 amended).
-        let install = |engine: &Engine| {
-            skwir_platform::packaged::install(document::worker(*engine).executable)
-        };
-        match self.engines {
-            [engine] => anyhow::bail!(match install(engine) {
-                Install::NixFlag(flag) => words!(
-                    djvu_install_helper_nix = "Turn on { $flag } in Skwir's Nix package to read DjVu documents with { $engine }",
-                    flag = flag,
-                    engine = engine.label(),
-                    note = "An error in place of a DjVu document, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the engine's helper (withDjvulibre), a name kept as written. engine: the engine chosen in the settings (DjVuLibre)."
-                ),
-                Install::Package(name) | Install::Program(name) => words!(
-                    djvu_install_helper =
-                        "Install { $helper } to read DjVu documents with { $engine }",
-                    helper = name,
-                    engine = engine.label(),
-                    note = "An error in place of a DjVu document. helper: what to install, the package holding the engine's helper (skwir-documents), or the helper program's own name (skwir-djvulibre-worker) where no package does. engine: the engine chosen in the settings (DjVuLibre)."
-                ),
-            }),
-            [first, .., last] => anyhow::bail!(match (install(first), install(last)) {
-                // One package holds both: it alone is named.
-                (Install::Package(one), Install::Package(other)) if one == other => words!(
-                    djvu_install_package = "Install { $package } to read DjVu documents",
-                    package = one,
-                    note = "An error in place of a DjVu document when no engine is installed. package: the package of this system's that holds them (skwir-documents)."
-                ),
-                (Install::NixFlag(first), Install::NixFlag(second)) => words!(
-                    djvu_install_either_nix = "Turn on { $first } or { $second } in Skwir's Nix package to read DjVu documents",
-                    first = first,
-                    second = second,
-                    note = "An error in place of a DjVu document when no engine is installed, in a Skwir built by Nix. first, second: the options of Skwir's Nix package that build their helpers (withDjvulibre, withDocuments), names kept as written."
-                ),
-                (first, second) => {
-                    let name = |install: Install| match install {
-                        Install::Package(name)
-                        | Install::Program(name)
-                        | Install::NixFlag(name) => name,
-                    };
-                    words!(
-                        djvu_install_either =
-                            "Install { $first } or { $second } to read DjVu documents",
-                        first = name(first),
-                        second = name(second),
-                        note = "An error in place of a DjVu document when no engine is installed. first, second: what to install, the packages holding the helpers, or the helper programs' own names (skwir-djvulibre-worker, skwir-djvu-worker) where no package does."
-                    )
-                }
-            }),
-            [] => Ok(None),
+        match missing(self.engines) {
+            Some(said) => anyhow::bail!(said),
+            None => Ok(None),
         }
+    }
+}
+
+/// What is missing where none of `engines` is installed, in the words every
+/// helper's absence is said in: one engine chosen, or the two Automatic
+/// tries (`DJVU_AUTO`); by what installs it where a package or a flag can
+/// be named (ADR-041 amended). `None` for no engine at all.
+fn missing(engines: &[Engine]) -> Option<words::Words> {
+    let install =
+        |engine: &Engine| skwir_platform::packaged::install(document::worker(*engine).executable);
+    match engines {
+        [engine] => Some(match install(engine) {
+            Install::NixFlag(flag) => words!(
+                djvu_install_helper_nix = "Turn on { $flag } in Skwir's Nix package to read DjVu documents with { $engine }",
+                flag = flag,
+                engine = engine.label(),
+                note = "An error in place of a DjVu document, in a Skwir built by Nix. flag: the option of Skwir's Nix package that builds the engine's helper (withDjvulibre), a name kept as written. engine: the engine chosen in the settings (DjVuLibre)."
+            ),
+            Install::Package(name) | Install::Program(name) => words!(
+                djvu_install_helper = "Install { $helper } to read DjVu documents with { $engine }",
+                helper = name,
+                engine = engine.label(),
+                note = "An error in place of a DjVu document. helper: what to install, the package holding the engine's helper (skwir-documents), or the helper program's own name (skwir-djvulibre-worker) where no package does. engine: the engine chosen in the settings (DjVuLibre)."
+            ),
+        }),
+        [first, .., last] => Some(match (install(first), install(last)) {
+            // One package holds both: it alone is named.
+            (Install::Package(one), Install::Package(other)) if one == other => words!(
+                djvu_install_package = "Install { $package } to read DjVu documents",
+                package = one,
+                note = "An error in place of a DjVu document when no engine is installed. package: the package of this system's that holds them (skwir-documents)."
+            ),
+            (Install::NixFlag(first), Install::NixFlag(second)) => words!(
+                djvu_install_either_nix = "Turn on { $first } or { $second } in Skwir's Nix package to read DjVu documents",
+                first = first,
+                second = second,
+                note = "An error in place of a DjVu document when no engine is installed, in a Skwir built by Nix. first, second: the options of Skwir's Nix package that build their helpers (withDjvulibre, withDocuments), names kept as written."
+            ),
+            (first, second) => {
+                let name = |install: Install| match install {
+                    Install::Package(name) | Install::Program(name) | Install::NixFlag(name) => {
+                        name
+                    }
+                };
+                words!(
+                    djvu_install_either =
+                        "Install { $first } or { $second } to read DjVu documents",
+                    first = name(first),
+                    second = name(second),
+                    note = "An error in place of a DjVu document when no engine is installed. first, second: what to install, the packages holding the helpers, or the helper programs' own names (skwir-djvulibre-worker, skwir-djvu-worker) where no package does."
+                )
+            }
+        }),
+        [] => None,
     }
 }
 
@@ -252,6 +258,98 @@ impl DocumentSession for Holding {
     fn draws_parts(&self) -> bool {
         self.session.draws_parts()
     }
+}
+
+/// A `DjVu` document's text (`keys::TEXT`, ADR-091): each page's hidden
+/// text, a part each, as the reader selects and searches it. A helper
+/// gives a page's text only with the page drawn: each is drawn at the
+/// least side it draws (`document::held_side`), its pixels let go of. Read
+/// by an engine in Automatic's order, whatever the reader's, as a first
+/// page is for the grid.
+struct Text;
+
+/// The least side a helper draws a page at (`document::held_side`).
+const LEAST_SIDE: u32 = 64;
+
+impl skwir_core::fields::FieldProvider for Text {
+    fn id(&self) -> &'static str {
+        "djvu-text"
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[skwir_core::entry::keys::TEXT]
+    }
+    fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
+        key == skwir_core::entry::keys::TEXT
+            && mime::by_name(name).is_some_and(|typed| DJVU.contains(typed.as_str()))
+    }
+    fn read(
+        &self,
+        key: &str,
+        path: &std::path::Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::Value>> {
+        if key != skwir_core::entry::keys::TEXT {
+            return Ok(None);
+        }
+        text(
+            &Arc::new(Held::open(path, skwir_core::preview::WHOLE)?),
+            cancel,
+        )
+    }
+    /// Read from what was held, as the preview reads it (ADR-101): the
+    /// helper is handed the path what is held gives a program.
+    fn read_held(
+        &self,
+        asked: &[&str],
+        held: &Arc<Held>,
+        cancel: &CancelToken,
+    ) -> Vec<anyhow::Result<Option<skwir_core::Value>>> {
+        asked
+            .iter()
+            .map(|key| {
+                if *key == skwir_core::entry::keys::TEXT {
+                    text(held, cancel)
+                } else {
+                    Ok(None)
+                }
+            })
+            .collect()
+    }
+}
+
+/// The text of the document `held`, its pages in order, within
+/// `fields::TEXT_MAX`. An error where no engine is installed: one may be
+/// later.
+fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<skwir_core::Value>> {
+    let path = held.path_for_program(cancel)?;
+    // The helper ends with the read, or once it is cancelled.
+    let lifetime = cancel.child();
+    let Some(session) = document::open(&path, &document::DJVU_AUTO, &lifetime)? else {
+        // As the reader says it, which reads nothing with no engine at all.
+        return match missing(&document::DJVU_AUTO) {
+            Some(said) => Err(anyhow::anyhow!(said)),
+            None => Ok(None),
+        };
+    };
+    let mut parts = Vec::new();
+    let mut kept = 0;
+    for page in 1..=session.info().pages {
+        if kept >= skwir_core::fields::TEXT_MAX {
+            break;
+        }
+        let drawn = session.render(page, LEAST_SIDE, cancel)?;
+        let text: String = drawn
+            .content
+            .chars
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        kept += text.len();
+        parts.push(text);
+    }
+    drop(session);
+    lifetime.cancel();
+    Ok(skwir_core::fields::text_of(parts))
 }
 
 /// A document's first page, for the grid. A fallback: a thumbnailer the
@@ -305,9 +403,12 @@ mod tests {
     /// file ever is, is never read. Needs the helper built in the target
     /// folder the test runs from; without it the test says so and passes,
     /// unless `SKWIR_REQUIRE_WORKERS` is set.
-    #[test]
-    fn a_remote_document_held_is_read_from_its_copy() {
-        use skwir_core::preview::HeldSlot;
+    /// djvu-rs's helper as built in the target folder the test runs from
+    /// (or as its variable names it) made the one engine there is,
+    /// `DjVuLibre`'s said to be at `nowhere`, so the machine's own does not
+    /// answer. Without it the test says so and passes, unless
+    /// `SKWIR_REQUIRE_WORKERS` is set.
+    fn djvu_rs_alone(nowhere: &std::path::Path) -> bool {
         let helper = document::worker(Engine::DjvuRs);
         let built = std::env::current_exe()
             .ok()
@@ -325,15 +426,25 @@ mod tests {
                 "skwir-djvu-worker is not built"
             );
             eprintln!("skipped: skwir-djvu-worker is not built");
-            return;
+            return false;
         };
         // SAFETY: nextest runs each test in a process of its own, and nothing
         // else reads the environment before this.
         #[allow(unsafe_code)]
         unsafe {
             std::env::set_var(helper.variable, &worker);
+            std::env::set_var(document::worker(Engine::Djvulibre).variable, nowhere);
         }
+        true
+    }
+
+    #[test]
+    fn a_remote_document_held_is_read_from_its_copy() {
+        use skwir_core::preview::HeldSlot;
         let dir = skwir_platform::file::memory_dir("skwir-djvu-test-").unwrap();
+        if !djvu_rs_alone(&dir.path().join("no-such-helper")) {
+            return;
+        }
         let nowhere = dir.path().join("gone").join("l’été scan #1.djvu");
         let scratch = dir.path().join("scratch");
         let bytes = blank_page(850, 1100, 100);
@@ -379,6 +490,92 @@ mod tests {
         );
         assert!(copy.is_file());
         assert!(!nowhere.parent().unwrap().exists(), "the path never was");
+    }
+
+    /// A page of `width` × `height` pixels at 100 dpi whose hidden text
+    /// says `text`: its `INFO` chunk and an uncompressed text layer
+    /// (`TXTa`), one zone over the whole page.
+    fn page_saying(width: u16, height: u16, text: &str) -> Vec<u8> {
+        let blank = blank_page(width, height, 100);
+        // The form's chunks, past `AT&TFORM`, its length and `DJVU`.
+        let mut form = blank[16..].to_vec();
+        let mut layer = Vec::new();
+        let length = u32::try_from(text.len()).unwrap();
+        layer.extend_from_slice(&length.to_be_bytes()[1..]);
+        layer.extend_from_slice(text.as_bytes());
+        // Its version, then the page's zone: from its bottom left, as wide
+        // and high as the page, all of the text, no zone within.
+        layer.push(1);
+        layer.push(1);
+        for value in [0, 0, i32::from(width), i32::from(height), 0] {
+            let biased = u16::try_from(value + 0x8000).unwrap();
+            layer.extend_from_slice(&biased.to_be_bytes());
+        }
+        layer.extend_from_slice(&length.to_be_bytes()[1..]);
+        layer.extend_from_slice(&[0, 0, 0]);
+        form.extend_from_slice(b"TXTa");
+        form.extend_from_slice(&u32::try_from(layer.len()).unwrap().to_be_bytes());
+        form.extend(layer);
+        if form.len() % 2 == 1 {
+            form.push(0);
+        }
+        let mut file = b"AT&TFORM".to_vec();
+        file.extend_from_slice(&u32::try_from(form.len() + 4).unwrap().to_be_bytes());
+        file.extend_from_slice(b"DJVU");
+        file.extend(form);
+        file
+    }
+
+    /// What the text field holds of the document at `path`, read at its
+    /// path and from what was held, which must agree.
+    fn text_field(path: &std::path::Path) -> Option<String> {
+        use skwir_core::{entry::keys::TEXT, fields::FieldProvider};
+        let cancel = CancelToken::new();
+        let read = Text.read(TEXT, path, &cancel).unwrap();
+        let held = Arc::new(Held::open(path, skwir_core::preview::WHOLE).unwrap());
+        let from_held = Text
+            .read_held(&[TEXT], &held, &cancel)
+            .pop()
+            .unwrap()
+            .unwrap();
+        assert_eq!(read, from_held, "read at its path and from what was held");
+        read.map(|value| value.as_str().unwrap().to_owned())
+    }
+
+    /// A document's text is its pages' hidden text, as the reader selects
+    /// it; a scan with none has none. Needs djvu-rs's helper (see
+    /// `djvu_rs_alone`).
+    #[test]
+    fn a_document_s_text_is_its_pages_hidden_text() {
+        let dir = skwir_platform::file::memory_dir("skwir-djvu-test-").unwrap();
+        if !djvu_rs_alone(&dir.path().join("no-such-helper")) {
+            return;
+        }
+        let said = dir.path().join("l’été scan #2.djvu");
+        std::fs::write(&said, page_saying(850, 1100, "Synthetic quokkas")).unwrap();
+        assert_eq!(text_field(&said).as_deref(), Some("Synthetic quokkas"));
+        let blank = dir.path().join("blank scan.djvu");
+        std::fs::write(&blank, blank_page(850, 1100, 100)).unwrap();
+        assert_eq!(text_field(&blank), None);
+    }
+
+    /// The plugin answers the text field for `DjVu` documents, by their
+    /// type, and withdraws it when turned off.
+    #[test]
+    fn the_text_field_is_the_plugin_s_while_it_is_on() {
+        use skwir_core::entry::keys::TEXT;
+        use std::ffi::OsStr;
+        let dir = skwir_platform::file::memory_dir("skwir-djvu-test-").unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            dir.path().join("state"),
+        ))
+        .unwrap();
+        app.plugins.add(Arc::new(PreviewPlugin), &app);
+        assert!(app.fields.read_by_reader(TEXT, OsStr::new("a.djvu")));
+        assert!(!app.fields.read_by_reader(TEXT, OsStr::new("a.pdf")));
+        app.unregister_owner(ID);
+        assert!(!app.fields.ids().contains(&"djvu-text"));
+        assert!(!app.fields.read_by_reader(TEXT, OsStr::new("a.djvu")));
     }
 
     #[test]

@@ -184,7 +184,7 @@ skwird_volume_answer_description = La réponse à la question posée une fois qu
 skwird_volume_as_of = Indexé, mis à jour le { $when }, vérification en cours
 
 # draft
-skwird_volume_ask = Indexer les noms sur { $label } pour que les recherches les trouvent aussitôt ? L’index reste sur cet ordinateur, jamais sur le disque.
+skwird_volume_ask_contents = Indexer { $label } pour que les recherches trouvent aussitôt ses fichiers, et ce qu’ils contiennent si l’indexation en arrière-plan est activée ? L’index reste sur cet ordinateur, jamais sur le disque.
 
 # draft
 skwird_volume_away = Non branché

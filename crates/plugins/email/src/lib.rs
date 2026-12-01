@@ -1,6 +1,7 @@
 //! EML headers, inert HTML/text body and bounded attachment previews.
 use skwir_core::{
     App, CancelToken,
+    entry::keys,
     inspection::{Block, InspectRequest, Inspection, Row},
     plugin::Plugin,
     preview::{Held, PreviewProvider, PreviewRequest},
@@ -40,6 +41,7 @@ impl Plugin for PreviewPlugin {
     }
     fn register(&self, app: &App) {
         app.previews.register(self.id(), Arc::new(Provider));
+        app.fields.register(self.id(), Arc::new(Text));
     }
 }
 /// A mail, by type (AGENTS.md, "Types"): `.eml` is the database's.
@@ -141,39 +143,25 @@ impl PreviewProvider for Provider {
             },
         ];
         let mut remote = false;
-        let mut truncated = false;
-        if let Some(html) = message.body_html(0) {
-            let images = rich_preview::pictures(|src: &str| {
-                let Some(id) = src.strip_prefix("cid:") else {
-                    remote |= ["http:", "https:", "//"].iter().any(|p| src.starts_with(p));
-                    return None;
-                };
-                let part = message.parts().find(|p| p.content_id() == Some(id))?;
-                inspection::image(&part.decoded()).ok()
-            });
-            let mut page =
-                rich_preview::html(&html, rich_preview::Markup::Html, bounds, cancel, images)?;
-            truncated = page.truncated;
-            // The parser writes a message in plain text as HTML: the addresses
-            // its text gives are links, as mail readers make them.
-            let written = message
-                .html_body()
-                .next()
-                .is_some_and(|part| matches!(part.kind(), mail_parser::PartKind::Html));
-            if !written {
-                for block in page.blocks.iter_mut().filter(|block| !block.code) {
-                    skwir_platform::links::link_block(block, false);
-                }
-            }
-            blocks.extend(page.blocks);
-        } else if let Some(text) = message.body_text(0) {
-            let mut body = Block {
-                text: text.into_owned(),
-                ..Block::default()
+        let images = rich_preview::pictures(|src: &str| {
+            let Some(id) = src.strip_prefix("cid:") else {
+                remote |= ["http:", "https:", "//"].iter().any(|p| src.starts_with(p));
+                return None;
             };
-            skwir_platform::links::link_block(&mut body, false);
-            blocks.push(body);
+            let part = message.parts().find(|p| p.content_id() == Some(id))?;
+            inspection::image(&part.decoded()).ok()
+        });
+        let body = body(&message, bounds, cancel, images)?;
+        let truncated = body.truncated;
+        let mut shown = body.blocks;
+        // The parser writes a message in plain text as HTML: the addresses
+        // its text gives are links, as mail readers make them.
+        if !body.written {
+            for block in shown.iter_mut().filter(|block| !block.code) {
+                skwir_platform::links::link_block(block, false);
+            }
         }
+        blocks.extend(shown);
         let attachments = message.attachments().len();
         let details = inspection::details([
             (
@@ -273,6 +261,138 @@ impl PreviewProvider for Provider {
         }))
     }
 }
+/// The body of a message as the preview shows it, and how it was read.
+struct Body {
+    blocks: Vec<Block>,
+    /// Some blocks were left out by the bounds.
+    truncated: bool,
+    /// It was written as HTML: its text is not linked again.
+    written: bool,
+}
+
+/// The body the preview shows: the first HTML body read as a page (one in
+/// plain text written as HTML by the parser), else the first text body;
+/// its pictures as `resources` gives them.
+fn body(
+    message: &mail_parser::Message<'_>,
+    bounds: Bounds,
+    cancel: &CancelToken,
+    resources: impl rich_preview::Resources,
+) -> anyhow::Result<Body> {
+    if let Some(html) = message.body_html(0) {
+        let page =
+            rich_preview::html(&html, rich_preview::Markup::Html, bounds, cancel, resources)?;
+        let written = message
+            .html_body()
+            .next()
+            .is_some_and(|part| matches!(part.kind(), mail_parser::PartKind::Html));
+        return Ok(Body {
+            blocks: page.blocks,
+            truncated: page.truncated,
+            written,
+        });
+    }
+    let blocks = message
+        .body_text(0)
+        .map(|text| Block {
+            text: text.into_owned(),
+            ..Block::default()
+        })
+        .into_iter()
+        .collect();
+    Ok(Body {
+        blocks,
+        truncated: false,
+        written: false,
+    })
+}
+
+/// A message's text (`keys::TEXT`, ADR-091), as its preview reads it
+/// within the quick bounds, in two parts: its subject, who sent it, to whom
+/// and the names of the files it carries, a line each; then its body,
+/// pictures left out.
+struct Text;
+impl skwir_core::fields::FieldProvider for Text {
+    fn id(&self) -> &'static str {
+        "email-text"
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::TEXT]
+    }
+    fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
+        key == keys::TEXT
+            && skwir_platform::mime::by_name(name).is_some_and(|mime| MAIL.contains(mime.as_str()))
+    }
+    fn read(
+        &self,
+        key: &str,
+        path: &std::path::Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::Value>> {
+        if key != keys::TEXT {
+            return Ok(None);
+        }
+        text(
+            &Arc::new(Held::open(path, skwir_core::preview::WHOLE)?),
+            cancel,
+        )
+    }
+    /// Read from what was held, as the preview reads it (ADR-101).
+    fn read_held(
+        &self,
+        asked: &[&str],
+        held: &Arc<Held>,
+        cancel: &CancelToken,
+    ) -> Vec<anyhow::Result<Option<skwir_core::Value>>> {
+        asked
+            .iter()
+            .map(|key| {
+                if *key == keys::TEXT {
+                    text(held, cancel)
+                } else {
+                    Ok(None)
+                }
+            })
+            .collect()
+    }
+}
+
+/// The text of the message `held`: `None` for a file that is no message,
+/// or one that says nothing. One past the preview's bounds is an error.
+fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<skwir_core::Value>> {
+    let bytes = read(held, Bounds::QUICK, cancel)?;
+    let Some(message) = mail_parser::MessageParser::default().parse(&bytes[..]) else {
+        return Ok(None);
+    };
+    inspection::check(cancel)?;
+    let mut lines: Vec<String> = [
+        message.subject().map(str::to_owned),
+        Some(addresses(message.from())),
+        Some(addresses(message.to())),
+        Some(addresses(message.cc())),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    lines.extend(
+        message
+            .attachments()
+            .take(limits::ATTACHMENTS)
+            .filter_map(|attachment| attachment.attachment_name().map(str::to_owned)),
+    );
+    lines.retain(|line| !line.trim().is_empty());
+    let pictures = rich_preview::named(|_: &str| None::<skwir_core::inspection::Picture>);
+    let body = body(&message, Bounds::QUICK, cancel, pictures)?;
+    let mut said = String::new();
+    for block in body.blocks.iter().filter(|block| !block.text.is_empty()) {
+        if !said.is_empty() {
+            said.push('\n');
+        }
+        said.push_str(&block.text);
+    }
+    Ok(skwir_core::fields::text_of([lines.join("\n"), said]))
+}
+
 /// The message whole, from what the preview holds of it.
 fn read<'a>(
     held: &'a Arc<Held>,
@@ -428,5 +548,70 @@ mod tests {
             .unwrap();
         assert_eq!(member.name, "data.bin");
         assert_eq!(std::fs::read(&member.path).unwrap(), [1, 2, 3]);
+    }
+
+    /// What the text field holds of `message`, read at its path and from
+    /// what was held, which must agree.
+    fn text_field(message: &[u8]) -> Option<String> {
+        use skwir_core::fields::FieldProvider;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("l’été message.eml");
+        std::fs::write(&path, message).unwrap();
+        let cancel = CancelToken::new();
+        let read = Text.read(keys::TEXT, &path, &cancel).unwrap();
+        // Held where no file is: what is held is read, never the path.
+        let held = Arc::new(Held::of_bytes(
+            dir.path().join("gone").join("message.eml"),
+            message.to_vec(),
+        ));
+        let from_held = Text
+            .read_held(&[keys::TEXT], &held, &cancel)
+            .pop()
+            .unwrap()
+            .unwrap();
+        assert_eq!(read, from_held, "read at its path and from what was held");
+        read.map(|value| value.as_str().unwrap().to_owned())
+    }
+
+    /// A message's text is its head (subject, addresses, the names of what
+    /// it carries), then its body as the preview reads it; a file that
+    /// says nothing has none.
+    #[test]
+    fn a_message_s_text_is_its_head_then_its_body() {
+        let text = text_field(
+            b"From: Example <sender@example.invalid>\r\nTo: reader@example.invalid\r\nSubject: Synthetic quokka\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=sample\r\n\r\n--sample\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>Words of a <b>ptarmigan</b>.</p><p style='display:none'>unseen</p><img src='https://example.invalid/pixel.png' alt='a pixel'>\r\n--sample\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=data.bin\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n--sample--\r\n",
+        )
+        .unwrap();
+        let parts: Vec<&str> = text.split(skwir_core::fields::PART).collect();
+        assert_eq!(parts.len(), 2, "{text}");
+        assert_eq!(
+            parts[0],
+            "Synthetic quokka\nExample <sender@example.invalid>\nreader@example.invalid\ndata.bin"
+        );
+        assert!(parts[1].contains("Words of a ptarmigan."), "{text}");
+        assert!(!parts[1].contains("unseen"), "{text}");
+        let plain =
+            text_field(b"From: sender@example.invalid\r\nSubject: Plain\r\n\r\nJust text.\r\n")
+                .unwrap();
+        assert!(plain.ends_with("\u{c}Just text."), "{plain}");
+        assert_eq!(text_field(b""), None);
+    }
+
+    /// The plugin answers the text field for messages, by their type, and
+    /// withdraws it when turned off.
+    #[test]
+    fn the_text_field_is_the_plugin_s_while_it_is_on() {
+        use std::ffi::OsStr;
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            dir.path().join("state"),
+        ))
+        .unwrap();
+        app.plugins.add(Arc::new(PreviewPlugin), &app);
+        assert!(app.fields.read_by_reader(keys::TEXT, OsStr::new("a.eml")));
+        assert!(!app.fields.read_by_reader(keys::TEXT, OsStr::new("a.txt")));
+        app.unregister_owner("email");
+        assert!(!app.fields.ids().contains(&"email-text"));
+        assert!(!app.fields.read_by_reader(keys::TEXT, OsStr::new("a.eml")));
     }
 }

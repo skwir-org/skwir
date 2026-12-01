@@ -635,49 +635,16 @@ remote_kmtpd = kmtpd di KDE
 remote_kmtpd_linux_only = kmtpd di KDE è raggiungibile solo su Linux
 
 # draft
-remote_login_agent_read_only = l’agente di accesso è di sola lettura; modificalo dove è gestito
-
-# draft
-remote_login_control_character = { $part } contiene un carattere che un gestore dei servizi non legge
-
-# draft
-remote_login_ended = è terminato ({ $status })
-
-# draft
-remote_login_journal = { $error } (journalctl --user -u { $unit } ne dice il motivo)
-
-# draft
 remote_login_needs_password = il server vuole una password o la passphrase di una chiave: all’accesso nessuno può fornirla (una chiave in possesso dell’agente ssh, o senza passphrase, accede da sola)
-
-# draft
-remote_login_no_config = non c’è una cartella di configurazione
 
 # draft
 remote_login_no_folder = non c’è una cartella in cui montare
 
 # draft
-remote_login_no_home = non c’è una cartella personale
-
-# draft
 remote_login_no_runtime = non c’è una cartella di runtime in cui montare
 
 # draft
-remote_login_no_schtasks = manca schtasks dell’Utilità di pianificazione
-
-# draft
-remote_login_no_systemd = systemd non è presente per connettere all’accesso (nessun systemctl)
-
-# draft
-remote_login_no_user = Windows non dice chi è l’utente (USERNAME)
-
-# draft
 remote_login_not_reached = non è stato raggiunto, per sapere se accede da solo: { $why }
-
-# draft
-remote_login_not_text = { $part } non è testo che un gestore dei servizi legge
-
-# draft
-remote_login_not_yet = La connessione all’accesso non è ancora disponibile su { $system }
 
 # draft
 remote_login_rclone_encrypted = la configurazione di rclone è cifrata: all’accesso nessuno può fornire la sua password
@@ -693,9 +660,6 @@ remote_login_rclone_remotes_only = solo un remote della configurazione di rclone
 
 # draft
 remote_login_sshfs_sftp_only = sshfs connette solo indirizzi SFTP
-
-# draft
-remote_login_unit_read_only = l’unità di accesso è di sola lettura; modificala dove è gestita
 
 # draft
 remote_login_unknown_host = ssh non conosce ancora l’identità del server: connettiti prima una volta

@@ -268,9 +268,13 @@ fn view(started: Instant, viewing: skwir_ui::viewer::Viewing) -> anyhow::Result<
     }
     speak();
     let app = App::new(AppConfig::default())?;
+    // What a later version added is on or off as in the window (ADR-153).
+    app.plugins
+        .take_stock_apart(&app, env!("CARGO_PKG_VERSION"));
     for plugin in skwir::viewer_plugins() {
         app.plugins.add(plugin, &app);
     }
+    app.plugins.found_all(&app);
     tracing::info!("viewing");
     skwir_ui::view(app, viewing, started)
 }

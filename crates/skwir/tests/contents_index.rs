@@ -1,0 +1,152 @@
+//! A search by content through the index of contents (ADR-089, ADR-090),
+//! as people, scripts and agents run it: the indexed folder read by the
+//! harvest (`index.build`), a `content:` search then answered from the
+//! trigram index where it proves the folder, its holes walked, the answer
+//! the walk's; a document's text found through its reader (ADR-091).
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use skwir_core::app::{App, AppConfig};
+use skwir_core::command::{Invocation, Outcome};
+use skwir_core::coverage::Proof;
+
+/// What the pane's search of `expr` found, relative to `root`.
+fn search(app: &App, expr: &str, root: &Path) -> BTreeSet<String> {
+    let pane = app.workspace.read().active_id();
+    app.dispatch(&Invocation::with_args(
+        "query.search",
+        &serde_json::json!({"expr": expr, "root": root}),
+    ))
+    .unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(20)));
+    let Outcome::Value(answer) = app
+        .dispatch(&Invocation::with_args("entries", &serde_json::json!({})))
+        .unwrap()
+    else {
+        panic!("entries answers a value");
+    };
+    answer["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            Path::new(e["path"].as_str().unwrap())
+                .strip_prefix(root)
+                .unwrap()
+                .display()
+                .to_string()
+        })
+        .collect()
+}
+
+/// What the pane's listing says it rests on.
+fn rests_on(app: &App) -> Option<Proof> {
+    let pane = app.workspace.read().active_id();
+    app.workspace
+        .read()
+        .pane(pane)
+        .unwrap()
+        .listing
+        .rests_on()
+        .map(|r| r.proof)
+}
+
+/// Read the indexed folders now, and wait for `root` to be checked by
+/// this run (later than any check before it).
+fn build(app: &App, root: &Path) {
+    let before = match app.harvest.status(root).proof {
+        Proof::Checked { at } => Some(at),
+        _ => None,
+    };
+    app.dispatch(&Invocation::with_args(
+        "index.build",
+        &serde_json::json!({}),
+    ))
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let status = app.harvest.status(root);
+        if let Proof::Checked { at } = status.proof
+            && !status.running
+            && before.is_none_or(|before| at > before)
+        {
+            return;
+        }
+        assert!(Instant::now() < deadline, "not indexed: {status:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    // The real path: the harvest records it as the index knows it.
+    let root = std::fs::canonicalize(tmp.path())
+        .unwrap()
+        .join("l'été \"documents\"");
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("notes.txt", "the quarterly figures of the cooperative");
+    write("sub/plan.md", "Cooperative plans, figures later");
+    write("sub/other.txt", "nothing to see here");
+    // A folder the harvest leaves out: a hole the search walks.
+    write("left out/.noindex", "");
+    write("left out/inside.txt", "a cooperative left out of the index");
+
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    for plugin in [
+        Arc::new(skwir_plugin_query::QueryPlugin::default()) as Arc<dyn skwir_core::plugin::Plugin>,
+        Arc::new(skwir_plugin_index::IndexPlugin::default()),
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
+    ] {
+        app.plugins.add(plugin, &app);
+    }
+    app.settings.set(
+        "index.roots",
+        toml::Value::Array(vec![toml::Value::String(root.display().to_string())]),
+    );
+
+    // Before any run: walked, resting on nothing. Written otherwise than
+    // below (`hidden:no` is what a pane asks anyway): a pane keeps the
+    // listing of a search it showed, which the same text shows again.
+    let walked = search(&app, "hidden:no content:cooperative", &root);
+    assert_eq!(rests_on(&app), None);
+
+    build(&app, &root);
+    let found = search(&app, "content:cooperative", &root);
+    assert!(
+        matches!(rests_on(&app), Some(Proof::Checked { .. })),
+        "{:?}",
+        rests_on(&app)
+    );
+    assert_eq!(found, walked, "the index answers what the walk found");
+    assert_eq!(
+        found,
+        BTreeSet::from([
+            "notes.txt".into(),
+            "sub/plan.md".into(),
+            // Its hole walked.
+            "left out/inside.txt".into(),
+        ])
+    );
+
+    // A regular expression, and a word nothing holds.
+    assert_eq!(
+        search(&app, "content:/quarterly\\s+fig/", &root),
+        BTreeSet::from(["notes.txt".into()])
+    );
+    assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
+    assert!(search(&app, "content:zeppelins", &root).is_empty());
+
+    // A file changed outside Skwir is found once read again.
+    write("sub/other.txt", "now a cooperative too");
+    build(&app, &root);
+    assert!(search(&app, "content:cooperative depth:9", &root).contains("sub/other.txt"));
+    assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
+}

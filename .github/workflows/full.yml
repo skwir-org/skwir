@@ -109,8 +109,11 @@ jobs:
       - name: Test
         # nextest's XDG isolation (`tools/test/isolate-xdg.sh`) is a shell
         # script, run through `sh`: Git's on Windows. It moves nothing there
-        # nor on macOS, whose folders and trash are the system's.
-        run: cargo nextest run --no-tests=pass
+        # nor on macOS, whose folders and trash are the system's. Every test
+        # runs whatever fails first: these jobs report what a system lacks,
+        # and the one macOS test of a Mac's own `._` files came after the
+        # first failure of 2026-12-01's run.
+        run: cargo nextest run --no-tests=pass --no-fail-fast
 
   # What other programs' reveals do in Skwir on a Mac (ADR-140, 7), in
   # the app built from this tree: the one macOS check that runs Skwir's

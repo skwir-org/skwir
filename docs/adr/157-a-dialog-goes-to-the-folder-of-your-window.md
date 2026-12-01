@@ -28,8 +28,10 @@ to in the dialog keeping it there, Ctrl+G.
 
 1. **Ctrl+G in a dialog's window goes to the folder of the window used
    last** (`ui.chooser_last_window`, bound in `choosing`): the first of
-   Skwir Tabs. One step of history, so Back returns. Nothing happens where
-   the user has no window of their own.
+   Skwir Tabs. One step of history, so Back returns. Where the user has
+   no window of their own showing a folder, or that folder does not
+   open, it says so (amended 2026-12-01: it did nothing, saying
+   nothing).
 2. **A dialog may follow the user to that folder by itself**
    (`ui.dialog_follows`, Settings › General, beside Open and save dialogs,
    off by default). As the dialog's window gets the focus, it goes there
@@ -68,3 +70,19 @@ to in the dialog keeping it there, Ctrl+G.
 - **A name typed stops the switch**: programs fill the name in, so it
   would stop it almost always, and the name stays as the folder changes.
 - **On by default**: see 3.
+
+## Amendment, 2026-12-01: Ctrl+G is following
+
+On the user's answer after the review (CO-8). Ctrl+G went to the folder
+without putting the dialog there: what the dialog compared as it next
+got the focus was still where it first showed a folder, so after a
+Ctrl+G it never followed by itself again until Back took it there.
+
+- **Ctrl+G follows, as the dialog does by itself**: one way to follow
+  (`Shell::chooser_follow`), which goes to the folder and puts the
+  dialog there (its folder and selection then, what decision 2
+  compares). After a Ctrl+G, the dialog follows the user again as it
+  gets the focus, where they did nothing in it since.
+- **A Ctrl+G that cannot follow says why**, in the window's status: no
+  window of the user's shows a folder, or that folder does not open.
+  Following by itself, it says nothing: the user asked for nothing then.

@@ -47,9 +47,12 @@ like `AGENTS.md`.
   cursor's item whatever has the focus.
 - **A picker's field keeps the keyboard; its highlighted option is said
   as focused** (`aria_active_descendant_for`, patch 0030): the palette,
-  Jump, Choose, the tag editor, the address's suggestions and the list
+  Jump, Choose, the tag editor, the address's suggestions, the list
   under a field that says what it takes (`reference::FieldHelp`,
-  ADR-137) build their lists with `modal::options` and `modal::option`. The address's is said
+  ADR-137) and a form's grid of icons, from its filter (the arrows, the
+  page keys, Home and End move its highlight, Left and Right along a
+  row: `form::icons`) build their lists with `modal::options` and
+  `modal::option`. The address's is said
   once the arrows reach it: while a path is typed, the field reads back
   its text and caret. A field typed in and a list beside it are the
   web's combobox: a reader hears the option the keys reach, and echoes

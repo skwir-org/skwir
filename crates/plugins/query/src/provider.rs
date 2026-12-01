@@ -1966,12 +1966,33 @@ impl Shared {
             consider(q, &q.root, (name, known), &batcher, &deferred, &mut statter);
         }
         // What an index says may match, considered first; the walk skips it.
-        let hinted = {
+        let (hinted, answered) = {
             let hinted = self.hinted(q, &below, cancel, &batcher, &deferred);
             deferred.finish();
             batcher.flush();
             hinted
         };
+        // What an index of contents proves for the whole root, where it
+        // named what may match: considered instead of a walk, its holes
+        // walked (ADR-090, 3).
+        if answered && let Some(coverage) = self.contents_proven(q) {
+            let walked = Self::walk_holes(q, &below, &coverage.holes, &hinted, &batcher, &deferred);
+            self.left_out(cancel, walked);
+            self.rests_on(
+                cancel,
+                Some(RestsOn {
+                    by: words!(
+                        query_contents_index = "the index of contents",
+                        note = "What answered a search by content, said in its footer and its tooltip: the index Skwir keeps of what files hold."
+                    ),
+                    proof: coverage.names,
+                }),
+            );
+            self.walked_without(cancel, None);
+            deferred.finish();
+            batcher.finish();
+            return;
+        }
         if self.covered_by_an_index(q) {
             // Answered by what the hints name: no names index, no walk.
             self.rests_on(cancel, None);
@@ -2173,6 +2194,19 @@ impl Shared {
         left_out
     }
 
+    /// What an index of contents proves of all of the search's root for
+    /// its `content:` term (live or checked), where the search asks no
+    /// more than the index read: no hidden files, nothing the exclusions
+    /// leave out of searches walked (`excluded:yes`).
+    fn contents_proven(&self, q: &Query) -> Option<Coverage> {
+        q.required_content()?;
+        if q.hidden || q.excluded {
+            return None;
+        }
+        let root = skwir_core::os_path::canonical(&q.root).ok()?;
+        self.ctx.hints.proven(skwir_core::hints::CONTENT, &root)
+    }
+
     /// Whether asking if anything is there at all needs no walk: an index
     /// looked over all of the root, and what it names was considered. A
     /// search walks whatever an index says (ADR-026).
@@ -2310,8 +2344,10 @@ impl Shared {
     }
 
     /// Consider the files the indexes name for the query's tag (ADR-026),
-    /// as the walk would have (`Reach`), and return them for the walk to
-    /// skip.
+    /// or else its content (ADR-090), as the walk would have (`Reach`),
+    /// and return them for the walk to skip, with whether an index named
+    /// any (an index of contents names none for a pattern it cannot plan:
+    /// the walk answers).
     fn hinted(
         &self,
         q: &Query,
@@ -2319,21 +2355,21 @@ impl Shared {
         cancel: &CancelToken,
         batcher: &Batcher<'_>,
         deferred: &Deferred<'_>,
-    ) -> HashSet<PathBuf> {
+    ) -> (HashSet<PathBuf>, bool) {
         let mut hinted = HashSet::new();
-        let Some(tag) = q.required_tag() else {
-            return hinted;
+        let (key, value) = if let Some(tag) = q.required_tag() {
+            (skwir_core::entry::keys::TAGS, tag.to_owned())
+        } else if let Some(content) = q.required_content() {
+            (skwir_core::hints::CONTENT, content.as_regex())
+        } else {
+            return (hinted, false);
         };
         // Indexes know real paths; the walk goes through the root as typed.
         let Ok(real_root) = skwir_core::os_path::canonical(&q.root) else {
-            return hinted;
+            return (hinted, false);
         };
-        let Some(paths) =
-            self.ctx
-                .hints
-                .candidates(skwir_core::entry::keys::TAGS, tag, &real_root, cancel)
-        else {
-            return hinted;
+        let Some(paths) = self.ctx.hints.candidates(key, &value, &real_root, cancel) else {
+            return (hinted, false);
         };
         let started = Instant::now();
         let mut reach = Reach::new(q, &real_root, below);
@@ -2348,7 +2384,7 @@ impl Shared {
             took_us = started.elapsed().as_micros() as u64,
             "search hints considered"
         );
-        hinted
+        (hinted, true)
     }
 
     /// Check again, as the walk would, the files `changes` touched under

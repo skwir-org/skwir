@@ -39,21 +39,16 @@ for argument in "$@"; do
     esac
 done
 # The packages a tier installs, itself and skwir-minimal included, as
-# tools/package/packages names them (tools/package/packages.py's
-# `closure`, read without Python, which the system may not have).
-installs() {
-    echo "$1"
-    # shellcheck disable=SC2013 # the words of a line, package names
-    for package in $(awk -v p="$1" '($1 == "tier" || $1 == "needs") && $2 == p { $1 = ""; $2 = ""; print }' "$here/packages"); do
-        installs "$package"
-    done
-}
-if [ -z "$tier" ] || ! awk -v t="$tier" '$1 == "tier" && $2 == t { found = 1 } END { exit !found }' "$here/packages" &&
-    [ "$tier" != skwir-minimal ]; then
+# tools/package/packages names them, read without Python, which the
+# system may not have (linux/table.sh).
+table="$here/packages"
+# shellcheck source=tools/package/linux/table.sh
+. "$here/linux/table.sh"
+if [ -z "$tier" ] || ! is_tier "$tier"; then
     echo "not a tier of tools/package/packages: ${tier:-none named}" >&2
     exit 2
 fi
-packages="$( { echo skwir-minimal; installs "$tier"; } | sort -u)"
+packages="$(tier_packages "$tier")"
 # Whether the tier installs a program: its package is one of them.
 held() {
     package="$(awk -v p="$1" '$1 == p && NF == 3 { print $2 }' "$here/packages")"

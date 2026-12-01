@@ -192,13 +192,6 @@ file_of() {
     arch) echo "/package/new/$1-[0-9]*.pkg.tar.zst" ;;
     esac
 }
-# The files of the packages installing $1 installs: a tier and what it
-# depends on of skwir's, which no repository holds here.
-files_of() {
-    for package in $(python3 "$tree/tools/package/packages.py" closure "$1"); do
-        file_of "$package"
-    done
-}
 # What a fresh root holds before skwir: the made packages, and the
 # root's own users and repositories.
 fresh_root() {
@@ -231,30 +224,11 @@ signed() {
     echo "== fedora: every package signed by the key of $SKWIR_RPM_KEY, as Fedora's rpm reads it"
 }
 # Install a tier from the files, with what it depends on from the
-# distribution's repositories: skwir-minimal without what it only
-# recommends, the others with it (and on Arch skwir's own fonts, which the
-# AUR's source package carries none of, ADR-118).
+# distribution's repositories, as tools/package/linux/install.sh does
+# (the packages workflow too): skwir-minimal without what it only
+# recommends, the others with it, and on Arch skwir's own fonts.
 install_tier() {
-    # On one line: the root's shell reads them as one command's.
-    files="$(files_of "$2" | tr '\n' ' ')"
-    case "$distribution" in
-    debian | ubuntu)
-        weak=""
-        [ "$2" = skwir-minimal ] && weak=--no-install-recommends
-        enter "$1" 0 sh -c "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q $weak $files" >/dev/null
-        ;;
-    fedora)
-        weak=""
-        [ "$2" = skwir-minimal ] && weak=--setopt=install_weak_deps=False
-        enter "$1" 0 sh -c "dnf -y -q install $weak $files" >/dev/null
-        ;;
-    arch)
-        if [ "$2" != skwir-minimal ]; then
-            enter "$1" 0 sh -c 'pacman -S --noconfirm --needed inter-font ttf-jetbrains-mono' >/dev/null
-        fi
-        enter "$1" 0 sh -c "pacman -U --noconfirm $files" >/dev/null
-        ;;
-    esac
+    enter "$1" 0 /tools/package/linux/install.sh "tier=$2" /package/new >/dev/null
 }
 fonts=""
 if [ "$distribution" = arch ]; then
@@ -301,7 +275,7 @@ fi
 # most do, nothing removed and no question answered: the old packages
 # installed from the release's files, then
 # - Debian and Ubuntu: the new ones in a repository of the root's own,
-#   and apt's `full-upgrade` (what the README says), checked to remove
+#   and apt's `upgrade` (what the README says), checked to remove
 #   nothing: every package installed before is installed after;
 # - Fedora: the same with dnf's `upgrade`;
 # - Arch: as an AUR helper updates what the AUR built, one `pacman -U` of
@@ -311,17 +285,20 @@ fi
 # update kept back leaves the old one), the merged packages updated to
 # the empty ones (Debian, Arch) or obsoleted (Fedora), the empty ones
 # removed without taking any file of skwir's along, and `skwir`'s tier
-# working.
-previous="$(git -C "$tree" describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+# working. The release updated from is git's last tag before this commit,
+# or each SKWIR_TRY_FROM names (`v0.8.0 v0.7.2`), each in a root of its
+# own; SKWIR_TRY_KEEP=1 keeps those roots, to look into after.
+#
 # The tree's version, which its packages carry: an update needs it newer
 # than the release's (between releases, until step 1 of
 # docs/RELEASING.md sets it, it is the last release's own).
 current="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$tree/Cargo.toml" | head -1)"
-if [ -z "$previous" ]; then
-    echo "== $distribution: no release before this commit to update from"
-elif [ "$current" = "${previous#v}" ]; then
-    echo "== $distribution: no update tried: this tree's version is $previous's own"
-else
+update_from() {
+    previous="$1"
+    if [ "$current" = "${previous#v}" ]; then
+        echo "== $distribution: no update tried: this tree's version is $previous's own"
+        return
+    fi
     version="${previous#v}"
     olds="$roots/previous/$previous/$distribution"
     mkdir -p "$olds"
@@ -353,7 +330,7 @@ else
             fi
         fi
     done
-    update="$roots/$distribution-update"
+    update="$roots/$distribution-update-$previous"
     fresh_root "$update"
     mkdir -p "$update/package/old"
     for package in $had; do
@@ -362,20 +339,20 @@ else
     echo "== $distribution: updating from $previous's$had"
     case "$distribution" in
     debian | ubuntu)
-        # `full-upgrade`, not `upgrade`: skwir-remote depends on
-        # gvfs-backends, new where GVfs's backends were not installed (KDE,
-        # a minimal system), and Debian 13's recommends a wsdd it lacks.
-        # `upgrade` keeps a new package whose recommends cannot be met, and
-        # with it skwir-remote, skwir and every package of the update
-        # ("Not upgrading"). `full-upgrade` installs it; that it removes
-        # nothing (the merged packages updated, not taken out) is checked
-        # here, with what was installed before and after.
+        # apt's `upgrade`, which removes nothing and keeps back what it
+        # cannot update without a new package whose recommends cannot be
+        # met: skwir-remote's GVfs backends, whose Debian 13 recommends a
+        # wsdd it lacks, are one of three alternatives (crates/skwir's
+        # metadata), so that from 0.7.2, which had none, skwir is updated
+        # all the same. That it removed nothing (the merged packages
+        # updated, not taken out) is checked here, with what was installed
+        # before and after; that nothing was kept back, below.
         # shellcheck disable=SC2016 # expanded in the root
         enter "$update" 0 sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q /package/old/*.deb apt-utils &&
             dpkg-query -W -f="\${db:Status-Status} \${Package}\n" | sed -n "s/^installed //p" | LC_ALL=C sort > /package/before &&
             cd /package/new && apt-ftparchive packages . > Packages &&
             echo "deb [trusted=yes] file:/package/new ./" > /etc/apt/sources.list.d/skwir-new.list &&
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y -q &&
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt upgrade -y -q &&
             dpkg-query -W -f="\${db:Status-Status} \${Package}\n" | sed -n "s/^installed //p" | LC_ALL=C sort > /package/after' >/dev/null
         removed="$(LC_ALL=C comm -23 "$update/package/before" "$update/package/after" | tr '\n' ' ')"
         if [ -n "$removed" ]; then
@@ -472,9 +449,20 @@ else
     fi
     echo "== $distribution: skwir, updated from $previous"
     enter "$update" 0 /tools/package/linux/check.sh tier=skwir ${fonts:+"$fonts"} "channel=$channel"
-    chmod -R u+rwX "$update"
-    rm -rf "${update:?}"
+    if [ -n "${SKWIR_TRY_KEEP:-}" ]; then
+        echo "kept: $update"
+    else
+        chmod -R u+rwX "$update"
+        rm -rf "${update:?}"
+    fi
+}
+from="${SKWIR_TRY_FROM:-$(git -C "$tree" describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)}"
+if [ -z "$from" ]; then
+    echo "== $distribution: no release before this commit to update from"
 fi
+for previous in $from; do
+    update_from "$previous"
+done
 # Only packages that passed every installation leave the test root.
 for package in "$fresh"/package/new/*; do
     cp "$package" "$out/"

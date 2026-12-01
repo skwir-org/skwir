@@ -110,6 +110,21 @@ pub static CATALOGS: &[skwir_core::words::Shipped] = &[
         source: include_str!("../../plugins/circuits/l10n/zh-Hans.ftl"),
     },
     skwir_core::words::Shipped {
+        domain: "skwir-plugin-cleaners",
+        language: "fr",
+        source: include_str!("../../plugins/cleaners/l10n/fr.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-cleaners",
+        language: "it",
+        source: include_str!("../../plugins/cleaners/l10n/it.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-cleaners",
+        language: "zh-Hans",
+        source: include_str!("../../plugins/cleaners/l10n/zh-Hans.ftl"),
+    },
+    skwir_core::words::Shipped {
         domain: "skwir-plugin-comics",
         language: "fr",
         source: include_str!("../../plugins/comics/l10n/fr.ftl"),
@@ -245,6 +260,21 @@ pub static CATALOGS: &[skwir_core::words::Shipped] = &[
         source: include_str!("../../plugins/fonts/l10n/zh-Hans.ftl"),
     },
     skwir_core::words::Shipped {
+        domain: "skwir-plugin-fulltext",
+        language: "fr",
+        source: include_str!("../../plugins/fulltext/l10n/fr.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-fulltext",
+        language: "it",
+        source: include_str!("../../plugins/fulltext/l10n/it.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-fulltext",
+        language: "zh-Hans",
+        source: include_str!("../../plugins/fulltext/l10n/zh-Hans.ftl"),
+    },
+    skwir_core::words::Shipped {
         domain: "skwir-plugin-geo",
         language: "fr",
         source: include_str!("../../plugins/geo/l10n/fr.ftl"),
@@ -288,6 +318,21 @@ pub static CATALOGS: &[skwir_core::words::Shipped] = &[
         domain: "skwir-plugin-hex",
         language: "zh-Hans",
         source: include_str!("../../plugins/hex/l10n/zh-Hans.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-index",
+        language: "fr",
+        source: include_str!("../../plugins/index/l10n/fr.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-index",
+        language: "it",
+        source: include_str!("../../plugins/index/l10n/it.ftl"),
+    },
+    skwir_core::words::Shipped {
+        domain: "skwir-plugin-index",
+        language: "zh-Hans",
+        source: include_str!("../../plugins/index/l10n/zh-Hans.ftl"),
     },
     skwir_core::words::Shipped {
         domain: "skwir-plugin-jump",
@@ -778,24 +823,24 @@ pub static CATALOGS: &[skwir_core::words::Shipped] = &[
 pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "fr",
-        messages: 7_483,
-        translated: 7_483,
+        messages: 7_580,
+        translated: 7_580,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Français",
     },
     skwir_core::words::Share {
         language: "it",
-        messages: 7_483,
-        translated: 7_483,
+        messages: 7_580,
+        translated: 7_580,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Italiano",
     },
     skwir_core::words::Share {
         language: "zh-Hans",
-        messages: 7_483,
-        translated: 7_483,
+        messages: 7_580,
+        translated: 7_580,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "简体中文",

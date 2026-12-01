@@ -490,6 +490,9 @@ media_missing_plugin = 播放此文件需要一个未安装的 GStreamer 插件�
 media_missing_plugin_carried = Skwir 无法播放此文件：其自带的 GStreamer 缺少 { $what }。
 
 # draft
+media_missing_plugin_elsewhere = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。此处已安装的 GStreamer 插件集都不包含它。
+
+# draft
 media_missing_plugin_full = 播放此文件需要一个未安装的 GStreamer 插件：{ $what }。GStreamer 的 bad 和 ugly 插件集提供大多数格式；{ $package } 会安装它们。
 
 # draft
@@ -893,3 +896,36 @@ windows_unlock_silent = Windows 的解锁对话框没有响应
 
 # draft
 windows_unlock_unopened = 无法打开 Windows 的解锁对话框：{ $error }
+
+# draft
+service_entry_not_text = { $part }不是服务管理器能读取的文本
+
+# draft
+service_entry_control_character = { $part }包含服务管理器无法读取的字符
+
+# draft
+service_entry_no_config = 没有配置文件夹
+
+# draft
+service_entry_no_home = 没有主文件夹
+
+# draft
+service_entry_no_schtasks = 缺少任务计划程序的 schtasks
+
+# draft
+service_entry_ended = 它已结束（{ $status }）
+
+# draft
+service_entry_journal = { $error }（journalctl --user -u { $unit } 会说明原因）
+
+# draft
+service_entry_no_user = Windows 未说明当前用户是谁（USERNAME）
+
+# draft
+service_entry_no_systemd = 没有 systemd（缺少 systemctl）
+
+# draft
+service_entry_not_yet = { $system } 上尚不支持通过系统的服务管理器运行程序
+
+# draft
+service_entry_read_only = { $file } 为只读；请在管理它的地方修改

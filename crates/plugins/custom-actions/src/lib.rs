@@ -393,7 +393,17 @@ impl State {
             .map(|f| {
                 let mut record = serde_json::json!({
                     "id": f.id,
-                    "label": Words::name_alone(f.label.clone()).to_data(),
+                    // One on the folder's background, beside the same
+                    // action for what is chosen, reads apart (ADR-152).
+                    "label": match &f.action {
+                        Ok(action) if action.applies == action::Applies::Here => words!(
+                            custom_actions_found_here = "{ $action } (in the folder shown)",
+                            action = Words::name_alone(f.label.clone()),
+                            note = "In Settings, the list of the actions other file managers keep: one run on the folder shown, from a folder's background (where the same action may be listed for what is chosen too). action: its name, as written there."
+                        ),
+                        _ => Words::name_alone(f.label.clone()),
+                    }
+                    .to_data(),
                     "line": match &f.action {
                         Ok(_) => Words::as_written(f.written.clone()),
                         Err(why) => words!(

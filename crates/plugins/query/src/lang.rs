@@ -216,6 +216,23 @@ impl ContentPat {
         Self::build(pattern, true, case_sensitive)
     }
 
+    /// What an index of contents is asked (`hints::CONTENT`): the pattern
+    /// as a regular expression, a needle's text escaped, `(?i)` where case
+    /// does not count. The index names every file it may match; the search
+    /// matches each with this pattern itself.
+    pub fn as_regex(&self) -> String {
+        let pattern = if self.regex {
+            self.text.clone()
+        } else {
+            regex_syntax::escape(&self.text)
+        };
+        if self.case_sensitive {
+            pattern
+        } else {
+            format!("(?i){pattern}")
+        }
+    }
+
     fn build(text: &str, regex: bool, case_sensitive: bool) -> Result<Self, ParseError> {
         let matcher = grep_regex::RegexMatcherBuilder::new()
             .case_insensitive(!case_sensitive)
@@ -1738,6 +1755,21 @@ impl Query {
         }
     }
 
+    /// The content every match holds: the query's `content:` term when it
+    /// is one, or one of an AND of terms.
+    pub fn required_content(&self) -> Option<&ContentPat> {
+        fn content(e: &Expr) -> Option<&ContentPat> {
+            match e {
+                Expr::Term(Term::Content(c)) => Some(c),
+                _ => None,
+            }
+        }
+        match self.expr.as_ref()? {
+            Expr::And(items) => items.iter().find_map(content),
+            e => content(e),
+        }
+    }
+
     /// Every tag each match has: the query's `tag:` terms when it is one,
     /// or an AND of terms. A tag within one of them matches too, so a
     /// match has these, or a tag within them.
@@ -1925,6 +1957,26 @@ impl<'a> Candidate<'a> {
             .and_then(skwir_core::geo::LatLon::from_value)
     }
 
+    /// Whether what the file reads as text matches `p` (ADR-090): a
+    /// document's text as the plugin that previews it reads it
+    /// (`keys::TEXT`, read on the search's worker), any other file's bytes
+    /// as they are. A document whose reader fails to read it matches
+    /// nothing, as a file that cannot be opened does.
+    fn content_matches(&self, p: &ContentPat) -> bool {
+        if let Some(late) = self.late
+            && let Some((_, name)) = self.opens
+            && late.fields.read_by_reader(keys::TEXT, name)
+        {
+            return late
+                .fields
+                .get(keys::TEXT, self.path, late.cancel)
+                .as_ref()
+                .and_then(Value::as_str)
+                .is_some_and(|text| text_matches(text, p));
+        }
+        content_matches(self.path, p)
+    }
+
     /// When the file says it was taken, read now: its camera's clock.
     fn taken(&self) -> Option<u64> {
         let late = self.late?;
@@ -2089,7 +2141,7 @@ impl Term {
                 if !content {
                     return Verdict::Unknown;
                 }
-                yes_no(content_matches(c.path, p))
+                yes_no(c.content_matches(p))
             }
             Term::Near { .. } | Term::Inside { .. } => {
                 if let Some(verdict) = c.unless_file() {
@@ -2214,6 +2266,22 @@ pub fn content_matches(path: &Path, pat: &ContentPat) -> bool {
     r.is_ok() && found
 }
 
+/// Does a text read for a file (a document's, `keys::TEXT`) match, as
+/// [`content_matches`] matches a file's bytes?
+pub fn text_matches(text: &str, pat: &ContentPat) -> bool {
+    use grep_searcher::{SearcherBuilder, sinks};
+    let mut found = false;
+    let r = SearcherBuilder::new().build().search_slice(
+        &pat.matcher,
+        text.as_bytes(),
+        sinks::Bytes(|_, _| {
+            found = true;
+            Ok(false)
+        }),
+    );
+    r.is_ok() && found
+}
+
 /// The last instant before `before` the system's times hold: a nanosecond
 /// before it, or where they are coarser, the step they count in (Windows'
 /// 100 ns, which a nanosecond taken off leaves as it was); none before the
@@ -2275,6 +2343,76 @@ mod tests {
             Ok(skwir_core::geo::LatLon::new(lat.parse()?, lon.parse()?)
                 .map(skwir_core::geo::LatLon::to_value))
         }
+    }
+
+    /// Answers a document's text for names ending `.doc`: what its file
+    /// holds, read backwards, as a reader would give what is no bytes of
+    /// the file's.
+    struct Backwards;
+    impl skwir_core::fields::FieldProvider for Backwards {
+        fn id(&self) -> &'static str {
+            "backwards"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn accepts(&self, _: &str, name: &OsStr) -> bool {
+            name.to_string_lossy().ends_with(".doc")
+        }
+        fn read(
+            &self,
+            _: &str,
+            path: &Path,
+            _: &skwir_core::CancelToken,
+        ) -> anyhow::Result<Option<Value>> {
+            let text: String = std::fs::read_to_string(path)?.chars().rev().collect();
+            anyhow::ensure!(!text.contains("liaf"), "a read that fails");
+            Ok(skwir_core::fields::text_of([text]))
+        }
+    }
+
+    #[test]
+    fn content_matches_a_documents_text_where_its_reader_gives_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fields = skwir_core::fields::Fields::default();
+        let cancel = skwir_core::CancelToken::new();
+        let late = Late {
+            fields: &fields,
+            cancel: &cancel,
+        };
+        let file = |name: &str, holds: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, holds).unwrap();
+            path
+        };
+        let doc = file("l'été \"draft\".doc", "xuaedrob");
+        let plain = file("notes.txt", "xuaedrob");
+        let failing = file("broken.doc", "fail bordeaux");
+        let decide = |query: &str, path: &Path, late: Option<Late<'_>>| {
+            let mut c = Candidate::new(path.file_name().unwrap(), EntryKind::File, path, None);
+            if let Some(late) = late {
+                c = c.with_late(late);
+            }
+            q(query).expr.unwrap().eval(&c, true)
+        };
+        // No reader yet: the bytes, as before.
+        assert_eq!(decide("content:bordeaux", &doc, Some(late)), Verdict::No);
+        assert_eq!(decide("content:xuaedrob", &doc, Some(late)), Verdict::Yes);
+        fields.register("documents", std::sync::Arc::new(Backwards));
+        // Its reader's text, not its bytes.
+        assert_eq!(decide("content:bordeaux", &doc, Some(late)), Verdict::Yes);
+        assert_eq!(decide("content:xuaedrob", &doc, Some(late)), Verdict::No);
+        assert_eq!(decide("content:/b.rd.aux/", &doc, Some(late)), Verdict::Yes);
+        // A file no reader takes is matched on its bytes.
+        assert_eq!(decide("content:xuaedrob", &plain, Some(late)), Verdict::Yes);
+        assert_eq!(decide("content:bordeaux", &plain, Some(late)), Verdict::No);
+        // A read that fails matches nothing, bytes included.
+        assert_eq!(
+            decide("content:bordeaux", &failing, Some(late)),
+            Verdict::No
+        );
+        // Without the fields (a caller that reads none), the bytes.
+        assert_eq!(decide("content:xuaedrob", &doc, None), Verdict::Yes);
     }
 
     #[test]

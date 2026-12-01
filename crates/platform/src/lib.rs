@@ -104,6 +104,7 @@ mod qt_palette;
 pub mod raw;
 pub mod recent;
 pub mod sandbox;
+pub mod service_entry;
 pub mod shell_environment;
 pub mod shrink_job;
 pub mod system_icons;

@@ -617,49 +617,16 @@ remote_kmtpd = KDE 的 kmtpd
 remote_kmtpd_linux_only = KDE 的 kmtpd 仅能在 Linux 上访问
 
 # draft
-remote_login_agent_read_only = 登录代理是只读的；请在管理它的地方修改
-
-# draft
-remote_login_control_character = { $part }包含服务管理器无法读取的字符
-
-# draft
-remote_login_ended = 它已结束（{ $status }）
-
-# draft
-remote_login_journal = { $error }（journalctl --user -u { $unit } 会说明原因）
-
-# draft
 remote_login_needs_password = 服务器需要密码或密钥的密码短语：登录时没有人能提供（ssh 代理持有的密钥，或没有密码短语的密钥，可以自行登录）
-
-# draft
-remote_login_no_config = 没有配置文件夹
 
 # draft
 remote_login_no_folder = 没有可用于挂载的文件夹
 
 # draft
-remote_login_no_home = 没有主文件夹
-
-# draft
 remote_login_no_runtime = 没有可用于挂载的运行时文件夹
 
 # draft
-remote_login_no_schtasks = 缺少任务计划程序的 schtasks
-
-# draft
-remote_login_no_systemd = 没有可用于登录时连接的 systemd（没有 systemctl）
-
-# draft
-remote_login_no_user = Windows 未说明当前用户是谁（USERNAME）
-
-# draft
 remote_login_not_reached = 无法连接到它以确认它能否自行登录：{ $why }
-
-# draft
-remote_login_not_text = { $part }不是服务管理器能读取的文本
-
-# draft
-remote_login_not_yet = { $system } 暂不支持登录时连接
 
 # draft
 remote_login_rclone_encrypted = rclone 的配置已加密：登录时没有人能提供其密码
@@ -675,9 +642,6 @@ remote_login_rclone_remotes_only = 只有 rclone 配置中的远程（rclone://n
 
 # draft
 remote_login_sshfs_sftp_only = sshfs 只能连接 SFTP 地址
-
-# draft
-remote_login_unit_read_only = 登录单元是只读的；请在管理它的地方修改
 
 # draft
 remote_login_unknown_host = ssh 尚不知道该服务器的身份：请先连接它一次

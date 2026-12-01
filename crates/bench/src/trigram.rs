@@ -1,25 +1,24 @@
-//! A trigram index for `content:`, built and timed against the scan it
-//! would stand in for: the question of ADR-003 (Tantivy or trigrams).
-//! Nothing in skwir uses it.
+//! The trigram index of `content:` (ADR-090, `skwir_plugin_fulltext`),
+//! built and timed against the scan it stands in for.
 //!
 //! It holds what the scan searches (`skwir_plugin_query::lang::
 //! content_matches`): every file a search under the root walks to (hidden
 //! entries left out, links to folders not followed, a link to a file read
 //! as that file), at most `CONTENT_LIMIT` long, read as the searcher reads
 //! it: up to its first NUL, a file starting with a UTF-16 byte order mark
-//! decoded first. Each file's trigrams are its bytes', ASCII letters
-//! folded. A pattern is planned into a query on trigrams that every match
-//! satisfies, from the HIR grep-regex builds of it, Unicode case classes
-//! included, so the index names every file that can match; each is then
+//! decoded first. The index plans each pattern from the HIR grep-regex
+//! builds of it, so it names every file that can match; each is then
 //! matched by `content_matches` itself. `skwir-bench trigram` checks query
 //! by query that the answer is the scan's.
 //!
 //! Folders the user keeps private (`permissions::Privacy`) are left out
 //! of the index, and of the scan's answer when the two are compared. What
 //! is printed is counts and times, never a path.
+//!
+//! The budgets `trigram_segment_us` and `trigram_query_us` time the index
+//! over made-up text ([`synthetic`]), as the plugin builds and asks it.
 
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,10 +26,13 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
-use regex_syntax::hir::{Class, Hir, HirKind};
 use serde_json::json;
+use skwir_core::CancelToken;
 use skwir_core::location::ListingEvent;
+use skwir_plugin_fulltext::{Candidates, Doc, Index, Pattern, SEGMENT_BYTES, Version};
 use skwir_plugin_query::lang::{self, CONTENT_LIMIT, ContentPat, Expr, Term};
+
+use crate::measure::Stat;
 
 /// The queries measured when none is given: common and rare words, case
 /// either way, a word with accents, one found nowhere, one too short for
@@ -58,19 +60,11 @@ pub const COLD_QUERY: &str = "content:copyright";
 const SCAN_DEADLINE: Duration = Duration::from_secs(3600);
 /// What one read asks for, as the searcher's buffer does.
 const CHUNK: usize = 64 << 10;
-/// A segment holds the trigrams of about this much text, as read: it bounds
-/// what building one holds at once, and few segments keep the trigram
-/// tables each repeats few.
-const SEGMENT_BYTES: u64 = 32 << 20;
 /// Files read at once: at most this many, of at most this many bytes by
 /// their sizes (a binary file is read only to its first NUL, so a run of
 /// them makes little text).
 const READ_FILES: usize = 16_384;
 const READ_BYTES: u64 = 32 << 20;
-/// Strings a piece of a pattern is kept as before it is only trigrams.
-const SET_MAX: usize = 64;
-/// Characters a class may hold and still be kept as its strings.
-const CLASS_MAX: u32 = 16;
 
 // ------------------------------------------------------------- the walk
 
@@ -93,6 +87,8 @@ struct Walked {
     path: PathBuf,
     /// What reading it reads: a link's target's size.
     size: u64,
+    /// Its modification time, in nanoseconds since the epoch.
+    modified: u64,
     /// Its change time (a link's target's): what a check compares.
     changed: Option<SystemTime>,
 }
@@ -132,9 +128,15 @@ fn walk(root: &Path, private: &Arc<Private>) -> Vec<Walked> {
                 && meta.is_file()
             {
                 let changed = skwir_core::fs::stat::changed(&path, &meta);
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
                 let _ = tx.send(Walked {
                     path,
                     size: meta.len(),
+                    modified,
                     changed,
                 });
             }
@@ -224,121 +226,7 @@ fn read_searched(path: &Path, buf: &mut Vec<u8>) -> Option<bool> {
     Some(true)
 }
 
-fn fold(b: u8) -> u8 {
-    b.to_ascii_lowercase()
-}
-
-fn trigram(s: &[u8]) -> u32 {
-    u32::from(fold(s[0])) << 16 | u32::from(fold(s[1])) << 8 | u32::from(fold(s[2]))
-}
-
-thread_local! {
-    /// One bit per trigram: those of the file at hand already counted.
-    static SEEN: RefCell<Vec<u64>> = RefCell::new(vec![0; (1 << 24) / 64]);
-}
-
-/// The sorted distinct trigrams of `text`, ASCII letters folded.
-fn trigrams(text: &[u8], out: &mut Vec<u32>) {
-    out.clear();
-    if text.len() < 3 {
-        return;
-    }
-    SEEN.with_borrow_mut(|seen| {
-        let mut t = u32::from(fold(text[0])) << 8 | u32::from(fold(text[1]));
-        for &b in &text[2..] {
-            t = ((t << 8) | u32::from(fold(b))) & 0xFF_FFFF;
-            let (w, bit) = ((t >> 6) as usize, 1u64 << (t & 63));
-            if seen[w] & bit == 0 {
-                seen[w] |= bit;
-                out.push(t);
-            }
-        }
-        for &t in out.iter() {
-            seen[(t >> 6) as usize] = 0;
-        }
-    });
-    out.sort_unstable();
-}
-
 // ------------------------------------------------------------ the index
-
-struct Doc {
-    path: PathBuf,
-    /// Bytes the scan searches of it.
-    text: u32,
-}
-
-/// The trigrams of a run of docs: for each, the docs holding it (numbers
-/// from `base`, ascending, delta varints).
-struct Segment {
-    base: u32,
-    len: u32,
-    keys: Vec<u32>,
-    offs: Vec<u32>,
-    post: Vec<u8>,
-}
-
-impl Segment {
-    fn postings(&self, tri: u32) -> Vec<u32> {
-        let Ok(k) = self.keys.binary_search(&tri) else {
-            return Vec::new();
-        };
-        let mut bytes = &self.post[self.offs[k] as usize..self.offs[k + 1] as usize];
-        let mut out = Vec::new();
-        let mut last = 0u32;
-        while !bytes.is_empty() {
-            let (v, n) = varint(bytes);
-            bytes = &bytes[n..];
-            last += v;
-            out.push(last);
-        }
-        out
-    }
-
-    fn bytes(&self) -> usize {
-        self.keys.len() * 4 + self.offs.len() * 4 + self.post.len()
-    }
-}
-
-fn varint(b: &[u8]) -> (u32, usize) {
-    let mut v = 0u32;
-    for (i, &x) in b.iter().enumerate().take(5) {
-        v |= u32::from(x & 0x7f) << (7 * i);
-        if x & 0x80 == 0 {
-            return (v, i + 1);
-        }
-    }
-    (v, b.len().min(5))
-}
-
-fn put_varint(out: &mut Vec<u8>, mut v: u32) {
-    while v >= 0x80 {
-        out.push(v as u8 | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-
-pub struct Index {
-    docs: Vec<Doc>,
-    segments: Vec<Segment>,
-}
-
-impl Index {
-    /// The postings, the trigram tables and their offsets.
-    fn postings_bytes(&self) -> usize {
-        self.segments.iter().map(Segment::bytes).sum()
-    }
-
-    /// The docs as a stored index would keep them: each path's bytes, its
-    /// offset, the bytes searched and the change time a check compares.
-    fn table_bytes(&self) -> usize {
-        self.docs
-            .iter()
-            .map(|d| d.path.as_os_str().len() + 4 + 4 + 12)
-            .sum()
-    }
-}
 
 #[derive(Default)]
 struct BuildStats {
@@ -348,26 +236,31 @@ struct BuildStats {
     cut_at_nul: usize,
     utf16: usize,
     text_bytes: u64,
-    postings: u64,
     walk: Duration,
     read: Duration,
-    encode: Duration,
+    /// Adding to the index and writing its segments, on one thread as
+    /// the plugin does.
+    index: Duration,
 }
 
-/// Index what a search under `root` reads.
-fn build(root: &Path, private: &Arc<Private>, pool: &rayon::ThreadPool) -> (Index, BuildStats) {
+/// One file read: its text, whether it was UTF-16, whether a NUL cut it,
+/// its file's kept identity.
+type ReadFile = (Vec<u8>, bool, bool, Vec<u8>);
+
+/// Index what a search under `root` reads, into the folder `at`.
+fn build(
+    root: &Path,
+    at: &Path,
+    private: &Arc<Private>,
+    pool: &rayon::ThreadPool,
+) -> Result<(Index, BuildStats)> {
     let mut stats = BuildStats::default();
     let t = Instant::now();
     let files = walk(root, private);
     stats.walk = t.elapsed();
     stats.walked = files.len();
-    let mut index = Index {
-        docs: Vec::new(),
-        segments: Vec::new(),
-    };
-    // The segment being filled: its first doc, its text so far, and its
-    // (trigram, doc within it) pairs.
-    let (mut base, mut seg_text, mut pairs) = (0u32, 0u64, Vec::new());
+    let mut index = Index::open(at);
+    index.clear();
     let mut start = 0;
     while start < files.len() {
         let (mut end, mut bytes) = (start, 0u64);
@@ -376,402 +269,71 @@ fn build(root: &Path, private: &Arc<Private>, pool: &rayon::ThreadPool) -> (Inde
             end += 1;
         }
         let t = Instant::now();
-        let read: Vec<Option<(u32, bool, bool, Vec<u32>)>> = pool.install(|| {
+        let read: Vec<Option<ReadFile>> = pool.install(|| {
             files[start..end]
                 .par_iter()
-                .map_init(Vec::new, |buf, w| {
-                    let utf16 = read_searched(&w.path, buf)?;
+                .map(|w| {
+                    let mut buf = Vec::new();
+                    let utf16 = read_searched(&w.path, &mut buf)?;
                     let cut = !utf16 && (buf.len() as u64) < w.size;
-                    let mut tris = Vec::new();
-                    trigrams(buf, &mut tris);
-                    Some((buf.len() as u32, utf16, cut, tris))
+                    let identity = skwir_core::fs::stat::id_of(&w.path)
+                        .map(|id| id.kept_as(&w.path))
+                        .unwrap_or_default();
+                    Some((buf, utf16, cut, identity))
                 })
                 .collect()
         });
         stats.read += t.elapsed();
         let t = Instant::now();
         for (w, r) in files[start..end].iter().zip(read) {
-            let Some((text, utf16, cut, tris)) = r else {
+            let Some((text, utf16, cut, identity)) = r else {
                 continue;
             };
-            let local = index.docs.len() as u32 - base;
-            pairs.extend(tris.iter().map(|&t| u64::from(t) << 32 | u64::from(local)));
-            seg_text += u64::from(text);
-            stats.with_text += usize::from(text > 0);
+            stats.docs += 1;
+            stats.with_text += usize::from(!text.is_empty());
             stats.utf16 += usize::from(utf16);
             stats.cut_at_nul += usize::from(cut);
-            stats.text_bytes += u64::from(text);
-            index.docs.push(Doc {
-                path: w.path.clone(),
-                text,
+            stats.text_bytes += text.len() as u64;
+            index.add(Doc {
+                path: w.path.strip_prefix(root).unwrap_or(&w.path),
+                identity: &identity,
+                version: Version {
+                    size: w.size,
+                    modified: w.modified,
+                },
+                text: &text,
             });
+            if index.flush_due() {
+                index.flush().context("writing a segment")?;
+            }
         }
+        stats.index += t.elapsed();
         start = end;
-        let last = start == files.len();
-        if seg_text >= SEGMENT_BYTES || (last && (index.docs.len() as u32 > base)) {
-            stats.postings += pairs.len() as u64;
-            let len = index.docs.len() as u32 - base;
-            index
-                .segments
-                .push(encode(std::mem::take(&mut pairs), base, len, pool));
-            (base, seg_text) = (index.docs.len() as u32, 0);
-        }
-        stats.encode += t.elapsed();
     }
-    stats.docs = index.docs.len();
-    (index, stats)
+    let t = Instant::now();
+    index.flush().context("writing a segment")?;
+    stats.index += t.elapsed();
+    Ok((index, stats))
 }
 
-/// The segment of `len` docs from `base` whose (trigram, doc within it)
-/// pairs these are.
-fn encode(mut pairs: Vec<u64>, base: u32, len: u32, pool: &rayon::ThreadPool) -> Segment {
-    pool.install(|| pairs.par_sort_unstable());
-    let mut seg = Segment {
-        base,
-        len,
-        keys: Vec::new(),
-        offs: Vec::new(),
-        post: Vec::new(),
-    };
-    let (mut key, mut last) = (u32::MAX, 0u32);
-    for p in pairs {
-        let (t, d) = ((p >> 32) as u32, p as u32);
-        if t == key {
-            put_varint(&mut seg.post, d - last);
-        } else {
-            seg.keys.push(t);
-            seg.offs.push(seg.post.len() as u32);
-            put_varint(&mut seg.post, d);
-            key = t;
-        }
-        last = d;
-    }
-    seg.offs.push(seg.post.len() as u32);
-    seg
-}
-
-// ------------------------------------------------------------- planning
-
-/// A query on the trigrams a file holds.
-#[derive(Clone, Debug)]
-enum Tq {
-    All,
-    Tri(u32),
-    And(Vec<Tq>),
-    Or(Vec<Tq>),
-}
-
-fn and(a: Tq, b: Tq) -> Tq {
-    match (a, b) {
-        (Tq::All, x) | (x, Tq::All) => x,
-        (Tq::And(mut v), Tq::And(w)) => {
-            v.extend(w);
-            Tq::And(v)
-        }
-        (Tq::And(mut v), x) | (x, Tq::And(mut v)) => {
-            v.push(x);
-            Tq::And(v)
-        }
-        (a, b) => Tq::And(vec![a, b]),
-    }
-}
-
-fn or(a: Tq, b: Tq) -> Tq {
-    match (a, b) {
-        (Tq::All, _) | (_, Tq::All) => Tq::All,
-        (Tq::Or(mut v), Tq::Or(w)) => {
-            v.extend(w);
-            Tq::Or(v)
-        }
-        (Tq::Or(mut v), x) | (x, Tq::Or(mut v)) => {
-            v.push(x);
-            Tq::Or(v)
-        }
-        (a, b) => Tq::Or(vec![a, b]),
-    }
-}
-
-/// Folded strings one of which is a piece of every match.
-type Strings = BTreeSet<Vec<u8>>;
-
-/// What every match of a piece of a pattern satisfies: `tq`, and when
-/// `whole` is known, its folded text is one of these strings.
-struct Info {
-    whole: Option<Strings>,
-    tq: Tq,
-}
-
-impl Info {
-    fn string(s: Vec<u8>) -> Info {
-        Info {
-            whole: Some(Strings::from([s])),
-            tq: Tq::All,
-        }
-    }
-
-    fn anything() -> Info {
-        Info {
-            whole: None,
-            tq: Tq::All,
-        }
-    }
-
-    /// What a match must hold, as trigrams alone.
-    fn required(self) -> Tq {
-        and(self.tq, holds_one(self.whole.as_ref()))
-    }
-}
-
-/// The files that hold one of `strings`: any, when one is too short to
-/// have a trigram (or none is known).
-fn holds_one(strings: Option<&Strings>) -> Tq {
-    let Some(strings) = strings.filter(|s| !s.is_empty()) else {
-        return Tq::All;
-    };
-    let mut q: Option<Tq> = None;
-    for s in strings {
-        if s.len() < 3 {
-            return Tq::All;
-        }
-        let all = s.windows(3).map(|w| Tq::Tri(trigram(w))).fold(Tq::All, and);
-        q = Some(match q {
-            None => all,
-            Some(q) => or(q, all),
-        });
-    }
-    q.unwrap_or(Tq::All)
-}
-
-fn product(a: &Strings, b: &Strings) -> Strings {
-    a.iter()
-        .flat_map(|x| b.iter().map(move |y| [x.as_slice(), y].concat()))
-        .collect()
-}
-
-/// What every match of `h` satisfies. Each case keeps to what is true of
-/// every match, so the files the query names are all that can match.
-fn info(h: &Hir) -> Info {
-    match h.kind() {
-        HirKind::Empty | HirKind::Look(_) => Info::string(Vec::new()),
-        HirKind::Literal(lit) => Info::string(lit.0.iter().map(|&b| fold(b)).collect()),
-        HirKind::Class(Class::Unicode(c)) => {
-            let n: u32 = c
-                .ranges()
-                .iter()
-                .map(|r| u32::from(r.end()) - u32::from(r.start()) + 1)
-                .sum();
-            if n > CLASS_MAX {
-                return Info::anything();
-            }
-            let whole = c
-                .ranges()
-                .iter()
-                .flat_map(|r| r.start()..=r.end())
-                .map(|ch| {
-                    let mut b = [0; 4];
-                    ch.encode_utf8(&mut b).bytes().map(fold).collect()
-                })
-                .collect();
-            Info {
-                whole: Some(whole),
-                tq: Tq::All,
-            }
-        }
-        HirKind::Class(Class::Bytes(c)) => {
-            let n: u32 = c
-                .ranges()
-                .iter()
-                .map(|r| u32::from(r.end()) - u32::from(r.start()) + 1)
-                .sum();
-            if n > CLASS_MAX {
-                return Info::anything();
-            }
-            let whole = c
-                .ranges()
-                .iter()
-                .flat_map(|r| r.start()..=r.end())
-                .map(|b| vec![fold(b)])
-                .collect();
-            Info {
-                whole: Some(whole),
-                tq: Tq::All,
-            }
-        }
-        HirKind::Repetition(r) => {
-            let sub = info(&r.sub);
-            match (r.min, r.max) {
-                (1, Some(1)) => sub,
-                (0, Some(1)) => match sub.whole {
-                    Some(mut whole) => {
-                        whole.insert(Vec::new());
-                        Info {
-                            whole: Some(whole),
-                            tq: Tq::All,
-                        }
-                    }
-                    None => Info::anything(),
-                },
-                (0, _) => Info::anything(),
-                // At least one of them: what one holds, the match holds.
-                _ => Info {
-                    whole: None,
-                    tq: sub.required(),
-                },
-            }
-        }
-        HirKind::Capture(c) => info(&c.sub),
-        HirKind::Concat(subs) => {
-            // Pieces known as strings run together while their product
-            // stays small; a run that ends becomes what the match holds.
-            let mut tq = Tq::All;
-            let mut run = Strings::from([Vec::new()]);
-            let mut whole = true;
-            for sub in subs.iter().map(info) {
-                tq = and(tq, sub.tq);
-                match sub.whole {
-                    Some(s) if run.len() * s.len() <= SET_MAX => run = product(&run, &s),
-                    Some(s) => {
-                        tq = and(tq, holds_one(Some(&run)));
-                        whole = false;
-                        run = s;
-                    }
-                    None => {
-                        tq = and(tq, holds_one(Some(&run)));
-                        whole = false;
-                        run = Strings::from([Vec::new()]);
-                    }
-                }
-            }
-            if whole {
-                Info {
-                    whole: Some(run),
-                    tq,
-                }
-            } else {
-                Info {
-                    whole: None,
-                    tq: and(tq, holds_one(Some(&run))),
-                }
-            }
-        }
-        HirKind::Alternation(subs) => {
-            let infos: Vec<Info> = subs.iter().map(info).collect();
-            let strings: usize = infos
-                .iter()
-                .map(|i| i.whole.as_ref().map_or(usize::MAX, BTreeSet::len))
-                .fold(0, usize::saturating_add);
-            if infos.is_empty() {
-                Info::anything()
-            } else if strings <= SET_MAX {
-                let mut whole = Strings::new();
-                let mut tq: Option<Tq> = None;
-                for i in infos {
-                    whole.extend(i.whole.into_iter().flatten());
-                    tq = Some(match tq {
-                        None => i.tq,
-                        Some(q) => or(q, i.tq),
-                    });
-                }
-                Info {
-                    whole: Some(whole),
-                    tq: tq.unwrap_or(Tq::All),
-                }
-            } else {
-                let tq = infos.into_iter().map(Info::required).reduce(or);
-                Info {
-                    whole: None,
-                    tq: tq.unwrap_or(Tq::All),
-                }
-            }
-        }
-    }
-}
-
-/// The trigram query of `pat`, from the HIR grep-regex builds of it
-/// (`ConfiguredHIR::new`: escaped when it is text, case folded by
-/// Unicode's rules unless `case:sensitive`).
-fn plan(pat: &ContentPat) -> Result<Tq> {
-    let pattern = if pat.regex {
-        format!("(?:{})", pat.text)
+/// The regular expression `content:` matches for `pat`, as the query
+/// plugin hands it to the index: a literal escaped.
+fn source(pat: &ContentPat) -> String {
+    if pat.regex {
+        pat.text.clone()
     } else {
-        format!("(?:{})", regex_syntax::escape(&pat.text))
-    };
-    let hir = regex_syntax::ParserBuilder::new()
-        .utf8(false)
-        .unicode(true)
-        .octal(false)
-        .nest_limit(250)
-        .case_insensitive(!pat.case_sensitive)
-        .build()
-        .parse(&pattern)
-        .with_context(|| format!("planning `{}`", pat.text))?;
-    Ok(info(&hir).required())
-}
-
-fn describe(tq: &Tq) -> String {
-    fn count(tq: &Tq) -> usize {
-        match tq {
-            Tq::All => 0,
-            Tq::Tri(_) => 1,
-            Tq::And(v) | Tq::Or(v) => v.iter().map(count).sum(),
-        }
-    }
-    match tq {
-        Tq::All => "every file".to_owned(),
-        Tq::Tri(_) => "1 trigram".to_owned(),
-        Tq::And(_) => format!("all of {} trigrams", count(tq)),
-        Tq::Or(v) => format!("one of {} alternatives ({} trigrams)", v.len(), count(tq)),
+        regex_syntax::escape(&pat.text)
     }
 }
 
-/// The docs of `seg` that `tq` holds, numbered within it: `None` for all.
-fn eval(seg: &Segment, tq: &Tq) -> Option<Vec<u32>> {
-    match tq {
-        Tq::All => None,
-        Tq::Tri(t) => Some(seg.postings(*t)),
-        Tq::And(v) => {
-            let mut acc: Option<Vec<u32>> = None;
-            for q in v {
-                if let Some(list) = eval(seg, q) {
-                    let next = match acc {
-                        None => list,
-                        Some(a) => intersect(&a, &list),
-                    };
-                    let empty = next.is_empty();
-                    acc = Some(next);
-                    if empty {
-                        break;
-                    }
-                }
-            }
-            acc
-        }
-        Tq::Or(v) => {
-            let mut out = Vec::new();
-            for q in v {
-                out.extend(eval(seg, q)?);
-            }
-            out.sort_unstable();
-            out.dedup();
-            Some(out)
-        }
+fn describe(pattern: &Pattern) -> String {
+    let n = pattern.trigrams();
+    match (pattern.narrows(), pattern.alternatives()) {
+        (false, _) => "every file".to_owned(),
+        (true, 1) if n == 1 => "1 trigram".to_owned(),
+        (true, 1) => format!("all of {n} trigrams"),
+        (true, k) => format!("one of {k} alternatives ({n} trigrams)"),
     }
-}
-
-fn intersect(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let (mut i, mut j, mut out) = (0, 0, Vec::new());
-    while i < a.len() && j < b.len() {
-        match a[i].cmp(&b[j]) {
-            std::cmp::Ordering::Less => i += 1,
-            std::cmp::Ordering::Greater => j += 1,
-            std::cmp::Ordering::Equal => {
-                out.push(a[i]);
-                i += 1;
-                j += 1;
-            }
-        }
-    }
-    out
 }
 
 // ------------------------------------------------------------ answering
@@ -785,39 +347,33 @@ struct Answer {
     matched: HashSet<PathBuf>,
 }
 
-fn answer(index: &Index, pat: &ContentPat, pool: &rayon::ThreadPool) -> Result<Answer> {
+fn answer(index: &Index, root: &Path, pat: &ContentPat, pool: &rayon::ThreadPool) -> Answer {
     let t = Instant::now();
-    let tq = plan(pat)?;
+    let pattern = Pattern::new(&source(pat), pat.case_sensitive);
     let planned = t.elapsed();
     let t = Instant::now();
-    let candidates: Vec<u32> = index
-        .segments
-        .par_iter()
-        .flat_map_iter(|seg| match eval(seg, &tq) {
-            None => (seg.base..seg.base + seg.len)
-                .filter(|&d| index.docs[d as usize].text > 0)
-                .collect::<Vec<_>>(),
-            Some(list) => list.into_iter().map(|d| seg.base + d).collect(),
-        })
-        .collect();
+    let candidates: Vec<PathBuf> = match index.candidates(&pattern, &CancelToken::new()) {
+        Candidates::Some(paths) => paths,
+        // The plan narrows nothing: every file indexed is read.
+        Candidates::All => index.files().map(|(p, _)| p.into_owned()).collect(),
+    };
     let looked_up = t.elapsed();
     let t = Instant::now();
     let matched = pool.install(|| {
         candidates
             .par_iter()
-            .map(|&d| &index.docs[d as usize].path)
+            .map(|p| root.join(p))
             .filter(|p| lang::content_matches(p, pat))
-            .cloned()
             .collect()
     });
-    Ok(Answer {
-        plan: describe(&tq),
+    Answer {
+        plan: describe(&pattern),
         planned,
         candidates: candidates.len(),
         looked_up,
         verified: t.elapsed(),
         matched,
-    })
+    }
 }
 
 /// What the query plugin's search of `expr` under `root` answers, and
@@ -853,6 +409,233 @@ fn content_term(expr: &str) -> Result<ContentPat> {
         Some(Expr::Term(Term::Content(p))) => Ok(p),
         _ => bail!("`{expr}` is not one content: term"),
     }
+}
+
+// ------------------------------------------------------------- budgets
+
+/// A small, seeded generator: the same text on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    /// One in `n` times.
+    fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
+    }
+
+    /// An index below `n`, the first ones far likelier, as a language's
+    /// words are drawn.
+    fn skewed(&mut self, n: usize) -> usize {
+        let u = (self.next() >> 11) as f64 / (1u64 << 53) as f64;
+        ((u * u * u) * n as f64) as usize
+    }
+}
+
+const SYLLABLES: [&str; 24] = [
+    "ka", "lo", "mi", "ne", "ru", "sa", "to", "vi", "be", "do", "fa", "gu", "hi", "je", "po",
+    "qui", "re", "si", "tu", "va", "we", "xo", "yu", "zen",
+];
+
+/// Words made up of syllables, a few of a language's short common words
+/// first; one in twenty holds an accent.
+fn vocabulary(rng: &mut Rng) -> Vec<String> {
+    let mut words: Vec<String> = [
+        "the", "of", "and", "to", "in", "is", "for", "on", "with", "as",
+    ]
+    .iter()
+    .map(|w| (*w).to_owned())
+    .collect();
+    while words.len() < 6_000 {
+        let mut w: String = (0..=rng.below(4))
+            .map(|_| SYLLABLES[rng.below(SYLLABLES.len())])
+            .collect();
+        if rng.one_in(20) {
+            w = w.replacen('e', "é", 1);
+        }
+        words.push(w);
+    }
+    words
+}
+
+/// A word of `words`, the first ones far likelier.
+fn word<'a>(rng: &mut Rng, words: &'a [String]) -> &'a str {
+    &words[rng.skewed(words.len())]
+}
+
+/// A file's worth of made-up text: prose (now and then pages parted by a
+/// form feed, as a document's text), code or a log, of about `len`
+/// bytes, holding the words the default queries look for now and then.
+fn synthetic_file(rng: &mut Rng, words: &[String], len: usize) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(len + 256);
+    let kind = rng.below(10);
+    let pages = kind < 2;
+    let w = |rng: &mut Rng| word(rng, words);
+    let mut page = 0;
+    while out.len() < len {
+        match kind {
+            // Code.
+            6..=8 => {
+                let _ = match rng.below(8) {
+                    0 => writeln!(
+                        out,
+                        "fn {}_{}(path: &Path) -> Result<()> {{",
+                        w(rng),
+                        w(rng)
+                    ),
+                    1 => writeln!(out, "    let {} = {}_dir(&{})?;", w(rng), w(rng), w(rng)),
+                    2 if rng.one_in(10) => writeln!(out, "impl Drop for {} {{", w(rng)),
+                    3 if rng.one_in(30) => {
+                        writeln!(out, "// Copyright 2024 the {} authors", w(rng))
+                    }
+                    4 if rng.one_in(10) => writeln!(out, "fn main() {{"),
+                    5 if rng.one_in(10) => {
+                        writeln!(
+                            out,
+                            "    SELECT {} FROM {} WHERE {} = 1;",
+                            w(rng),
+                            w(rng),
+                            w(rng)
+                        )
+                    }
+                    _ => writeln!(
+                        out,
+                        "    {}.{}({}); // {} {}",
+                        w(rng),
+                        w(rng),
+                        w(rng),
+                        w(rng),
+                        w(rng)
+                    ),
+                };
+            }
+            // A log.
+            9 => {
+                let level = if rng.one_in(8) { "ERROR" } else { "INFO" };
+                let _ = writeln!(
+                    out,
+                    "2024-{:02}-{:02} 12:{:02}:{:02} {level} {} {}: {} {}",
+                    1 + rng.below(12),
+                    1 + rng.below(28),
+                    rng.below(60),
+                    rng.below(60),
+                    w(rng),
+                    w(rng),
+                    w(rng),
+                    w(rng)
+                );
+            }
+            // Prose.
+            _ => {
+                for i in 0..5 + rng.below(15) {
+                    let word = match rng.below(400) {
+                        0 => "error",
+                        1 => "été",
+                        2 if rng.one_in(20) => "copyright",
+                        3 if rng.one_in(200) => "licensed under the Apache License",
+                        _ => w(rng),
+                    };
+                    if i > 0 {
+                        out.push(' ');
+                    }
+                    out.push_str(word);
+                }
+                out.push_str(if rng.one_in(6) { ".\n\n" } else { ". " });
+                if pages && out.len() / 2048 > page {
+                    page = out.len() / 2048;
+                    out.push('\u{c}');
+                }
+            }
+        }
+    }
+    out.into_bytes()
+}
+
+/// `bytes` of made-up text, in files of 256 bytes to 32 KB, the same on
+/// every run: what a home's text files and documents read as, without
+/// any.
+pub fn synthetic(bytes: u64) -> Vec<Vec<u8>> {
+    let mut rng = Rng(0x7269_6772_616d);
+    let words = vocabulary(&mut rng);
+    let mut files = Vec::new();
+    let mut total = 0u64;
+    while total < bytes {
+        let len = 256usize << rng.below(8);
+        let len = len + rng.below(len);
+        let text = synthetic_file(&mut rng, &words, len);
+        total += text.len() as u64;
+        files.push(text);
+    }
+    files
+}
+
+/// The budgets' measurements: a segment of [`synthetic`] text built,
+/// added file by file and written, as the plugin builds one; then the
+/// default queries' candidates over it, planned and looked up, its
+/// posting lists read once before.
+pub fn budgets(runs: usize) -> (Stat, Stat) {
+    let files = synthetic(SEGMENT_BYTES - (1 << 20));
+    let paths: Vec<PathBuf> = (0..files.len())
+        .map(|i| PathBuf::from(format!("d{:02}/file-{i:06}.txt", i % 50)))
+        .collect();
+    let patterns: Vec<Pattern> = QUERIES
+        .iter()
+        .map(|q| {
+            let pat = content_term(q).expect("a default query");
+            Pattern::new(&source(&pat), pat.case_sensitive)
+        })
+        .collect();
+    let cancel = CancelToken::new();
+    let (mut built, mut asked) = (Vec::new(), Vec::new());
+    for _ in 0..runs {
+        let dir = tempfile::Builder::new()
+            .prefix("skwir-bench-trigram-")
+            .tempdir()
+            .expect("a scratch folder");
+        let t = Instant::now();
+        let mut index = Index::open(dir.path());
+        for (i, (path, text)) in paths.iter().zip(&files).enumerate() {
+            index.add(Doc {
+                path,
+                identity: format!("1:{i}").as_bytes(),
+                version: Version {
+                    size: text.len() as u64,
+                    modified: 1,
+                },
+                text,
+            });
+        }
+        assert!(!index.flush_due(), "one segment's worth");
+        index.flush().expect("a segment written");
+        built.push(t.elapsed());
+        assert_eq!(index.segments(), 1);
+        drop(index);
+        let index = Index::open(dir.path());
+        let ask = || {
+            patterns
+                .iter()
+                .map(|p| match index.candidates(p, &cancel) {
+                    Candidates::Some(c) => c.len(),
+                    Candidates::All => 0,
+                })
+                .sum::<usize>()
+        };
+        std::hint::black_box(ask());
+        let t = Instant::now();
+        std::hint::black_box(ask());
+        asked.push(t.elapsed());
+    }
+    (Stat::of(built), Stat::of(asked))
 }
 
 // ------------------------------------------------------- the machine's state
@@ -921,19 +704,22 @@ fn emit(v: &serde_json::Value) {
 }
 
 /// What a file the two answers disagree on was, without its name.
-fn describe_file(path: &Path, since: SystemTime, index: &Index) -> serde_json::Value {
+fn describe_file(path: &Path, root: &Path, since: SystemTime, index: &Index) -> serde_json::Value {
     let meta = std::fs::metadata(path).ok();
     let changed = meta
         .as_ref()
         .and_then(|m| skwir_core::fs::stat::changed(path, m))
         .is_some_and(|c| c >= since);
-    let doc = index.docs.iter().find(|d| d.path == path);
+    let version = path
+        .strip_prefix(root)
+        .ok()
+        .and_then(|p| index.version_of(p));
     json!({
         "ext": path.extension().map(|e| e.to_string_lossy().into_owned()),
         "size": meta.as_ref().map(std::fs::Metadata::len),
         "changed_since_built": changed,
-        "indexed": doc.is_some(),
-        "text": doc.map(|d| d.text),
+        "indexed": version.is_some(),
+        "indexed_size": version.map(|v| v.size),
     })
 }
 
@@ -961,9 +747,10 @@ fn runs_into(line: &mut serde_json::Value, name: &str, runs: &[(Duration, Option
     line[format!("{name}_median_cpu_ms")] = json!(median.1);
 }
 
-/// Build the index of `dir`, cold then warm, time a check of it, and
-/// answer each query from it and by the scan, comparing the two.
-pub fn run(dir: &Path, opts: &Options) -> Result<()> {
+/// Build the index of `dir` in a scratch folder under `scratch`, cold
+/// then warm, time a check of it, and answer each query from it and by
+/// the scan, comparing the two.
+pub fn run(dir: &Path, scratch: &Path, opts: &Options) -> Result<()> {
     let dir = skwir_core::os_path::canonical(dir)?;
     let app = crate::measure::tags_app();
     let privacy = app.privacy();
@@ -983,6 +770,10 @@ pub fn run(dir: &Path, opts: &Options) -> Result<()> {
         .map(|q| content_term(q).map(|p| (q.clone(), p)))
         .collect::<Result<Vec<_>>>()?;
     let pool = readers();
+    std::fs::create_dir_all(scratch)?;
+    let at = tempfile::Builder::new()
+        .prefix("trigram-index-")
+        .tempdir_in(scratch)?;
     emit(&json!({
         "phase": "start",
         "threads": pool.current_num_threads(),
@@ -997,10 +788,10 @@ pub fn run(dir: &Path, opts: &Options) -> Result<()> {
         let dropped = evict(&files);
         let c = cpu();
         let t = Instant::now();
-        let (_, s) = build(&dir, &private, &pool);
+        let (_, s) = build(&dir, at.path(), &private, &pool)?;
         emit(&json!({
             "phase": "build_cold", "dropped": dropped, "ms": ms(t.elapsed()), "cpu_ms": cpu_since(c),
-            "walk_ms": ms(s.walk), "read_ms": ms(s.read), "encode_ms": ms(s.encode),
+            "walk_ms": ms(s.walk), "read_ms": ms(s.read), "index_ms": ms(s.index),
         }));
     }
 
@@ -1009,18 +800,20 @@ pub fn run(dir: &Path, opts: &Options) -> Result<()> {
     let since = SystemTime::now();
     let c = cpu();
     let t = Instant::now();
-    let (index, s) = build(&dir, &private, &pool);
+    let (index, s) = build(&dir, at.path(), &private, &pool)?;
     let took = t.elapsed();
     emit(&json!({
         "phase": "build_warm", "ms": ms(took), "cpu_ms": cpu_since(c),
-        "walk_ms": ms(s.walk), "read_ms": ms(s.read), "encode_ms": ms(s.encode),
+        "walk_ms": ms(s.walk), "read_ms": ms(s.read), "index_ms": ms(s.index),
         "walked": s.walked, "docs": s.docs, "with_text": s.with_text,
         "cut_at_nul": s.cut_at_nul, "utf16": s.utf16, "text_bytes": s.text_bytes,
-        "postings": s.postings, "segments": index.segments.len(),
-        "postings_bytes": index.postings_bytes(), "table_bytes": index.table_bytes(),
+        "segments": index.segments(), "index_bytes": index.bytes(),
         "rss_before_kb": rss_before, "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
     }));
     drop(files);
+    // As a search finds it: opened, its posting lists read when needed.
+    drop(index);
+    let index = Index::open(at.path());
 
     // What a search would stat to know which files changed since the
     // index was built: every file under the root, reading none.
@@ -1045,7 +838,7 @@ pub fn run(dir: &Path, opts: &Options) -> Result<()> {
         for _ in 0..opts.runs {
             let c = cpu();
             let t = Instant::now();
-            let a = answer(&index, pat, &pool)?;
+            let a = answer(&index, &dir, pat, &pool);
             index_runs.push((t.elapsed(), cpu_since(c)));
             last = Some(a);
             if opts.scan {
@@ -1076,12 +869,12 @@ pub fn run(dir: &Path, opts: &Options) -> Result<()> {
                 line["missing_files"] = missing
                     .iter()
                     .take(5)
-                    .map(|p| describe_file(p, since, &index))
+                    .map(|p| describe_file(p, &dir, since, &index))
                     .collect();
                 line["extra_files"] = extra
                     .iter()
                     .take(5)
-                    .map(|p| describe_file(p, since, &index))
+                    .map(|p| describe_file(p, &dir, since, &index))
                     .collect();
             }
         }
@@ -1092,7 +885,7 @@ pub fn run(dir: &Path, opts: &Options) -> Result<()> {
         let pat = content_term(COLD_QUERY)?;
         let dropped = evict(&again);
         let t = Instant::now();
-        let a = answer(&index, &pat, &pool)?;
+        let a = answer(&index, &dir, &pat, &pool);
         let mut line = json!({
             "phase": "cold", "query": COLD_QUERY, "dropped": dropped,
             "index_ms": ms(t.elapsed()), "candidates": a.candidates, "matched": a.matched.len(),

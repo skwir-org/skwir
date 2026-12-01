@@ -1,0 +1,158 @@
+//! A walk below a folder, as every cleaner reads one: each folder entered
+//! once, through core's folder seam (`fs::Dir`), never through a link,
+//! never into a private folder (`App::privacy`, ADR-044), nor into one the
+//! exclusions keep from searches (`App::left_out`, ADR-125: what is always
+//! left out too, a trash and a network mount below the root). A walk keeps
+//! nothing of the folders it found beyond what its caller keeps of what it
+//! met: linear in what is below the root.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use skwir_core::cancel::CancelToken;
+use skwir_core::entry::{Entry, EntryId, EntryKind};
+use skwir_core::fs::{Dir, reach, stat_entry};
+use skwir_core::permissions::Privacy;
+use skwir_core::scheduler;
+use skwir_core::walks::LeftOut;
+use skwir_core::words;
+
+/// What a walk leaves out, read from the settings when the command was
+/// asked: taking it reads nothing.
+pub(crate) struct Scope {
+    pub left_out: Arc<LeftOut>,
+    pub privacy: Privacy,
+}
+
+/// What a walk meets, a folder before what it holds.
+pub(crate) enum Met<'a> {
+    /// A folder entered and listed, the root first (no `parent`). Folders
+    /// are told in the order they are entered: the one told after `n`
+    /// others is the folder `n` a `parent` names.
+    Folder {
+        parent: Option<usize>,
+        path: &'a Path,
+        dir: &'a Dir,
+    },
+    /// A regular file of the folder `parent`, stat-ed (only where the walk
+    /// stats files).
+    File { path: PathBuf, entry: Box<Entry> },
+    /// Anything else the folder `parent` holds: a link, a special file, a
+    /// file not stat-ed or left out, a folder not entered (left out,
+    /// private, or one that could not be listed).
+    Other { parent: usize },
+}
+
+/// Walk `root` depth first, telling `visit` what it meets; files are
+/// stat-ed only where `stat_files`. Runs where it is called: in `root`'s
+/// lane (`fs::reach::lane`, ADR-077), whose job it says goes on
+/// (`scheduler::progress`) at each folder. On a remote, no folder rule's
+/// marker or sibling is looked up (`docs/invariants/remote.md`).
+///
+/// # Errors
+/// When `root` is private, cannot be listed, or `cancel` stops the walk.
+pub(crate) fn walk(
+    scope: &Scope,
+    root: &Path,
+    stat_files: bool,
+    cancel: &CancelToken,
+    visit: &mut dyn FnMut(Met<'_>),
+) -> anyhow::Result<()> {
+    let mut privacy = scope.privacy.checker();
+    anyhow::ensure!(
+        !privacy.holds(root),
+        words!(
+            cleaners_root_private = "{ $root } is private: nothing in it is looked through",
+            root = root,
+            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder the Exclusions page keeps private. root: the folder's path."
+        )
+    );
+    let below = scope.left_out.below(root, reach::of(root).is_none());
+    let files_named = scope.privacy.rule().names_files();
+    let root_dir = Dir::open(root).map_err(|error| not_read(root, &error))?;
+    // A folder to enter, the index of the one holding it, and the root
+    // opened already.
+    let mut folders: Vec<(PathBuf, Option<usize>, Option<Dir>)> =
+        vec![(root.to_owned(), None, Some(root_dir))];
+    let mut entered = 0;
+    while let Some((folder, parent, opened)) = folders.pop() {
+        anyhow::ensure!(!cancel.is_cancelled(), cancelled());
+        scheduler::progress();
+        let read = opened
+            .map_or_else(|| Dir::open(&folder), Ok)
+            .and_then(|dir| Ok((dir.read()?, dir)));
+        let (names, dir) = match read {
+            Ok(read) => read,
+            Err(error) => {
+                let Some(parent) = parent else {
+                    return Err(not_read(root, &error));
+                };
+                tracing::debug!(%error, "a folder below a cleaner's root not listed");
+                visit(Met::Other { parent });
+                continue;
+            }
+        };
+        let index = entered;
+        entered += 1;
+        visit(Met::Folder {
+            parent,
+            path: &folder,
+            dir: &dir,
+        });
+        for listed in names {
+            let Ok(listed) = listed else {
+                visit(Met::Other { parent: index });
+                continue;
+            };
+            let path = folder.join(&listed.name);
+            match listed.kind {
+                EntryKind::Directory => {
+                    if below.leaves_out(&path) || privacy.holds(&path) {
+                        visit(Met::Other { parent: index });
+                    } else {
+                        folders.push((path, Some(index), None));
+                    }
+                }
+                EntryKind::File if stat_files => {
+                    if below.leaves_out_file(&path)
+                        || (files_named && scope.privacy.rule().names_file(&path))
+                    {
+                        visit(Met::Other { parent: index });
+                        continue;
+                    }
+                    let mut entry = Entry::new(EntryId::UNKNOWN, listed.name, EntryKind::File);
+                    if stat_entry(&dir, &mut entry) && entry.kind == EntryKind::File {
+                        visit(Met::File {
+                            path,
+                            entry: Box::new(entry),
+                        });
+                    } else {
+                        visit(Met::Other { parent: index });
+                    }
+                }
+                // A link's own entry is never followed, nor a special file
+                // read; a file not stat-ed is something the folder holds.
+                _ => visit(Met::Other { parent: index }),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The error of a folder that could not be listed.
+fn not_read(folder: &Path, error: &std::io::Error) -> anyhow::Error {
+    anyhow::Error::from(words!(
+        cleaners_root_not_read = "{ $folder } could not be read: { $error }",
+        folder = folder,
+        error = error.to_string(),
+        note = "An error: a cleaner could not list the folder it was asked to look through. folder: its path; error: what the system said."
+    ))
+}
+
+/// The error of a walk stopped before its end.
+pub(crate) fn cancelled() -> skwir_core::words::Words {
+    words!(
+        cleaners_cancelled = "stopped before the end",
+        note = "An error: a cleaner (duplicates, empty folders, old downloads) was stopped while it looked through a folder, by the user or as Skwir closed."
+    )
+}

@@ -3,7 +3,11 @@
 Status: accepted, 2026-10-26, the user's choice
 (`docs/indexing-and-ai.md`). Not built.
 Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
-`semantic` and `models-small` items.
+`semantic` and `models-small` items. Brought up to date 2026-12-01: the
+hints' proof was built with ADR-150 (`HintProvider::coverage`), so
+`scored` is what this adds; `semantic` is in Finding and overview, off
+by default, its dense tier through the `ai` plugin's providers
+(ADR-093 as amended).
 
 ## Context
 
@@ -37,7 +41,8 @@ Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
    static tier alone serves names.
 2. **Chunks.** A name with its folders' names is a chunk; text is cut at
    about 256 tokens on sentence or paragraph boundaries with an overlap,
-   keeping its byte range in `extract.text` for the snippet shown.
+   keeping its byte range in the text field (`keys::TEXT`, ADR-091)
+   for the snippet shown.
 3. **Pictures** are embedded from the thumbnail by the image–text model's
    image tower in the helper (ADR-093); `semantic.labels` is a field of
    zero-shot labels with confidences, provenance `Model`.
@@ -53,21 +58,21 @@ Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
    text and names; pictures through the text tower) and `like:"path"`
    (a file's own vectors: meaning for text, looks for a picture), and
    Find Similar gains "by meaning" and "by looks". They are answered
-   through `hints::scored` with a proof (`hints::coverage`); the search
-   orders by `keys::SCORE`, which is never written to a store. Its
-   footer says "by meaning, as of 14:02, 1,204 files not yet read";
-   under a root not covered it lists what the index has, says what it
-   leaves out and links to `extract.build`. A search by meaning never
-   walks.
+   through `hints::scored` with a proof (`HintProvider::coverage`);
+   the search orders by `keys::SCORE`, which is never written to a
+   store. Its footer says "by meaning, as of 14:02, 1,204 files not yet
+   read"; under a root not covered it lists what the index has, says
+   what it leaves out and links to `index.build`. A search by meaning
+   never walks.
 6. **Room and lifetime:** `semantic.mb`; segments memory-mapped when a
    search needs them, let go of after minutes unused; the static matrix
    likewise.
 
 ## Consequences
 
-- ADR-026's hints gain `coverage` (ADR-050's step A) and `scored`;
-  `keys::SCORE` joins the core's keys; ADR-026's status line names this
-  record.
+- ADR-026's hints gain `scored` (their `coverage` was built with
+  ADR-150); `keys::SCORE` joins the core's keys; ADR-026's status line
+  names this record.
 - The `tokenizers` crate enters the `semantic` plugin; its licence goes
   through `just deny` and the notices.
 - Zero-shot labels are the first picture suggestions (ADR-095) and need

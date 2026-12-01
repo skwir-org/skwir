@@ -9,7 +9,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use gpui::{Entity, FocusHandle, Subscription, UniformListScrollHandle};
+use gpui::{Entity, Subscription, UniformListScrollHandle};
 use skwir_core::form::Unset;
 use skwir_core::registry::Icon;
 use skwir_core::words;
@@ -476,10 +476,11 @@ impl ThemeNames {
 pub(super) struct Grid {
     /// The icon field.
     pub at: usize,
+    /// What narrows it, which keeps the keyboard while it is open (what is
+    /// typed, an input method's text, a screen reader's echo): the arrows,
+    /// the page keys, Home and End move the grid's highlight from there,
+    /// which a reader hears as the field's active descendant.
     pub filter: Entity<TextInput>,
-    /// The grid's own, which holds the keyboard while it is open: what is
-    /// typed there goes to the filter.
-    pub focus: FocusHandle,
     pub scroll: UniformListScrollHandle,
     /// What none comes to, as its field says (`Field::unset`).
     pub unset: Option<Unset>,

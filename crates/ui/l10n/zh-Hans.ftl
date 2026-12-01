@@ -768,6 +768,9 @@ chooser_name_placeholder = 文件名
 chooser_no_folder = 文件夹 { $folder } 不存在
 
 # draft
+chooser_no_window_folder = 您的窗口都没有显示可前往的文件夹
+
+# draft
 chooser_not_given = 无法选择 { $place } 中的文件
 
 # draft
@@ -7620,7 +7623,7 @@ settings_intro_exclusions_no_index = Skwir 排除的文件和文件夹：在所�
 settings_intro_general = Skwir 使用的语言，以及它在启动时、对其他程序打开的文件夹、对标签页、分屏和地址、对您拖放的内容、以及在操作运行时的行为。更改即时生效。
 
 # draft
-settings_intro_index = 让搜索变快的内容：一个索引，它在能证明自己为最新之处回答哪些文件具有某个名称；以及它随文件夹的变化而保持最新的那些文件夹。没有索引作答之处，搜索会查找每个文件夹。
+settings_intro_index_contents = 让搜索变快的内容：文件名索引回答哪些文件具有某个名称，内容索引回答哪些文件包含某个词语，二者都只在能证明自己为最新之处作答。没有索引作答之处，搜索会查找每个文件夹。
 
 # draft
 settings_intro_keyboard = 所有动作及其按键，按起作用的位置分组。单击一个按键可更改它，单击 + 可添加按键：在同一位置，您设置的按键会取代 Skwir 在相同按键上的设置。

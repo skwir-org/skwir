@@ -26050,3 +26050,225 @@ the AUR and this record by the agent, on their asking.
   three. An update of 0.7.2's `skwir-bin`, one package then, to the
   fourteen is tried by no AUR helper yet (the Arch root installs the
   `skwir` base's packages).
+
+## 2026-12-01: indexing and AI, the design brought up to date (ADR-089 to ADR-095)
+
+On the user's asking where indexing and full-text search stood, the
+design of 2026-10-26 was read against what was built since, and brought
+up to date before any code, with the user's choices. Documents only:
+nothing of Phase 7 is built.
+
+- **Found:** the plugin id `models`, which the design gave the model
+  providers, is the 3D models plugin's (since 2026-10-13, before the
+  design). The design had the `extract` plugin read office files
+  "through the documents plugin's readers", which plugins may not call.
+  It defined its own proof and coverage where ADR-150 has since built
+  core's (`skwir_core::coverage`, `HintProvider::coverage`), and named
+  `extract.exclude`, which ADR-125's Index role replaced. Its largest
+  file read (32 MB) was over what a quick preview holds whole
+  (`preview::WHOLE`, 16 MiB, ADR-101). It predated plugin groups
+  (ADR-153), messages (ADR-139) and update notices as a use of the
+  network (ADR-142).
+- **The user's choices:** the plugin that holds the model providers is
+  `ai`; what indexes and searches is not AI. So the harvest's owner is
+  `index` (was `extract`, which in a file manager means unpacking an
+  archive, `archive.extract`), in Finding and overview with `fulltext`
+  and `semantic`; `cleaners` in Power tools; a ninth group, AI, holds
+  `ai`, `suggest`, `organize` and `agent`, each off by default, its
+  package `skwir-ai` carrying `skwir-infer-worker` (ADR-153 amended).
+  Switching AI off never turns a search off.
+- **The text a core field:** `keys::TEXT`, answered by the plugin that
+  previews a document, for its own types (`index` for text files and
+  PDFs through `skwir_platform::document`; documents, books, email,
+  djvu for theirs); a key's providers chosen by type; the file read
+  once into a `preview::Held` and every provider reading that
+  (`FieldProvider::read_held`); `keys::HASH` core's too, which the
+  checksums plugin teaches. `index.max_mb` is 16, the quick bound.
+- **Changed:** ADR-089 to ADR-095 (status lines say what was brought up
+  to date), ADR-153's amendment for the AI group, the ADR index's rows,
+  `docs/indexing-and-ai.md` (what exists, the harvest's contract on
+  core's coverage, the core additions still to build, the plugins by
+  group, the `index` and `ai` sections, what skwird took in),
+  `docs/invariants/indexes.md` and `models.md`, PLAN.md's Phase 7 (no
+  longer waiting for Release 0.1; steps A, B and E as amended).
+- **Checked:** every name the edits rely on, in the source: `Fields`
+  taking several providers of a key (`fields.rs`, the first that
+  accepts), the PDF reader in `skwir_platform`, `preview::WHOLE`,
+  `inspection::limits`, the exclusions' `index` role in `builtin.toml`
+  (version control, environments, build output and toolchains kept from
+  it), the free ids `index.*` and the cache namespace `index`, skwird's
+  plan (question 4, the journal, its step D).
+
+## 2026-12-01, night: Phase 7's steps A and B, and the cleaners (ADR-089 to ADR-095)
+
+On the user's asking before sleeping, autonomously, with their answers:
+steps A and B, then C if time; a drive's one question covering its
+contents; measurements on their whole home with only Skwir reading the
+files; up to three helpers; drafts of the translations at the end. Built
+in 3153d4a5..61389158 (19 commits, then this record and the drafts; not
+pushed), with four helper agents (the readers' text, the platform's
+service entry, the trigram library, the cleaners) and one for the
+translations; the integrator committed. Four titles over 72 characters
+were shortened before morning (a message-only rewrite of these unpushed
+commits).
+
+- **A, documents' text** (ADR-091): core's `keys::TEXT` (parts by form
+  feeds, bounded at 2 MiB) and `keys::HASH`; a key's providers chosen
+  by `accepts`, a fallback answering only where no reader takes the
+  file; `FieldProvider::read_held` and `Fields::get_all_held` (one read
+  for every key), `Fields::teach`, `Fields::set_room` (the text kept
+  apart, 128 MiB until the index plugin sets it). The `index` plugin
+  answers a text file's bytes (the fallback), a PDF's text layer through
+  the platform's helpers, a file's BLAKE3; documents (Word and
+  OpenDocument by Skwir's readers, the rest by Pandoc), books (EPUB,
+  FB2, MOBI, AZW3), email, tables (Excel workbooks) and djvu answer
+  their own. `content:` matches a document's text where a reader gives
+  it, its bytes elsewhere.
+- **B, the harvest and the index of contents** (ADR-089, 090, 092):
+  core's `harvest` (an `Indexer` registry, a `Run` walking each root through
+  core's folder seam, a record per root of what was read, batches of 64
+  files or 32 MB, the `Pace` asked before each, unread files counted and
+  read again, proof in core's words, one run at a time across processes,
+  the record keeping the indexes it fed so one that came since or lost
+  its files is handed every file); `App::note_input` stamped by the
+  window; the `index` plugin's settings, runs and commands, the Index
+  page's section (the folders indexed with their state, Add Folder… and
+  Remove), `skwir index` with logind's idle hint, the switch "Also while
+  Skwir is closed" on the platform's `service_entry` (moved from the
+  remote plugin, a periodic schedule added); the `fulltext` plugin (the
+  trigram library made persistent: segments with hashes, tombstones,
+  renames, merges; an indexer and the hints of `content`); the query
+  plugin answering a `content:` search from a proven index, its holes
+  walked; a drive's one answer handed to the harvest by skwird's plugin;
+  the harvest's threads at the lowest priority.
+- **C, in part** (ADR-095, 7): the `cleaners` plugin (duplicates by
+  hash, hard links apart; empty folders; stale downloads), its plans asking to
+  be reviewed (`Plan::asks_review`), which the window proposes.
+- **Checked:**
+  - Each crate's tests through nextest and clippy with `-D warnings`:
+    - core's fields (19) and harvest (6);
+    - query (174), index (5), fulltext (16), cleaners (11);
+    - the readers' five crates (133);
+    - the platform's service entry (10), the remote's login tests (20)
+      and `remote_login.rs`;
+    - skwird's drive tests (11).
+  - `crates/skwir/tests/contents_index.rs`: an indexed folder searched
+    by content, before and after Index Now, the answer the walk's, its
+    hole walked, a file changed found once read again.
+  - The plugins' toggle test with the three new plugins in its groups'
+    table.
+  - In a window (Xvfb :92, debug build, French, every XDG folder its
+    own): the Index page's section, Index Now from the palette, the row
+    "checked … 2 files read, 0 not", a `content:` search's footer "index
+    vérifié : Aujourd'hui à 05:51".
+- **Measured** on the user's home (`skwir-bench trigram ~ --warm-only
+  --runs 1`, release, Skwir's code alone reading the files, counts and
+  extensions only):
+  - 2,366,697 files walked, 1,220,978 with text, 10.6 GB of text.
+  - The index: 1.45 GB (13.7 %), 311 segments, built in 330 s (111 s
+    reading, 214 s indexing), the bench's peak 3.3 GB.
+  - Queries (the index's answer read again to match, against the scan):
+    a rare word 0.39 s against 15.2 s, `été` 0.11 s against 24.1 s,
+    regexes with literals 5.0 to 5.4 s against 13.6 to 16.9 s, `error`
+    6.9 s against 17.1 s, `the` 39 s against 23 s.
+  - Hence `fulltext`'s hints give way to the walk past a tenth of the
+    index's files.
+  - The scan alone is 2 to 3 times faster than on 2026-10-10 (ADR-125's
+    exclusions). The bench's index includes the tool stores the search
+    leaves out, so its answers name more files than the scan's; 7 files
+    changed during the build were missing.
+- **Not done or not checked** (PLAN.md's status lists them):
+  - The footer's count of files not read.
+  - skwird's journal read by the harvest.
+  - `fadvise`; `harvest_yield_ms`; `skwir-bench harvest`.
+  - `StepMark` and the review's checkboxes; similar pictures.
+  - Properties' "In the index"; previews teaching the text they read.
+  - `skwir index` reads nothing on this desktop, whose idle hint is
+    never set (read with busctl).
+  - The switch flipping back when the manager fails is not tested.
+  - macOS and Windows: `just check-cross` passed at 06:13 (clippy,
+    `-D warnings`: Windows the whole workspace, macOS all but the window
+    and the binary, as the recipe lints it); nothing run there, no Wine
+    run.
+  - `release-check` not run. The final `just lint && just test` (default
+    members, after the settings fix it found) passed whole: 4,709 tests,
+    44 skipped.
+
+## 2026-12-01: the user's choices from the review before 0.8.0
+
+The user took every recommendation of the review's design calls
+(PLAN, "Review fixes before 0.8.0"), and asked whether Home Manager could
+keep the settings writable: `programs.skwir.mutableSettings` does since
+ADR-055/056 (default false, merged at each activation). The reviewers
+who found them built them on Phase 7's commits (bed22ef6), in one tree,
+each step committed as it came (fb6c7608..6ce93b47).
+
+- **PK-9** (fb6c7608): a film GStreamer cannot play names its bad and
+  ugly sets, and skwir-full, only where the media helper's probe says
+  one is missing; otherwise it says only what is missing
+  (`media_missing_plugin_elsewhere`).
+- **CO-3** (cb0859bb): a PCManFM-Qt or Caja action shown on the folder's
+  background reads "Run “X” in the folder shown (PCManFM-Qt, Caja)" in
+  the palette and "X (in the folder shown)" in Settings' list.
+- **CO-7** (c2826598, f3273482): a start without the window (`skwir cmd`,
+  `skwir view`, `skwir index`) decides what a later version adds as the
+  window's start does, in memory, writing and recording nothing, the
+  settings writable or not (ADR-153 amended; with `mutableSettings` the
+  record is kept as anywhere). Its test is Unix's (a read-only mode), its
+  helper too, which `check-cross` caught.
+- **CO-8** (212058d4): Ctrl+G in a dialog follows as the dialog's own
+  following does, so it follows again by itself after; a Ctrl+G that
+  cannot go says why in the status (`chooser_no_window_folder`). Not
+  seen in a window (another program's portal request needed).
+- **FI-6** (653c578b, b236f414): a folder that is a place is drawn as its
+  place before its own `.directory` icon in every view and dialog, as
+  the sidebar draws it. Seen in a window: a FAT image mounted by udisks
+  whose root asks for a red folder, drawn as a drive.
+- **F2-9** (640220e5): Change Icon… keeps SVG and PNG, as ADR-156 now
+  says.
+- **IP-11** (701687af): the icon grid's filter keeps the keyboard (an
+  input method's text, a reader's echo); the arrows, the page keys, Home
+  and End move the grid's highlight from it, which is its active
+  descendant. `just a11y-check` has six new checks of Change Icon's grid;
+  seen on headless sway. Not tried: a real input method, Shift+Tab.
+- **PK-6** (cd3e0210): every relation between skwir's own packages
+  carries the release's version (Arch `=$pkgver`; Debian `>= V-1` and
+  `<< V-1.~`, which Ubuntu's `1ubuntu24.04` falls between; Fedora
+  `= V-1`), written by `packages.py pin` at the version bump and held to
+  the workspace's by `release-tools-check`.
+- **Debian 13** (6ce93b47): skwir-remote depends on `gvfs-backends |
+  kio-fuse | sshfs` (after five forms tried in the root): plain `apt
+  upgrade` updates Skwir from 0.7.2 and 0.8.0 where GVfs's backends are
+  not installed, nothing removed or kept back; a fresh install without
+  kio-fuse still installs them (simulated in Debian 13's and Ubuntu
+  24.04's roots: apt meets the alternatives before the plain sshfs, which
+  sorts after them in the field). README, RELEASING and try.sh say
+  `apt upgrade` again.
+- **skwir-bin through AUR helpers** (a0169e8b): from 0.7.2's one package
+  to 0.8.0's fourteen in Arch's root, paru's way (one `pacman -U`)
+  updates at once; yay's way (a layer at a time) meets file conflicts,
+  then asks "Remove skwir-bin?" and ends updated whatever the answer.
+  README says so; nothing in the packages changes.
+- **try.sh** (c34684ca) updates from the releases `SKWIR_TRY_FROM` names,
+  each in a root of its own.
+- **The full workflow's first run** (46611791879, on v0.8.0, started on
+  the user's agreement): `deny` refused sha2 0.11.2, yanked after the
+  release (updated, 1ee74eb2); the package jobs installed `skwir` alone,
+  from before the split (8dd13997: one `install.sh` of each tier for the
+  workflow and try.sh); the macOS and Windows jobs stopped at their first
+  failure, 12 of 4,065 tests on macOS, before the `._` test (ad4d49d6:
+  every test runs). What else failed is in PLAN (Release tooling).
+- **Words** (fbc9c945): the five new messages drafted in French, Italian
+  and Simplified Chinese; 7,580 messages, each translated.
+- **Checks**: `just lint`, `just check-cross` and every default member's
+  tests on f3273482 (4,713: two failed under the package roots' load and
+  passed alone, three runs and two: the 50,000 re-keys' bound, a module
+  plugin's start); `just release-tools-check` at each packaging step; in
+  the distribution roots at a throwaway 0.8.1 with the pins and the new
+  dependency (worktree at v0.8.0, never merged), every tier installed and
+  checked and the update from 0.8.0's and 0.7.2's packages, nothing
+  removed: Debian 13 and Ubuntu 24.04 (plain `apt upgrade`, the empty
+  packages updated, then removed), Arch (one `pacman -U`), Fedora 44
+  (`dnf upgrade`, the merged ones obsoleted). Ubuntu's first run hung
+  two hours in an `apt-get update` (a mirror; stopped by its pid, run
+  again in 7 minutes).

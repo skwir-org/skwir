@@ -44,6 +44,11 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         Arc::new(skwir_plugin_query::QueryPlugin::default()),
         // skwird's index of names, which searches ask first (ADR-150).
         Arc::new(skwir_plugin_skwird::SkwirdPlugin::default()),
+        // What files read as text and their hashes, for `content:` and the
+        // harvest (ADR-091).
+        Arc::new(skwir_plugin_index::IndexPlugin::default()),
+        // The index of what files hold, which answers `content:` (ADR-090).
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
         Arc::new(skwir_plugin_shelf::ShelfPlugin::default()),
         Arc::new(skwir_plugin_rename_bulk::RenameBulkPlugin),
         Arc::new(skwir_plugin_edit_as_buffer::EditAsBufferPlugin::default()),
@@ -83,6 +88,9 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         Arc::new(skwir_plugin_hex::PreviewPlugin),
         Arc::new(skwir_plugin_git::GitPlugin::default()),
         Arc::new(skwir_plugin_checksums::ChecksumsPlugin::default()),
+        // Duplicates, empty folders, stale downloads: plans to review that
+        // trash (ADR-095).
+        Arc::new(skwir_plugin_cleaners::CleanersPlugin::default()),
         Arc::new(skwir_plugin_print::PrintPlugin::default()),
         Arc::new(skwir_plugin_shrink::ShrinkPlugin::default()),
         // Says when a new version is out, for a copy nothing else updates

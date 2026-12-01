@@ -585,7 +585,8 @@ pub(crate) struct Chooser {
     /// answered after another was asked is dropped.
     asking: u64,
     /// Where the dialog was put (ADR-157): as it first showed a folder,
-    /// or as it last followed the user; none until its pane shows one.
+    /// or as it last followed the user, by itself or by Ctrl+G
+    /// (`chooser_follow`); none until its pane shows one.
     placed: Option<Placed>,
     /// The workspace's count of uses of the user's own windows as the
     /// dialog's window last got the focus, or as it opened (ADR-157). Not
@@ -1816,16 +1817,56 @@ impl Shell {
         }
     }
 
-    /// `ui.chooser_last_window` (ADR-157): the dialog goes to the folder
-    /// of the user's window used last, the first of Skwir Tabs.
+    /// `ui.chooser_last_window` (ADR-157): the dialog follows the user to
+    /// the folder of their window used last, as it does by itself
+    /// (`chooser_follow`), and says why where it cannot.
     fn chooser_last_window(&mut self, cx: &mut Context<Self>) {
         if self.chooser.is_none() {
             return;
         }
-        if let Some(location) = self.tab_locations().into_iter().next() {
-            let _ = self.app.navigate(self.pane, &location);
-            cx.notify();
+        if let Err(why) = self.chooser_follow() {
+            self.set_status(why, true, cx);
         }
+        cx.notify();
+    }
+
+    /// The dialog follows the user (ADR-157): it goes to the folder of
+    /// their window used last, the first of Skwir Tabs, and is put there:
+    /// what it then shows, and its selection, are what it compares as it
+    /// next gets the focus (`chooser_looked_at`). Showing that folder
+    /// already, it stays, put there. Why not, where it cannot: no window
+    /// of the user's shows a folder, or the folder does not open.
+    fn chooser_follow(&mut self) -> Result<(), Words> {
+        let Some(location) = self.tab_locations().into_iter().next() else {
+            return Err(words!(
+                chooser_no_window_folder = "None of your windows shows a folder to go to",
+                note = "Said in a window answering another program's Open or Save dialog when Ctrl+G, which goes to the folder of the window used last, finds no window of the user's own showing one."
+            ));
+        };
+        let shown = self
+            .app
+            .workspace
+            .read()
+            .pane(self.pane)
+            .and_then(|pane| pane.shown().cloned());
+        if shown.as_ref() != Some(&location) {
+            self.app
+                .navigate(self.pane, &location)
+                .map_err(Words::of_error)?;
+        }
+        let selection = self
+            .app
+            .workspace
+            .read()
+            .pane(self.pane)
+            .map_or(0, |pane| pane.selection.revision());
+        if let Some(chooser) = &mut self.chooser {
+            chooser.placed = Some(Placed {
+                shown: location,
+                selection,
+            });
+        }
+        Ok(())
     }
 
     /// The dialog's window gets the focus (ADR-157): where one of the
@@ -1866,25 +1907,11 @@ impl Shell {
         {
             return;
         }
-        let Some(location) = self.tab_locations().into_iter().next() else {
-            return;
-        };
-        if shown.as_ref() == Some(&location) || self.app.navigate(self.pane, &location).is_err() {
-            return;
+        // By itself, it says nothing where it cannot: the user asked for
+        // nothing then.
+        if self.chooser_follow().is_ok() {
+            cx.notify();
         }
-        let selection = self
-            .app
-            .workspace
-            .read()
-            .pane(self.pane)
-            .map_or(0, |pane| pane.selection.revision());
-        if let Some(chooser) = &mut self.chooser {
-            chooser.placed = Some(Placed {
-                shown: location,
-                selection,
-            });
-        }
-        cx.notify();
     }
 
     /// The carrying out of `ui.chooser_*`.

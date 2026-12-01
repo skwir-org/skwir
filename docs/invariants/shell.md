@@ -1864,14 +1864,18 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   unfolds a grid under that field, Skwir's icons each named in the
   reader's language, then the desktop theme's by their names (read on a
   worker once), filtered by what is typed, matched against those names.
-  The keyboard is on the grid: what is typed and Backspace go to its
-  filter, the arrows step it (Left and Right along a row, `ui.list_move`
-  `across`, bound while the form `lists`), Enter chooses, Escape folds
-  it back to its button. A choice may bring other fields' values along
-  (`Choice::sets`: one of the user's submenus, its icon). A choice may say
-  something after its title, muted (`form::Choice::aside`: a menu
-  group's first rows), in its list and in its dropdown once chosen
-  (`controls::dropdown_aside`, cut where room is short, a screen reader
+  The keyboard stays in the grid's filter (what is typed, an input
+  method's text, a reader's echo); the arrows, the page keys, Home and
+  End move the grid's highlight from there (Left and Right along a row,
+  taken before the filter's caret; elsewhere in the form `ui.list_move`
+  `across`, bound while the form `lists`), the caret moving by typing
+  and Backspace (Ctrl with Left and Right a word); Enter chooses,
+  Escape folds it back to its button. A choice may bring other fields'
+  values along (`Choice::sets`: one of the user's submenus, its icon).
+  A choice may say something after its title, muted
+  (`form::Choice::aside`: a menu group's first rows), in its list and
+  in its dropdown once chosen (`controls::dropdown_aside`, cut where
+  room is short, a screen reader
   hearing it as the dropdown's description). A list of choices
   unfolded (a dropdown, a field's suggestions) hangs under its control
   as wide as it, over what follows, above it where the window's foot

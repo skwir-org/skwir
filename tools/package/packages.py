@@ -8,6 +8,8 @@ amended 2026-11-28).
     tools/package/packages.py merged <format>     # the packages merged into another that the format had
     tools/package/packages.py closure <package>   # the packages installing it installs, itself first
     tools/package/packages.py holds <package>     # the programs a package, or a tier, installs
+    tools/package/packages.py pin                 # write the workspace's version into the relations of
+                                                  # skwir's packages to each other (crates/skwir/Cargo.toml)
 
 The shell scripts that run where no Python is (tools/package/linux/check.sh,
 in a root holding only what the packages installed) read the table with
@@ -16,9 +18,13 @@ awk alike.
 
 import functools
 import pathlib
+import re
 import sys
+import tomllib
 
 TABLE = pathlib.Path(__file__).resolve().with_name("packages")
+ROOT = TABLE.parents[2]
+METADATA = ROOT / "crates/skwir/Cargo.toml"
 CORE = "skwir-minimal"
 FORMATS = ("deb", "rpm", "arch")
 # The formats that make a merged package again, empty: Fedora's obsoletes
@@ -121,6 +127,22 @@ def holds(package):
     return [program for program, (owner, _) in programs().items() if owner in installed]
 
 
+def pinned(text, version):
+    """crates/skwir/Cargo.toml's `text` with `version` in each relation one
+    of skwir's packages has with another (ADR-041, amended 2026-12-01):
+    Debian's `(>= V-R)` and `(<< V-R.~)`, Fedora's `= V-R`, their revision
+    and release kept. The PKGBUILDs say `$pkgver`, which makepkg fills."""
+    ours = "|".join(re.escape(n) for n in sorted({*names(), *merged()}, key=len, reverse=True))
+    text = re.sub(rf"(?<![\w-])({ours}) \((>=|<<) [^-)\s]+-(\d+)(\.~)?\)",
+                  lambda m: f"{m[1]} ({m[2]} {version}-{m[3]}{m[4] or ''})", text)
+    return re.sub(rf'(?<![\w-])({ours}) = "= [^"\s]+-(\d+)"',
+                  lambda m: f'{m[1]} = "= {version}-{m[2]}"', text)
+
+
+def workspace_version():
+    return tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+
+
 def main():
     match sys.argv[1:]:
         case ["names"]:
@@ -133,6 +155,8 @@ def main():
             print("\n".join(closure(package)))
         case ["holds", package] if package in names() or package in merged():
             print("\n".join(holds(package)))
+        case ["pin"]:
+            METADATA.write_text(pinned(METADATA.read_text(), workspace_version()))
         case _:
             sys.exit(__doc__)
 

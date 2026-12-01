@@ -2724,6 +2724,9 @@ settings_section_code = 代码
 settings_section_commands = 命令
 
 # draft
+settings_section_contents_index = 内容索引
+
+# draft
 settings_section_documents = 文档
 
 # draft

@@ -14,6 +14,12 @@ use crate::registry::{Contributions, OwnerGate};
 
 use crate::cancel::CancelToken;
 
+/// The key of what files hold as text (`content:`), which a hint's value
+/// is a regular expression for (the `regex` crate's syntax, `(?i)` where
+/// case does not count): what an index of contents names is every file
+/// whose text may match it (ADR-090).
+pub const CONTENT: &str = "content";
+
 /// Answers, from an index, which files may have a value in a field.
 pub trait HintProvider: Send + Sync {
     fn id(&self) -> &'static str;
@@ -74,6 +80,18 @@ impl Hints {
             .all()
             .iter()
             .any(|p| p.coverage(key, root).is_some_and(|c| c.names.answers()))
+    }
+
+    /// The strongest coverage an index says of all of `root` for `key`,
+    /// where it proves it (live or checked, `Proof::proves`): a search
+    /// there considers what the index names and walks only its holes.
+    pub fn proven(&self, key: &str, root: &Path) -> Option<crate::coverage::Coverage> {
+        self.list
+            .all()
+            .iter()
+            .filter_map(|p| p.coverage(key, root))
+            .filter(|c| c.names.proves())
+            .max_by_key(|c| c.names.strength())
     }
 
     /// Every provider's candidates, once each, only those under `root`;

@@ -119,6 +119,7 @@ impl Plugin for PreviewPlugin {
         .section(skwir_core::settings::section::BOOKS));
         register_books(app);
         app.thumbnails.register(self.id(), Arc::new(Cover));
+        app.fields.register(self.id(), Arc::new(Text));
     }
 }
 
@@ -250,6 +251,80 @@ impl ThumbnailProvider for Cover {
             height: cover.height,
             rgba: cover.rgba.into(),
         }))
+    }
+}
+
+/// A book's text (`keys::TEXT`, ADR-091): its chapters as the built-in
+/// engine reads them, a part each, whichever engine shows the book (the
+/// text `MuPDF` lays out is the same). A Palm database (`.pdb`) is a book
+/// only once its bytes say so, which its name cannot: its text is not
+/// answered here.
+struct Text;
+impl skwir_core::fields::FieldProvider for Text {
+    fn id(&self) -> &'static str {
+        "books-text"
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[skwir_core::entry::keys::TEXT]
+    }
+    fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
+        key == skwir_core::entry::keys::TEXT && Format::named(Path::new(name), None).is_some()
+    }
+    fn read(
+        &self,
+        key: &str,
+        path: &Path,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::Value>> {
+        if key != skwir_core::entry::keys::TEXT {
+            return Ok(None);
+        }
+        text(
+            &Arc::new(Held::open(path, skwir_core::preview::WHOLE)?),
+            cancel,
+        )
+    }
+    /// Read from what was held, as the preview reads it (ADR-101).
+    fn read_held(
+        &self,
+        asked: &[&str],
+        held: &Arc<Held>,
+        cancel: &CancelToken,
+    ) -> Vec<anyhow::Result<Option<skwir_core::Value>>> {
+        asked
+            .iter()
+            .map(|key| {
+                if *key == skwir_core::entry::keys::TEXT {
+                    text(held, cancel)
+                } else {
+                    Ok(None)
+                }
+            })
+            .collect()
+    }
+}
+
+/// The text of the book `held`: `None` for a file that is no book.
+fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<skwir_core::Value>> {
+    let Some(format) = Format::of(held.path(), None, || Some(Arc::clone(held))) else {
+        return Ok(None);
+    };
+    match format {
+        Format::Epub => book::text(&mut epub::EpubBook::open_any_layout(held, cancel)?, cancel),
+        Format::Fb2 | Format::Fb2Zip => {
+            let book = fb2::Fb2::open(held, format == Format::Fb2Zip, cancel)?;
+            book::text(&mut fb2::Reading(&book), cancel)
+        }
+        Format::Palm => {
+            let book = mobi::Mobi::open(held, cancel)?;
+            book::text(
+                &mut mobi::Reading {
+                    book: &book,
+                    file: held,
+                },
+                cancel,
+            )
+        }
     }
 }
 
@@ -618,5 +693,89 @@ mod tests {
             ..Provider::default()
         };
         assert!(!mupdf.mupdf_reads(Format::Palm, &request.held().unwrap(), &CancelToken::new()));
+    }
+
+    /// What the text field holds of the file at `path`, read at its path
+    /// and from what was held, which must agree.
+    fn text_field(path: &Path) -> Option<String> {
+        use skwir_core::{entry::keys::TEXT, fields::FieldProvider};
+        let cancel = CancelToken::new();
+        let read = Text.read(TEXT, path, &cancel).unwrap();
+        let held = Arc::new(Held::open(path, skwir_core::preview::WHOLE).unwrap());
+        let from_held = Text
+            .read_held(&[TEXT], &held, &cancel)
+            .pop()
+            .unwrap()
+            .unwrap();
+        assert_eq!(read, from_held, "read at its path and from what was held");
+        read.map(|value| value.as_str().unwrap().to_owned())
+    }
+
+    /// A book's text is its chapters as reading mode reads them, a part
+    /// each in reading order, whatever its format; a book of no words has
+    /// none.
+    #[test]
+    fn a_book_s_text_is_its_chapters_a_part_each() {
+        use skwir_core::fields::PART;
+        let epub = text_field(&fixture("synthetic.epub")).unwrap();
+        let chapters: Vec<&str> = epub.split(PART).collect();
+        // Its spine: three chapters, a long one third, then its notes.
+        assert_eq!(chapters.len(), 5, "{epub}");
+        assert!(chapters[0].starts_with("The First Chapter\n"), "{epub}");
+        assert!(chapters[3].contains("Another needle"), "{epub}");
+        assert!(chapters[4].contains("The note's own words."), "{epub}");
+        for name in [
+            "synthetic.epub",
+            "synthetic.fb2",
+            "synthetic.fb2.zip",
+            "synthetic-calibre.fb2",
+            "synthetic.mobi",
+            "synthetic-uncompressed.mobi",
+            "synthetic-both.mobi",
+            "synthetic.azw3",
+        ] {
+            let text = text_field(&fixture(name)).expect(name);
+            assert!(text.contains("The needle is here"), "{name}: {text}");
+        }
+        let cyrillic = text_field(&fixture("synthetic-1251.fb2")).unwrap();
+        assert!(cyrillic.contains("Глава первая"), "{cyrillic}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let empty = tmp.path().join("Synthetic “empty” book.fb2");
+        std::fs::write(
+            &empty,
+            r#"<?xml version="1.0" encoding="utf-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><book-title>Synthetic</book-title></title-info></description><body><p/></body></FictionBook>"#,
+        )
+        .unwrap();
+        assert_eq!(text_field(&empty), None);
+    }
+
+    /// The plugin answers the text field for books, by their type, and
+    /// withdraws it when turned off; a Palm database, a book only by its
+    /// bytes, is left to others.
+    #[test]
+    fn the_text_field_is_the_plugin_s_while_it_is_on() {
+        use skwir_core::entry::keys::TEXT;
+        use std::ffi::OsStr;
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        app.plugins.add(Arc::new(PreviewPlugin), &app);
+        for name in ["a.epub", "a.fb2", "a.fb2.zip", "a.mobi", "a.azw3"] {
+            assert!(app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
+        }
+        for name in ["a.pdb", "a.txt", "a.zip"] {
+            assert!(!app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
+        }
+        let text = app
+            .fields
+            .get(TEXT, &fixture("synthetic.fb2"), &CancelToken::new())
+            .unwrap();
+        assert!(text.as_str().unwrap().contains("The needle is here"));
+        app.unregister_owner(ID);
+        assert!(!app.fields.ids().contains(&"books-text"));
+        assert!(!app.fields.read_by_reader(TEXT, OsStr::new("a.epub")));
     }
 }

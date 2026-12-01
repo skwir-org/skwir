@@ -36,7 +36,8 @@ skwir-mupdf-worker          skwir-mupdf          withMupdf
 #
 # What a package needs of skwir's others beside skwir-minimal, which every
 # one needs: the print helper serves Documents (printing) and Tools
-# (Smaller copies).
+# (Smaller copies). Each asks them, and a tier its packages, at its own
+# version (`packages.py pin`, ADR-041 amended 2026-12-01).
 needs skwir-documents       skwir-print
 needs skwir-tools           skwir-print
 #
@@ -52,9 +53,9 @@ tier skwir-full             skwir skwir-wasm skwir-poppler skwir-mupdf
 # that holds its files now, the first version without them, and the
 # formats that had it. Debian's and Arch's make it again, empty, depending
 # on the other, and the other breaks or conflicts with it before that
-# version: an update that removes nothing (apt's `full-upgrade` here, an
-# AUR helper's `pacman -U`) then updates it and brings the other, which
-# takes its files in the same transaction; it can be removed afterwards.
+# version: an update that removes nothing (apt's `upgrade`, an AUR
+# helper's `pacman -U`) then updates it and brings the other, which takes
+# its files in the same transaction; it can be removed afterwards.
 # Fedora's other package obsoletes it, which dnf's `upgrade` applies.
 merged skwir-djvulibre      skwir-documents      0.7.3   deb rpm
 merged skwir-mermaid        skwir-documents      0.7.3   deb rpm arch

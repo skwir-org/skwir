@@ -3849,6 +3849,12 @@ impl Shell {
     /// that Undo could not take back (deleting permanently, from anywhere:
     /// Shift+Delete, the trash's Delete, Empty Trash) asks first.
     pub fn apply_user_plan(&mut self, plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
+        // What a plugin found to do over many files is looked over first.
+        if plan.asks_review && !plan.is_empty() {
+            self.app.propose(plan);
+            cx.notify();
+            return;
+        }
         if !plan.undoable() && !plan.is_empty() {
             // What it deletes is listed under the question (`deleting.rs`).
             self.confirm_deleting(plan, window, cx);
@@ -6125,7 +6131,11 @@ impl Render for Shell {
             .on_modifiers_changed(cx.listener(Self::on_modifiers))
             // Before anything under the pointer: a popup closed by this
             // press notes it (`note_dismissed`).
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.presses += 1))
+            // A press is a sign of the user the harvest waits for (ADR-092).
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.presses += 1;
+                this.app.note_input();
+            }))
             // The mouse's side buttons, where no pane under the pointer
             // took them first.
             .on_mouse_down(
@@ -6281,7 +6291,11 @@ impl Shell {
             .capture_action(cx.listener(Self::capture_run_command))
             .on_action(cx.listener(Self::on_run_command))
             .on_modifiers_changed(cx.listener(Self::on_modifiers))
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.presses += 1))
+            // A press is a sign of the user the harvest waits for (ADR-092).
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.presses += 1;
+                this.app.note_input();
+            }))
             .relative()
             .size_full()
             .flex()

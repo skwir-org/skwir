@@ -304,6 +304,12 @@ pub mod section {
             note = "A heading of a section of the settings: the index of every file's name that searches ask (skwird's)."
         )
     });
+    pub const CONTENTS_INDEX: Section = Section::new("contents_index", || {
+        crate::words!(
+            settings_section_contents_index = "Index of contents",
+            note = "A heading of a section of the settings: the index of what files hold, which searches by content ask (ADR-089)."
+        )
+    });
     pub const SERVERS: Section = Section::new("servers", || {
         crate::words!(
             settings_section_servers = "Servers",

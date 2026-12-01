@@ -181,7 +181,7 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 | [Names indexed by skwird](#names-indexed-by-skwird) | C built 2026-10-20; skwird's client copied 2026-11-23 (ADR-050 amended); the user's choices made that day (ADR-150); A built that day (the coverage type, the names indexes' seam, plocate behind it), B too (the `skwird` plugin, checked in a window), E (Kept live, the Index page) and F (`just skwird-check`); D built (D1 the whole disk as typed, D2 sizes and times asked of an index, D3 Usage from folder totals, D4 the tags index's checks from the journal, D5 the journal through the seam; the harvest's own use waits for Phase 7); skwird's phases 1 to 3 done | — |
 | [Remote folders](#remote-folders) | A to F built and checked on Linux 2026-10-21 (ADR-077); G's list for the night of 2026-10-23 built (ADR-080 amended, ADR-084); devices listed before they are mounted 2026-10-26 (ADR-096); what is left in G | — |
 | [Colors and font from the desktop](#colors-and-font-from-the-desktop) | A to D and the fonts by role built 2026-10-19 and 20; E (macOS, Windows) and Skwir's palettes (F) built 2026-11-05; the desktop shells' colors (G) 2026-11-07 (ADR-071, ADR-073) | — |
-| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`); nothing built | ~10 weeks |
+| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`), brought up to date 2026-12-01 (the plugins `index` and `ai`, an AI group, the text a core field); steps A and B built on Linux the night of 2026-12-01 (documents' text, the harvest, the index of contents, `skwir index`, the while-closed switch, the Index page's section), C in part (the cleaners, plans to review; no `StepMark`) | D to H left |
 | [Grammars and printing](#grammars-and-printing) | G0 to G8 and P1 to P6 built 2026-10-31 to 11-01 (ADR-110, ADR-111); P7, right to left and a booklet bound on the right, 2026-11-18 | — |
 | [Smaller copies](#smaller-copies) | S1 to S6 built 2026-11-01 (ADR-112) | — |
 | [Speed and time left](#speed-and-time-left) | T1 to T5 built 2026-11-02 (ADR-113), two layers for a mount that sends after 2026-11-17 | — |
@@ -1330,7 +1330,10 @@ Ctrl+G in a dialog counting as following (CO-8), the icon grid holding
 the keyboard rather than its filter (IP-11), and skwir-remote's
 dependency on gvfs-backends, which keeps `apt upgrade` from updating
 Skwir on a Debian 13 without GVfs's backends (found in Debian's root,
-below). Checks in `docs/STATUS-LOG.md` (2026-11-30, night).
+below). Checks in `docs/STATUS-LOG.md` (2026-11-30, night). The user
+chose every recommendation on 2026-12-01 (Home Manager's
+`mutableSettings`, which they asked about, already existed), built that
+day (STATUS-LOG, 2026-12-01: the user's choices from the review).
 
 ## Review fixes since 0.7.2 (2026-11-29)
 
@@ -1621,13 +1624,9 @@ commands say it is not there yet: compiled for Windows and macOS
 2026-11-30); the views showing an icon taken away by a plugin turned off
 before the folder is read again (as every metadata provider's fields,
 until F5); the form's wait outside a server's lane read in code, never
-tried on a server (no test mounts one); the user's choices: a folder's
-own icon drawn before its place's in the views where the sidebar draws
-the place's (a drive's root with a `.directory`, a server's bookmark;
-FI-6, recommended: the place first), and JPEG taken as a folder's
-picture, which the views draw (F2-9, recommended: keep SVG and PNG);
-pictures named by path: their rasters keyed app-wide, so a window
-letting go blanks another's copy and a second equal read blinks; a
+tried on a server (no test mounts one); pictures named by path: their
+rasters keyed app-wide, so a window letting go blanks another's copy
+and a second equal read blinks; a
 window closed leaves its pictures and own icons in gpui's cache; the
 preview keeps a place's stand-in folder until the selection moves;
 `read_picture`'s pruning walks every live picture under the lock; a
@@ -1685,27 +1684,22 @@ day for this release, before the review round). Left:
 - Install… for a format GStreamer lacks, through the system's
   `gst-install-plugins-helper`: whether the isolated helper may start it
   is to be settled;
-- on Debian 13, `apt upgrade` keeps Skwir back where GVfs's backends are
-  not installed yet (KDE, a minimal system): skwir-remote depends on
-  gvfs-backends, new there, which recommends a `wsdd` Debian 13 lacks,
-  and apt's upgrade installs no package whose recommendation it cannot
-  meet (gvfs-backends recommended instead keeps it back the same way,
-  tried in the root); `full-upgrade` updates it, removing nothing
-  (README, try.sh). The user's choice: keep, Suggests with the remote
-  plugin saying what is missing, or an alternative dependency
-  (`gvfs-backends | kio-fuse`, untried);
+- on Debian 13, `apt upgrade` updates Skwir where GVfs's backends are
+  not installed (their `wsdd`, which Debian 13 lacks, held it back)
+  since skwir-remote depends on `gvfs-backends | kio-fuse | sshfs`
+  (2026-12-01, the user's choice to try it): such an update, and a
+  fresh install where kio-fuse is (KDE), comes without GVfs's
+  backends, so phones, cameras, AFP and NFS through GVfs wait for
+  them installed by hand (what the remote plugin then says of a
+  missing backend is untried);
 - the empty `skwir-djvulibre`, `skwir-mermaid` and `skwir-math` (Debian,
   Ubuntu, the AUR) dropped in a later release, once 0.7.2's users have
   updated;
-- dependencies between skwir's packages carry no version (PK-6): one
-  package updated alone mixes builds, which only each helper's `--build`
-  refusal catches; a version written by the release's step 1 is the
-  user's choice;
-- "skwir-full installs them" is said where skwir-full is installed and
-  a set still lacks a format (Fedora's `-free` sets, PK-9);
 - yay installs one layer of dependencies a `pacman -U`, so the update
-  from 0.7.2 shows pacman's file conflicts before it succeeds (paru and
-  one `pacman -U` do not).
+  from 0.7.2 shows pacman's file conflicts before it succeeds, and for
+  `skwir-bin` asks whether to remove the old one, updated whatever the
+  answer (paru and one `pacman -U` do neither; tried in Arch's root
+  2026-12-01, README says so).
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;
@@ -1739,17 +1733,14 @@ day for this release, before the review round). Left:
   save's turn (`settings::SaveTurn`, 4ac9f1fd) and the window's changes
   go back in their queue when a save just began (`SaveBusy`, 04fa0b44):
   neither seen in a window;
-- the user's choices from the review before 0.8.0: an action of the
-  FileManager-Actions format shown on files and on the background gives
-  two palette lines alike (CO-3); a read-only settings file holds later
-  plugins off in the window alone, `skwir cmd` loading them (CO-7);
-  PCManFM-Qt runs a command that names no file once per chosen file,
-  Skwir once (kept on purpose); an imported terminal action that runs a
-  file at a time is offered for one item alone;
-- the icon picker: its grid holds the keyboard, not its filter, so
-  Chinese can be typed only once Up reaches the filter and a reader
-  hears nothing typed (IP-11, the user's); a KDE scheme icon or a
-  symbolic shape drawn the first time is blank until its raster loads;
+- kept by the user's choice (2026-12-01): PCManFM-Qt runs a command
+  that names no file once per chosen file, Skwir once; an imported
+  terminal action that runs a file at a time is offered for one item
+  alone;
+- the icon picker: an input method in its filter is untried in a
+  window (the filter keeps the keyboard since 2026-12-01); a KDE
+  scheme icon or a symbolic shape drawn the first time is blank until
+  its raster loads;
   about 1 MB of symbolic icons' bytes stays after paging a whole theme
   (the views' `svg().path` needs them); Home and End in the grid are its
   own keys, not on the Keyboard page; `skwir-ui` has no gpui test
@@ -2045,6 +2036,17 @@ from `folders::program` alone (about 35 `#[allow]`s would be needed, 25
 in tests); `just prune` does not cover target/cross, whose Wine build
 is 42 GB; the tap's cask job installs the app but runs none of its
 helpers through Homebrew's link.
+
+**The full workflow's first run** (2026-12-01, on v0.8.0, run
+46611791879): `deny` refused sha2 0.11.2, yanked after the release
+(updated, 1ee74eb2); the package jobs predated the split (8dd13997).
+Left, none seen locally: on a Mac, `cli`'s settings test checks
+`ui.icon_theme`, Linux's alone; on Windows, a CSV gets no preview
+(`extended_previews`; a real registry may type `.csv` as Excel's, where
+Wine says text/csv: to check, as it would reach users); the two DjVu
+tests fail on the runner with no word said (DjVuLibre absent, djvu-rs
+answering nothing); `a11y-check` finds no session bus there; the
+AppImage checks in Docker fail on bubblewrap (`Can't mount proc`).
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
@@ -2564,8 +2566,10 @@ which keeps them itself (`xattr::native_in`), a stray `._x` another
 system left is Skwir's again, its attributes taken in by a copy (the
 review's PL-5, R2PP-2). Left: its tests on a FAT image and the Mac's
 disk (`crates/core/tests/macos_apple_double.rs`) are compiled only;
-they run in the full workflow's macOS job, not run yet, and the
-reporter has not tried the fix. An SMB share keeping attributes as
+they run in the full workflow's macOS job, whose first run (2026-12-01,
+on v0.8.0) stopped at an earlier failure before reaching them (the job
+runs every test since ad4d49d6, once pushed), and the reporter has not
+tried the fix. An SMB share keeping attributes as
 streams counts as the system's too, so a stray `._x` there is skipped
 by a folder copy (R3A-3, kept so by the user's choice): counting such a
 share native, macFUSE never, waits for a check of smbfs's fallback on a
@@ -2584,7 +2588,8 @@ system's picture of it, by its path (`system_icons::for_name`),
 compiled only; the reporter has not tried it.
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
-2026-10-26: ADR-089 to ADR-095); [Grammars and
+2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,
+what each left in its status); [Grammars and
 printing](#grammars-and-printing) (2026-10-31); skwird's steps (ADR-050); the desktop's colors on macOS and Windows (step E); Phase 5b
 on the machines (`docs/HELP-WANTED.md`, `docs/PORTING.md`, which lists
 what is still Linux's); Phase 8; what [Remote folders](#remote-folders)
@@ -4853,9 +4858,20 @@ protocol is a scheme a connector maps, or a connector.
 ADR-089 to ADR-095, accepted 2026-10-26 after a review with the user:
 the design is `docs/indexing-and-ai.md` (contracts, names, formats,
 reasons), the binding rules `docs/invariants/indexes.md` and
-`docs/invariants/models.md`. Nothing is built. It waits for Release 0.1
-as before (the user's choice, 2026-10-07); skwird's phase 1 is not a
-prerequisite: without it the harvest reconciles by the check.
+`docs/invariants/models.md`. Brought up to date 2026-12-01, the user's
+choices: the plugin that owns the harvest is `index` (was `extract`),
+the one that holds the model providers `ai` (`models` is the 3D
+plugin's id), in a ninth group, AI (ADR-153 amended), with `suggest`,
+`organize` and `agent`; `index`, `fulltext` and `semantic` in Finding
+and overview, `cleaners` in Power tools, so that switching AI off
+never turns a search off. A document's text is core's field
+(`keys::TEXT`), answered by the plugin that previews it, since plugins
+never call each other (ADR-091 amended). Built already, by ADR-150's
+arc (2026-11-23): the words of coverage (`skwir_core::coverage`), the
+hints' proof (`HintProvider::coverage`), skwird's journal through the
+names seam (its D5), queries by size and time (D2), the Index page;
+skwird recorded what this design asked of it. Without skwird the
+harvest reconciles by the check.
 
 **Goal:** searches that answer from an index where it proves it is
 current and say what they have not read; files enriched, organized and
@@ -4866,25 +4882,36 @@ plugin off.
 **Steps**, each useful alone and each ending with its measurements in
 `docs/STATUS-LOG.md`:
 
-- **A. The extract provider, and `content:` over documents** (ADR-091;
-  ADR-090's second point). The `extract` plugin as a `FieldProvider` for
-  `extract.text`, `extract.hash`, `extract.phash` and `extract.facts`,
-  read by the previews' readers under their bounds; the scan extracts a
-  document on the fly where nothing covers it; `Fields::teach` from the
-  previews and the thumbnail service; Properties' "In the index" row.
-  No index, no model. Tests: a generated PDF and an ODT found by a word
-  inside them, the scan and the preview reading alike; a special file,
-  a link's own entry, a private file and a file past `extract.max_mb`
-  never read; a failed read retried, never kept as empty; a file copied
-  reuses its facts by hash. *Done when:* the tests pass, `tags_fill_us`
-  and `just idle-pss` hold, and `extract_text_us` is measured and set.
+- **A. The text field, the `index` plugin, and `content:` over
+  documents** (ADR-091; ADR-090's second point). In core: `keys::TEXT`
+  and `keys::HASH`, a key's providers chosen by the file's type,
+  `FieldProvider::read_held` (what was held, `preview::Held`),
+  `Fields::teach`. The `index` plugin (Finding and overview) answering
+  the text of text files and PDFs (`skwir_platform::document`), the
+  hash, `index.phash` and `index.facts`; the documents, books, email
+  and djvu plugins answering the text of their own types with their
+  preview's readers; the scan extracts a document on the fly where
+  nothing covers it; `Fields::teach` from the previews, the thumbnail
+  service and the checksums plugin's BLAKE3; Properties' "In the index"
+  row. No index, no model. Tests: a generated PDF and an ODT found by a
+  word inside them, the scan and the preview reading alike; a file
+  read once for its text and its hash; a reader plugin turned off
+  leaving its files unread, never read another way; a special file, a
+  link's own entry, a private file and a file past `index.max_mb` never
+  read; a failed read retried, never kept as empty; a file copied
+  reuses its facts by hash; `plugins_toggle` and its groups' table.
+  *Done when:* the tests pass, `tags_fill_us` and `just idle-pss` hold,
+  and `extract_text_us` is measured and set.
 - **B. The harvest and the trigram index** (ADR-089, ADR-090, ADR-092).
-  Core `harvest` (scope, pace, the check, the proof words, indexers),
-  `App::last_input`, the Index page and its settings,
-  `extract.status`, `extract.build`, `extract.pause`, `extract.resume`,
-  `extract.forget`, `skwir index` and the switch that writes its
-  service manager's entry (`extract.while_closed`, ADR-087's shape); the `fulltext` plugin; hints with a proof (ADR-050's step A,
-  which skwird's provider will use too); the footer's words. Tests:
+  Core `harvest` (scope with the exclusions' Index role, pace, the
+  journal through the names seam or the check, indexers saying core's
+  proof and their counts), `App::last_input`, the Index page's
+  settings, `index.status`, `index.build`, `index.pause`,
+  `index.resume`, `index.forget`, `skwir index` and the switch that
+  writes its service manager's entry (`index.while_closed`, ADR-087's
+  shape); the `fulltext` plugin, its proof through
+  `HintProvider::coverage` (built with ADR-150); the footer's count of
+  what is not read (`RestsOn::unread`). Tests:
   each way coverage is lost (`docs/invariants/indexes.md`, "Tests");
   the bench's queries through the index and the scan compared; the
   harvest pausing within one batch of a simulated input; a private
@@ -4910,27 +4937,29 @@ plugin off.
   embed` on a bilingual synthetic set decides the static model; the
   `semantic` plugin's static tier over names and paths, `about:` and
   `like:`, Find Similar by meaning, `keys::SCORE`, `hints::scored` and
-  `hints::coverage`; then text chunks of `extract.text`. *Done when:* a
-  name search by meaning across French and English answers from a scope
-  of 100,000 names under its budget and says as of when and what is not
-  read; `static_embed_us` and `vector_search_us` are set.
-- **E. Models and the helper** (ADR-093). Core `models`; the `models`
-  plugin with the `ollama`, `installed`, `helper` and `remote` providers
-  (`system` compiled only); `skwir-infer-worker` with `--probe` and
-  `--build`, packaged as an optional helper; model packs, the catalogue,
-  `models.fetch`; the indicator, `models.log`, the Models page; the
-  dense tier of D through it. Tests: a stand-in provider on a socket of
-  the test's own; an agent's call that would leave asked first; a
-  private path refused; the helper ending after idle; a prompt built
-  from a file named like an instruction changing nothing. *Done when:*
+  `HintProvider::coverage`; then text chunks of the text field. *Done
+  when:* a name search by meaning across French and English answers
+  from a scope of 100,000 names under its budget and says as of when
+  and what is not read; `static_embed_us` and `vector_search_us` are
+  set.
+- **E. Models and the helper** (ADR-093). Core `models`; the AI group
+  (`plugin::Group::Ai`, ADR-153 amended); the `ai` plugin with the
+  `ollama`, `installed`, `helper` and `remote` providers (`system`
+  compiled only); `skwir-infer-worker` with `--probe` and `--build`, in
+  the `skwir-ai` package; model packs, the catalogue, `ai.fetch`; the
+  indicator, `ai.log`, the AI page; the dense tier of D through it.
+  Tests: a stand-in provider on a socket of the test's own; an agent's
+  call that would leave asked first; a private path refused; the helper
+  ending after idle; a prompt built from a file named like an
+  instruction changing nothing. *Done when:*
   the dense rerank improves the bench's recall and stays under a second
   for a hundred chunks on the reference machine, or is kept for what
-  was embedded, and the record says which; `just idle-pss` with `models`
+  was embedded, and the record says which; `just idle-pss` with `ai`
   on and idle equals the baseline; `just deny` and the notices are
   green.
 - **F. Pictures** (ADR-094, point 3; ADR-091, point 6). Thumbnails
   embedded by the image tower, `about:` finding pictures by words,
-  `like:` by looks, `semantic.labels`, `extract.ocr` through the OCR
+  `like:` by looks, `semantic.labels`, `index.ocr` through the OCR
   provider, off by default; `skwir-bench images`. *Done when:* a
   synthetic set of shapes, colours and rendered words is found by words
   and labelled at a measured precision, and `idle-pss` holds.
@@ -4952,7 +4981,37 @@ on a messy Downloads produces a correct, undoable plan using local
 models only; disabling every AI plugin returns idle memory to the
 baseline; the macOS and Windows providers compiled (`docs/PORTING.md`).
 
-**Status:** designed 2026-10-26; nothing built. Measured ahead: the
+**Status:** designed 2026-10-26, brought up to date 2026-12-01. Built on
+Linux the night of 2026-12-01 (STATUS-LOG, that night's entry):
+- **A, built:** `keys::TEXT` and `keys::HASH`, a key's fallback,
+  `FieldProvider::read_held`, `Fields::teach` and `set_room`; the
+  `index` plugin (text files' and PDFs' text, the hash); the documents,
+  books, email, tables and djvu plugins answering their documents'
+  text; `content:` matching a document's text. Left: Properties' "In
+  the index" row, a preview teaching the text it read, the checksums
+  plugin teaching the hash, `index.phash`, `index.facts`,
+  `extract_text_us`; documents taken by extension as their preview
+  takes them.
+- **B, built:** core's harvest (scope, pace, records, indexers, proof,
+  one run at a time across processes, the lowest priority), the Index
+  page's section (the folders indexed and their state, the background
+  setting, the room, the switch), `index.status`, `index.build`,
+  `index.pause`, `index.resume`, `index.forget`, the folders list's
+  commands, `skwir index`, the switch writing the service manager's
+  entry (the platform's `service_entry`, moved from the remote plugin),
+  the `fulltext` plugin answering `content:` with the harvest's proof,
+  a drive's one answer covering its contents; measured on the user's
+  home (2.4 M files, 10.6 GB of text: an index of 1.45 GB built in 330 s
+  warm; a rare word 0.39 s against the scan's 15.2 s; a word a tenth of
+  the files hold gives way to the walk). Left: the footer's count of
+  files not read, skwird's journal read by the harvest (every folder is
+  listed at each run), `fadvise`, `harvest_yield_ms`, `skwir-bench
+  harvest`, the idle hint where the desktop sets none (Hyprland), macOS
+  and Windows signals, cold measurements.
+- **C, in part:** the cleaners (duplicates, empty folders, stale
+  downloads), plans that ask to be reviewed (`Plan::asks_review`).
+  Left: `StepMark` and the review's checkboxes, similar pictures.
+Measured ahead: the
 trigram index (`skwir-bench trigram`, 2026-10-10; ADR-050's context has
 the numbers). Deviations from the Phase 7 plan of 2026-09-18, each
 recorded in its ADR: Tantivy dropped for trigrams (ADR-090);
