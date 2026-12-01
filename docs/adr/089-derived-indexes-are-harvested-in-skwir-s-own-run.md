@@ -9,7 +9,13 @@ helper that ends with Skwir is not a daemon). Brought up to date
 2026-12-01, the user's choice: the plugin that owns the harvest is
 `index` (was `extract`: in a file manager, extracting is unpacking an
 archive), in the group Finding and overview (ADR-153); what ADR-150
-built since is named where this record asked for it.
+built since is named where this record asked for it. Built on Linux
+2026-12-01 (`skwir_core::harvest`, the index plugin, `skwir index`, the
+switch): a run lists every folder of its scope and stats every file (the
+check's table of folders is not kept: every file is stat-ed anyway);
+skwird's journal is not read yet; without a window the pace reads
+logind's idle hint, which this machine's desktop (Hyprland) never sets,
+so there a run reads nothing; macOS and Windows compiled only.
 
 ## Context
 

@@ -4,8 +4,10 @@ What Skwir indexes beyond names, what models do on top of it, and how
 both stay light on the machine. Status: design, 2026-10-26, from a
 review with the user; brought up to date 2026-12-01 (the plugins
 `index` and `ai`, the groups, the text a core field, what ADR-150
-built); nothing of Phase 7 is built. The decisions are ADR-089 to
-ADR-095; the binding rules are [`invariants/indexes.md`](invariants/indexes.md)
+built). Steps A and B and the cleaners were built on Linux the night of
+2026-12-01; PLAN.md's Phase 7 says what each left, and the ADRs' status
+lines where what was built differs from what is written here. The
+decisions are ADR-089 to ADR-095; the binding rules are [`invariants/indexes.md`](invariants/indexes.md)
 and [`invariants/models.md`](invariants/models.md); the steps, with
 their tests and what each must measure, are PLAN.md's
 "Indexing and AI". This note is the ground an implementer starts from:

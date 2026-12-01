@@ -5,8 +5,8 @@ Read this before working on `skwir_core::models`, the `ai`, `suggest`,
 helper, or anything that puts a file's name or content in a prompt.
 Binding, like `AGENTS.md`. Reasoning: ADR-093 (providers and the
 helper), ADR-095 (suggestions and plans); the design is
-`docs/indexing-and-ai.md`. Nothing here is built yet: the rules bind
-what is built.
+`docs/indexing-and-ai.md`. Only the cleaners are built (2026-12-01);
+the rules bind what is built.
 
 - The plugins that ask a model are the AI group's (`ai`, `suggest`,
   `organize`, `agent`; ADR-153 as amended), each off by default. What
@@ -105,7 +105,8 @@ what is built.
   model; a language model only names groups or reads an instruction.
   Below `organize.threshold` a step is left out by default.
 - Cleaners trash, never delete; hard links are not duplicates
-  (`FileId`).
+  (`FileId`). What a cleaner finds is reviewed before it applies,
+  wherever it was asked from (`Plan::asks_review`).
 
 ## Tests
 

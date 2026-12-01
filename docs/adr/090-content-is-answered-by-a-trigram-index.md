@@ -5,7 +5,15 @@ Status: accepted, 2026-10-26, the user's choice
 Revises ADR-003 (Tantivy as the embedded engine) and builds on
 ADR-050's coverage (an index that proves its coverage answers).
 Brought up to date 2026-12-01: the text indexed is core's text field
-(ADR-091 as amended), and the proof is ADR-150's, built.
+(ADR-091 as amended), and the proof is ADR-150's, built. Built on Linux
+the same day (the fulltext plugin): under a root it proves, what the
+index does not read by type (pictures, sound, video, archives) is not
+searched by content, where a walk would match their bytes up to their
+first NUL; the footer's count of files not read is not built. Where an
+index names more than a tenth of its files (and more than a thousand),
+its hints answer nothing and the search walks: each file named is read
+again, which past that costs more than the walk (measured: "the", 18 %
+of 2.4 M files named, 39 s against the walk's 23 s).
 
 ## Context
 

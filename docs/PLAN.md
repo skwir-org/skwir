@@ -181,7 +181,7 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 | [Names indexed by skwird](#names-indexed-by-skwird) | C built 2026-10-20; skwird's client copied 2026-11-23 (ADR-050 amended); the user's choices made that day (ADR-150); A built that day (the coverage type, the names indexes' seam, plocate behind it), B too (the `skwird` plugin, checked in a window), E (Kept live, the Index page) and F (`just skwird-check`); D built (D1 the whole disk as typed, D2 sizes and times asked of an index, D3 Usage from folder totals, D4 the tags index's checks from the journal, D5 the journal through the seam; the harvest's own use waits for Phase 7); skwird's phases 1 to 3 done | — |
 | [Remote folders](#remote-folders) | A to F built and checked on Linux 2026-10-21 (ADR-077); G's list for the night of 2026-10-23 built (ADR-080 amended, ADR-084); devices listed before they are mounted 2026-10-26 (ADR-096); what is left in G | — |
 | [Colors and font from the desktop](#colors-and-font-from-the-desktop) | A to D and the fonts by role built 2026-10-19 and 20; E (macOS, Windows) and Skwir's palettes (F) built 2026-11-05; the desktop shells' colors (G) 2026-11-07 (ADR-071, ADR-073) | — |
-| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`), brought up to date 2026-12-01 (the plugins `index` and `ai`, an AI group, the text a core field); nothing built but what ADR-150 gave it (coverage, the journal through the names seam, the Index page) | ~10 weeks |
+| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`), brought up to date 2026-12-01 (the plugins `index` and `ai`, an AI group, the text a core field); steps A and B built on Linux the night of 2026-12-01 (documents' text, the harvest, the index of contents, `skwir index`, the while-closed switch, the Index page's section), C in part (the cleaners, plans to review; no `StepMark`) | D to H left |
 | [Grammars and printing](#grammars-and-printing) | G0 to G8 and P1 to P6 built 2026-10-31 to 11-01 (ADR-110, ADR-111); P7, right to left and a booklet bound on the right, 2026-11-18 | — |
 | [Smaller copies](#smaller-copies) | S1 to S6 built 2026-11-01 (ADR-112) | — |
 | [Speed and time left](#speed-and-time-left) | T1 to T5 built 2026-11-02 (ADR-113), two layers for a mount that sends after 2026-11-17 | — |
@@ -2584,7 +2584,8 @@ system's picture of it, by its path (`system_icons::for_name`),
 compiled only; the reporter has not tried it.
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
-2026-10-26: ADR-089 to ADR-095); [Grammars and
+2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,
+what each left in its status); [Grammars and
 printing](#grammars-and-printing) (2026-10-31); skwird's steps (ADR-050); the desktop's colors on macOS and Windows (step E); Phase 5b
 on the machines (`docs/HELP-WANTED.md`, `docs/PORTING.md`, which lists
 what is still Linux's); Phase 8; what [Remote folders](#remote-folders)
@@ -4976,8 +4977,37 @@ on a messy Downloads produces a correct, undoable plan using local
 models only; disabling every AI plugin returns idle memory to the
 baseline; the macOS and Windows providers compiled (`docs/PORTING.md`).
 
-**Status:** designed 2026-10-26, brought up to date 2026-12-01; nothing
-of Phase 7's own built. Measured ahead: the
+**Status:** designed 2026-10-26, brought up to date 2026-12-01. Built on
+Linux the night of 2026-12-01 (STATUS-LOG, that night's entry):
+- **A, built:** `keys::TEXT` and `keys::HASH`, a key's fallback,
+  `FieldProvider::read_held`, `Fields::teach` and `set_room`; the
+  `index` plugin (text files' and PDFs' text, the hash); the documents,
+  books, email, tables and djvu plugins answering their documents'
+  text; `content:` matching a document's text. Left: Properties' "In
+  the index" row, a preview teaching the text it read, the checksums
+  plugin teaching the hash, `index.phash`, `index.facts`,
+  `extract_text_us`; documents taken by extension as their preview
+  takes them.
+- **B, built:** core's harvest (scope, pace, records, indexers, proof,
+  one run at a time across processes, the lowest priority), the Index
+  page's section (the folders indexed and their state, the background
+  setting, the room, the switch), `index.status`, `index.build`,
+  `index.pause`, `index.resume`, `index.forget`, the folders list's
+  commands, `skwir index`, the switch writing the service manager's
+  entry (the platform's `service_entry`, moved from the remote plugin),
+  the `fulltext` plugin answering `content:` with the harvest's proof,
+  a drive's one answer covering its contents; measured on the user's
+  home (2.4 M files, 10.6 GB of text: an index of 1.45 GB built in 330 s
+  warm; a rare word 0.39 s against the scan's 15.2 s; a word a tenth of
+  the files hold gives way to the walk). Left: the footer's count of
+  files not read, skwird's journal read by the harvest (every folder is
+  listed at each run), `fadvise`, `harvest_yield_ms`, `skwir-bench
+  harvest`, the idle hint where the desktop sets none (Hyprland), macOS
+  and Windows signals, cold measurements.
+- **C, in part:** the cleaners (duplicates, empty folders, stale
+  downloads), plans that ask to be reviewed (`Plan::asks_review`).
+  Left: `StepMark` and the review's checkboxes, similar pictures.
+Measured ahead: the
 trigram index (`skwir-bench trigram`, 2026-10-10; ADR-050's context has
 the numbers). Deviations from the Phase 7 plan of 2026-09-18, each
 recorded in its ADR: Tantivy dropped for trigrams (ADR-090);

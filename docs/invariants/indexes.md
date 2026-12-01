@@ -6,8 +6,9 @@ Read this before working on `skwir_core::harvest`, the text field
 one asked to see. Binding, like `AGENTS.md`. Reasoning: ADR-089
 (lifetimes), ADR-090 (trigrams), ADR-091 (derived facts as fields),
 ADR-092 (scope and pace), ADR-094 (vectors); the design is
-`docs/indexing-and-ai.md`. Only the words of coverage are built
-(`skwir_core::coverage`, ADR-150); the rules bind what is built.
+`docs/indexing-and-ai.md`. Built on Linux 2026-12-01: the harvest, the
+text field and its readers, the index and fulltext plugins; not yet
+`semantic`. The rules bind what is built.
 
 ## Every index is an accelerator
 
@@ -47,7 +48,16 @@ ADR-092 (scope and pace), ADR-094 (vectors); the design is
 - A failed read is unread, counted with its reason, retried at the next
   reconcile; never an empty answer, never evidence of absence.
 - The scan is the correctness reference for `content:`; a test runs the
-  bench's queries through the index and the scan and compares.
+  bench's queries through the index and the scan and compares. Each file
+  an index of contents names is matched by the search itself.
+- As built, one known gap: under a root an index of contents proves, a
+  file the index does not read by type (a picture, sound, video, an
+  archive) is not searched by content, where the walk would match its
+  bytes up to its first NUL, which such files hold early.
+- An index a run's record was not read for (registered since, or one
+  that no longer holds what it was handed, `Indexer::holds`) makes the
+  run read every file of the root again: the record keeps the indexes
+  its files were handed to.
 
 ## Scope
 
@@ -126,6 +136,8 @@ ADR-092 (scope and pace), ADR-094 (vectors); the design is
   next time, device and inode compared); then every file in scope is
   stat-ed and re-read where its version moved. Where change times do
   not tell (`filesystem::change_times_tell`), every folder is listed.
+  As built, every folder is listed at each run (no table of folders is
+  kept), and skwird's journal is not read yet.
 - Skwir's own plans tell the indexers what they changed
   (`Executor::observe`): renames and moves re-key, trashing forgets,
   writes re-read.

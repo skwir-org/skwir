@@ -319,8 +319,10 @@ then counted them known, so they stayed on. The switch's own words say
 ### 2026-12-01: a group for models, AI (designed)
 
 On the user's choice while the indexing and AI design was brought up to
-date (ADR-089 to ADR-095). Not built: Phase 7 adds each plugin to its
-group as it builds it.
+date (ADR-089 to ADR-095). Phase 7 adds each plugin to its group as it
+builds it: the same night, `index` and `fulltext` in Finding and
+overview, `cleaners` in Power tools; the AI group waits for its first
+plugin (`ai`, step E).
 
 - **A ninth group, AI** (`ai`): "Ask models to suggest tags and
   descriptions, sort files into folders and read searches in your own

@@ -7,7 +7,12 @@ are `docs/invariants/indexes.md`. Amended 2026-11-08 (below: the
 folders left out by name are ADR-125's); brought up to date 2026-12-01:
 the settings are the `index` plugin's (was `extract`), on the Index
 page ADR-150 made, and the largest file read is the previews' quick
-bound.
+bound. Built on Linux the same day: the scope, the pace (input, load,
+battery, memory pressure; macOS and Windows read none of the machine's
+signals yet), Off by default, the room of the text and of the index,
+the runs' threads at the lowest priority; a drive's one answer covering
+its contents (the user's choice). Not built: `posix_fadvise`, the
+budget `harvest_yield_ms`.
 
 ## Context
 

@@ -7,7 +7,14 @@ status line names it. Brought up to date 2026-12-01, the user's choice:
 the text is a field of core's that each reader answers for its own
 types (plugins never call each other, and the documents plugin's
 readers are its own), read from what the harvest held once (ADR-101);
-the plugin is `index` (was `extract`).
+the plugin is `index` (was `extract`). Built on Linux the same day:
+`keys::TEXT` and `keys::HASH`, a key's fallback, `read_held`,
+`Fields::teach` and `set_room`; the index plugin's text of text files
+and PDFs and its hash; the documents, books, email, tables and djvu
+plugins' texts. Not built: a preview teaching the text it read (each
+holds one part at a time), the checksums plugin teaching the hash,
+`index.phash`, `index.ocr`, `index.transcript`, `index.facts`; a reader
+takes files by type where its preview did (documents by extension).
 
 ## Context
 

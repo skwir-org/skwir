@@ -6,7 +6,11 @@ ADR-000's principle 6 (AI output is a suggestion until a human confirms)
 and extends the review (`docs/invariants/operations.md`). Brought up to
 date 2026-12-01: `suggest`, `organize` and `agent` are in the AI group
 (ADR-093 as amended), the cleaners in Power tools; the hashes are
-ADR-091's as amended; Narrow by is Quick filters (ADR-107).
+ADR-091's as amended; Narrow by is Quick filters (ADR-107). Point 7
+built on Linux the same night (the cleaners: duplicates, empty folders, stale
+downloads, plans that ask to be reviewed, `Plan::asks_review`); not
+built: `StepMark` and the review's checkboxes (point 3), similar
+pictures (no perceptual hash yet), points 1, 2, 4 to 6.
 
 ## Context
 

@@ -26098,3 +26098,93 @@ nothing of Phase 7 is built.
   (version control, environments, build output and toolchains kept from
   it), the free ids `index.*` and the cache namespace `index`, skwird's
   plan (question 4, the journal, its step D).
+
+## 2026-12-01, night: Phase 7's steps A and B, and the cleaners (ADR-089 to ADR-095)
+
+On the user's asking before sleeping, autonomously, with their answers:
+steps A and B, then C if time; a drive's one question covering its
+contents; measurements on their whole home with only Skwir reading the
+files; up to three helpers; drafts of the translations at the end. Built
+in 3153d4a5..d86fe190 (19 commits, not pushed), with four helper agents
+(the readers' text, the platform's service entry, the trigram library,
+the cleaners) and one for the translations; the integrator committed.
+
+- **A, documents' text** (ADR-091): core's `keys::TEXT` (parts by form
+  feeds, bounded at 2 MiB) and `keys::HASH`; a key's providers chosen
+  by `accepts`, a fallback answering only where no reader takes the
+  file; `FieldProvider::read_held` and `Fields::get_all_held` (one read
+  for every key), `Fields::teach`, `Fields::set_room` (the text kept
+  apart, 128 MiB until the index plugin sets it). The `index` plugin
+  answers a text file's bytes (the fallback), a PDF's text layer through
+  the platform's helpers, a file's BLAKE3; documents (Word and
+  OpenDocument by Skwir's readers, the rest by Pandoc), books (EPUB,
+  FB2, MOBI, AZW3), email, tables (Excel workbooks) and djvu answer
+  their own. `content:` matches a document's text where a reader gives
+  it, its bytes elsewhere.
+- **B, the harvest and the index of contents** (ADR-089, 090, 092):
+  core's `harvest` (an `Indexer` registry, a `Run` walking each root through
+  core's folder seam, a record per root of what was read, batches of 64
+  files or 32 MB, the `Pace` asked before each, unread files counted and
+  read again, proof in core's words, one run at a time across processes,
+  the record keeping the indexes it fed so one that came since or lost
+  its files is handed every file); `App::note_input` stamped by the
+  window; the `index` plugin's settings, runs and commands, the Index
+  page's section (the folders indexed with their state, Add Folder… and
+  Remove), `skwir index` with logind's idle hint, the switch "Also while
+  Skwir is closed" on the platform's `service_entry` (moved from the
+  remote plugin, a periodic schedule added); the `fulltext` plugin (the
+  trigram library made persistent: segments with hashes, tombstones,
+  renames, merges; an indexer and the hints of `content`); the query
+  plugin answering a `content:` search from a proven index, its holes
+  walked; a drive's one answer handed to the harvest by skwird's plugin;
+  the harvest's threads at the lowest priority.
+- **C, in part** (ADR-095, 7): the `cleaners` plugin (duplicates by
+  hash, hard links apart; empty folders; stale downloads), its plans asking to
+  be reviewed (`Plan::asks_review`), which the window proposes.
+- **Checked:**
+  - Each crate's tests through nextest and clippy with `-D warnings`:
+    - core's fields (19) and harvest (6);
+    - query (174), index (5), fulltext (16), cleaners (11);
+    - the readers' five crates (133);
+    - the platform's service entry (10), the remote's login tests (20)
+      and `remote_login.rs`;
+    - skwird's drive tests (11).
+  - `crates/skwir/tests/contents_index.rs`: an indexed folder searched
+    by content, before and after Index Now, the answer the walk's, its
+    hole walked, a file changed found once read again.
+  - The plugins' toggle test with the three new plugins in its groups'
+    table.
+  - In a window (Xvfb :92, debug build, French, every XDG folder its
+    own): the Index page's section, Index Now from the palette, the row
+    "checked … 2 files read, 0 not", a `content:` search's footer "index
+    vérifié : Aujourd'hui à 05:51".
+- **Measured** on the user's home (`skwir-bench trigram ~ --warm-only
+  --runs 1`, release, Skwir's code alone reading the files, counts and
+  extensions only):
+  - 2,366,697 files walked, 1,220,978 with text, 10.6 GB of text.
+  - The index: 1.45 GB (13.7 %), 311 segments, built in 330 s (111 s
+    reading, 214 s indexing), the bench's peak 3.3 GB.
+  - Queries (the index's answer read again to match, against the scan):
+    a rare word 0.39 s against 15.2 s, `été` 0.11 s against 24.1 s,
+    regexes with literals 5.0 to 5.4 s against 13.6 to 16.9 s, `error`
+    6.9 s against 17.1 s, `the` 39 s against 23 s.
+  - Hence `fulltext`'s hints give way to the walk past a tenth of the
+    index's files.
+  - The scan alone is 2 to 3 times faster than on 2026-10-10 (ADR-125's
+    exclusions). The bench's index includes the tool stores the search
+    leaves out, so its answers name more files than the scan's; 7 files
+    changed during the build were missing.
+- **Not done or not checked** (PLAN.md's status lists them):
+  - The footer's count of files not read.
+  - skwird's journal read by the harvest.
+  - `fadvise`; `harvest_yield_ms`; `skwir-bench harvest`.
+  - `StepMark` and the review's checkboxes; similar pictures.
+  - Properties' "In the index"; previews teaching the text they read.
+  - `skwir index` reads nothing on this desktop, whose idle hint is
+    never set (read with busctl).
+  - The switch flipping back when the manager fails is not tested.
+  - macOS and Windows: `just check-cross` passed at 06:13 (clippy,
+    `-D warnings`: Windows the whole workspace, macOS all but the window
+    and the binary, as the recipe lints it); nothing run there, no Wine
+    run.
+  - `release-check` not run.

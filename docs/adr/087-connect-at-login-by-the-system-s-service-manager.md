@@ -2,7 +2,8 @@
 
 Status: accepted, 2026-10-24. Builds on ADR-077 (a remote folder is a
 mount an installed tool makes) and ADR-086; keeps ADR-000's third
-principle (no daemon).
+principle (no daemon). Amended 2026-12-01 (below): the entry is the
+platform's, for the index too.
 
 ## Context
 
@@ -92,3 +93,15 @@ of their own manager.
   which forgets it once no task is there. The task's file and its remote
   control are tried (under Wine, with rclone's own Windows release); no
   Task Scheduler ran the task and no WinFsp mounted it.
+- 2026-12-01: what writes the entry for the user's manager moved to the
+  platform (`skwir_platform::service_entry`), so that the index plugin
+  writes its own (ADR-089, 3): an entry described by data (a kind and an
+  id, its program and arguments apart), installed (checked first,
+  nothing left set up where a step fails), uninstalled (stopped before
+  its files go), and a second schedule, `Periodic`: a oneshot service
+  and a timer (`OnActiveSec`, not `OnStartupSec`, which runs at once for
+  a timer turned on mid-session), a launch agent's `StartInterval` (no
+  first delay: launchd has none), a logon trigger with a delay plus a
+  time trigger repeating (a logon trigger's own repetition begins only
+  at the next logon). The remote writes every file as before but the
+  plist's and the task's comments, which name it.
