@@ -522,6 +522,15 @@ pub struct App {
     /// Indexes of names a search asks whether they cover its root, and
     /// how far (ADR-150): skwird's, plocate's.
     pub names: Arc<crate::names::NameIndexes>,
+    /// The indexes of what files hold, fed by the harvest, and what each
+    /// root's runs found (ADR-089).
+    pub harvest: Arc<crate::harvest::Harvest>,
+    /// When the user last pressed a key, a button or the wheel in a
+    /// window, in milliseconds from the program's start; 0 before any:
+    /// the harvest's pace reads it (ADR-092, 2).
+    last_input: std::sync::atomic::AtomicU64,
+    /// Where those milliseconds count from.
+    started: std::time::Instant,
     /// Where files' notes are kept, and how each place is read and
     /// written (ADR-027).
     pub notes: Arc<crate::notes::NoteStores>,
@@ -678,6 +687,9 @@ impl App {
             vcs: Arc::new(crate::vcs::StatesProviders::gated(Arc::clone(&gate))),
             hints: Arc::new(crate::hints::Hints::gated(Arc::clone(&gate))),
             names: Arc::new(crate::names::NameIndexes::gated(Arc::clone(&gate))),
+            harvest: Arc::new(crate::harvest::Harvest::gated(Arc::clone(&gate))),
+            last_input: std::sync::atomic::AtomicU64::new(0),
+            started: std::time::Instant::now(),
             notes: Arc::new(crate::notes::NoteStores::default()),
             companions: Arc::new(crate::companions::Companions::gated(Arc::clone(&gate))),
             transfers: Arc::default(),
@@ -1155,6 +1167,7 @@ impl App {
         self.vcs.unregister_owner(owner);
         self.hints.unregister_owner(owner);
         self.names.unregister_owner(owner);
+        self.harvest.unregister_owner(owner);
         self.notes.unregister_owner(owner);
         for key in self.notes.take_declared(owner) {
             self.settings.undeclare(&key);
@@ -3711,6 +3724,33 @@ impl App {
     /// Whether anyone still waits for the answer to `id`.
     pub fn awaited(&self, id: u64) -> bool {
         self.answers.lock().contains_key(&id)
+    }
+
+    /// The user pressed a key, a button or the wheel in a window: one
+    /// store, from the window's handler, nothing else (ADR-092, 2).
+    pub fn note_input(&self) {
+        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.last_input
+            .store(now.max(1), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// How long since the user last used a window of this program; `None`
+    /// before they did.
+    pub fn since_input(&self) -> Option<std::time::Duration> {
+        let at = self.last_input.load(std::sync::atomic::Ordering::Relaxed);
+        (at != 0).then(|| {
+            let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            std::time::Duration::from_millis(now.saturating_sub(at))
+        })
+    }
+
+    /// What the exclusions keep from the index (`exclusions::Role::Index`,
+    /// ADR-125), with what a walk always leaves out: what the harvest's
+    /// scope reads, taken when a run starts.
+    pub fn left_out_of_index(&self) -> Arc<crate::walks::LeftOut> {
+        Arc::new(crate::walks::LeftOut::ruled(
+            self.catalog().rule(crate::exclusions::Role::Index),
+        ))
     }
 
     /// The folders whose files never leave this machine, as the settings

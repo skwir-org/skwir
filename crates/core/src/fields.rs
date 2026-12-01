@@ -452,10 +452,23 @@ impl Fields {
         identity: Identity,
         cancel: &CancelToken,
     ) -> Vec<Option<Value>> {
-        self.answer(keys, held.path(), Some(identity), Some(held), cancel)
+        self.answer_all_held(keys, held, identity, cancel)
             .into_iter()
             .map(Option::flatten)
             .collect()
+    }
+
+    /// [`Fields::get_all_held`], telling an answer from none as
+    /// [`Fields::answer_all`] does: the harvest counts a file whose read
+    /// failed as unread, to be read again, never as one with no text.
+    pub fn answer_all_held(
+        &self,
+        keys: &[&str],
+        held: &Arc<Held>,
+        identity: Identity,
+        cancel: &CancelToken,
+    ) -> Vec<Option<Option<Value>>> {
+        self.answer(keys, held.path(), Some(identity), Some(held), cancel)
     }
 
     /// Keep `value` as the answer for `key` of the file at `path` (what is
