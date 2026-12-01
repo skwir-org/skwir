@@ -12,7 +12,8 @@ a toast that stays, as the updates question is). Built on Linux
 Windows and, but the window, macOS (`just check-cross`), run on
 neither. Amended as built the same day (below): the state's keys,
 questions that wait their turn, what a group lacks; and after its
-review, where the settings file cannot be written. Amends ADR-010
+review, where the settings file cannot be written; designed
+2026-12-01, a group for models (AI, ADR-093). Amends ADR-010
 (the Plugins page's headings) and ADR-045 (where a plugin from outside is
 listed). The helpers in packages of their own, which this asks for, are
 ADR-040's and ADR-041's amendment of the same day.
@@ -314,3 +315,22 @@ then counted them known, so they stayed on. The switch's own words say
   not; the question of rule 5 is still never asked where its answer
   could not be kept.
 
+
+### 2026-12-01: a group for models, AI (designed)
+
+On the user's choice while the indexing and AI design was brought up to
+date (ADR-089 to ADR-095). Not built: Phase 7 adds each plugin to its
+group as it builds it.
+
+- **A ninth group, AI** (`ai`): "Ask models to suggest tags and
+  descriptions, sort files into folders and read searches in your own
+  words". Its plugins are `ai` (the model providers, ADR-093), `suggest`,
+  `organize` and `agent`, each off by default: rule 3's table brings
+  the group with its switch on and none of them until ticked, so no
+  version turns a model on by itself. Its package is `skwir-ai` (rule
+  8), carrying `skwir-infer-worker`.
+- **What finds files is not AI:** `index` and `fulltext` join Finding
+  and overview, on by default and reading nothing of their own until
+  indexing is turned on (ADR-092, 4); `semantic` joins it off by default, its first
+  tier needing no provider (ADR-094); `cleaners` joins Power tools.
+  Switching AI off never turns a search off.

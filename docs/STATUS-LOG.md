@@ -26050,3 +26050,51 @@ the AUR and this record by the agent, on their asking.
   three. An update of 0.7.2's `skwir-bin`, one package then, to the
   fourteen is tried by no AUR helper yet (the Arch root installs the
   `skwir` base's packages).
+
+## 2026-12-01: indexing and AI, the design brought up to date (ADR-089 to ADR-095)
+
+On the user's asking where indexing and full-text search stood, the
+design of 2026-10-26 was read against what was built since, and brought
+up to date before any code, with the user's choices. Documents only:
+nothing of Phase 7 is built.
+
+- **Found:** the plugin id `models`, which the design gave the model
+  providers, is the 3D models plugin's (since 2026-10-13, before the
+  design). The design had the `extract` plugin read office files
+  "through the documents plugin's readers", which plugins may not call.
+  It defined its own proof and coverage where ADR-150 has since built
+  core's (`skwir_core::coverage`, `HintProvider::coverage`), and named
+  `extract.exclude`, which ADR-125's Index role replaced. Its largest
+  file read (32 MB) was over what a quick preview holds whole
+  (`preview::WHOLE`, 16 MiB, ADR-101). It predated plugin groups
+  (ADR-153), messages (ADR-139) and update notices as a use of the
+  network (ADR-142).
+- **The user's choices:** the plugin that holds the model providers is
+  `ai`; what indexes and searches is not AI. So the harvest's owner is
+  `index` (was `extract`, which in a file manager means unpacking an
+  archive, `archive.extract`), in Finding and overview with `fulltext`
+  and `semantic`; `cleaners` in Power tools; a ninth group, AI, holds
+  `ai`, `suggest`, `organize` and `agent`, each off by default, its
+  package `skwir-ai` carrying `skwir-infer-worker` (ADR-153 amended).
+  Switching AI off never turns a search off.
+- **The text a core field:** `keys::TEXT`, answered by the plugin that
+  previews a document, for its own types (`index` for text files and
+  PDFs through `skwir_platform::document`; documents, books, email,
+  djvu for theirs); a key's providers chosen by type; the file read
+  once into a `preview::Held` and every provider reading that
+  (`FieldProvider::read_held`); `keys::HASH` core's too, which the
+  checksums plugin teaches. `index.max_mb` is 16, the quick bound.
+- **Changed:** ADR-089 to ADR-095 (status lines say what was brought up
+  to date), ADR-153's amendment for the AI group, the ADR index's rows,
+  `docs/indexing-and-ai.md` (what exists, the harvest's contract on
+  core's coverage, the core additions still to build, the plugins by
+  group, the `index` and `ai` sections, what skwird took in),
+  `docs/invariants/indexes.md` and `models.md`, PLAN.md's Phase 7 (no
+  longer waiting for Release 0.1; steps A, B and E as amended).
+- **Checked:** every name the edits rely on, in the source: `Fields`
+  taking several providers of a key (`fields.rs`, the first that
+  accepts), the PDF reader in `skwir_platform`, `preview::WHOLE`,
+  `inspection::limits`, the exclusions' `index` role in `builtin.toml`
+  (version control, environments, build output and toolchains kept from
+  it), the free ids `index.*` and the cache namespace `index`, skwird's
+  plan (question 4, the journal, its step D).

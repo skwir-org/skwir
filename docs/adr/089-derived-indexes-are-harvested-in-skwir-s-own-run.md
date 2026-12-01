@@ -5,7 +5,11 @@ closed turned on in Settings (point 3); from the design review recorded
 in `docs/indexing-and-ai.md`. Not built. Amends ADR-050 (skwird's open
 question 4 is answered: no content in skwird; its journal feeds Skwir's
 derived indexes) and keeps ADR-000's principle 3 as ADR-050 read it (a
-helper that ends with Skwir is not a daemon).
+helper that ends with Skwir is not a daemon). Brought up to date
+2026-12-01, the user's choice: the plugin that owns the harvest is
+`index` (was `extract`: in a file manager, extracting is unpacking an
+archive), in the group Finding and overview (ADR-153); what ADR-150
+built since is named where this record asked for it.
 
 ## Context
 
@@ -36,8 +40,11 @@ helper that ends with Skwir is not a daemon).
    facts never enter it. What Skwir's indexes take from skwird is its
    enumeration (a query by kinds, size and time under a root, no walk)
    and its journal (`changes {root, since}`), which keeps them current
-   where skwird covers a root live. Its session records question 4
-   answered and moves the journal earlier in its plan.
+   where skwird covers a root live. Its session recorded both on
+   2026-11-23 (its `docs/DESIGN.md`, open question 4; its plan's step D,
+   `changes` live from phase 2), and Skwir's names seam carries the
+   journal since ADR-150 (`names::Session::changes`, a `names::Mark`
+   kept, `Journal::complete`).
 2. **Derived indexes are per user, in the user's deletable cache, built
    by the harvest in Skwir's own run.** `skwir_core::harvest` runs one
    lane at `Priority::Background` in the window's process, and the
@@ -46,10 +53,10 @@ helper that ends with Skwir is not a daemon).
    Skwir's, nothing as root, nothing reading another user's files.
 3. **Indexing while Skwir is closed is the system's service manager's,
    turned on in Settings.** A switch on the Index page, "Also while
-   Skwir is closed" (`extract.while_closed`, essential: it changes what
+   Skwir is closed" (`index.while_closed`, essential: it changes what
    the system runs), writes an entry for the user's own manager, as
    ADR-087's Connect at Login does: a systemd user service and its
-   timer, a launch agent, a Task Scheduler task. The extract plugin
+   timer, a launch agent, a Task Scheduler task. The index plugin
    applies the switch on a worker (`on_settings_changed`); where the
    manager fails, the switch goes back off with the reason on its row,
    as ADR-087's entry is taken back. Turned off, the entry is stopped,
@@ -68,7 +75,7 @@ helper that ends with Skwir is not a daemon).
    built), the system's idle time on macOS and Windows. A desktop that
    gives none leaves the run reading nothing, and the Index page says
    why beside the switch. One harvest runs at a time for a user (a lock
-   in the cache's `extract` namespace); a windowless run that finds a
+   in the cache's `index` namespace); a windowless run that finds a
    window of Skwir open ends after its batch and leaves the harvest to
    the window and its setting. Tests never touch the user's manager
    (ADR-087's harness: `systemd-analyze verify` in folders of the
@@ -96,8 +103,8 @@ helper that ends with Skwir is not a daemon).
 - Without skwird, a session's first reconcile stats the scope while the
   user is idle: a fraction of a second warm for the XDG folders; the
   cold cost needs root to measure and is recorded when it is.
-- skwird's `docs/DESIGN.md` and `docs/PLAN.md` take in question 4's
-  answer and the journal's new place (its own session's work;
-  `docs/indexing-and-ai.md`, last section).
+- skwird's `docs/DESIGN.md` and `docs/PLAN.md` took in question 4's
+  answer and the journal's new place on 2026-11-23 (its own session's
+  work; `docs/indexing-and-ai.md`, last section).
 - A content daemon is a door closed; opening it again needs an ADR with
   a per-asker story for content.

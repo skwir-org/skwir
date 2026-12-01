@@ -3,7 +3,10 @@
 Status: accepted, 2026-10-26, the user's choice
 (`docs/indexing-and-ai.md`). Not built. Applies
 ADR-000's principle 6 (AI output is a suggestion until a human confirms)
-and extends the review (`docs/invariants/operations.md`).
+and extends the review (`docs/invariants/operations.md`). Brought up to
+date 2026-12-01: `suggest`, `organize` and `agent` are in the AI group
+(ADR-093 as amended), the cleaners in Power tools; the hashes are
+ADR-091's as amended; Narrow by is Quick filters (ADR-107).
 
 ## Context
 
@@ -50,7 +53,7 @@ and extends the review (`docs/invariants/operations.md`).
    groups:** `organize.propose {root, groups?}` clusters the root's
    vectors, names each group without a model (common name tokens,
    kinds, tags) or with the chat provider (two to four words from its
-   names and snippets), shows the groups first as a Narrow by facet,
+   names and snippets), shows the groups first as a Quick filters facet,
    and proposes `mkdir` and `move` steps. **Without moving:**
    `organize.tags {root}` offers the same groups as tag suggestions.
 5. **Natural language in the address:** `query.ask {text, root?, pane?}`
@@ -65,10 +68,11 @@ and extends the review (`docs/invariants/operations.md`).
    are proposed, its answers redacted, its acting commands asked; it
    never applies. It comes last; the flows above cover most of what it
    would do, and an external agent over MCP already has every tool.
-7. **Cleaners are deterministic plans:** duplicates by `extract.hash`
+7. **Cleaners are deterministic plans:** duplicates by `keys::HASH`
    (hard links told apart by `FileId`), similar pictures by
-   `extract.phash`, empty folders, stale downloads (trashed, never
-   deleted). No model.
+   `index.phash`, empty folders, stale downloads (trashed, never
+   deleted). No model: the `cleaners` plugin is in Power tools, on by
+   default, reading nothing until asked.
 
 ## Consequences
 
@@ -77,14 +81,14 @@ and extends the review (`docs/invariants/operations.md`).
   operations invariants record that a marked step left out is not a
   failure.
 - `organize.threshold` and `suggest.unasked` settings; Properties'
-  "Suggested" rows; the Groups facet in Narrow by; the `suggested:`
-  term.
+  "Suggested" rows; the Groups facet in Quick filters; the
+  `suggested:` term.
 - Tests: a plan of suggestions applied then undone restores each
   store's exact bytes; a step left out is not applied and not in the
   undo; `organize.into` on a synthetic tree places by the folder's
   files, says why, and marks the unsure; `query.ask` without a provider
-  yields pills the parser reads back; an agent's `models.chat` through
-  a remote provider is asked first; nothing private reaches a prompt.
+  yields pills the parser reads back; an agent's `ai.chat` through a
+  remote provider is asked first; nothing private reaches a prompt.
 - Each flow's need of the models by task is listed in
   `docs/indexing-and-ai.md`; a flow degrades to its deterministic form
   when a task has no provider, and says so.

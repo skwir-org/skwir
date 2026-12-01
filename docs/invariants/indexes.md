@@ -1,12 +1,13 @@
-# Index invariants: the harvest, extract, fulltext, semantic
+# Index invariants: the harvest, the text field, the index plugins
 
-Read this before working on `skwir_core::harvest`, the `extract`,
-`fulltext` or `semantic` plugins, the hints' coverage, or anything that
-reads files no one asked to see. Binding, like `AGENTS.md`. Reasoning:
-ADR-089 (lifetimes), ADR-090 (trigrams), ADR-091 (the extract provider),
+Read this before working on `skwir_core::harvest`, the text field
+(`keys::TEXT`) or a provider of it, the `index`, `fulltext` or
+`semantic` plugins, the hints' coverage, or anything that reads files no
+one asked to see. Binding, like `AGENTS.md`. Reasoning: ADR-089
+(lifetimes), ADR-090 (trigrams), ADR-091 (derived facts as fields),
 ADR-092 (scope and pace), ADR-094 (vectors); the design is
-`docs/indexing-and-ai.md`. Nothing here is built yet: the rules bind
-what is built.
+`docs/indexing-and-ai.md`. Only the words of coverage are built
+(`skwir_core::coverage`, ADR-150); the rules bind what is built.
 
 ## Every index is an accelerator
 
@@ -50,36 +51,42 @@ what is built.
 
 ## Scope
 
-- Only roots the user set (`extract.roots`, the XDG user folders by
+- Only roots the user set (`index.roots`, the XDG user folders by
   default) and never the home folder itself; the exclusions kept from
-  the index (`exclusions::Role::Index`, ADR-125: what `extract.exclude`
-  was, edited on the Exclusions page), and its own markers (`.noindex`,
-  `.nomedia`, `.trackerignore`) beside `CACHEDIR.TAG`; hidden entries
-  off; a mount of another device not entered unless the root is on it.
+  the index (`exclusions::Role::Index`, ADR-125, edited on the
+  Exclusions page), and its own markers (`.noindex`, `.nomedia`,
+  `.trackerignore`) beside `CACHEDIR.TAG`; hidden entries off; a mount
+  of another device not entered unless the root is on it.
 - A private folder is never entered, never read, never indexed, never
   named to a helper: `Scope::enters` asks `Privacy` before a folder, on a
   worker.
 - A remote is never read unasked (`docs/invariants/remote.md`); a
   removable volume is asked once per volume, and the answer kept by its
   UUID.
-- A file past `extract.max_mb`, a special file or a link's own entry is
-  not read; a link's target is read under its own name only.
+- A file past `index.max_mb` (the previews' quick bound,
+  `preview::WHOLE`), a special file or a link's own entry is not read; a
+  link's target is read under its own name only.
 
 ## One read per file
 
 - A derived fact is a field (`FieldProvider`, ADR-023): the harvest asks
   `Fields::get_all` for the union of the indexers' keys, so a file is
   read once per version for every index; an index never opens a file.
-- The readers are the previews' (`preview::is_office`, `shown_as_pages`,
-  the reader helpers, Pandoc), under the previews' quick bounds; a
-  picture is read from the thumbnail service, never the original; sound
-  from the media helper's PCM. What the index holds is what the preview
-  shows.
+- The harvest holds what it read of a file (`preview::Held`, ADR-101)
+  and every provider it asks reads that (`FieldProvider::read_held`),
+  never the path again: a document's text and its hash are one read.
+- A document's text is core's field (`keys::TEXT`), answered by the
+  plugin that previews the document, for its own types, with the
+  preview's reader under the previews' quick bounds; a key's providers
+  are chosen by the file's type, never by an extension list. A picture
+  is read from the thumbnail service, never the original; sound from the
+  media helper's PCM. What the index holds is what the preview shows.
 - Two keys: identity and version, as every field; and the content hash
-  (`extract/by-hash`), computed in the same read when the file was read
+  (`index/by-hash`), computed in the same read when the file was held
   whole, so a file met under another identity is not read again.
 - A preview or a thumbnail that already has a fact teaches it
-  (`Fields::teach`); a plugin never depends on `extract` for it.
+  (`Fields::teach`); a plugin never depends on `index` for it, nor
+  `index` on a reader plugin: they meet at core's keys.
 
 ## Pace
 
@@ -92,18 +99,19 @@ what is built.
   32 MB. The pause after input is a budget (`harvest_yield_ms`).
 - `posix_fadvise(DONTNEED)` after extracting a file over a megabyte;
   one file at a time on a rotational drive; one inference at a time.
-- `extract.background` is Off by default. Each index has a cap
+- `index.background` is Off by default. Each index has a cap
   (`<id>.mb`) and says when it stopped learning.
 - Without a window (`skwir index`), the session's idle signal stands for
   `App::last_input`; a desktop that gives none leaves the run reading
   nothing, and the Index page says so. One harvest runs at a time for a
-  user (a lock in the `extract` namespace); a windowless run ends after
+  user (a lock in the `index` namespace); a windowless run ends after
   its batch when a window opens.
-- The service manager's entry is the switch's (`extract.while_closed`):
+- The service manager's entry is the switch's (`index.while_closed`):
   written and removed by it alone, stopped before it is removed, removed
   with the plugin, taken back when the manager fails. Tests never touch
   the user's manager.
-- `just idle-pss` with every AI plugin on and idle equals the baseline.
+- `just idle-pss` with the indexes' plugins and the AI group's on and
+  idle equals the baseline.
 
 ## Freshness
 
@@ -130,7 +138,7 @@ what is built.
   queries planned from the regex's HIR (`crates/bench/src/trigram.rs`
   is the reference).
 - Vector segments: per root and model; a file table, a chunk table with
-  byte ranges into `extract.text`, int8 vectors with a scale each,
+  byte ranges into the text field, int8 vectors with a scale each,
   tombstones; the model's id, version and dimension in the header, so
   another model's vectors never pass for these. Brute force with SIMD;
   an approximate index only past a million vectors in a root, by

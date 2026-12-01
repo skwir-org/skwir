@@ -181,7 +181,7 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 | [Names indexed by skwird](#names-indexed-by-skwird) | C built 2026-10-20; skwird's client copied 2026-11-23 (ADR-050 amended); the user's choices made that day (ADR-150); A built that day (the coverage type, the names indexes' seam, plocate behind it), B too (the `skwird` plugin, checked in a window), E (Kept live, the Index page) and F (`just skwird-check`); D built (D1 the whole disk as typed, D2 sizes and times asked of an index, D3 Usage from folder totals, D4 the tags index's checks from the journal, D5 the journal through the seam; the harvest's own use waits for Phase 7); skwird's phases 1 to 3 done | — |
 | [Remote folders](#remote-folders) | A to F built and checked on Linux 2026-10-21 (ADR-077); G's list for the night of 2026-10-23 built (ADR-080 amended, ADR-084); devices listed before they are mounted 2026-10-26 (ADR-096); what is left in G | — |
 | [Colors and font from the desktop](#colors-and-font-from-the-desktop) | A to D and the fonts by role built 2026-10-19 and 20; E (macOS, Windows) and Skwir's palettes (F) built 2026-11-05; the desktop shells' colors (G) 2026-11-07 (ADR-071, ADR-073) | — |
-| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`); nothing built | ~10 weeks |
+| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`), brought up to date 2026-12-01 (the plugins `index` and `ai`, an AI group, the text a core field); nothing built but what ADR-150 gave it (coverage, the journal through the names seam, the Index page) | ~10 weeks |
 | [Grammars and printing](#grammars-and-printing) | G0 to G8 and P1 to P6 built 2026-10-31 to 11-01 (ADR-110, ADR-111); P7, right to left and a booklet bound on the right, 2026-11-18 | — |
 | [Smaller copies](#smaller-copies) | S1 to S6 built 2026-11-01 (ADR-112) | — |
 | [Speed and time left](#speed-and-time-left) | T1 to T5 built 2026-11-02 (ADR-113), two layers for a mount that sends after 2026-11-17 | — |
@@ -4853,9 +4853,20 @@ protocol is a scheme a connector maps, or a connector.
 ADR-089 to ADR-095, accepted 2026-10-26 after a review with the user:
 the design is `docs/indexing-and-ai.md` (contracts, names, formats,
 reasons), the binding rules `docs/invariants/indexes.md` and
-`docs/invariants/models.md`. Nothing is built. It waits for Release 0.1
-as before (the user's choice, 2026-10-07); skwird's phase 1 is not a
-prerequisite: without it the harvest reconciles by the check.
+`docs/invariants/models.md`. Brought up to date 2026-12-01, the user's
+choices: the plugin that owns the harvest is `index` (was `extract`),
+the one that holds the model providers `ai` (`models` is the 3D
+plugin's id), in a ninth group, AI (ADR-153 amended), with `suggest`,
+`organize` and `agent`; `index`, `fulltext` and `semantic` in Finding
+and overview, `cleaners` in Power tools, so that switching AI off
+never turns a search off. A document's text is core's field
+(`keys::TEXT`), answered by the plugin that previews it, since plugins
+never call each other (ADR-091 amended). Built already, by ADR-150's
+arc (2026-11-23): the words of coverage (`skwir_core::coverage`), the
+hints' proof (`HintProvider::coverage`), skwird's journal through the
+names seam (its D5), queries by size and time (D2), the Index page;
+skwird recorded what this design asked of it. Without skwird the
+harvest reconciles by the check.
 
 **Goal:** searches that answer from an index where it proves it is
 current and say what they have not read; files enriched, organized and
@@ -4866,25 +4877,36 @@ plugin off.
 **Steps**, each useful alone and each ending with its measurements in
 `docs/STATUS-LOG.md`:
 
-- **A. The extract provider, and `content:` over documents** (ADR-091;
-  ADR-090's second point). The `extract` plugin as a `FieldProvider` for
-  `extract.text`, `extract.hash`, `extract.phash` and `extract.facts`,
-  read by the previews' readers under their bounds; the scan extracts a
-  document on the fly where nothing covers it; `Fields::teach` from the
-  previews and the thumbnail service; Properties' "In the index" row.
-  No index, no model. Tests: a generated PDF and an ODT found by a word
-  inside them, the scan and the preview reading alike; a special file,
-  a link's own entry, a private file and a file past `extract.max_mb`
-  never read; a failed read retried, never kept as empty; a file copied
-  reuses its facts by hash. *Done when:* the tests pass, `tags_fill_us`
-  and `just idle-pss` hold, and `extract_text_us` is measured and set.
+- **A. The text field, the `index` plugin, and `content:` over
+  documents** (ADR-091; ADR-090's second point). In core: `keys::TEXT`
+  and `keys::HASH`, a key's providers chosen by the file's type,
+  `FieldProvider::read_held` (what was held, `preview::Held`),
+  `Fields::teach`. The `index` plugin (Finding and overview) answering
+  the text of text files and PDFs (`skwir_platform::document`), the
+  hash, `index.phash` and `index.facts`; the documents, books, email
+  and djvu plugins answering the text of their own types with their
+  preview's readers; the scan extracts a document on the fly where
+  nothing covers it; `Fields::teach` from the previews, the thumbnail
+  service and the checksums plugin's BLAKE3; Properties' "In the index"
+  row. No index, no model. Tests: a generated PDF and an ODT found by a
+  word inside them, the scan and the preview reading alike; a file
+  read once for its text and its hash; a reader plugin turned off
+  leaving its files unread, never read another way; a special file, a
+  link's own entry, a private file and a file past `index.max_mb` never
+  read; a failed read retried, never kept as empty; a file copied
+  reuses its facts by hash; `plugins_toggle` and its groups' table.
+  *Done when:* the tests pass, `tags_fill_us` and `just idle-pss` hold,
+  and `extract_text_us` is measured and set.
 - **B. The harvest and the trigram index** (ADR-089, ADR-090, ADR-092).
-  Core `harvest` (scope, pace, the check, the proof words, indexers),
-  `App::last_input`, the Index page and its settings,
-  `extract.status`, `extract.build`, `extract.pause`, `extract.resume`,
-  `extract.forget`, `skwir index` and the switch that writes its
-  service manager's entry (`extract.while_closed`, ADR-087's shape); the `fulltext` plugin; hints with a proof (ADR-050's step A,
-  which skwird's provider will use too); the footer's words. Tests:
+  Core `harvest` (scope with the exclusions' Index role, pace, the
+  journal through the names seam or the check, indexers saying core's
+  proof and their counts), `App::last_input`, the Index page's
+  settings, `index.status`, `index.build`, `index.pause`,
+  `index.resume`, `index.forget`, `skwir index` and the switch that
+  writes its service manager's entry (`index.while_closed`, ADR-087's
+  shape); the `fulltext` plugin, its proof through
+  `HintProvider::coverage` (built with ADR-150); the footer's count of
+  what is not read (`RestsOn::unread`). Tests:
   each way coverage is lost (`docs/invariants/indexes.md`, "Tests");
   the bench's queries through the index and the scan compared; the
   harvest pausing within one batch of a simulated input; a private
@@ -4910,27 +4932,29 @@ plugin off.
   embed` on a bilingual synthetic set decides the static model; the
   `semantic` plugin's static tier over names and paths, `about:` and
   `like:`, Find Similar by meaning, `keys::SCORE`, `hints::scored` and
-  `hints::coverage`; then text chunks of `extract.text`. *Done when:* a
-  name search by meaning across French and English answers from a scope
-  of 100,000 names under its budget and says as of when and what is not
-  read; `static_embed_us` and `vector_search_us` are set.
-- **E. Models and the helper** (ADR-093). Core `models`; the `models`
-  plugin with the `ollama`, `installed`, `helper` and `remote` providers
-  (`system` compiled only); `skwir-infer-worker` with `--probe` and
-  `--build`, packaged as an optional helper; model packs, the catalogue,
-  `models.fetch`; the indicator, `models.log`, the Models page; the
-  dense tier of D through it. Tests: a stand-in provider on a socket of
-  the test's own; an agent's call that would leave asked first; a
-  private path refused; the helper ending after idle; a prompt built
-  from a file named like an instruction changing nothing. *Done when:*
+  `HintProvider::coverage`; then text chunks of the text field. *Done
+  when:* a name search by meaning across French and English answers
+  from a scope of 100,000 names under its budget and says as of when
+  and what is not read; `static_embed_us` and `vector_search_us` are
+  set.
+- **E. Models and the helper** (ADR-093). Core `models`; the AI group
+  (`plugin::Group::Ai`, ADR-153 amended); the `ai` plugin with the
+  `ollama`, `installed`, `helper` and `remote` providers (`system`
+  compiled only); `skwir-infer-worker` with `--probe` and `--build`, in
+  the `skwir-ai` package; model packs, the catalogue, `ai.fetch`; the
+  indicator, `ai.log`, the AI page; the dense tier of D through it.
+  Tests: a stand-in provider on a socket of the test's own; an agent's
+  call that would leave asked first; a private path refused; the helper
+  ending after idle; a prompt built from a file named like an
+  instruction changing nothing. *Done when:*
   the dense rerank improves the bench's recall and stays under a second
   for a hundred chunks on the reference machine, or is kept for what
-  was embedded, and the record says which; `just idle-pss` with `models`
+  was embedded, and the record says which; `just idle-pss` with `ai`
   on and idle equals the baseline; `just deny` and the notices are
   green.
 - **F. Pictures** (ADR-094, point 3; ADR-091, point 6). Thumbnails
   embedded by the image tower, `about:` finding pictures by words,
-  `like:` by looks, `semantic.labels`, `extract.ocr` through the OCR
+  `like:` by looks, `semantic.labels`, `index.ocr` through the OCR
   provider, off by default; `skwir-bench images`. *Done when:* a
   synthetic set of shapes, colours and rendered words is found by words
   and labelled at a measured precision, and `idle-pss` holds.
@@ -4952,7 +4976,8 @@ on a messy Downloads produces a correct, undoable plan using local
 models only; disabling every AI plugin returns idle memory to the
 baseline; the macOS and Windows providers compiled (`docs/PORTING.md`).
 
-**Status:** designed 2026-10-26; nothing built. Measured ahead: the
+**Status:** designed 2026-10-26, brought up to date 2026-12-01; nothing
+of Phase 7's own built. Measured ahead: the
 trigram index (`skwir-bench trigram`, 2026-10-10; ADR-050's context has
 the numbers). Deviations from the Phase 7 plan of 2026-09-18, each
 recorded in its ADR: Tantivy dropped for trigrams (ADR-090);

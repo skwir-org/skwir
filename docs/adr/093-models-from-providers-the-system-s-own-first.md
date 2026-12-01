@@ -4,7 +4,10 @@ Status: accepted, 2026-10-26, the user's choice
 (`docs/indexing-and-ai.md`). Not built.
 Applies ADR-044 (model providers are code from outside: same rules) and
 amends ADR-020's rule that only `map-tiles` makes requests, for one act
-of the user's: fetching a model pack.
+of the user's: fetching a model pack. Brought up to date 2026-12-01, the
+user's choice: the plugin is `ai` (`models` is the 3D models plugin's id
+since 2026-10-13), in a group of its own, AI (amends ADR-153); the core
+module keeps its name, `skwir_core::models`.
 
 ## Context
 
@@ -34,7 +37,7 @@ of the user's: fetching a model pack.
 
 1. **`skwir_core::models`:** tasks (`TextEmbedding`, `ImageEmbedding`,
    `Chat`, `Ocr`, `Speech`, `Describe`), a `ModelProvider` registered by
-   the `models` plugin per backend with what it offers now, a `Reach`
+   the `ai` plugin per backend with what it offers now, a `Reach`
    (`Local` or `LeavesMachine { service }`) said in every answer, and
    one gate every call goes through (`Models::call`): it refuses a
    private path, records what left the machine, and, run as an agent,
@@ -46,8 +49,8 @@ of the user's: fetching a model pack.
    local API answers, never started by Skwir; `tesseract` and
    `whisper-cli` on `PATH`, run in the sandbox), Skwir's helper
    (`helper`), a remote service (`remote`). Automatic means local only.
-   Each task's setting (`models.text`, `models.chat`, `models.vision`,
-   `models.ocr`, `models.speech`, `models.describe`) can also be Off.
+   Each task's setting (`ai.text`, `ai.chat`, `ai.vision`, `ai.ocr`,
+   `ai.speech`, `ai.describe`) can also be Off.
 3. **The helper, `skwir-infer-worker`:** ONNX Runtime, llama.cpp and
    whisper.cpp in one program (split by runtime behind the same protocol
    if its size or start says so); JSON lines with ids, pixels and PCM in
@@ -57,37 +60,48 @@ of the user's: fetching a model pack.
    Skwir); exits a minute after its last call; CPU by default, a GPU only
    through a mechanism that holds on any vendor (llama.cpp's Vulkan
    backend, ONNX Runtime's default provider), never by a driver's name;
-   `--probe`, `--build`; listed with the optional helpers and in the
-   packages' file lists; notices made.
+   `--probe`, `--build`; carried by the AI group's package, `skwir-ai`
+   (ADR-153's rule 8, ADR-041's amendment of 2026-11-28), and listed in
+   the packages' file lists; notices made.
 4. **Model packs:** a folder `skwir/models/<id>/` under the user's or
    the system's data folders, with `model.toml` (id, title, task,
    format, dimension, languages, licence, source, sha256 and size per
    file, layout version) and the files; the repository's catalogue
    (`tools/models/catalogue.toml`) is what packages are built from and
-   what `models.fetch` reads. Packages may carry packs. A pack changes
-   what the helper can answer, never what Skwir does.
-5. **The one download.** `models.fetch {pack}`, and the Models page's
-   Fetch, download a catalogued pack from its URL when the user asks,
-   show progress, verify the hash, and are the one use of the network
-   beside map tiles; nothing a file names is ever fetched. `AGENTS.md`'s
-   network rule names it once built.
+   what `ai.fetch` reads. Packages may carry packs. A pack changes what
+   the helper can answer, never what Skwir does.
+5. **The one download.** `ai.fetch {pack}`, and the AI page's Fetch,
+   download a catalogued pack from its URL when the user asks, show
+   progress, verify the hash, and are the one use of the network beside
+   map tiles and update notices (ADR-142); nothing a file names is ever
+   fetched. `AGENTS.md`'s network rule names it once built.
 6. **What leaves the machine:** a remote provider is chosen per task in
-   Settings (`models.remote.url`, `.name`, `.model`; the key in the
+   Settings (`ai.remote.url`, `.name`, `.model`; the key in the
    keyring, typed by the user alone); while any task's provider leaves,
    the toolbar shows a persistent indicator named for the service, with
-   the Models page and the log (`models.log`: when, to whom, how many
-   bytes, which files by name, never the content) behind it. An agent's
+   the AI page and the log (`ai.log`: when, to whom, how many bytes,
+   which files by name, never the content) behind it. An agent's
    call that would leave is asked first; a private path is refused
    before anything is sent.
 7. **Prompts and answers.** File names and contents are untrusted in
    every prompt, wrapped as data; instructions come from the plugin's
    source. An answer is data: a suggestion, a plan's step, a query's
    pills; it never runs a command (ADR-095).
+8. **A group of its own, AI** (`ai`, amending ADR-153's table: "Ask
+   models to suggest tags and descriptions, sort files into folders and
+   read searches in your own words"): the `ai`, `suggest`, `organize`
+   and `agent` plugins, each off by default, so the group's switch on
+   brings none until ticked (ADR-153's rule 2) and turning it off ends
+   every use of a model at once. What finds files stays in Finding and
+   overview (`index`, `fulltext`, `semantic`, whose static tier needs no
+   provider) and the cleaners in Power tools: switching AI off never
+   turns search off.
 
 ## Consequences
 
 - The `plugins_toggle` snapshot gains model providers; disabling the
-  `models` plugin withdraws every provider and ends the helper.
+  `ai` plugin withdraws every provider and ends the helper, and its
+  group's row in `every_plugin_built_in_names_its_group` is added.
 - Ollama and the system's frameworks cost Skwir nothing; the helper
   costs a process while it runs and nothing after.
 - The remote's key follows ADR-082's secrets: in the keyring, never a

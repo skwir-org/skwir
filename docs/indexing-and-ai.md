@@ -2,7 +2,9 @@
 
 What Skwir indexes beyond names, what models do on top of it, and how
 both stay light on the machine. Status: design, 2026-10-26, from a
-review with the user; nothing is built. The decisions are ADR-089 to
+review with the user; brought up to date 2026-12-01 (the plugins
+`index` and `ai`, the groups, the text a core field, what ADR-150
+built); nothing of Phase 7 is built. The decisions are ADR-089 to
 ADR-095; the binding rules are [`invariants/indexes.md`](invariants/indexes.md)
 and [`invariants/models.md`](invariants/models.md); the steps, with
 their tests and what each must measure, are PLAN.md's
@@ -25,9 +27,31 @@ Most of the architecture was decided before any of this, and holds:
   `skwir_core::names`).
 - **Fields read on demand** (ADR-023): `skwir_core::fields`, a
   `FieldProvider` per key, answers kept by file identity and version in
-  memory and in the deletable cache, never read per row or per frame.
+  memory and in the deletable cache, never read per row or per frame. A
+  key may have several providers, the first that accepts the name
+  answering (`FieldProvider::accepts`).
+- **A preview reads its file once** (ADR-101): `preview::Held`, the head
+  always, the whole up to `preview::WHOLE` (16 MiB), the ends past it,
+  shared by every provider, which never reads the path. PDFs are read by
+  the platform (`skwir_platform::document`, the reader helpers); office
+  files, books, email and DjVu by plugins of the Documents group.
+- **The names indexes' seam** (ADR-150, built 2026-11-23):
+  `skwir_core::coverage` (`Proof`, `Why`, `Hole`, `Coverage`, the four
+  words), `HintProvider::coverage`, which the tags index answers, and
+  `skwir_core::names` with skwird's journal through it
+  (`Session::changes`, `names::Mark`, `Journal::complete`) and queries
+  by size and time where an index holds them live. The Index page
+  (`settings::page::INDEX`) holds skwird's switch and Kept live.
+- **Exclusions** (ADR-125): one list, each entry kept from roles, one of
+  them the index's (`exclusions::Role::Index`), with no reader yet.
+- **Plugins in groups** (ADR-153): a plugin is on when its group's
+  switch and its own tick are; a group's helpers are in its package,
+  `skwir-<group>`.
 - **Notes live in the desktop's stores** (ADR-027), never in a database
   of ours; an edit is a `set_notes` step with an exact-bytes undo.
+- **Checksums** (ADR-058): the checksums plugin computes a file's
+  SHA-256, MD5 and BLAKE3 when Properties asks, kept by identity and
+  version.
 - **Provenance** (`entry::Provenance`) already has `Model { name,
   confidence }`: a suggestion until the user confirms it.
 - **Plans** (`docs/invariants/operations.md`): every change is reviewed
@@ -88,7 +112,8 @@ skwird        names, kinds, identity, sizes, times; coverage; a journal      (AD
 harvest       core: scope, pace, the journal or the check, coverage words     (ADR-089, 092)
    │
    ▼ one read per file, fields asked ahead
-extract       text, hash, perceptual hash, OCR, transcript, facts            (ADR-091)
+text, facts   core's text field from each reader; the index plugin's         (ADR-091)
+              hash, perceptual hash, OCR, transcript, facts
    │                      │
    ▼                      ▼
 fulltext      trigrams    semantic   vectors: static for all, dense learned   (ADR-090, 094)
@@ -97,20 +122,25 @@ fulltext      trigrams    semantic   vectors: static for all, dense learned   (A
 query plugin  terms, pills, the footer's words, Find Similar
    │
    ▼
-models        core: providers by task; the system's own, Ollama, the helper,  (ADR-093)
-              a remote by opt-in; what leaves the machine is said and logged
+models        core: providers by task, registered by the `ai` plugin:        (ADR-093)
+              the system's own, Ollama, the helper, a remote by opt-in;
+              what leaves the machine is said and logged
    │
    ▼
-suggest · organize · cleaners · agent · query.ask                            (ADR-095)
+suggest · organize · agent · query.ask                                       (ADR-095)
               pills until confirmed; plans with reasons; steps left out
 ```
 
-Each layer is an accelerator the one below can replace, and each answer
-says what it rests on. The names index can be absent (Skwir walks); the
-extract cache can be deleted (facts are read again); an index can be
-behind (the footer says as of when, and how much is not read); a model
-can be missing (the feature says what it needs). Nothing below ever
-blocks the window.
+The cleaners read the hashes of the facts layer and need no model
+(ADR-095, 7). Each layer is an accelerator the one below can replace,
+and each answer says what it rests on. Everything above `models` in the
+drawing finds files and needs no model provider (`semantic`'s first
+tier is in process); from `models` down is the AI group's (ADR-153 as
+amended), off by default, and switching it off never turns a search
+off. The names index can be absent (Skwir walks); the fields' cache can
+be deleted (facts are read again); an index can be behind (the footer
+says as of when, and how much is not read); a model can be missing (the
+feature says what it needs). Nothing below ever blocks the window.
 
 ## Core contracts
 
@@ -120,52 +150,53 @@ Two new modules, and small additions to four existing ones.
 ### `skwir_core::harvest`
 
 The harvest reads files in scope, once, for every index that wants them.
-`extract`, `fulltext` and `semantic` agree on it, so it is the core's.
+`index`, `fulltext` and `semantic` agree on it, so it is the core's. It
+says how far it can be trusted in core's words, built with ADR-150
+(`coverage::{Proof, Why, Hole, Coverage}`), and adds only the counts.
 
 ```rust
 /// Where derived indexes reach: roots, and what is left out under them.
 pub struct Scope {
-    pub roots: Vec<PathBuf>,          // `extract.roots`; default the XDG user folders
-    pub excluded_names: Vec<OsString>, // `.git`, `node_modules`, … (`extract.exclude`)
-    pub hidden: bool,                 // hidden entries, off by default
-    pub max_bytes: u64,               // past it a file is not read (`extract.max_mb`)
+    pub roots: Vec<PathBuf>,  // `index.roots`; default the XDG user folders
+    pub hidden: bool,         // hidden entries, off by default
+    pub max_bytes: u64,       // past it a file is not read (`index.max_mb`, 16: `preview::WHOLE`)
 }
 impl Scope {
     /// Whether `dir`, under a root, is entered: not private (`Privacy`),
     /// not a mount of another device unless the root is on it, not
-    /// remote (`reach`), not excluded by name, holding no `CACHEDIR.TAG`,
-    /// `.noindex`, `.nomedia` or `.trackerignore`.
-    pub fn enters(&self, dir: &Path, privacy: &Privacy) -> Enter;
+    /// remote (`reach`), not kept from the index by the exclusions
+    /// (`exclusions::Role::Index`, ADR-125), holding no `CACHEDIR.TAG`
+    /// (`exclusions::is_cache`), `.noindex`, `.nomedia` or `.trackerignore`.
+    pub fn enters(&self, dir: &Path, privacy: &Privacy, exclusions: &Exclusions) -> Enter;
 }
 
-/// How far an index's answer under a root can be trusted (ADR-050's words).
-pub enum Proof {
-    Live { since: SystemTime },   // every change applied, up to the barrier
-    Checked { at: SystemTime },   // reconciled against the folders at `at`
-    AsOf { at: SystemTime },      // loaded, not yet reconciled this session
-    NotCovered { why: NotCovered }, // Off, Excluded, Remote, Removable, OverRoom, Denied
-}
-pub struct Coverage { pub root: PathBuf, pub proof: Proof, pub read: u64, pub unread: u64 }
+/// What an index can say of its own fact below a root (content for
+/// `fulltext`, vectors for `semantic`): core's proof and holes, the files
+/// read and those not read. A search hears it through
+/// `HintProvider::coverage`, as the tags index says its own.
+pub struct Covered { pub proof: coverage::Proof, pub holes: Vec<coverage::Hole>, pub read: u64, pub unread: u64 }
 
 /// One index fed by the harvest. Registered by a plugin, withdrawn with it.
 pub trait Indexer: Send + Sync {
     fn id(&self) -> &'static str;
-    /// The field keys it needs of a file (`extract.text`, `extract.hash`…).
+    /// The field keys it needs of a file (`keys::TEXT`, `keys::HASH`…).
     fn keys(&self) -> &'static [&'static str];
     /// Cheap, from what a listing knows: kind, type name, size.
     fn wants(&self, entry: &Entry) -> bool;
     /// A batch read; may block; must check `cancel`.
     fn index(&self, batch: &[Harvested], cancel: &CancelToken) -> anyhow::Result<()>;
     fn forget(&self, files: &[FileId]);
-    fn coverage(&self, root: &Path) -> Coverage;
+    fn covered(&self, root: &Path) -> Covered;
     /// Bytes it may still take under its cap (`<id>.mb`); zero stops learning.
     fn room(&self) -> u64;
 }
 pub struct Harvested { pub entry: Entry, pub path: PathBuf, pub fields: HashMap<&'static str, Value> }
 
-/// Where changes come from: skwird's journal where it covers the root,
-/// else the check (folder change times) plus a stat of each file.
-pub enum Changes { Journal { token: String }, Check { folders: FolderTable } }
+/// Where changes come from: a names index's journal where it covers the
+/// root (`names::Session::changes` from the `names::Mark` kept, where
+/// `Journal::complete` says it is every change), else the check (folder
+/// change times) plus a stat of each file.
+pub enum Changes { Journal { mark: names::Mark }, Check { folders: FolderTable } }
 
 /// When the harvest may run (ADR-092). Read before every batch.
 pub struct Pace { /* last input, load, battery, memory pressure, the setting */ }
@@ -174,13 +205,13 @@ pub struct Pace { /* last input, load, battery, memory pressure, the setting */ 
 The harvest is one lane at `Priority::Background`, one batch in flight,
 on a thread marked idle to the system (`SCHED_IDLE` and the idle I/O
 class on Linux; background QoS on macOS; background mode on Windows).
-It is started by `extract.build`, by the setting `extract.background`
+It is started by `index.build`, by the setting `index.background`
 while the window runs, or by `skwir index` without a window. Its state
 (`harvest::Status`: per root, files read, unread, the proof, paused and
-why) is what `extract.status` answers and the Index page shows.
+why) is what `index.status` answers and the Index page shows.
 
 **While closed** (ADR-089, points 3 and 4). The switch "Also while Skwir
-is closed" on the Index page (`extract.while_closed`) writes an entry
+is closed" on the Index page (`index.while_closed`) writes an entry
 for the user's service manager, in ADR-087's shape: a systemd user
 service and timer, a launch agent, a Task Scheduler task, each running
 `skwir index` a few minutes after login and then hourly (provisional).
@@ -190,25 +221,30 @@ turning the plugin off removes it. Without a window the pace's sign of
 the user is the session's idle signal (logind's idle hint, the system's
 idle time on macOS and Windows); a desktop that gives none leaves the
 run reading nothing, said beside the switch. One harvest runs at a time
-for a user (a lock in `extract/`); a windowless run ends after its batch
+for a user (a lock in `index/`); a windowless run ends after its batch
 when a window opens, and the window's own setting decides what follows.
 
 What happens to a file, in order: the scope says whether its folder is
 entered; a listing (skwird's, or `fs::Dir`) gives the entry; indexers
-are asked `wants`; the union of their keys is read through
-`Fields::get_all` in one read of the file, which is the extract
-provider's; the batch goes to each indexer; the file's identity and
-version are recorded as read under the root. A file already read at
-this version is skipped at the fields' cache. A file over `max_bytes`,
-special, a link, or one whose read fails is recorded as unread with its
-reason, counted in `Coverage::unread`, and retried at the next
-reconcile, never kept as empty (skwird's rule, ADR-050).
+are asked `wants`; the file is read once into a `preview::Held`, in its
+lane, under the quick bound; the union of the indexers' keys is asked
+through `Fields::get_all`, each provider reading what was held
+(`FieldProvider::read_held`); the batch goes to each indexer; the
+file's identity and version are recorded as read under the root. A
+file already read at this version is skipped at the fields' cache. A
+file over `max_bytes`, special, a link, or one whose read fails is
+recorded as unread with its reason, counted in `Covered::unread`, and
+retried at the next reconcile, never kept as empty (skwird's rule,
+ADR-050).
 
 ### `skwir_core::models`
 
 What a model does, asked by task, answered by whichever provider the
-settings put first. `semantic`, `suggest`, `organize`, `agent` and the
-query plugin's `query.ask` agree on it.
+settings put first. `semantic`, `index` (OCR and speech, when turned
+on), `suggest`, `organize`, `agent` and the query plugin's `query.ask`
+agree on it. The providers are registered by the `ai` plugin (ADR-093);
+the module keeps its name, since what it holds are models (the plugin
+id `models` is the 3D models plugin's).
 
 ```rust
 pub enum Task { TextEmbedding, ImageEmbedding, Chat, Ocr, Speech, Describe }
@@ -254,13 +290,27 @@ and the agent plugin never lets it name a tool.
 
 ### Additions to existing modules
 
-- `hints::HintProvider` gains `coverage(root, key) -> Proof` (ADR-050's
-  step A) and `scored(key, value, root, limit, cancel) ->
+Built already, with ADR-150: `HintProvider::coverage(key, root) ->
+Option<Coverage>`, the footer's words for a proof (`location::RestsOn`),
+the Index page (`settings::page::INDEX`). Still to build:
+
+- `hints::HintProvider::scored(key, value, root, limit, cancel) ->
   Option<Vec<(PathBuf, f32)>>` for terms that rank (`about:`, `like:`).
   A search with a scored term orders its results by `keys::SCORE`, which
   the query plugin sets on each entry it publishes.
-- `entry::keys`: `SCORE` ("score", a float, never written to a store),
-  `HASH` ("hash", BLAKE3 of the content as hex, provenance `Plugin`).
+- `entry::keys`: `TEXT` ("text": what a file reads as text, bounded,
+  with its parts' offsets; answered by each reader for its own types,
+  ADR-091), `HASH` ("hash", BLAKE3 of the content as hex, provenance
+  `Plugin`; the index plugin answers it, the checksums plugin teaches
+  it), `SCORE` ("score", a float, never written to a store).
+- `fields`: a key's providers chosen by the file's type
+  (`mime::of_request`) once several answer it, not by name alone;
+  `FieldProvider::read_held(keys, held, cancel)`, reading what the
+  harvest held (`preview::Held`), by default the path as `read_keys`
+  does; `Fields::teach(key, identity, value)`, a value learned elsewhere
+  (a preview's text, a checksum) kept as the registered provider's
+  answer at its current version, dropped when no provider answers
+  `key`.
 - `App::last_input()`: an `AtomicU64` of the last input's instant,
   stamped by the shell on key, pointer and wheel events (one store per
   event; nothing else). The harvest's `Pace` reads it.
@@ -268,76 +318,96 @@ and the agent plugin never lets it name a tool.
   confidence: f32, reason: String }>`). The review shows the reason and
   a bar, and lets a marked step be left out; Apply applies the kept
   steps as one plan, one undo entry (ADR-095).
-- `settings::page`: `INDEX` ("Index": what is indexed, where, when, how
-  much room) and `MODELS` ("Models": which answers each task, what
-  leaves the machine, model packs).
-- `fields::Fields::teach(key, identity, value)`: a value learned
-  elsewhere (a preview's text) kept as the registered provider's answer
-  at its current version; dropped when no provider answers `key`.
+- `settings::page::AI` ("AI": which answers each task, what leaves the
+  machine, model packs); the Index page gains the harvest's settings.
+- `plugin::Group::Ai` (ADR-153 as amended): the AI group, its title and
+  line, its package `skwir-ai`.
 - `location::RestsOn` carries `unread: Option<u64>` so the footer can say
   "by meaning, as of 14:02; 1,204 files not yet read".
 
 ## Plugins
 
 One crate per plugin under `crates/plugins/`, depending on the core and
-the platform only. Each is off until the user turns it on, except
-`extract`, `fulltext` and `cleaners`, which cost nothing idle and read
-nothing unasked.
+the platform only, each in a group (ADR-153):
 
-### `extract`
-
-The `FieldProvider` of derived facts, and the owner of the harvest's
-settings and status.
-
-| Key | Value | Read from |
+| Plugin | Group | By default |
 | --- | --- | --- |
-| `extract.text` | text, bounded (`extract.max_mb`), with the pages' or parts' offsets | a text file's bytes as `content:` reads them; a document's text as its preview reads it (PDF through the reader helper, Office and RTF through the documents plugin's readers or Pandoc, EPUB, email, Markdown); never a special file |
-| `extract.hash` | BLAKE3 hex | the same read, when the file was read whole |
-| `extract.phash` | 64-bit perceptual hash | the thumbnail (`thumbs`), never the original |
-| `extract.ocr` | text lines with boxes | the thumbnail at the largest side the service keeps, through `Models` (`Task::Ocr`); off unless `extract.read_pictures` is on |
-| `extract.transcript` | timed segments | sound decoded to PCM by the media helper into a scratch file, through `Models` (`Task::Speech`); off unless `extract.transcribe` is on |
-| `extract.facts` | a map | EXIF, media facts the platform already reads, page counts |
+| `index` | Finding and overview | on: costs nothing idle, reads nothing of its own until indexing is turned on |
+| `fulltext` | Finding and overview | on, as `index` |
+| `semantic` | Finding and overview | off: its first tier needs no model provider, its second the `ai` plugin's |
+| `cleaners` | Power tools | on: reads nothing until asked |
+| `ai` | AI | off |
+| `suggest`, `organize`, `agent` | AI | off |
 
-Rules: one read per file per version; the reader is the preview's
-(`preview::is_office`, `shown_as_pages`, the same bounds), so what the
-index holds is what the preview shows; a read failure is retryable,
-never an empty answer; a private file is never read here (`Privacy`).
+The readers of documents (documents, books, email, djvu, in the
+Documents group) gain a `FieldProvider` of `keys::TEXT` for their own
+types, so the text of a document is read by the plugin that previews
+it.
 
-Commands (`register(..)` effects in brackets): `extract.status` [data],
-`extract.build {root}` [acts], `extract.pause` and `extract.resume`
-[acts], `extract.forget {root}` [acts], `extract.text {entries, limit}`
-[reads] (answers the text kept, for agents, bounded and redacted as any
+### `index`
+
+The owner of the harvest's settings and status, and the `FieldProvider`
+of the facts no previewer reads. (Named `extract` until 2026-12-01: in
+a file manager, extracting is unpacking an archive, `archive.extract`.)
+
+| Key | Value | Answered by, read from |
+| --- | --- | --- |
+| `keys::TEXT` (core's) | text, bounded, with the pages' or parts' offsets | each reader for its own types, from what was held: `index` for a text file (its bytes as `content:` reads them) and a PDF (the platform's reader helpers, `skwir_platform::document`); documents for office files and RTF; books for EPUB, FB2, MOBI; email for a message; djvu for its hidden text. Never a special file |
+| `keys::HASH` (core's) | BLAKE3 hex | `index`, from the same bytes, when the file was held whole; the checksums plugin teaches it when Properties computed one |
+| `index.phash` | 64-bit perceptual hash | the thumbnail (`thumbs`), never the original |
+| `index.ocr` | text lines with boxes | the thumbnail at the largest side the service keeps, through `Models` (`Task::Ocr`); off unless `index.read_pictures` is on |
+| `index.transcript` | timed segments | sound decoded to PCM by the media helper into a scratch file, through `Models` (`Task::Speech`); off unless `index.transcribe` is on |
+| `index.facts` | a map | EXIF, media facts the platform already reads, page counts |
+
+Rules: one read per file per version, what the harvest held; the reader
+is the preview's (`preview::is_office`, `shown_as_pages`, the same
+bounds), so what the index holds is what the preview shows; a read
+failure is retryable, never an empty answer; a private file is never
+read here (`Privacy`). A reader plugin turned off leaves its files
+unread, counted and scanned; `index` never reads them another way.
+
+Commands (`register(..)` effects in brackets): `index.status` [data],
+`index.build {root}` [acts], `index.pause` and `index.resume` [acts],
+`index.forget {root}` [acts], `index.text {entries, limit}` [reads]
+(answers the text kept, for agents, bounded and redacted as any
 answer).
 
-Settings (page Index; titles sentence case, descriptions sentences):
+Settings (page Index, below skwird's switch and Kept live; titles
+sentence case, descriptions sentences, every one a message, ADR-139):
 
 | Key | Title | Default |
 | --- | --- | --- |
-| `extract.roots` | Folders indexed | the XDG user folders |
-| `extract.exclude` | Folders left out | `.git`, `.hg`, `.svn`, `node_modules`, `__pycache__`, `.venv`, `venv`, `.cache`; and always `CACHEDIR.TAG`, `.noindex`, `.nomedia`, `.trackerignore`, private folders |
-| `extract.background` | Index in the background | Off; While idle; Always while open |
-| `extract.while_closed` | Also while Skwir is closed | off; essential; writes or removes the service manager's entry (ADR-089) |
-| `extract.max_mb` | Largest file read | 32 |
-| `extract.mb` | Room for what is read | 512 (provisional) |
-| `extract.removable` | Removable drives | Ask once; Never |
-| `extract.read_pictures` | Read text in pictures | off |
-| `extract.transcribe` | Transcribe sound | off |
+| `index.roots` | Folders indexed | the XDG user folders |
+| `index.background` | Index in the background | Off; While idle; Always while open |
+| `index.while_closed` | Also while Skwir is closed | off; essential; writes or removes the service manager's entry (ADR-089) |
+| `index.max_mb` | Largest file read | 16 (`preview::WHOLE`) |
+| `index.mb` | Room for what is read | 512 (provisional) |
+| `index.removable` | Removable drives | Ask once; Never |
+| `index.read_pictures` | Read text in pictures | off |
+| `index.transcribe` | Transcribe sound | off |
+
+What is left out is the Exclusions page's: the entries kept from the
+index (`exclusions::Role::Index`, ADR-125; `.git`, `node_modules`,
+`.venv` and the rest among skwir's own), and always the folders holding
+`CACHEDIR.TAG`, `.noindex`, `.nomedia`, `.trackerignore` or `.private`.
 
 Cache: the `fields` namespace holds the answers, as for any provider; the
-`extract` namespace holds `by-hash/` (content hash → the version whose
-facts are kept, so a copy or a move reuses them) and `harvest/<root>/`
-(the folder table of the check, the files read, the journal token).
+`index` namespace holds `by-hash/` (content hash → the version whose
+facts are kept, so a copy or a move reuses them), `harvest/<root>/`
+(the folder table of the check, the files read, the names index's mark)
+and the lock of the one harvest.
 
 **Learned from looking.** The previews that extract text (the reader's
-text layer, the documents plugin, EPUB, email, Markdown) hand it to
-`Fields::teach("extract.text", identity, text)` once they have it, on
-their worker. The index then grows from what the user looks at with
+text layer, the documents plugin, EPUB, email) hand it to
+`Fields::teach(keys::TEXT, identity, text)` once they have it, on their
+worker. The index then grows from what the user looks at with
 background indexing off. The thumbnail service likewise offers the
-perceptual hash of what it decoded (`extract.phash`).
+perceptual hash of what it decoded (`index.phash`).
 
 ### `fulltext`
 
-A trigram index of `extract.text`, the one that was measured. It answers
+A trigram index of the text field (`keys::TEXT`), the one that was
+measured. It answers
 `content:` through the hints with a proof, and the query plugin skips
 the scan under a covered root.
 
@@ -353,7 +423,7 @@ the scan under a covered root.
   (`trigram.rs`), letters folded, classes expanded up to a bound, so the
   index names every file that can match and the searcher
   (`lang::content_matches`) decides on the text, a document's as the
-  extract provider keeps it (`Fields::get`, extracted again if it was
+  text field keeps it (`Fields::get`, extracted again if it was
   let go of). A pattern that leaves no trigram (two letters, a class too
   wide) walks.
 - **`content:` on extracted text.** The term matches what a file reads
@@ -378,7 +448,7 @@ Vectors, and the terms and chips that use them.
   looked at, so the dense tier is learned where it is used.
 - **Chunks.** A name and its parent folder's names are one chunk; text
   is cut at about 256 tokens on sentence or paragraph boundaries with an
-  overlap, each chunk keeping its byte range in `extract.text` for the
+  overlap, each chunk keeping its byte range in the text field for the
   snippet the preview shows.
 - **Pictures.** An image-text model's image tower (MobileCLIP or CLIP,
   ONNX, in the helper) embeds the thumbnail; its text tower embeds a
@@ -399,7 +469,7 @@ Vectors, and the terms and chips that use them.
   gains `By::Meaning` and `By::Looks`. A search with either term orders
   by `keys::SCORE`, and its footer says "by meaning, as of …, N files
   not yet read". Under a root not covered it lists what the index has,
-  says what it leaves out, and links to `extract.build`.
+  says what it leaves out, and links to `index.build`.
 - Settings: `semantic.text` (Vectors of text: Names only; Names and
   text), `semantic.dense` (Rerank with the dense model: on when a
   provider offers it), `semantic.images` (Vectors of pictures), and
@@ -407,10 +477,11 @@ Vectors, and the terms and chips that use them.
   {text, root, limit}` [reads], `semantic.similar {entry, root, limit}`
   [reads].
 
-### `models`
+### `ai`
 
-The providers, in the order the settings put them, each probed as a
-requirement:
+The model providers (the plugin was to be `models`, the 3D models
+plugin's id since 2026-10-13), in the order the settings put them, each
+probed as a requirement:
 
 | Provider | Linux | macOS | Windows |
 | --- | --- | --- | --- |
@@ -423,23 +494,23 @@ requirement:
 The system's provider is compiled only until a Mac and a Windows machine
 exist (ADR-035); it answers `offers()` empty on Linux.
 
-Settings (page Models): `models.text`, `models.chat`, `models.vision`,
-`models.ocr`, `models.speech`, `models.describe`: each a choice among
+Settings (page AI): `ai.text`, `ai.chat`, `ai.vision`, `ai.ocr`,
+`ai.speech`, `ai.describe`: each a choice among
 Automatic (the order above, local only), each provider, and Off.
-`models.remote.url`, `models.remote.name`, `models.remote.key` (a secret,
+`ai.remote.url`, `ai.remote.name`, `ai.remote.key` (a secret,
 kept in the keyring through `platform::secrets`, typed by the user alone,
-never an argument), `models.remote.model`. `models.packs`: the model
+never an argument), `ai.remote.model`. `ai.packs`: the model
 packs installed, with Fetch and Remove (ADR-093).
 
-Commands: `models.list` [data], `models.log` [data] (what left the
+Commands: `ai.list` [data], `ai.log` [data] (what left the
 machine: when, to which service, how many bytes, which files by name;
-never the content), `models.fetch {pack}` [acts], `models.chat
+never the content), `ai.fetch {pack}` [acts], `ai.chat
 {prompt, entries?}` [reads when the chat provider is local; an agent's
 call that would leave asks first, in `Models::call`].
 
 While any task's provider leaves the machine, the window shows a
 persistent indicator in the toolbar, named for the service, with a menu
-to the Models page and the log.
+to the AI page and the log.
 
 ### `suggest`
 
@@ -495,9 +566,9 @@ Moves proposed by what is already there, ending in a plan.
 ### `cleaners`
 
 Deterministic, no model, each a plan: `cleaners.duplicates {root}`
-(by `extract.hash`; the kept copy is the oldest name, the rest trashed;
+(by `keys::HASH`; the kept copy is the oldest name, the rest trashed;
 hard links are not duplicates: `FileId` tells), `cleaners.similar_pictures
-{root, distance}` (by `extract.phash`), `cleaners.empty_folders {root}`,
+{root, distance}` (by `index.phash`), `cleaners.empty_folders {root}`,
 `cleaners.stale_downloads {root, older_than}` (the Downloads folder's
 files untouched for the period; `trash`, never `delete`). All [plans].
 
@@ -555,9 +626,10 @@ grammars are let go of (ADR-060).
   at normal priority.
 - `--probe` says which runtimes link and whether any pack is installed;
   `--build` as every helper (`docs/invariants/settings.md`). Listed in
-  `tools/package/programs` and `optional`, the packages' file lists,
-  `tools/package/{macos,windows}/programs`; notices made (`just
-  notices`).
+  `tools/package/programs` and `packages` (in `skwir-ai`, the AI
+  group's package, ADR-153's rule 8), the packages' file lists and
+  `package.nix`, `tools/package/{macos,windows}/programs`; notices made
+  (`just notices`).
 
 ### Model packs
 
@@ -567,7 +639,7 @@ system's data folders (as plugins from outside are found), holding
 `ggml`; dimension; languages; licence; source URL; sha256 and size per
 file; the version of its layout) and its files. The repository keeps the
 catalogue (`tools/models/catalogue.toml`) the packages are built from
-and `models.fetch` reads. A pack never changes what Skwir does, only
+and `ai.fetch` reads. A pack never changes what Skwir does, only
 what the helper can answer. Candidates, each to be measured before it is
 the default:
 
@@ -581,19 +653,25 @@ the default:
 | chat | Qwen3 4B instruct q4 (16 GB machines), Qwen3 1.7B below; Gemma 3n as an alternative | 1 to 2.5 GB | tool calling, 100+ languages, Apache-2.0 |
 | describe | SmolVLM 500M; Moondream 2 | ~0.5 to 2 GB | on demand only |
 
-Any download is the user's own act (`models.fetch`, the Models page's
-Fetch), shows progress, verifies the hash, and is the one new use of the
-network (ADR-093, amending ADR-020's rule in `AGENTS.md` once built).
-Packages may carry packs instead (`skwir-models-text`, `-vision`…).
+Any download is the user's own act (`ai.fetch`, the AI page's Fetch),
+shows progress, verifies the hash, and is the one new use of the
+network, beside map tiles and update notices (ADR-142); ADR-093 amends
+ADR-020's rule, and `AGENTS.md` names it once built.
+Packages may carry packs instead (`skwir-ai-text`, `-vision`…).
 Ollama manages its own models; the system's bring theirs.
 
 ## Freshness
 
-- **With skwird** covering a root live, the harvest asks `changes {root,
-  since}` from its token at each run and re-reads only what changed;
-  `Proof::Live` with skwird's barrier. "Too old" or a coverage drop
-  falls back to the check.
-- **Without,** at each run (a session's start while idle, `extract.build`,
+- **With skwird** covering a root live, the harvest asks its journal
+  through the names seam (`names::Session::changes` from the
+  `names::Mark` it kept, as the tags index does since ADR-150, 15) at
+  each run and re-reads only what changed, where `Journal::complete`
+  says the events are every change; `Proof::Live` with skwird's
+  barrier. "Too old", a journal not complete or a coverage drop falls
+  back to the check. A journal a check found holds no write made in
+  place (a write changes no folder's time): only live events do, so
+  under a root skwird only checks, the harvest stats every file.
+- **Without,** at each run (a session's start while idle, `index.build`,
   `skwir index`): the folders whose change time moved since the folder
   table are listed again (names proved, skwird's check in Skwir's
   harvest: a folder's change time read before its entries, a second
@@ -618,7 +696,7 @@ to do (ADR-092):
 - the one-minute load average below the core count (Linux and macOS);
   the system's own busy signal on Windows;
 - not on battery (UPower on Linux; `IOPSCopyPowerSourcesInfo` on macOS;
-  `GetSystemPowerStatus` on Windows), unless `extract.background` is
+  `GetSystemPowerStatus` on Windows), unless `index.background` is
   Always;
 - no memory pressure (PSI `some avg10` under ten percent on Linux; the
   memory pressure notifications on macOS and Windows);
@@ -638,8 +716,8 @@ Budgets, in `crates/bench/budgets.toml` once measured, kept by
 `trigram_segment_us` (one 32 MB segment built), `trigram_query_us`,
 `static_embed_us` (a thousand names), `vector_search_us` (100,000 int8
 vectors), `harvest_yield_ms` (from the user's input to the harvest
-pausing; at most one batch), and `just idle-pss` with every AI plugin
-on and idle equal to the baseline.
+pausing; at most one batch), and `just idle-pss` with the indexes'
+plugins and the AI group's on and idle equal to the baseline.
 
 ## Privacy and what leaves the machine
 
@@ -663,13 +741,13 @@ on and idle equal to the baseline.
 
 ## The user's view
 
-- **Index page:** the roots and what is left out; the background setting;
-  the switch for while closed, with its entry's last run and, when it
-  read nothing, why;
-  per root, files read and not read, the proof in words ("live with
-  skwird", "checked at 14:02", "not indexed: on a network"), room used;
-  Pause, Index now, Forget.
-- **Models page:** per task, who answers and where; the indicator's
+- **Index page** (ADR-150's, below skwird's switch and Kept live): the
+  roots, and what is left out named by the Exclusions page; the
+  background setting; the switch for while closed, with its entry's
+  last run and, when it read nothing, why; per root, files read and not
+  read, the proof in words ("live with skwird", "checked at 14:02", "not
+  indexed: on a network"), room used; Pause, Index now, Forget.
+- **AI page:** per task, who answers and where; the indicator's
   words; the packs with Fetch; the remote's URL, name and key.
 - **The footer** of a search answered by an index: "as of 14:02", "by
   meaning", "1,204 files not yet read", with the tooltip saying what
@@ -713,11 +791,12 @@ Each report says counts, sizes and times, never a name.
 ## Order of work
 
 PLAN.md's "Indexing and AI" lists the steps, A to H, with what each is
-done when. In short: the extract provider and `content:` over documents
-first, with no model; then the trigram index and its coverage; then the
-cleaners; then vectors over names, measured first; then pictures; then
-the providers and the helper; then suggestions, organize and the
-natural-language address; the agent last. Each step is useful alone and
+done when. In short: the text field, the `index` plugin and `content:`
+over documents first, with no model; then the harvest, the trigram
+index and its coverage; then the cleaners; then vectors over names,
+measured first; then the `ai` plugin's providers and the helper; then
+pictures; then suggestions, organize and the natural-language address;
+the agent last. Each step is useful alone and
 leaves the window as light as before when its plugin is off.
 
 ## Open questions
@@ -744,19 +823,24 @@ leaves the window as light as before when its plugin is off.
    decoding follows, or the model writes the query language's text and
    the parser rejects what it cannot read.
 
-## What skwird's design must take in
+## What skwird took in
 
-skwird is its own project and this note does not edit it; its session
-should record:
+skwird is its own project and this note does not edit it. Its session
+recorded on 2026-11-23 what this design asked of it, and Skwir's side
+was built with ADR-150 the same day:
 
-- **Open question 4 is answered: content stays out of skwird.** Derived
-  facts and their indexes are per user, built by the user's Skwir, never
-  by a service that reads other users' files (ADR-089).
-- **The journal early.** `changes {root, since}` is what Skwir's harvest
-  consumes; it should come with phase 2 (the user service) rather than
-  later, carry the entry's identity and kind, and say "too old" rather
-  than guess.
+- **Open question 4 is answered: content stays out of skwird** (its
+  `docs/DESIGN.md`). Derived facts and their indexes are per user,
+  built by the user's Skwir, never by a service that reads other users'
+  files (ADR-089).
+- **The journal early:** `changes {root, since}` live from phase 2 (the
+  user service), each change with the entry's identity and kind, "too
+  old" rather than a guess, and since its `fd4334d` whether its events
+  are every change (its plan's step D). Skwir reads it through
+  `names::Session::changes`.
 - **A query by kinds, size and time under a root** is how the harvest
-  enumerates without a walk; it is in the protocol sketch already.
+  enumerates without a walk: `names::Query` asks sizes and times where
+  an index holds them live (ADR-150, D2), links unfiltered (skwird's
+  `e8c14a6`).
 - **Coverage words are shared:** live since, checked at, as of, not
-  covered and why. Skwir's `coverage::Proof` uses the same four.
+  covered and why; Skwir's `coverage::Proof` uses the same four.
