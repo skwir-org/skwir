@@ -105,6 +105,12 @@ pub trait Indexer: Send + Sync {
     /// A run over `root` ended, whole or not: what its record says now.
     /// An index writes out what it holds here.
     fn ended(&self, _root: &Path, _status: &Status) {}
+    /// Whether it still holds what it was handed under `root`: an index
+    /// found damaged, or deleted with the cache, says no, and the next run
+    /// reads every file of the root again for every index.
+    fn holds(&self, _root: &Path) -> bool {
+        true
+    }
 }
 
 /// Why a harvest does not read now (the [`Pace`]'s answer), said on the
@@ -451,8 +457,18 @@ impl Harvest {
     ) -> Option<Paused> {
         let began = SystemTime::now();
         let mut record = Record::load(run.slot, root).unwrap_or_default();
+        // Every file read again for every index where the indexes are not
+        // those it was read for, or one no longer holds what it was handed.
+        let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
+        ids.sort_unstable();
+        let anew = record.indexers != ids || indexers.iter().any(|i| !i.holds(root));
+        if anew {
+            record.files.clear();
+            record.checked = None;
+            record.indexers = ids;
+        }
         self.set_status(root, |s| {
-            if !s.proof.answers() {
+            if anew || !s.proof.answers() {
                 *s = record.status_as_of();
             }
             s.running = true;
@@ -629,6 +645,15 @@ impl Harvest {
         }
         ended
     }
+}
+
+/// What names `root` in the cache, for its record and its indexes: its
+/// folder as its file is kept (`FileId::kept_as`), so a root moved keeps
+/// them (`docs/invariants/indexes.md`, "Formats"). `None` where it cannot
+/// be stat-ed.
+pub fn root_key(root: &Path) -> Option<String> {
+    let id = crate::fs::stat::id_of(root)?;
+    Some(blake3::hash(&id.kept_as(root)).to_hex()[..32].to_owned())
 }
 
 /// Lower the calling thread to the system's lowest priority (ADR-092, 3):
@@ -883,10 +908,13 @@ struct Record {
     files: BTreeMap<PathBuf, Kept>,
     checked: Option<SystemTime>,
     holes: Vec<Hole>,
+    /// The indexes its files were handed to: another set reads them all
+    /// again, so an index that came since is handed every file.
+    indexers: Vec<String>,
 }
 
 /// The record's layout: read back only when it is this one.
-const MAGIC: &[u8; 8] = b"SKWHRV01";
+const MAGIC: &[u8; 8] = b"SKWHRV02";
 
 impl Record {
     fn counts(&self) -> (u64, u64) {
@@ -918,9 +946,7 @@ impl Record {
     /// Where `root`'s record is kept: named by the root's folder as its
     /// file is kept (`FileId::kept_as`), so a root moved keeps its record.
     fn file(slot: &CacheSlot, root: &Path) -> Option<PathBuf> {
-        let id = crate::fs::stat::id_of(root)?;
-        let key = blake3::hash(&id.kept_as(root)).to_hex();
-        Some(slot.folder("harvest").join(&key[..32]))
+        Some(slot.folder("harvest").join(root_key(root)?))
     }
 
     fn load(slot: &CacheSlot, root: &Path) -> Option<Record> {
@@ -966,6 +992,10 @@ impl Record {
             out.push(kind);
             out.extend_from_slice(&errno.to_le_bytes());
         }
+        put_len(&mut out, self.indexers.len());
+        for id in &self.indexers {
+            put_bytes(&mut out, id.as_bytes());
+        }
         put_len(&mut out, self.files.len());
         for (rel, kept) in &self.files {
             put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
@@ -994,6 +1024,10 @@ impl Record {
                 why: why_of_code(kind, errno)?,
             });
         }
+        let mut indexers = Vec::new();
+        for _ in 0..at.len()? {
+            indexers.push(String::from_utf8(at.bytes()?.to_vec()).ok()?);
+        }
         let mut files = BTreeMap::new();
         for _ in 0..at.len()? {
             let rel = os_path(at.bytes()?);
@@ -1012,6 +1046,7 @@ impl Record {
             files,
             checked,
             holes,
+            indexers,
         })
     }
 }
@@ -1367,6 +1402,63 @@ mod tests {
             *kept.forgot.lock(),
             [to, f.root.join("l'été \"notes\".txt")]
         );
+    }
+
+    /// Holds what it is handed until told it lost it.
+    struct Losing {
+        index: Arc<Index>,
+        lost: std::sync::atomic::AtomicBool,
+    }
+    impl Indexer for Losing {
+        fn id(&self) -> &'static str {
+            "losing"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, size: u64) -> bool {
+            self.index.wants(name, size)
+        }
+        fn index(
+            &self,
+            root: &Path,
+            batch: &[Harvested],
+            cancel: &CancelToken,
+        ) -> anyhow::Result<()> {
+            self.index.index(root, batch, cancel)
+        }
+        fn forget(&self, root: &Path, paths: &[PathBuf]) {
+            self.index.forget(root, paths);
+        }
+        fn holds(&self, _: &Path) -> bool {
+            !self.lost.load(Ordering::SeqCst)
+        }
+    }
+
+    #[test]
+    fn an_index_that_came_since_or_lost_what_it_held_is_handed_every_file() {
+        let f = fixture();
+        let first = Arc::new(Index::default());
+        let h = harvest(&first);
+        run(&f, &h, &Always);
+        assert_eq!(first.texts.lock().len(), 2);
+        // Another index comes: every file is read again, for both.
+        let second = Arc::new(Losing {
+            index: Arc::new(Index::default()),
+            lost: std::sync::atomic::AtomicBool::new(false),
+        });
+        h.register("second", Arc::clone(&second) as Arc<dyn Indexer>);
+        run(&f, &h, &Always);
+        assert_eq!(second.index.texts.lock().len(), 2);
+        // Nothing new: nothing read.
+        let batches = second.index.batches.load(Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(second.index.batches.load(Ordering::SeqCst), batches);
+        // It lost what it held (damaged, deleted): read again.
+        second.index.texts.lock().clear();
+        second.lost.store(true, Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(second.index.texts.lock().len(), 2);
     }
 
     #[test]
