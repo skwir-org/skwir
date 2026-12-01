@@ -465,7 +465,8 @@ pub mod keys {
     /// drive's, a server's; ADR-154). A folder's own icon too, the one its
     /// user gave it, read from its `.directory` as Dolphin writes it
     /// ([`crate::folder_icon`], ADR-156): a theme's name or a picture's
-    /// absolute path, drawn before what its place would be.
+    /// absolute path, drawn where the folder is no place (a place's own
+    /// icon comes first, as the sidebar draws it).
     pub const ICON: &str = "icon";
     /// How many files a place holds (`EntryId::is_place`), `Value::UInt`:
     /// what its row says where a folder's size would be, and what sorting
