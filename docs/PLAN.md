@@ -1330,7 +1330,10 @@ Ctrl+G in a dialog counting as following (CO-8), the icon grid holding
 the keyboard rather than its filter (IP-11), and skwir-remote's
 dependency on gvfs-backends, which keeps `apt upgrade` from updating
 Skwir on a Debian 13 without GVfs's backends (found in Debian's root,
-below). Checks in `docs/STATUS-LOG.md` (2026-11-30, night).
+below). Checks in `docs/STATUS-LOG.md` (2026-11-30, night). The user
+chose every recommendation on 2026-12-01 (Home Manager's
+`mutableSettings`, which they asked about, already existed), built that
+day (STATUS-LOG, 2026-12-01: the user's choices from the review).
 
 ## Review fixes since 0.7.2 (2026-11-29)
 
@@ -1621,13 +1624,9 @@ commands say it is not there yet: compiled for Windows and macOS
 2026-11-30); the views showing an icon taken away by a plugin turned off
 before the folder is read again (as every metadata provider's fields,
 until F5); the form's wait outside a server's lane read in code, never
-tried on a server (no test mounts one); the user's choices: a folder's
-own icon drawn before its place's in the views where the sidebar draws
-the place's (a drive's root with a `.directory`, a server's bookmark;
-FI-6, recommended: the place first), and JPEG taken as a folder's
-picture, which the views draw (F2-9, recommended: keep SVG and PNG);
-pictures named by path: their rasters keyed app-wide, so a window
-letting go blanks another's copy and a second equal read blinks; a
+tried on a server (no test mounts one); pictures named by path: their
+rasters keyed app-wide, so a window letting go blanks another's copy
+and a second equal read blinks; a
 window closed leaves its pictures and own icons in gpui's cache; the
 preview keeps a place's stand-in folder until the selection moves;
 `read_picture`'s pruning walks every live picture under the lock; a
@@ -1685,27 +1684,22 @@ day for this release, before the review round). Left:
 - Install… for a format GStreamer lacks, through the system's
   `gst-install-plugins-helper`: whether the isolated helper may start it
   is to be settled;
-- on Debian 13, `apt upgrade` keeps Skwir back where GVfs's backends are
-  not installed yet (KDE, a minimal system): skwir-remote depends on
-  gvfs-backends, new there, which recommends a `wsdd` Debian 13 lacks,
-  and apt's upgrade installs no package whose recommendation it cannot
-  meet (gvfs-backends recommended instead keeps it back the same way,
-  tried in the root); `full-upgrade` updates it, removing nothing
-  (README, try.sh). The user's choice: keep, Suggests with the remote
-  plugin saying what is missing, or an alternative dependency
-  (`gvfs-backends | kio-fuse`, untried);
+- on Debian 13, `apt upgrade` updates Skwir where GVfs's backends are
+  not installed (their `wsdd`, which Debian 13 lacks, held it back)
+  since skwir-remote depends on `gvfs-backends | kio-fuse | sshfs`
+  (2026-12-01, the user's choice to try it): such an update, and a
+  fresh install where kio-fuse is (KDE), comes without GVfs's
+  backends, so phones, cameras, AFP and NFS through GVfs wait for
+  them installed by hand (what the remote plugin then says of a
+  missing backend is untried);
 - the empty `skwir-djvulibre`, `skwir-mermaid` and `skwir-math` (Debian,
   Ubuntu, the AUR) dropped in a later release, once 0.7.2's users have
   updated;
-- dependencies between skwir's packages carry no version (PK-6): one
-  package updated alone mixes builds, which only each helper's `--build`
-  refusal catches; a version written by the release's step 1 is the
-  user's choice;
-- "skwir-full installs them" is said where skwir-full is installed and
-  a set still lacks a format (Fedora's `-free` sets, PK-9);
 - yay installs one layer of dependencies a `pacman -U`, so the update
-  from 0.7.2 shows pacman's file conflicts before it succeeds (paru and
-  one `pacman -U` do not).
+  from 0.7.2 shows pacman's file conflicts before it succeeds, and for
+  `skwir-bin` asks whether to remove the old one, updated whatever the
+  answer (paru and one `pacman -U` do neither; tried in Arch's root
+  2026-12-01, README says so).
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
 - the French, Italian and Chinese words are drafts;
@@ -1739,17 +1733,14 @@ day for this release, before the review round). Left:
   save's turn (`settings::SaveTurn`, 4ac9f1fd) and the window's changes
   go back in their queue when a save just began (`SaveBusy`, 04fa0b44):
   neither seen in a window;
-- the user's choices from the review before 0.8.0: an action of the
-  FileManager-Actions format shown on files and on the background gives
-  two palette lines alike (CO-3); a read-only settings file holds later
-  plugins off in the window alone, `skwir cmd` loading them (CO-7);
-  PCManFM-Qt runs a command that names no file once per chosen file,
-  Skwir once (kept on purpose); an imported terminal action that runs a
-  file at a time is offered for one item alone;
-- the icon picker: its grid holds the keyboard, not its filter, so
-  Chinese can be typed only once Up reaches the filter and a reader
-  hears nothing typed (IP-11, the user's); a KDE scheme icon or a
-  symbolic shape drawn the first time is blank until its raster loads;
+- kept by the user's choice (2026-12-01): PCManFM-Qt runs a command
+  that names no file once per chosen file, Skwir once; an imported
+  terminal action that runs a file at a time is offered for one item
+  alone;
+- the icon picker: an input method in its filter is untried in a
+  window (the filter keeps the keyboard since 2026-12-01); a KDE
+  scheme icon or a symbolic shape drawn the first time is blank until
+  its raster loads;
   about 1 MB of symbolic icons' bytes stays after paging a whole theme
   (the views' `svg().path` needs them); Home and End in the grid are its
   own keys, not on the Keyboard page; `skwir-ui` has no gpui test
@@ -2045,6 +2036,17 @@ from `folders::program` alone (about 35 `#[allow]`s would be needed, 25
 in tests); `just prune` does not cover target/cross, whose Wine build
 is 42 GB; the tap's cask job installs the app but runs none of its
 helpers through Homebrew's link.
+
+**The full workflow's first run** (2026-12-01, on v0.8.0, run
+46611791879): `deny` refused sha2 0.11.2, yanked after the release
+(updated, 1ee74eb2); the package jobs predated the split (8dd13997).
+Left, none seen locally: on a Mac, `cli`'s settings test checks
+`ui.icon_theme`, Linux's alone; on Windows, a CSV gets no preview
+(`extended_previews`; a real registry may type `.csv` as Excel's, where
+Wine says text/csv: to check, as it would reach users); the two DjVu
+tests fail on the runner with no word said (DjVuLibre absent, djvu-rs
+answering nothing); `a11y-check` finds no session bus there; the
+AppImage checks in Docker fail on bubblewrap (`Can't mount proc`).
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
@@ -2564,8 +2566,10 @@ which keeps them itself (`xattr::native_in`), a stray `._x` another
 system left is Skwir's again, its attributes taken in by a copy (the
 review's PL-5, R2PP-2). Left: its tests on a FAT image and the Mac's
 disk (`crates/core/tests/macos_apple_double.rs`) are compiled only;
-they run in the full workflow's macOS job, not run yet, and the
-reporter has not tried the fix. An SMB share keeping attributes as
+they run in the full workflow's macOS job, whose first run (2026-12-01,
+on v0.8.0) stopped at an earlier failure before reaching them (the job
+runs every test since ad4d49d6, once pushed), and the reporter has not
+tried the fix. An SMB share keeping attributes as
 streams counts as the system's too, so a stray `._x` there is skipped
 by a folder copy (R3A-3, kept so by the user's choice): counting such a
 share native, macFUSE never, waits for a check of smbfs's fallback on a

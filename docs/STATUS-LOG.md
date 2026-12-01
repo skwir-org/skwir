@@ -26193,3 +26193,82 @@ commits).
   - `release-check` not run. The final `just lint && just test` (default
     members, after the settings fix it found) passed whole: 4,709 tests,
     44 skipped.
+
+## 2026-12-01: the user's choices from the review before 0.8.0
+
+The user took every recommendation of the review's design calls
+(PLAN, "Review fixes before 0.8.0"), and asked whether Home Manager could
+keep the settings writable: `programs.skwir.mutableSettings` does since
+ADR-055/056 (default false, merged at each activation). The reviewers
+who found them built them on Phase 7's commits (bed22ef6), in one tree,
+each step committed as it came (fb6c7608..6ce93b47).
+
+- **PK-9** (fb6c7608): a film GStreamer cannot play names its bad and
+  ugly sets, and skwir-full, only where the media helper's probe says
+  one is missing; otherwise it says only what is missing
+  (`media_missing_plugin_elsewhere`).
+- **CO-3** (cb0859bb): a PCManFM-Qt or Caja action shown on the folder's
+  background reads "Run “X” in the folder shown (PCManFM-Qt, Caja)" in
+  the palette and "X (in the folder shown)" in Settings' list.
+- **CO-7** (c2826598, f3273482): a start without the window (`skwir cmd`,
+  `skwir view`, `skwir index`) decides what a later version adds as the
+  window's start does, in memory, writing and recording nothing, the
+  settings writable or not (ADR-153 amended; with `mutableSettings` the
+  record is kept as anywhere). Its test is Unix's (a read-only mode), its
+  helper too, which `check-cross` caught.
+- **CO-8** (212058d4): Ctrl+G in a dialog follows as the dialog's own
+  following does, so it follows again by itself after; a Ctrl+G that
+  cannot go says why in the status (`chooser_no_window_folder`). Not
+  seen in a window (another program's portal request needed).
+- **FI-6** (653c578b, b236f414): a folder that is a place is drawn as its
+  place before its own `.directory` icon in every view and dialog, as
+  the sidebar draws it. Seen in a window: a FAT image mounted by udisks
+  whose root asks for a red folder, drawn as a drive.
+- **F2-9** (640220e5): Change Icon… keeps SVG and PNG, as ADR-156 now
+  says.
+- **IP-11** (701687af): the icon grid's filter keeps the keyboard (an
+  input method's text, a reader's echo); the arrows, the page keys, Home
+  and End move the grid's highlight from it, which is its active
+  descendant. `just a11y-check` has six new checks of Change Icon's grid;
+  seen on headless sway. Not tried: a real input method, Shift+Tab.
+- **PK-6** (cd3e0210): every relation between skwir's own packages
+  carries the release's version (Arch `=$pkgver`; Debian `>= V-1` and
+  `<< V-1.~`, which Ubuntu's `1ubuntu24.04` falls between; Fedora
+  `= V-1`), written by `packages.py pin` at the version bump and held to
+  the workspace's by `release-tools-check`.
+- **Debian 13** (6ce93b47): skwir-remote depends on `gvfs-backends |
+  kio-fuse | sshfs` (after five forms tried in the root): plain `apt
+  upgrade` updates Skwir from 0.7.2 and 0.8.0 where GVfs's backends are
+  not installed, nothing removed or kept back; a fresh install without
+  kio-fuse still installs them (simulated in Debian 13's and Ubuntu
+  24.04's roots: apt meets the alternatives before the plain sshfs, which
+  sorts after them in the field). README, RELEASING and try.sh say
+  `apt upgrade` again.
+- **skwir-bin through AUR helpers** (a0169e8b): from 0.7.2's one package
+  to 0.8.0's fourteen in Arch's root, paru's way (one `pacman -U`)
+  updates at once; yay's way (a layer at a time) meets file conflicts,
+  then asks "Remove skwir-bin?" and ends updated whatever the answer.
+  README says so; nothing in the packages changes.
+- **try.sh** (c34684ca) updates from the releases `SKWIR_TRY_FROM` names,
+  each in a root of its own.
+- **The full workflow's first run** (46611791879, on v0.8.0, started on
+  the user's agreement): `deny` refused sha2 0.11.2, yanked after the
+  release (updated, 1ee74eb2); the package jobs installed `skwir` alone,
+  from before the split (8dd13997: one `install.sh` of each tier for the
+  workflow and try.sh); the macOS and Windows jobs stopped at their first
+  failure, 12 of 4,065 tests on macOS, before the `._` test (ad4d49d6:
+  every test runs). What else failed is in PLAN (Release tooling).
+- **Words** (fbc9c945): the five new messages drafted in French, Italian
+  and Simplified Chinese; 7,580 messages, each translated.
+- **Checks**: `just lint`, `just check-cross` and every default member's
+  tests on f3273482 (4,713: two failed under the package roots' load and
+  passed alone, three runs and two: the 50,000 re-keys' bound, a module
+  plugin's start); `just release-tools-check` at each packaging step; in
+  the distribution roots at a throwaway 0.8.1 with the pins and the new
+  dependency (worktree at v0.8.0, never merged), every tier installed and
+  checked and the update from 0.8.0's and 0.7.2's packages, nothing
+  removed: Debian 13 and Ubuntu 24.04 (plain `apt upgrade`, the empty
+  packages updated, then removed), Arch (one `pacman -U`), Fedora 44
+  (`dnf upgrade`, the merged ones obsoleted). Ubuntu's first run hung
+  two hours in an `apt-get update` (a mirror; stopped by its pid, run
+  again in 7 minutes).
