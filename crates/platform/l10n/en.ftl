@@ -495,6 +495,9 @@ media_missing_plugin = Playing this needs a GStreamer plugin that is not install
 # Why a film or a sound does not play: GStreamer, the program that plays it, which Skwir brings with it here (nothing can be added to it), lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English.
 media_missing_plugin_carried = Skwir cannot play this: the GStreamer it comes with lacks { $what }.
 
+# Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin, and GStreamer's plugin sets that bring most formats are already installed; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English.
+media_missing_plugin_elsewhere = Playing this needs a GStreamer plugin that is not installed: { $what }. None of GStreamer's plugin sets installed here has it.
+
 # Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named; package is the name of Skwir's package that installs everything (skwir-full, or skwir-full-git where Skwir was built from its latest commit), as written.
 media_missing_plugin_full = Playing this needs a GStreamer plugin that is not installed: { $what }. GStreamer's bad and ugly plugin sets bring most formats; { $package } installs them.
 

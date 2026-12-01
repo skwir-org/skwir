@@ -9,6 +9,9 @@ the release's Arch packages; built 2026-11-29, Install… aside. Amended
 2026-11-30: the packages merged made again, empty, so that an update
 that removes nothing takes them along; Fedora's packages conflict with
 the skwir whose files they took; `skwir-git`'s words name its packages.
+Amended 2026-12-01 (the user's decisions on the review's design calls):
+what a format GStreamer lacks names the sets, and `skwir-full`, only
+where one of them is missing.
 
 ## Context
 
@@ -366,3 +369,14 @@ features.
       merged ones were updated to the empty ones (Debian, Arch) or
       obsoleted (Fedora), removes the empty ones, and checks the root as
       `skwir`.
+  - **The sets named only where one is missing, amended 2026-12-01**
+    (the user's decision on the review's PK-9). Who has GStreamer's bad
+    and ugly sets (`skwir-full`, or Fedora's `-free` sets, which lack
+    some formats) was told to install them again. Once a file needs a
+    plugin GStreamer lacks, skwir asks the helper's probe, which says
+    each set (`set bad|ugly yes|no`, read by the media plugin's needs
+    too): one missing, the words name the sets and what installs them
+    as before (`skwir-full`, Nix's `full` and `gstPlugins`); both there,
+    they say only what is missing, which no set installed here has; the
+    probe saying nothing of them, the sets are named. A carried
+    GStreamer names none, as before.

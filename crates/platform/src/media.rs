@@ -231,8 +231,11 @@ impl Drop for WorkerSession {
 /// (`skwir-full`, `skwir-full-git` where the AUR's `skwir-git` built
 /// them), or Nix's package where it built skwir. Where a package
 /// carries its own (`carried`: Windows, macOS, the `AppImage`), the user
-/// installs nothing into it, and no set is named.
-fn missing_plugins(what: Vec<String>, carried: bool) -> Words {
+/// installs nothing into it, and no set is named. Where the helper's
+/// probe says both sets are there (`sets`, [`sets_lacking`]), none is
+/// named either: what installs them is installed, and the plugin is in
+/// neither; unknown, they are named as before.
+fn missing_plugins(what: Vec<String>, carried: bool, sets: Option<bool>) -> Words {
     let what = skwir_core::words::List::and(what.into_iter().map(Words::as_written));
     if carried {
         return words!(
@@ -240,6 +243,13 @@ fn missing_plugins(what: Vec<String>, carried: bool) -> Words {
                 "Skwir cannot play this: the GStreamer it comes with lacks { $what }.",
             what = what,
             note = "Why a film or a sound does not play: GStreamer, the program that plays it, which Skwir brings with it here (nothing can be added to it), lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English."
+        );
+    }
+    if sets == Some(false) {
+        return words!(
+            media_missing_plugin_elsewhere = "Playing this needs a GStreamer plugin that is not installed: { $what }. None of GStreamer's plugin sets installed here has it.",
+            what = what,
+            note = "Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin, and GStreamer's plugin sets that bring most formats are already installed; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English."
         );
     }
     match crate::packaged::packaging() {
@@ -260,6 +270,19 @@ fn missing_plugins(what: Vec<String>, carried: bool) -> Words {
             note = "Why a film or a sound does not play: GStreamer, the program that plays it, lacks a plugin; what is GStreamer's own description of each (MPEG-2 Transport Stream demuxer), in English. bad and ugly are the names of GStreamer's plugin sets, as their packages are named."
         ),
     }
+}
+
+/// Whether `GStreamer`'s plugin sets that bring most formats (bad, ugly)
+/// lack one here, as the helper's probe says each (`set bad yes|no`, the
+/// media plugin's needs read the same lines): `None` where it says
+/// nothing of them.
+fn sets_lacking(helper: &std::path::Path) -> Option<bool> {
+    let said = crate::process::probe_saying(helper, &[])?;
+    let sets: Vec<&str> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix("set "))
+        .collect();
+    (!sets.is_empty()).then(|| sets.iter().any(|set| !set.ends_with(" yes")))
 }
 
 /// Why a control was not taken: the player is busy, or has ended.
@@ -352,12 +375,11 @@ impl WorkerSession {
         std::thread::Builder::new()
             .name("skwir-video-session".into())
             .spawn(move || {
-                let helper = executable.clone();
                 // The file played is kept open until the worker is gone,
                 // and let go of when a plan takes it (ADR-136).
                 let mut kept = Kept::new(path.clone());
                 let result = manage(
-                    executable,
+                    &executable,
                     path,
                     tuning,
                     &manager_lifetime,
@@ -372,8 +394,11 @@ impl WorkerSession {
                 if let Some(plan) = taken {
                     manager_shared.publish(|u| u.taken = Some(plan));
                 } else if let Err(error) = result {
-                    let error =
-                        Arc::new(crate::process::explain(&helper, &manager_lifetime, error));
+                    let error = Arc::new(crate::process::explain(
+                        &executable,
+                        &manager_lifetime,
+                        error,
+                    ));
                     let _ = startup.try_send(Err(Words::of_error_from(&error, 0).into()));
                     if !manager_lifetime.is_cancelled() {
                         let why = Words::of_error_from(&error, 0);
@@ -524,7 +549,7 @@ impl Kept {
 // unpacked at its one call.
 #[allow(clippy::too_many_arguments)]
 fn manage(
-    executable: PathBuf,
+    executable: &std::path::Path,
     path: PathBuf,
     tuning: Tuning,
     lifetime: &CancelToken,
@@ -652,7 +677,11 @@ fn manage(
             } => shared.notice(generation, message),
             Reply::Error(error) => anyhow::bail!("{error}"),
             Reply::Missing { what, carried } => {
-                return Err(missing_plugins(what, carried).into());
+                // The sets that bring most formats, named only where one is
+                // missing: asked of this helper's probe, once a file needs
+                // what it lacks (ADR-041 amended); never of one carried.
+                let sets = (!carried).then(|| sets_lacking(executable)).flatten();
+                return Err(missing_plugins(what, carried, sets).into());
             }
             Reply::Handing { path } => {
                 if kept.handing(&path).is_some() {
@@ -758,12 +787,16 @@ mod tests {
     }
 
     fn fixture(script: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        fixture_probed(script, "exit 1")
+    }
+    /// A helper playing `script`, and answering `--probe` with `probe`.
+    fn fixture_probed(script: &str, probe: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
         let root = tempfile::tempdir().unwrap();
         let source = root.path().join("Synthetic clip's sample.mp4");
         std::fs::write(&source, b"synthetic").unwrap();
         let worker = root.path().join("worker");
         let shell = crate::process::required("sh").unwrap();
-        std::fs::write(&worker, format!("#!{}\nprintf '%s' \"$$\" > \"$1.pid\"\nprintf '%s' \"$2\" > \"$1.scratch\"\n{script}", shell.display())).unwrap();
+        std::fs::write(&worker, format!("#!{}\nif [ \"$1\" = --probe ]; then\n{probe}\nexit\nfi\nprintf '%s' \"$$\" > \"$1.pid\"\nprintf '%s' \"$2\" > \"$1.scratch\"\n{script}", shell.display())).unwrap();
         std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o700)).unwrap();
         (root, source, worker)
     }
@@ -925,6 +958,36 @@ mod tests {
         assert!(said.contains("MPEG-2 Transport Stream demuxer"), "{said}");
         assert!(said.contains("bad and ugly"), "{said}");
         assert!(!said.contains("Your GStreamer installation"), "{said}");
+    }
+    /// Where the helper's probe says both sets are installed, what a file
+    /// lacks names neither them nor what installs them: the user has them
+    /// (PK-9). One of them missing, they are named.
+    #[test]
+    fn a_missing_plugin_names_the_sets_only_where_one_is_missing() {
+        let missing = "printf '%s\\n' '{\"Missing\":{\"what\":[\"MXF demuxer\"]}}'\n\
+             printf '%s\\n' '{\"Error\":\"Playback failed: Your GStreamer installation is missing a plug-in.\"}'\n";
+        for (probe, named) in [
+            ("printf 'works\\nset bad yes\\nset ugly yes\\n'", false),
+            ("printf 'works\\nset bad yes\\nset ugly no\\n'", true),
+        ] {
+            let (_root, source, worker) = fixture_probed(missing, probe);
+            let error = WorkerSession::open_with_worker(
+                worker,
+                source,
+                &CancelToken::new(),
+                Arc::new(|| {}),
+            )
+            .err()
+            .expect("it does not play");
+            let said = error.to_string();
+            assert!(said.contains("MXF demuxer"), "{said}");
+            assert_eq!(said.contains("bad and ugly"), named, "{said}");
+            assert_eq!(
+                said.contains("None of GStreamer's plugin sets"),
+                !named,
+                "{said}"
+            );
+        }
     }
     /// Where the `GStreamer` is the one a package carries (Windows, macOS,
     /// the `AppImage`), what it lacks names no set to install: the user adds
