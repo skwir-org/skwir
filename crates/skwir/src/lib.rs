@@ -47,6 +47,8 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         // What files read as text and their hashes, for `content:` and the
         // harvest (ADR-091).
         Arc::new(skwir_plugin_index::IndexPlugin::default()),
+        // The index of what files hold, which answers `content:` (ADR-090).
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
         Arc::new(skwir_plugin_shelf::ShelfPlugin::default()),
         Arc::new(skwir_plugin_rename_bulk::RenameBulkPlugin),
         Arc::new(skwir_plugin_edit_as_buffer::EditAsBufferPlugin::default()),

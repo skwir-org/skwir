@@ -778,7 +778,7 @@ pub static CATALOGS: &[skwir_core::words::Shipped] = &[
 pub static SHARES: &[skwir_core::words::Share] = &[
     skwir_core::words::Share {
         language: "fr",
-        messages: 7_531,
+        messages: 7_535,
         translated: 7_478,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
@@ -786,7 +786,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "it",
-        messages: 7_531,
+        messages: 7_535,
         translated: 7_478,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
@@ -794,7 +794,7 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "zh-Hans",
-        messages: 7_531,
+        messages: 7_535,
         translated: 7_478,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,

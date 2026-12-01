@@ -197,6 +197,7 @@ fn every_plugin_built_in_names_its_group() {
         ("tagspaces", Group::TagsNotes),
         ("xmp", Group::TagsNotes),
         ("remote", Group::Remote),
+        ("fulltext", Group::Finding),
         ("index", Group::Finding),
         ("jump", Group::Finding),
         ("skwird", Group::Finding),
