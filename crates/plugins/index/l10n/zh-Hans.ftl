@@ -52,7 +52,10 @@ index_folders_add_command = 为文件夹编制索引
 index_folders_add_command_description = 将某个文件夹添加到为按内容搜索而读取的文件夹中
 
 # draft
-index_folders_description = 其中的文件只读取一次，供按内容搜索使用。排除项排除在索引之外的内容会被略过。
+index_folders_description_first = 其中的文件只读取一次，供按内容搜索使用。
+
+# draft
+index_folders_description_more = 排除项排除在索引之外的内容会被略过。
 
 # draft
 index_folders_list = 已编入索引的文件夹
@@ -88,7 +91,10 @@ index_forget_description = 丢弃从已编入索引的文件夹（或指定的�
 index_max_mb = 读取文件的大小上限
 
 # draft
-index_max_mb_description = 以兆字节计。更大的文件不会为索引而读取；搜索查找时会读取它。
+index_max_mb_description_first = 以兆字节计。
+
+# draft
+index_max_mb_description_more = 更大的文件不会为索引而读取；搜索查找时会读取它。
 
 # draft
 index_pause = 暂停编制索引
@@ -112,7 +118,10 @@ index_resume_description = 按其设置，再次在后台为索引读取文件
 index_room_mb = 已读取文本的可用空间
 
 # draft
-index_room_mb_description = 以兆字节计，位于缓存中。超出后，最早读取的文本会被丢弃，需要时再重新读取。
+index_room_mb_description_first = 以兆字节计，位于缓存中。
+
+# draft
+index_room_mb_description_more = 超出后，最早读取的文本会被丢弃，需要时再重新读取。
 
 # draft
 index_roots_data = 已编入索引的文件夹：{ $shape }

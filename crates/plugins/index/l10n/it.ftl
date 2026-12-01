@@ -67,7 +67,10 @@ index_folders_add_command = Indicizza una cartella
 index_folders_add_command_description = Aggiunge una cartella a quelle lette per le ricerche per contenuto
 
 # draft
-index_folders_description = I loro file vengono letti una volta, per le ricerche per contenuto. Ciò che le esclusioni tengono fuori dall’indice viene tralasciato.
+index_folders_description_first = I loro file vengono letti una volta, per le ricerche per contenuto.
+
+# draft
+index_folders_description_more = Ciò che le esclusioni tengono fuori dall’indice viene tralasciato.
 
 # draft
 index_folders_list = Cartelle indicizzate
@@ -103,7 +106,10 @@ index_forget_description = Scarta ciò che è stato letto dalle cartelle indiciz
 index_max_mb = Dimensione massima dei file letti
 
 # draft
-index_max_mb_description = In megabyte. Un file più grande non viene letto per l’indice; una ricerca lo legge quando cerca.
+index_max_mb_description_first = In megabyte.
+
+# draft
+index_max_mb_description_more = Un file più grande non viene letto per l’indice; una ricerca lo legge quando cerca.
 
 # draft
 index_pause = Sospendi l’indicizzazione
@@ -127,7 +133,10 @@ index_resume_description = Legge di nuovo i file per l’indice in background, c
 index_room_mb = Spazio per il testo letto
 
 # draft
-index_room_mb_description = In megabyte, nella cache. Oltre questo limite, il testo letto meno di recente viene scartato, e riletto quando serve.
+index_room_mb_description_first = In megabyte, nella cache.
+
+# draft
+index_room_mb_description_more = Oltre questo limite, il testo letto meno di recente viene scartato, e riletto quando serve.
 
 # draft
 index_roots_data = Le cartelle indicizzate: { $shape }

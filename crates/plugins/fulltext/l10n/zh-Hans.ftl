@@ -10,4 +10,7 @@ fulltext_plugin_title = 内容索引
 fulltext_room_mb = 内容索引的可用空间
 
 # draft
-fulltext_room_mb_description = 以兆字节计，位于缓存中。超出后，在腾出空间之前不再为索引读取任何内容。
+fulltext_room_mb_description_first = 以兆字节计，位于缓存中。
+
+# draft
+fulltext_room_mb_description_more = 超出后，在腾出空间之前不再为索引读取任何内容。

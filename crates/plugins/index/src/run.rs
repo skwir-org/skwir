@@ -458,8 +458,12 @@ pub(crate) fn declare(app: &App) {
             index_max_mb = "Largest file read",
             note = "A setting's title: files larger than this many megabytes are not read for the index."
         ),
-        words!(
-            index_max_mb_description = "In megabytes. A larger file is not read for the index; a search reads it when it looks."
+        (
+            words!(index_max_mb_description_first = "In megabytes."),
+            words!(
+                index_max_mb_description_more = "A larger file is not read for the index; a search reads it when it looks.",
+                note = "What a setting's description says after its first sentence, in its tooltip."
+            ),
         ),
         16,
         (1, 128),
@@ -470,8 +474,12 @@ pub(crate) fn declare(app: &App) {
             index_room_mb = "Room for what is read",
             note = "A setting's title: how many megabytes the text read of documents may take in the cache."
         ),
-        words!(
-            index_room_mb_description = "In megabytes, in the cache. Past it, the oldest text read is let go of, and read again when needed."
+        (
+            words!(index_room_mb_description_first = "In megabytes, in the cache."),
+            words!(
+                index_room_mb_description_more = "Past it, the oldest text read is let go of, and read again when needed.",
+                note = "What a setting's description says after its first sentence, in its tooltip."
+            ),
         ),
         512,
         (16, 65_536),

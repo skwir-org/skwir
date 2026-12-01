@@ -15,7 +15,10 @@ switch): a run lists every folder of its scope and stats every file (the
 check's table of folders is not kept: every file is stat-ed anyway);
 skwird's journal is not read yet; without a window the pace reads
 logind's idle hint, which this machine's desktop (Hyprland) never sets,
-so there a run reads nothing; macOS and Windows compiled only.
+so there a run reads nothing; macOS and Windows compiled only. The
+switch is not among the essentials as point 3 says: twenty at most, a
+new one taking another's place (`docs/invariants/settings.md`), which is
+the user's to choose; it is folded with the page's other settings.
 
 ## Context
 

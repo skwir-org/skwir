@@ -45,7 +45,10 @@ index_folders_add_command = Index a Folder
 
 index_folders_add_command_description = Add a folder to those read for searches by content
 
-index_folders_description = Their files are read once, for searches by what they hold. What the exclusions keep from the index is left out.
+index_folders_description_first = Their files are read once, for searches by what they hold.
+
+# What a setting's description says after its first sentence, in its tooltip.
+index_folders_description_more = What the exclusions keep from the index is left out.
 
 index_folders_list = Folders Indexed
 
@@ -72,7 +75,10 @@ index_forget_description = Let go of what was read of the indexed folders, or of
 # A setting's title: files larger than this many megabytes are not read for the index.
 index_max_mb = Largest file read
 
-index_max_mb_description = In megabytes. A larger file is not read for the index; a search reads it when it looks.
+index_max_mb_description_first = In megabytes.
+
+# What a setting's description says after its first sentence, in its tooltip.
+index_max_mb_description_more = A larger file is not read for the index; a search reads it when it looks.
 
 index_pause = Pause Indexing
 
@@ -89,7 +95,10 @@ index_resume_description = Read files for the index in the background again, as 
 # A setting's title: how many megabytes the text read of documents may take in the cache.
 index_room_mb = Room for what is read
 
-index_room_mb_description = In megabytes, in the cache. Past it, the oldest text read is let go of, and read again when needed.
+index_room_mb_description_first = In megabytes, in the cache.
+
+# What a setting's description says after its first sentence, in its tooltip.
+index_room_mb_description_more = Past it, the oldest text read is let go of, and read again when needed.
 
 # Describes a setting kept as data, for agents and scripts. { $shape } says what it holds.
 index_roots_data = The folders indexed: { $shape }

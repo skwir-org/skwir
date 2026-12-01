@@ -61,7 +61,10 @@ index_folders_add_command = Indexer un dossier
 index_folders_add_command_description = Ajouter un dossier à ceux qui sont lus pour les recherches par contenu
 
 # draft
-index_folders_description = Leurs fichiers sont lus une fois, pour les recherches par contenu. Ce que les exclusions tiennent hors de l’index est laissé de côté.
+index_folders_description_first = Leurs fichiers sont lus une fois, pour les recherches par contenu.
+
+# draft
+index_folders_description_more = Ce que les exclusions tiennent hors de l’index est laissé de côté.
 
 # draft
 index_folders_list = Dossiers indexés
@@ -97,7 +100,10 @@ index_forget_description = Oublier ce qui a été lu des dossiers indexés, ou d
 index_max_mb = Taille maximale des fichiers lus
 
 # draft
-index_max_mb_description = En mégaoctets. Un fichier plus gros n’est pas lu pour l’index ; une recherche le lit quand elle cherche.
+index_max_mb_description_first = En mégaoctets.
+
+# draft
+index_max_mb_description_more = Un fichier plus gros n’est pas lu pour l’index ; une recherche le lit quand elle cherche.
 
 # draft
 index_pause = Suspendre l’indexation
@@ -121,7 +127,10 @@ index_resume_description = Lire de nouveau des fichiers pour l’index en arriè
 index_room_mb = Place pour le texte lu
 
 # draft
-index_room_mb_description = En mégaoctets, dans le cache. Au-delà, le texte lu le plus ancien est oublié, puis relu si besoin.
+index_room_mb_description_first = En mégaoctets, dans le cache.
+
+# draft
+index_room_mb_description_more = Au-delà, le texte lu le plus ancien est oublié, puis relu si besoin.
 
 # draft
 index_roots_data = Les dossiers indexés : { $shape }

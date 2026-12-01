@@ -10,4 +10,7 @@ fulltext_plugin_title = Index des contenus
 fulltext_room_mb = Place pour l’index des contenus
 
 # draft
-fulltext_room_mb_description = En mégaoctets, dans le cache. Au-delà, plus rien n’est lu pour l’index tant que de la place n’a pas été libérée.
+fulltext_room_mb_description_first = En mégaoctets, dans le cache.
+
+# draft
+fulltext_room_mb_description_more = Au-delà, plus rien n’est lu pour l’index tant que de la place n’a pas été libérée.

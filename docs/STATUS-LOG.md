@@ -26105,9 +26105,12 @@ On the user's asking before sleeping, autonomously, with their answers:
 steps A and B, then C if time; a drive's one question covering its
 contents; measurements on their whole home with only Skwir reading the
 files; up to three helpers; drafts of the translations at the end. Built
-in 3153d4a5..d86fe190 (19 commits, not pushed), with four helper agents
-(the readers' text, the platform's service entry, the trigram library,
-the cleaners) and one for the translations; the integrator committed.
+in 3153d4a5..61389158 (19 commits, then this record and the drafts; not
+pushed), with four helper agents (the readers' text, the platform's
+service entry, the trigram library, the cleaners) and one for the
+translations; the integrator committed. Four titles over 72 characters
+were shortened before morning (a message-only rewrite of these unpushed
+commits).
 
 - **A, documents' text** (ADR-091): core's `keys::TEXT` (parts by form
   feeds, bounded at 2 MiB) and `keys::HASH`; a key's providers chosen

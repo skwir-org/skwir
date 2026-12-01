@@ -220,8 +220,14 @@ pub(crate) fn register(folders: &Arc<Folders>, app: &App) {
                 index_folders = "Folders indexed",
                 note = "A setting's title on the Index page: the folders whose files are read for searches by content."
             ),
-            words!(
-                index_folders_description = "Their files are read once, for searches by what they hold. What the exclusions keep from the index is left out."
+            (
+                words!(
+                    index_folders_description_first = "Their files are read once, for searches by what they hold."
+                ),
+                words!(
+                    index_folders_description_more = "What the exclusions keep from the index is left out.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
             ),
             words!(index_folders_add = "Add Folder…"),
             vec![

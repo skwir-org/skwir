@@ -164,8 +164,12 @@ impl Plugin for FulltextPlugin {
                     fulltext_room_mb = "Room for the index of contents",
                     note = "A setting's title on the Index page: how many megabytes the index of the words files hold may take in the cache."
                 ),
-                words!(
-                    fulltext_room_mb_description = "In megabytes, in the cache. Past it, nothing more is read for it until room is made."
+                (
+                    words!(fulltext_room_mb_description_first = "In megabytes, in the cache."),
+                    words!(
+                        fulltext_room_mb_description_more = "Past it, nothing more is read for it until room is made.",
+                        note = "What a setting's description says after its first sentence, in its tooltip."
+                    ),
                 ),
                 256,
                 (16, 65_536),

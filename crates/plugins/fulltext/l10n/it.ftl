@@ -10,4 +10,7 @@ fulltext_plugin_title = Indice dei contenuti
 fulltext_room_mb = Spazio per l’indice dei contenuti
 
 # draft
-fulltext_room_mb_description = In megabyte, nella cache. Oltre questo limite, non si legge più nulla per l’indice finché non si libera spazio.
+fulltext_room_mb_description_first = In megabyte, nella cache.
+
+# draft
+fulltext_room_mb_description_more = Oltre questo limite, non si legge più nulla per l’indice finché non si libera spazio.
