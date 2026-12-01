@@ -115,3 +115,15 @@ index_waits_no_idle = the desktop does not say when you are away
 
 # Why a folder's files are not read now, after "waits:".
 index_waits_off = indexing was turned off
+
+# A setting's title on the Index page: whether the indexed folders are read when no window of Skwir is open.
+index_while_closed = Also while Skwir is closed
+
+# What the switch indexing while Skwir is closed says.
+index_while_closed_description = Reads the indexed folders a few minutes after you log in, then every hour, while your session is idle.
+
+# What a setting's description says after its first sentence, in its tooltip.
+index_while_closed_description_more = It adds an entry to your system's service manager, taken away when turned off. Where the desktop does not say when you are away, nothing is read.
+
+# error: what the system's service manager said.
+index_while_closed_failed = Indexing while Skwir is closed could not be turned on: { $error }

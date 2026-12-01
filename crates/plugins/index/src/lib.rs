@@ -27,6 +27,7 @@ use skwir_core::plugin::{Group, Plugin};
 use skwir_core::preview::{self, Held};
 use skwir_core::words;
 
+mod closed;
 mod folders;
 mod run;
 
@@ -68,6 +69,7 @@ impl Plugin for IndexPlugin {
         app.fields.register(ID, Arc::new(Bytes));
         app.fields.register(ID, Arc::new(Pages));
         run::declare(app);
+        closed::declare(app);
         run::commands(&self.runner, app);
         folders::register(&self.runner.folders, app);
         // Skwir's own plans reach the indexes at once (ADR-089, 5).
@@ -75,16 +77,38 @@ impl Plugin for IndexPlugin {
         app.executor
             .observe(ID, Arc::new(move |changes| harvest.observe(changes)));
         self.runner.follow_settings(app);
+        // Turned on again with the switch on: its entry written again.
+        if app
+            .settings
+            .get::<bool>(closed::WHILE_CLOSED)
+            .unwrap_or(false)
+        {
+            closed::follow(app);
+        }
     }
 
     fn on_settings_changed(&self, app: &App, keys: &[String]) {
-        if keys.iter().any(|key| key.starts_with("index.")) {
+        if keys.iter().any(|key| key == closed::WHILE_CLOSED) {
+            closed::follow(app);
+        }
+        if keys
+            .iter()
+            .any(|key| key.starts_with("index.") && key != closed::WHILE_CLOSED)
+        {
             self.runner.follow_settings(app);
         }
     }
 
-    fn on_disable(&self, _app: &App) {
+    fn on_disable(&self, app: &App) {
         self.runner.stop();
+        // Its entry goes with it (ADR-089, 3).
+        if app
+            .settings
+            .get::<bool>(closed::WHILE_CLOSED)
+            .unwrap_or(false)
+        {
+            closed::take_away(app);
+        }
     }
 }
 
