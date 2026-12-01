@@ -13,6 +13,16 @@
 //! read once until it changes; one whose identity the caller knows (a
 //! listing's) is not stat-ed. Nothing here runs on the UI thread or per
 //! frame.
+//!
+//! A key may have several providers, each for the files it takes
+//! ([`FieldProvider::accepts`]): a document's text (`keys::TEXT`) is
+//! answered by the plugin that previews that kind of document, and a
+//! fallback ([`FieldProvider::fallback`]) answers where none takes the
+//! file. What was read of a file once (`preview::Held`) may be handed to
+//! every provider asked of it ([`Fields::get_all_held`]), and an answer
+//! learned elsewhere kept as if read ([`Fields::teach`]). A key with a
+//! room of its own ([`Fields::set_room`]) is kept apart from the others,
+//! so a document's text never pushes a picture's position out.
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -24,7 +34,44 @@ use parking_lot::{Mutex, RwLock};
 use crate::cache::CacheSlot;
 use crate::cancel::CancelToken;
 use crate::entry::Value;
+use crate::preview::Held;
 use crate::words::Words;
+
+/// The most of a file's text kept as `keys::TEXT` (ADR-091): what a
+/// preview reads of a document is bounded alike.
+pub const TEXT_MAX: usize = 2 << 20;
+/// The room a document's text takes on disk until the owner of the
+/// harvest sets it ([`Fields::set_room`]).
+const TEXT_ROOM: u64 = 128 << 20;
+/// The parts of a file's text (pages, chapters, sheets) are parted by it.
+pub const PART: char = '\u{c}';
+
+/// A file's text as `keys::TEXT` holds it: `parts` joined by a form feed,
+/// bounded at [`TEXT_MAX`] (cut at a character's boundary). `None` when
+/// the parts hold no text at all: the file says nothing.
+pub fn text_of<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> Option<Value> {
+    let mut text = String::new();
+    for (i, part) in parts.into_iter().enumerate() {
+        if i > 0 {
+            text.push(PART);
+        }
+        text.push_str(part.as_ref());
+        if text.len() >= TEXT_MAX {
+            break;
+        }
+    }
+    if text.len() > TEXT_MAX {
+        let mut end = TEXT_MAX;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    (!text
+        .trim_matches(|c: char| c == PART || c.is_whitespace())
+        .is_empty())
+    .then(|| Value::Text(text.into()))
+}
 
 /// Answers remembered in memory; beyond, the cache on disk answers.
 const REMEMBERED: usize = 100_000;
@@ -64,8 +111,17 @@ pub trait FieldProvider: Send + Sync {
         None
     }
     /// Cheap, from the name alone: whether a file of this name may have
-    /// `key`. Asked before anything is read.
+    /// `key`. Asked before anything is read. A provider takes files by
+    /// type (the name typed through the platform's type database), never
+    /// by a list of extensions.
     fn accepts(&self, key: &str, name: &OsStr) -> bool;
+    /// Whether it answers `key` only where no other provider takes the
+    /// file: a text file's bytes, behind the readers of documents. Of the
+    /// providers of a key that accept a name, one that is no fallback
+    /// answers, whatever order they came in.
+    fn fallback(&self, _key: &str) -> bool {
+        false
+    }
     /// What the file at `path` says of `key`, read now, on a worker.
     /// `Ok(None)` when it says nothing. An error is retryable, never kept
     /// as evidence that the file has no value (a disabled helper may fail).
@@ -82,6 +138,19 @@ pub trait FieldProvider: Send + Sync {
         keys.iter()
             .map(|key| self.read(key, path, cancel))
             .collect()
+    }
+    /// What the file says of each of `keys`, read from what was read of it
+    /// once (`preview::Held`, ADR-101), so every provider asked of a file
+    /// reads the same bytes: the harvest's one read (ADR-091). A provider
+    /// whose reader takes a `FileSource` reads `held`; by default the file
+    /// is read at its path.
+    fn read_held(
+        &self,
+        keys: &[&str],
+        held: &Arc<Held>,
+        cancel: &CancelToken,
+    ) -> Vec<anyhow::Result<Option<Value>>> {
+        self.read_keys(keys, held.path(), cancel)
     }
 }
 
@@ -122,6 +191,9 @@ pub struct Fields {
     revision: AtomicU64,
     /// Told when the providers of a key come or go ([`Fields::follow`]).
     followers: RwLock<Vec<Follower>>,
+    /// The keys kept apart, each with the room it may take on disk
+    /// ([`Fields::set_room`]).
+    rooms: RwLock<HashMap<Arc<str>, u64>>,
 }
 
 /// What follows the providers of one key ([`Fields::follow`]).
@@ -133,10 +205,30 @@ struct Follower {
 
 impl Fields {
     pub fn new(cache: CacheSlot) -> Self {
-        Fields {
+        let fields = Fields {
             cache: Some(cache),
             ..Fields::default()
-        }
+        };
+        fields.set_room(crate::entry::keys::TEXT, TEXT_ROOM);
+        fields
+    }
+
+    /// Keep the answers of `key` apart from the others on disk, in at
+    /// most `bytes`: a document's text, which the owner of the harvest
+    /// bounds by its setting. What was kept beyond is let go of, oldest
+    /// first, the next time an eighth of it was written.
+    pub fn set_room(&self, key: &str, bytes: u64) {
+        self.rooms.write().insert(key.into(), bytes);
+    }
+
+    /// Where the answers of `key` are kept on disk, and the room they may
+    /// take there.
+    fn slot(&self, key: &str) -> Option<(CacheSlot, u64)> {
+        let cache = self.cache.as_ref()?;
+        Some(match self.rooms.read().get(key) {
+            Some(&room) => (cache.within(&format!("room-{key}")), room),
+            None => (cache.clone(), KEPT_BYTES),
+        })
     }
 
     pub fn register(&self, owner: &str, provider: Arc<dyn FieldProvider>) {
@@ -281,10 +373,24 @@ impl Fields {
     fn provider(&self, key: &str, name: &OsStr) -> Option<(u64, Arc<dyn FieldProvider>)> {
         // Snapshot the provider and its generation under the same lock.
         let providers = self.providers.read();
-        providers
-            .iter()
-            .find(|(_, p)| p.keys().contains(&key) && p.accepts(key, name))
-            .map(|(_, p)| (self.revision(), Arc::clone(p)))
+        let mut fallback = None;
+        for (_, p) in providers.iter() {
+            if p.keys().contains(&key) && p.accepts(key, name) {
+                if !p.fallback(key) {
+                    return Some((self.revision(), Arc::clone(p)));
+                }
+                fallback.get_or_insert_with(|| Arc::clone(p));
+            }
+        }
+        fallback.map(|p| (self.revision(), p))
+    }
+
+    /// Whether a provider that is no fallback answers `key` for a file
+    /// named `name`: a document whose text its reader gives, where a scan
+    /// would otherwise read its bytes.
+    pub fn read_by_reader(&self, key: &str, name: &OsStr) -> bool {
+        self.provider(key, name)
+            .is_some_and(|(_, provider)| !provider.fallback(key))
     }
 
     /// The value of `key` for the file at `path`: remembered, kept in the
@@ -331,6 +437,82 @@ impl Fields {
         known: Option<Identity>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
+        self.answer(keys, path, known, None, cancel)
+    }
+
+    /// [`Fields::get_all`] for a file read once into `held`, whose
+    /// identity the caller knows (`identity`, a listing's or a stat's of
+    /// the same file): every provider that must read reads `held`
+    /// ([`FieldProvider::read_held`]), so the file is read once for all
+    /// the keys asked (the harvest, ADR-091).
+    pub fn get_all_held(
+        &self,
+        keys: &[&str],
+        held: &Arc<Held>,
+        identity: Identity,
+        cancel: &CancelToken,
+    ) -> Vec<Option<Value>> {
+        self.answer(keys, held.path(), Some(identity), Some(held), cancel)
+            .into_iter()
+            .map(Option::flatten)
+            .collect()
+    }
+
+    /// Keep `value` as the answer for `key` of the file at `path` (what is
+    /// read: a link's target), whose identity is `identity`: learned
+    /// elsewhere (a preview's text, a checksum Properties computed), kept
+    /// as the answer of the provider that answers `key` for that name, at
+    /// its version, as if it had read it. Nothing is kept where no
+    /// provider answers `key` for it. On a worker.
+    pub fn teach(&self, key: &str, path: &Path, identity: Identity, value: Option<Value>) {
+        let Some(name) = path.file_name() else {
+            return;
+        };
+        let Some((generation, provider)) = self.provider(key, name) else {
+            return;
+        };
+        let stamp = (generation, provider.id(), provider.version());
+        self.keep(stamp, key, identity, path, value);
+    }
+
+    /// Keep an answer read or taught, in memory and on disk, unless its
+    /// provider was replaced meanwhile.
+    fn keep(
+        &self,
+        stamp: ProviderStamp,
+        key: &str,
+        identity: Identity,
+        content: &Path,
+        value: Option<Value>,
+    ) {
+        // A removed provider's completion is only for its original
+        // caller. Never start persisting it after its withdrawal.
+        if stamp.0 == self.revision()
+            && let Some((slot, room)) = self.slot(key)
+            && let Ok(bytes) = serde_json::to_vec(&value)
+        {
+            match slot.put(
+                &disk_key(key, (stamp.1, stamp.2), identity, content),
+                &bytes,
+            ) {
+                Ok(()) => slot.trim_soon(bytes.len() as u64, room),
+                Err(error) => tracing::debug!(%error, "field not kept"),
+            }
+        }
+        self.remember((stamp, key.into(), identity), value);
+    }
+
+    // An answer told from none, as `answer_all` says them (public, where
+    // the lint keeps to what would break callers).
+    #[allow(clippy::option_option)]
+    fn answer(
+        &self,
+        keys: &[&str],
+        path: &Path,
+        known: Option<Identity>,
+        held: Option<&Arc<Held>>,
+        cancel: &CancelToken,
+    ) -> Vec<Option<Option<Value>>> {
         let mut answers = vec![None; keys.len()];
         // A link is asked as what it leads to, which is what is read.
         let (content, identity) = if let Some(identity) = known {
@@ -367,9 +549,10 @@ impl Fields {
                 continue;
             }
             let kept = self
-                .cache
-                .as_ref()
-                .and_then(|cache| cache.get(&disk_key(key, (stamp.1, stamp.2), identity, &content)))
+                .slot(key)
+                .and_then(|(slot, _)| {
+                    slot.get(&disk_key(key, (stamp.1, stamp.2), identity, &content))
+                })
                 .and_then(|bytes| serde_json::from_slice::<Option<Value>>(&bytes).ok());
             if let Some(value) = kept {
                 self.remember(memory_key, value.clone());
@@ -386,7 +569,10 @@ impl Fields {
         }
         for (stamp, provider, at) in asked {
             let read: Vec<&str> = at.iter().map(|&i| keys[i]).collect();
-            let values = provider.read_keys(&read, path, cancel);
+            let values = match held {
+                Some(held) => provider.read_held(&read, held, cancel),
+                None => provider.read_keys(&read, path, cancel),
+            };
             // A read cut short by a cancel says nothing of the file.
             if cancel.is_cancelled() {
                 return answers;
@@ -400,21 +586,7 @@ impl Fields {
                         continue;
                     }
                 };
-                // A removed provider's completion is only for its original
-                // caller. Never start persisting it after its withdrawal.
-                if stamp.0 == self.revision()
-                    && let Some(cache) = &self.cache
-                    && let Ok(bytes) = serde_json::to_vec(&value)
-                {
-                    match cache.put(
-                        &disk_key(key, (stamp.1, stamp.2), identity, &content),
-                        &bytes,
-                    ) {
-                        Ok(()) => cache.trim_soon(bytes.len() as u64, KEPT_BYTES),
-                        Err(error) => tracing::debug!(%error, "field not kept"),
-                    }
-                }
-                self.remember((stamp, key.into(), identity), value.clone());
+                self.keep(stamp, key, identity, &content, value.clone());
                 answers[i] = Some(value);
             }
         }
@@ -1057,5 +1229,196 @@ mod tests {
         assert_eq!(crate::fs::content_path(&pipe), None);
         assert_eq!(fields.get("test.words", &pipe, &cancel), None);
         assert_eq!(reads.load(Ordering::SeqCst), 1);
+    }
+
+    /// Answers `keys::TEXT` for the names it takes, from what it reads,
+    /// counting what it read from its path and from what was held.
+    struct Text {
+        id: &'static str,
+        takes: &'static str,
+        fallback: bool,
+        from_path: Arc<AtomicUsize>,
+        from_held: Arc<AtomicUsize>,
+    }
+
+    impl FieldProvider for Text {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[crate::entry::keys::TEXT]
+        }
+        fn accepts(&self, _: &str, name: &OsStr) -> bool {
+            name.to_string_lossy().ends_with(self.takes)
+        }
+        fn fallback(&self, _: &str) -> bool {
+            self.fallback
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            self.from_path.fetch_add(1, Ordering::SeqCst);
+            let bytes = std::fs::read(path)?;
+            Ok(text_of([format!(
+                "{}: {}",
+                self.id,
+                String::from_utf8_lossy(&bytes)
+            )]))
+        }
+        fn read_held(
+            &self,
+            keys: &[&str],
+            held: &Arc<Held>,
+            cancel: &CancelToken,
+        ) -> Vec<anyhow::Result<Option<Value>>> {
+            self.from_held.fetch_add(1, Ordering::SeqCst);
+            let whole = held.whole(1 << 20, cancel);
+            keys.iter()
+                .map(|_| match &whole {
+                    Ok(Some(bytes)) => Ok(text_of([format!(
+                        "{}: {}",
+                        self.id,
+                        String::from_utf8_lossy(bytes)
+                    )])),
+                    Ok(None) => Ok(None),
+                    Err(error) => Err(anyhow::anyhow!("{error}")),
+                })
+                .collect()
+        }
+    }
+
+    type Counted = (Arc<Text>, Arc<AtomicUsize>, Arc<AtomicUsize>);
+
+    fn text(id: &'static str, takes: &'static str, fallback: bool) -> Counted {
+        let from_path = Arc::new(AtomicUsize::new(0));
+        let from_held = Arc::new(AtomicUsize::new(0));
+        let provider = Arc::new(Text {
+            id,
+            takes,
+            fallback,
+            from_path: Arc::clone(&from_path),
+            from_held: Arc::clone(&from_held),
+        });
+        (provider, from_path, from_held)
+    }
+
+    #[test]
+    fn a_reader_answers_before_a_fallback_whatever_order_they_came_in() {
+        use crate::entry::keys::TEXT;
+        let tmp = tempfile::tempdir().unwrap();
+        let doc = tmp.path().join("l'été, notes.doc");
+        std::fs::write(&doc, "bytes").unwrap();
+        let plain = tmp.path().join("plain.txt");
+        std::fs::write(&plain, "words").unwrap();
+        let fields = Fields::default();
+        let cancel = CancelToken::new();
+        // The fallback first: it takes every name.
+        let (fallback, _, _) = text("bytes", "", true);
+        let (reader, _, _) = text("reader", ".doc", false);
+        fields.register("index", fallback);
+        fields.register("documents", reader);
+        assert_eq!(
+            fields.get(TEXT, &doc, &cancel),
+            Some(Value::Text("reader: bytes".into()))
+        );
+        assert!(fields.read_by_reader(TEXT, doc.file_name().unwrap()));
+        assert_eq!(
+            fields.get(TEXT, &plain, &cancel),
+            Some(Value::Text("bytes: words".into()))
+        );
+        assert!(!fields.read_by_reader(TEXT, plain.file_name().unwrap()));
+        // The reader gone, the fallback answers what it took.
+        fields.unregister_owner("documents");
+        assert_eq!(
+            fields.get(TEXT, &doc, &cancel),
+            Some(Value::Text("bytes: bytes".into()))
+        );
+        assert!(!fields.read_by_reader(TEXT, doc.file_name().unwrap()));
+    }
+
+    #[test]
+    fn what_was_held_is_read_once_for_every_key_and_kept_as_read() {
+        use crate::entry::keys::TEXT;
+        let tmp = tempfile::tempdir().unwrap();
+        let doc = tmp.path().join("a \"quoted\" name.doc");
+        std::fs::write(&doc, "held").unwrap();
+        let cache = crate::cache::Cache::new(tmp.path().join("cache"));
+        let fields = Fields::new(cache.namespace("fields"));
+        let (reader, from_path, from_held) = text("reader", ".doc", false);
+        fields.register("documents", reader);
+        let cancel = CancelToken::new();
+        let identity = identity_of(&doc).unwrap();
+        let held = Arc::new(Held::open(&doc, 1 << 20).unwrap());
+        assert_eq!(
+            fields.get_all_held(&[TEXT], &held, identity, &cancel),
+            vec![Some(Value::Text("reader: held".into()))]
+        );
+        assert_eq!(from_held.load(Ordering::SeqCst), 1);
+        assert_eq!(from_path.load(Ordering::SeqCst), 0);
+        // Asked again by path, it is the answer kept: nothing is read.
+        assert_eq!(
+            fields.get(TEXT, &doc, &cancel),
+            Some(Value::Text("reader: held".into()))
+        );
+        // Kept apart from the small answers, on disk too.
+        let again = Fields::new(cache.namespace("fields"));
+        let (reader, from_path, _) = text("reader", ".doc", false);
+        again.register("documents", reader);
+        assert_eq!(
+            again.get(TEXT, &doc, &cancel),
+            Some(Value::Text("reader: held".into()))
+        );
+        assert_eq!(from_path.load(Ordering::SeqCst), 0);
+        assert!(cache.namespace("fields").folder("room-text").is_dir());
+    }
+
+    #[test]
+    fn an_answer_taught_is_kept_as_its_providers_and_only_where_one_takes_the_file() {
+        use crate::entry::keys::TEXT;
+        let tmp = tempfile::tempdir().unwrap();
+        let doc = tmp.path().join("taught.doc");
+        std::fs::write(&doc, "on disk").unwrap();
+        let other = tmp.path().join("taught.odt");
+        std::fs::write(&other, "on disk").unwrap();
+        let fields = Fields::default();
+        let (reader, from_path, _) = text("reader", ".doc", false);
+        fields.register("documents", reader);
+        let cancel = CancelToken::new();
+        let identity = identity_of(&doc).unwrap();
+        fields.teach(TEXT, &doc, identity, text_of(["seen in the preview"]));
+        assert_eq!(
+            fields.get(TEXT, &doc, &cancel),
+            Some(Value::Text("seen in the preview".into()))
+        );
+        assert_eq!(from_path.load(Ordering::SeqCst), 0);
+        // No provider takes the other: nothing kept, nothing answered.
+        fields.teach(
+            TEXT,
+            &other,
+            identity_of(&other).unwrap(),
+            text_of(["nothing"]),
+        );
+        assert_eq!(fields.get(TEXT, &other, &cancel), None);
+        // The file changed: what was taught no longer answers.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&doc, "changed on disk").unwrap();
+        assert_eq!(
+            fields.get(TEXT, &doc, &cancel),
+            Some(Value::Text("reader: changed on disk".into()))
+        );
+    }
+
+    #[test]
+    fn a_text_is_bounded_at_a_characters_boundary_and_says_nothing_when_empty() {
+        let long = "é".repeat(TEXT_MAX);
+        let Some(Value::Text(text)) = text_of([long.as_str(), "next part"]) else {
+            panic!("a text");
+        };
+        assert!(text.len() <= TEXT_MAX);
+        assert!(text.chars().all(|c| c == 'é'));
+        assert_eq!(
+            text_of(["page one", "page two"]),
+            Some(Value::Text("page one\u{c}page two".into()))
+        );
+        assert_eq!(text_of(["", " \n", ""]), None);
+        assert_eq!(text_of(Vec::<&str>::new()), None);
     }
 }

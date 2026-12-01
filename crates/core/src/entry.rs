@@ -420,6 +420,21 @@ pub mod keys {
     /// `Value::List` of two `Value::Float` (latitude, longitude, degrees).
     /// Read on demand (`crate::fields`), never at hydration (ADR-020).
     pub const POSITION: &str = "position";
+    /// What a file reads as text (ADR-091): a text file's bytes as
+    /// `content:` reads them, a document's text as its preview reads it.
+    /// `Value::Text`, its parts (pages, chapters, sheets, a message's
+    /// parts) parted by a form feed (U+000C), at most
+    /// [`crate::fields::TEXT_MAX`] bytes ([`crate::fields::text_of`]).
+    /// Answered by the plugin that previews each kind of document, for its
+    /// own types, and by a fallback for any other text file
+    /// (`FieldProvider::fallback`); read on demand or by the harvest, never
+    /// at hydration.
+    pub const TEXT: &str = "text";
+    /// BLAKE3 of the file's bytes, lowercase hex (`Value::Text`): read with
+    /// the file's text where it was held whole, taught by the checksums
+    /// plugin where Properties computed one (ADR-091), so a file is never
+    /// read twice for it. Duplicates are found by it.
+    pub const HASH: &str = "hash";
     /// When a picture or a video was taken, as its camera's clock said:
     /// the civil date and time as digits (`20260701083000`), `Value::UInt`,
     /// in no zone, since a picture rarely says its own. Read on demand
