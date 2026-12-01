@@ -640,49 +640,16 @@ remote_kmtpd = kmtpd de KDE
 remote_kmtpd_linux_only = kmtpd de KDE n’est joignable que sous Linux
 
 # draft
-remote_login_agent_read_only = l’agent de connexion est en lecture seule ; modifiez-le là où il est géré
-
-# draft
-remote_login_control_character = { $part } contient un caractère qu’un gestionnaire de services ne lit pas
-
-# draft
-remote_login_ended = il s’est terminé ({ $status })
-
-# draft
-remote_login_journal = { $error } (journalctl --user -u { $unit } dit pourquoi)
-
-# draft
 remote_login_needs_password = le serveur demande un mot de passe ou la phrase de passe d’une clé : à l’ouverture de session, personne n’est là pour répondre (une clé que détient l’agent ssh, ou une clé sans phrase de passe, se connecte seule)
-
-# draft
-remote_login_no_config = il n’y a pas de dossier de configuration
 
 # draft
 remote_login_no_folder = il n’y a pas de dossier où monter
 
 # draft
-remote_login_no_home = il n’y a pas de dossier personnel
-
-# draft
 remote_login_no_runtime = il n’y a pas de dossier d’exécution où monter
 
 # draft
-remote_login_no_schtasks = schtasks, du Planificateur de tâches, est absent
-
-# draft
-remote_login_no_systemd = systemd n’est pas là pour connecter à l’ouverture de session (pas de systemctl)
-
-# draft
-remote_login_no_user = Windows ne dit pas qui est l’utilisateur (USERNAME)
-
-# draft
 remote_login_not_reached = il n’a pas pu être joint pour savoir s’il se connecte seul : { $why }
-
-# draft
-remote_login_not_text = { $part } n’est pas un texte que lit un gestionnaire de services
-
-# draft
-remote_login_not_yet = La connexion à l’ouverture de session n’est pas encore disponible sous { $system }
 
 # draft
 remote_login_rclone_encrypted = la configuration de rclone est chiffrée : à l’ouverture de session, personne n’est là pour donner son mot de passe
@@ -698,9 +665,6 @@ remote_login_rclone_remotes_only = seul un stockage de la configuration de rclon
 
 # draft
 remote_login_sshfs_sftp_only = sshfs ne connecte que les adresses SFTP
-
-# draft
-remote_login_unit_read_only = l’unité de connexion est en lecture seule ; modifiez-la là où elle est gérée
 
 # draft
 remote_login_unknown_host = ssh ne connaît pas encore l’identité du serveur : connectez-vous-y d’abord une fois

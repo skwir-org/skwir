@@ -823,6 +823,35 @@ secrets_not_text = The keyring's secret is not text
 # Skwir keeps passwords in the system's keyring; it knows none on this system.
 secrets_unsupported = No keyring is supported on this system yet
 
+# part: a path or an argument of a command the system's service manager runs for Skwir (connecting a server at login, indexing while Skwir is closed).
+service_entry_control_character = { $part } holds a character a service manager does not read
+
+# it: the system's service manager's program (systemctl, launchctl, schtasks); status: how it ended, as the system says it (exit status: 1).
+service_entry_ended = it ended ({ $status })
+
+# error: why systemd did not start the unit; unit: its name. The command in brackets is typed as it is.
+service_entry_journal = { $error } (journalctl --user -u { $unit } says why)
+
+service_entry_no_config = there is no configuration folder
+
+service_entry_no_home = there is no home folder
+
+service_entry_no_schtasks = the Task Scheduler's schtasks is missing
+
+# Why a server does not connect at login, or Skwir does not index while closed: the system's service manager is systemd's, and its program is missing.
+service_entry_no_systemd = systemd is not here (no systemctl)
+
+service_entry_no_user = Windows does not say who the user is (USERNAME)
+
+# part: a path or an argument of a command the system's service manager runs for Skwir (connecting a server at login, indexing while Skwir is closed).
+service_entry_not_text = { $part } is not text a service manager reads
+
+# Why a server does not connect at login, or Skwir does not index while closed: Skwir does not ask this system's service manager yet. system: the system's name.
+service_entry_not_yet = Running a program by the system's service manager is not available on { $system } yet
+
+# Why the system's service manager was not given an entry of Skwir's (connecting a server at login, indexing while Skwir is closed): its file is a link to one that cannot be written, as a configuration managed elsewhere (Nix's Home Manager) makes it. file: the file's path.
+service_entry_read_only = { $file } is read-only; change it where it is managed
+
 # Why a server's shared folder was not connected: the name or the password was not accepted.
 shares_login_refused = the server refused the login
 

@@ -916,3 +916,27 @@ windows_unlock_silent = la boîte de dialogue de déverrouillage de Windows n’
 
 # draft
 windows_unlock_unopened = la boîte de dialogue de déverrouillage de Windows n’a pas pu s’ouvrir : { $error }
+
+# draft
+service_entry_not_text = { $part } n’est pas un texte que lit un gestionnaire de services
+
+# draft
+service_entry_control_character = { $part } contient un caractère qu’un gestionnaire de services ne lit pas
+
+# draft
+service_entry_no_config = il n’y a pas de dossier de configuration
+
+# draft
+service_entry_no_home = il n’y a pas de dossier personnel
+
+# draft
+service_entry_no_schtasks = schtasks, du Planificateur de tâches, est absent
+
+# draft
+service_entry_ended = il s’est terminé ({ $status })
+
+# draft
+service_entry_journal = { $error } (journalctl --user -u { $unit } dit pourquoi)
+
+# draft
+service_entry_no_user = Windows ne dit pas qui est l’utilisateur (USERNAME)

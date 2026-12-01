@@ -916,3 +916,27 @@ windows_unlock_silent = la finestra di sblocco di Windows non ha risposto
 
 # draft
 windows_unlock_unopened = impossibile aprire la finestra di sblocco di Windows: { $error }
+
+# draft
+service_entry_not_text = { $part } non è testo che un gestore dei servizi legge
+
+# draft
+service_entry_control_character = { $part } contiene un carattere che un gestore dei servizi non legge
+
+# draft
+service_entry_no_config = non c’è una cartella di configurazione
+
+# draft
+service_entry_no_home = non c’è una cartella personale
+
+# draft
+service_entry_no_schtasks = manca schtasks dell’Utilità di pianificazione
+
+# draft
+service_entry_ended = è terminato ({ $status })
+
+# draft
+service_entry_journal = { $error } (journalctl --user -u { $unit } ne dice il motivo)
+
+# draft
+service_entry_no_user = Windows non dice chi è l’utente (USERNAME)

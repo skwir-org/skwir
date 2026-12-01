@@ -7,6 +7,10 @@
 //! own (`mounter::ours`), and Eject lets go of it as of any other. Nothing
 //! is kept but the service manager's file.
 //!
+//! The entry and its manager are the platform's
+//! (`skwir_platform::service_entry`): what is the remote's here is what
+//! its entry runs and names, and when its point is kept.
+//!
 //! What would need an answer at login is refused: nobody is there to give
 //! it. An SFTP address is logged in to once, as the unit's ssh will
 //! (`BatchMode`), and refused where the server wants a password or a key's
@@ -24,21 +28,22 @@
 //! otherwise, what it leaves is let go of by the next mount there.
 
 use std::ffi::OsString;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use skwir_core::cancel::CancelToken;
 use skwir_core::words;
 use skwir_core::words::Name;
+use skwir_platform::service_entry::{self, Entry, Schedule, Step};
 
 use crate::address::{Address, Scheme};
 use crate::connector::{self, Connector as _};
 use crate::options::MountOptions;
 
-/// How long its manager may take to start a mount now: a cloud's first
-/// listing, as the connectors wait.
-const PATIENCE: Duration = Duration::from_secs(120);
+/// What the remote plugin's entries are, among the service manager's
+/// (`skwir-remote-….service`, `org.skwir.skwir.remote.…`,
+/// `Skwir\remote-…`).
+const KIND: &str = "remote";
 
 /// What runs at login: a remote's mount command as Skwir runs it, in the
 /// foreground, its service manager waiting on it.
@@ -211,26 +216,106 @@ impl AtLogin {
             .chain(&self.leftovers)
             .map(|path| path.as_os_str());
         for part in paths.chain(self.args.iter().map(OsString::as_os_str)) {
-            let text = part.to_str().ok_or_else(|| {
-                anyhow::anyhow!(words!(
-                    remote_login_not_text = "{ $part } is not text a service manager reads",
-                    part = skwir_core::words::Arg::from(std::path::Path::new(part)),
-                    note = "part: a path or an argument of the command that connects at login."
-                ))
-            })?;
-            anyhow::ensure!(
-                !text
-                    .chars()
-                    .any(|c| c.is_ascii_control() && !matches!(c, '\t' | '\n')),
-                words!(
-                    remote_login_control_character =
-                        "{ $part } holds a character a service manager does not read",
-                    part = skwir_core::words::Name(text.escape_debug().to_string()),
-                    note = "part: a path or an argument of the command that connects at login."
-                )
-            );
+            service_entry::readable(part)?;
         }
         Ok(self)
+    }
+
+    /// Its entry as the Task Scheduler runs it: its mount command alone,
+    /// from each login, kept running; nothing runs before or after it.
+    fn entry(&self) -> Entry {
+        Entry {
+            kind: KIND,
+            id: self.id.clone(),
+            description: description(self),
+            comment: format!(
+                "Made by Skwir: {} connects at login. Turned off in Skwir, it is removed.",
+                self.title
+            ),
+            program: self.program.clone(),
+            args: self.args.clone(),
+            schedule: Schedule::AtLogin,
+            notifies: self.notifies,
+            stopped_with: self.stopped_with.to_vec(),
+            after_network: true,
+            ..Entry::default()
+        }
+    }
+
+    /// Its entry as systemd runs it ([`systemd_unit`]): what a run that
+    /// died left let go of first (`GONE`), the folders made; on stopping,
+    /// its mount let go of, then what it left and its point.
+    fn unit_entry(&self) -> Entry {
+        let helpers = Helpers::found();
+        let point = OsString::from(&self.point);
+        let mut gone: Vec<OsString> = vec![
+            "-c".into(),
+            GONE.into(),
+            helpers.rm.into(),
+            point.clone(),
+            helpers.unmount.clone().into(),
+            helpers.rmdir.into(),
+            helpers.stat.into(),
+        ];
+        gone.extend(self.leftovers.iter().map(OsString::from));
+        let gone = Step {
+            program: PathBuf::from("/bin/sh"),
+            args: gone,
+            may_fail: true,
+        };
+        let mut made: Vec<OsString> = ["-p", "-m", "700", "--"].map(OsString::from).to_vec();
+        made.push(point.clone());
+        made.extend(self.folders.iter().map(OsString::from));
+        Entry {
+            before: vec![
+                gone.clone(),
+                Step {
+                    program: helpers.mkdir,
+                    args: made,
+                    may_fail: false,
+                },
+            ],
+            stop: vec![Step {
+                program: helpers.unmount,
+                args: vec!["-u".into(), point],
+                may_fail: true,
+            }],
+            after: vec![gone],
+            ..self.entry()
+        }
+    }
+
+    /// Its entry as launchd runs it ([`launch_agent`]): through `/bin/sh`,
+    /// which lets go of what a run that died left and makes the folders
+    /// (`agent_script`), then runs the mount command in its place.
+    fn agent_entry(&self) -> Entry {
+        let mut args: Vec<OsString> = vec![
+            "-c".into(),
+            agent_script(self).into(),
+            self.program.clone().into(),
+        ];
+        args.extend(self.args.iter().cloned());
+        Entry {
+            program: PathBuf::from("/bin/sh"),
+            args,
+            ..self.entry()
+        }
+    }
+
+    /// Its entry as this system's manager runs it.
+    fn system_entry(&self) -> Entry {
+        #[cfg(target_os = "linux")]
+        {
+            self.unit_entry()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.agent_entry()
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            self.entry()
+        }
     }
 }
 
@@ -511,206 +596,31 @@ const GONE: &str = r#""$3" "$1" 2>/dev/null; "$4" -f "$1" >/dev/null 2>&1 && exi
 /// removed; started again when it fails, its program's exit once its
 /// manager's SIGTERM stopped it a stop (`AtLogin::stopped_with`), wanted by
 /// `default.target`. Every word is quoted as systemd reads it back exactly
-/// (`exec_word`).
+/// (`service_entry::systemd_unit`).
 ///
 /// Most user managers have no `network-online.target`: wanting it orders
 /// the unit after the network where one does, and failing to reach its
 /// server, it tries again ten seconds later.
 pub fn systemd_unit(at: &AtLogin) -> String {
-    let helpers = Helpers::found();
-    let point = OsString::from(&at.point);
-    let mut gone: Vec<OsString> = vec![
-        "-c".into(),
-        GONE.into(),
-        helpers.rm.into(),
-        point.clone(),
-        helpers.unmount.clone().into(),
-        helpers.rmdir.into(),
-        helpers.stat.into(),
-    ];
-    gone.extend(at.leftovers.iter().map(OsString::from));
-    let gone = exec_line(Path::new("/bin/sh"), &gone);
-    let mut made: Vec<OsString> = ["-p", "-m", "700", "--"].map(OsString::from).to_vec();
-    made.push(point.clone());
-    made.extend(at.folders.iter().map(OsString::from));
-    let plain = unit_text(&at.title);
-    let title = plain.replace('%', "%%");
-    // Stopped by its manager's SIGTERM, where its unmount was refused.
-    let stopped = if at.stopped_with.is_empty() {
-        String::new()
-    } else {
-        let codes: Vec<String> = at.stopped_with.iter().map(u8::to_string).collect();
-        format!("SuccessExitStatus={}\n", codes.join(" "))
-    };
-    let mut unit = String::new();
-    let _ = writeln!(
-        unit,
-        "# Made by Skwir: {plain} connects at login. Turned off in Skwir, it is removed.\n\
-         [Unit]\n\
-         Description=Connect {title} at login (Skwir)\n\
-         Wants=network-online.target\n\
-         After=network-online.target\n\
-         \n\
-         [Service]\n\
-         Type={kind}\n\
-         ExecStartPre=-{gone}\n\
-         ExecStartPre={made}\n\
-         ExecStart={start}\n\
-         ExecStop=-{stop}\n\
-         ExecStopPost=-{gone}\n\
-         {stopped}\
-         Restart=on-failure\n\
-         RestartSec=10s\n\
-         \n\
-         [Install]\n\
-         WantedBy=default.target",
-        kind = if at.notifies { "notify" } else { "exec" },
-        made = exec_line(&helpers.mkdir, &made),
-        start = exec_line(&at.program, &at.args),
-        stop = exec_line(&helpers.unmount, &["-u".into(), point]),
-    );
-    unit
+    service_entry::systemd_unit(&at.unit_entry())
 }
 
-/// `text` on one line of a unit: a control character as a space. A value
-/// writes its `%` as `%%` (a specifier otherwise); a comment does not.
-fn unit_text(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
-}
-
-/// `program` run with `args`, as a systemd command line. Through `/bin/sh`,
-/// which runs it in its place, where systemd refuses its path (it holds a
-/// quote, a backslash or a control character).
-fn exec_line(program: &Path, args: &[OsString]) -> String {
-    let program = program.to_string_lossy();
-    let mut line = if program.contains(['"', '\'', '\\']) || program.chars().any(char::is_control) {
-        format!(
-            "/bin/sh -c {} {}",
-            exec_word(r#"exec "$0" "$@""#, true),
-            exec_word(&program, true)
-        )
-    } else {
-        exec_word(&program, false)
-    };
-    for arg in args {
-        line.push(' ');
-        line.push_str(&exec_word(&arg.to_string_lossy(), true));
-    }
-    line
-}
-
-/// `word` as a word of a systemd command line (`systemd.syntax`'s
-/// quoting): in double quotes, a backslash and a quote escaped, a control
-/// character as a C escape, `%` as `%%` (a specifier otherwise). An
-/// argument's `$` is `$$` (a variable otherwise); the program's path is
-/// not substituted.
-fn exec_word(word: &str, argument: bool) -> String {
-    let mut out = String::with_capacity(word.len() + 2);
-    out.push('"');
-    for c in word.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '%' => out.push_str("%%"),
-            '$' if argument => out.push_str("$$"),
-            c if c.is_ascii_control() => {
-                let _ = write!(out, "\\x{:02x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// The systemd unit of `id`: `skwir-remote-rclone-rclone:--gdrive-.service`,
-/// `skwir/remote/<id>` escaped as `systemd-escape` escapes (which reads it
-/// back, `-u`), as systemd names a mount's unit by its folder. Past
-/// systemd's 255 bytes, cut and told apart by a hash of the whole.
+/// The systemd unit of `id`: `skwir-remote-rclone-rclone:--gdrive-.service`
+/// (`service_entry::unit_name`).
 pub fn unit_name(id: &str) -> String {
-    let escaped = escaped(&format!("skwir/remote/{id}"), "\\x", |b| {
-        b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'.')
-    });
-    fitted(&escaped, "\\x", ".service", 255)
+    service_entry::unit_name(KIND, id)
 }
 
 /// The launch agent's label of `id`, its file's name too (`<label>.plist`):
 /// `org.skwir.skwir.remote.` and the id escaped as a unit's name is.
 pub fn agent_label(id: &str) -> String {
-    let escaped = escaped(id, "\\x", |b| {
-        b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'.')
-    });
-    fitted(&format!("org.skwir.skwir.remote.{escaped}"), "\\x", "", 249)
+    service_entry::agent_label(KIND, id)
 }
 
 /// The logon task's name of `id`, in Skwir's folder of the Task Scheduler
-/// (`Skwir\remote-rclone-rclone_x3a--gdrive-`): escaped as a unit's name
-/// is, its escapes marked `_x` and `:` escaped too, which a task's name
-/// cannot hold.
+/// (`Skwir\remote-rclone-rclone_x3a--gdrive-`).
 pub fn task_name(id: &str) -> String {
-    let escaped = escaped(id, "_x", |b| b.is_ascii_alphanumeric() || b == b'.');
-    format!(
-        "Skwir\\{}",
-        fitted(&format!("remote-{escaped}"), "_x", "", 200)
-    )
-}
-
-/// `text` escaped as systemd escapes a name (`systemd-escape`): `/` as `-`,
-/// a byte `kept` takes as it is (but a `.` first), any other as `mark` and
-/// its two hexadecimal digits.
-fn escaped(text: &str, mark: &str, kept: fn(u8) -> bool) -> String {
-    let mut out = String::with_capacity(text.len());
-    for (at, byte) in text.bytes().enumerate() {
-        match byte {
-            b'/' => out.push('-'),
-            b'.' if at == 0 => {
-                let _ = write!(out, "{mark}{byte:02x}");
-            }
-            byte if kept(byte) => out.push(char::from(byte)),
-            byte => {
-                let _ = write!(out, "{mark}{byte:02x}");
-            }
-        }
-    }
-    out
-}
-
-/// `name` and `suffix`, `most` bytes at most: a longer name cut where no
-/// escape (`mark` and two digits) is cut in two, a hash of the whole after.
-fn fitted(name: &str, mark: &str, suffix: &str, most: usize) -> String {
-    if name.len() + suffix.len() <= most {
-        return format!("{name}{suffix}");
-    }
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in name.bytes() {
-        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-    }
-    let hash = format!("-{hash:016x}");
-    let mut cut = most - suffix.len() - hash.len();
-    let escape = mark.len() + 2;
-    if let Some(start) =
-        (cut.saturating_sub(escape - 1)..cut).find(|&at| name[at..].starts_with(mark))
-    {
-        cut = start;
-    }
-    format!("{}{hash}{suffix}", &name[..cut])
-}
-
-/// The tasks `schtasks /Query /FO CSV /NH` lists, by the names
-/// [`task_name`] gives (`Skwir\remote-…`): each line's first field, its
-/// leading `\` left out.
-#[cfg(any(windows, test))]
-fn task_names(listed: &str) -> std::collections::HashSet<String> {
-    listed
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix('"')?.split_once('"'))
-        .map(|(name, _)| name.trim_start_matches('\\').to_owned())
-        .collect()
+    service_entry::task_name(KIND, id)
 }
 
 /// What its manager says it is: "Connect gdrive at login (Skwir)".
@@ -724,33 +634,7 @@ fn description(at: &AtLogin) -> String {
 /// script's; at load, again when it fails (`KeepAlive`), ten seconds
 /// apart at least.
 pub fn launch_agent(at: &AtLogin) -> String {
-    let mut arguments: Vec<String> = vec!["/bin/sh".into(), "-c".into(), agent_script(at)];
-    arguments.push(at.program.to_string_lossy().into_owned());
-    arguments.extend(at.args.iter().map(|a| a.to_string_lossy().into_owned()));
-    let mut plist = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
-         \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-         <!-- Made by Skwir: its remote connects at login. Turned off in Skwir, it is removed. -->\n\
-         <plist version=\"1.0\">\n<dict>\n",
-    );
-    let _ = writeln!(
-        plist,
-        "  <key>Label</key>\n  <string>{}</string>",
-        xml_text(&agent_label(&at.id))
-    );
-    plist.push_str("  <key>ProgramArguments</key>\n  <array>\n");
-    for argument in &arguments {
-        let _ = writeln!(plist, "    <string>{}</string>", xml_text(argument));
-    }
-    plist.push_str(
-        "  </array>\n\
-         \x20 <key>RunAtLoad</key>\n  <true/>\n\
-         \x20 <key>KeepAlive</key>\n  <dict>\n    <key>SuccessfulExit</key>\n    <false/>\n  </dict>\n\
-         \x20 <key>ThrottleInterval</key>\n  <integer>10</integer>\n\
-         </dict>\n</plist>\n",
-    );
-    plist
+    service_entry::launch_agent(&at.agent_entry())
 }
 
 /// The script a launch agent runs `at` through: macOS's own programs, the
@@ -788,111 +672,10 @@ fn sh_quoted(text: &str) -> String {
 
 /// The Task Scheduler's task that runs `at` when `user` (`DOMAIN\name`)
 /// logs in: hidden, no time limit, started again when it fails, never a
-/// second at once. Registered by `schtasks /Create /XML`.
+/// second at once (`service_entry::scheduled_task`). Registered by
+/// `schtasks /Create /XML`.
 pub fn logon_task(at: &AtLogin, user: &str) -> String {
-    let user = xml_text(user);
-    format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n\
-         <!-- Made by Skwir: its remote connects at login. Turned off in Skwir, it is removed. -->\n\
-         <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n\
-         \x20 <RegistrationInfo>\n\
-         \x20   <Description>{description}</Description>\n\
-         \x20 </RegistrationInfo>\n\
-         \x20 <Triggers>\n\
-         \x20   <LogonTrigger>\n\
-         \x20     <Enabled>true</Enabled>\n\
-         \x20     <UserId>{user}</UserId>\n\
-         \x20   </LogonTrigger>\n\
-         \x20 </Triggers>\n\
-         \x20 <Principals>\n\
-         \x20   <Principal id=\"Author\">\n\
-         \x20     <UserId>{user}</UserId>\n\
-         \x20     <LogonType>InteractiveToken</LogonType>\n\
-         \x20     <RunLevel>LeastPrivilege</RunLevel>\n\
-         \x20   </Principal>\n\
-         \x20 </Principals>\n\
-         \x20 <Settings>\n\
-         \x20   <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n\
-         \x20   <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n\
-         \x20   <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n\
-         \x20   <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n\
-         \x20   <Hidden>true</Hidden>\n\
-         \x20   <RestartOnFailure>\n\
-         \x20     <Interval>PT1M</Interval>\n\
-         \x20     <Count>999</Count>\n\
-         \x20   </RestartOnFailure>\n\
-         \x20   <Enabled>true</Enabled>\n\
-         \x20 </Settings>\n\
-         \x20 <Actions Context=\"Author\">\n\
-         \x20   <Exec>\n\
-         \x20     <Command>{command}</Command>\n\
-         \x20     <Arguments>{arguments}</Arguments>\n\
-         \x20   </Exec>\n\
-         \x20 </Actions>\n\
-         </Task>\n",
-        description = xml_text(&description(at)),
-        command = xml_text(&at.program.to_string_lossy()),
-        arguments = xml_text(&windows_command_line(&at.args)),
-    )
-}
-
-/// `args` as one command line Windows splits back into them (the C
-/// runtime's rules, `CommandLineToArgvW`'s): a word with no space, tab or
-/// quote as it is; any other in quotes, a quote and the backslashes before
-/// it escaped, and those before the closing quote doubled.
-fn windows_command_line(args: &[OsString]) -> String {
-    let mut line = String::new();
-    for arg in args {
-        let arg = arg.to_string_lossy();
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\u{b}', '"']) {
-            line.push_str(&arg);
-            continue;
-        }
-        line.push('"');
-        let mut backslashes = 0;
-        for c in arg.chars() {
-            match c {
-                '\\' => backslashes += 1,
-                '"' => {
-                    line.push_str(&"\\".repeat(backslashes * 2 + 1));
-                    line.push('"');
-                    backslashes = 0;
-                }
-                c => {
-                    line.push_str(&"\\".repeat(backslashes));
-                    line.push(c);
-                    backslashes = 0;
-                }
-            }
-        }
-        line.push_str(&"\\".repeat(backslashes * 2));
-        line.push('"');
-    }
-    line
-}
-
-/// `text` as XML's text or an attribute's value holds it: its markup
-/// escaped, a control character as a character reference (a parser keeps
-/// a tab and a new line so, and drops none).
-fn xml_text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            c if c.is_control() => {
-                let _ = write!(out, "&#x{:x};", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out
+    service_entry::scheduled_task(&at.entry(), user)
 }
 
 /// Whether something is mounted at `point` now: a mount Skwir made there,
@@ -902,7 +685,8 @@ fn mounted(point: &Path) -> bool {
 }
 
 /// The service manager entries go to, and the program it is asked
-/// through: the user's own ([`Manager::user`]), or one a test names.
+/// through, as the platform's (`service_entry::Manager`) asked for
+/// remotes: the user's own ([`Manager::user`]), or one a test names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manager {
     /// Where its entries' files are: systemd's
@@ -940,20 +724,6 @@ pub fn installed(id: &str) -> bool {
     Manager::user().is_ok_and(|manager| manager.installed(id))
 }
 
-/// Connecting at login is not available on this system yet, said.
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn not_yet_here() -> anyhow::Error {
-    std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        words!(
-            remote_login_not_yet = "Connecting at login is not available on { $system } yet",
-            system = skwir_core::system::NAME,
-            note = "system: Linux, macOS or Windows."
-        ),
-    )
-    .into()
-}
-
 impl Manager {
     /// The user's own: systemd's user manager, launchd's agents of the
     /// user's session, the Task Scheduler.
@@ -961,50 +731,24 @@ impl Manager {
     /// # Errors
     /// Where the system has none Skwir asks, or its program is missing.
     pub fn user() -> anyhow::Result<Manager> {
-        #[cfg(target_os = "linux")]
-        {
-            let config = skwir_core::xdg::config_home().ok_or_else(|| {
-                anyhow::anyhow!(words!(
-                    remote_login_no_config = "there is no configuration folder"
-                ))
-            })?;
-            Ok(Manager {
-                folder: config.join("systemd").join("user"),
-                program: skwir_core::os_path::find_program("systemctl").ok_or_else(|| {
-                    anyhow::anyhow!(words!(
-                        remote_login_no_systemd =
-                            "systemd is not here to connect at login (no systemctl)"
-                    ))
-                })?,
-                runtime: None,
-            })
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let home = skwir_core::os_path::home().ok_or_else(|| {
-                anyhow::anyhow!(words!(remote_login_no_home = "there is no home folder"))
-            })?;
-            Ok(Manager {
-                folder: home.join("Library").join("LaunchAgents"),
-                program: PathBuf::from("/bin/launchctl"),
-                runtime: None,
-            })
-        }
-        #[cfg(windows)]
-        {
-            Ok(Manager {
-                folder: std::env::temp_dir(),
-                program: skwir_core::os_path::find_program("schtasks").ok_or_else(|| {
-                    anyhow::anyhow!(words!(
-                        remote_login_no_schtasks = "the Task Scheduler's schtasks is missing"
-                    ))
-                })?,
-                runtime: None,
-            })
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-        {
-            Err(not_yet_here())
+        let service_entry::Manager {
+            folder,
+            program,
+            runtime,
+        } = service_entry::Manager::user()?;
+        Ok(Manager {
+            folder,
+            program,
+            runtime,
+        })
+    }
+
+    /// The platform's manager this one is.
+    fn entries(&self) -> service_entry::Manager {
+        service_entry::Manager {
+            folder: self.folder.clone(),
+            program: self.program.clone(),
+            runtime: self.runtime.clone(),
         }
     }
 
@@ -1031,23 +775,19 @@ impl Manager {
 
     /// Set `at` up, and connect it now where `start`.
     fn set_up(&self, at: &AtLogin, start: bool, cancel: &CancelToken) -> anyhow::Result<()> {
-        #[cfg(target_os = "linux")]
-        {
-            self.install_unit(at, start, cancel)
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.install_agent(at, start, cancel)
-        }
+        // Its remote control's login, which its rclone reads as it starts.
         #[cfg(windows)]
-        {
-            self.install_task(at, start, cancel)
+        if let Some(login) = &at.control {
+            crate::winfsp::keep_at_login(&at.point, login)?;
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-        {
-            let _ = (at, start, cancel);
-            Err(not_yet_here())
+        let set_up =
+            self.entries()
+                .install(&at.system_entry(), start && !mounted(&at.point), cancel);
+        #[cfg(windows)]
+        if set_up.is_err() && at.control.is_some() && !mounted(&at.point) {
+            crate::winfsp::forget_at_login(&at.point);
         }
+        set_up
     }
 
     /// Stop connecting `id` at login: its entry removed and forgotten. A
@@ -1059,70 +799,22 @@ impl Manager {
     /// # Errors
     /// What its manager said.
     pub fn uninstall(&self, id: &str, point: &Path, cancel: &CancelToken) -> anyhow::Result<()> {
-        #[cfg(target_os = "linux")]
-        {
-            self.uninstall_unit(&unit_name(id), mounted(point), cancel)
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.uninstall_agent(&agent_label(id), mounted(point), cancel)
-        }
+        let keep = mounted(point);
+        self.entries().uninstall(KIND, id, !keep, cancel)?;
+        // On Windows, a mount it carries is let go of through its remote
+        // control, whose login goes with it (Eject).
         #[cfg(windows)]
-        {
-            let keep = mounted(point);
-            self.uninstall_task(&task_name(id), keep, cancel)?;
-            // A mount it carries is let go of through its remote control,
-            // whose login goes with it (Eject).
-            if !keep {
-                crate::winfsp::forget_at_login(point);
-            }
-            Ok(())
+        if !keep {
+            crate::winfsp::forget_at_login(point);
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-        {
-            let _ = (id, point, cancel);
-            Err(not_yet_here())
-        }
+        Ok(())
     }
 
     /// Whether `id` connects at login: its file is there, enabled (on
     /// Linux, wanted by `default.target`), or its task registered (asked of
     /// `schtasks`: briefly blocks).
     pub fn installed(&self, id: &str) -> bool {
-        #[cfg(target_os = "linux")]
-        {
-            let name = unit_name(id);
-            self.folder.join(&name).is_file()
-                && self
-                    .folder
-                    .join("default.target.wants")
-                    .join(&name)
-                    .symlink_metadata()
-                    .is_ok()
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.folder
-                .join(format!("{}.plist", agent_label(id)))
-                .is_file()
-        }
-        #[cfg(windows)]
-        {
-            let mut command = skwir_platform::process::command(&self.program);
-            command.args(["/Query", "/TN"]).arg(task_name(id));
-            skwir_platform::process::run_to_exit(
-                &mut command,
-                None,
-                &CancelToken::new(),
-                Duration::from_secs(10),
-            )
-            .is_ok_and(|finished| finished.status.success())
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-        {
-            let _ = id;
-            false
-        }
+        self.entries().installed(KIND, id)
     }
 
     /// Which of `ids` connect at login ([`Manager::installed`]), asked of
@@ -1132,249 +824,7 @@ impl Manager {
         &self,
         ids: impl IntoIterator<Item = String>,
     ) -> std::collections::HashSet<String> {
-        #[cfg(windows)]
-        {
-            let mut command = skwir_platform::process::command(&self.program);
-            command.args(["/Query", "/FO", "CSV", "/NH"]);
-            let listed = skwir_platform::process::run_to_exit(
-                &mut command,
-                None,
-                &CancelToken::new(),
-                Duration::from_secs(10),
-            )
-            .ok()
-            .filter(|finished| finished.status.success())
-            .map(|finished| task_names(&String::from_utf8_lossy(&finished.stdout)))
-            .unwrap_or_default();
-            ids.into_iter()
-                .filter(|id| listed.contains(&task_name(id)))
-                .collect()
-        }
-        #[cfg(not(windows))]
-        {
-            ids.into_iter().filter(|id| self.installed(id)).collect()
-        }
-    }
-
-    /// Run its program with `args`, its words when it fails.
-    fn ask(&self, args: Vec<OsString>, cancel: &CancelToken) -> anyhow::Result<()> {
-        let mut command = skwir_platform::process::command(&self.program);
-        command.args(args);
-        if let Some(runtime) = &self.runtime {
-            command.env_clear().env("XDG_RUNTIME_DIR", runtime);
-        }
-        let finished = skwir_platform::process::run_to_exit(&mut command, None, cancel, PATIENCE)?;
-        if finished.status.success() {
-            return Ok(());
-        }
-        // Its manager's last line, as it wrote it; else how it ended.
-        let said = finished.stderr.trim();
-        match said.lines().next_back() {
-            Some(line) => anyhow::bail!("{line}"),
-            None => anyhow::bail!(words!(
-                remote_login_ended = "it ended ({ $status })",
-                status = finished.status.to_string(),
-                note = "it: the service manager's program; status: how it ended, as the system \
-                        says it (exit status: 1)."
-            )),
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl Manager {
-    fn systemctl(&self, args: &[&str], cancel: &CancelToken) -> anyhow::Result<()> {
-        let args = std::iter::once("--user")
-            .chain(args.iter().copied())
-            .map(OsString::from)
-            .collect();
-        self.ask(args, cancel)
-    }
-
-    fn install_unit(&self, at: &AtLogin, start: bool, cancel: &CancelToken) -> anyhow::Result<()> {
-        let name = unit_name(&at.id);
-        std::fs::create_dir_all(&self.folder)?;
-        let unit = systemd_unit(at);
-        let read_only = words!(
-            remote_login_unit_read_only =
-                "the login unit is read-only; change it where it is managed",
-            note = "Why a server is not mounted at login: the systemd unit that does it is a link to a file that cannot be written, as a configuration managed elsewhere (Nix's Home Manager) makes it."
-        );
-        skwir_platform::file::rewrite_words(&self.folder.join(&name), read_only, |_| {
-            Some((unit, ()))
-        })?;
-        let set_up = self
-            .systemctl(&["daemon-reload"], cancel)
-            .and_then(|()| self.systemctl(&["enable", "--quiet", name.as_str()], cancel));
-        let started = set_up.and_then(|()| {
-            if !start || mounted(&at.point) {
-                return Ok(());
-            }
-            self.systemctl(&["start", name.as_str()], cancel)
-                .map_err(|error| {
-                    anyhow::anyhow!(words!(
-                        remote_login_journal =
-                            "{ $error } (journalctl --user -u { $unit } says why)",
-                        error = error,
-                        unit = name.as_str(),
-                        note = "error: why systemd did not start the unit; unit: its name. The \
-                                command in brackets is typed as it is."
-                    ))
-                })
-        });
-        if let Err(error) = started {
-            let _ = self.uninstall_unit(&name, false, &CancelToken::new());
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    fn uninstall_unit(&self, name: &str, keep: bool, cancel: &CancelToken) -> anyhow::Result<()> {
-        let file = self.folder.join(name);
-        let there = file.exists();
-        let mut disable = vec!["disable", "--quiet"];
-        if !keep {
-            disable.push("--now");
-        }
-        disable.push(name);
-        let disabled = self.systemctl(&disable, cancel);
-        match std::fs::remove_file(&file) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-        self.systemctl(&["daemon-reload"], cancel)?;
-        // One never written is nothing to disable.
-        if there { disabled } else { Ok(()) }
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl Manager {
-    /// The user's session in launchd: `gui/<uid>`.
-    fn domain(cancel: &CancelToken) -> anyhow::Result<String> {
-        let mut id = skwir_platform::process::command("/usr/bin/id");
-        id.arg("-u");
-        let uid = skwir_platform::process::run(&mut id, cancel, Duration::from_secs(10))?;
-        Ok(format!("gui/{}", String::from_utf8_lossy(&uid).trim()))
-    }
-
-    fn install_agent(&self, at: &AtLogin, start: bool, cancel: &CancelToken) -> anyhow::Result<()> {
-        let label = agent_label(&at.id);
-        let file = self.folder.join(format!("{label}.plist"));
-        std::fs::create_dir_all(&self.folder)?;
-        let agent = launch_agent(at);
-        let read_only = words!(
-            remote_login_agent_read_only =
-                "the login agent is read-only; change it where it is managed",
-            note = "Why a server is not mounted at login on a Mac: the launch agent that does it is a link to a file that cannot be written, as a configuration managed elsewhere (Nix's Home Manager) makes it."
-        );
-        skwir_platform::file::rewrite_words(&file, read_only, |_| Some((agent, ())))?;
-        if !start || mounted(&at.point) {
-            return Ok(());
-        }
-        let started = Manager::domain(cancel).and_then(|domain| {
-            // One loaded already (failing again and again) is loaded anew.
-            let _ = self.ask(
-                vec!["bootout".into(), format!("{domain}/{label}").into()],
-                cancel,
-            );
-            self.ask(
-                vec!["bootstrap".into(), domain.into(), file.clone().into()],
-                cancel,
-            )
-        });
-        if let Err(error) = started {
-            let _ = std::fs::remove_file(&file);
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    fn uninstall_agent(&self, label: &str, keep: bool, cancel: &CancelToken) -> anyhow::Result<()> {
-        if !keep {
-            let domain = Manager::domain(cancel)?;
-            let _ = self.ask(
-                vec!["bootout".into(), format!("{domain}/{label}").into()],
-                cancel,
-            );
-        }
-        match std::fs::remove_file(self.folder.join(format!("{label}.plist"))) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
-    }
-}
-
-#[cfg(windows)]
-impl Manager {
-    fn install_task(&self, at: &AtLogin, start: bool, cancel: &CancelToken) -> anyhow::Result<()> {
-        let name = task_name(&at.id);
-        let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
-            (Ok(domain), Ok(user)) => format!("{domain}\\{user}"),
-            (_, Ok(user)) => user,
-            _ => anyhow::bail!(words!(
-                remote_login_no_user = "Windows does not say who the user is (USERNAME)"
-            )),
-        };
-        // schtasks reads the task as UTF-16, as its declaration says.
-        let mut bytes = vec![0xff, 0xfe];
-        for unit in logon_task(at, &user).encode_utf16() {
-            bytes.extend(unit.to_le_bytes());
-        }
-        std::fs::create_dir_all(&self.folder)?;
-        let file = self.folder.join(format!(
-            "skwir-task-{}-{:x}.xml",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
-        std::fs::write(&file, bytes)?;
-        // Its remote control's login, which its rclone reads as it starts.
-        if let Some(login) = &at.control {
-            crate::winfsp::keep_at_login(&at.point, login)?;
-        }
-        let created = self.ask(
-            vec![
-                "/Create".into(),
-                "/XML".into(),
-                file.clone().into(),
-                "/TN".into(),
-                name.clone().into(),
-                "/F".into(),
-            ],
-            cancel,
-        );
-        let _ = std::fs::remove_file(&file);
-        if created.is_err() && at.control.is_some() && !mounted(&at.point) {
-            crate::winfsp::forget_at_login(&at.point);
-        }
-        created?;
-        if !start || mounted(&at.point) {
-            return Ok(());
-        }
-        if let Err(error) = self.ask(
-            vec!["/Run".into(), "/TN".into(), name.clone().into()],
-            cancel,
-        ) {
-            let _ = self.uninstall_task(&name, false, &CancelToken::new());
-            crate::winfsp::forget_at_login(&at.point);
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    fn uninstall_task(&self, name: &str, keep: bool, cancel: &CancelToken) -> anyhow::Result<()> {
-        if !keep {
-            let _ = self.ask(vec!["/End".into(), "/TN".into(), name.into()], cancel);
-        }
-        self.ask(
-            vec!["/Delete".into(), "/TN".into(), name.into(), "/F".into()],
-            cancel,
-        )
+        self.entries().installed_of(KIND, ids)
     }
 }
 
@@ -1723,7 +1173,7 @@ mod tests {
              INFO: something else\r\n",
             task_name(&id)
         );
-        let names = task_names(&listed);
+        let names = service_entry::task_names(&listed);
         assert!(names.contains(&task_name(&id)), "{names:?}");
         assert_eq!(names.len(), 2);
     }

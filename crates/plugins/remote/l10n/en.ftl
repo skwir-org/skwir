@@ -528,43 +528,15 @@ remote_kmtpd = KDE's kmtpd
 
 remote_kmtpd_linux_only = KDE's kmtpd is reached on Linux only
 
-# Why a server is not mounted at login on a Mac: the launch agent that does it is a link to a file that cannot be written, as a configuration managed elsewhere (Nix's Home Manager) makes it.
-remote_login_agent_read_only = the login agent is read-only; change it where it is managed
-
-# part: a path or an argument of the command that connects at login.
-remote_login_control_character = { $part } holds a character a service manager does not read
-
-# it: the service manager's program; status: how it ended, as the system says it (exit status: 1).
-remote_login_ended = it ended ({ $status })
-
-# error: why systemd did not start the unit; unit: its name. The command in brackets is typed as it is.
-remote_login_journal = { $error } (journalctl --user -u { $unit } says why)
-
 remote_login_needs_password = the server wants a password or a key's passphrase: at login, nobody is there to give it (a key ssh's agent holds, or one with no passphrase, logs in alone)
 
-remote_login_no_config = there is no configuration folder
-
 remote_login_no_folder = there is no folder to mount in
-
-remote_login_no_home = there is no home folder
 
 # The folder a session keeps what it runs in ($XDG_RUNTIME_DIR).
 remote_login_no_runtime = there is no runtime folder to mount in
 
-remote_login_no_schtasks = the Task Scheduler's schtasks is missing
-
-remote_login_no_systemd = systemd is not here to connect at login (no systemctl)
-
-remote_login_no_user = Windows does not say who the user is (USERNAME)
-
 # it: the server; why: what ssh said.
 remote_login_not_reached = it was not reached, to know it logs in alone: { $why }
-
-# part: a path or an argument of the command that connects at login.
-remote_login_not_text = { $part } is not text a service manager reads
-
-# system: Linux, macOS or Windows.
-remote_login_not_yet = Connecting at login is not available on { $system } yet
 
 remote_login_rclone_encrypted = rclone's configuration is encrypted: at login, nobody is there to give its password
 
@@ -577,9 +549,6 @@ remote_login_rclone_not_yet = Mounting rclone's remotes is not available on { $s
 remote_login_rclone_remotes_only = only a remote of rclone's configuration (rclone://name/) connects at login through rclone: nobody is there to give a server's password
 
 remote_login_sshfs_sftp_only = sshfs connects SFTP addresses alone
-
-# Why a server is not mounted at login: the systemd unit that does it is a link to a file that cannot be written, as a configuration managed elsewhere (Nix's Home Manager) makes it.
-remote_login_unit_read_only = the login unit is read-only; change it where it is managed
 
 remote_login_unknown_host = ssh does not know the server's identity yet: connect to it once first
 

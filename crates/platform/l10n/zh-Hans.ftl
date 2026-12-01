@@ -893,3 +893,27 @@ windows_unlock_silent = Windows 的解锁对话框没有响应
 
 # draft
 windows_unlock_unopened = 无法打开 Windows 的解锁对话框：{ $error }
+
+# draft
+service_entry_not_text = { $part }不是服务管理器能读取的文本
+
+# draft
+service_entry_control_character = { $part }包含服务管理器无法读取的字符
+
+# draft
+service_entry_no_config = 没有配置文件夹
+
+# draft
+service_entry_no_home = 没有主文件夹
+
+# draft
+service_entry_no_schtasks = 缺少任务计划程序的 schtasks
+
+# draft
+service_entry_ended = 它已结束（{ $status }）
+
+# draft
+service_entry_journal = { $error }（journalctl --user -u { $unit } 会说明原因）
+
+# draft
+service_entry_no_user = Windows 未说明当前用户是谁（USERNAME）
