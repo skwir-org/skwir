@@ -634,6 +634,10 @@ pub fn stat_entry_as(dir: &Dir, entry: &mut Entry) -> Stated {
     let folder = dir.identity().unwrap_or(FileId::new(own.id.dev, 0));
     entry.id = EntryId::in_folder(own.id, folder, name);
     entry.kind = own.kind;
+    #[cfg(unix)]
+    if own.kind == EntryKind::Directory && crate::fs::bundle::in_dir(dir.fd(), name, own.kind) {
+        entry.kind = EntryKind::Bundle;
+    }
     entry.hidden = own.hidden;
     let followed = (entry.kind == EntryKind::Symlink)
         .then(|| followed(dir, name, true))
@@ -736,7 +740,7 @@ pub fn id_of(path: &Path) -> Option<FileId> {
 /// file with several names (hard links) is one file under each.
 pub fn named(path: &Path) -> Option<(FileId, bool)> {
     let st = mounted(sys::named(path)?, None);
-    Some((st.id, st.kind == EntryKind::Directory || st.nlink == 1))
+    Some((st.id, st.kind.is_folder() || st.nlink == 1))
 }
 
 /// The name this entry has on disk, not a normalized or display name.

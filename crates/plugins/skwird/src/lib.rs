@@ -818,7 +818,7 @@ fn instant_of(t: SystemTime) -> protocol::Instant {
 fn kind_of(kind: EntryKind) -> protocol::Kind {
     match kind {
         EntryKind::File => protocol::Kind::File,
-        EntryKind::Directory => protocol::Kind::Folder,
+        EntryKind::Directory | EntryKind::Bundle => protocol::Kind::Folder,
         EntryKind::Symlink => protocol::Kind::Link,
         EntryKind::Fifo
         | EntryKind::Socket

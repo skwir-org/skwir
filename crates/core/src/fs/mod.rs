@@ -1,5 +1,7 @@
 //! The built-in filesystem provider: streamed listing, lazy stat, watching.
 
+#[cfg(unix)]
+mod bundle;
 pub mod count;
 pub mod dir;
 pub mod file;
@@ -18,6 +20,13 @@ pub mod watch;
 #[cfg(windows)]
 pub(crate) mod win;
 pub mod xattr;
+
+#[cfg(unix)]
+pub use bundle::is_bundle_path;
+#[cfg(not(unix))]
+pub fn is_bundle_path(_: &std::path::Path) -> bool {
+    false
+}
 
 pub use dir::Dir;
 pub use hydrate::{

@@ -194,6 +194,24 @@ fn nothing_to_open() -> Words {
     words!(open_with_nothing_to_open = "nothing to open")
 }
 
+/// Start a bundle on the target's lane and say what failed (ADR-158).
+fn launch_bundle(app: &App, lane: Lane, path: PathBuf, cancel: CancelToken) {
+    let weak = app.weak();
+    app.scheduler.spawn_in(
+        lane,
+        Priority::Normal,
+        "open-with.bundle",
+        cancel,
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            match skwir_platform::open::open_bundle(&path) {
+                Ok(()) => app.wake(),
+                Err(e) => app.notify(NotifyLevel::Error, Words::of_error(e)),
+            }
+        },
+    );
+}
+
 fn open_targets(
     pane: PaneId,
     targets: Vec<Target>,
@@ -212,10 +230,29 @@ fn open_targets(
         app.navigate(pane, place)?;
         return Ok(Outcome::Done);
     }
+    // A bundle launches only from a plain path location (ADR-158).
+    let in_path = app
+        .workspace
+        .read()
+        .pane(pane)
+        .and_then(|p| p.location())
+        .is_some_and(Location::is_path);
     match targets.as_slice() {
         [
             Target {
-                kind: EntryKind::Directory,
+                kind: EntryKind::Bundle,
+                path,
+                ..
+            },
+        ] if in_path => {
+            launch_bundle(app, targets[0].lane(), path.clone(), lifetime.clone());
+            return Ok(Outcome::Done);
+        }
+        // In Trash, a search or the shelf a bundle stays a folder, as a
+        // directory does (ADR-158).
+        [
+            Target {
+                kind: EntryKind::Bundle | EntryKind::Directory,
                 path,
                 ..
             },
@@ -245,7 +282,11 @@ fn open_targets(
                 lifetime,
                 move || {
                     let Some(app) = weak.upgrade() else { return };
-                    if path.is_dir() {
+                    let content = skwir_core::fs::content_path(&path)
+                        .map_or_else(|| path.clone(), std::borrow::Cow::into_owned);
+                    if in_path && skwir_core::fs::is_bundle_path(&content) {
+                        launch_bundle(&app, lane, content, cancel.clone());
+                    } else if path.is_dir() {
                         if cancel.is_cancelled() {
                             return;
                         }
@@ -368,6 +409,27 @@ fn open_terminal(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {
     } else {
         skwir_platform::open::open_terminal(&dir)?;
     }
+    Ok(Outcome::Done)
+}
+
+/// Browse inside a macOS bundle instead of launching it (ADR-158). The
+/// path is read under the workspace's lock and the guard dropped before
+/// navigating, which takes the lock again.
+fn show_package_contents(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {
+    let pane = app.pane_or_active(pane);
+    let path = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).ok_or_else(no_such_pane)?;
+        let id = p.selection.iter().next().ok_or_else(|| {
+            anyhow::Error::from(words!(
+                open_with_no_bundle_selected = "no bundle selected",
+                note = "An error an agent or a script reads: Show Package Contents was asked with no bundle selected."
+            ))
+        })?;
+        p.path_of(id)
+    };
+    let path = path.ok_or_else(|| anyhow::Error::from(no_location()))?;
+    app.navigate(pane, &Location::from_path(&path))?;
     Ok(Outcome::Done)
 }
 
@@ -582,6 +644,14 @@ fn open_title() -> Words {
     words!(
         open_with_open = "Open",
         note = "A menu item and the action's name: enters the folder, or opens the files with their default applications."
+    )
+}
+
+/// Browse inside a macOS application bundle instead of launching it.
+fn show_package_contents_title() -> Words {
+    words!(
+        open_with_show_package_contents = "Show Package Contents",
+        note = "A menu item and a command: browse inside a macOS application bundle instead of launching it."
     )
 }
 
@@ -1569,6 +1639,27 @@ impl Plugin for OpenWithPlugin {
             MenuItem::new("context", open_title(), "open", 0, Invocation::new("open"))
                 .when("selection"),
         );
+        app.commands.register::<PaneArg, _>(
+            ID,
+            Topic::Go,
+            "show_package_contents",
+            show_package_contents_title(),
+            words!(
+                open_with_show_package_contents_description = "Open the selected application bundle as a folder, showing what it holds, instead of launching it (macOS)"
+            ),
+            |a, app| show_package_contents(a.pane, app),
+        );
+        app.registry.menus.add(
+            ID,
+            MenuItem::new(
+                "context",
+                show_package_contents_title(),
+                "command",
+                5,
+                Invocation::new("show_package_contents"),
+            )
+            .when("bundle single"),
+        );
         app.registry.menus.add(
             ID,
             MenuItem::new(
@@ -2063,10 +2154,12 @@ mod tests {
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
         app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
         assert!(app.commands.get("open").is_some());
-        assert_eq!(app.registry.menus.all().len(), 4);
+        assert!(app.commands.get("show_package_contents").is_some());
+        assert_eq!(app.registry.menus.all().len(), 5);
         assert_eq!(app.registry.menu_sources.all().len(), 2);
         app.plugins.set_enabled(ID, false, &app);
         assert!(app.commands.get("open").is_none());
+        assert!(app.commands.get("show_package_contents").is_none());
         assert!(app.registry.menus.all().is_empty());
         assert!(app.registry.menu_sources.all().is_empty());
     }

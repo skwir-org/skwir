@@ -1065,22 +1065,30 @@ fn summarize(pane: &skwir_core::workspace::Pane) -> SelectionCtx {
         all_dirs: true,
         all_files: true,
         all_places: true,
+        bundle: true,
         ..SelectionCtx::default()
     };
     for id in pane.selection.iter() {
         ctx.all_places &= id.is_place();
         match pane.entry(id) {
+            Some(e) if e.opens() == skwir_core::entry::EntryKind::Bundle => {
+                ctx.all_files = false;
+                ctx.dirs += 1;
+            }
             Some(e) if e.is_dir() => {
                 ctx.all_files = false;
+                ctx.bundle = false;
                 ctx.dirs += 1;
             }
             Some(_) => {
                 ctx.all_dirs = false;
+                ctx.bundle = false;
                 ctx.files += 1;
             }
-            None => {}
+            None => ctx.bundle = false,
         }
     }
+    ctx.bundle &= ctx.count > 0;
     ctx
 }
 

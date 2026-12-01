@@ -647,7 +647,7 @@ fn read(
         let kind = match &entry {
             Some(e) => match e.kind {
                 EntryKind::Symlink => Kind::Link,
-                EntryKind::Directory => Kind::Folder,
+                EntryKind::Directory | EntryKind::Bundle => Kind::Folder,
                 _ => Kind::File(
                     e.metadata
                         .value(keys::SIZE)

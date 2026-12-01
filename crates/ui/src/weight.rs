@@ -120,7 +120,7 @@ fn now(
     known: Option<&Weighed>,
 ) -> Now {
     match listed {
-        Some(e) if e.kind == EntryKind::Directory => Now::Weighs(Weighed::Nothing),
+        Some(e) if e.kind.is_folder() => Now::Weighs(Weighed::Nothing),
         Some(e) if e.metadata.is_hydrated() => Now::Weighs(Weighed::of(e)),
         Some(_) => known.map_or(Now::Unknown, |known| Now::Weighs(*known)),
         None if elsewhere() => Now::Weighs(Weighed::Nothing),

@@ -1988,7 +1988,7 @@ impl Term {
                 (KindSel::Symlink, _) => yes_no(c.kind == EntryKind::Symlink),
                 (_, None) => Verdict::Unknown,
                 (KindSel::File, Some((kind, _))) => yes_no(kind == EntryKind::File),
-                (KindSel::Dir, Some((kind, _))) => yes_no(kind == EntryKind::Directory),
+                (KindSel::Dir, Some((kind, _))) => yes_no(kind.is_folder()),
             },
             Term::Mime(g, _) => match c.opens {
                 None => Verdict::Unknown,

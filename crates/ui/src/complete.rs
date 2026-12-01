@@ -381,7 +381,7 @@ fn names_of(app: &App, folder: &Path, cancel: &CancelToken) -> std::io::Result<F
                 links.push(names.len());
             }
             let hidden = listed.hidden || listed.name.as_encoded_bytes().starts_with(b".");
-            let dir = listed.kind == EntryKind::Directory;
+            let dir = listed.kind.is_folder();
             names.push(Name::new(listed.name, dir, hidden));
         }
     }

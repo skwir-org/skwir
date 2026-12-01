@@ -44,6 +44,8 @@ pub struct SelectionCtx {
     /// The pane shows a folder, not a search, the shelf or another virtual
     /// location.
     pub folder: bool,
+    /// Every selected entry is a macOS application bundle (ADR-158).
+    pub bundle: bool,
     /// The pane shows a search (`LocationProvider::searches`), whose pills
     /// take the trail's place.
     pub search: bool,
@@ -69,13 +71,14 @@ pub struct SelectionCtx {
 /// is the pane showing a folder, which an item about the folder shown (New
 /// Folder, Bookmark This Folder) needs beside `empty`; `search` is the pane
 /// showing a search.
-pub const SELECTION_TOKENS: [&str; 13] = [
+pub const SELECTION_TOKENS: [&str; 14] = [
     "empty",
     "selection",
     "single",
     "dir",
     "file",
     "folder",
+    "bundle",
     "search",
     "place",
     "refs",
@@ -95,6 +98,7 @@ impl SelectionCtx {
             "dir" => self.count > 0 && self.all_dirs,
             "file" => self.count > 0 && self.all_files,
             "folder" => self.folder,
+            "bundle" => self.bundle,
             "search" => self.search,
             "place" => self.count > 0 && self.all_places,
             "refs" => self.refs,
@@ -2881,6 +2885,14 @@ mod tests {
             ),
             "nothing selected is no place"
         );
+        // A bundle is a folder-like selection with its own token (ADR-158).
+        let bundle = SelectionCtx {
+            bundle: true,
+            folder: true,
+            ..ctx(1, true, true)
+        };
+        assert!(when_holds(Some("bundle single folder"), bundle));
+        assert!(!when_holds(Some("bundle"), ctx(1, true, true)));
     }
 
     #[test]

@@ -229,6 +229,9 @@ fn fnv(parts: &[&[u8]]) -> u64 {
 pub enum EntryKind {
     File,
     Directory,
+    /// A macOS application or other bundle: a directory that opens as an
+    /// application, not a folder (ADR-158).
+    Bundle,
     Symlink,
     /// A named pipe: opening it to read waits for a writer.
     Fifo,
@@ -283,12 +286,18 @@ impl EntryKind {
         )
     }
 
+    /// Whether this kind is a directory tree. A macOS bundle is a directory
+    /// on disk and stays folder-like for operations, sizes and sorting (ADR-158).
+    pub fn is_folder(self) -> bool {
+        matches!(self, EntryKind::Directory | EntryKind::Bundle)
+    }
+
     /// The MIME type of what is of this kind whatever its name, as the
     /// desktop's database names it; `None` for a file, typed by its name,
     /// and for a link.
     pub fn inode_type(self) -> Option<&'static str> {
         match self {
-            EntryKind::Directory => Some("inode/directory"),
+            EntryKind::Directory | EntryKind::Bundle => Some("inode/directory"),
             EntryKind::Fifo => Some("inode/fifo"),
             EntryKind::Socket => Some("inode/socket"),
             EntryKind::CharDevice => Some("inode/chardevice"),
@@ -702,7 +711,7 @@ impl Entry {
     /// leads to one. Everything shown and navigated asks this; what the
     /// entry is on disk (what an operation acts on) is `kind`.
     pub fn is_dir(&self) -> bool {
-        self.opens() == EntryKind::Directory
+        self.opens().is_folder()
     }
 
     /// What the entry opens as: a link's target's kind (`Symlink` for a
@@ -750,7 +759,7 @@ impl Entry {
                 kind,
                 path: Some(path),
             }) => crate::op::EntryRef::new(*id, path.clone())
-                .with_only_name(*kind == EntryKind::Directory || self.links() == Some(1)),
+                .with_only_name(kind.is_folder() || self.links() == Some(1)),
             _ => crate::op::EntryRef::new(self.file(), own).with_only_name(self.is_only_name()),
         })
     }
@@ -761,7 +770,7 @@ impl Entry {
     /// is its target's), nor one not stat-ed yet: no.
     pub fn is_only_name(&self) -> bool {
         match self.kind {
-            EntryKind::Directory => true,
+            EntryKind::Directory | EntryKind::Bundle => true,
             EntryKind::Symlink | EntryKind::Unknown => false,
             _ => self.links() == Some(1),
         }
@@ -803,6 +812,30 @@ mod tests {
         let path = Path::new("/srv/it's here.txt");
         assert_eq!(lasting.kept_as(path), b"5:7");
         assert_eq!(made_up.kept_as(path), b"path:/srv/it's here.txt");
+    }
+
+    #[test]
+    fn a_bundle_is_a_directory_tree_that_opens_as_an_application() {
+        let id = EntryId {
+            file: FileId::new(1, 1),
+            at: 0,
+        };
+        let bundle = Entry::new(id, "App.app", EntryKind::Bundle);
+        assert!(bundle.is_dir());
+        assert!(bundle.is_only_name());
+        assert_eq!(bundle.inode_type(), Some("inode/directory"));
+        assert!(!bundle.kind.is_special());
+        assert!(EntryKind::Bundle.is_folder());
+        assert!(!EntryKind::File.is_folder());
+        // A link to a bundle opens as one too (ADR-158).
+        let mut link = Entry::new(id, "link", EntryKind::Symlink);
+        link.target = Some(LinkTarget {
+            id: bundle.file(),
+            kind: EntryKind::Bundle,
+            path: Some(PathBuf::from("/Applications/App.app")),
+        });
+        assert!(link.is_dir());
+        assert_eq!(link.inode_type(), Some("inode/directory"));
     }
 
     /// A name starting with a dot says it is hidden; only what is hidden
