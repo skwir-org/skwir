@@ -26190,4 +26190,6 @@ commits).
     `-D warnings`: Windows the whole workspace, macOS all but the window
     and the binary, as the recipe lints it); nothing run there, no Wine
     run.
-  - `release-check` not run.
+  - `release-check` not run. The final `just lint && just test` (default
+    members, after the settings fix it found) passed whole: 4,709 tests,
+    44 skipped.
