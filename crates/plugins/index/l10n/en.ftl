@@ -21,6 +21,50 @@ index_build = Index Now
 
 index_build_description = Read the indexed folders now, or the one named, whatever the background setting says; in the background, ending when done
 
+# Under a folder's name in the list of folders indexed, before it is compared again this session: when the index was made; read: files read; unread: files not read.
+index_folder_as_of = { $folder } · as of { $when }: { $read } files read, { $unread } not
+
+# Under a folder's name in the list of folders indexed: when its files were last all compared with the index; read: files read; unread: files not read (too large, or a read that failed).
+index_folder_checked = { $folder } · checked { $when }: { $read } files read, { $unread } not
+
+# Under a folder's name in the list of folders indexed, while its files are read. read: how many were read.
+index_folder_reading = { $folder } · being read, { $read } files so far
+
+# Under a folder's name in the list of folders indexed, before its files were ever read.
+index_folder_unread = { $folder } · not read yet
+
+# Under a folder's name in the list of folders indexed, while its files are not read for a while. why: what it waits for (you use the window).
+index_folder_waits = { $folder } · waits: { $why }
+
+# A setting's title on the Index page: the folders whose files are read for searches by content.
+index_folders = Folders indexed
+
+index_folders_add = Add Folder…
+
+index_folders_add_command = Index a Folder
+
+index_folders_add_command_description = Add a folder to those read for searches by content
+
+index_folders_description = Their files are read once, for searches by what they hold. What the exclusions keep from the index is left out.
+
+index_folders_list = Folders Indexed
+
+index_folders_list_description = The folders indexed, as the Index page lists them: each one's state, and what indexing in the background does
+
+index_folders_name = Folder
+
+# Under the list of folders indexed, while indexing in the background is off. Index Now is a command's name.
+index_folders_note_off = Indexing in the background is off: files are read when a search asks, or with Index Now in the palette.
+
+# Under the list of folders indexed, while indexing in the background is on.
+index_folders_note_on = Read in the background while you leave Skwir alone. A search by content in these folders answers from the index.
+
+index_folders_remove = Stop Indexing a Folder
+
+index_folders_remove_description = Take a folder out of those read for searches by content, and let go of what was read of it
+
+index_folders_state = State
+
 index_forget = Forget the Index
 
 index_forget_description = Let go of what was read of the indexed folders, or of the one named: read again at the next run
@@ -53,3 +97,21 @@ index_roots_data = The folders indexed: { $shape }
 index_status = Index Status
 
 index_status_description = Each folder indexed: whether its index is checked or as of when, the files read and not read, the folders left out, and whether it is being read
+
+# Why a folder's files are not read now, after "waits:".
+index_waits_battery = on battery
+
+# Why a folder's files are not read now, after "waits:".
+index_waits_busy = the computer is busy
+
+# Why a folder's files are not read now, after "waits:".
+index_waits_input = you are using the window
+
+# Why a folder's files are not read now, after "waits:".
+index_waits_memory = memory is short
+
+# Why a folder's files are not read without a window, after "waits:": the desktop gives no idle hint.
+index_waits_no_idle = the desktop does not say when you are away
+
+# Why a folder's files are not read now, after "waits:".
+index_waits_off = indexing was turned off

@@ -44,6 +44,8 @@ const QUIET: Duration = Duration::from_secs(2);
 /// The runs of this program, and what the user paused.
 #[derive(Default)]
 pub(crate) struct Runner {
+    /// The Index page's list, told when what a run found changed.
+    pub(crate) folders: Arc<crate::folders::Folders>,
     /// Held while a window of Skwir's runs: a run without a window that
     /// finds it held leaves the harvest to the window (ADR-089, 4).
     window: Mutex<Option<std::fs::File>>,
@@ -89,6 +91,7 @@ impl Runner {
                 return;
             };
             app.harvest.read_back(&roots(&app), &slot(&app));
+            self.folders.source.changed();
             app.wake();
         }
         if mode == Mode::Off {
@@ -108,6 +111,7 @@ impl Runner {
                 paused: Arc::clone(&self.paused),
             };
             run_now(&app, &pace, cancel);
+            self.folders.source.changed();
             drop(app);
             wait = EVERY;
         }
@@ -130,7 +134,9 @@ impl Runner {
             window: window_lock(app),
             waited: Mutex::new(None),
         };
-        run_now(app, &pace, &app.lifetime().child())
+        let summary = run_now(app, &pace, &app.lifetime().child());
+        self.folders.source.changed();
+        summary
     }
 }
 
@@ -551,6 +557,7 @@ pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
             },
         )
         .data();
+    let folders = Arc::clone(&runner.folders);
     app.commands
         .register::<RootArg, _>(
             ID,
@@ -560,10 +567,11 @@ pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
             words!(
                 index_build_description = "Read the indexed folders now, or the one named, whatever the background setting says; in the background, ending when done"
             ),
-            |arg, app| {
+            move |arg, app| {
                 let weak = app.weak();
                 let cancel = app.lifetime().child();
                 let only = arg.root;
+                let folders = Arc::clone(&folders);
                 std::thread::Builder::new()
                     .name("skwir-index-now".into())
                     .spawn(move || {
@@ -585,6 +593,8 @@ pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
                         } else {
                             run_now(&app, &Always, &cancel);
                         }
+                        folders.source.changed();
+                        app.wake();
                     })?;
                 Ok(Outcome::Done)
             },

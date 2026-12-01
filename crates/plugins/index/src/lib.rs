@@ -27,6 +27,7 @@ use skwir_core::plugin::{Group, Plugin};
 use skwir_core::preview::{self, Held};
 use skwir_core::words;
 
+mod folders;
 mod run;
 
 /// The plugin's id.
@@ -68,6 +69,7 @@ impl Plugin for IndexPlugin {
         app.fields.register(ID, Arc::new(Pages));
         run::declare(app);
         run::commands(&self.runner, app);
+        folders::register(&self.runner.folders, app);
         // Skwir's own plans reach the indexes at once (ADR-089, 5).
         let harvest = Arc::clone(&app.harvest);
         app.executor
