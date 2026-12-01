@@ -128,6 +128,9 @@ open_with_now_opens = { $app } now opens { $kind ->
        *[file] { $description } files
     }
 
+# An error an agent or a script reads: Show Package Contents was asked with no package, or several things, selected. A package is a folder macOS shows as one file (an application).
+open_with_one_package = select one package to show what it holds
+
 open_with_one_type_at_a_time = A default application is chosen for one type of file at a time
 
 # A menu item and the action's name: enters the folder, or opens the files with their default applications.
@@ -186,3 +189,8 @@ open_with_search_applications = Search applications
 open_with_set_default = Set the default application for a type
 
 open_with_set_default_description = Make the application whose desktop file ID is `app` the default for the MIME type `mime`, in the user's mimeapps.list; the notification offers Undo
+
+# A context menu item and a command: show what a package holds, as a folder, instead of opening it. A package is a folder macOS shows as one file (an application, an .rtfd document); the words are Finder's.
+open_with_show_package_contents = Show Package Contents
+
+open_with_show_package_contents_description = Show what the selected package holds (a folder macOS shows as one file: an application, an .rtfd document), as a folder, instead of opening it

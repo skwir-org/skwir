@@ -1192,14 +1192,15 @@ impl SortKey {
     /// Usage view weighs it), and what its stat calls its size (4 KiB, its
     /// names' length) is none of its files', so it sorts as having none
     /// and is never waited for; a dot in a folder's name is no type. A
-    /// place counts its files.
+    /// package (ADR-158) is a folder by its size, a file by its extension.
+    /// A place counts its files.
     pub fn applies_to(self, entry: &crate::entry::Entry) -> bool {
         match self {
-            SortKey::Size => !entry.is_dir() || entry.is_place(),
+            SortKey::Size => !entry.is_folder_on_disk() || entry.is_place(),
             SortKey::Extension => !entry.is_dir(),
             // A file: what reads it says whether it has one.
             SortKey::Taken | SortKey::Dimensions | SortKey::Duration => {
-                !entry.is_dir() && !entry.is_place()
+                !entry.is_folder_on_disk() && !entry.is_place()
             }
             _ => true,
         }

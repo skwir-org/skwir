@@ -45,6 +45,11 @@ fn main() -> anyhow::Result<()> {
     // Before anything allocates much: freed memory goes back (ADR-011),
     // and a worker idle after its jobs gives back what they left.
     skwir_alloc::tune();
+    // Which folders the system shows as one file (a Mac's applications,
+    // ADR-158), known before any entry is made.
+    if let Some(test) = skwir_platform::mime::package_test() {
+        skwir_core::package::set_test(test);
+    }
     // Run by ssh (`SSH_ASKPASS`) or rclone (`--password-command`) while the
     // window connects to a server (ADR-077): ask the window over the
     // connection's socket, print the answer, and nothing else.

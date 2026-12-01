@@ -888,8 +888,9 @@ impl TimelinePlugin {
             if files_only && e.is_dir() {
                 return;
             }
-            // A folder weighs nothing here, as in a walk: its files do.
-            let bytes = if e.is_dir() {
+            // A folder weighs nothing here, as in a walk: its files do; a
+            // package, dated as a file is (ADR-158), weighs as a folder.
+            let bytes = if e.is_folder_on_disk() {
                 0
             } else {
                 e.metadata
@@ -1052,12 +1053,16 @@ impl TimelinePlugin {
                 .and_then(Value::as_time)
                 .map(nanos);
             files.push(Listed {
-                path: path.filter(|_| !e.is_dir()),
+                path: path.filter(|_| !e.is_folder_on_disk()),
                 known: size
                     .zip(modified)
                     .filter(|_| e.kind == skwir_core::EntryKind::File)
                     .map(|(len, modified)| (e.file(), len, modified)),
-                bytes: if e.is_dir() { 0 } else { size.unwrap_or(0) },
+                bytes: if e.is_folder_on_disk() {
+                    0
+                } else {
+                    size.unwrap_or(0)
+                },
                 selected,
             });
         })?;

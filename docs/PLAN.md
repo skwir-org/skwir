@@ -1609,12 +1609,34 @@ one of the user's windows was used since it last got it and nothing was
 done in it since it was put where it is. Built on Linux, checked in a
 headless compositor; see the status log.
 
+## A package is shown and opened as one file (ADR-158, 2026-12-01)
+
+From skwir-org/skwir#25 (a Mac's applications opened as folders). A
+folder the system shows as one file (an application, an `.rtfd`), known
+by the type macOS declares for its extension, is shown, typed and
+opened as a file (by the system's opener, wherever a file opens), and
+stays a folder on disk for sizes, counts, copies and walks; a trashed
+one is looked into, as a trashed folder; Show Package Contents shows
+what one holds. Worked out from the name when asked, never stored on the
+entry. Built on Linux with a test standing for macOS's; the macOS calls
+compiled only. Left: packages typed, walkers stopping at them, files
+dropped on an application opened with it (ADR-158, Next).
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
 `docs/STATUS-LOG.md`, each as recorded on the date it gives. Later work
 may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
+
+**A package is shown and opened as one file** (ADR-158, built
+2026-12-01 on Linux with a test standing for macOS's). Left: packages
+typed by the system (an application's type says "APP file", Open With
+lists nothing for an `.rtfd`); searches, the indexes, the cleaners and
+Usage stopping at packages, as the lens does; files dropped on an
+application opened with it; every macOS call run on a Mac (the
+`UTType` test, `/usr/bin/open`, the system's icon of a package); opening
+a package by Open never run in a test (it starts the desktop's opener).
 
 **A folder keeps its own icon** (ADR-156, built 2026-11-29): Linux
 alone. Left: Windows' `desktop.ini` and Finder's custom icons (each

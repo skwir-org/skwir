@@ -405,6 +405,9 @@ pub struct Info {
     /// dates (`dated`).
     pub modified: Option<SystemTime>,
     pub is_dir: bool,
+    /// Whether it holds entries on disk, a package's included
+    /// (`Entry::is_folder_on_disk`): what a count of it walks.
+    pub holds_folders: bool,
     /// Whether `mime` is a picture's (`fullscreen::is_picture_type`), told
     /// with the type, never per frame: the arrows on the whole screen and
     /// the slideshow walk the pane's pictures.
@@ -3259,6 +3262,7 @@ impl Shell {
                 size: None,
                 modified: None,
                 is_dir: entry.is_dir(),
+                holds_folders: entry.is_folder_on_disk(),
                 picture,
                 icon: self.icons.for_entry(&entry, || Some(key.path.clone()), 48),
                 link: icons::Link::of(&entry),
@@ -6216,13 +6220,14 @@ impl Shell {
         }
     }
 
-    /// Whether what Properties shows holds a folder to count.
+    /// Whether what Properties shows holds a folder to count, a package
+    /// included.
     fn count_has_folders(&self) -> bool {
         let ctx = self.selection_ctx();
         if ctx.count > 1 {
-            !ctx.all_files
+            ctx.holds_folders
         } else {
-            self.preview.key.is_some() && self.preview.info.is_dir
+            self.preview.key.is_some() && self.preview.info.holds_folders
         }
     }
 

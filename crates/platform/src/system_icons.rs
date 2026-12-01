@@ -88,18 +88,46 @@ fn user_folder(_name: &str) -> Option<fn() -> Option<PathBuf>> {
     None
 }
 
-/// The icon of the file at `path` named `name`: its own where the system
-/// draws such files each their own (an application, a shortcut, an icon
-/// file), else its extension's, or a folder's.
-pub fn for_file(path: &Path, name: &OsStr, is_dir: bool) -> SystemIcon {
-    let extension = extension_of(name);
-    if its_own(&extension, is_dir) {
-        return SystemIcon::Path(path.to_path_buf());
+/// What an entry is drawn as, which the system's icons tell apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawn {
+    File,
+    Folder,
+    /// A folder the system shows as one file (ADR-158): drawn as the
+    /// system draws it, an application its own icon, a document its
+    /// type's.
+    Package,
+}
+
+impl Drawn {
+    /// What `entry` is drawn as (a link, as what it opens).
+    pub fn of(entry: &skwir_core::Entry) -> Self {
+        if entry.is_package() {
+            Drawn::Package
+        } else if entry.is_dir() {
+            Drawn::Folder
+        } else {
+            Drawn::File
+        }
     }
-    if is_dir {
-        SystemIcon::Folder
-    } else {
-        SystemIcon::Extension(extension)
+}
+
+/// The icon of the entry at `path` named `name`, drawn as `drawn`: a
+/// package's as the system draws it, a file's its own where the system
+/// draws such files each their own (a program, a shortcut, an icon
+/// file), else its extension's; a folder's.
+pub fn for_file(path: &Path, name: &OsStr, drawn: Drawn) -> SystemIcon {
+    match drawn {
+        Drawn::Package => SystemIcon::Path(path.to_path_buf()),
+        Drawn::Folder => SystemIcon::Folder,
+        Drawn::File => {
+            let extension = extension_of(name);
+            if its_own(&extension) {
+                SystemIcon::Path(path.to_path_buf())
+            } else {
+                SystemIcon::Extension(extension)
+            }
+        }
     }
 }
 
@@ -116,20 +144,15 @@ fn extension_of(name: &OsStr) -> String {
         .unwrap_or_default()
 }
 
-/// Whether the system draws a file with this extension its own icon.
-fn its_own(extension: &str, is_dir: bool) -> bool {
-    if cfg!(target_os = "macos") {
-        // A bundle shown as one file: an application, a preference pane.
-        is_dir && matches!(extension, "app" | "prefpane" | "appex")
-    } else if cfg!(windows) {
-        !is_dir
-            && matches!(
-                extension,
-                "exe" | "lnk" | "ico" | "cur" | "ani" | "url" | "scr" | "appref-ms"
-            )
-    } else {
-        false
-    }
+/// Whether the system draws each file with this extension its own icon:
+/// Windows' programs, shortcuts and icon files. A Mac draws its own those
+/// it shows as one file, its packages (`Drawn::Package`).
+fn its_own(extension: &str) -> bool {
+    cfg!(windows)
+        && matches!(
+            extension,
+            "exe" | "lnk" | "ico" | "cur" | "ani" | "url" | "scr" | "appref-ms"
+        )
 }
 
 /// The system's picture of `icon`, its longer side at most `side` pixels,
@@ -438,30 +461,38 @@ mod tests {
     fn a_file_is_drawn_by_its_extension_unless_its_icon_is_its_own() {
         let path = Path::new("/files/Report.PDF");
         assert_eq!(
-            for_file(path, OsStr::new("Report.PDF"), false),
+            for_file(path, OsStr::new("Report.PDF"), Drawn::File),
             SystemIcon::Extension("pdf".into())
         );
         assert_eq!(
-            for_file(Path::new("/files/README"), OsStr::new("README"), false),
+            for_file(
+                Path::new("/files/README"),
+                OsStr::new("README"),
+                Drawn::File
+            ),
             SystemIcon::Extension(String::new())
         );
         assert_eq!(
-            for_file(Path::new("/files/sub"), OsStr::new("sub"), true),
+            for_file(Path::new("/files/sub"), OsStr::new("sub"), Drawn::Folder),
             SystemIcon::Folder
         );
         let setup = Path::new("/files/setup.exe");
-        let own = for_file(setup, OsStr::new("setup.exe"), false);
+        let own = for_file(setup, OsStr::new("setup.exe"), Drawn::File);
         assert_eq!(
             own == SystemIcon::Path(setup.to_path_buf()),
             cfg!(windows),
             "{own:?}"
         );
+        // A package is drawn as the system draws it, by its path (ADR-158);
+        // a folder named so where there are none, as a folder.
         let app = Path::new("/Applications/Mail.app");
-        let own = for_file(app, OsStr::new("Mail.app"), true);
         assert_eq!(
-            own == SystemIcon::Path(app.to_path_buf()),
-            cfg!(target_os = "macos"),
-            "{own:?}"
+            for_file(app, OsStr::new("Mail.app"), Drawn::Package),
+            SystemIcon::Path(app.to_path_buf())
+        );
+        assert_eq!(
+            for_file(app, OsStr::new("Mail.app"), Drawn::Folder),
+            SystemIcon::Folder
         );
     }
 

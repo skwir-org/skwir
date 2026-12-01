@@ -332,8 +332,8 @@ Done:
 - Icons (2026-10-06): the system's own off Linux
   (`platform/system_icons.rs`). A file's by extension, or its own where the
   system draws each such file differently (Windows' `.exe`, `.lnk`, `.ico`;
-  a Mac's `.app`); a folder's, user folder's and volume's by path; the
-  trash and drives as stock icons. Windows: the shell's system image list
+  a Mac's packages, ADR-158); a folder's, user folder's and volume's by
+  path; the trash and drives as stock icons. Windows: the shell's system image list
   (under Wine, whose stock icons are a stub: no trash icon). macOS:
   `NSWorkspace` and `NSImage` (compiled only).
 
@@ -341,6 +341,11 @@ Left:
 
 - macOS types never ran: the `UTType` calls and the table reading
   conformances as kinds (`uttype::KINDS`) are unverified **(5b)**.
+- Packages (ADR-158): which folders a Mac shows as one file
+  (`uttype::is_package_extension`, by the type declared for an extension
+  among `com.apple.package`'s) and their opening by `/usr/bin/open` are
+  compiled only; the rest runs on Linux with a test standing in **(5b)**.
+  Elsewhere no folder is a package.
 - A type in a sentence on Windows is the registry's own name for it
   ("PNG File"), so Open With would say "Open PNG File files with"; a
   type no system names is said by its extension ("PNG"), never its id.

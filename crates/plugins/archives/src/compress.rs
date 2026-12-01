@@ -533,7 +533,7 @@ fn walk(entries: &[EntryRef], format: Format, ctx: &StepContext) -> anyhow::Resu
             )
         })?;
         let name = if taken.contains(&name) {
-            let folder = own.kind.is_folder();
+            let folder = own.kind == EntryKind::Directory;
             clash::kept_name(&name, "", folder, |n| taken.contains(n))
         } else {
             name
@@ -588,7 +588,7 @@ fn add(
     while let Some((path, name, own)) = stack.pop() {
         ctx.check_cancelled()?;
         let item = match own.kind {
-            EntryKind::Directory | EntryKind::Bundle => Item::Folder,
+            EntryKind::Directory => Item::Folder,
             EntryKind::File => match firsts.get(&own.id) {
                 Some(first) if format.keeps_hard_links() => Item::SecondName {
                     first: first.clone(),
@@ -615,7 +615,7 @@ fn add(
             _ => continue,
         };
         let mode = own.mode.unwrap_or(match own.kind {
-            EntryKind::Directory | EntryKind::Bundle => 0o755,
+            EntryKind::Directory => 0o755,
             EntryKind::Symlink => 0o777,
             _ => 0o644,
         });

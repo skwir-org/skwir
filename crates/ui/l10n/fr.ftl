@@ -4211,6 +4211,9 @@ keymap_flag_lists = quand sa liste est affichée
 keymap_flag_offers = quand un champ propose une suggestion
 
 # draft
+keymap_flag_package = sur un paquet
+
+# draft
 keymap_flag_place = sur une étiquette ou un autre emplacement
 
 # draft

@@ -1944,6 +1944,10 @@ pub(crate) fn condition_words(flag: &str) -> Words {
         ),
         "dir" => words!(keymap_flag_dir = "on a folder"),
         "file" => words!(keymap_flag_file = "on a file"),
+        "package" => words!(
+            keymap_flag_package = "on a package",
+            note = "Where a key works: a package selected, a folder macOS shows as one file (an application)."
+        ),
         "folder" => words!(
             keymap_flag_folder = "in a folder",
             note = "Where keys work: while a folder is shown, not a search or a tag."

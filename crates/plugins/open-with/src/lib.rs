@@ -194,24 +194,6 @@ fn nothing_to_open() -> Words {
     words!(open_with_nothing_to_open = "nothing to open")
 }
 
-/// Start a bundle on the target's lane and say what failed (ADR-158).
-fn launch_bundle(app: &App, lane: Lane, path: PathBuf, cancel: CancelToken) {
-    let weak = app.weak();
-    app.scheduler.spawn_in(
-        lane,
-        Priority::Normal,
-        "open-with.bundle",
-        cancel,
-        move || {
-            let Some(app) = weak.upgrade() else { return };
-            match skwir_platform::open::open_bundle(&path) {
-                Ok(()) => app.wake(),
-                Err(e) => app.notify(NotifyLevel::Error, Words::of_error(e)),
-            }
-        },
-    );
-}
-
 fn open_targets(
     pane: PaneId,
     targets: Vec<Target>,
@@ -230,33 +212,15 @@ fn open_targets(
         app.navigate(pane, place)?;
         return Ok(Outcome::Done);
     }
-    // A bundle launches only from a plain path location (ADR-158).
-    let in_path = app
-        .workspace
-        .read()
-        .pane(pane)
-        .and_then(|p| p.location())
-        .is_some_and(Location::is_path);
     match targets.as_slice() {
+        // A package (ADR-158) opens as a file does.
         [
-            Target {
-                kind: EntryKind::Bundle,
+            one @ Target {
+                kind: EntryKind::Directory,
                 path,
                 ..
             },
-        ] if in_path => {
-            launch_bundle(app, targets[0].lane(), path.clone(), lifetime.clone());
-            return Ok(Outcome::Done);
-        }
-        // In Trash, a search or the shelf a bundle stays a folder, as a
-        // directory does (ADR-158).
-        [
-            Target {
-                kind: EntryKind::Bundle | EntryKind::Directory,
-                path,
-                ..
-            },
-        ] => {
+        ] if !one.is_package() => {
             app.navigate(pane, &Location::from_path(path))?;
             return Ok(Outcome::Done);
         }
@@ -282,11 +246,10 @@ fn open_targets(
                 lifetime,
                 move || {
                     let Some(app) = weak.upgrade() else { return };
-                    let content = skwir_core::fs::content_path(&path)
-                        .map_or_else(|| path.clone(), std::borrow::Cow::into_owned);
-                    if in_path && skwir_core::fs::is_bundle_path(&content) {
-                        launch_bundle(&app, lane, content, cancel.clone());
-                    } else if path.is_dir() {
+                    // What it is, read here: a folder it leads to opens
+                    // here, a package as a file does.
+                    let read = skwir_core::fs::stat_path(&path);
+                    if read.as_ref().is_some_and(skwir_core::Entry::is_dir) {
                         if cancel.is_cancelled() {
                             return;
                         }
@@ -295,6 +258,16 @@ fn open_targets(
                             Err(e) => app.notify(NotifyLevel::Error, Words::of_error(e)),
                         }
                     } else {
+                        let targets = match read {
+                            Some(entry) => targets
+                                .into_iter()
+                                .map(|target| Target {
+                                    entry: Some(entry.clone()),
+                                    ..target
+                                })
+                                .collect(),
+                            None => targets,
+                        };
                         launch_defaults(&app, &cache, targets, &cancel);
                     }
                 },
@@ -343,6 +316,13 @@ fn launch_defaults(app: &App, cache: &Cached, targets: Vec<Target>, cancel: &Can
                     note = "Said when a pipe, a socket or a device is opened: what would wait or act is never opened."
                 ),
             );
+            continue;
+        }
+        // A package (ADR-158) opens as the system opens it: an
+        // application starts, a document opens in its own. Typed, it
+        // would be a file no application here claims.
+        if target.is_package() {
+            rest.push(target.path);
             continue;
         }
         let lineage = mime::lineage(&target.mime());
@@ -412,25 +392,36 @@ fn open_terminal(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {
     Ok(Outcome::Done)
 }
 
-/// Browse inside a macOS bundle instead of launching it (ADR-158). The
-/// path is read under the workspace's lock and the guard dropped before
-/// navigating, which takes the lock again.
+/// Show what the package selected holds, as a folder, instead of opening
+/// it (ADR-158): where its location keeps it (the Trash's), else at its
+/// path. Read under the workspace's lock, dropped before navigating, which
+/// takes it again.
 fn show_package_contents(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {
     let pane = app.pane_or_active(pane);
-    let path = {
+    let location = {
         let ws = app.workspace.read();
         let p = ws.pane(pane).ok_or_else(no_such_pane)?;
-        let id = p.selection.iter().next().ok_or_else(|| {
-            anyhow::Error::from(words!(
-                open_with_no_bundle_selected = "no bundle selected",
-                note = "An error an agent or a script reads: Show Package Contents was asked with no bundle selected."
-            ))
-        })?;
-        p.path_of(id)
+        let mut selected = p.selection.iter();
+        let (Some(id), None) = (selected.next(), selected.next()) else {
+            anyhow::bail!(one_package());
+        };
+        anyhow::ensure!(
+            p.entry(id).is_some_and(skwir_core::Entry::is_package),
+            one_package()
+        );
+        p.location_of(id)
+            .or_else(|| p.path_of(id).map(|path| Location::from_path(&path)))
     };
-    let path = path.ok_or_else(|| anyhow::Error::from(no_location()))?;
-    app.navigate(pane, &Location::from_path(&path))?;
+    let location = location.ok_or_else(|| anyhow::Error::from(no_location()))?;
+    app.navigate(pane, &location)?;
     Ok(Outcome::Done)
+}
+
+fn one_package() -> Words {
+    words!(
+        open_with_one_package = "select one package to show what it holds",
+        note = "An error an agent or a script reads: Show Package Contents was asked with no package, or several things, selected. A package is a folder macOS shows as one file (an application)."
+    )
 }
 
 /// The applications, read again only when the stamp moved. Stats the
@@ -644,14 +635,6 @@ fn open_title() -> Words {
     words!(
         open_with_open = "Open",
         note = "A menu item and the action's name: enters the folder, or opens the files with their default applications."
-    )
-}
-
-/// Browse inside a macOS application bundle instead of launching it.
-fn show_package_contents_title() -> Words {
-    words!(
-        open_with_show_package_contents = "Show Package Contents",
-        note = "A menu item and a command: browse inside a macOS application bundle instead of launching it."
     )
 }
 
@@ -941,6 +924,13 @@ fn prepare_targets<T: Send + 'static>(
 }
 
 impl Target {
+    /// Whether it is a package (ADR-158): opened by the system's opener.
+    fn is_package(&self) -> bool {
+        self.entry
+            .as_ref()
+            .is_some_and(skwir_core::Entry::is_package)
+    }
+
     fn read_path(&self) -> &std::path::Path {
         self.entry
             .as_ref()
@@ -1639,27 +1629,38 @@ impl Plugin for OpenWithPlugin {
             MenuItem::new("context", open_title(), "open", 0, Invocation::new("open"))
                 .when("selection"),
         );
-        app.commands.register::<PaneArg, _>(
-            ID,
-            Topic::Go,
-            "show_package_contents",
-            show_package_contents_title(),
-            words!(
-                open_with_show_package_contents_description = "Open the selected application bundle as a folder, showing what it holds, instead of launching it (macOS)"
-            ),
-            |a, app| show_package_contents(a.pane, app),
-        );
-        app.registry.menus.add(
-            ID,
-            MenuItem::new(
-                "context",
-                show_package_contents_title(),
-                "command",
-                5,
-                Invocation::new("show_package_contents"),
-            )
-            .when("bundle single"),
-        );
+        // Where the system has packages (ADR-158): what one holds, shown
+        // as a folder's.
+        if skwir_core::package::known() {
+            let title = || {
+                words!(
+                    open_with_show_package_contents = "Show Package Contents",
+                    note = "A context menu item and a command: show what a package holds, as a folder, instead of opening it. A package is a folder macOS shows as one file (an application, an .rtfd document); the words are Finder's."
+                )
+            };
+            app.commands
+                .register::<PaneArg, _>(
+                    ID, Topic::Go,
+                    "open_with.show_package_contents",
+                    title(),
+                    words!(
+                        open_with_show_package_contents_description = "Show what the selected package holds (a folder macOS shows as one file: an application, an .rtfd document), as a folder, instead of opening it"
+                    ),
+                    |a, app| show_package_contents(a.pane, app),
+                )
+                .shows();
+            app.registry.menus.add(
+                ID,
+                MenuItem::new(
+                    "context",
+                    title(),
+                    "folder",
+                    5,
+                    Invocation::new("open_with.show_package_contents"),
+                )
+                .when("package single"),
+            );
+        }
         app.registry.menus.add(
             ID,
             MenuItem::new(
@@ -2148,18 +2149,61 @@ mod tests {
         }
     }
 
+    /// Where the system has packages (ADR-158), Show Package Contents
+    /// shows what the one selected holds, as a folder, and refuses what is
+    /// no package; it goes with the plugin.
+    #[test]
+    fn show_package_contents_shows_what_a_package_holds() {
+        skwir_core::package::stand_in();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let package = root.join("Ünïcode Mail.app");
+        std::fs::create_dir_all(package.join("Contents")).unwrap();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
+        assert_eq!(app.registry.menus.all().len(), 5);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        let show = Invocation::new("open_with.show_package_contents");
+        let select = |name: &str| {
+            app.dispatch(&Invocation::with_args(
+                "select",
+                &serde_json::json!({ "names": [name] }),
+            ))
+            .unwrap();
+        };
+        select("sub");
+        assert!(app.dispatch(&show).is_err(), "a folder is no package");
+        select("Ünïcode Mail.app");
+        app.dispatch(&show).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        assert_eq!(p.location().unwrap().path().unwrap(), package);
+        let names: Vec<String> = p.listing.iter().map(|e| e.name_str().into()).collect();
+        assert_eq!(names, ["Contents"]);
+        drop(ws);
+        app.plugins.set_enabled(ID, false, &app);
+        assert!(
+            app.commands
+                .get("open_with.show_package_contents")
+                .is_none()
+        );
+        assert!(app.registry.menus.all().is_empty());
+    }
+
     #[test]
     fn withdraws_on_disable() {
         let tmp = tempfile::tempdir().unwrap();
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
         app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
         assert!(app.commands.get("open").is_some());
-        assert!(app.commands.get("show_package_contents").is_some());
-        assert_eq!(app.registry.menus.all().len(), 5);
+        assert_eq!(app.registry.menus.all().len(), 4);
         assert_eq!(app.registry.menu_sources.all().len(), 2);
         app.plugins.set_enabled(ID, false, &app);
         assert!(app.commands.get("open").is_none());
-        assert!(app.commands.get("show_package_contents").is_none());
         assert!(app.registry.menus.all().is_empty());
         assert!(app.registry.menu_sources.all().is_empty());
     }

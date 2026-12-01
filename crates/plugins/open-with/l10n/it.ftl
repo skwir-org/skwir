@@ -140,6 +140,9 @@ open_with_now_opens = { $app } ora apre { $kind ->
     }
 
 # draft
+open_with_one_package = seleziona un solo pacchetto per vedere cosa contiene
+
+# draft
 open_with_one_type_at_a_time = Un’applicazione predefinita si sceglie per un tipo di file alla volta
 
 # draft
@@ -208,3 +211,9 @@ open_with_set_default = Imposta l’applicazione predefinita per un tipo
 
 # draft
 open_with_set_default_description = Rende l’applicazione il cui ID del file desktop è `app` quella predefinita per il tipo MIME `mime`, nel mimeapps.list dell’utente; la notifica offre Annulla
+
+# draft
+open_with_show_package_contents = Mostra contenuto pacchetto
+
+# draft
+open_with_show_package_contents_description = Mostra cosa contiene il pacchetto selezionato (una cartella che macOS mostra come un unico file: un’applicazione, un documento .rtfd), come una cartella, invece di aprirlo

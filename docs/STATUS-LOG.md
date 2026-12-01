@@ -26272,3 +26272,72 @@ each step committed as it came (fb6c7608..6ce93b47).
   (`dnf upgrade`, the merged ones obsoleted). Ubuntu's first run hung
   two hours in an `apt-get update` (a mirror; stopped by its pid, run
   again in 7 minutes).
+
+## 2026-12-01: a package is shown and opened as one file (ADR-158, #25)
+
+skwir-org/skwir#25 launched a Mac's applications instead of showing what
+they hold, by an `EntryKind::Bundle` found from a list of extensions and
+a file inside. The maintainer chose to keep its aim and change where the
+fact lives (the user's calls 1A, 2A, 3A with i, 4A, 7A, on the PR's
+branch, to be squashed with its author as the author): main merged into
+the branch, its per-site changes taken back, then the rework.
+
+- **What a package is** (`core/src/package.rs`): a folder whose type
+  name's extension the system's test says is a package's, the test
+  installed by the binary at start (`mime::package_test`: macOS's asks
+  `UTType` for the type declared for the extension among
+  `com.apple.package`'s, never a dynamic one; none elsewhere). Worked
+  out when asked (`Entry::is_package`), never stored; each thread keeps
+  its answers by extension, bounded, and the one asked last.
+- **Shown as a file, a folder on disk**: `Entry::is_dir` false for a
+  package, `Entry::is_folder_on_disk` for what sizes, counts and walks.
+  Each `is_dir` caller read (about 160 lines, half of them `Path` or
+  `Metadata`): those about what is on disk changed (the weight of
+  entries, sort keys by size and by what a reader finds, the lens's
+  reach, a name being written, a rename's folders, the footer's and the
+  selection's unknown sizes, Properties' size, links, times, access and
+  sources, the Size column, the Git column's words, the printed
+  listing's size, the timeline's bytes, edit-as-buffer's slash,
+  `Pane::location_of`, the Trash's folders). `inode_type` and `content`
+  are `None` for a package, so it is typed by its name and nothing reads
+  it as a file. The system icons draw a package by its path
+  (`system_icons::Drawn`), which replaces their list of a Mac's bundle
+  extensions.
+- **Opened**: Open hands a package to `open_path` (`/usr/bin/open` on
+  macOS) wherever a file opens; a link that may lead to one is stat-ed on
+  its worker first. In the Trash a package is looked into, as a trashed
+  folder.
+- **Show Package Contents** (`open_with.show_package_contents`, `.shows()`,
+  `when` `package single`, order 5 with the `folder` icon), registered
+  where `package::known`; the `package` token (`SelectionCtx::all_packages`).
+  Properties' Count, alone or among a selection, goes by
+  `SelectionCtx::holds_folders` and `Info::holds_folders`.
+- **Docs**: ADR-158 written anew (its number kept); AGENTS.md says the
+  rule (an entry keeps what its source read, what follows is a method;
+  core's private `NameKey` the one cache), what a package is, and the
+  `package` token; PORTING.md and PLAN's "What is left" say what is
+  compiled only and what comes next (packages typed, walkers stopping
+  at them, files dropped on an application).
+- **Words**: four messages, drafted in French, Italian and Simplified
+  Chinese (Finder's own words for Show Package Contents).
+- **Bench**: `packages_asked_us` (flat100k, in memory), 100,000 folders
+  named with a dot each asked `is_dir`, the bench installing the test
+  that stands in: 6.3 ms with `Path::extension`, 2.9-3.7 ms finding the
+  last dot by hand, both under a load of 5 to 17 on 20 threads; budget
+  10 ms.
+- **Checked**: `cargo clippy --all-targets` on the default members
+  (rustfmt on the crates touched, `tools/words/extract.py --check`);
+  clippy for `aarch64-apple-darwin` on the crates touched but the UI and
+  the binary (`check-macos`'s way, from Linux); the tests of core,
+  open-with, trash, print, timeline, edit-as-buffer and the bench, the
+  platform's icons and types, the UI's Properties, menus, lists, icons,
+  keymap and preview, and `plugins_toggle` (1,466 tests, all passed). New
+  tests: a package by its name, none without a test, the bounded memory;
+  an entry shown as a file and weighed as a folder, a link by its
+  target's name, a place never one; Show Package Contents; a trashed
+  package looked into; Properties' Count; the `package` token; the icons
+  by what is drawn; and, for the full checks' macOS job, the `UTType`
+  test itself (`app` and `rtfd` packages, `txt` none). Not run: anything
+  on a Mac (the `UTType` calls, `/usr/bin/open`, the system's icon of a
+  package), Open on a package (it would start the desktop's opener),
+  `just release-check`.

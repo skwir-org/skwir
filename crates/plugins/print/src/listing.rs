@@ -298,7 +298,7 @@ fn row(
         said.type_of(entry)
     };
     let size = match entry.metadata.value(keys::SIZE).and_then(Value::as_u64) {
-        Some(size) if !entry.is_dir() => skwir_platform::inspection::size(size),
+        Some(size) if !entry.is_folder_on_disk() => skwir_platform::inspection::size(size),
         // A place says how many files it holds.
         _ => entry
             .metadata

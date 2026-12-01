@@ -196,14 +196,7 @@ mod unix {
                     if name == c"." || name == c".." {
                         continue;
                     }
-                    let name_os: std::ffi::OsString =
-                        std::os::unix::ffi::OsStringExt::from_vec(name.to_bytes().to_vec());
                     let mut kind = kind_of(ent.file_type());
-                    if kind == EntryKind::Directory
-                        && crate::fs::bundle::in_dir(fd.as_fd(), name_os.as_os_str(), kind)
-                    {
-                        kind = EntryKind::Bundle;
-                    }
                     if kind == EntryKind::Unknown
                         && let Ok(st) =
                             rustix::fs::statat(&fd, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
@@ -211,7 +204,7 @@ mod unix {
                         kind = kind_of(FileType::from_raw_mode(st.st_mode));
                     }
                     return Some(Ok(Listed {
-                        name: name_os,
+                        name: std::os::unix::ffi::OsStringExt::from_vec(name.to_bytes().to_vec()),
                         ino: ent.ino(),
                         kind,
                         hidden: false,

@@ -2624,10 +2624,9 @@ impl Shared {
                     continue;
                 }
             }
-            if !statter
-                .stat(&path)
-                .is_some_and(|entry| entry.kind.is_folder() || (path == q.root && entry.is_dir()))
-            {
+            if !statter.stat(&path).is_some_and(|entry| {
+                entry.kind == EntryKind::Directory || (path == q.root && entry.is_dir())
+            }) {
                 continue;
             }
             let below = Arc::clone(&reached.below);

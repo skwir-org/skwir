@@ -195,7 +195,7 @@ pub fn kept_by_other_names<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> 
     let mut files: std::collections::HashMap<FileId, (u64, u64, u64)> =
         std::collections::HashMap::new();
     for e in entries {
-        if e.is_dir() || e.is_link() || e.kind.is_special() {
+        if e.is_folder_on_disk() || e.is_link() || e.kind.is_special() {
             continue;
         }
         let (links, size) = (
@@ -229,9 +229,6 @@ fn fnv(parts: &[&[u8]]) -> u64 {
 pub enum EntryKind {
     File,
     Directory,
-    /// A macOS application or other bundle: a directory that opens as an
-    /// application, not a folder (ADR-158).
-    Bundle,
     Symlink,
     /// A named pipe: opening it to read waits for a writer.
     Fifo,
@@ -286,18 +283,12 @@ impl EntryKind {
         )
     }
 
-    /// Whether this kind is a directory tree. A macOS bundle is a directory
-    /// on disk and stays folder-like for operations, sizes and sorting (ADR-158).
-    pub fn is_folder(self) -> bool {
-        matches!(self, EntryKind::Directory | EntryKind::Bundle)
-    }
-
     /// The MIME type of what is of this kind whatever its name, as the
     /// desktop's database names it; `None` for a file, typed by its name,
     /// and for a link.
     pub fn inode_type(self) -> Option<&'static str> {
         match self {
-            EntryKind::Directory | EntryKind::Bundle => Some("inode/directory"),
+            EntryKind::Directory => Some("inode/directory"),
             EntryKind::Fifo => Some("inode/fifo"),
             EntryKind::Socket => Some("inode/socket"),
             EntryKind::CharDevice => Some("inode/chardevice"),
@@ -619,6 +610,15 @@ pub struct LinkTarget {
 }
 
 /// One entry of a listing.
+///
+/// An entry keeps what its source read: its name, its kind, where a link
+/// leads, its hidden marks, its metadata. What follows from those is a
+/// method (`is_dir`, `opens`, `type_name`, `content`, `is_package`), never
+/// a field: about twenty places make entries, in several crates, and a
+/// field worked out from the others would have to be set right by each
+/// of them, and again at each rename. The one exception is core's own
+/// `NameKey`, private, which the listing works out again when it is
+/// missing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub id: EntryId,
@@ -689,10 +689,11 @@ impl Entry {
     }
 
     /// The file this entry's size is of, and that size (`keys::SIZE`): a
-    /// link's target's, as a listing sizes it. `None` for a folder, whose
-    /// own size says nothing of what it holds, and before a stat.
+    /// link's target's, as a listing sizes it. `None` for a folder, a
+    /// package included, whose own size says nothing of what it holds,
+    /// and before a stat.
     pub fn weighed(&self) -> Option<(FileId, u64)> {
-        if self.is_dir() {
+        if self.is_folder_on_disk() {
             return None;
         }
         let size = self.metadata.value(keys::SIZE).and_then(Value::as_u64)?;
@@ -723,11 +724,36 @@ impl Entry {
         self.id.is_place()
     }
 
-    /// Whether the entry opens as a folder: a directory, or a link that
-    /// leads to one. Everything shown and navigated asks this; what the
-    /// entry is on disk (what an operation acts on) is `kind`.
+    /// Whether the entry is shown and opens as a folder: a directory, or a
+    /// link that leads to one, unless it is a package (`is_package`).
+    /// Everything shown and navigated asks this; what the entry is on disk
+    /// (what an operation acts on) is `kind`, and whether it holds
+    /// entries, a package's included, `is_folder_on_disk`.
     pub fn is_dir(&self) -> bool {
-        self.opens().is_folder()
+        self.is_folder_on_disk() && !self.names_a_package()
+    }
+
+    /// Whether the entry is a package (ADR-158, `crate::package`): a
+    /// folder, or a link to one, that the system shows and opens as one
+    /// file (a Mac's application, an `.rtfd`), known by its name. It is
+    /// shown as a file, typed by its name, opened by the system's opener,
+    /// and has nothing read to show it (`content`); its size is a
+    /// folder's, counted when asked.
+    pub fn is_package(&self) -> bool {
+        self.is_folder_on_disk() && self.names_a_package()
+    }
+
+    /// Whether the entry holds entries on disk: a directory, or a link
+    /// that leads to one, a package included. What sizes, counts and
+    /// walks ask; what is shown and opened asks `is_dir`.
+    pub fn is_folder_on_disk(&self) -> bool {
+        self.opens() == EntryKind::Directory
+    }
+
+    /// Whether the name that types the entry names a package. A place (a
+    /// tag's, a server's) is named by people, never a package.
+    fn names_a_package(&self) -> bool {
+        !self.is_place() && crate::package::named(self.type_name())
     }
 
     /// What the entry opens as: a link's target's kind (`Symlink` for a
@@ -738,11 +764,12 @@ impl Entry {
 
     /// The MIME type the entry has whatever its name: a folder, a pipe,
     /// a device (or a link to one), a link that leads nowhere
-    /// (`inode/symlink`). `None` for a file, whose name says its type
-    /// (`type_name`).
+    /// (`inode/symlink`). `None` for a file or a package, whose name says
+    /// its type (`type_name`).
     pub fn inode_type(&self) -> Option<&'static str> {
         match self.opens() {
             EntryKind::Symlink => Some("inode/symlink"),
+            EntryKind::Directory if self.names_a_package() => None,
             kind => kind.inode_type(),
         }
     }
@@ -762,10 +789,11 @@ impl Entry {
     /// file it names), the entry itself otherwise. A preview or a
     /// thumbnail is asked of it; an operation acts on the entry at `own`,
     /// the link. `None` when there is nothing to read: a link that leads
-    /// nowhere, a pipe, a socket or a device (`EntryKind::is_special`).
+    /// nowhere, a pipe, a socket or a device (`EntryKind::is_special`), a
+    /// package (shown as one file, read as none).
     pub fn content(&self, own: &Path) -> Option<crate::op::EntryRef> {
         let opens = self.opens();
-        if opens == EntryKind::Symlink || opens.is_special() {
+        if opens == EntryKind::Symlink || opens.is_special() || self.is_package() {
             return None;
         }
         Some(match &self.target {
@@ -775,7 +803,7 @@ impl Entry {
                 kind,
                 path: Some(path),
             }) => crate::op::EntryRef::new(*id, path.clone())
-                .with_only_name(kind.is_folder() || self.links() == Some(1)),
+                .with_only_name(*kind == EntryKind::Directory || self.links() == Some(1)),
             _ => crate::op::EntryRef::new(self.file(), own).with_only_name(self.is_only_name()),
         })
     }
@@ -786,7 +814,7 @@ impl Entry {
     /// is its target's), nor one not stat-ed yet: no.
     pub fn is_only_name(&self) -> bool {
         match self.kind {
-            EntryKind::Directory | EntryKind::Bundle => true,
+            EntryKind::Directory => true,
             EntryKind::Symlink | EntryKind::Unknown => false,
             _ => self.links() == Some(1),
         }
@@ -828,30 +856,6 @@ mod tests {
         let path = Path::new("/srv/it's here.txt");
         assert_eq!(lasting.kept_as(path), b"5:7");
         assert_eq!(made_up.kept_as(path), b"path:/srv/it's here.txt");
-    }
-
-    #[test]
-    fn a_bundle_is_a_directory_tree_that_opens_as_an_application() {
-        let id = EntryId {
-            file: FileId::new(1, 1),
-            at: 0,
-        };
-        let bundle = Entry::new(id, "App.app", EntryKind::Bundle);
-        assert!(bundle.is_dir());
-        assert!(bundle.is_only_name());
-        assert_eq!(bundle.inode_type(), Some("inode/directory"));
-        assert!(!bundle.kind.is_special());
-        assert!(EntryKind::Bundle.is_folder());
-        assert!(!EntryKind::File.is_folder());
-        // A link to a bundle opens as one too (ADR-158).
-        let mut link = Entry::new(id, "link", EntryKind::Symlink);
-        link.target = Some(LinkTarget {
-            id: bundle.file(),
-            kind: EntryKind::Bundle,
-            path: Some(PathBuf::from("/Applications/App.app")),
-        });
-        assert!(link.is_dir());
-        assert_eq!(link.inode_type(), Some("inode/directory"));
     }
 
     /// A name starting with a dot says it is hidden; only what is hidden
@@ -952,5 +956,70 @@ mod tests {
             None,
             "a count not known"
         );
+    }
+
+    /// A package is a folder on disk shown and opened as a file, typed by
+    /// its name, with nothing read to show it and no weight of its own; a
+    /// link to one is one too, by its target's name (ADR-158).
+    #[test]
+    fn a_package_is_a_folder_shown_as_a_file() {
+        crate::package::stand_in();
+        let app = sized(1, 1, 4096, EntryKind::Directory);
+        let app = Entry {
+            name: "Ünïcode Mail.app".into(),
+            ..app
+        };
+        assert!(app.is_package() && !app.is_dir() && app.is_folder_on_disk());
+        assert_eq!(app.inode_type(), None, "typed by its name");
+        assert_eq!(
+            app.content(Path::new("/Applications/Ünïcode Mail.app")),
+            None
+        );
+        assert_eq!(weight([&app]), 0, "a folder's own size is no weight");
+        assert_eq!(kept_by_other_names([&app]).unwrap().files, 0);
+        assert!(
+            !crate::location::SortKey::Size.applies_to(&app),
+            "sized as a folder is"
+        );
+        assert!(
+            crate::location::SortKey::Extension.applies_to(&app),
+            "its extension a type"
+        );
+
+        let mut link = sized(2, 1, 4096, EntryKind::Symlink);
+        link.name = "mail".into();
+        link.target = Some(LinkTarget {
+            kind: EntryKind::Directory,
+            id: app.file(),
+            path: Some("/Applications/Ünïcode Mail.app".into()),
+        });
+        assert!(link.is_package() && !link.is_dir());
+        let mut named_like_one = link.clone();
+        named_like_one.name = "Mail.app".into();
+        named_like_one.target.as_mut().unwrap().path = Some("/srv/mail".into());
+        assert!(
+            named_like_one.is_dir(),
+            "typed by its target's name, not its own"
+        );
+
+        let file = Entry {
+            kind: EntryKind::File,
+            ..app.clone()
+        };
+        assert!(
+            !file.is_package() && !file.is_folder_on_disk(),
+            "a file named so"
+        );
+        let folder = Entry {
+            name: "Mail".into(),
+            ..app.clone()
+        };
+        assert!(folder.is_dir() && !folder.is_package());
+        assert_eq!(folder.inode_type(), Some("inode/directory"));
+        let place = Entry {
+            id: EntryId::place(7),
+            ..app
+        };
+        assert!(place.is_dir() && !place.is_package(), "a tag named so");
     }
 }

@@ -88,6 +88,11 @@ pub struct Report {
     /// Every name of the folder typed by name (`mime::by_name`), as rows,
     /// the Narrow by bar and `kind:` searches type them: the whole of it.
     pub mime_by_name: Stat,
+    /// Every one of 100 000 folders named with a dot asked whether it is
+    /// shown as a folder or is a package (`Entry::is_dir`, ADR-158), the
+    /// system's test standing in (`main`), as a sort, a lens or a
+    /// selection's summary asks each on a Mac. In memory.
+    pub packages_asked: Stat,
     /// The folder listed in a pane, all of it selected, and each selected
     /// entry found again in the pane by its reference
     /// (`Pane::entry_at`), as `tags.toggle` finds them: the finding alone.
@@ -159,7 +164,7 @@ pub struct Report {
 
 impl Report {
     /// Each measurement by its key in the budgets file.
-    fn metrics(&self) -> [(&'static str, &Stat); 40] {
+    fn metrics(&self) -> [(&'static str, &Stat); 41] {
         [
             ("first_batch_us", &self.first_batch),
             ("list_getdents_us", &self.list_getdents),
@@ -185,6 +190,7 @@ impl Report {
             ("listing_sort_hydrate_us", &self.listing_sort_hydrate),
             ("listing_sort_update_us", &self.listing_sort_update),
             ("mime_by_name_us", &self.mime_by_name),
+            ("packages_asked_us", &self.packages_asked),
             ("entry_at_selection_us", &self.entry_at_selection),
             ("arriving_stands_us", &self.arriving_stands),
             ("arriving_placed_again_us", &self.arriving_placed_again),
@@ -207,12 +213,13 @@ impl Report {
 
 /// The measurements made in memory or in a scratch folder of their own:
 /// they read no generated tree.
-const OWN_DATA: [&str; 13] = [
+const OWN_DATA: [&str; 14] = [
     "tags_index_learn_us",
     "tags_index_tally_us",
     "tags_index_change_us",
     "listing_sort_hydrate_us",
     "listing_sort_update_us",
+    "packages_asked_us",
     "delete_tail_us",
     "tags_forget_us",
     "history_put_us",
@@ -224,7 +231,7 @@ const OWN_DATA: [&str; 13] = [
 ];
 
 /// The measurements of the flat tree alone.
-const FLAT_ONLY: [&str; 19] = [
+const FLAT_ONLY: [&str; 20] = [
     "folder_whole_us",
     "collate_keys_us",
     "collate_keys_folded_us",
@@ -232,6 +239,7 @@ const FLAT_ONLY: [&str; 19] = [
     "collate_prefix_folded_us",
     "listing_sort_hydrate_us",
     "listing_sort_update_us",
+    "packages_asked_us",
     "entry_at_selection_us",
     "arriving_stands_us",
     "arriving_placed_again_us",
@@ -983,6 +991,45 @@ pub fn listing_sort(profile: Profile, runs: usize) -> (Stat, Stat) {
     (Stat::of(hydrate), Stat::of(update))
 }
 
+/// [`Report::packages_asked`]. The folders are named as a store of
+/// packages' versions names them (`/nix/store`'s), a few hundred
+/// extensions among them, one in ten an application.
+pub fn packages_asked(profile: Profile, runs: usize) -> Stat {
+    use skwir_core::entry::{Entry, EntryId, EntryKind};
+    if profile != Profile::Flat100k {
+        return Stat::NONE;
+    }
+    let n: u64 = 100_000;
+    let folders: Vec<Entry> = (0..n)
+        .map(|i| {
+            let extension = if i % 10 == 0 {
+                "app".to_owned()
+            } else {
+                (i % 300).to_string()
+            };
+            Entry::new(
+                EntryId {
+                    file: skwir_core::FileId::new(1, i),
+                    at: 0,
+                },
+                format!("{:032x}-name-1.{extension}", i.wrapping_mul(2_654_435_761)),
+                EntryKind::Directory,
+            )
+        })
+        .collect();
+    let ask = || folders.iter().filter(|e| e.is_dir()).count();
+    // The first pass asks the test once an extension.
+    assert_eq!(ask(), 90_000, "the test standing in is installed");
+    let samples = (0..runs)
+        .map(|_| {
+            let t = Instant::now();
+            std::hint::black_box(ask());
+            t.elapsed()
+        })
+        .collect();
+    Stat::of(samples)
+}
+
 /// [`Report::folder_whole`]: `dir` gone to in the pane of an app of its
 /// own each run (one that went there before keeps its listing, for Back),
 /// until the pane's listing is whole and its order read.
@@ -1579,6 +1626,7 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
     let mime_by_name = measured(want("mime_by_name_us"), || {
         mime_by_name(&single, profile, runs)
     });
+    let packages_asked = measured(want("packages_asked_us"), || packages_asked(profile, runs));
     let flat = profile == Profile::Flat100k;
     let [
         collate_keys,
@@ -1653,6 +1701,7 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
         listing_sort_hydrate,
         listing_sort_update,
         mime_by_name,
+        packages_asked,
         entry_at_selection,
         arriving_stands,
         arriving_placed_again,

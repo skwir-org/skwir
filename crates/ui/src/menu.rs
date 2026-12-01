@@ -33,6 +33,12 @@ pub struct SelectionCtx {
     pub count: usize,
     pub all_dirs: bool,
     pub all_files: bool,
+    /// Every selected entry is a package (ADR-158): a folder the system
+    /// shows as one file, counted among the files.
+    pub all_packages: bool,
+    /// Some selected entry holds entries on disk, a package's included
+    /// (`Entry::is_folder_on_disk`): what a count of the selection walks.
+    pub holds_folders: bool,
     /// How many of those selected are folders, and how many files (what
     /// a dialog's answer gives, ADR-144, 11).
     pub dirs: usize,
@@ -44,8 +50,6 @@ pub struct SelectionCtx {
     /// The pane shows a folder, not a search, the shelf or another virtual
     /// location.
     pub folder: bool,
-    /// Every selected entry is a macOS application bundle (ADR-158).
-    pub bundle: bool,
     /// The pane shows a search (`LocationProvider::searches`), whose pills
     /// take the trail's place.
     pub search: bool,
@@ -70,15 +74,16 @@ pub struct SelectionCtx {
 /// alike: one vocabulary, one table. `empty` is nothing selected; `folder`
 /// is the pane showing a folder, which an item about the folder shown (New
 /// Folder, Bookmark This Folder) needs beside `empty`; `search` is the pane
-/// showing a search.
+/// showing a search; `package`, every entry selected a package (ADR-158),
+/// which `file` holds of too.
 pub const SELECTION_TOKENS: [&str; 14] = [
     "empty",
     "selection",
     "single",
     "dir",
     "file",
+    "package",
     "folder",
-    "bundle",
     "search",
     "place",
     "refs",
@@ -97,8 +102,8 @@ impl SelectionCtx {
             "single" => self.count == 1,
             "dir" => self.count > 0 && self.all_dirs,
             "file" => self.count > 0 && self.all_files,
+            "package" => self.count > 0 && self.all_packages,
             "folder" => self.folder,
-            "bundle" => self.bundle,
             "search" => self.search,
             "place" => self.count > 0 && self.all_places,
             "refs" => self.refs,
@@ -2885,14 +2890,24 @@ mod tests {
             ),
             "nothing selected is no place"
         );
-        // A bundle is a folder-like selection with its own token (ADR-158).
-        let bundle = SelectionCtx {
-            bundle: true,
-            folder: true,
-            ..ctx(1, true, true)
+        // A package is a file the menus tell apart (ADR-158).
+        let package = SelectionCtx {
+            all_packages: true,
+            ..ctx(1, false, true)
         };
-        assert!(when_holds(Some("bundle single folder"), bundle));
-        assert!(!when_holds(Some("bundle"), ctx(1, true, true)));
+        assert!(when_holds(Some("package single"), package));
+        assert!(when_holds(Some("file"), package));
+        assert!(!when_holds(Some("package"), ctx(1, false, true)));
+        assert!(
+            !when_holds(
+                Some("package"),
+                SelectionCtx {
+                    all_packages: true,
+                    ..ctx(0, true, true)
+                }
+            ),
+            "nothing selected is no package"
+        );
     }
 
     #[test]

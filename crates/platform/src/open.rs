@@ -2,8 +2,6 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
-#[cfg(target_os = "macos")]
-use std::process::Stdio;
 
 use skwir_core::words;
 
@@ -73,32 +71,6 @@ pub fn open_path(path: &Path) -> anyhow::Result<()> {
         )
         .into()
     })
-}
-
-/// Launch a macOS application bundle with the system's `open` program.
-/// On other systems there is nothing to launch: say so (ADR-035).
-pub fn open_bundle(path: &Path) -> anyhow::Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut command = crate::process::command("/usr/bin/open");
-        command
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        crate::process::spawn_detached(&mut command).map_err(|e| launch_failed(&command, e))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = path;
-        Err(skwir_core::system::not_yet_words(words!(
-            open_bundle_not_yet =
-                "Opening an application bundle is not available on { $system } yet",
-            system = skwir_core::system::named(),
-            note = "Why a bundle was not launched. system: the system's name."
-        ))
-        .into())
-    }
 }
 
 /// Open a terminal in `dir` running `argv`, and call `on_exit` once the

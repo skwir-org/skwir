@@ -150,6 +150,9 @@ fn main() -> Result<()> {
     let mut cli = Cli::parse();
     // Before any name is keyed, as Skwir sets it as it starts.
     skwir_core::collate::set_locale(skwir_platform::locale::bcp47(&cli.collation).as_deref());
+    // Folders asked whether they are packages as a Mac asks (ADR-158),
+    // whatever the system: a test stands for macOS's.
+    skwir_core::package::stand_in();
     // Locations are absolute paths: a relative one is the folder shown's,
     // which the bench has none of.
     cli.root = std::path::absolute(&cli.root)?;

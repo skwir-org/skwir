@@ -374,6 +374,57 @@ fn the_items_are_read_whole_only_while_a_listing_shows_them() {
     assert_eq!(state.lock().held.as_ref().map(Vec::len), Some(3));
 }
 
+/// A trashed package (ADR-158) is looked into in the trash, as a trashed
+/// folder, never started: it opens where a folder of the trash does, and
+/// the trail's chevrons list it among the folders.
+// The freedesktop trash.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_trashed_package_is_looked_into_as_a_trashed_folder() {
+    skwir_core::package::stand_in();
+    let tmp = base();
+    let volume = tmp.path().join("volume");
+    let trash = volume_trash(&volume);
+    std::fs::create_dir_all(trash.join("files/Ünïcode Mail.app/Contents")).unwrap();
+    std::fs::write(
+        trash.join("info/Ünïcode Mail.app.trashinfo"),
+        "[Trash Info]\nPath=Applications/%C3%9Cn%C3%AFcode%20Mail.app\nDeletionDate=2026-10-04T09:30:00\n",
+    )
+    .unwrap();
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+    app.plugins.add(
+        Arc::new(TrashPlugin::with_trashes(vec![trash.clone()])),
+        &app,
+    );
+    eventually("the trash is read", || listed(&app).len() == 3);
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &Location::parse("trash:")).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    let inside = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        let package = p
+            .listing
+            .iter()
+            .find(|e| e.name == "Ünïcode Mail.app")
+            .unwrap();
+        assert!(package.is_package(), "shown as one file");
+        p.location_of(package.id)
+            .expect("a trashed package is looked into in the trash")
+    };
+    let trail = app.trail(&inside).unwrap();
+    let labels: Vec<String> = trail.crumbs.iter().map(|c| c.label.english()).collect();
+    assert_eq!(labels, ["Trash", "Ünïcode Mail.app"]);
+    app.navigate(pane, &inside).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    let names: Vec<String> = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        p.listing.iter().map(|e| e.name_str().into()).collect()
+    };
+    assert_eq!(names, ["Contents"]);
+}
+
 /// A trashed folder opens in the trash, `Trash › folder`, where a file is
 /// restored alone, its folders made again, and undone goes back; the rest
 /// of the folder, restored after, merges into them.

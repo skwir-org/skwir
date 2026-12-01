@@ -492,7 +492,7 @@ fn folders_alone(event: ListingEvent) -> Vec<ListingEvent> {
         }
         ListingEvent::Renamed(pairs) => {
             let (folders, others): (Vec<(EntryId, Entry)>, Vec<(EntryId, Entry)>) =
-                pairs.into_iter().partition(|(_, e)| e.is_dir());
+                pairs.into_iter().partition(|(_, e)| e.is_folder_on_disk());
             let mut out = Vec::with_capacity(2);
             if !folders.is_empty() {
                 out.push(ListingEvent::Renamed(folders));
@@ -1377,7 +1377,7 @@ impl Shared {
                 Stated::Found => {
                     // Written still as the watcher last said: a stat of it
                     // says so too, rather than drop its mark until told.
-                    if !e.is_dir() && self.writing.lock().contains(&e.name) {
+                    if !e.is_folder_on_disk() && self.writing.lock().contains(&e.name) {
                         e.metadata.set(
                             crate::entry::keys::WRITING,
                             crate::entry::Value::Bool(true),
@@ -1827,7 +1827,7 @@ impl Shared {
                 continue;
             }
             // Another program writes it still (ADR-135).
-            if writing.contains(&name) && !e.is_dir() {
+            if writing.contains(&name) && !e.is_folder_on_disk() {
                 e.metadata.set(
                     crate::entry::keys::WRITING,
                     crate::entry::Value::Bool(true),

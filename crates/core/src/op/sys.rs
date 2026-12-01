@@ -1477,7 +1477,7 @@ pub(super) mod access {
         } else {
             std::fs::symlink_metadata(path)?
         };
-        let folder = info.kind.is_folder();
+        let folder = info.kind == EntryKind::Directory;
         let base = if folder { 0o777 } else { 0o666 };
         Ok(Meta {
             id: info.id,

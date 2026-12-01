@@ -739,7 +739,9 @@ impl Want {
         }
         if system_icons::AVAILABLE {
             return Want::System(match path {
-                Some(path) => system_icons::for_file(&path, e.type_name(), e.is_dir()),
+                Some(path) => {
+                    system_icons::for_file(&path, e.type_name(), system_icons::Drawn::of(e))
+                }
                 None if e.is_dir() => SystemIcon::Folder,
                 None => system_icons::by_extension(e.type_name()),
             });

@@ -72,6 +72,7 @@ pub mod notes;
 pub mod op;
 pub mod orders;
 pub mod os_path;
+pub mod package;
 pub mod pending;
 pub mod permissions;
 pub mod playing;

@@ -1011,7 +1011,7 @@ impl Shell {
                 }
                 Detail::Size => Said::text(
                     match value(keys::SIZE).and_then(skwir_core::Value::as_u64) {
-                        Some(s) if !e.is_dir() => format::size(s),
+                        Some(s) if !e.is_folder_on_disk() => format::size(s),
                         // A place says how many files it holds.
                         _ => match value(keys::FILES).and_then(skwir_core::Value::as_u64) {
                             Some(n) => format::files(usize::try_from(n).unwrap_or(usize::MAX)),
@@ -1056,7 +1056,7 @@ impl Shell {
                 Detail::Vcs => Said::text(skwir_core::vcs::State::of(e).map_or_else(
                     String::new,
                     |state| {
-                        if e.is_dir() {
+                        if e.is_folder_on_disk() {
                             state.below().say()
                         } else {
                             state.words().say()
