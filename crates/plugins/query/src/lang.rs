@@ -216,6 +216,23 @@ impl ContentPat {
         Self::build(pattern, true, case_sensitive)
     }
 
+    /// What an index of contents is asked (`hints::CONTENT`): the pattern
+    /// as a regular expression, a needle's text escaped, `(?i)` where case
+    /// does not count. The index names every file it may match; the search
+    /// matches each with this pattern itself.
+    pub fn as_regex(&self) -> String {
+        let pattern = if self.regex {
+            self.text.clone()
+        } else {
+            regex_syntax::escape(&self.text)
+        };
+        if self.case_sensitive {
+            pattern
+        } else {
+            format!("(?i){pattern}")
+        }
+    }
+
     fn build(text: &str, regex: bool, case_sensitive: bool) -> Result<Self, ParseError> {
         let matcher = grep_regex::RegexMatcherBuilder::new()
             .case_insensitive(!case_sensitive)
@@ -1735,6 +1752,21 @@ impl Query {
         match self.expr.as_ref()? {
             Expr::And(items) => items.iter().find_map(tag),
             e => tag(e),
+        }
+    }
+
+    /// The content every match holds: the query's `content:` term when it
+    /// is one, or one of an AND of terms.
+    pub fn required_content(&self) -> Option<&ContentPat> {
+        fn content(e: &Expr) -> Option<&ContentPat> {
+            match e {
+                Expr::Term(Term::Content(c)) => Some(c),
+                _ => None,
+            }
+        }
+        match self.expr.as_ref()? {
+            Expr::And(items) => items.iter().find_map(content),
+            e => content(e),
         }
     }
 

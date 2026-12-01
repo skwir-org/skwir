@@ -10047,6 +10047,7 @@ dependencies = [
  "skwir-core",
  "skwir-platform",
  "tempfile",
+ "toml 1.2.3+spec-1.1.0",
  "tracing",
 ]
 
@@ -10248,6 +10249,7 @@ dependencies = [
  "ignore",
  "parking_lot 0.12.5",
  "proptest",
+ "regex-syntax",
  "rustix",
  "schemars",
  "serde",

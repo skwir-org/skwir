@@ -27,11 +27,16 @@ use skwir_core::plugin::{Group, Plugin};
 use skwir_core::preview::{self, Held};
 use skwir_core::words;
 
+mod run;
+
 const ID: &str = "index";
 
-/// The plugin. Holds nothing: its providers read what they are asked.
+/// The plugin: the providers read what they are asked; the runner reads
+/// the indexed folders when the settings or the user say so.
 #[derive(Default)]
-pub struct IndexPlugin;
+pub struct IndexPlugin {
+    runner: Arc<run::Runner>,
+}
 
 impl Plugin for IndexPlugin {
     fn id(&self) -> &'static str {
@@ -60,6 +65,23 @@ impl Plugin for IndexPlugin {
     fn register(&self, app: &App) {
         app.fields.register(ID, Arc::new(Bytes));
         app.fields.register(ID, Arc::new(Pages));
+        run::declare(app);
+        run::commands(&self.runner, app);
+        // Skwir's own plans reach the indexes at once (ADR-089, 5).
+        let harvest = Arc::clone(&app.harvest);
+        app.executor
+            .observe(ID, Arc::new(move |changes| harvest.observe(changes)));
+        self.runner.follow_settings(app);
+    }
+
+    fn on_settings_changed(&self, app: &App, keys: &[String]) {
+        if keys.iter().any(|key| key.starts_with("index.")) {
+            self.runner.follow_settings(app);
+        }
+    }
+
+    fn on_disable(&self, _app: &App) {
+        self.runner.stop();
     }
 }
 

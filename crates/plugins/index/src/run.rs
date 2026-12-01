@@ -1,0 +1,524 @@
+//! The harvest's settings, its runs and its commands (ADR-089, ADR-092).
+//!
+//! The roots are the user's folders by default (`index.roots`); what the
+//! exclusions keep from the index is left out (ADR-125). Indexing in the
+//! background is off by default (`index.background`): with it on, a run
+//! starts a while after the window opens and again every quarter of an
+//! hour while it stays open, on a thread of its own, reading only while
+//! the user leaves the window alone, the machine is not busy, not on
+//! battery (unless Always) and not short of memory. `index.build` reads
+//! now, whatever the setting.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use skwir_core::app::App;
+use skwir_core::cancel::CancelToken;
+use skwir_core::command::{NoArgs, Outcome, Topic};
+use skwir_core::coverage::Proof;
+use skwir_core::entry::keys;
+use skwir_core::harvest::{Always, Pace, Paused, Run, Scope, Status, Summary};
+use skwir_core::settings::{SettingSpec, page, section};
+use skwir_core::words;
+
+use crate::ID;
+
+pub(crate) const BACKGROUND: &str = "index.background";
+pub(crate) const ROOTS: &str = "index.roots";
+pub(crate) const MAX_MB: &str = "index.max_mb";
+pub(crate) const ROOM_MB: &str = "index.mb";
+
+/// How long after the window opens a background run starts: nothing is
+/// read while the window comes up (ADR-128).
+const FIRST_AFTER: Duration = Duration::from_secs(60);
+/// How long between two background runs while the window stays open.
+const EVERY: Duration = Duration::from_mins(15);
+/// No input for this long before a batch is read.
+const QUIET: Duration = Duration::from_secs(2);
+
+/// The runs of this program, and what the user paused.
+#[derive(Default)]
+pub(crate) struct Runner {
+    /// The background runs' token: cancelled when the setting or the
+    /// plugin turns them off.
+    background: Mutex<Option<CancelToken>>,
+    /// Paused by the user (`index.pause`): no batch is read until resumed.
+    paused: Arc<AtomicBool>,
+}
+
+impl Runner {
+    /// Start or stop the background runs as the setting says now; the
+    /// record of each root read back first, on the runs' thread.
+    pub(crate) fn follow_settings(self: &Arc<Self>, app: &App) {
+        let room = room_bytes(app);
+        app.fields.set_room(keys::TEXT, room);
+        if let Some(before) = self.background.lock().take() {
+            before.cancel();
+        }
+        let mode = background(app);
+        let cancel = app.lifetime().child();
+        *self.background.lock() = Some(cancel.clone());
+        let weak = app.weak();
+        let runner = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("skwir-harvest".into())
+            .spawn(move || runner.background_runs(&weak, mode, &cancel));
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "the harvest's thread did not start");
+        }
+    }
+
+    fn background_runs(&self, weak: &Weak<App>, mode: Mode, cancel: &CancelToken) {
+        // What each root's record says, as of when it was made.
+        {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            app.harvest.read_back(&roots(&app), &slot(&app));
+            app.wake();
+        }
+        if mode == Mode::Off {
+            return;
+        }
+        let mut wait = FIRST_AFTER;
+        loop {
+            if cancel.subscribe().receiver().recv_timeout(wait).is_ok() {
+                return;
+            }
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let pace = WindowPace {
+                app: weak.clone(),
+                always: mode == Mode::Always,
+                paused: Arc::clone(&self.paused),
+            };
+            run_now(&app, &pace, cancel);
+            drop(app);
+            wait = EVERY;
+        }
+    }
+
+    pub(crate) fn stop(&self) {
+        if let Some(before) = self.background.lock().take() {
+            before.cancel();
+        }
+    }
+}
+
+/// Read every root now, as `pace` allows: the run's summary.
+pub(crate) fn run_now(app: &App, pace: &dyn Pace, cancel: &CancelToken) -> Summary {
+    let scope = scope(app);
+    let slot = slot(app);
+    let summary = app.harvest.run(&Run {
+        scope: &scope,
+        fields: &app.fields,
+        slot: &slot,
+        pace,
+        cancel,
+    });
+    app.wake();
+    summary
+}
+
+/// What the background setting says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Off,
+    WhileIdle,
+    Always,
+}
+
+fn background(app: &App) -> Mode {
+    match app.settings.get::<String>(BACKGROUND).as_deref() {
+        Some("idle") => Mode::WhileIdle,
+        Some("always") => Mode::Always,
+        _ => Mode::Off,
+    }
+}
+
+/// Where the harvest keeps each root's record.
+pub(crate) fn slot(app: &App) -> skwir_core::cache::CacheSlot {
+    app.cache.namespace(ID)
+}
+
+/// The room a document's text may take on disk, from its setting.
+fn room_bytes(app: &App) -> u64 {
+    let mb = app.settings.get::<i64>(ROOM_MB).unwrap_or(512).max(16);
+    u64::try_from(mb).unwrap_or(512) << 20
+}
+
+/// The roots: the setting's, else the user's folders.
+pub(crate) fn roots(app: &App) -> Vec<PathBuf> {
+    match app.settings.get::<Vec<String>>(ROOTS) {
+        Some(roots) if !roots.is_empty() => roots.into_iter().map(PathBuf::from).collect(),
+        _ => default_roots(),
+    }
+}
+
+/// The user's own folders a person searches by what they hold: never the
+/// home folder itself (ADR-092, 1).
+fn default_roots() -> Vec<PathBuf> {
+    const KINDS: [&str; 6] = [
+        "documents",
+        "pictures",
+        "videos",
+        "music",
+        "desktop",
+        "download",
+    ];
+    skwir_platform::places::user_dirs()
+        .into_iter()
+        .filter(|dir| KINDS.contains(&dir.kind.as_str()))
+        .map(|dir| dir.path)
+        .collect()
+}
+
+/// The harvest's scope as the settings say now.
+pub(crate) fn scope(app: &App) -> Scope {
+    let mb = app.settings.get::<i64>(MAX_MB).unwrap_or(16).max(1);
+    Scope {
+        roots: roots(app),
+        hidden: false,
+        max_bytes: u64::try_from(mb).unwrap_or(16) << 20,
+        left_out: app.left_out_of_index(),
+        privacy: app.privacy(),
+    }
+}
+
+/// The pace while a window is open (ADR-092, 2).
+struct WindowPace {
+    app: Weak<App>,
+    always: bool,
+    paused: Arc<AtomicBool>,
+}
+
+impl Pace for WindowPace {
+    fn may_read(&self) -> Result<(), Paused> {
+        let Some(app) = self.app.upgrade() else {
+            return Err(Paused::Off);
+        };
+        if self.paused.load(Ordering::Relaxed) {
+            return Err(Paused::Input);
+        }
+        if app.since_input().is_some_and(|since| since < QUIET) {
+            return Err(Paused::Input);
+        }
+        machine(self.always)
+    }
+}
+
+/// What the machine says of reading now: busy, on battery (unless
+/// `always`), short of memory.
+pub(crate) fn machine(always: bool) -> Result<(), Paused> {
+    if signals::busy() {
+        return Err(Paused::Busy);
+    }
+    if !always && signals::on_battery() {
+        return Err(Paused::Battery);
+    }
+    if signals::memory_pressed() {
+        return Err(Paused::Memory);
+    }
+    Ok(())
+}
+
+/// The machine's signals. Linux's from `/proc` and `/sys`; macOS and
+/// Windows say none yet (`docs/PORTING.md`): there the harvest reads
+/// whenever the user leaves the window alone.
+mod signals {
+    /// The last minute's load above the cores the program may use.
+    #[cfg(target_os = "linux")]
+    pub(super) fn busy() -> bool {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        std::fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
+            .is_some_and(|load| load >= cores as f64)
+    }
+
+    /// A battery that discharges.
+    #[cfg(target_os = "linux")]
+    pub(super) fn on_battery() -> bool {
+        let Ok(supplies) = std::fs::read_dir("/sys/class/power_supply") else {
+            return false;
+        };
+        supplies.flatten().any(|supply| {
+            let read =
+                |name: &str| std::fs::read_to_string(supply.path().join(name)).unwrap_or_default();
+            read("type").trim() == "Battery" && read("status").trim() == "Discharging"
+        })
+    }
+
+    /// Some task stalled on memory a tenth of the last ten seconds.
+    #[cfg(target_os = "linux")]
+    pub(super) fn memory_pressed() -> bool {
+        std::fs::read_to_string("/proc/pressure/memory")
+            .ok()
+            .and_then(|text| {
+                let some = text.lines().find(|line| line.starts_with("some"))?;
+                let avg = some
+                    .split_whitespace()
+                    .find_map(|part| part.strip_prefix("avg10="))?;
+                avg.parse::<f64>().ok()
+            })
+            .is_some_and(|share| share >= 10.0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn busy() -> bool {
+        false
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn on_battery() -> bool {
+        false
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn memory_pressed() -> bool {
+        false
+    }
+}
+
+/// The settings, on the Index page.
+pub(crate) fn declare(app: &App) {
+    let on_page = |spec: SettingSpec| spec.page(page::INDEX).section(section::CONTENTS_INDEX);
+    app.settings.declare(on_page(SettingSpec::choice_words(
+        BACKGROUND,
+        words!(
+            index_background = "Index in the background",
+            note = "A setting's title on the Index page: whether Skwir reads the files of the indexed folders by itself, so searches by content answer at once."
+        ),
+        (
+            words!(
+                index_background_description = "Reads the indexed folders while you leave Skwir alone, so a search by content answers from the index.",
+                note = "What the setting indexing in the background says."
+            ),
+            words!(
+                index_background_description_more = "Off, files are read only when a search asks, or when you ask to index now.",
+                note = "What a setting's description says after its first sentence, in its tooltip."
+            ),
+        ),
+        "off",
+        vec![
+            ("off", words!(index_background_off = "Off")),
+            (
+                "idle",
+                words!(
+                    index_background_idle = "While idle",
+                    note = "A choice: read files only while the user leaves the window alone, the machine is not busy and not on battery."
+                ),
+            ),
+            (
+                "always",
+                words!(
+                    index_background_always = "Always while open",
+                    note = "A choice: read files while Skwir is open, on battery too, still pausing while the user works."
+                ),
+            ),
+        ],
+    )));
+    app.settings.declare(on_page(SettingSpec::integer(
+        MAX_MB,
+        words!(
+            index_max_mb = "Largest file read",
+            note = "A setting's title: files larger than this many megabytes are not read for the index."
+        ),
+        words!(
+            index_max_mb_description = "In megabytes. A larger file is not read for the index; a search reads it when it looks."
+        ),
+        16,
+        (1, 128),
+    )));
+    app.settings.declare(on_page(SettingSpec::integer(
+        ROOM_MB,
+        words!(
+            index_room_mb = "Room for what is read",
+            note = "A setting's title: how many megabytes the text read of documents may take in the cache."
+        ),
+        words!(
+            index_room_mb_description = "In megabytes, in the cache. Past it, the oldest text read is let go of, and read again when needed."
+        ),
+        512,
+        (16, 65_536),
+    )));
+    app.settings.declare(on_page(SettingSpec::data(
+        ROOTS,
+        words!(
+            index_roots_data = "The folders indexed: { $shape }",
+            shape = "a list of folders' paths; empty, the user's own folders",
+            note = "Describes a setting kept as data, for agents and scripts. { $shape } says what it holds."
+        ),
+        toml::Value::Array(Vec::new()),
+    )));
+}
+
+/// A root's state, as `index.status` says it.
+#[derive(Serialize, JsonSchema)]
+struct RootStatus {
+    #[schemars(with = "String")]
+    root: PathBuf,
+    /// "live", "checked", "as of" or "not covered".
+    proof: &'static str,
+    /// When it was checked, or as of when, in seconds since 1970.
+    at: Option<u64>,
+    read: u64,
+    unread: u64,
+    /// The folders left out below it.
+    left_out: usize,
+    running: bool,
+    /// Why it waits, while it does.
+    paused: Option<String>,
+}
+
+fn said(root: PathBuf, status: &Status) -> RootStatus {
+    let (proof, at) = match status.proof {
+        Proof::Live { since } => ("live", Some(since)),
+        Proof::Checked { at } => ("checked", Some(at)),
+        Proof::AsOf { at } => ("as of", at),
+        Proof::NotCovered(_) => ("not covered", None),
+    };
+    RootStatus {
+        root,
+        proof,
+        at: at
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs()),
+        read: status.read,
+        unread: status.unread,
+        left_out: status.holes.len(),
+        running: status.running,
+        paused: status.paused.map(|p| format!("{p:?}").to_lowercase()),
+    }
+}
+
+/// A root, or every root when none is named.
+#[derive(Deserialize, JsonSchema)]
+struct RootArg {
+    /// A folder indexed; every one when left out.
+    #[serde(default)]
+    #[schemars(with = "Option<String>")]
+    root: Option<PathBuf>,
+}
+
+/// The commands: what each root holds, read now, pause, resume, forget.
+pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
+    app.commands
+        .register::<NoArgs, _>(
+            ID,
+            Topic::Find,
+            "index.status",
+            words!(index_status = "Index Status"),
+            words!(
+                index_status_description = "Each folder indexed: whether its index is checked or as of when, the files read and not read, the folders left out, and whether it is being read"
+            ),
+            |_, app| {
+                let roots = roots(app);
+                let said: Vec<RootStatus> = roots
+                    .into_iter()
+                    .map(|root| {
+                        let status = app.harvest.status(&root);
+                        said(root, &status)
+                    })
+                    .collect();
+                Ok(Outcome::Value(serde_json::to_value(said)?))
+            },
+        )
+        .data();
+    app.commands
+        .register::<RootArg, _>(
+            ID,
+            Topic::Find,
+            "index.build",
+            words!(index_build = "Index Now"),
+            words!(
+                index_build_description = "Read the indexed folders now, or the one named, whatever the background setting says; in the background, ending when done"
+            ),
+            |arg, app| {
+                let weak = app.weak();
+                let cancel = app.lifetime().child();
+                let only = arg.root;
+                std::thread::Builder::new()
+                    .name("skwir-index-now".into())
+                    .spawn(move || {
+                        let Some(app) = weak.upgrade() else {
+                            return;
+                        };
+                        if let Some(root) = only {
+                            let mut scope = scope(&app);
+                            scope.roots.retain(|r| *r == root);
+                            let slot = slot(&app);
+                            app.harvest.run(&Run {
+                                scope: &scope,
+                                fields: &app.fields,
+                                slot: &slot,
+                                pace: &Always,
+                                cancel: &cancel,
+                            });
+                            app.wake();
+                        } else {
+                            run_now(&app, &Always, &cancel);
+                        }
+                    })?;
+                Ok(Outcome::Done)
+            },
+        );
+    let r = Arc::clone(runner);
+    app.commands.register::<NoArgs, _>(
+        ID,
+        Topic::Find,
+        "index.pause",
+        words!(index_pause = "Pause Indexing"),
+        words!(
+            index_pause_description =
+                "Read no more files for the index in the background until resumed"
+        ),
+        move |_, _| {
+            r.paused.store(true, Ordering::Relaxed);
+            Ok(Outcome::Done)
+        },
+    );
+    let r = Arc::clone(runner);
+    app.commands.register::<NoArgs, _>(
+        ID,
+        Topic::Find,
+        "index.resume",
+        words!(index_resume = "Resume Indexing"),
+        words!(
+            index_resume_description =
+                "Read files for the index in the background again, as its setting says"
+        ),
+        move |_, _| {
+            r.paused.store(false, Ordering::Relaxed);
+            Ok(Outcome::Done)
+        },
+    );
+    app.commands
+        .register::<RootArg, _>(
+            ID,
+            Topic::Find,
+            "index.forget",
+            words!(index_forget = "Forget the Index"),
+            words!(
+                index_forget_description = "Let go of what was read of the indexed folders, or of the one named: read again at the next run"
+            ),
+            |arg, app| {
+                let slot = slot(app);
+                let roots = match arg.root {
+                    Some(root) => vec![root],
+                    None => roots(app),
+                };
+                for root in roots {
+                    app.harvest.forget_root(&root, &slot);
+                }
+                app.wake();
+                Ok(Outcome::Done)
+            },
+        );
+}

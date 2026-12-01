@@ -11,6 +11,7 @@ rust-version.workspace = true
 skwir-core.workspace = true
 skwir-platform.workspace = true
 anyhow.workspace = true
+regex-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true

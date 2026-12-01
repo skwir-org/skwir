@@ -2566,6 +2566,9 @@ settings_section_code = Code
 # A heading of a section of the settings.
 settings_section_commands = Commands
 
+# A heading of a section of the settings: the index of what files hold, which searches by content ask (ADR-089).
+settings_section_contents_index = Index of contents
+
 # A heading of a section of the settings.
 settings_section_documents = Documents
 

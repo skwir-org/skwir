@@ -83,6 +83,9 @@ query_complete_description = { $shape }: what the term ending at `caret` (bytes;
 # What the field asking for text the files hold holds while empty.
 query_contains_placeholder = Text the files contain
 
+# What answered a search by content, said in its footer and its tooltip: the index Skwir keeps of what files hold.
+query_contents_index = the index of contents
+
 # A chip's last choice: asks for a value to type.
 query_custom = Custom…
 
