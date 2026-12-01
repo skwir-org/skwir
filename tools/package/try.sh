@@ -192,13 +192,6 @@ file_of() {
     arch) echo "/package/new/$1-[0-9]*.pkg.tar.zst" ;;
     esac
 }
-# The files of the packages installing $1 installs: a tier and what it
-# depends on of skwir's, which no repository holds here.
-files_of() {
-    for package in $(python3 "$tree/tools/package/packages.py" closure "$1"); do
-        file_of "$package"
-    done
-}
 # What a fresh root holds before skwir: the made packages, and the
 # root's own users and repositories.
 fresh_root() {
@@ -231,30 +224,11 @@ signed() {
     echo "== fedora: every package signed by the key of $SKWIR_RPM_KEY, as Fedora's rpm reads it"
 }
 # Install a tier from the files, with what it depends on from the
-# distribution's repositories: skwir-minimal without what it only
-# recommends, the others with it (and on Arch skwir's own fonts, which the
-# AUR's source package carries none of, ADR-118).
+# distribution's repositories, as tools/package/linux/install.sh does
+# (the packages workflow too): skwir-minimal without what it only
+# recommends, the others with it, and on Arch skwir's own fonts.
 install_tier() {
-    # On one line: the root's shell reads them as one command's.
-    files="$(files_of "$2" | tr '\n' ' ')"
-    case "$distribution" in
-    debian | ubuntu)
-        weak=""
-        [ "$2" = skwir-minimal ] && weak=--no-install-recommends
-        enter "$1" 0 sh -c "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q $weak $files" >/dev/null
-        ;;
-    fedora)
-        weak=""
-        [ "$2" = skwir-minimal ] && weak=--setopt=install_weak_deps=False
-        enter "$1" 0 sh -c "dnf -y -q install $weak $files" >/dev/null
-        ;;
-    arch)
-        if [ "$2" != skwir-minimal ]; then
-            enter "$1" 0 sh -c 'pacman -S --noconfirm --needed inter-font ttf-jetbrains-mono' >/dev/null
-        fi
-        enter "$1" 0 sh -c "pacman -U --noconfirm $files" >/dev/null
-        ;;
-    esac
+    enter "$1" 0 /tools/package/linux/install.sh "tier=$2" /package/new >/dev/null
 }
 fonts=""
 if [ "$distribution" = arch ]; then
