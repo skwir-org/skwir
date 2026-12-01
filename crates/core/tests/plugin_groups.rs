@@ -281,7 +281,9 @@ fn start(dir: &std::path::Path, running: &str, plugins: &[Arc<Sample>]) -> Start
 }
 
 /// A start without the window (`skwir cmd`, `skwir view`, `skwir index`)
-/// of `running` over the files in `dir`: it decides in memory alone.
+/// of `running` over the files in `dir`: it decides in memory alone. Its
+/// one test makes a settings file read-only by its mode, Unix's alone.
+#[cfg(unix)]
 fn apart(dir: &std::path::Path, running: &str, plugins: &[Arc<Sample>]) -> Arc<App> {
     let mut config = AppConfig::ephemeral(dir.join("cache"));
     config.settings_path = Some(dir.join("settings.toml"));
