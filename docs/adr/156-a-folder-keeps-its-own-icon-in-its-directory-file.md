@@ -48,7 +48,11 @@ was. Built on Linux the same day, checked in a window.
    two owners share. The `folder-icons` plugin reads it twice over: its
    metadata provider fills `keys::ICON` for the folders of a batch (one
    small read per folder, in the providers' pass, never while drawing), so
-   every view draws it as it draws a place's (no change to the views); and
+   every view draws it as it draws a place's; a folder that is a place is
+   drawn as its place before what its own `.directory` names, as the
+   sidebar and the tabs draw it: a drive as the drive, a server's folder
+   as the server, a folder bookmarked as the sidebar's row (amended
+   2026-12-01: the views drew the folder's own icon first); and
    it answers `keys::ICON` of a `.directory` through `App::fields`
    (ADR-023), kept by that file's identity, which the places plugin asks
    for the folders the sidebar lists (Home, the user's folders, the

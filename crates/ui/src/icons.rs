@@ -352,19 +352,31 @@ impl PlaceIcons {
     /// Of `places`, in their order: a place that stands for its folder
     /// (`Place::is_its_location`: a saved one, of a filter, does not), its
     /// icon, the first of a folder's places winning, as a tab's. A plain
-    /// folder's icon (a bookmark's) is left out, saying nothing more than
-    /// a folder's, so it never hides another place's of the same folder.
+    /// folder's icon (a bookmark's) counts last: it never hides another
+    /// place's of the same folder, and still draws the folder as the
+    /// sidebar does, before what its own `.directory` names (a server's
+    /// folder bookmarked, whose own icon the places do not read).
     pub fn of(places: &[registry::Place]) -> Self {
-        let mut by_folder = HashMap::new();
+        let mut by_folder: HashMap<PathBuf, Arc<str>> = HashMap::new();
         for place in places {
             let Some(icon) = place.icon.as_deref() else {
                 continue;
             };
-            if icon == "folder" || !place.is_its_location() {
+            if !place.is_its_location() {
                 continue;
             }
             if let Some(folder) = place.location.path() {
-                by_folder.entry(folder).or_insert_with(|| Arc::from(icon));
+                match by_folder.entry(folder) {
+                    std::collections::hash_map::Entry::Vacant(at) => {
+                        at.insert(Arc::from(icon));
+                    }
+                    std::collections::hash_map::Entry::Occupied(mut at)
+                        if &**at.get() == "folder" && icon != "folder" =>
+                    {
+                        at.insert(Arc::from(icon));
+                    }
+                    std::collections::hash_map::Entry::Occupied(_) => {}
+                }
             }
         }
         PlaceIcons(Arc::new(by_folder))
@@ -705,19 +717,25 @@ impl Want {
     /// shortcut). The file at `path` is asked for only where that or a
     /// place needs it.
     fn of_entry(e: &Entry, path: impl FnOnce() -> Option<PathBuf>, places: &PlaceIcons) -> Want {
-        // A place drawn as its place is (a root of the Folders pane).
+        // A folder that is a place, as its place first (issue #20), as the
+        // sidebar and the tabs draw it: a drive as the drive, a server's
+        // folder as the server, before what its own `.directory` names
+        // (ADR-156). Home, the user's folders and the bookmarks of this
+        // machine are given their own icons by the places themselves.
+        let path = (system_icons::AVAILABLE || (e.is_dir() && !places.0.is_empty()))
+            .then(path)
+            .flatten();
+        if let Some(icon) = places.of_folder(e, path.as_deref()) {
+            return Want::Place(icon);
+        }
+        // A folder's own icon, or a place drawn as its place is (a root of
+        // the Folders pane, by its own key).
         if let Some(icon) = e
             .metadata
             .value(skwir_core::entry::keys::ICON)
             .and_then(skwir_core::Value::as_str)
         {
             return Want::Place(Arc::from(icon));
-        }
-        let path = (system_icons::AVAILABLE || (e.is_dir() && !places.0.is_empty()))
-            .then(path)
-            .flatten();
-        if let Some(icon) = places.of_folder(e, path.as_deref()) {
-            return Want::Place(icon);
         }
         if system_icons::AVAILABLE {
             return Want::System(match path {
@@ -2563,11 +2581,13 @@ pub struct Pictured {
 
 impl Pictured {
     /// `e` as the views picture it, its file at `path` (read where the
-    /// system draws a file's own icon: an application, a shortcut).
+    /// system draws a file's own icon: an application, a shortcut). A
+    /// folder's place is looked up as it is drawn, before its own icon.
     pub fn of(e: &Entry, path: &Path) -> Self {
         let want = Want::of_entry(e, || Some(path.to_path_buf()), &PlaceIcons::default());
         Pictured {
-            folder: (e.is_dir() && !matches!(want, Want::Place(_)))
+            folder: e
+                .is_dir()
                 .then(|| (path.to_path_buf(), leads_to(e).map(Path::to_path_buf))),
             want,
             is_dir: e.is_dir(),
@@ -3291,6 +3311,65 @@ mod tests {
         );
     }
 
+    /// A folder that is a place is drawn as its place before what its own
+    /// `.directory` names (ADR-156), as the sidebar draws it: a drive as
+    /// the drive, a folder bookmarked as a folder; one that is no place,
+    /// with its own icon. A dialog's too, as it is drawn.
+    #[test]
+    fn a_place_is_drawn_before_a_folders_own_icon() {
+        use skwir_core::Location;
+        use skwir_core::registry::Place;
+        let home = std::env::temp_dir().join("skwir-places home");
+        let shared = std::env::temp_dir().join("skwir-server").join("shared");
+        let mut places = places_at(&home);
+        places.push(Place::new(
+            "bookmarks",
+            skwir_core::words::Words::as_written("shared"),
+            "folder",
+            Location::from_path(&shared),
+        ));
+        let places = PlaceIcons::of(&places);
+        let own = |path: &Path, ino: u64| {
+            let mut folder = folder_at(path, ino);
+            folder.metadata.set(
+                skwir_core::entry::keys::ICON,
+                skwir_core::Value::Text("folder-red".into()),
+                skwir_core::Provenance::User,
+            );
+            folder
+        };
+        let want = |e: &skwir_core::Entry, path: &Path| {
+            Want::of_entry(e, || Some(path.to_path_buf()), &places)
+        };
+        let place = |icon: &str| Want::Place(Arc::from(icon));
+        let downloads = home.join("Downloads");
+        assert_eq!(
+            want(&own(&downloads, 2), &downloads),
+            place("folder-download"),
+            "its place's"
+        );
+        assert_eq!(
+            want(&own(&shared, 3), &shared),
+            place("folder"),
+            "bookmarked: a folder, as the sidebar draws it"
+        );
+        let other = home.join("Projects");
+        assert_eq!(
+            want(&own(&other, 4), &other),
+            place("folder-red"),
+            "its own"
+        );
+
+        let read = Pictured::of(&own(&downloads, 2), &downloads);
+        assert_eq!(read.want, place("folder-red"));
+        let (folder, leads_to) = read.folder.clone().unwrap();
+        assert_eq!(
+            places.of_paths(Some(&folder), leads_to.as_deref()),
+            Some(Arc::from("folder-download")),
+            "a dialog's, its place's as it is drawn"
+        );
+    }
+
     /// A dialog's picture, read on a worker without the places, finds
     /// its folder's place as it is drawn, with the window's.
     #[test]
@@ -3441,7 +3520,7 @@ mod tests {
             match icon {
                 Some(icon) => {
                     assert_eq!(pictured.want, Want::Place(Arc::from(*icon)), "{n}");
-                    assert_eq!(pictured.folder, None, "its own icon before its place's");
+                    assert!(pictured.folder.is_some(), "its place looked up as drawn");
                 }
                 None => assert_eq!(pictured, Pictured::of(&stat, path), "{n}"),
             }
