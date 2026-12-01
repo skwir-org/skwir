@@ -748,6 +748,9 @@ chooser_name_placeholder = Name of the file
 # Said where a name typed in another program's Save dialog names a folder that does not exist.
 chooser_no_folder = There is no folder { $folder }
 
+# Said in a window answering another program's Open or Save dialog when Ctrl+G, which goes to the folder of the window used last, finds no window of the user's own showing one.
+chooser_no_window_folder = None of your windows shows a folder to go to
+
 # Said where another program's dialog was asked to answer with a file of a place whose files are not where they were (the Trash). place: its name (Trash).
 chooser_not_given = Files in { $place } cannot be chosen
 
