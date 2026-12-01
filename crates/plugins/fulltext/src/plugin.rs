@@ -35,6 +35,15 @@ pub const ID: &str = "fulltext";
 const ROOM_MB: &str = "fulltext.mb";
 /// What says an index holds what the harvest read of its root.
 const HOLDS: &str = "holds";
+/// The share of an index's files past which its answer gives way to the
+/// walk: each file it names is read again to be matched, and past about
+/// a tenth of them that costs more than the search's own walk (measured
+/// on a home of 2.4 M files, 2026-12-01: "error", 9.6 % of them named,
+/// 6.9 s against the walk's 17.1 s; "the", 18 %, 39 s against 23 s).
+const GIVES_WAY_PAST: usize = 10;
+/// Files named that are read again quickly whatever share of the index
+/// they are: an answer naming no more never gives way.
+const NAMED_AT_LEAST: usize = 1_000;
 
 /// The plugin: the indexes of the roots, opened as needed.
 #[derive(Default)]
@@ -376,8 +385,15 @@ impl HintProvider for Hints {
             let Some(index) = self.indexes.existing(&index_root) else {
                 continue;
             };
-            match index.read().candidates(&pattern, cancel) {
+            let index = index.read();
+            match index.candidates(&pattern, cancel) {
                 Candidates::All => return None,
+                // So many that the walk answers sooner: nothing said.
+                Candidates::Some(paths)
+                    if paths.len() > (index.len() / GIVES_WAY_PAST).max(NAMED_AT_LEAST) =>
+                {
+                    return None;
+                }
                 Candidates::Some(paths) => {
                     said = true;
                     found.extend(
