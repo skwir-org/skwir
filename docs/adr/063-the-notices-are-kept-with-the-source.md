@@ -82,3 +82,17 @@ Amended 2026-11-29 (ADR-041): a file for each package of
   among them, so `arch/skwir` and `tools/package/optional` are gone. The
   AppImage and the tarball carry every file; Nix's package the files of
   each package it builds a helper of.
+- 2026-12-02: **what a crate carries of others' code is in its notices,
+  and its own text is named where it carries several of one licence.**
+  cargo-about copies a crate's own licence alone, one text a licence,
+  choosing among a crate's files by licence and confidence: two texts of
+  one licence (the Mermaid crates' own MIT and dagre's or Cytoscape's
+  beside it, in `THIRD_PARTY_LICENSES`) were taken in the order the
+  filesystem lists them, and a CI runner's notices were not the kept
+  ones. `about.toml` names those crates' own files (`clarify`, checksums
+  that fail `just notices` when an update changes them), and
+  `notices.py` adds after the crates' licences what each crate carries
+  of code taken from elsewhere (`borrowed`: `THIRD_PARTY_LICENSES`,
+  `LICENSE-THIRD-PARTY`, `NOTICE`…: Mermaid, dagre, d3, Go's channels in
+  crossbeam, ttf-parser in subsetter), each text once with every crate
+  and file that carries it. About 9,000 lines more across the packages.

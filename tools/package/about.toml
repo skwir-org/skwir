@@ -14,3 +14,180 @@ accepted = ["AGPL-3.0"]
 
 [mupdf]
 accepted = ["AGPL-3.0"]
+
+# Crates carrying other licence texts beside their own (code they took
+# from elsewhere, `THIRD_PARTY_LICENSES`, `LICENSE-THIRD-PARTY`): their own
+# named, which cargo-about would otherwise pick among texts of one licence
+# in the order the filesystem lists them (its candidates are ranked by
+# licence and confidence alone). The others are notices.py's (`borrowed`).
+# A checksum that no longer matches, a crate updated, fails `just
+# notices`: read its files again.
+
+[dugong.clarify]
+license = "MIT OR Apache-2.0"
+
+[[dugong.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[dugong.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[dugong-graphlib.clarify]
+license = "MIT OR Apache-2.0"
+
+[[dugong-graphlib.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[dugong-graphlib.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[faster-hex.clarify]
+license = "MIT"
+
+[[faster-hex.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "822b5f28d3b4165ecb39bfe22a6656cf36b35365236e47f08cc9314e0970cec8"
+
+[granit-parser.clarify]
+license = "MIT OR Apache-2.0"
+
+[[granit-parser.clarify.files]]
+path = ".licenses/ChenYuheng-MIT"
+license = "MIT"
+checksum = "70480dc70c2fe1d9bbb64dab9a0abce266332905ffef9cabeae26dd027716ecb"
+
+[[granit-parser.clarify.files]]
+path = ".licenses/Ethiraric-MIT"
+license = "MIT"
+checksum = "90f4ea53f408858ba4886f57b8e3ceac876eefbb59c20f0844f0abbfa59e2749"
+
+[[granit-parser.clarify.files]]
+path = ".licenses/ChenYuheng-Apache"
+license = "Apache-2.0"
+checksum = "b2174e5bfaba26c7a78172221e190e57897b643ee21ed8ce582cf72c9b381589"
+
+[[granit-parser.clarify.files]]
+path = ".licenses/Ethiraric-Apache"
+license = "Apache-2.0"
+checksum = "e0f2efbe68fb02db5485f2bef61d8b49e788def182d3262af2df50e87c0d19f8"
+
+[manatee.clarify]
+license = "MIT OR Apache-2.0"
+
+[[manatee.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[manatee.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman.clarify]
+license = "MIT OR Apache-2.0"
+
+[[merman.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[merman.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman-ascii.clarify]
+license = "MIT OR Apache-2.0"
+
+[[merman-ascii.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[merman-ascii.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman-core.clarify]
+license = "MIT OR Apache-2.0"
+
+[[merman-core.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[merman-core.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman-markup.clarify]
+license = "MIT OR Apache-2.0"
+
+[[merman-markup.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[merman-markup.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman-model.clarify]
+license = "MIT OR Apache-2.0"
+
+[[merman-model.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[merman-model.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman-render.clarify]
+license = "MIT OR Apache-2.0"
+
+[[merman-render.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[merman-render.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman-theme-contract.clarify]
+license = "MIT OR Apache-2.0"
+
+[[merman-theme-contract.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "645fe3acd17f0ec18b05a5cbc8071c16fc888bfa8356d9087c265df69464d893"
+
+[[merman-theme-contract.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+
+[merman-unicode-linebreak.clarify]
+license = "Apache-2.0"
+
+[[merman-unicode-linebreak.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
