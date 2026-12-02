@@ -1036,7 +1036,8 @@ mod tests {
             picture_unread(&text).is_some(),
             "that the views cannot draw"
         );
-        #[cfg(unix)]
+        // APFS refuses a name that is not UTF-8.
+        #[cfg(all(unix, not(target_os = "macos")))]
         {
             use std::os::unix::ffi::OsStrExt;
             let unnamed = tmp.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.png"));

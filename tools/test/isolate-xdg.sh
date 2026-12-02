@@ -52,6 +52,43 @@ fi
 # manager of systemd is out of reach already: `systemctl --user` looks for
 # it in the runtime folder, the tests' own.
 mkdir -p "$root/config/rclone" "$root/config/aws"
+# A type database (ADR-037) where the machine has none: a CI runner, whose
+# dev shell keeps only its own data folders, or a Mac without Homebrew's.
+# The one vendored, which the macOS and Windows packages carry, compiled
+# once a release where `update-mime-database` is (the dev shell; a Mac's
+# `brew install shared-mime-info`) and put after the system's folders.
+# Where a data folder holds one, nothing changes: the tests type files as
+# that system does. Windows' runner names its own (full.yml).
+types=""
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*) ;;
+*)
+    has_types=false
+    old_ifs=$IFS
+    IFS=:
+    for dir in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+        [ -f "$dir/mime/globs2" ] && has_types=true
+    done
+    IFS=$old_ifs
+    version=$(cat vendor/shared-mime-info/VERSION 2>/dev/null || true)
+    if ! $has_types && [ -n "$version" ]; then
+        types="$root/types-$version"
+        if [ ! -f "$types/mime/globs2" ] && command -v update-mime-database >/dev/null 2>&1; then
+            # Made aside and moved in whole: runs at once make it once.
+            made="$types.$$"
+            if tools/package/mime-database.sh "$made/mime" >/dev/null 2>&1; then
+                mv "$made" "$types" 2>/dev/null || rm -rf "$made"
+            else
+                rm -rf "$made"
+            fi
+        fi
+        [ -f "$types/mime/globs2" ] || {
+            echo "isolate-xdg: no type database for the tests (update-mime-database is needed)" >&2
+            types=""
+        }
+    fi
+    ;;
+esac
 {
     [ -z "$bus" ] || echo "DBUS_SESSION_BUS_ADDRESS=$bus"
     echo "XDG_DATA_HOME=$root/data"
@@ -63,4 +100,5 @@ mkdir -p "$root/config/rclone" "$root/config/aws"
     echo "SSH_AUTH_SOCK=$root/runtime/no-ssh-agent"
     echo "AWS_CONFIG_FILE=$root/config/aws/config"
     echo "AWS_SHARED_CREDENTIALS_FILE=$root/config/aws/credentials"
+    [ -z "$types" ] || echo "XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$types"
 } >> "$NEXTEST_ENV"

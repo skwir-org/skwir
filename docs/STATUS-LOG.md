@@ -26438,3 +26438,48 @@ The user's calls 5A (1A–5A) and 8B on #25, after its squash.
   `package_type` (`x-uti/com.apple.application-bundle` said
   "Application", a program; an `.rtfd` a document) for the full checks'
   macOS job. Not run: anything on a Mac, a drop in a window, Wine.
+
+## 2026-12-02: the full workflow's failures, from its second run
+
+What run 46730434290 found of main's (the user's ask after #25), fixed
+on this machine; the runners say at the next run.
+
+- **A type database for every test run**: about 40 failures on macOS,
+  50 on Windows and the two DjVu tests that stopped Linux's `test-all`
+  typed files with none (the DjVu test fails here as on the runner with
+  no data folder holding one, and passes with the vendored one).
+  `tools/test/isolate-xdg.sh` compiles `vendor/shared-mime-info` with
+  `tools/package/mime-database.sh` once a release, where no data folder
+  holds a database and `update-mime-database` is found, made aside and
+  moved in whole, and puts it after the system's in `XDG_DATA_DIRS`; the
+  Mac job installs Homebrew's `shared-mime-info`, the Windows job
+  MSYS2's (`XDG_DATA_DIRS` naming it).
+- **`ChildGuard::exited`** asks how the child changed (ended, killed,
+  dumped): rustix takes any `waitid` answer with `si_signo` set for one,
+  and a Mac probably sets it for `WNOHANG` when nothing changed (CPython
+  checks `si_pid` for that), so every program watched there was taken
+  for ended at once and stopped (both process tests, "cancelled").
+- **Tests that assumed Linux or a name**: the wasm target in the native
+  jobs (the modules' 7); `std::env::home_dir` in git-worker's (24, no
+  `HOME` on Windows); typographic quotes where Windows refuses `"`
+  (harvest, fields, the index, query's content, the contents index);
+  Linux's mount table (`places`); a process looked for with a signal of
+  none, not `/proc` (terminal); APFS's refusal of a name not UTF-8
+  (`ignore` saying so on a Mac, the folder-icons part left out there);
+  `secondary-` keys and `⌥` (keymap, settings keys); `ui.icon_theme`
+  asked where the system draws no icons; `/var` reached as `/private/var`
+  (custom actions, control); 300 `é`, past APFS's 255 characters too;
+  rclone's stand-in server on a socket already gone (macOS's `EINVAL`);
+  edit-as-buffer skipped on a Mac (`open -a` takes no script); Windows'
+  own name for PNG in open-with's Properties.
+- **The jobs**: `just test-all` takes nextest's arguments and CI runs it
+  `--no-fail-fast`; the lint and window jobs run each check whatever the
+  one before found; `a11y-check` says the bus daemon's words;
+  `notices.py --check` prints what differs; `prepare.sh` removes Ubuntu's
+  dpkg exclusions (`/usr/share/doc`); the AppImage containers run with
+  `systempaths=unconfined`.
+- **Checked**: rustfmt; clippy on the default members, and for macOS and
+  Windows on the crates whose tests changed; every default member's
+  tests; the setup script with no database anywhere (compiled, then the
+  DjVu and type tests passing). Not run: the native jobs, Wine, the
+  containers' changes.

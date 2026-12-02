@@ -2861,11 +2861,16 @@ mod tests {
     fn properties_say_what_a_file_opens_with_and_change_it() {
         // Wine's registry names few types, `image/png` not, and what runs
         // the tests carries no names of the database's beside it, as a
-        // package does not: there the type is said by its extension.
+        // package does not: there the type is said by its extension. A
+        // real Windows says it in its registry's words ("PNG File").
         let png = if skwir_core::system::under_wine("a name for image/png") {
-            "PNG"
+            "PNG".to_owned()
+        } else if cfg!(windows) {
+            mime::Mime("image/png".into())
+                .description()
+                .unwrap_or_else(|| "PNG".into())
         } else {
-            "PNG image"
+            "PNG image".to_owned()
         };
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");

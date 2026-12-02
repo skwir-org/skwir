@@ -143,7 +143,9 @@ class Window:
         self.spawn([f"{self.args.dbus}/bin/dbus-daemon", "--session", "--nofork",
                     f"--address={self.bus}"], "dbus.log")
         if not until(socket.exists, 10):
-            fail("the session bus did not start")
+            # What the daemon said: on a CI runner, the only word of why.
+            said = (self.root / "dbus.log").read_text(errors="replace").strip()
+            fail(f"the session bus did not start: {said[-2000:] or 'it said nothing'}")
         libexec = pathlib.Path(self.args.atspi) / "libexec"
         self.spawn([str(libexec / "at-spi-bus-launcher"), "--launch-immediately"], "atspi.log")
         session = Gio.DBusConnection.new_for_address_sync(

@@ -1352,7 +1352,12 @@ mod tests {
     fn what_was_held_is_read_once_for_every_key_and_kept_as_read() {
         use crate::entry::keys::TEXT;
         let tmp = tempfile::tempdir().unwrap();
-        let doc = tmp.path().join("a \"quoted\" name.doc");
+        // Windows refuses `"` in a name: there typographic quotes.
+        let doc = tmp.path().join(if cfg!(windows) {
+            "a “quoted” name.doc"
+        } else {
+            "a \"quoted\" name.doc"
+        });
         std::fs::write(&doc, "held").unwrap();
         let cache = crate::cache::Cache::new(tmp.path().join("cache"));
         let fields = Fields::new(cache.namespace("fields"));

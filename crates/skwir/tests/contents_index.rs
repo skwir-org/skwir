@@ -84,9 +84,14 @@ fn build(app: &App, root: &Path) {
 fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     let tmp = tempfile::tempdir().unwrap();
     // The real path: the harvest records it as the index knows it.
+    // Windows refuses `"` in a name: there typographic quotes.
     let root = std::fs::canonicalize(tmp.path())
         .unwrap()
-        .join("l'été \"documents\"");
+        .join(if cfg!(windows) {
+            "l'été “documents”"
+        } else {
+            "l'été \"documents\""
+        });
     let write = |rel: &str, text: &str| {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

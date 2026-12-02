@@ -254,8 +254,14 @@ fn an_action_gives_each_name_whole_and_says_what_it_cannot_take() {
     for name in names {
         expected.extend(dir.join(name).to_string_lossy().lines().map(str::to_owned));
     }
-    expected.push(dir.to_string_lossy().into_owned());
+    let (here, lines) = lines.split_last().expect("the folder where it ran");
     assert_eq!(lines, expected);
+    // As the program finds itself there: a Mac's temporary folder is
+    // reached through a link (`/var` to `/private/var`).
+    assert_eq!(
+        std::fs::canonicalize(here).unwrap(),
+        std::fs::canonicalize(&dir).unwrap()
+    );
     assert!(!dir.join("made").exists() && !tmp.path().join("made").exists());
     run("d4", &entries).unwrap();
     assert_eq!(

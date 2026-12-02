@@ -222,9 +222,16 @@ fn settings_are_checked_with_no_window_open() {
 
     // Themes found where skwir runs (bat's, the installed icons) are
     // noted, not refused: none are there while a configuration builds.
+    // An icon theme is chosen where the system draws no icons of its own.
+    let themed = !skwir_platform::system_icons::AVAILABLE;
+    let icons = if themed {
+        "[ui]\nicon_theme = 'Some Icons'\n"
+    } else {
+        ""
+    };
     std::fs::write(
         &file,
-        "[ui]\nicon_theme = 'Some Icons'\n[reading]\ncode_light = 'My Theme'\n",
+        format!("{icons}[reading]\ncode_light = 'My Theme'\n"),
     )
     .unwrap();
     let checked = printed(&skwir_cmd(runtime.path(), &["settings.check", &args]));
@@ -235,7 +242,12 @@ fn settings_are_checked_with_no_window_open() {
         .iter()
         .filter_map(|note| note[0].as_str())
         .collect();
-    assert_eq!(noted, ["reading.code_light", "ui.icon_theme"], "{checked}");
+    let expected: &[&str] = if themed {
+        &["reading.code_light", "ui.icon_theme"]
+    } else {
+        &["reading.code_light"]
+    };
+    assert_eq!(noted, expected, "{checked}");
 
     std::fs::write(&file, "[ui]\ntheme = 'sepia'\n[core]\nstartp = 'last'\n").unwrap();
     let wrong = said(&skwir_cmd(runtime.path(), &["settings.check", &args]));

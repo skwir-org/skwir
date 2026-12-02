@@ -814,6 +814,11 @@ just run [dir] / dist / flame [dir]   run the release build; build for packaging
   was trashed there more than a day ago is pruned at each run. On
   macOS and Windows skwir's folders and the trash are the system's, which
   these variables do not move (`docs/HELP-WANTED.md` says so to testers).
+  Where no data folder holds a type database (a CI runner, whose dev
+  shell keeps only its own folders; a Mac), it compiles the vendored one
+  once a release and puts it after the system's (`XDG_DATA_DIRS`): a
+  test asking a type has a database wherever it runs, the machine's
+  where it has one. Windows' CI job names MSYS2's.
   Each test has a process of its own there: in core's own tests, what
   changes what is process-wide (`locale`'s setters, the size units, the
   catalogs) refuses in a test sharing its process, as `cargo test` runs

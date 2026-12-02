@@ -31,7 +31,10 @@ fn has_git() -> bool {
 
 impl Repo {
     fn new() -> Self {
-        let base = PathBuf::from(std::env::var("HOME").unwrap()).join(".cache/skwir-tests");
+        // The home folder of every system (Windows sets no `HOME`).
+        let base = std::env::home_dir()
+            .expect("a home folder")
+            .join(".cache/skwir-tests");
         std::fs::create_dir_all(&base).unwrap();
         let dir = tempfile::Builder::new()
             .prefix("git-worker-")

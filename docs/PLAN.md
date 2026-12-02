@@ -2078,35 +2078,43 @@ AppImage checks in Docker fail on bubblewrap (`Can't mount proc`).
 
 **The full workflow's second run** (2026-12-01, on #25's head, run
 46730434290; the native jobs now run every test, ad4d49d6). Nothing
-failed from #25. Left, all main's:
-- **No type database in the native jobs' tests**: a test program in
-  `target/debug/deps` has none beside it, and the runners none where
-  `found_database` looks (Homebrew's share, the XDG data folders). About
-  40 failures on macOS and 50 on Windows are probably that: books (FB2,
-  Mobipocket, Palm) not typed, an XML dialect (`ofx`, `xliff`) where
-  XML was expected, `text/x-markdown`, Theora in an `.ogg`, a shell
-  script not text, the previews and fields that follow. The jobs could
-  point the tests at the database the packages compile from
-  `vendor/shared-mime-info`.
-- **macOS** (97 of 4,133 failed): names not UTF-8 refused by APFS
-  (`Illegal byte sequence`: listing, ops, query, folder-icons); watches
-  (Usage's 9, tags' counts, notes' stores, the remote's sources,
-  skwird's drive questions); Linux's mount table (`places`) and `/proc`
-  (terminal); the modules' builds waiting on Cargo's lock (7);
-  edit-as-buffer's stand-in terminal refused by `open` (3); keys said
-  `⌥` where `Alt` was expected, and new settings' keys (3); rclone
-  copies' `Invalid argument` (4); `cli`'s `ui.icon_theme`.
-- **Windows** (96 of 3,733): names Windows refuses (`InvalidFilename`:
-  the harvest's 4, fields, the index, query's content, the contents
-  index); git-worker's 24 tests miss an environment variable
-  (`NotPresent`); the registry's names for types ("PNG File" for "PNG
-  image"); a login unit's command.
-- **Linux**: `test-all` stops at the two DjVu failures, so 26 of 4,774
-  tests ran; `notices-check` finds `skwir-documents`' notices stale,
-  though they are current locally on the same commit; the Ubuntu
-  package lacks `skwir-minimal`'s notices and skwir's fonts (Debian's,
-  Fedora's and Arch's passed); `bench-check` never runs, after
-  `a11y-check` fails.
+failed from #25. Fixed since (2026-12-02), to see on the runners at the
+next run:
+- **No type database for tests** where the machine had none: the
+  native jobs, and Linux's too (the dev shell keeps only its own data
+  folders, so the DjVu tests, which stopped `test-all`, typed nothing;
+  reproduced here with no database). The tests' setup script compiles
+  the vendored one where none is found; the Mac job installs Homebrew's
+  `shared-mime-info`, the Windows job MSYS2's.
+- **The tests' assumptions**: WebAssembly's target in the native jobs
+  (the modules' 7); git-worker's home folder on Windows (24); names
+  Windows refuses (`"`, 8); Linux's mount table and `/proc`; APFS
+  refusing names not UTF-8 (skipped there, said why); keys a Mac binds
+  (`secondary-`, `⌥`); `ui.icon_theme` asked where icon themes are;
+  `/var` reached through `/private/var`; a name too long for APFS too;
+  rclone's stand-in server on a socket gone; edit-as-buffer's stand-in
+  terminal skipped on a Mac (`open -a` takes no script); the registry's
+  name for PNG on Windows.
+- **A bug they found**: `ChildGuard::exited` took any answer of
+  `waitid` for an end, and a Mac probably answers when nothing changed:
+  every program watched there (`run_watching`) was taken for ended and
+  stopped. It now asks how the child changed.
+- **The jobs**: `test-all` runs every test in CI (`--no-fail-fast`);
+  the lint and window jobs run each check whatever the one before found
+  (`bench-check` was never reached); `a11y-check` says what the session
+  bus's daemon said; `notices-check` shows what differs; Ubuntu's
+  minimized container kept `/usr/share/doc` (the notices, the fonts'
+  licences) out of what dpkg installs; the AppImage containers mount
+  `/proc` for bubblewrap (`systempaths=unconfined`).
+
+Left to read at that run: macOS's watches (Usage's 9, tags' counts,
+notes' stores, the remote's sources, skwird's drive questions); a large
+action widened (executor); a path reaching another machine
+(permissions, macOS and Windows); the Trash's printed listing, extended
+attributes kept by a copy (macOS); Windows' `op::made` and clashes,
+a login unit's command, the updates test, the HTTP tiles' timing; why
+`a11y-check`'s bus does not start, and what `notices-check` differs by,
+on the runner.
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and

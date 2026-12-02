@@ -359,7 +359,9 @@ mod tests {
 
     impl Request {
         fn read(mut stream: UnixStream) -> Option<Self> {
-            stream.set_read_timeout(Some(DEADLINE)).unwrap();
+            // macOS refuses a timeout (EINVAL) on a socket whose client
+            // has gone already: no request, as an empty read is.
+            stream.set_read_timeout(Some(DEADLINE)).ok()?;
             let mut reader = BufReader::new(&mut stream);
             let mut line = String::new();
             if reader.read_line(&mut line).unwrap() == 0 {

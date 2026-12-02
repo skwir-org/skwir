@@ -36,6 +36,7 @@ pins, which tools/package/skwird.py carries beside it as they are
 (amended 2026-11-27). None is made here.
 """
 
+import difflib
 import functools
 import json
 import pathlib
@@ -222,6 +223,13 @@ def main():
         stale = [p for p, text in made.items()
                  if p not in kept or (OUT / p).read_bytes() != text.encode()]
         if stale or kept - made.keys():
+            # What differs, a few lines of each: where the crates were read
+            # elsewhere (a CI runner), the only word of why.
+            for p in sorted(stale):
+                before = (OUT / p).read_text().splitlines() if p in kept else []
+                diff = list(difflib.unified_diff(before, made[p].splitlines(),
+                                                 f"kept/{p}", f"now/{p}", lineterm="", n=1))
+                print("\n".join(diff[:60]), file=sys.stderr)
             listed = ", ".join(str(p) for p in sorted([*stale, *(kept - made.keys())]))
             sys.exit(f"The notices in {OUT.relative_to(ROOT)} are not the crates' now "
                      f"({listed}): run `just notices`")

@@ -66,9 +66,10 @@ test:
     tools/build/prune.py record test --quiet
     tools/build/prune.py --if-below 40G --quiet
 
-# Run every test, native workers included (full release gate and manual CI).
-test-all:
-    cargo nextest run --workspace --no-tests=pass
+# Run every test, native workers included (full release gate and manual CI);
+# args go to nextest (`--no-fail-fast`).
+test-all *args:
+    cargo nextest run --workspace --no-tests=pass {{args}}
 
 # The real window on an X display of its own, driven by a script and checked
 # on disk (tools/test/smoke.py): Xvfb and Mesa's software Vulkan come from

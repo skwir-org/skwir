@@ -2322,6 +2322,8 @@ mod tests {
         assert_eq!(moved, "file:///example/b Bee\nfile:///example/a\n");
     }
 
+    /// Linux's mount table, its format and its folders.
+    #[cfg(target_os = "linux")]
     #[test]
     fn mounts_report_their_device() {
         let line = "36 35 98:0 / /run/media/example/USB\\040stick rw - vfat /dev/sdb1 rw";
@@ -2554,6 +2556,8 @@ mod tests {
         );
     }
 
+    /// Linux's mount table, its format and its folders.
+    #[cfg(target_os = "linux")]
     #[test]
     fn mountinfo_parse() {
         let text = "\

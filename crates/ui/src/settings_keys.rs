@@ -1185,9 +1185,10 @@ mod tests {
         let say = |keys: &str, context: &str| {
             verdict(&app, &keyboard, &bound, keys, context, hidden, None)
         };
-        // Ctrl+Q quits anywhere: replaced; in a dialog's window, where it
-        // is the dialog's Cancel (ADR-144), that deeper place keeps it.
-        let notes = say("ctrl-q", &anywhere).notes;
+        // Ctrl+Q (Cmd+Q on a Mac) quits anywhere: replaced; in a dialog's
+        // window, where it is the dialog's Cancel (ADR-144), that deeper
+        // place keeps it.
+        let notes = say("secondary-q", &anywhere).notes;
         assert!(
             matches!(
                 notes.as_slice(),
@@ -1224,7 +1225,7 @@ mod tests {
         assert!(palette.keeps_a_key);
         assert!(removal_refused(palette, &palette.chips[0]).is_some());
         assert!(
-            say("ctrl-shift-p", &anywhere).refused.is_some(),
+            say("secondary-shift-p", &anywhere).refused.is_some(),
             "binding its key to another"
         );
         assert!(removal_refused(hidden, &hidden.chips[0]).is_none());

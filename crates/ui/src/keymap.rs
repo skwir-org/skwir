@@ -4487,7 +4487,14 @@ mod tests {
     fn every_zoom_key_zooms_everything_that_zooms() {
         let zooms: Vec<_> = zoom_specs().collect();
         for context in [context_of(None), context_of(Some("reader"))] {
-            for keys in ["ctrl-=", "ctrl-+", "ctrl-add", "ctrl--", "ctrl-0"] {
+            // Ctrl's, Cmd's on a Mac (`secondary`).
+            for keys in [
+                "secondary-=",
+                "secondary-+",
+                "secondary-add",
+                "secondary--",
+                "secondary-0",
+            ] {
                 assert!(
                     zooms.iter().any(|(k, _, _, c)| super::normal_keys(k)
                         == super::normal_keys(keys)
@@ -4561,7 +4568,13 @@ mod tests {
         assert_eq!(key_caps("G"), vec![vec!["Shift", "G"]]);
         assert_eq!(key_caps("shift-g"), vec![vec!["Shift", "G"]]);
         assert_eq!(display_keys(", M"), ", Shift+M");
-        assert_eq!(key_caps("alt-pageup"), vec![vec!["Alt", "Page Up"]]);
+        // A Mac's Option key is drawn as its keyboard prints it.
+        let alt = if cfg!(target_os = "macos") {
+            "⌥"
+        } else {
+            "Alt"
+        };
+        assert_eq!(key_caps("alt-pageup"), vec![vec![alt, "Page Up"]]);
         assert_eq!(display_keys("ctrl-shift-n"), "Ctrl+Shift+N");
         if !cfg!(target_os = "macos") {
             assert_eq!(display_keys("secondary-shift-n"), "Ctrl+Shift+N");

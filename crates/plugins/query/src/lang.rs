@@ -2415,7 +2415,15 @@ mod tests {
             std::fs::write(&path, holds).unwrap();
             path
         };
-        let doc = file("l'été \"draft\".doc", "xuaedrob");
+        // Windows refuses `"` in a name: there typographic quotes.
+        let doc = file(
+            if cfg!(windows) {
+                "l'été “draft”.doc"
+            } else {
+                "l'été \"draft\".doc"
+            },
+            "xuaedrob",
+        );
         let plain = file("notes.txt", "xuaedrob");
         let failing = file("broken.doc", "fail bordeaux");
         let decide = |query: &str, path: &Path, late: Option<Late<'_>>| {

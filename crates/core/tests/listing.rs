@@ -1128,6 +1128,7 @@ fn a_folder_opened_in_place_that_is_renamed_stays_open_under_its_new_name() {
 
 #[cfg(unix)]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "APFS refuses a name that is not UTF-8")]
 fn folders_whose_names_are_not_utf8_can_be_reached() {
     use skwir_core::command::Invocation;
     use skwir_core::os_path::PathArg;

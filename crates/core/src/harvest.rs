@@ -1221,6 +1221,14 @@ mod tests {
         scope: Scope,
     }
 
+    /// A name with quotes, which Windows refuses (`"`): there its
+    /// typographic ones.
+    const NOTES: &str = if cfg!(windows) {
+        "l'été “notes”.txt"
+    } else {
+        "l'été \"notes\".txt"
+    };
+
     fn fixture() -> Fixture {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("Documents");
@@ -1229,7 +1237,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
-        write("l'été \"notes\".txt", "a summer note");
+        write(NOTES, "a summer note");
         write("sub/deeper/plan.md", "the plan");
         write("sub/photo.jpg", "not wanted");
         write(".hidden/secret.txt", "hidden away");
@@ -1298,7 +1306,7 @@ mod tests {
                     .into_owned()
             })
             .collect();
-        assert_eq!(names, ["l'été \"notes\".txt", "sub/deeper/plan.md"]);
+        assert_eq!(names, [NOTES, "sub/deeper/plan.md"]);
         assert_eq!(texts[&f.root.join("sub/deeper/plan.md")], "the plan");
         let status = h.status(&f.root);
         assert!(matches!(status.proof, Proof::Checked { .. }), "{status:?}");
@@ -1336,7 +1344,7 @@ mod tests {
 
         // A file changed is read again; one gone is let go of.
         std::fs::write(f.root.join("sub/deeper/plan.md"), "the plan, changed").unwrap();
-        std::fs::remove_file(f.root.join("l'été \"notes\".txt")).unwrap();
+        std::fs::remove_file(f.root.join(NOTES)).unwrap();
         run(&f, &h, &Always);
         let texts = kept.texts.lock().clone();
         assert_eq!(texts.len(), 1);
@@ -1344,7 +1352,7 @@ mod tests {
             texts[&f.root.join("sub/deeper/plan.md")],
             "the plan, changed"
         );
-        assert_eq!(*kept.forgot.lock(), [f.root.join("l'été \"notes\".txt")]);
+        assert_eq!(*kept.forgot.lock(), [f.root.join(NOTES)]);
     }
 
     /// A pace with no sign of the user: a windowless run's, where the
@@ -1404,14 +1412,11 @@ mod tests {
                 to: outside,
             },
             Change::Trash {
-                path: f.root.join("l'été \"notes\".txt"),
+                path: f.root.join(NOTES),
             },
         ]);
         assert_eq!(*kept.renamed.lock(), [(from, to.clone())]);
-        assert_eq!(
-            *kept.forgot.lock(),
-            [to, f.root.join("l'été \"notes\".txt")]
-        );
+        assert_eq!(*kept.forgot.lock(), [to, f.root.join(NOTES)]);
     }
 
     #[test]

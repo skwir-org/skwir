@@ -3483,6 +3483,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "APFS refuses a name that is not UTF-8")]
     fn a_folder_whose_name_is_not_utf8_can_be_searched() {
         use std::os::unix::ffi::OsStrExt;
         let tmp = tempfile::tempdir().unwrap();

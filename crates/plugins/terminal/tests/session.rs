@@ -220,16 +220,25 @@ fn the_shell_ends_on_exit_and_disabling_hangs_up_on_it() {
         .find_map(|line| line.strip_prefix("pid="))
         .and_then(|pid| pid.trim().parse().ok())
         .expect("a pid");
-    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    assert!(alive(pid));
     assert!(app.plugins.set_enabled("terminal", false, &app));
     assert!(app.terminals.provider().is_none());
     // Hung up on and reaped, though the UI still holds its handle.
     let deadline = Instant::now() + Duration::from_secs(10);
-    while Path::new(&format!("/proc/{pid}")).exists() {
+    while alive(pid) {
         assert!(Instant::now() < deadline, "the shell outlived its plugin");
         std::thread::sleep(Duration::from_millis(20));
     }
     drop(staying);
+}
+
+/// Whether the process `pid` is there, a zombie until it is reaped, as a
+/// signal of none finds it: on every Unix, where `/proc` is Linux's.
+fn alive(pid: u32) -> bool {
+    i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
 }
 
 /// Select all takes the history and the screen down to the last line

@@ -47,8 +47,13 @@ jobs:
     container:
       image: ${{ matrix.image }}
       # The real app runs nested bubblewrap sandboxes in these disposable
-      # test containers; Docker's default profiles refuse their namespaces.
-      options: --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+      # test containers; Docker's default profiles refuse their namespaces,
+      # and the paths it masks in /proc (`/proc/kcore`…) make the kernel
+      # refuse the /proc a sandbox mounts ("Can't mount proc on /proc"):
+      # `systempaths=unconfined` leaves them unmasked.
+      options: >-
+        --cap-add SYS_ADMIN --security-opt seccomp=unconfined
+        --security-opt apparmor=unconfined --security-opt systempaths=unconfined
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
