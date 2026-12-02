@@ -3104,8 +3104,20 @@ fn transfer_attributes(src: &Path, dst: &Path, ctx: &StepContext) -> anyhow::Res
         rules.attributes(src).unwrap_or_default()
     };
     let all = merge_attributes(own.clone(), beside);
+    // What the copy holds already, the same, is not written again: a clone
+    // (APFS's `clonefile`) keeps every attribute, and the mode too, which
+    // may forbid writing them (a file only read).
+    let held: std::collections::HashSet<OsString> = crate::fs::xattr::list(dst)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     let mut refused = false;
     for (name, value) in &all {
+        if held.contains(OsStr::new(name))
+            && crate::fs::xattr::get(dst, name).ok().flatten().as_deref() == Some(value.as_slice())
+        {
+            continue;
+        }
         match crate::fs::xattr::set(dst, name, value) {
             Ok(()) => {}
             Err(e) if crate::fs::xattr::refused(&e) => {
