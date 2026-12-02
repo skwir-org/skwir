@@ -1329,6 +1329,30 @@ mod tests {
         assert!(!a.conflicts(&inside) && b.conflicts(&inside));
     }
 
+    /// A name this system's volumes may take for another this cannot tell
+    /// tells no action apart: on a Mac one not ASCII (APFS and HFS+ take
+    /// each Unicode normalization of it as one), on Windows one holding a
+    /// `~` (a short 8.3 name another's long one may have). It meets every
+    /// name of its folder; elsewhere it is a name as any other, and itself
+    /// in another case everywhere.
+    #[test]
+    fn a_name_the_volume_may_take_for_another_meets_every_name_there() {
+        let made =
+            |name: &str| Kept::new(&Footprint::default().made(&p(&format!("/disk/photos/{name}"))));
+        let other = made("copied 1.jpg");
+        let accented = made("it\u{2019}s \u{e9}t\u{e9}.jpg");
+        let short = made("PHOTOS~1.JPG");
+        for (name, meets) in [
+            (&accented, cfg!(target_os = "macos")),
+            (&short, cfg!(windows)),
+        ] {
+            assert_eq!(name.conflicts(&other), meets);
+            assert_eq!(other.conflicts(name), meets);
+        }
+        let again = made("IT\u{2019}S \u{c9}T\u{c9}.JPG");
+        assert!(accented.conflicts(&again) && again.conflicts(&accented));
+    }
+
     mod widening {
         use super::*;
         use proptest::prelude::*;

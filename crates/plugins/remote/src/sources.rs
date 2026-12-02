@@ -370,6 +370,15 @@ mod tests {
         while rx.recv_timeout(Duration::from_millis(600)).is_ok() {}
     }
 
+    /// What the test made before following lets pass, until the watcher
+    /// is quiet: a Mac's may tell, once a watch begins, a
+    /// change made a moment before it, which no later step made.
+    #[cfg(unix)]
+    fn settled_before(rx: &crossbeam_channel::Receiver<()>) {
+        use std::time::Duration;
+        while rx.recv_timeout(Duration::from_millis(600)).is_ok() {}
+    }
+
     /// A tree laid out as NixOS lays out `/etc`, under `root`:
     /// `etc/fstab` a link to `etc/static/fstab`, `etc/static` a link
     /// (relative) to a generation's `etc` in the store, its `fstab` a
@@ -498,6 +507,7 @@ mod tests {
         };
         follow(&mut sources);
         assert_eq!(sources.watched(), [root.join("etc")]);
+        settled_before(&rx);
         // Beside it: nothing.
         std::fs::write(root.join("etc").join("hosts"), "").unwrap();
         assert!(rx.recv_timeout(Duration::from_millis(900)).is_err());
@@ -732,6 +742,7 @@ mod tests {
         };
         follow(&mut sources);
         assert_eq!(sources.watched(), std::slice::from_ref(&root));
+        settled_before(&rx);
 
         // Beside them: nothing.
         std::fs::write(root.join("recently-used.xbel"), "x").unwrap();

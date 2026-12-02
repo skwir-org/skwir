@@ -637,7 +637,7 @@ fn what_is_kept_out_is_sent_to_the_engine() {
 /// nothing waits.
 #[test]
 fn an_engine_that_keeps_volumes_lets_go_of_one_before_its_unmount() {
-    let point = PathBuf::from("/media/someone/it's USB, \u{e9}t\u{e9}");
+    let point = drive_at("it's USB, \u{e9}t\u{e9}");
     for (features, asked) in [(vec!["volumes".to_owned()], true), (Vec::new(), false)] {
         let tmp = tempfile::tempdir().unwrap();
         let script = Script {
@@ -1396,7 +1396,23 @@ impl Drives {
 const STICK: &str = "0a1b-2c3d";
 
 fn stick_point() -> PathBuf {
-    PathBuf::from("/media/someone/it's a stick, \u{e9}t\u{e9}")
+    drive_at("it's a stick, \u{e9}t\u{e9}")
+}
+
+/// Where this system mounts a drive the user plugs in
+/// (`volume::user_mounted`): udisks' folder, a Mac's `/Volumes`. A drive
+/// mounted elsewhere is not waited for.
+fn drives_folder() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        PathBuf::from("/Volumes")
+    } else {
+        PathBuf::from("/media/someone")
+    }
+}
+
+/// A drive called `name`, mounted where this system mounts one.
+fn drive_at(name: &str) -> PathBuf {
+    drives_folder().join(name)
 }
 
 /// A drive plugged in that has an identity, from an engine that says
@@ -1460,7 +1476,7 @@ fn a_drive_plugged_in_is_asked_about_once_whatever_the_answer() {
 #[test]
 fn drives_are_asked_about_one_at_a_time() {
     let tmp = tempfile::tempdir().unwrap();
-    let (other, other_at) = ("5e6f-7a8b", PathBuf::from("/media/someone/CARD"));
+    let (other, other_at) = ("5e6f-7a8b", drive_at("CARD"));
     let both = protocol::Volumes {
         kept: Vec::new(),
         // No label: called by its mount point's name.
@@ -1561,7 +1577,7 @@ fn no_identity_no_word_or_no_engine_asks_nothing() {
 #[test]
 fn a_drive_s_menu_indexes_its_names_or_forgets_them() {
     let tmp = tempfile::tempdir().unwrap();
-    let card = PathBuf::from("/media/someone/CARD");
+    let card = drive_at("CARD");
     let heard = drives_engine(
         tmp.path(),
         &["volumes"],
@@ -1618,7 +1634,7 @@ fn a_drive_s_menu_indexes_its_names_or_forgets_them() {
         )]
     );
     assert!(
-        item(&serde_json::json!("/media/someone")).is_empty(),
+        item(&serde_json::json!(drives_folder())).is_empty(),
         "no drive there"
     );
     assert!(
@@ -1636,8 +1652,8 @@ fn a_drive_s_menu_indexes_its_names_or_forgets_them() {
 #[test]
 fn the_index_page_lists_the_drives_kept_and_forgets_one() {
     let tmp = tempfile::tempdir().unwrap();
-    let (photos, photos_at) = ("9c8d-7e6f", PathBuf::from("/media/someone/PHOTOS"));
-    let card = PathBuf::from("/media/someone/COPY");
+    let (photos, photos_at) = ("9c8d-7e6f", drive_at("PHOTOS"));
+    let card = drive_at("COPY");
     // Kept in a first run, mounted then.
     {
         let first = tmp.path().join("first");
@@ -1826,7 +1842,7 @@ fn run(drives: &Drives, command: &str, id: &str) -> anyhow::Result<()> {
 #[test]
 fn a_drive_kept_from_its_menu_is_never_asked_about() {
     let tmp = tempfile::tempdir().unwrap();
-    let (card, card_at) = ("5e6f-7a8b", PathBuf::from("/media/someone/CARD"));
+    let (card, card_at) = ("5e6f-7a8b", drive_at("CARD"));
     let engine = drives_engine(
         tmp.path(),
         &["volumes"],
@@ -1922,7 +1938,7 @@ fn only_a_drive_plugged_in_is_asked_about() {
     assert!(drives.questions().is_empty(), "decided, never asked");
 
     // Another plugged in is asked about at once.
-    let card = PathBuf::from("/media/someone/CARD");
+    let card = drive_at("CARD");
     table.lock().insert(card.clone());
     engine.see(vec![
         seen(Some(STICK), &stick_point(), Some("STICK")),
@@ -1934,7 +1950,7 @@ fn only_a_drive_plugged_in_is_asked_about() {
     assert!(asked[0].text.english().contains("CARD"));
 
     // One skwird does not see yet: asked once more.
-    table.lock().insert(PathBuf::from("/media/someone/LATE"));
+    table.lock().insert(drive_at("LATE"));
     let before = volumes_count(&engine);
     drives.plugged();
     assert_eq!(volumes_count(&engine), before + 2, "asked once more");
@@ -1960,10 +1976,7 @@ fn a_volume_described_a_moment_later_waits_behind_its_disk_s_question() {
     let drives = Drives::with_table(tmp.path(), "run", &engine.socket, &table);
     drives.look();
     assert!(drives.questions().is_empty());
-    let (data, efi) = (
-        PathBuf::from("/media/someone/DATA"),
-        PathBuf::from("/media/someone/VTOYEFI"),
-    );
+    let (data, efi) = (drive_at("DATA"), drive_at("VTOYEFI"));
     table.lock().extend([data.clone(), efi.clone()]);
     let first = seen(Some(STICK), &data, Some("DATA"));
     let second = seen(Some("5e6f-7a8b"), &efi, Some("VTOYEFI"));
@@ -1996,7 +2009,7 @@ fn a_volume_described_a_moment_later_waits_behind_its_disk_s_question() {
         next[0].text.english()
     );
     // Another drive plugged in later: asked in its place.
-    let card = PathBuf::from("/media/someone/CARD");
+    let card = drive_at("CARD");
     table.lock().insert(card.clone());
     engine.see(vec![
         first,
@@ -2020,7 +2033,7 @@ fn a_volume_described_a_moment_later_waits_behind_its_disk_s_question() {
 #[test]
 fn with_no_engine_nothing_is_asked_and_a_drive_gone_is_let_go_of() {
     let tmp = tempfile::tempdir().unwrap();
-    let card = PathBuf::from("/media/someone/CARD");
+    let card = drive_at("CARD");
     let table = Arc::new(Mutex::new(HashSet::from([stick_point(), card.clone()])));
     let engine = drives_engine(
         tmp.path(),
@@ -2040,7 +2053,7 @@ fn with_no_engine_nothing_is_asked_and_a_drive_gone_is_let_go_of() {
     assert_eq!(first.len(), 1, "the card waits");
     // The engine ends, a mount changes elsewhere; the stick answered.
     drop(engine);
-    table.lock().insert(PathBuf::from("/media/someone/OTHER"));
+    table.lock().insert(drive_at("OTHER"));
     drives.plugged();
     drives.press(&first[0], 1);
     until(|| drives.volumes().idle());
@@ -2127,7 +2140,7 @@ fn a_keep_skwird_refuses_or_lets_be_says_so() {
 #[test]
 fn a_release_is_given_up_on_past_its_bound() {
     use std::os::unix::net::UnixListener;
-    let point = PathBuf::from("/media/someone/it's USB");
+    let point = drive_at("it's USB");
     let tmp = tempfile::tempdir().unwrap();
     let socket = tmp.path().join("stalled");
     let listener = UnixListener::bind(&socket).unwrap();

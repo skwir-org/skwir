@@ -7109,10 +7109,12 @@ mod tests {
     fn a_large_action_widened_never_holds_an_earlier_one() {
         let executor = Executor::new(Scheduler::new(2));
         let log = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        // Names a Mac compares too: one not ASCII may be any name of its
+        // folder there, which the copy's meet (`footprint`'s names test).
         let rename = Plan::with_steps(
             Words::as_written("rename"),
             vec![
-                Box::new(Gate::new("/disk/photos/it’s a.jpg", false, true, &log))
+                Box::new(Gate::new("/disk/photos/it's a.jpg", false, true, &log))
                     as Box<dyn Operation>,
                 Box::new(Gate::new("/disk/photos/b.jpg", false, true, &log)),
             ],

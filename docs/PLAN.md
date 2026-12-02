@@ -2229,9 +2229,31 @@ order, and the tests' trash pruned (`test_folders`), whose setup asked
 job had no runner again (`macos-latest`, macOS 26 on arm64), while the
 reveals' job, on `macos-15`, had one both times.
 
+**The seventh run** (2026-12-02, run 46970195064, on those fixes): the
+Mac's job ran, 15 failures of 4,131 (22 in the fourth); Windows 1 of
+3,736; Linux Usage's order alone; lint `cargo deny` alone (pin-project-lite
+0.2.18 yanked that day). Fixed since, to see at the next run:
+- pin-project-lite 0.2.19, the one release after 0.2.6 not yanked;
+- the updates plugin's tests took the look its start catches up on for
+  the one they made (`Fixture::started`: the start's job ends first);
+- tests naming their temporary folder as made (a Mac's `/var/…`) where
+  what they test names it resolved (`/private/var/…`): Usage's seven
+  (one refusing every folder whose path held `private`) and plocate's (a
+  hit through a link is none a walk finds); skwird's two named their
+  drives under `/media`, where a Mac mounts none (`/Volumes`);
+- the executor's widened action renamed a name not ASCII, which a Mac
+  compares as any name of its folder (APFS takes each normalization as
+  one): an ASCII one, the rule a test of its own (`footprint`);
+- the remote's two sources tests let their setup's events pass before
+  expecting none: probably a Mac telling, once a watch begins, a change
+  made a moment before (not reproduced here);
+- a tag's place test says what the place lists where it is not what was
+  counted: the Mac's listed something else, unsaid.
+
 Left: **Usage's order**, its design proposed (exact shortlists, the rule
-applied to the final counts); the Mac's job to run again; its failures
-of the fourth run, as above.
+applied to the final counts); on the Mac, a tag's place (its next failure
+says what it lists) and the remote's sources if their setup was not the
+cause.
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and

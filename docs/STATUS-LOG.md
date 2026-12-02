@@ -26654,3 +26654,60 @@ Run 46904021477 (on 2a53ef4b, `check/ci-fixes-4`).
   acquired by Runner of type hosted even after multiple attempts", and
   a notice of capacity on macOS arm64. The reveals' job, on `macos-15`,
   had one both times.
+
+## 2026-12-02: the full workflow's seventh run; what a Mac names differently
+
+Run 46970195064 (on 2908628d, `check/ci-fixes-5`): the Mac's job ran
+(15 failures of 4,131), Windows' 1 of 3,736, Linux's Usage's order
+alone; lint failed on `cargo deny` alone.
+
+- **pin-project-lite 0.2.18 yanked** between the sixth run and this one,
+  with every release from 0.2.7: 0.2.19 taken (`cargo update -p`), the
+  notices made again (ten files, its version).
+- **The updates plugin's tests** (Windows, `deb_copy`'s "asked"): the
+  plugin's start reads how the copy came on a job that, a window looked
+  at meanwhile, looks itself (`register`). The fixture waited for the
+  copy's channel alone, so the start's look could end inside the test's
+  first, the look the focus began then ending after the focus was let go
+  of: counted, it ended the wait of the next look before that one ran,
+  which then asked nothing. Reproduced by holding the start's job until
+  the first focus (2 failures in 100, the same panic); none in 100 with
+  the fixture waiting for the start's end (`Fixture::started`,
+  `wait_idle_here`) and the hold in place; 300 runs under full load had
+  not shown it without the hold. The hold was taken out.
+- **Temporary folders named as made** (the Mac's eight): a Mac's are
+  under `/var`, a link to `/private/var`, and Usage counts, watches and
+  caches by resolved path. Its tests' events and assertions named the
+  folder as made (six), and one refused every folder whose path held
+  `private`, the resolved one's whole (`Recording::refuse` now matches a
+  folder's own name). Their tests take a resolved folder (`temp()`,
+  `os_path::canonical`, as the worker). plocate's stand-in answered a
+  path through the link, which a search's `Reach` drops as no path a walk
+  finds. Reproduced on Linux with `TMPDIR` through a link under
+  `private` (on the root's filesystem: a search of `/` enters no mount
+  below it, `/home` here): HEAD's tests failed as the Mac's did (Usage's
+  seven; plocate's 0 hits for 1), these passed.
+- **skwird's drives** were mounted under `/media/someone`, where a Mac
+  mounts none: what is mounted elsewhere is not waited for
+  (`volume::user_mounted`, `/Volumes` there), so the second ask never
+  came. Its tests name drives where the system mounts them.
+- **The executor's widened action** renamed `it’s a.jpg`: on a Mac a
+  name not ASCII has no key (`footprint::folded`: APFS and HFS+ take each
+  normalization as one) and meets every name of its folder, the copy's
+  too, so the rename was held, by design. The test renames an ASCII name;
+  the rule has a test of its own on every system (a Mac's name not
+  ASCII, Windows' holding `~`).
+- **The remote's sources** told something within 900 ms of a write
+  beside what they follow, on the Mac alone; not reproduced with a
+  linked temporary folder. Probably FSEvents telling, once a stream
+  starts, what the test made a moment before: the tests let what is told
+  pass until quiet before writing beside. The next run says.
+- **A tag's place** (`exclusions`) never listed the four files counted,
+  on the Mac alone (its fixture is in the home folder: no link). The test
+  waits for the files expected and says what it lists where they never
+  come.
+- **Checked**: rustfmt; clippy on the crates changed; `check-cross`;
+  `deny`; `notices-check`; the tests of Usage, query, remote, skwird and
+  updates whole (487), core's footprint and executor (66), skwir's
+  `exclusions` and `test_folders`; the footprint's new test under Wine
+  (its `~`).

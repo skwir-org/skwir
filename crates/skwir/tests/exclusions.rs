@@ -167,17 +167,9 @@ fn a_tags_place_and_a_tag_search_agree_on_what_is_hidden_and_left_out() {
         };
         v["counting"] == false && v["counted"].is_u64()
     });
-    until(&app, 20, "the place lists what was counted", || {
-        let ws = app.workspace.read();
-        ws.pane(pane)
-            .unwrap()
-            .listing
-            .iter()
-            .filter(|e| !e.is_place())
-            .count()
-            == 4
-    });
-    let listed: BTreeSet<(String, bool)> = {
+    // Waited for whole, and said whole where it is not: what a system
+    // lists otherwise shows (a Mac's did not, 2026-12-02).
+    let listed = || -> BTreeSet<(String, bool)> {
         let ws = app.workspace.read();
         ws.pane(pane)
             .unwrap()
@@ -187,15 +179,21 @@ fn a_tags_place_and_a_tag_search_agree_on_what_is_hidden_and_left_out() {
             .map(|e| (e.name.to_string_lossy().into_owned(), e.is_hidden()))
             .collect()
     };
+    let expected = BTreeSet::from([
+        ("plain.txt".to_owned(), false),
+        ("shot.jpg".to_owned(), false),
+        ("x.conf".to_owned(), true),
+        (".dot file".to_owned(), true),
+    ]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while listed() != expected && Instant::now() < deadline {
+        app.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert_eq!(
-        listed,
-        BTreeSet::from([
-            ("plain.txt".to_owned(), false),
-            ("shot.jpg".to_owned(), false),
-            ("x.conf".to_owned(), true),
-            (".dot file".to_owned(), true),
-        ]),
-        "x.conf is hidden as the folder it is in"
+        listed(),
+        expected,
+        "the place lists what was counted, x.conf hidden as the folder it is in"
     );
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -2312,7 +2312,7 @@ mod tests {
     /// pane's selection is found among its rows: each of a file's names.
     #[test]
     fn its_entries_are_the_listings_each_name_of_a_file_its_own() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let dir = tmp.path().join("linked");
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), b"one file").unwrap();
@@ -2513,6 +2513,28 @@ mod tests {
         }
     }
 
+    /// A temporary folder, named as the worker names what it counts:
+    /// resolved (`Request`s are scanned by canonical path). A Mac's
+    /// temporary folders are under `/var`, a link to `/private/var`: a
+    /// request through it watches the link as an alias, and the system tells
+    /// a change by the resolved path.
+    struct Temp {
+        _dir: tempfile::TempDir,
+        path: PathBuf,
+    }
+
+    impl Temp {
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    fn temp() -> Temp {
+        let dir = tempfile::tempdir().unwrap();
+        let path = skwir_core::os_path::canonical(dir.path()).unwrap();
+        Temp { _dir: dir, path }
+    }
+
     fn shared() -> Arc<Shared> {
         Arc::new(Shared {
             statuses: Mutex::default(),
@@ -2623,7 +2645,8 @@ mod tests {
         unwatched: Arc<AtomicUsize>,
         /// Registration calls beyond this many report an exhausted budget.
         budget: Option<usize>,
-        /// Registrations of paths containing this fail as unwatchable.
+        /// Registrations of a folder of this name fail as unwatchable (by
+        /// its own name: a Mac's temporary folders are under `/private`).
         refuse: Option<&'static str>,
     }
     struct RecordingWatcher(Recording);
@@ -2633,11 +2656,7 @@ mod tests {
         }
         fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
             assert_eq!(mode, RecursiveMode::NonRecursive);
-            if self
-                .0
-                .refuse
-                .is_some_and(|needle| path.to_string_lossy().contains(needle))
-            {
+            if self.0.refuse.is_some_and(|name| path.ends_with(name)) {
                 return Err(notify::Error::path_not_found());
             }
             let n = self.0.watched.fetch_add(1, Ordering::SeqCst) + 1;
@@ -2673,7 +2692,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_entry_says_what_it_is_itself() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let folder = tmp.path().join("a folder");
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(tmp.path().join("notes.txt"), b"x").unwrap();
@@ -2700,7 +2719,7 @@ mod tests {
 
     #[test]
     fn navigation_interrupts_watch_setup_before_visiting_the_remaining_tree() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         for i in 0..12 {
             let dir = tmp.path().join(format!("Folder-{i}"));
             std::fs::create_dir(&dir).unwrap();
@@ -2745,7 +2764,7 @@ mod tests {
 
     #[test]
     fn refresh_progress_retains_finished_results_until_replacement_is_ready() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         std::fs::create_dir(tmp.path().join("child")).unwrap();
         let file = tmp.path().join("child/payload");
         std::fs::write(&file, b"old").unwrap();
@@ -2814,7 +2833,7 @@ mod tests {
 
     #[test]
     fn cold_roots_read_each_entry_once_and_show_the_visible_level_first() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let file = tmp.path().join("direct");
         std::fs::write(&file, b"old").unwrap();
         std::fs::create_dir(tmp.path().join("child")).unwrap();
@@ -2841,7 +2860,7 @@ mod tests {
 
     #[test]
     fn progressive_root_shows_files_before_subtrees_and_finishes_with_exact_totals() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         std::fs::write(tmp.path().join("summary.txt"), b"hello").unwrap();
         for index in 0..80 {
             let dir = tmp.path().join(format!("folder-{index:02}"));
@@ -2899,7 +2918,7 @@ mod tests {
 
     #[test]
     fn a_file_with_several_links_is_counted_once_where_they_meet() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let root = tmp.path();
         std::fs::create_dir_all(root.join("photos/nested")).unwrap();
         std::fs::create_dir(root.join("backup")).unwrap();
@@ -2962,8 +2981,8 @@ mod tests {
     #[test]
     fn a_folder_says_its_kinds_its_newest_change_and_the_room_it_gives_back() {
         use skwir_platform::mime::Kind;
-        let tmp = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let tmp = temp();
+        let root = tmp.path().to_path_buf();
         for dir in ["film/clips", "build/out", "not a cache", "Trash", "empty"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
@@ -3095,7 +3114,7 @@ mod tests {
 
     #[test]
     fn progressive_branch_counts_nested_and_cached_contents_once() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let child = tmp.path().join("child");
         std::fs::create_dir_all(child.join("nested")).unwrap();
         std::fs::write(child.join("direct"), b"one").unwrap();
@@ -3134,7 +3153,7 @@ mod tests {
 
     #[test]
     fn cancelling_a_partial_scan_never_caches_the_unfinished_root() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         std::fs::create_dir(tmp.path().join("child")).unwrap();
         std::fs::write(tmp.path().join("child/payload"), b"data").unwrap();
         let request = request(0, tmp.path().into());
@@ -3169,7 +3188,7 @@ mod tests {
 
     #[test]
     fn updates_only_touch_intersecting_panes_and_due_fallbacks() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let left = tmp.path().join("left");
         let right = tmp.path().join("right");
         let fallback = tmp.path().join("fallback");
@@ -3326,7 +3345,7 @@ mod tests {
 
     #[test]
     fn unchanged_siblings_are_reused_in_trees_larger_than_the_cache() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let (dirs, subdirs) = (80, 60);
         tree(tmp.path(), dirs, subdirs);
         assert!(dirs * subdirs + dirs > MAX_DIRECTORIES);
@@ -3364,7 +3383,7 @@ mod tests {
 
     #[test]
     fn lost_batches_keep_revalidating_instead_of_trusting_old_coverage() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let file = tmp.path().join("file");
         std::fs::write(&file, b"a").unwrap();
         let request = request(0, tmp.path().into());
@@ -3450,7 +3469,7 @@ mod tests {
 
     #[test]
     fn attribute_events_keep_watches_and_reread_only_the_changed_chain() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         for side in ["left", "right"] {
             std::fs::create_dir_all(tmp.path().join(side).join("deep")).unwrap();
             std::fs::write(tmp.path().join(side).join("deep/file"), b"data").unwrap();
@@ -3512,7 +3531,7 @@ mod tests {
                 let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
             }
         }
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let root = tmp.path().join("root");
         std::fs::create_dir_all(root.join("ok")).unwrap();
         std::fs::write(root.join("ok/file"), b"data").unwrap();
@@ -3565,7 +3584,7 @@ mod tests {
 
     #[test]
     fn exhausted_watch_budgets_release_registrations_and_back_off() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         tree(tmp.path(), 3, 2);
         let request = request(0, tmp.path().into());
         let shared = shared();
@@ -3606,7 +3625,7 @@ mod tests {
     /// and the worker wakes for them then.
     #[test]
     fn changes_that_keep_coming_wait_for_their_recount_to_rest() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let folder = tmp.path().join("l'été");
         std::fs::create_dir(&folder).unwrap();
         let request = request(0, tmp.path().into());
@@ -3676,7 +3695,7 @@ mod tests {
 
     #[test]
     fn new_requests_preempt_a_running_fallback_scan() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let slow = tmp.path().join("slow");
         std::fs::create_dir(&slow).unwrap();
         tree(&slow, 12, 1);
@@ -3715,7 +3734,7 @@ mod tests {
 
     #[test]
     fn aliases_are_monitored_through_their_parent_and_re_resolved() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let root = tmp.path().join("root");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("file"), b"original").unwrap();
@@ -3788,7 +3807,7 @@ mod tests {
 
     #[test]
     fn cancelled_requests_drop_their_status_but_not_a_newer_generation() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let shared = shared();
         let mut worker = worker(Arc::clone(&shared), None);
         let first = request(0, tmp.path().into());
@@ -4025,7 +4044,7 @@ mod tests {
     /// and the folder above it, outside the index; the stand-in index
     /// summing it; a window looked at, and a worker measuring.
     struct Indexing {
-        _tmp: tempfile::TempDir,
+        _tmp: Temp,
         _state: tempfile::TempDir,
         root: PathBuf,
         above: PathBuf,
@@ -4045,8 +4064,8 @@ mod tests {
         /// `cached/private` out, and says what the disk does not hold
         /// elsewhere, so what is read from where shows.
         fn new(recording: &Recording) -> Indexing {
-            let tmp = tempfile::tempdir().unwrap();
-            let above = std::fs::canonicalize(tmp.path()).unwrap();
+            let tmp = temp();
+            let above = tmp.path().to_path_buf();
             let root = above.join("measured");
             for dir in ["big/part", "kept out", "cached/inner", "cached/private"] {
                 std::fs::create_dir_all(root.join(dir)).unwrap();
@@ -4462,8 +4481,8 @@ mod tests {
     /// as before.
     #[test]
     fn without_an_index_the_disk_is_read() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let tmp = temp();
+        let root = tmp.path().to_path_buf();
         std::fs::write(root.join("file"), b"four").unwrap();
         let state = tempfile::tempdir().unwrap();
         let app =
