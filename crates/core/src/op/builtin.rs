@@ -3922,8 +3922,9 @@ pub struct Restore {
     #[schemars(with = "PathArg")]
     pub path: PathBuf,
     /// The item's record (`.trashinfo`, `$I`), when one item is meant:
-    /// undoing a trash names it where it is known (Linux: a plan that
-    /// trashes a path twice, a replace undone, restores each its own),
+    /// undoing a trash names it where it is known (a plan that trashes a
+    /// path twice, a replace undone, restores each its own; on Windows,
+    /// where the file held open across its trashing went, `sys::trash_item`),
     /// and without it restores what was trashed last from `path`. On
     /// macOS, whose trash keeps no record, the item itself, where
     /// `trashItemAtURL` put it.

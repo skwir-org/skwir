@@ -903,12 +903,14 @@ pub(super) fn open_to_owner(current: &Permissions) -> bool {
     }
 }
 
-/// Put `path` in the trash, and say where it went where only the system
-/// can tell (macOS: `trashItemAtURL`'s resulting path, kept for undo, the
-/// Mac's trash keeping no record of where an item came from); `None`
-/// where the trash's own records say it (Windows). Linux's is the plan's
-/// own (`builtin::trash_item`). An error is words, or holds the trash's
-/// own: said where it is shown, in its reader's language (ADR-139).
+/// Put `path` in the trash, and say where it went, for its undo to bring
+/// back that item and no other from the same path: on macOS
+/// `trashItemAtURL`'s resulting path, the Mac's trash keeping no record of
+/// where an item came from; on Windows the record (`$I`) of the Recycle
+/// Bin's item it became, `None` where that cannot be told (the undo then
+/// brings what was trashed last from its path). Linux's is the plan's own
+/// (`builtin::trash_item`). An error is words, or holds the trash's own:
+/// said where it is shown, in its reader's language (ADR-139).
 #[cfg(not(target_os = "linux"))]
 pub(super) fn trash_item(path: &Path) -> anyhow::Result<Option<std::path::PathBuf>> {
     #[cfg(target_os = "macos")]
@@ -937,7 +939,20 @@ pub(super) fn trash_item(path: &Path) -> anyhow::Result<Option<std::path::PathBu
             .and_then(|url| url.path())
             .map(|p| std::path::PathBuf::from(p.to_string())))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        // Held while the shell moves it into the Recycle Bin, which its
+        // sharing allows (`fs::win::open`): where it is then is the bin's
+        // item, its record beside it. The shell says neither, and two
+        // items from one path (a replace undone: what replaced it trashed
+        // after) are told apart by nothing else it keeps to the second.
+        let held = crate::fs::win::open(path, false, false).ok();
+        trash::delete(path)?;
+        Ok(held
+            .and_then(|file| crate::fs::win::path_now(&file))
+            .and_then(|item| super::records::record_of(&item)))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Ok(trash::delete(path).map(|()| None)?)
     }
