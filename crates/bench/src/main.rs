@@ -99,6 +99,12 @@ enum Cmd {
         /// budgets file; all when omitted.
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
+        /// Say what is over its budget without failing, on a machine that
+        /// is not the reference one the budgets were set on (some 3x its
+        /// times), such as a shared CI runner (the full workflow).
+        /// `release-check` enforces them where it runs.
+        #[arg(long)]
+        report: bool,
     },
 }
 
@@ -226,6 +232,7 @@ fn main() -> Result<()> {
             budgets,
             runs,
             only,
+            report,
         } => {
             let only = measure::Only::named(only)?;
             let text = std::fs::read_to_string(&budgets)
@@ -238,11 +245,15 @@ fn main() -> Result<()> {
             // The budgets are Linux's, measured on its reference machine:
             // elsewhere they are reported, not enforced, until 5b sets that
             // system's own (ADR-038).
-            if failed && cfg!(target_os = "linux") {
+            if failed && cfg!(target_os = "linux") && !report {
                 eprintln!("bench: BUDGET REGRESSION");
                 std::process::exit(1);
             }
-            if failed {
+            if failed && report {
+                eprintln!(
+                    "bench: over budget, reported only (--report): not the reference machine"
+                );
+            } else if failed {
                 eprintln!("bench: over Linux's budgets, reported only on this system (ADR-038)");
             } else {
                 eprintln!("bench: all budgets met");

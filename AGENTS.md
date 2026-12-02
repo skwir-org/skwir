@@ -849,9 +849,12 @@ just run [dir] / dist / flame [dir]   run the release build; build for packaging
   `skwir-bench gen` and git-ignored. `skwir-bench list|check --only
   <metric,…>` (`just bench-check --only …`) measures only the metrics
   named and generates only the trees they read; a metric without a
-  budget is reported, not failed. It does not check UI startup, frame
-  times or idle PSS: `just idle-pss` measures idle memory and the first
-  frame; frame times need the real-app checks below.
+  budget is reported, not failed, and `--report` fails none (the full
+  workflow's: a shared runner is not the reference machine whose
+  budgets they are; `release-check` enforces them). It does not check
+  UI startup, frame times or idle PSS: `just idle-pss` measures idle
+  memory and the first frame; frame times need the real-app checks
+  below.
 
 ## Verifying UI changes
 
