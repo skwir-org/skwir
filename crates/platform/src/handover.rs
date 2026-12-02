@@ -1298,6 +1298,11 @@ pub(crate) mod linux {
         /// The file's name there, and the file as it was.
         name: std::ffi::OsString,
         file: rustix::fs::Stat,
+        /// The file held open (`O_PATH`, nothing read): while it is, its
+        /// inode number names no other file. A filesystem gives a freed
+        /// number to the next file made (ext4 at once), so a file put under
+        /// its name once it went would pass for it, and be removed.
+        _pinned: rustix::fd::OwnedFd,
         /// The process that asked, as the bus said.
         pid: u32,
     }
@@ -1313,7 +1318,7 @@ pub(crate) mod linux {
             spools: &Path,
             pid: u32,
         ) -> Option<Spool> {
-            use rustix::fs::{AtFlags, FileType, Mode, OFlags};
+            use rustix::fs::{FileType, Mode, OFlags};
             let name = super::spool_name(piped, files, spools, pid)?.to_owned();
             let opened = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
             let all = rustix::fs::open(spools, opened, Mode::empty()).ok()?;
@@ -1322,7 +1327,15 @@ pub(crate) mod linux {
                 rustix::fs::openat(&all, &named, opened | OFlags::NOFOLLOW, Mode::empty()).ok()?;
             let user = rustix::process::getuid().as_raw();
             let held = rustix::fs::fstat(&folder).ok()?;
-            let file = rustix::fs::statat(&folder, &name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+            // A link opened so is the link, which no regular file is.
+            let pinned = rustix::fs::openat(
+                &folder,
+                &name,
+                OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .ok()?;
+            let file = rustix::fs::fstat(&pinned).ok()?;
             let regular = FileType::from_raw_mode(file.st_mode) == FileType::RegularFile;
             (regular && held.st_uid == user && file.st_uid == user).then_some(Spool {
                 spools: all,
@@ -1330,6 +1343,7 @@ pub(crate) mod linux {
                 named,
                 name,
                 file,
+                _pinned: pinned,
                 pid,
             })
         }
