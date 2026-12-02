@@ -70,6 +70,10 @@ class Window:
             LANG="en_GB.UTF-8",
             # The terminal's shell: a plain one, with nothing of the user's.
             SHELL="/bin/sh",
+            # Settings kept in memory: the accessibility bus keeps there
+            # that a screen reader listens (`IsEnabled`), which dconf, where
+            # a desktop keeps it, refuses on a runner that has none.
+            GSETTINGS_BACKEND="memory",
             DISPLAY=self.display,
             DBUS_SESSION_BUS_ADDRESS=self.bus,
             HOME=str(self.home),

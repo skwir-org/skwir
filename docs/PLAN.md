@@ -2198,6 +2198,31 @@ check's window on the runner (its logs said next run); macOS's watches
 sources, skwird's drive questions), a large action widened (executor),
 plocate's test (its one hit not listed).
 
+**The fifth run** (2026-12-02, run 46887013679, on those fixes): Windows'
+job passes whole (its clashes test: the undo restores the trashed item
+it made); Linux 1 failure of 4,782 (Usage's order); the Mac's job never
+ran (no runner of GitHub's for it: "not acquired… capacity
+constraints"), to run again. `a11y-check` said why at last: the window
+drew and never came on the accessibility bus, the bus launcher's dconf
+refusing what it keeps ("failed to commit changes to dconf"), so a
+screen reader's flag stayed down. Fixed since, to see at the next run:
+- the bench's budgets are reported in the full workflow, never failed
+  (`skwir-bench check --report`); `release-check` enforces them;
+- the notices name the Mermaid crates' and granit-parser's own texts
+  (`about.toml`'s `clarify`) and carry what the crates hold of others'
+  code (ADR-063 amended);
+- `a11y-check` keeps its programs' settings in memory
+  (`GSETTINGS_BACKEND`), and has a type database where no data folder
+  holds one (`tools/test/types.sh`, the tests' setup's, made a script
+  of its own): without one, the window's files have no kind to be
+  grouped by. Not reproduced here (this machine's launcher keeps the
+  flag itself, its settings' schema out of reach), passed as the runner
+  is (the dev shell's data folders alone) and as here.
+
+Left: **Usage's order**, its design proposed (exact shortlists, the rule
+applied to the final counts); the Mac's job to run again; its failures
+of the fourth run, as above.
+
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
 `release-check` runs every crate's tests under Wine (ADR-053 amended).

@@ -26583,3 +26583,45 @@ budgets on a shared runner).
   Windows), `check-cross` again after the trash change; the tests of
   core, print, the print worker, XMP, tags and remote (1,543 passed) and
   the binary's copy, contents index and print tests (19).
+
+## 2026-12-02: the full workflow's fifth run; the bench reported, the notices whole
+
+Run 46887013679 (on eaa9a945, the second branch deleted): Windows' job
+passes whole, its clashes test with it (the undo of a replace restores
+the item its trashing made, `sys::trash_item`); Linux 1 failure of 4,782,
+Usage's order; the Mac's job was never given a runner ("not acquired by
+Runner of type hosted… capacity constraints"). The user's calls on the
+three left: the bench reported on a runner, the notices fixed as
+recommended, Usage's order to discuss.
+
+- **The bench on a runner** (`skwir-bench check --report`): what is over
+  its budget is said, nothing fails; the full workflow's window job uses
+  it, `release-check` enforces the budgets (`just bench-check`).
+- **The notices** (ADR-063 amended): cargo-about ranks a crate's licence
+  files by licence and confidence alone (its source, 0.9.0), so of two
+  MIT texts one was taken in the filesystem's order; and it copies a
+  crate's own licence alone. `about.toml` names the own files of the
+  Mermaid crates (eleven), granit-parser (its two MIT texts, Chen
+  Yuheng's and Ethiraric's) and faster-hex, with checksums; `notices.py`
+  adds after the licences what the linked crates carry of others' code
+  (`borrowed`), each text once with the crates and files carrying it:
+  about 9,000 lines more across eleven of the fourteen files.
+- **`a11y-check`**: the runner's logs (printed since the fourth run) had
+  the window drawn and never on the accessibility bus, and the bus
+  launcher's dconf refusing to keep a screen reader's flag. Its programs
+  keep their settings in memory (`GSETTINGS_BACKEND=memory`), and it has
+  the tests' type database where no data folder holds one
+  (`tools/test/types.sh`, out of `isolate-xdg.sh`): with the dev shell's
+  data folders alone, the window's files had no kind ("grouped by kind"
+  failed). The launcher's refusal was not reproduced here (the old
+  script passed with the dev shell's folders alone and the database):
+  the runner says whether the flag was its cause.
+- **Usage's order**: simulated (`trim` and `replace_pending` as written,
+  the test's 80 folders): 17 others in creation order (btrfs here), 5 in
+  the reverse, 1 to 17 over 2,000 random orders. A design proposed to
+  the user: exact shortlists while counting, the rule applied to the
+  final counts.
+- **Checked**: rustfmt; clippy on the bench; `notices-check` (14 notices
+  current); the package tools' 66 tests; `a11y-check` passed with the
+  dev shell's data folders alone and as here (release build of HEAD and
+  these changes).
