@@ -100,11 +100,15 @@ pub fn description(m: &Mime) -> Option<String> {
     autoreleasepool(|_| Some(declared(m)?.localizedDescription()?.to_string()))
 }
 
-/// The name the system prefers for the type `m` is declared with.
+/// The MIME name the system prefers for the type `m` is declared with;
+/// `None` where it has none (`m` stays as it is named). Never an
+/// identifier: `application/octet-stream` is declared as `public.data`,
+/// which has no MIME name, and named `x-uti/public.data` here it would
+/// leave every type's lineage without what any stream of bytes is.
 pub fn canonical(m: &Mime) -> Option<Mime> {
     autoreleasepool(|_| {
         let declared = declared(m)?;
-        Some(named(&declared))
+        mime_of(&declared)
     })
 }
 
@@ -174,9 +178,18 @@ mod tests {
     fn a_package_is_typed_as_the_system_declares_it() {
         let app = super::package_type("app").expect("an application's type");
         assert_eq!(app.as_str(), "x-uti/com.apple.application-bundle");
-        assert_eq!(super::description(&app).as_deref(), Some("Application"));
+        // In the system's words, as it writes them ("application").
+        assert!(
+            super::description(&app).is_some_and(|said| said.eq_ignore_ascii_case("application")),
+            "{:?}",
+            super::description(&app)
+        );
         assert_ne!(super::kinds(&app, 0) & super::Kind::Program.bit(), 0);
-        assert_eq!(super::canonical(&app).as_ref(), Some(&app));
+        // No MIME name to prefer: it stays as it is named.
+        assert_eq!(super::canonical(&app), None);
+        // What any stream of bytes is keeps its MIME name.
+        let data = super::super::Mime("application/octet-stream".into());
+        assert!(super::canonical(&data).is_none_or(|m| m == data));
         let rtfd = super::package_type("rtfd").expect("an RTFD's type");
         assert_ne!(
             super::kinds(&rtfd, 0) & super::Kind::Document.bit(),
