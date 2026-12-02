@@ -176,10 +176,24 @@ impl Fixture {
             family,
             family_reads,
         };
-        fixture.wait_until("the copy's channel is read", |f| {
-            f.plugin.inner.here().is_some()
-        });
+        fixture.started();
         fixture
+    }
+
+    /// The plugin's start is over: the job reading how the copy came has
+    /// ended (`register`), the look it catches up on with it, where a
+    /// window was looked at meanwhile. Until then, that look may end after
+    /// the test's first look began and be taken for its end
+    /// (`look_on`).
+    fn started(&self) {
+        assert!(
+            self.app.scheduler.wait_idle_here(Duration::from_secs(10)),
+            "waited too long: the plugin's start"
+        );
+        assert!(
+            self.plugin.inner.here().is_some(),
+            "the copy's channel is read"
+        );
     }
 
     fn wait_until(&self, what: &str, done: impl Fn(&Fixture) -> bool) {
@@ -191,7 +205,8 @@ impl Fixture {
     }
 
     /// The window looked at on `day`, as the window tells it (the plugins
-    /// told on a worker), until the look's job ended; then let go of.
+    /// told on a worker), until the look's job ended: the one look under
+    /// way, the plugin's start being over (`started`); then let go of.
     fn look_on(&self, day: i64) {
         self.day.store(day, Ordering::SeqCst);
         let looks = self.plugin.inner.run.lock().looks;
@@ -755,9 +770,7 @@ fn what_is_new_is_said_once_after_an_update() {
     f.plugin.on_disable(&f.app);
     f.app.unregister_owner(crate::ID);
     f.plugin.register(&f.app);
-    f.wait_until("the copy's channel is read", |f| {
-        f.plugin.inner.here().is_some()
-    });
+    f.started();
     f.look_on(20_001);
     let said = f.said();
     assert_eq!(said.len(), 1);
@@ -780,9 +793,7 @@ fn what_is_new_is_said_once_after_an_update() {
     f.plugin.on_disable(&f.app);
     f.app.unregister_owner(crate::ID);
     f.plugin.register(&f.app);
-    f.wait_until("the copy's channel is read", |f| {
-        f.plugin.inner.here().is_some()
-    });
+    f.started();
     f.look_on(20_002);
     assert!(f.said().is_empty());
     assert_eq!(f.kept().highest_run.as_deref(), Some("0.5.1"));
@@ -900,9 +911,7 @@ fn turned_off_during_a_check_nothing_of_it_stays() {
         assert!(!f.app.commands.contains("updates.check"));
         assert!(f.app.settings.spec(TELL).is_none());
         assert!(f.app.plugins.set_enabled(crate::ID, true, &f.app));
-        f.wait_until("the copy's channel is read", |f| {
-            f.plugin.inner.here().is_some()
-        });
+        f.started();
         drop(held);
         earlier.expect("a check under way").join().unwrap();
     };
