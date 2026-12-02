@@ -760,7 +760,8 @@ fn looks_private(
 /// once (`marks`, never held while reading). An automount point holds
 /// only what it mounts: nothing in it is ever looked up, which would ask
 /// for a machine of that name (`/net/.private`). A marker that cannot be
-/// looked up for another reason than its absence is taken as there.
+/// looked up for another reason than its absence is taken as there; a
+/// name the system refuses ([`names_nothing`]) is absent.
 fn marked(
     privacy: &Privacy,
     marks: &Mutex<HashMap<PathBuf, bool>>,
@@ -782,10 +783,9 @@ fn marked(
             }
             match std::fs::symlink_metadata(file) {
                 Ok(_) => true,
-                Err(error) => !matches!(
-                    error.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                ),
+                Err(error) => {
+                    !(names_nothing(&error) || error.kind() == std::io::ErrorKind::NotADirectory)
+                }
             }
         }) || (rule.has_beside()
             && here.holds(folder, Path::new(LOCAL_ROOT))
@@ -849,9 +849,7 @@ fn resolved_name(path: &Path) -> std::io::Result<PathBuf> {
                 return Ok(resolved);
             }
             Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound
-                    || std::fs::symlink_metadata(ancestor).is_ok()
-                {
+                if !names_nothing(&error) || std::fs::symlink_metadata(ancestor).is_ok() {
                     return Err(error);
                 }
                 let Some(name) = ancestor.file_name() else {
@@ -865,6 +863,18 @@ fn resolved_name(path: &Path) -> std::io::Result<PathBuf> {
             }
         }
     }
+}
+
+/// Whether a lookup's `error` says its path names nothing: none is there,
+/// or the system refuses the name (a text's words taken for a path,
+/// `C:\notes\a”: it is taken`, whose `:` Windows refuses; a name too
+/// long). Nothing is read through it; the folders above it are what is
+/// looked at.
+fn names_nothing(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+    )
 }
 
 /// A path written as its bytes (`{"bytes": [..]}`, `os_path::PathArg`).
@@ -1050,13 +1060,17 @@ mod tests {
     #[test]
     fn a_path_that_would_reach_another_machine_is_not_read() {
         let tmp = tempfile::tempdir().unwrap();
-        let net = tmp.path().join("net");
+        // Resolved, as a mount table says a point: a runner's temporary
+        // folder is written short (`C:\Users\RUNNER~1`), which the
+        // point resolved would not be under.
+        let base = crate::os_path::canonical(tmp.path()).unwrap();
+        let net = base.join("net");
         let file = net.join("host").join("export").join("it's a note");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "public, were it read").unwrap();
-        let local = tmp.path().join("local note");
+        let local = base.join("local note");
         std::fs::write(&local, "public").unwrap();
-        let privacy = private_to(vec![tmp.path().join("keys")], true);
+        let privacy = private_to(vec![base.join("keys")], true);
         let here = || Here::with_automounts([net.clone()]);
         let mut check = privacy.checker_in(here());
         assert!(check.reaches_elsewhere(&file));
@@ -1106,6 +1120,14 @@ mod tests {
         assert_eq!(check.redact(json!(error)), json!(WITHHELD));
         let public = format!("cannot copy “{}”: it is taken", open.join("a").display());
         assert_eq!(check.redact(json!(public.clone())), json!(public));
+        // What the text's words make of a path the system refuses (on
+        // Windows, `a”: it is taken`; everywhere, a name too long) names
+        // nothing, and hides nothing it is written beside.
+        let long = format!(
+            "cannot copy “{}”: it is taken",
+            open.join("n".repeat(300)).display()
+        );
+        assert_eq!(check.redact(json!(long.clone())), json!(long));
         assert!(check.admits(&note).is_err() && check.admits(&open).is_ok());
         // Below an automount point, however it is written.
         let around = tmp.path().join("open notes/../net/host/share");
