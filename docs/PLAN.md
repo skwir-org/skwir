@@ -2149,6 +2149,55 @@ in print (macOS and Windows); Windows' `op::made`, clashes, a login
 unit's command, an XMP sidecar, the contents index; the scheduler's
 held lane once under a full run's load here (passes alone).
 
+**The fourth run** (2026-12-02, run 46862985126, on those fixes): the
+Linux packages, the readers and the Mac's reveals pass; macOS 22 of
+4,132 failed (27 before), Windows 9 of 3,737 (12), Linux 4 of 4,782
+(20). Fixed since, to see at the next run:
+- **Windows' undo of a replace brought back the wrong file**: the shell
+  says not which Recycle Bin item a trashing made, so the undo took
+  what was trashed last from the path, which is what replaced it,
+  trashed by the same undo a moment before. The trashing now holds the
+  file open across the shell's move and names the item's record (`$I`)
+  where it went, as Linux's names its `.trashinfo` (`sys::trash_item`);
+- **Windows withheld a whole message naming a public path**: in
+  `cannot copy “C:\…\a”: it is taken`, the words after the quote
+  taken for a path (`a”: it is taken`) are a name Windows refuses, and
+  a marker that could not be looked up counted as there. A name the
+  system refuses names nothing (`permissions::names_nothing`; a name
+  too long, its test everywhere);
+- **a Mac's copy that keeps attributes failed on a file only read**:
+  APFS's clone keeps its attributes and mode, and writing them again
+  was refused; what the copy holds already, the same, is not written
+  again (`transfer_attributes`);
+- the print worker's fallback tests took `fc-match`'s nearest face for
+  `:lang=ja`, the runner's `DejaVu` Sans: they ask for a font holding
+  the characters (`fc-list :charset=`), skipped where none;
+- the print dialog's hung folders were in the machine's lane in their
+  test, where the newest job runs first and five hung ones held a
+  runner's two or three workers: in their server's lane, as
+  `fs::reach` gives a remote's (`asked_together` takes the lane);
+- tests: a time given to a file opened to write (Windows asks it,
+  `op::made`); a stand-in automount point resolved, as a mount table
+  says one (`RUNNER~1`, `/private/var`); the contents index's results
+  compared as paths; the systemd unit's words where units are made
+  (Unix: Windows' `PATH` finds Git's `mkdir`); an XMP sidecar's rule
+  asked anew after a coarse clock's tick (Windows' 15 ms); the tags
+  count's incremental reads asserted where change times tell (a Mac's
+  are not taken to, `trusted`, and every folder is read whole); the
+  Folders pane's restored tree waited for as drawn; the Trash's
+  printed listing not on macOS, whose trash is not listed yet;
+  `a11y-check` says the window's and the buses' logs when the window
+  never comes on the bus (the runner's are lost with it).
+
+Left: Usage's order and the notices, as above; **the benchmark's
+budgets on a runner** (the reference machine's: `flat100k.stream_complete`
+101.8 ms of 100, `images10k.stat_parallel` and the thumbnails' four on
+a shared runner), which a runner can only report; the accessibility
+check's window on the runner (its logs said next run); macOS's watches
+(Usage's 8, a tag's place, a name following its tags, the remote's
+sources, skwird's drive questions), a large action widened (executor),
+plocate's test (its one hit not listed).
+
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
 `release-check` runs every crate's tests under Wine (ADR-053 amended).

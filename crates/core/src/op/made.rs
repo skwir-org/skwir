@@ -293,6 +293,17 @@ mod tests {
         std::fs::metadata(path).unwrap().modified().unwrap()
     }
 
+    /// `path` given the time `modified`: opened to write, as Windows asks
+    /// of what changes a file's times.
+    fn dated(path: &Path, modified: SystemTime) {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    }
+
     #[test]
     fn the_items_held_the_same_are_told_all_the_way_down() {
         let tmp = tempfile::tempdir().unwrap();
@@ -319,10 +330,7 @@ mod tests {
 
         // Whole, and nothing else: the same.
         written(&root.join("album/2026/day two.txt"), "second");
-        std::fs::File::open(root.join("album/2026/day two.txt"))
-            .unwrap()
-            .set_modified(kept)
-            .unwrap();
+        dated(&root.join("album/2026/day two.txt"), kept);
         let whole = tree.below(Path::new("album")).unwrap();
         assert!(whole.held_at(&root.join("album"), &cancel));
         // Something else in it: not.
@@ -351,10 +359,7 @@ mod tests {
         let made = written(&root.join("a/one.txt"), "one");
         // Not linked: a file of its own, of its first's size and time.
         written(&root.join("b/two.txt"), "one");
-        std::fs::File::open(root.join("b/two.txt"))
-            .unwrap()
-            .set_modified(made)
-            .unwrap();
+        dated(&root.join("b/two.txt"), made);
         let tree = MadeTree::new(BTreeMap::from([
             (PathBuf::new(), MadeItem::Folder),
             ("a/one.txt".into(), file(3, made)),

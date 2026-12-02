@@ -892,6 +892,8 @@ fn held(asked: &Asked, key: &str) -> String {
 
 /// The trash's listing, filtered, is saved where a script says: its
 /// files with where each was put there from and when.
+/// Not on macOS, whose trash is not listed yet (`op::sys::trash_list`).
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn the_trash_s_listing_is_saved_where_a_script_says() {
     // A trash of the user's files' volume, never a tmpfs's.

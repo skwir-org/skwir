@@ -30,6 +30,33 @@ fn matched(pattern: &str) -> Option<Face> {
     (path.is_file() && known.iter().any(|k| name.contains(k))).then_some(Face { path, index })
 }
 
+/// A face holding every character of `text`, as fontconfig lists them:
+/// none where the machine has no such font, where `fc-match` would give
+/// the face nearest the pattern (a runner's `DejaVu` Sans for `:lang=ja`).
+fn holding(text: &str) -> Option<Face> {
+    let charset: Vec<String> = text
+        .chars()
+        .map(|c| format!("{:x}", u32::from(c)))
+        .collect();
+    let output = Command::new("fc-list")
+        .args(["-f", "%{file}\t%{index}\n"])
+        .arg(format!(":charset={}", charset.join(" ")))
+        .output()
+        .ok()?;
+    let listed = String::from_utf8(output.stdout).ok()?;
+    let mut faces: Vec<(PathBuf, u32)> = listed
+        .lines()
+        .filter_map(|line| {
+            let (path, index) = line.split_once('\t')?;
+            Some((PathBuf::from(path), index.parse().ok()?))
+        })
+        .filter(|(path, _)| path.is_file())
+        .collect();
+    faces.sort();
+    let (path, index) = faces.into_iter().next()?;
+    Some(Face { path, index })
+}
+
 fn fonts() -> Option<Fonts> {
     let family = |generic: &str| Family {
         regular: matched(generic),
@@ -942,8 +969,8 @@ fn a_specimen_writes_the_sample_in_its_face_at_each_size() {
 #[test]
 fn a_character_no_role_font_has_is_found_in_the_fallback_folders() {
     let Some(fonts) = fonts() else { return };
-    let Some(cjk) = matched(":lang=ja") else {
-        eprintln!("no Noto CJK font found by fc-match: not tried");
+    let Some(cjk) = holding("漢字") else {
+        eprintln!("no font holding 漢字 listed by fontconfig: not tried");
         return;
     };
     let dir = scratch();
@@ -963,8 +990,8 @@ fn a_character_no_role_font_has_is_found_in_the_fallback_folders() {
 #[test]
 fn a_drawing_s_text_no_role_font_has_is_found_in_the_fallback_folders() {
     let Some(fonts) = fonts() else { return };
-    let Some(cjk) = matched(":lang=ja") else {
-        eprintln!("no Noto CJK font found by fc-match: not tried");
+    let Some(cjk) = holding("漢字") else {
+        eprintln!("no font holding 漢字 listed by fontconfig: not tried");
         return;
     };
     let dir = scratch();

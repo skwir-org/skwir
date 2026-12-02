@@ -256,6 +256,10 @@ fn adobe_s_sidecar_is_a_file_s_while_its_stem_is_its_alone() {
     assert!(rule.claims(OsStr::new("it's a.xmp")) && rule.claims(OsStr::new("it's a.raw.xmp")));
     assert!(!rule.claims(OsStr::new("it's a.raw")));
     std::fs::write(dir.join("it's a.jpg"), b"").unwrap();
+    // Asked anew: a rule trusts a folder's names a moment while its time
+    // is unchanged, and a coarse clock (Windows', some 15 ms) gives the
+    // picture the tick the folder was read in.
+    let rule = XmpCompanion::default();
     assert!(!rule.follows(&raw, 1), "the picture shares its stem");
     assert!(rule.follows(&raw, 0), "`x.raw.xmp` says its file");
 }

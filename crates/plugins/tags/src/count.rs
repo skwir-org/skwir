@@ -812,7 +812,11 @@ mod tests {
         .unwrap()
         .unwrap()
         .2;
-        assert_eq!(counted.read, 1, "built/z.o: {counted:?}");
+        // Where change times tell: a Mac's are not taken to (`trusted`),
+        // and every folder is read whole at each check.
+        if skwir_platform::filesystem::change_times_tell(&root) {
+            assert_eq!(counted.read, 1, "built/z.o: {counted:?}");
+        }
         assert!(!index.is_cache(&root.join("built")));
         assert_eq!(index.files_under(&root, None).len(), 5);
 
@@ -863,6 +867,16 @@ mod tests {
         // Nothing stored without a cache: the folders seen are handed back.
         let known: std::collections::HashSet<u64> = dirs.iter().copied().collect();
 
+        // What a check reads, where change times tell: a Mac's are not
+        // taken to (`trusted`), and every folder is read whole at each
+        // check, what it finds the same.
+        let tells = skwir_platform::filesystem::change_times_tell(&root);
+        let read = |counted: &super::Counted, expected: usize, what: &str| {
+            if tells {
+                assert_eq!(counted.read, expected, "{what}: {counted:?}");
+            }
+        };
+
         // Nothing changed since: nothing is read.
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
         let check = |index: &Arc<crate::index::TagIndex>| {
@@ -878,7 +892,7 @@ mod tests {
             .unwrap()
             .2
         };
-        assert_eq!(check(&index).read, 0);
+        read(&check(&index), 0, "nothing");
 
         // A folder moved in keeps its times: it is read whole. A file
         // removed is forgotten.
@@ -886,8 +900,7 @@ mod tests {
         tag(&tmp.path().join("outside/deep/d"), "deep");
         std::fs::rename(tmp.path().join("outside/deep"), root.join("deep")).unwrap();
         std::fs::remove_file(root.join("sub/c")).unwrap();
-        let counted = check(&index);
-        assert_eq!(counted.read, 1, "deep/d only: {counted:?}");
+        read(&check(&index), 1, "deep/d only");
         assert_eq!(tally(&index), owned(&[("deep", 1), ("work", 1)]));
 
         // A file tagged by another application after the count began is
@@ -906,7 +919,7 @@ mod tests {
         .unwrap()
         .unwrap()
         .2;
-        assert_eq!(counted.read, 2, "b, and deep/d, still a folder not seen");
+        read(&counted, 2, "b, and deep/d, still a folder not seen");
         assert_eq!(
             tally(&index),
             owned(&[("deep", 1), ("new", 1), ("work", 1)])

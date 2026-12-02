@@ -705,7 +705,14 @@ fn offers(
     let (opens, recent) = dialog::kept_folders(app, last);
     let mut asked: Vec<PathBuf> = opens.iter().cloned().collect();
     asked.extend(recent.iter().cloned());
-    let mut answers = asked_together(app, &asked, cancel, holds_a_folder).into_iter();
+    let mut answers = asked_together(
+        app,
+        &asked,
+        cancel,
+        skwir_core::fs::reach::lane,
+        holds_a_folder,
+    )
+    .into_iter();
     let mut there = |_: &PathBuf| answers.next() != Some(Some(false));
     let opens = opens.filter(&mut there);
     let recent: Vec<PathBuf> = recent.into_iter().filter(&mut there).collect();
@@ -910,12 +917,14 @@ fn holds_a_folder(path: &Path) -> bool {
 
 /// What `work` tells of each of `paths`, all asked at once and waited for
 /// together, `COUNTING` at most in all: those on one server wait for each
-/// other in its lane, never the dialog for each in turn. `None` where it
-/// was not told in time. In the order of `paths`.
+/// other in its lane (`lane_of`, `fs::reach::lane`), never the dialog for
+/// each in turn. `None` where it was not told in time. In the order of
+/// `paths`.
 fn asked_together(
     app: &App,
     paths: &[PathBuf],
     cancel: &CancelToken,
+    lane_of: impl Fn(&Path) -> Lane,
     work: impl Fn(&Path) -> bool + Clone + Send + 'static,
 ) -> Vec<Option<bool>> {
     let (said, heard) = std::sync::mpsc::channel();
@@ -923,7 +932,7 @@ fn asked_together(
     for (at, path) in paths.iter().enumerate() {
         let (said, asked, work) = (said.clone(), path.clone(), work.clone());
         app.scheduler.spawn_in(
-            skwir_core::fs::reach::lane(path),
+            lane_of(path),
             Priority::Normal,
             "print-folder",
             working.clone(),
@@ -2488,7 +2497,9 @@ mod tests {
 
     /// Remembered folders on a server that stopped answering cost the
     /// dialog one wait, however many they are; the others are told, each
-    /// in its place.
+    /// in its place. The server's in its lane, as `fs::reach` gives a
+    /// remote's: in the machine's, they would hold a runner's two or three
+    /// workers before this machine's folders had their turn.
     #[test]
     fn folders_that_do_not_answer_cost_one_wait_together() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2501,8 +2512,16 @@ mod tests {
         let release = CancelToken::new();
         let released = release.clone();
         let started = std::time::Instant::now();
-        let answers = asked_together(&app, &asked, &CancelToken::new(), move |path| {
-            while path.to_string_lossy().contains("hung") && !released.is_cancelled() {
+        let hung_at = |path: &Path| path.to_string_lossy().contains("hung");
+        let lane_of = move |path: &Path| {
+            if hung_at(path) {
+                Lane::keyed(1)
+            } else {
+                Lane::SHARED
+            }
+        };
+        let answers = asked_together(&app, &asked, &CancelToken::new(), lane_of, move |path| {
+            while hung_at(path) && !released.is_cancelled() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             path.ends_with("a folder")

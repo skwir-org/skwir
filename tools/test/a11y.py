@@ -111,7 +111,13 @@ class Window:
         os.environ.pop("AT_SPI_BUS_ADDRESS", None)
         Atspi.init()
         if not until(lambda: self.find_app() is not None, 60):
-            fail(f"the window never came on the bus; see {self.root / 'skwir.log'}")
+            # Said here: a runner's folders go with it.
+            said = {log: (self.root / log).read_text(errors="replace").strip()
+                    for log in ("skwir.log", "atspi.log", "registryd.log")
+                    if (self.root / log).exists()}
+            fail("the window never came on the bus; what was said:\n"
+                 + "\n".join(f"--- {log}\n{text[-3000:] or 'nothing'}"
+                              for log, text in said.items()))
 
     def start_display(self):
         """A display of its own, from :90 up, never one the desktop may use."""

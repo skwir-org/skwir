@@ -26526,3 +26526,60 @@ of 4,133 (97 before), Windows 12 of 3,738 (96), Linux every test run,
   once under load and passed five times alone); the crates touched with
   no data folder holding a database, the print worker's included (2,171
   passed); the HTTP test with its feature; the two arriving metrics.
+
+## 2026-12-02: the full workflow's fourth run, and what it showed
+
+Run 46862985126 (on c2c43517, pushed by the user to a branch of its own,
+the first one deleted): the Linux packages, the readers and the Mac's
+reveals pass; macOS 22 failures of 4,132 (27 before), Windows 9 of 3,737
+(12), Linux 4 of 4,782 (20). `lint` fails on the notices alone (the
+order a filesystem lists merman's licence files), `window` on
+`a11y-check` (the window never came on the bus) and `bench-check` (five
+budgets on a shared runner).
+
+- **Windows' undo of a replace**: the Recycle Bin item a trashing made
+  was not known (the `trash` crate says it not), so the undo restored
+  what was trashed last from the path: in a replace undone, what
+  replaced it, trashed by the undo a moment before (the clashes test:
+  `b.txt` came back "mine"). `sys::trash_item` holds the file open
+  across the shell's move (`fs::win::open`, shared for deletion) and
+  names the record (`$I`) of where it went (`fs::win::path_now`), as
+  Linux names its `.trashinfo`; where it cannot, the undo does as
+  before. Compiled for Windows here; the runner's clashes test is its
+  check (Wine's shell trashes nothing).
+- **A message naming a public path withheld on Windows**: the words a
+  path is cut from in a text (`a”: it is taken`) make a name Windows
+  refuses, whose marker lookup failed for another reason than absence,
+  which counted as a marker. `permissions::names_nothing`: absent, or a
+  name the system refuses (`InvalidFilename`: a `:` on Windows, a name
+  too long anywhere, which the test writes).
+- **A Mac's copy keeping attributes, of a file only read**: `clonefile`
+  keeps attributes and mode, and `transfer_attributes` wrote them again
+  onto a file of mode 444. What the copy holds already, the same, is not
+  written (one listing of its attributes).
+- **The print worker's fallback fonts**: `fc-match :lang=ja` gives the
+  nearest face, on the runner `DejaVu` Sans, which holds neither
+  character (its PDF read back "Kanji: 字 and more"). The tests ask
+  `fc-list :charset=6f22 5b57` and are skipped where nothing holds them;
+  checked with Ubuntu noble's `fonts-noto-cjk` (pass) and `DejaVu` Sans
+  alone (skipped; the old guard reproduced the runner's text).
+- **The print dialog's hung folders**: in the machine's lane, where the
+  newest job runs first, five hung ones held all of a runner's two or
+  three workers before "no folder" had its turn; `asked_together` takes
+  the lane, and the test puts them in their server's, as `fs::reach`
+  does (passed three times each on two, three and four CPUs, `taskset`).
+- **Tests**: `op::made` opens a file to write to give it a time;
+  `permissions`' stand-in automount point is resolved first; the
+  contents index compares paths; the systemd unit's words are Unix's;
+  an XMP rule is asked anew past a coarse clock's tick; the tags count
+  asserts what a check reads where change times tell; the Folders pane's
+  restored tree is waited for as drawn; the Trash's printed listing is
+  not tried on macOS; `a11y-check` prints the window's and the buses'
+  logs.
+- **Left**, in PLAN: Usage's order, the notices, the bench's budgets on
+  a runner (which can only report them), the accessibility check's
+  window, macOS's watches, the executor's widened action, plocate's test.
+- **Checked**: rustfmt; `just lint-all` (clippy for Linux, macOS and
+  Windows), `check-cross` again after the trash change; the tests of
+  core, print, the print worker, XMP, tags and remote (1,543 passed) and
+  the binary's copy, contents index and print tests (19).
