@@ -2219,6 +2219,16 @@ screen reader's flag stayed down. Fixed since, to see at the next run:
   flag itself, its settings' schema out of reach), passed as the runner
   is (the dev shell's data folders alone) and as here.
 
+**The sixth run** (2026-12-02, run 46904021477, on those fixes): what
+the fifth left is seen fixed. `a11y-check` and the smoke pass, the bench
+says three metrics over their budgets and fails nothing, the notices are
+current, Windows' job passes whole. Linux 2 failures of 4,782: Usage's
+order, and the tests' trash pruned (`test_folders`), whose setup asked
+`tools/test/types.sh` from the test's own folder, where it names nothing
+(fixed since: both scripts find the tree by their own path). The Mac's
+job had no runner again (`macos-latest`, macOS 26 on arm64), while the
+reveals' job, on `macos-15`, had one both times.
+
 Left: **Usage's order**, its design proposed (exact shortlists, the rule
 applied to the final counts); the Mac's job to run again; its failures
 of the fourth run, as above.

@@ -55,7 +55,8 @@ mkdir -p "$root/config/rclone" "$root/config/aws"
 # A type database (ADR-037) where the machine has none: the one vendored,
 # compiled once a release (tools/test/types.sh), put after the system's
 # folders. Windows' runner names its own (full.yml).
-types=$(sh tools/test/types.sh "$root")
+# Named beside this script: a test runs it from its own folder.
+types=$(sh "$(dirname "$0")/types.sh" "$root")
 {
     [ -z "$bus" ] || echo "DBUS_SESSION_BUS_ADDRESS=$bus"
     echo "XDG_DATA_HOME=$root/data"

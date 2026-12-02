@@ -26625,3 +26625,32 @@ recommended, Usage's order to discuss.
   current); the package tools' 66 tests; `a11y-check` passed with the
   dev shell's data folders alone and as here (release build of HEAD and
   these changes).
+
+## 2026-12-02: the full workflow's sixth run; the tests' setup from any folder
+
+Run 46904021477 (on 2a53ef4b, `check/ci-fixes-4`).
+
+- **Seen fixed**: `a11y-check` and the smoke passed on the runner; the
+  bench (`--report`) said three metrics over their budgets and failed
+  nothing (`flat100k.stat_parallel_us` 60,423 µs of 40,000,
+  `images10k.thumbs_cold_per_image_us` 309 of 250,
+  `thumbs_warm_per_drawing_us` 108 of 100); `notices-check` found the 14
+  notices current; Windows' job passed whole. Whether the launcher's
+  dconf was `a11y-check`'s cause stays unknown: the settings in memory
+  and the type database came together.
+- **The tests' trash pruned** (`crates/skwir/tests/test_folders.rs`)
+  failed: the test runs `isolate-xdg.sh` from `crates/skwir`, where its
+  `sh tools/test/types.sh` named nothing ("No such file or directory")
+  and `set -e` ended the script; `types.sh` read `vendor/shared-mime-info`
+  the same way. Both now find the tree by their own path (`$0`, `CDPATH`
+  cleared so `cd` prints nothing). Checked: the test passes; the setup
+  run from `crates/skwir` with `XDG_DATA_DIRS=/nonexistent` and
+  `CDPATH=/` exits 0, writes nothing on stderr and names the vendored
+  database it compiled (2.5.1).
+- **Usage's order**: the one other failure, as in the fifth run (8
+  others where the test expects 17); to discuss.
+- **The Mac's job** (`macos-latest`, macOS 26 on arm64 in the fourth
+  run) had no runner in the fifth run nor the sixth: "The job was not
+  acquired by Runner of type hosted even after multiple attempts", and
+  a notice of capacity on macOS arm64. The reveals' job, on `macos-15`,
+  had one both times.
