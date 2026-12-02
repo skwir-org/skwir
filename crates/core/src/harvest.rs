@@ -1297,16 +1297,12 @@ mod tests {
         let summary = run(&f, &h, &Always);
         assert!(summary.whole);
         let texts = kept.texts.lock().clone();
-        let names: Vec<String> = texts
+        let names: Vec<&Path> = texts
             .keys()
-            .map(|p| {
-                p.strip_prefix(&f.root)
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|p| p.strip_prefix(&f.root).unwrap())
             .collect();
-        assert_eq!(names, [NOTES, "sub/deeper/plan.md"]);
+        // As paths: Windows writes `sub\deeper`.
+        assert_eq!(names, [Path::new(NOTES), Path::new("sub/deeper/plan.md")]);
         assert_eq!(texts[&f.root.join("sub/deeper/plan.md")], "the plan");
         let status = h.status(&f.root);
         assert!(matches!(status.proof, Proof::Checked { .. }), "{status:?}");

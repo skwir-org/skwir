@@ -140,8 +140,11 @@ class Window:
         registry, and the flag a screen reader raises when it starts."""
         socket = self.runtime / "bus"
         self.bus = f"unix:path={socket}"
-        self.spawn([f"{self.args.dbus}/bin/dbus-daemon", "--session", "--nofork",
-                    f"--address={self.bus}"], "dbus.log")
+        # Its own package's configuration: the default is the system's
+        # /etc/dbus-1/session.conf, which a CI runner has not.
+        self.spawn([f"{self.args.dbus}/bin/dbus-daemon",
+                    f"--config-file={self.args.dbus}/share/dbus-1/session.conf",
+                    "--nofork", f"--address={self.bus}"], "dbus.log")
         if not until(socket.exists, 10):
             # What the daemon said: on a CI runner, the only word of why.
             said = (self.root / "dbus.log").read_text(errors="replace").strip()

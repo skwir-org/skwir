@@ -389,7 +389,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_view_of_tiles_travels_at_once_on_one_connection() {
-        let delay = Duration::from_millis(150);
+        // Long beside a connection's own start (TLS took 0.5 s on Windows'
+        // runner): what is measured is how many delays the tiles wait.
+        let delay = Duration::from_millis(400);
         let (address, connections, h2) = server(delay).await;
         let http = Arc::new(client());
         let started = std::time::Instant::now();

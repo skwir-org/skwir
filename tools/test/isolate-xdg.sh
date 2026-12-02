@@ -55,10 +55,12 @@ mkdir -p "$root/config/rclone" "$root/config/aws"
 # A type database (ADR-037) where the machine has none: a CI runner, whose
 # dev shell keeps only its own data folders, or a Mac without Homebrew's.
 # The one vendored, which the macOS and Windows packages carry, compiled
-# once a release where `update-mime-database` is (the dev shell; a Mac's
-# `brew install shared-mime-info`) and put after the system's folders.
-# Where a data folder holds one, nothing changes: the tests type files as
-# that system does. Windows' runner names its own (full.yml).
+# whole as a desktop has it (its types' names too, which the packages
+# leave out) once a release where `update-mime-database` is (the dev
+# shell; a Mac's `brew install shared-mime-info`), and put after the
+# system's folders. Where a data folder holds one, nothing changes: the
+# tests type files as that system does. Windows' runner names its own
+# (full.yml).
 types=""
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*) ;;
@@ -72,11 +74,13 @@ MINGW* | MSYS* | CYGWIN*) ;;
     IFS=$old_ifs
     version=$(cat vendor/shared-mime-info/VERSION 2>/dev/null || true)
     if ! $has_types && [ -n "$version" ]; then
-        types="$root/types-$version"
+        types="$root/types-$version-whole"
         if [ ! -f "$types/mime/globs2" ] && command -v update-mime-database >/dev/null 2>&1; then
             # Made aside and moved in whole: runs at once make it once.
             made="$types.$$"
-            if tools/package/mime-database.sh "$made/mime" >/dev/null 2>&1; then
+            mkdir -p "$made/mime/packages"
+            cp vendor/shared-mime-info/freedesktop.org.xml.in "$made/mime/packages/freedesktop.org.xml"
+            if XDG_DATA_DIRS="$made" update-mime-database "$made/mime" >/dev/null 2>&1; then
                 mv "$made" "$types" 2>/dev/null || rm -rf "$made"
             else
                 rm -rf "$made"

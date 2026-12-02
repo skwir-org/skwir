@@ -83,9 +83,10 @@ fn build(app: &App, root: &Path) {
 #[test]
 fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     let tmp = tempfile::tempdir().unwrap();
-    // The real path: the harvest records it as the index knows it.
-    // Windows refuses `"` in a name: there typographic quotes.
-    let root = std::fs::canonicalize(tmp.path())
+    // The real path: the harvest records it as the index knows it, as
+    // skwir resolves one (no `\\?\` on Windows). Windows refuses `"` in a
+    // name: there typographic quotes.
+    let root = skwir_core::os_path::canonical(tmp.path())
         .unwrap()
         .join(if cfg!(windows) {
             "l'été “documents”"

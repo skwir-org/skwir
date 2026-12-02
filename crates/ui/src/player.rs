@@ -3005,7 +3005,11 @@ mod tests {
 
     /// What the pin plays is a film by the type its bytes say where the
     /// name does not settle it: an `.ogg` holding Theora is a film, one
-    /// holding Vorbis music, a link typed as what it leads to.
+    /// holding Vorbis music, a link typed as what it leads to. The free
+    /// desktops' reading (ADR-035): a Mac's and Windows' own types say an
+    /// `.ogg` is audio, which comes first there (ADR-037), as Xiph names a
+    /// film `.ogv`.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_film_is_told_by_its_bytes_where_its_name_is_ambiguous() {
         let dir = tempfile::tempdir().unwrap();

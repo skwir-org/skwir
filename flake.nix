@@ -148,6 +148,7 @@
           vulkan-tools # vulkaninfo for the toolkit spike
           pandoc # Office documents read as text, without LibreOffice
           djvulibre # the DjVu checks' fixtures (cjb2, c44, djvused, djvm)
+          poppler-utils # pdftotext: the print checks read back the PDFs they make
           ffmpeg # the media and preview checks' clips (H.264, VP9, Opus, FLAC), pinned
           zig # the C compiler of the Windows and macOS checks
           cargo-zigbuild

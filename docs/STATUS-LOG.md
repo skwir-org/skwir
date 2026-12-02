@@ -26483,3 +26483,46 @@ on this machine; the runners say at the next run.
   tests; the setup script with no database anywhere (compiled, then the
   DjVu and type tests passing). Not run: the native jobs, Wine, the
   containers' changes.
+
+## 2026-12-02: the full workflow's third run, and what it showed
+
+Run 46779372434 (on eb3fa4f6, pushed by the user to a branch of its own):
+the Ubuntu package and both AppImage containers pass; macOS 27 failures
+of 4,133 (97 before), Windows 12 of 3,738 (96), Linux every test run,
+20 of 4,782; `bench-check` ran and panicked; `a11y-check` and
+`notices-check` said why they fail.
+
+- **5A's regression**: `uttype::canonical` named a type with no MIME
+  name by its identifier, and `application/octet-stream` is declared as
+  `public.data`: every lineage on a Mac lost it (open-with's ranking,
+  the default for any stream of bytes). Only `package_type` names by
+  identifier now; `canonical` gives a MIME name or nothing, a test
+  saying so for `application/octet-stream`.
+- **The tests' database compiled whole** (`isolate-xdg.sh` runs
+  `update-mime-database` itself; `types-<version>-whole`), its types'
+  names too: the packages' leaves them out, and open-with's and the type
+  groups' tests read them.
+- **A spooled file held open** (`handover::linux::Spool`, `O_PATH`):
+  compared by device and inode alone, a file made under its name once
+  it went took its freed inode on ext4 and was removed.
+- **The bench**: `arriving_likes` copies shown entries alone (the tree's
+  hidden marker, listed first by ext4, made a copy no pane shows).
+- **`a11y-check`** starts its bus with dbus's `share/dbus-1/session.conf`.
+- **The dev shell** carries `poppler-utils` (`pdftotext`).
+- **Tests**: icon lookups in a theme of their own; the terminal types at
+  the prompt and waits for the shell to have moved; macOS's
+  "application"; `/private/var` (custom actions' working folder);
+  paths as paths (harvest); `os_path::canonical` for the contents
+  index's root; 400 ms of server delay for the HTTP tiles; the Theora
+  test on Linux alone.
+- **Found, left**: Usage's final breakdown depends on the order
+  subfolders end (`replace_pending` folds with partial counts); the
+  notices depend on the order a filesystem lists a crate's licence files
+  (merman's crates carry their own and their ported code's, both owed);
+  in PLAN with the rest.
+- **Checked**: rustfmt; clippy on the default members, and for macOS and
+  Windows on core, the platform, custom actions and the terminal; every
+  default member's tests (4,726 passed, the scheduler's held lane failed
+  once under load and passed five times alone); the crates touched with
+  no data folder holding a database, the print worker's included (2,171
+  passed); the HTTP test with its feature; the two arriving metrics.

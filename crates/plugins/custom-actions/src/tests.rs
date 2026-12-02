@@ -272,9 +272,14 @@ fn an_action_gives_each_name_whole_and_says_what_it_cannot_take() {
 
     std::fs::remove_file(&record_path).unwrap();
     run("b2", &[]).unwrap();
+    // The folder given, then the one it runs in, as the program finds
+    // itself there (a Mac's `/private/var`).
+    let recorded = wait_for(&record_path);
+    assert_eq!(recorded.len(), 2, "{recorded:?}");
+    assert_eq!(recorded[0], dir.to_string_lossy());
     assert_eq!(
-        wait_for(&record_path),
-        [dir.to_string_lossy(), dir.to_string_lossy()]
+        std::fs::canonicalize(&recorded[1]).unwrap(),
+        std::fs::canonicalize(&dir).unwrap()
     );
 
     let error = run("a1", &[dir.join("sub")]).unwrap_err();

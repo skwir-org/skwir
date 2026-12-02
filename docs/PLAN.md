@@ -2107,14 +2107,47 @@ next run:
   licences) out of what dpkg installs; the AppImage containers mount
   `/proc` for bubblewrap (`systempaths=unconfined`).
 
-Left to read at that run: macOS's watches (Usage's 9, tags' counts,
-notes' stores, the remote's sources, skwird's drive questions); a large
-action widened (executor); a path reaching another machine
-(permissions, macOS and Windows); the Trash's printed listing, extended
-attributes kept by a copy (macOS); Windows' `op::made` and clashes,
-a login unit's command, the updates test, the HTTP tiles' timing; why
-`a11y-check`'s bus does not start, and what `notices-check` differs by,
-on the runner.
+**The third run** (2026-12-02, run 46779372434, on those fixes): the
+Ubuntu package and both AppImage containers pass; macOS 27 of 4,133
+failed (97 before), Windows 12 of 3,738 (96), Linux's every test ran,
+20 of 4,782. Fixed since, to see at the next run:
+- the tests' database compiled whole (its types' names: open-with's 7
+  and the type groups' said "PNG", the packages' carrying none);
+- `uttype::canonical` gave `x-uti/public.data` for
+  `application/octet-stream` (5A's change, found by the Mac job): every
+  type's lineage lost what any stream of bytes is, and the hex view was
+  offered for nothing; it gives MIME names alone again;
+- a spooled file held open (`O_PATH`) while held, so a file made under
+  its name once it went is never taken for it (ext4 gives its inode to
+  the next file: removed on the runner);
+- the bench's arriving items copied the tree's hidden marker where
+  ext4 lists it first (`arriving_placed_again` panicked);
+- `a11y-check`'s bus read `/etc/dbus-1/session.conf`, which the runner
+  has not: it names dbus's own;
+- `pdftotext` in the dev shell (the print worker's checks read their
+  PDFs back with lopdf without it, no CJK and another layout);
+- icon tests with a theme of their own; the terminal's tests type at
+  the prompt (typed before it, the output follows it on its line);
+  macOS's lowercase "application"; `/private/var` again (custom
+  actions); paths compared as paths on Windows (harvest); the contents
+  index's root without `\\?\`; the HTTP tiles' delay longer than a
+  TLS start; an `.ogg`'s bytes read the free desktops' way on Linux
+  alone (a Mac's and Windows' types say audio, first there).
+
+Left: **Usage's final breakdown depends on the order subfolders end**
+(a progressive root folds with partial counts, `replace_pending`, which
+no fold undoes: 8, 16 and 17 others on three machines); **the notices
+depend on the filesystem's order** (cargo-about offline takes the first
+MIT text it lists; merman's crates carry their own and their ported
+code's, dagre's and Cytoscape's, both owed: `about.toml` should name
+them); macOS's watches (Usage's 7 more, tags' counts, the remote's
+sources, skwird's drive questions), a large action widened (executor),
+a path reaching another machine (permissions, macOS and Windows), the
+Trash's printed listing, extended attributes kept by a copy, plocate's
+test, the remote plugin turned on again, a folder that does not answer
+in print (macOS and Windows); Windows' `op::made`, clashes, a login
+unit's command, an XMP sidecar, the contents index; the scheduler's
+held lane once under a full run's load here (passes alone).
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
