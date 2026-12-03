@@ -1,0 +1,101 @@
+# Catálogo de português (Brasil) de ops-basic, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
+
+# draft
+ops_basic_clipboard_clear = Esquecer arquivos recortados ou copiados
+
+# draft
+ops_basic_clipboard_clear_description = Esvaziar a área de transferência; os arquivos recortados ficam onde estão
+
+# draft
+ops_basic_copied_into_trash = Arquivos copiados não podem ir para a Lixeira: recorte-os
+
+# draft
+ops_basic_copied_paths = { $count ->
+        [1] Caminho copiado
+        [one] { $count } caminho copiado
+       *[other] { $count } caminhos copiados
+    }
+
+# draft
+ops_basic_copy = Copiar
+
+# draft
+ops_basic_copy_description = Lembrar a seleção, ou os itens dados, para uma colagem posterior (cópia)
+
+# draft
+ops_basic_copy_paths = Copiar caminhos
+
+# draft
+ops_basic_copy_paths_description = Os caminhos selecionados, ou os dos itens dados, ou, sem seleção, o da pasta mostrada, como texto para a área de transferência, um por linha
+
+# draft
+ops_basic_cut = Recortar
+
+# draft
+ops_basic_cut_description = Lembrar a seleção, ou os itens dados, para uma colagem posterior (mover)
+
+# draft
+ops_basic_menu_copy = Copiar
+
+# draft
+ops_basic_menu_copy_path = Copiar caminho
+
+# draft
+ops_basic_menu_copy_paths = Copiar caminhos
+
+# draft
+ops_basic_menu_cut = Recortar
+
+# draft
+ops_basic_menu_delete = Excluir definitivamente
+
+# draft
+ops_basic_menu_new_file = Novo arquivo
+
+# draft
+ops_basic_menu_new_folder = Nova pasta
+
+# draft
+ops_basic_menu_open_tab = Abrir em nova aba
+
+# draft
+ops_basic_menu_open_window = Abrir em nova janela
+
+# draft
+ops_basic_menu_paste = Colar
+
+# draft
+ops_basic_menu_refresh = Atualizar
+
+# draft
+ops_basic_menu_rename = Renomear
+
+# draft
+ops_basic_menu_show_in_folder = Mostrar na pasta
+
+# draft
+ops_basic_menu_trash = Mover para a Lixeira
+
+# draft
+ops_basic_nothing_pasted_here = nada pode ser colado aqui
+
+# draft
+ops_basic_nothing_to_paste = nada para colar
+
+# draft
+ops_basic_pane_shows_nothing = o painel não mostra nada
+
+# draft
+ops_basic_paste = Colar
+
+# draft
+ops_basic_paste_description = Copiar ou mover a área de transferência para o diretório atual (plano): a do Skwir, ou os arquivos dados como `clipboard`
+
+# draft
+ops_basic_path_not_text = O caminho de { $name } não é um texto que a área de transferência possa conter
+
+# draft
+ops_basic_plugin_description = Atalhos padrão, menu de contexto e área de transferência
+
+# draft
+ops_basic_plugin_title = Operações básicas

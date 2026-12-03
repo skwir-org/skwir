@@ -1,0 +1,40 @@
+# Catálogo de português (Brasil) de thumbnails, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
+
+# draft
+thumbnails_budget = Limite de memória
+
+# draft
+thumbnails_budget_description = Miniaturas decodificadas mantidas na memória.
+
+# draft
+thumbnails_budget_description_more = Valores mais altos rolam pastas grandes de imagens com mais fluidez.
+
+# draft
+thumbnails_imagemagick = Usar o ImageMagick
+
+# draft
+thumbnails_imagemagick_description = Desenhar com o ImageMagick, quando estiver instalado, as miniaturas e pré-visualizações das imagens que nenhum gerador de miniaturas desenha.
+
+# draft
+thumbnails_imagemagick_description_more = Ele lê imagens do Photoshop e do GIMP, os arquivos raw de câmera que o Skwir não lê, HEIC e AVIF onde o worker HEIF do Skwir não está instalado, e mais, isolado dos seus arquivos e da rede.
+
+# draft
+thumbnails_none_draws = Nenhum gerador de miniaturas desenha esta imagem
+
+# draft
+thumbnails_plugin_description = Miniaturas do cache do ambiente, de um decodificador de imagens, de geradores de miniaturas instalados e do ImageMagick
+
+# draft
+thumbnails_plugin_title = Miniaturas
+
+# draft
+thumbnails_requirement_magick = Imagens que nenhum gerador de miniaturas desenha (imagens do Photoshop e do GIMP, alguns arquivos raw…)
+
+# draft
+thumbnails_requirement_sandbox = Geradores de miniaturas e ImageMagick executados isolados
+
+# draft
+thumbnails_write_cache = Compartilhar miniaturas geradas
+
+# draft
+thumbnails_write_cache_description = Guardar as miniaturas novas no cache de miniaturas do ambiente para que outros aplicativos as reutilizem.
