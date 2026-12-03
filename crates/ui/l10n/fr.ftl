@@ -1246,6 +1246,12 @@ commands_field_complete = Prendre la suggestion du champ
 commands_field_complete_description = Parmi les suggestions que fait le champ en cours de saisie à mesure que vous tapez (une variable commencée, un signe), déplacer la surbrillance de `step`, prendre celle que nomment `group` et `item`, ou celle en surbrillance : elle remplace la partie tapée (ADR-137)
 
 # draft
+commands_field_edit = Modifier le texte du champ
+
+# draft
+commands_field_edit_description = Faire au texte du champ qui a le clavier ce que fait une ligne de son menu (`edit` : undo, redo, cut, copy, paste, delete, select_all), comme ses touches le font
+
+# draft
 commands_field_reference = Ce qu’accepte le champ
 
 # draft
@@ -5062,6 +5068,27 @@ menu_copy_link = Copier l’adresse du lien
 
 # draft
 menu_copy_path = Copier le chemin
+
+# draft
+menu_field_copy = Copier
+
+# draft
+menu_field_cut = Couper
+
+# draft
+menu_field_delete = Supprimer
+
+# draft
+menu_field_paste = Coller
+
+# draft
+menu_field_redo = Rétablir
+
+# draft
+menu_field_select_all = Tout sélectionner
+
+# draft
+menu_field_undo = Annuler
 
 # draft
 menu_follow_link = Suivre le lien

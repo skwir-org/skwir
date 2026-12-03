@@ -119,6 +119,9 @@ open_with_none_opens = Aucune application n’ouvre { $kind ->
 open_with_not_a_file = { $name } n’est pas un fichier : Skwir ne l’ouvre pas
 
 # draft
+open_with_not_a_program = { $name } n’est pas un programme que vous pouvez exécuter
+
+# draft
 open_with_not_changed = L’application par défaut n’a pas été changée : { $error }
 
 # draft
@@ -142,6 +145,9 @@ open_with_now_opens = { $app } ouvre désormais { $kind ->
 
 # draft
 open_with_one_package = sélectionnez un seul paquet pour voir ce qu’il contient
+
+# draft
+open_with_one_program = Sélectionnez un seul programme à exécuter
 
 # draft
 open_with_one_type_at_a_time = Une application par défaut se choisit pour un seul type de fichier à la fois
@@ -203,6 +209,27 @@ open_with_recommended = Recommandées
 
 # draft
 open_with_related = Apparentées
+
+# draft
+open_with_run = Exécuter
+
+# draft
+open_with_run_description = Exécuter le seul programme sélectionné (un fichier que l’utilisateur peut exécuter et dont le nom dit qu’il est un programme, un script, une AppImage, ou ne dit rien de lui), dans son dossier, en arrière-plan : ce qu’il écrit ne va nulle part
+
+# draft
+open_with_run_failed = exécuter { $name } : { $error }
+
+# draft
+open_with_run_in_terminal = Exécuter dans un terminal
+
+# draft
+open_with_run_in_terminal_description = Exécuter le seul programme sélectionné, comme le fait Exécuter, dans un terminal ouvert dans son dossier, qui reste ouvert sur le shell de l’utilisateur une fois le programme terminé
+
+# draft
+open_with_run_in_terminal_menu = Exécuter dans un terminal
+
+# draft
+open_with_run_menu = Exécuter
 
 # draft
 open_with_search_applications = Rechercher des applications

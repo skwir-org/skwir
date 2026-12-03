@@ -1260,6 +1260,12 @@ commands_field_complete = Accetta ciò che offre il campo
 commands_field_complete_description = Tra ciò che il campo in cui si scrive offre man mano (un segnaposto iniziato, un segno), sposta l’evidenziazione di `step`, prende la voce indicata da `group` e `item`, oppure quella evidenziata: sostituisce la parte digitata (ADR-137)
 
 # draft
+commands_field_edit = Modifica il testo del campo
+
+# draft
+commands_field_edit_description = Fa al testo del campo che ha la tastiera ciò che fa una riga del suo menu (`edit`: undo, redo, cut, copy, paste, delete, select_all), come fanno i suoi tasti
+
+# draft
 commands_field_reference = Ciò che accetta il campo
 
 # draft
@@ -5070,6 +5076,27 @@ menu_copy_link = Copia indirizzo del collegamento
 
 # draft
 menu_copy_path = Copia percorso
+
+# draft
+menu_field_copy = Copia
+
+# draft
+menu_field_cut = Taglia
+
+# draft
+menu_field_delete = Elimina
+
+# draft
+menu_field_paste = Incolla
+
+# draft
+menu_field_redo = Ripeti
+
+# draft
+menu_field_select_all = Seleziona tutto
+
+# draft
+menu_field_undo = Annulla
 
 # draft
 menu_follow_link = Segui collegamento

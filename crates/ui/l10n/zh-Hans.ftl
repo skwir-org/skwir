@@ -1193,6 +1193,12 @@ commands_field_complete = 采用输入框的建议
 commands_field_complete_description = 在输入框随输入给出的建议中（已开始输入的占位符、符号），按 `step` 移动高亮，采用 `group` 和 `item` 指定的项或当前高亮的项：它将替换已输入的部分（ADR-137）
 
 # draft
+commands_field_edit = 编辑字段文本
+
+# draft
+commands_field_edit_description = 对拥有键盘焦点的字段文本执行其菜单中某一行的操作（`edit`：undo、redo、cut、copy、paste、delete、select_all），与按其快捷键相同
+
+# draft
 commands_field_reference = 输入框可接受的内容
 
 # draft
@@ -4869,6 +4875,27 @@ menu_copy_link = 复制链接地址
 
 # draft
 menu_copy_path = 复制路径
+
+# draft
+menu_field_copy = 复制
+
+# draft
+menu_field_cut = 剪切
+
+# draft
+menu_field_delete = 删除
+
+# draft
+menu_field_paste = 粘贴
+
+# draft
+menu_field_redo = 重做
+
+# draft
+menu_field_select_all = 全选
+
+# draft
+menu_field_undo = 撤销
 
 # draft
 menu_follow_link = 打开链接
