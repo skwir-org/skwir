@@ -26850,3 +26850,23 @@ ms only where the volume cannot say.
 - **Checked** besides: rustfmt; clippy on core, tags and Usage;
   `check-cross`; core's tests (1,171); tags' (93); skwir's
   `lens_folders`, `notes_stores`, `tags_location`, `exclusions`.
+
+## 2026-12-03: the full workflow's eleventh run, whole
+
+Run 47030929373 (on ac29864d, `check/ci-fixes-9`), started by Claude
+with the user's leave for the night: every job passed. Linux's tests
+4,785 of 4,785, the Mac's 4,137 of 4,137, Windows' 3,739 of 3,739;
+lint, the window (smoke, `a11y-check`, the bench reported), the readers,
+the reveals on macOS 15 and the seven package jobs.
+
+- **On the Mac, run for the first time**: `Dir::path_of` found a file
+  renamed by its number (`fsgetpath` on the runner's APFS), and a name
+  told renamed alone paired with where its file went
+  (`a_name_renamed_told_alone_pairs_with_where_its_file_went`); the
+  watcher's wait for a rename's partner passed there as under Wine.
+- **Passed where they failed before**: Usage's order on both systems,
+  Usage's unreadable folder, the tag's place and a tag above gone to on
+  the Mac, the two rename tests on the Mac.
+- Left of the full workflow: the FlakeHub step's error note in each job
+  (noise), and `macos-latest` without a runner some days (`macos-15`
+  had one each time).

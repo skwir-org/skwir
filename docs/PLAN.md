@@ -2310,7 +2310,16 @@ with the two designs chosen (2026-12-03):
   (`RENAME_PARTNER`). Compiled for macOS and its tests there only: the
   next run on a Mac is their first.
 
-Left: what the next run says of these.
+**The eleventh run** (2026-12-03, run 47030929373, on those fixes):
+every job passed, the first whole run of the full workflow on all three
+systems: Linux's 4,785 tests, the Mac's 4,137 (the rename's lookup and
+its pairing among them, run for the first time), Windows' 3,739, lint,
+the window, the readers, the reveals and every package.
+
+Left of the full workflow: the FlakeHub step's error note in each job
+(noise: the dev shell comes from the Nix cache all the same), and
+`macos-latest` going without a runner some days (`macos-15` had one
+each time: pinning it is an option).
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
