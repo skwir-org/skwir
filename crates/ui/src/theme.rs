@@ -62,7 +62,9 @@
 //!   in `icons::Ink::beside`),
 //!   `success`/`warning`/`error` for outcomes, `scrim` behind a dialog,
 //!   `stage` behind a picture, a page or a film on the whole screen,
-//!   `find_*` for what a find found in text,
+//!   `over_picture` under a pill laid where a picture may lie (a tile's
+//!   corner), as see-through as lets `text` read on it whatever the
+//!   picture holds, `find_*` for what a find found in text,
 //!   `drop_target` under a drag, `on_accent` for text and glyphs on an
 //!   `accent` fill, `cached` and `cached_muted` under a progress bar's
 //!   fill for what is written and not yet sent, `lanes` for a history's graph (the tags' hues),
@@ -259,6 +261,11 @@ pub struct Theme {
     /// Behind a picture whose ink, on nothing, would not read on what it is
     /// laid on: light, so a drawing's dark lines read on the dark look.
     pub picture_backdrop: Hsla,
+    /// The ground of a pill laid where a picture may lie (a tile's corner,
+    /// `arriving::PillOn::Picture`), under `text`: `bg`, as see-through as
+    /// lets `text` read at its ratio whatever the picture holds
+    /// (`over_picture`), whole where nothing less does.
+    pub over_picture: Hsla,
     /// Bars of a chart; the one under the pointer is `accent`.
     pub chart: Hsla,
     /// Under a progress bar's fill (`accent`), how far a copy into a mount
@@ -880,6 +887,27 @@ fn guarded(name: &str, fg: Hsla, grounds: &[Hsla], ratio: f32) -> Hsla {
     fg
 }
 
+/// `bg` as see-through as `text` still reads on it at `ratio` whatever is
+/// under it, in twentieths, else whole (`Theme::over_picture`). What lies
+/// under it lays it between `bg` over black and `bg` over white, each
+/// channel between theirs, as gpui blends (`Hsla::blend`, as its 8-bit
+/// surfaces do): `text` reads on both and stands on one side of both, so
+/// no color under it brings the two together.
+fn over_picture(bg: Hsla, text: Hsla, ratio: f32) -> Hsla {
+    let ink = color::luminance(text);
+    (1..=20)
+        .map(|step| {
+            #[allow(clippy::cast_precision_loss)] // a step of twenty
+            bg.opacity(step as f32 / 20.)
+        })
+        .find(|ground| {
+            let under = [gpui::black().blend(*ground), gpui::white().blend(*ground)];
+            let [black, white] = under.map(|on| color::luminance(on) < ink);
+            black == white && color::reads(text, &under, ratio)
+        })
+        .unwrap_or(bg)
+}
+
 /// Skwir's own looks, derived once: code kept in the other look asks for
 /// one as it is drawn (`Theme::in_look`).
 static OWN: std::sync::LazyLock<[Theme; 2]> = std::sync::LazyLock::new(|| {
@@ -1032,6 +1060,7 @@ impl Theme {
             rating: kept.rating,
             placeholder: border.opacity(0.6),
             picture_backdrop: kept.picture_backdrop,
+            over_picture: over_picture(bg, text, text_ratio),
             chart: accent.opacity(0.6),
             cached: accent.opacity(0.35),
             cached_muted: text_muted.opacity(0.35),
@@ -1420,6 +1449,7 @@ impl Theme {
         .collect::<Vec<_>>();
         self.text = guarded("text", self.text, &grounds, text_ratio);
         self.text_muted = guarded("text_muted", self.text_muted, &grounds, text_ratio);
+        self.over_picture = over_picture(self.bg, self.text, text_ratio);
         // A step down towards the frame, halfway, giving way to the text
         // drawn there as the frame does.
         let (text, muted) = (self.text, self.text_muted);
@@ -1549,6 +1579,23 @@ mod tests {
         fill: bool,
     }
 
+    /// `ground` laid on what a picture may hold: grays from black to
+    /// white, and the primaries and their mixes at full strength.
+    fn under_pictures(ground: Hsla) -> Vec<Hsla> {
+        let grays = (0..=16u32).map(|step| {
+            let v = (step * 255 / 16) & 0xff;
+            Hsla::from(rgb(v << 16 | v << 8 | v))
+        });
+        let hues = [
+            0xff_0000, 0x00_ff00, 0x00_00ff, 0xff_ff00, 0x00_ffff, 0xff_00ff,
+        ]
+        .map(|hex| Hsla::from(rgb(hex)));
+        grays
+            .chain(hues)
+            .map(|picture| picture.blend(ground))
+            .collect()
+    }
+
     fn groups(t: &Theme, contrast: Contrast) -> Vec<Group> {
         let (text, mark) = contrast.ratios();
         let grounds = vec![
@@ -1605,6 +1652,13 @@ mod tests {
                 false,
             ));
         }
+        groups.push(on(
+            "over_picture",
+            t.text,
+            &under_pictures(t.over_picture),
+            text,
+            false,
+        ));
         if contrast == Contrast::More {
             groups.push(on("border", t.border, &[t.bg, t.surface], 3., false));
         }
@@ -1708,6 +1762,13 @@ mod tests {
                         "case {case}, cards, {contrast:?}: {base:?}"
                     );
                 }
+                // A pill over a picture, its ground made again for the
+                // text the cards moved.
+                assert!(
+                    color::reads(cards.text, &under_pictures(cards.over_picture), ratio)
+                        || !color::reads(cards.text, &[cards.bg], ratio),
+                    "case {case}, cards over_picture, {contrast:?}: {base:?}"
+                );
                 // And what marks them: the accent, what is written on it,
                 // the words that say how something went.
                 let (_, mark) = contrast.ratios();
@@ -2083,6 +2144,24 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// A pill over a picture lets some of it through in skwir's own looks;
+    /// more contrast asks more of its ground.
+    #[test]
+    fn a_pill_over_a_picture_lets_it_through() {
+        for dark in [false, true] {
+            let normal = Theme::derive(&Base::own(dark), Contrast::Normal)
+                .over_picture
+                .a;
+            let more = Theme::derive(&Base::own(dark), Contrast::More)
+                .over_picture
+                .a;
+            assert!(
+                normal < 1. && normal <= more,
+                "dark: {dark}: {normal}, {more}"
+            );
         }
     }
 

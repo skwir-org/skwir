@@ -40,6 +40,7 @@ use crate::list::Step;
 use crate::shell::Shell;
 use crate::theme::Theme;
 use crate::view::{Nav, PaneView};
+use crate::views::arriving::PillOn;
 use crate::views::groups::Row;
 use crate::views::list::{files_scale, row_elements, row_height};
 
@@ -523,6 +524,26 @@ struct SideRow {
     rating: Option<u64>,
     /// What its repository says of it, where it was said (ADR-134).
     vcs: Option<skwir_core::vcs::State>,
+    /// Another program writes it still (ADR-135): its pill after its name,
+    /// as in the pane's column.
+    writing: bool,
+}
+
+/// What a screen reader hears of a row beside its name: what marks it, as
+/// a row of the pane's column says it, headed as a description is.
+fn said(row: &SideRow) -> Option<String> {
+    let mut marks: Vec<skwir_core::words::Words> = row
+        .writing
+        .then(crate::views::entry::writing_said)
+        .into_iter()
+        .chain(crate::tags::said_words(&row.tags, row.rating))
+        .collect();
+    // Its first mark headed: the words joining them begin with them, an
+    // argument, which a heading of those words leaves as it is.
+    if let Some(first) = marks.first_mut() {
+        *first = first.heading();
+    }
+    crate::views::entry::marks_said(marks).map(|said| said.say())
 }
 
 /// A column beside the pane's, a list box named `title` for assistive
@@ -633,6 +654,7 @@ fn side_column(
                                 .value(skwir_core::entry::keys::RATING)
                                 .and_then(skwir_core::Value::as_u64),
                             vcs: skwir_core::vcs::State::of(e),
+                            writing: crate::views::entry::writing(e),
                         })
                     })
                     .collect()
@@ -726,9 +748,10 @@ fn side_column(
                     .role(gpui::Role::ListBoxOption)
                     .when(a11y, |d| {
                         d.aria_label(row.label.clone())
-                            .when_some(crate::tags::said(&row.tags, row.rating), |d, said| {
-                                d.aria_description(said)
-                            })
+                            .when_some(
+                                said(&row),
+                                gpui::StatefulInteractiveElement::aria_description,
+                            )
                             .aria_selected(is_on_path)
                             .aria_position_in_set(ix)
                     })
@@ -753,19 +776,30 @@ fn side_column(
                         }),
                     )
                     .child(icon)
-                    // The name takes what it needs, its tags what it
-                    // leaves, giving way in steps, as in the pane's column.
-                    .child(crate::elements::clip::clipped(
+                    // The name takes what it needs, its pill after it, its
+                    // tags what they leave, giving way in steps, as in the
+                    // pane's column.
+                    .child(
                         div()
-                            .id(("name", ix))
                             .when(row.tags.is_empty(), gpui::Styled::flex_1)
                             .when(!row.tags.is_empty(), gpui::Styled::flex_initial)
                             .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis_middle(),
-                        row.label.clone(),
-                    ))
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(crate::elements::clip::clipped(
+                                div()
+                                    .id(("name", ix))
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis_middle(),
+                                row.label.clone(),
+                            ))
+                            .children(row.writing.then(|| {
+                                crate::views::arriving::writing_pill(PillOn::Row, &theme)
+                            })),
+                    )
                     .when(!row.tags.is_empty(), |d| {
                         d.child(crate::tags::strip(
                             &row.tags,
@@ -1399,6 +1433,39 @@ mod tests {
                 Location::from_path("/a"),
                 Location::from_path("/a/b")
             ]
+        );
+    }
+
+    /// A row of a column beside the pane's says what marks it as a row of
+    /// the pane's column does: written still, then its tags.
+    #[test]
+    fn a_row_beside_says_it_is_being_written() {
+        let row = |writing: bool, tags: Vec<(String, usize)>| SideRow {
+            id: EntryId {
+                file: skwir_core::FileId::new(1, 1),
+                at: 0,
+            },
+            name: "download.part".into(),
+            label: "download.part".into(),
+            is_dir: false,
+            icon: None,
+            link: icons::Link::None,
+            hidden: false,
+            place: None,
+            tags,
+            rating: None,
+            vcs: None,
+            writing,
+        };
+        assert_eq!(said(&row(false, Vec::new())), None);
+        assert_eq!(
+            said(&row(false, vec![("work".into(), 0)])).as_deref(),
+            Some("Tagged work"),
+            "as its tags alone were said"
+        );
+        assert_eq!(
+            said(&row(true, vec![("work".into(), 0)])).as_deref(),
+            Some("Being written and tagged work")
         );
     }
 }

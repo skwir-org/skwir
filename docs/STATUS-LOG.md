@@ -27348,3 +27348,44 @@ system's way:
 - **Left**: macOS never run; on Windows no real Outlook, Explorer or
   7-Zip drag tried, the ANSI descriptor and `TYMED_FILE` not read, no
   cancelling a long write; what Ark extracts arrives unselected.
+
+## 2026-12-03: pills over pictures read on any picture
+
+The "writing" pill, and what arrives's pill while it waits, were an
+outline and the muted ink on no ground: at a tile's top-right corner, a
+portrait picture or any picture filled (`ui.grid_fill`) lay under them,
+and their words were lost on a light or busy one.
+
+- **A pill says where it is drawn** (`arriving::PillOn`), as a tag's
+  strip does (`tags::StripOn`): `Row` beside a name keeps its look; at a
+  tile's corner, `Picture`, whatever the tile shows (a thumbnail of any
+  kind, a mosaic, an icon drawn as large as the tile), it stands on
+  `Theme::over_picture` in `text`.
+- **`over_picture`**, derived in `Theme::derive` and again in
+  `as_cards`: `bg` at the least opacity, in twentieths, at which `text`
+  reads at the text ratio on `bg` laid over black and over white, and
+  stands on one side of both. Any picture lays the ground between those
+  two, channel by channel, as gpui blends (8-bit surfaces, `Hsla::blend`),
+  so the text reads over any. Derived: skwir's own looks 55 % (light) and
+  70 % (dark), 70 % and 85 % with more contrast; the palettes from 50 %
+  (Black, light) to 95 % (Solarized, Tokyo Night light, Everforest
+  light, whose text barely meets 4.5:1 on their ground).
+- **The writing pill in every view**: the board's cards and the columns
+  beside the pane's drew none (only the list and the grid read
+  `Look::writing`). A column's row now draws it after its name and says
+  it ("Being written and tagged work"), through `entry::writing`,
+  `writing_said` and `marks_said`, shared with the pane's rows.
+- **Checked**: clippy (`-D warnings`) and rustfmt on skwir-ui; its theme
+  and views tests (41 passed), among them every scheme of
+  `any_scheme_reads_wherever_a_color_could` (400 random schemes, both
+  contrasts, as cards too) reading `text` on `over_picture` laid on 17
+  grays and six full hues, `a_pill_over_a_picture_lets_it_through`, and
+  `a_row_beside_says_it_is_being_written`; `tools/words/extract.py
+  --check`. A debug build's window on Xvfb, light and dark, six portrait
+  and landscape pictures kept being written (a byte every 1.5 s, held
+  open), grid, grid filled, list, board and columns: every pill read; as
+  drawn, over pure black in the light look the ground is #898989 under
+  #1F1F1F (4.7:1), over pure white in the dark look #626262 under
+  #E6E6E6 (4.9:1).
+- **Left**: not tried on macOS or Windows (only skwir-ui changed, no
+  system's own code); `check-cross` and release-check not run.

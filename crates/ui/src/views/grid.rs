@@ -49,6 +49,7 @@ use crate::sizes::{Part, Scale};
 use crate::theme::Theme;
 use crate::thumbs::ThumbView;
 use crate::view::{Nav, PaneView};
+use crate::views::arriving::PillOn;
 use crate::views::groups::{self, Tile};
 use crate::views::list::{COLUMNS, Detail, PerColumn, RowData, files_scale};
 
@@ -886,10 +887,10 @@ fn cell(
     })
     .children(
         on.as_ref()
-            .map(|arriving| crate::views::arriving::pill(arriving, theme))
+            .map(|arriving| crate::views::arriving::pill(arriving, PillOn::Picture, theme))
             .or_else(|| {
                 look.writing
-                    .then(|| crate::views::arriving::writing_pill(theme))
+                    .then(|| crate::views::arriving::writing_pill(PillOn::Picture, theme))
             })
             .map(|pill| {
                 div()
@@ -977,13 +978,9 @@ fn arriving_cell(
         .when(!captions.is_empty(), |d| {
             d.child(caption_lines(row, captions, scale, theme, act).opacity(dim))
         })
-        .child(
-            div()
-                .absolute()
-                .top(px(FRAME))
-                .inset_end(px(FRAME))
-                .child(crate::views::arriving::pill(arriving, theme)),
-        );
+        .child(div().absolute().top(px(FRAME)).inset_end(px(FRAME)).child(
+            crate::views::arriving::pill(arriving, PillOn::Picture, theme),
+        ));
     let el = crate::views::arriving::acting(el, arriving, shell, cx);
     crate::views::arriving::expose(el, &look.name, arriving, shell.a11y).into_any_element()
 }

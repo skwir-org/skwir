@@ -91,26 +91,48 @@ fn percent_of(arriving: &Arriving) -> skwir_core::words::Words {
     crate::activity::percent_words(fraction(arriving))
 }
 
-/// The pill: Small, a count; the accent's fill under a share moving, the
-/// muted ink on the files' ground otherwise.
-pub fn pill(arriving: &Arriving, theme: &Theme) -> Div {
+/// Where a pill is drawn, as a tag's strip is (`tags::StripOn`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PillOn {
+    /// Beside a name, on a row's or a card's ground: one of the theme's,
+    /// where its muted ink reads, or the selection's ink when chosen.
+    Row,
+    /// At a tile's corner, where a picture may lie, whatever it shows: on
+    /// a ground of its own (`Theme::over_picture`), in `text`, which reads
+    /// there on any picture.
+    Picture,
+}
+
+/// The pill: Small, a count; the accent's fill under a share moving,
+/// outlined otherwise (`outlined`).
+pub fn pill(arriving: &Arriving, on: PillOn, theme: &Theme) -> Div {
     let moving = matches!(arriving.state, Arrives::Moving(_) | Arrives::Landed) && !arriving.paused;
+    if moving {
+        shape().bg(theme.accent).text_color(theme.on_accent)
+    } else {
+        outlined(on, theme)
+    }
+    .child(words(arriving))
+}
+
+/// A pill's shape: Small, round, on one line.
+fn shape() -> Div {
     div()
         .flex_none()
         .px(crate::sizes::sized(6.))
         .rounded_full()
         .text_small()
         .whitespace_nowrap()
-        .map(|d| {
-            if moving {
-                d.bg(theme.accent).text_color(theme.on_accent)
-            } else {
-                d.border_1()
-                    .border_color(theme.border)
-                    .text_color(theme.text_muted)
-            }
-        })
-        .child(words(arriving))
+}
+
+/// A pill saying what waits, outlined: in the muted ink on a row's
+/// ground; where a picture may lie, on its own ground in `text`.
+fn outlined(on: PillOn, theme: &Theme) -> Div {
+    let pill = shape().border_1().border_color(theme.border);
+    match on {
+        PillOn::Row => pill.text_color(theme.text_muted),
+        PillOn::Picture => pill.bg(theme.over_picture).text_color(theme.text),
+    }
 }
 
 /// How far short of its end the tint stops, whole: a row or a tile tinted
@@ -118,24 +140,15 @@ pub fn pill(arriving: &Arriving, theme: &Theme) -> Div {
 const SHORT: f32 = 12.;
 
 /// The pill of a file another program writes still (ADR-135,
-/// `Look::writing`): Small, in the muted ink, as what waits says it.
-pub fn writing_pill(theme: &Theme) -> Div {
-    div()
-        .flex_none()
-        .px(crate::sizes::sized(6.))
-        .rounded_full()
-        .text_small()
-        .whitespace_nowrap()
-        .border_1()
-        .border_color(theme.border)
-        .text_color(theme.text_muted)
-        .child(
-            words!(
-                views_writing = "writing",
-                note = "On a pill beside a file another program is still writing."
-            )
-            .say(),
+/// `Look::writing`), in every view: outlined, as what waits says it.
+pub fn writing_pill(on: PillOn, theme: &Theme) -> Div {
+    outlined(on, theme).child(
+        words!(
+            views_writing = "writing",
+            note = "On a pill beside a file another program is still writing."
         )
+        .say(),
+    )
 }
 
 /// The tint behind it, from its start to how far it has come, stopping
@@ -341,7 +354,7 @@ pub fn compact_row(
                 .opacity(OPACITY),
             &look,
         ))
-        .child(pill(arriving, theme));
+        .child(pill(arriving, PillOn::Row, theme));
     let el = acting(el, arriving, shell, cx);
     expose(el, &look.name, arriving, shell.a11y)
 }

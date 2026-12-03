@@ -773,7 +773,18 @@ around the views is in [shell.md](shell.md).
   (`side_arriving`). An entry already listed under its name
   (`ListState::arriving_on`) is drawn as itself with the tint and the
   pill; one another program writes (`Look::writing`, `keys::WRITING`) with
-  a "writing" pill.
+  a "writing" pill, in every view (a board's cards, the columns beside the
+  pane's too), and heard (`entry::writing_said`).
+- **A pill says where it is drawn** (`arriving::PillOn`), as a tag's
+  strip does. Beside a name (`Row`: a row, a card, a column's row) it is
+  outlined on the row's ground, one of the theme's, in the muted ink, or
+  the selection's ink where chosen. At a tile's corner (`Picture`), where
+  a picture may lie whatever the tile shows (a thumbnail of any kind, a
+  mosaic, an icon drawn as large as the tile), it stands on a ground of
+  its own, `Theme::over_picture`, in `text`: `bg` as see-through as lets
+  `text` read at its ratio over black and over white alike, so over any
+  picture; never no ground, whose ink reads only on the theme's. What
+  else is drawn over a picture is opaque (a tag's chip, a mark).
 - **A group no file is in yet** (ADR-135, amended) is a heading of its
   own (`Row::Fresh`, `RowMap::fresh`), placed where the group stands
   among the pane's (`Pane::fresh_before`), what arrives in it under it:

@@ -221,10 +221,7 @@ impl Shell {
             application,
             plays: self.plays(&e.name, || pane.path_of(id)),
             vcs: skwir_core::vcs::State::of(e),
-            writing: matches!(
-                e.metadata.value(skwir_core::entry::keys::WRITING),
-                Some(skwir_core::Value::Bool(true))
-            ),
+            writing: writing(e),
         })
     }
 }
@@ -347,12 +344,7 @@ fn expose(el: Stateful<Div>, look: &Look, seat: Seat) -> Stateful<Div> {
 /// stars; what is drawn is heard.
 fn said(look: &Look) -> Option<String> {
     let states = [
-        look.writing.then(|| {
-            skwir_core::words!(
-                views_entry_writing = "being written",
-                note = "What a screen reader hears after a file's name: another program is still writing it."
-            )
-        }),
+        look.writing.then(writing_said),
         look.cut.then(|| {
             skwir_core::words!(
                 views_entry_cut = "cut",
@@ -386,15 +378,34 @@ fn said(look: &Look) -> Option<String> {
         .chain(states.into_iter().flatten())
         .chain(crate::tags::said_words(&look.tags, look.rating))
         .collect();
-    // Joined as the reader's language joins a list.
+    marks_said(marks).map(|said| said.say())
+}
+
+/// What marks an entry, as a screen reader hears it after its name:
+/// `marks` joined as the reader's language joins a list; nothing for none.
+pub fn marks_said(marks: Vec<skwir_core::words::Words>) -> Option<skwir_core::words::Words> {
     (!marks.is_empty()).then(|| {
         skwir_core::words!(
             views_entry_marks = "{ $marks }",
             marks = skwir_core::words::List::and(marks),
             note = "What a screen reader hears after a file's name: what marks it, joined (cut, hidden and tagged print)."
         )
-        .say()
     })
+}
+
+/// Whether another program writes it still (ADR-135, `keys::WRITING`): a
+/// pill says so after its name, in every view (`arriving::writing_pill`).
+pub fn writing(e: &skwir_core::Entry) -> bool {
+    e.metadata.value(skwir_core::entry::keys::WRITING) == Some(&skwir_core::Value::Bool(true))
+}
+
+/// What a screen reader hears of the writing pill, among what marks it.
+pub fn writing_said() -> skwir_core::words::Words {
+    skwir_core::words!(
+        views_entry_writing = "being written",
+        note =
+            "What a screen reader hears after a file's name: another program is still writing it."
+    )
 }
 
 /// What a screen reader hears of the mark its repository's state puts on

@@ -37,6 +37,7 @@ use crate::theme::Chosen;
 use crate::theme::Theme;
 use crate::thumbs::ThumbView;
 use crate::view::{Nav, PaneView};
+use crate::views::arriving::PillOn;
 
 /// The most columns opened: a folder of hundreds of folders is no board.
 /// Grouped, the most columns drawn: the last holds the groups left.
@@ -762,7 +763,7 @@ fn arriving_card(
                     div().id("arriving-card-name").text_body().opacity(dim),
                     &look,
                 ))
-                .child(crate::views::arriving::pill(&arriving, theme)),
+                .child(crate::views::arriving::pill(&arriving, PillOn::Row, theme)),
         );
     let el = crate::views::arriving::acting(el, &arriving, shell, cx);
     let el = crate::views::arriving::expose(el, &look.name, &arriving, shell.a11y);
@@ -887,10 +888,23 @@ fn card_element(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(crate::views::entry::name(
-                    div().id("card-name").text_body(),
-                    look,
-                ))
+                // Written still by another program: its pill after its
+                // name, as a row's (ADR-135).
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(crate::views::entry::name(
+                            div().id("card-name").text_body(),
+                            look,
+                        ))
+                        .children(
+                            look.writing
+                                .then(|| crate::views::arriving::writing_pill(PillOn::Row, theme)),
+                        ),
+                )
                 // A strip of tags takes what its row leaves: under the
                 // name, a row of its own.
                 .when(!look.tags.is_empty(), |d| {

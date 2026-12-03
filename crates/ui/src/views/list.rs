@@ -25,6 +25,7 @@ use crate::shell::Shell;
 use crate::sizes::{Part, Scale};
 use crate::theme::Theme;
 use crate::view::{Nav, PaneView};
+use crate::views::arriving::PillOn;
 use crate::views::groups::{self, Row, RowMap};
 
 /// Height of a row at the default size and 100 %: the archive preview's
@@ -1319,7 +1320,7 @@ fn arriving_row(
                 .opacity(crate::views::arriving::OPACITY),
             look,
         ))
-        .child(crate::views::arriving::pill(arriving, theme));
+        .child(crate::views::arriving::pill(arriving, PillOn::Row, theme));
     let mut line = line(name, NAME_MIN, height, scale);
     let shown = shell.shown_columns();
     for column in COLUMNS.iter().filter(|column| shown[column.detail]) {
@@ -1421,10 +1422,10 @@ fn row_in(
         None => el,
     };
     let pill = on
-        .map(|arriving| crate::views::arriving::pill(arriving, theme))
+        .map(|arriving| crate::views::arriving::pill(arriving, PillOn::Row, theme))
         .or_else(|| {
             look.writing
-                .then(|| crate::views::arriving::writing_pill(theme))
+                .then(|| crate::views::arriving::writing_pill(PillOn::Row, theme))
         });
     // In the tree the icon is part of the name, indented with it: the
     // detail columns stay aligned at every depth and give way together.
