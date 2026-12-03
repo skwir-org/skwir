@@ -1386,7 +1386,7 @@ commands_give_other = Enviar para o outro painel…
 commands_give_other_description = Perguntar o que a seleção faz no que o outro painel mostra, como uma soltura pergunta: mover, copiar ou criar um link ali, ou o que um plugin oferece (extrair um compactado)
 
 # draft
-commands_grammar_choose = Escolher a gramática de um idioma
+commands_grammar_choose = Escolher a gramática de uma linguagem
 
 # draft
 commands_grammar_choose_description = Colorir `language` (o nome dele em minúsculas) com `grammar`: auto (como o automático usa), bat, plain, ou onde a gramática tree-sitter dele foi encontrada (skwir, tree-sitter, zed, helix, neovim, system, emacs)
@@ -1395,7 +1395,7 @@ commands_grammar_choose_description = Colorir `language` (o nome dele em minúsc
 commands_grammar_folders = Onde as gramáticas foram procuradas
 
 # draft
-commands_grammar_folders_description = Onde as gramáticas tree-sitter foram procuradas quando encontradas por último: o que quase foi encontrado, cada um dizendo o que fazer, depois cada pasta lida e os idiomas que ela tinha
+commands_grammar_folders_description = Onde as gramáticas tree-sitter foram procuradas quando encontradas por último: o que quase foi encontrado, cada um dizendo o que fazer, depois cada pasta lida e as linguagens que ela tinha
 
 # draft
 commands_grid_caption = Mostrar ou ocultar uma legenda da grade
@@ -1848,10 +1848,10 @@ commands_key_volume_lowest = Volume: mínimo
 commands_key_volume_up = Volume: aumentar
 
 # draft
-commands_languages = Idiomas e suas gramáticas
+commands_languages = Linguagens e suas gramáticas
 
 # draft
-commands_languages_description = Os idiomas para os quais uma gramática foi encontrada ou adicionada, como encontrados por último: os arquivos de cada um e o que o colore, automático ou escolhido, com o que pode ser escolhido; as gramáticas combinadas de duas fontes verificadas primeiro
+commands_languages_description = As linguagens para as quais uma gramática foi encontrada ou adicionada, como encontradas por último: os arquivos de cada uma e o que a colore, automático ou escolhido, com o que pode ser escolhido; as gramáticas combinadas de duas fontes verificadas primeiro
 
 # draft
 commands_layout = Organizar a janela
@@ -6259,7 +6259,7 @@ profile_distance_kilometres = { $kilometres } km
 profile_distance_metres = { $metres } m
 
 # draft
-profile_length_planned = { $length } planejados
+profile_length_planned = Planejado: { $length }
 
 # draft
 profile_metres = { $metres } m
@@ -7457,10 +7457,10 @@ settings_code_dark_theme_description_more = Padrão é o tema de código da pale
 settings_code_engine = Automático usa
 
 # draft
-settings_code_engine_description = Qual gramática colore um idioma deixado em Automático abaixo quando tanto o bat quanto uma gramática tree-sitter o conhecem.
+settings_code_engine_description = Qual gramática colore uma linguagem deixada em Automático abaixo quando tanto o bat quanto uma gramática tree-sitter a conhecem.
 
 # draft
-settings_code_engine_description_more = Com bat primeiro, a gramática do bat o colore, ou uma que você adicionou ao bat ou ao Sublime Text; com Tree-sitter primeiro, a gramática tree-sitter. Um idioma que só um deles conhece é colorido por esse. O Tree-sitter colore o que a pré-visualização mantém inteiro; um arquivo maior é colorido pelo bat, senão mostrado sem cores.
+settings_code_engine_description_more = Com bat primeiro, a gramática do bat a colore, ou uma que você adicionou ao bat ou ao Sublime Text; com Tree-sitter primeiro, a gramática tree-sitter. Uma linguagem que só um deles conhece é colorida por esse. O Tree-sitter colore o que a pré-visualização mantém inteiro; um arquivo maior é colorido pelo bat, senão mostrado sem cores.
 
 # draft
 settings_code_font = Fonte do código
@@ -7571,7 +7571,7 @@ settings_drag_image = Arquivos arrastados
 settings_drag_image_description = Como vários arquivos aparecem enquanto você os arrasta.
 
 # draft
-settings_drag_image_description_more = Leque mantém o que você pegou na frente de mais dois inclinados atrás; Pilha põe mais dois sob ele, cada um um pouco mais baixo; Mosaico dispõe até quatro lado a lado, o último quadrado dizendo quantos mais; Único mostra só o que você pegou. Um selo os conta, mas no mosaico. Um arquivo é sempre sua própria imagem.
+settings_drag_image_description_more = Leque mantém o que você pegou na frente de mais dois inclinados atrás; Pilha põe mais dois sob ele, cada um um pouco mais baixo; Mosaico dispõe até quatro lado a lado, o último quadrado dizendo quantos mais; Único mostra só o que você pegou. Um selo os conta, exceto no mosaico. Um arquivo é sempre sua própria imagem.
 
 # draft
 settings_drag_image_fan = Leque
@@ -7839,7 +7839,7 @@ settings_grammar_folder_name = Pasta
 settings_grammar_folders = Onde as gramáticas foram procuradas
 
 # draft
-settings_grammar_folders_description = Cada pasta que o Skwir leu em busca de gramáticas tree-sitter, e os idiomas que ela continha.
+settings_grammar_folders_description = Cada pasta que o Skwir leu em busca de gramáticas tree-sitter, e as linguagens que ela continha.
 
 # draft
 settings_grammar_folders_description_more = O que quase foi encontrado vem primeiro, cada um dizendo o que fazer: um repositório em uma pasta funda demais, uma biblioteca sem consultas com que colorir, uma pasta que a configuração da CLI do tree-sitter nomeia e que não está lá.
@@ -7851,7 +7851,7 @@ settings_grammar_folders_nearly = Onde as gramáticas foram procuradas: { $count
     }
 
 # draft
-settings_grammar_for_data = O que colore cada idioma escolhido na página Leitura: o nome de um idioma, em minúsculas, para bat, plain, ou onde sua gramática tree-sitter foi encontrada (skwir, tree-sitter, zed, helix, neovim, system, emacs)
+settings_grammar_for_data = O que colore cada linguagem escolhida na página Leitura: o nome de uma linguagem, em minúsculas, para bat, plain, ou onde sua gramática tree-sitter foi encontrada (skwir, tree-sitter, zed, helix, neovim, system, emacs)
 
 # draft
 settings_grammar_gone_bat = { $detail } · a gramática do bat escolhida não está aqui: Automático
@@ -7867,8 +7867,8 @@ settings_grammar_held_languages = { $source }: { $languages }
 
 # draft
 settings_grammar_held_more = { $source }: { $count ->
-        [one] { $count } idioma
-       *[other] { $count } idiomas
+        [one] { $count } linguagem
+       *[other] { $count } linguagens
     }: { $languages }
 
 # draft
@@ -7884,7 +7884,7 @@ settings_grammar_held_others = { $count ->
 settings_grammar_nearly = { $source }: { $said }
 
 # draft
-settings_grammar_no_language = Nenhum idioma foi nomeado
+settings_grammar_no_language = Nenhuma linguagem foi nomeada
 
 # draft
 settings_grammar_none_there = nenhuma de suas pastas está lá: { $folders }
@@ -7989,25 +7989,25 @@ settings_keep_awake_description = Enquanto uma cópia, uma movimentação ou out
 settings_keep_awake_description_more = Fechar a tampa de um notebook ainda o faz dormir.
 
 # draft
-settings_language_add = Adicionar idioma
+settings_language_add = Adicionar linguagem
 
 # draft
 settings_language_files = Arquivos
 
 # draft
-settings_language_name = Idioma
+settings_language_name = Linguagem
 
 # draft
-settings_languages = Idiomas
+settings_languages = Linguagens
 
 # draft
-settings_languages_description = Cada idioma para o qual uma gramática foi encontrada ou adicionada, com os arquivos em que é escrito e a gramática que os colore.
+settings_languages_description = Cada linguagem para a qual uma gramática foi encontrada ou adicionada, com os arquivos em que é escrita e a gramática que os colore.
 
 # draft
-settings_languages_description_at = Automático segue a escolha acima. O bat colore com sua própria gramática, ou com uma que você adicionou ao bat ou ao Sublime Text. Cada gramática tree-sitter é nomeada por onde foi encontrada, e uma que não pode ser usada fica acinzentada, com o motivo. Texto sem formatação mostra os arquivos sem cores. Gramáticas tree-sitter são procuradas na pasta de gramáticas do Skwir ({ $folder }) e onde a CLI do tree-sitter, o Zed, o Helix, o Neovim, o Emacs e o sistema as guardam. O repositório de uma gramática posto na pasta de gramáticas do Skwir colore com suas próprias consultas, compilado ou não: não compilado, suas consultas colorem a gramática do mesmo idioma encontrada em outro lugar (o Emacs não guarda consultas com suas gramáticas). Ali, languages.toml diz quais arquivos um idioma colore.
+settings_languages_description_at = Automático segue a escolha acima. O bat colore com sua própria gramática, ou com uma que você adicionou ao bat ou ao Sublime Text. Cada gramática tree-sitter é nomeada por onde foi encontrada, e uma que não pode ser usada fica acinzentada, com o motivo. Texto sem formatação mostra os arquivos sem cores. Gramáticas tree-sitter são procuradas na pasta de gramáticas do Skwir ({ $folder }) e onde a CLI do tree-sitter, o Zed, o Helix, o Neovim, o Emacs e o sistema as guardam. O repositório de uma gramática posto na pasta de gramáticas do Skwir colore com suas próprias consultas, compilado ou não: não compilado, suas consultas colorem a gramática da mesma linguagem encontrada em outro lugar (o Emacs não guarda consultas com suas gramáticas). Ali, languages.toml diz quais arquivos uma linguagem colore.
 
 # draft
-settings_languages_description_more = Automático segue a escolha acima. O bat colore com sua própria gramática, ou com uma que você adicionou ao bat ou ao Sublime Text. Cada gramática tree-sitter é nomeada por onde foi encontrada, e uma que não pode ser usada fica acinzentada, com o motivo. Texto sem formatação mostra os arquivos sem cores. Gramáticas tree-sitter são procuradas na pasta de gramáticas do Skwir e onde a CLI do tree-sitter, o Zed, o Helix, o Neovim, o Emacs e o sistema as guardam. O repositório de uma gramática posto na pasta de gramáticas do Skwir colore com suas próprias consultas, compilado ou não: não compilado, suas consultas colorem a gramática do mesmo idioma encontrada em outro lugar (o Emacs não guarda consultas com suas gramáticas). Ali, languages.toml diz quais arquivos um idioma colore.
+settings_languages_description_more = Automático segue a escolha acima. O bat colore com sua própria gramática, ou com uma que você adicionou ao bat ou ao Sublime Text. Cada gramática tree-sitter é nomeada por onde foi encontrada, e uma que não pode ser usada fica acinzentada, com o motivo. Texto sem formatação mostra os arquivos sem cores. Gramáticas tree-sitter são procuradas na pasta de gramáticas do Skwir e onde a CLI do tree-sitter, o Zed, o Helix, o Neovim, o Emacs e o sistema as guardam. O repositório de uma gramática posto na pasta de gramáticas do Skwir colore com suas próprias consultas, compilado ou não: não compilado, suas consultas colorem a gramática da mesma linguagem encontrada em outro lugar (o Emacs não guarda consultas com suas gramáticas). Ali, languages.toml diz quais arquivos uma linguagem colore.
 
 # draft
 settings_launch_opens = Abrir pastas de outros programas em
@@ -9176,10 +9176,10 @@ timeline_selected = { $count ->
 
 # draft
 timeline_short_count = { $power ->
-        [3] { $n } mil
-        [6] { $n } mi
-        [9] { $n } bi
-        [12] { $n } tri
+        [3] { $n } mil
+        [6] { $n } mi
+        [9] { $n } bi
+        [12] { $n } tri
        *[other] { $n }×10^{ $power }
     }
 
@@ -9494,9 +9494,9 @@ toast_quit_how = { $running ->
            *[other] O Skwir pode terminá-la, e as { $waiting } operações esperando depois dela, sem sua janela, e então sair. Ou parar agora: o que terminou permanece, o que estava no meio é desfeito.
         }
        *[other] { $waiting ->
-            [0] O Skwir pode terminá-las sem sua janela, e então sair. Ou parar agora: o que terminou permanece, o que estava no meio é desfeito.
-            [one] O Skwir pode terminá-las, e a { $waiting } operação esperando depois delas, sem sua janela, e então sair. Ou parar agora: o que terminou permanece, o que estava no meio é desfeito.
-           *[other] O Skwir pode terminá-las, e as { $waiting } operações esperando depois delas, sem sua janela, e então sair. Ou parar agora: o que terminou permanece, o que estava no meio é desfeito.
+            [0] O Skwir pode terminá-las sem sua janela, e então sair. Ou parar agora: o que terminaram permanece, o que estavam fazendo é desfeito.
+            [one] O Skwir pode terminá-las, e a { $waiting } operação esperando depois delas, sem sua janela, e então sair. Ou parar agora: o que terminaram permanece, o que estavam fazendo é desfeito.
+           *[other] O Skwir pode terminá-las, e as { $waiting } operações esperando depois delas, sem sua janela, e então sair. Ou parar agora: o que terminaram permanece, o que estavam fazendo é desfeito.
         }
     }
 
@@ -10049,9 +10049,9 @@ work_told_finished = { $count ->
 
 # draft
 work_told_finished_stopped = { $finished ->
-        [one] { $finished } operação
-       *[other] { $finished } operações
-    } concluídas, { $stopped ->
+        [one] { $finished } operação concluída
+       *[other] { $finished } operações concluídas
+    }, { $stopped ->
         [one] { $stopped } interrompida
        *[other] { $stopped } interrompidas
     }
