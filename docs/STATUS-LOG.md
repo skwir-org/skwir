@@ -26935,5 +26935,15 @@ Built on the user's choices for the reporter's three suggestions
   and the commands; the plugin toggle test; core's words tests;
   `just words --check` (fr, it and zh-Hans drafted, 100 % of 7,604).
   `release-check` not run.
-- **Not tried**: a Settings field's and a form's menu in a window; Run
-  on macOS (compiled only).
+- **Not tried**: Run on macOS (compiled only). The user tried a
+  Settings field's and a form's menu.
+- **The columns view** (the same day, after the user's yes): every
+  column keeps the list's margins (`views::list::margins`), so the rule
+  "every view keeps room that is the folder's" holds there too. In a
+  window on Xvfb (157 entries, the folder shown's column full): a right
+  press in its start margin opened the folder's menu, one in its end
+  margin with a file selected too, the selection dropped; one in a
+  parent column's margin, or below its rows, opened nothing (below its
+  rows it opened the folder shown's menu before, which acted on another
+  folder than the one pressed). Rustfmt, clippy and skwir-ui's tests of
+  the band and the columns; idle CPU 0–1 % after a first 5 %.

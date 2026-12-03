@@ -2869,10 +2869,10 @@ field (`docs/invariants/shell.md`); the list keeps a margin at each
 side of its rows that is the folder's background, where a band begins
 and a right press opens the folder's menu however full it is
 (`docs/invariants/views.md`); Run and Run in Terminal for one program
-the user may run (ADR-159). Left: a Settings field's and a form's menu
-not tried in a window (the address's and the rename prompt's were); the
-columns view's columns keep their rows across their width; Run on
-macOS compiled only; the reporter has not tried any of it.
+the user may run (ADR-159); the columns view keeps the list's margins
+in every column, the folder shown's menu beside its column's rows and
+nothing beside another folder's. Left: Run on macOS compiled only; the
+reporter has not tried any of it.
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,

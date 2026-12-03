@@ -432,8 +432,14 @@ around the views is in [shell.md](shell.md).
   which a long folder always holds), inside which stand its rows, their
   headings, the heading pinned over them and the header's columns. Its
   rows are hit only across what they hold (`Geometry::Rows::across`), and
-  a band begun beside them selects them once it reaches them. The Folders
-  pane, the sidebar's tree, keeps none.
+  a band begun beside them selects them once it reaches them. The columns
+  view, which draws no band, keeps the list's margins in each of its
+  columns: in the pane's, the folder shown's, a right press beside the
+  rows opens its menu and a drop lands in it; a column beside it is
+  another folder, where a right press opens nothing (not the menu of the
+  folder shown, which would act elsewhere), on a row or beside them, and
+  a drop lands in that column's folder. The Folders pane, the sidebar's
+  tree, keeps none.
 
 ## Grid
 

@@ -406,13 +406,16 @@ struct SideRow {
 }
 
 /// A column beside the pane's, a list box named `title` for assistive
-/// technology (`None` while it does not listen).
+/// technology (`None` while it does not listen), its rows standing
+/// `beside` its room as the pane's column's do.
+#[allow(clippy::too_many_arguments)] // The column, and how its rows stand.
 fn side_column(
     view: &ColumnsView,
     side: Side,
     (ids, arriving): (Arc<[EntryId]>, SideArriving),
     pane: skwir_core::workspace::PaneId,
     title: Option<gpui::SharedString>,
+    beside: (f32, f32),
     theme: &Theme,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -597,13 +600,6 @@ fn side_column(
                         this.pending.cut && this.pending.holds(row.id.file, &row.name),
                         |d| d.opacity(crate::views::list::CUT_OPACITY),
                     )
-                    // Not the pane's entry, so not its selection's menu: a
-                    // right press here opens nothing, rather than the menu
-                    // of the folder shown.
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|_, _, _, cx| cx.stop_propagation()),
-                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
@@ -667,6 +663,8 @@ fn side_column(
         }),
     )
     .track_scroll(&scroll)
+    .pad_start(px(beside.0))
+    .pad_end(px(beside.1))
     .size_full();
     let mut col = div()
         .id(ids_of(if next { "colwrap-next" } else { "colwrap" }))
@@ -680,6 +678,14 @@ fn side_column(
         .flex_none()
         .border_end(px(1.))
         .border_color(theme.border)
+        // Another folder than the pane's, so neither its selection's menu
+        // nor the folder shown's: a right press on a row, the room beside
+        // them or below them opens nothing. A drop there lands in this
+        // column's folder.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|_, _, _, cx| cx.stop_propagation()),
+        )
         .child(list)
         .child(
             crate::elements::scrollbar::vertical(
@@ -716,6 +722,8 @@ impl PaneView for ColumnsView {
     ) -> AnyElement {
         let theme = cx.global::<Theme>().clone();
         let pane = shell.pane;
+        // The room beside each column's rows, the list's (issue #26).
+        let beside = crate::views::list::margins(shell);
         let (base, cursor, complete) = {
             let ws = shell.app.workspace.read();
             let p = ws.pane(pane);
@@ -845,6 +853,7 @@ impl PaneView for ColumnsView {
                 (ids, arriving),
                 pane,
                 named,
+                beside,
                 &theme,
                 cx,
             ));
@@ -959,6 +968,10 @@ impl PaneView for ColumnsView {
             }),
         )
         .track_scroll(&self.scroll)
+        // The folder's own room beside its rows, however full it is: a
+        // right press there opens its menu, a drop lands in it.
+        .pad_start(px(beside.0))
+        .pad_end(px(beside.1))
         .size_full();
         let mut last_col = div()
             .id("column-last-wrap")
@@ -1013,6 +1026,7 @@ impl PaneView for ColumnsView {
                     (ids, arriving),
                     pane,
                     named,
+                    beside,
                     &theme,
                     cx,
                 )
