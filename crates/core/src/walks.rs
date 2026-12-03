@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use crate::exclusions::{Matcher, NameMatch, Names, Rule};
+use crate::exclusions::{Held, Matcher, Names, Rule};
 use crate::fs::reach;
 
 pub use crate::exclusions::{CACHEDIR_TAG, is_cache, tags_a_cache};
@@ -302,21 +302,24 @@ impl Below {
     }
 
     /// Whether a beside rule leaves out the folder `dir`, its parent's
-    /// names known (`siblings`: whether one is there): for a walk that
+    /// names known (`siblings`, as its walk read them): for a walk that
     /// reads them.
-    pub fn beside_among(&self, dir: &Path, siblings: impl Fn(&NameMatch) -> bool) -> bool {
+    pub fn beside_among(&self, dir: &Path, siblings: &Held) -> bool {
         dir != self.root
             && self.probe
-            && dir
-                .file_name()
-                .is_some_and(|name| self.rule.rule().beside(name).any(siblings))
+            && dir.file_name().is_some_and(|name| {
+                self.rule
+                    .rule()
+                    .beside(name)
+                    .any(|sibling| siblings.has(sibling))
+            })
     }
 
-    /// Whether a marker held by `dir` (its names known: `names`) leaves it
+    /// Whether a marker held by `dir` (its names known: `held`) leaves it
     /// out, a `CACHEDIR.TAG` read for its signature: for a walk that reads
     /// them.
-    pub fn marked_among(&self, dir: &Path, names: impl Fn(&OsStr) -> bool) -> bool {
-        dir != self.root && self.probe && self.rule.rule().marked_among(dir, names)
+    pub fn marked_among(&self, dir: &Path, held: &Held) -> bool {
+        dir != self.root && self.probe && self.rule.rule().marked_among(dir, held)
     }
 
     /// The topmost folder below the root, holding `path`, that the walk
@@ -570,6 +573,46 @@ mod tests {
         assert!(
             !left.names(&crate_dir.join("target")),
             "known only by looking"
+        );
+        // A walk that read the folders asks the names it read, as the
+        // system compares them: the rule keeps its name folded where the
+        // system folds case (a Mac, Windows), the folder lists it as
+        // written.
+        let read = |dir: &Path| {
+            Held::of(
+                std::fs::read_dir(dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name()),
+            )
+        };
+        assert!(below.beside_among(&crate_dir.join("target"), &read(&crate_dir)));
+        assert!(!below.beside_among(&other.join("target"), &read(&other)));
+        let shouted = Held::of([std::ffi::OsString::from("CARGO.TOML")]);
+        assert_eq!(
+            below.beside_among(&crate_dir.join("target"), &shouted),
+            cfg!(any(target_os = "macos", windows)),
+            "another case is the same name where the system says so"
+        );
+    }
+
+    #[test]
+    fn a_marker_among_the_names_read_is_one_as_the_system_compares_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let built = tmp.path().join("built");
+        std::fs::create_dir(&built).unwrap();
+        std::fs::write(
+            built.join("CACHEDIR.TAG"),
+            b"Signature: 8a477f597d28d172789f06886806bc55\n",
+        )
+        .unwrap();
+        let left = Arc::new(LeftOut::ruled(Rule::of(&[]).holding("CACHEDIR.TAG")));
+        let below = left.below(tmp.path(), true);
+        let names = |names: &[&str]| Held::of(names.iter().map(std::ffi::OsString::from));
+        assert!(below.marked_among(&built, &names(&["CACHEDIR.TAG"])));
+        assert!(!below.marked_among(&built, &names(&["other"])));
+        assert_eq!(
+            below.marked_among(&built, &names(&["cachedir.tag"])),
+            cfg!(any(target_os = "macos", windows)),
         );
     }
 

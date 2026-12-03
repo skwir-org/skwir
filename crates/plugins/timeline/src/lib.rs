@@ -720,16 +720,12 @@ fn walk_days(
         }
         if let Ok(rd) = std::fs::read_dir(dir) {
             let entries: Vec<std::fs::DirEntry> = rd.flatten().collect();
-            let names: std::collections::HashSet<std::ffi::OsString> =
-                entries.iter().map(std::fs::DirEntry::file_name).collect();
+            let names =
+                skwir_core::exclusions::Held::of(entries.iter().map(std::fs::DirEntry::file_name));
             // A folder holding a marker that says so: nothing in it.
-            if below.marked_among(dir, |name| names.contains(name)) {
+            if below.marked_among(dir, &names) {
                 return (days, unknown, subdirs);
             }
-            let beside = |sibling: &skwir_core::exclusions::NameMatch| match sibling.exact() {
-                Some(name) => names.contains(name),
-                None => names.iter().any(|name| sibling.matches(name)),
-            };
             for e in entries {
                 if !hidden && skwir_core::fs::is_hidden(&e) {
                     continue;
@@ -773,7 +769,7 @@ fn walk_days(
                     // never entered (ADR-158).
                     if !below.named(&path)
                         && !below.is_package(&path)
-                        && !below.beside_among(&path, beside)
+                        && !below.beside_among(&path, &names)
                         && !below.passes_over(&path, ino)
                     {
                         subdirs.push(path);

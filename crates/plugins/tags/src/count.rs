@@ -38,6 +38,7 @@ use parking_lot::{Condvar, Mutex};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{EntryId, EntryKind, FileId};
+use skwir_core::exclusions::Held;
 use skwir_core::fs::reach;
 use skwir_core::names::{Change, Journal, Mark, Since};
 use skwir_core::walks::{Below, LeftOut};
@@ -540,14 +541,14 @@ impl Walk<'_> {
             return inside;
         };
         let entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
-        let held: HashSet<OsString> = entries.iter().map(std::fs::DirEntry::file_name).collect();
+        let held = Held::of(entries.iter().map(std::fs::DirEntry::file_name));
         let (app, covered) = (self.app, self.covered);
         // A folder below the root holding a marker that says so (a signed
         // `CACHEDIR.TAG`, among its names) is not read, nor seen: once it
         // no longer says so, the next check reads it whole.
         let below = self.below;
         if dir != below.root() && below.probes() {
-            if below.marked_among(dir, |name| held.contains(name)) {
+            if below.marked_among(dir, &held) {
                 self.left_out.fetch_add(1, Ordering::Relaxed);
                 self.caches.lock().0.push(dir.to_owned());
                 return inside;
@@ -556,11 +557,6 @@ impl Walk<'_> {
                 self.caches.lock().1.push(dir.to_owned());
             }
         }
-        // Whether this folder holds a sibling a beside rule asks for.
-        let beside = |sibling: &skwir_core::exclusions::NameMatch| match sibling.exact() {
-            Some(name) => held.contains(name),
-            None => held.iter().any(|name| sibling.matches(name)),
-        };
         self.folders.fetch_add(1, Ordering::Relaxed);
         // Off Unix a folder is known by its path alone (ADR-035).
         let id = skwir_core::fs::stat::identity(dir, &meta).unwrap_or(FileId::new(0, 0));
@@ -623,7 +619,7 @@ impl Walk<'_> {
                 // what a pane taught it of what it holds is left out too.
                 if below.named(&path) {
                     self.left_out.fetch_add(1, Ordering::Relaxed);
-                } else if below.beside_among(&path, beside) {
+                } else if below.beside_among(&path, &held) {
                     self.left_out.fetch_add(1, Ordering::Relaxed);
                     self.caches.lock().0.push(path.clone());
                 } else if below.passes_over(

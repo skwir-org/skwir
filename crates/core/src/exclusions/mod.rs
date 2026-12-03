@@ -2170,11 +2170,51 @@ impl NameMatch {
         }
     }
 
-    /// The name itself, where it is one: asked by a lookup, no listing.
-    pub fn exact(&self) -> Option<&OsStr> {
+    /// The name itself, where it is one, as the system compares it (its
+    /// case folded on a Mac and Windows): for a lookup on disk alone. The
+    /// names a walk read are asked through [`Held`], which folds them
+    /// alike: a name read is never folded.
+    pub(crate) fn exact(&self) -> Option<&OsStr> {
         match self {
             NameMatch::Exact(name) => Some(name),
             NameMatch::Glob(_) => None,
+        }
+    }
+}
+
+/// A folder's names as a walk read them, asked whether a marker or a
+/// beside rule's file is among them as the system compares names
+/// (`folded`: regardless of case on a Mac and Windows), as a lookup on
+/// disk would find it. A walk that read a folder asks this, never a set
+/// of its names by hand: the rule keeps a name folded, the folder lists
+/// it as written (a Mac's tags count missed a `Cargo.toml` so,
+/// 2026-12-03).
+pub struct Held(HashSet<OsString>);
+
+impl Held {
+    pub fn of(names: impl IntoIterator<Item = OsString>) -> Held {
+        Held(if cfg!(any(target_os = "macos", windows)) {
+            names.into_iter().map(|name| folded(&name)).collect()
+        } else {
+            names.into_iter().collect()
+        })
+    }
+
+    /// Whether the folder holds `name`.
+    pub fn contains(&self, name: &OsStr) -> bool {
+        if cfg!(any(target_os = "macos", windows)) {
+            self.0.contains(&folded(name))
+        } else {
+            self.0.contains(name)
+        }
+    }
+
+    /// Whether the folder holds a name `sibling` matches (a glob, compiled
+    /// to fold case where the system does, tried on each).
+    pub fn has(&self, sibling: &NameMatch) -> bool {
+        match sibling {
+            NameMatch::Exact(name) => self.0.contains(name),
+            NameMatch::Glob(glob) => self.0.iter().any(|name| glob.is_match(name)),
         }
     }
 }
@@ -2498,12 +2538,12 @@ impl Rule {
             .any(|folder| self.listed_set.contains(folder))
     }
 
-    /// Whether `dir`, whose names are `names` (read already: a count
+    /// Whether `dir`, whose names are `held` (read already: a count
     /// walk's), holds one of its markers; a `CACHEDIR.TAG` read for its
     /// signature.
-    pub fn marked_among(&self, dir: &Path, names: impl Fn(&OsStr) -> bool) -> bool {
+    pub fn marked_among(&self, dir: &Path, held: &Held) -> bool {
         self.holding.iter().any(|marker| {
-            names(marker) && (marker != CACHEDIR_TAG || tags_a_cache(&dir.join(marker)))
+            held.contains(marker) && (marker != CACHEDIR_TAG || tags_a_cache(&dir.join(marker)))
         })
     }
 
