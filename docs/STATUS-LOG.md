@@ -27099,3 +27099,61 @@ Built on the user's choices for the reporter's three suggestions
   side) selected the five rows it reached. `just a11y-check` on the
   debug build: passed, 94 checks, "the columns say it in its folder's
   list" among them.
+
+## 2026-12-03: Brazilian Portuguese, drafted (#27)
+
+An outside contributor's pull request, reviewed, then a commit added on
+its branch before the squash merge: every crate's `pt-BR.ftl` (7,584
+messages, each `# draft`), `docs/glossary-pt-BR.md`, `pt-BR` in
+`tools/words/grammar` (masculine and feminine; the `definite`, `de+` and
+`em+` forms), `pt-BR draft` in `tools/words/offered`. Automatic speaks it
+as a draft on a Brazilian system (ADR-139, 13), and on a system in
+Portugal, Angola or Mozambique too: another region's catalog matches
+(`locale::matching`), as `docs/invariants/words.md` says.
+
+- **Checked before the commit.** No CI ran on the PR. On its tree,
+  `tools/words/extract.py --check` and `--release` passed, and
+  `tools/words`' 21 tests. Merged into main (no conflict), skwir-core's
+  42 `words::tests` passed through nextest, the catalogs' test among
+  them, while `--check` refused the record (7,584 messages where main has
+  7,605) and `--release` the draft (21 messages of what is on by default
+  missing). A scan of every message: each a draft, every `[1]` the
+  English writes kept, quotes “ ”, no straight apostrophe, about 100 as
+  the English (Terminal, Plugins, key names), no personal data; about 120
+  read at random, natural Brazilian Portuguese with a draft's literal
+  turns. The catalogs weigh about 640 KB (Italian's alike).
+- **Added on its branch**, by a model, still drafts: main merged in; the
+  21 messages since its base, and `commands_columns_reset_description`'s
+  new English; the 16 sentences naming a place, which used none of the
+  forms each place was given ("Em Lixeira", "Acima de Início", "Abrindo
+  Lixeira…"), now "Dentro da Lixeira", "Acima do Início", "Abrindo a
+  Lixeira…"; `sidebar_hid` in the second person (its "Ocultei" was the
+  catalog's one first person) and `sidebar_kept_by_owner` naming the
+  place as one; `toast_deleted_kept`, which wrote "em" before a server's
+  trash carrying its own article ("em a lixeira do Google Drive"), now
+  with the trash as the subject; the search's case values ("Sensível",
+  "Insensível"); `common`, a gender Portuguese has not, out of the
+  grammar line and the glossary (Nearby masculine, as the catalog had
+  it); the glossary's quotes “ ”, its rules for forms, plural places and
+  words carrying their own article, and its "For the reviewer";
+  `tools/package/linux/po/pt_BR.po` (nine messages, each fuzzy) and
+  `pt_BR` in `po/LINGUAS`; the guide's and HELP-WANTED's lists of drafts,
+  which lacked Italian too.
+- **Checked after**: `just words` (7,605 of 7,605), `--check` and
+  `--release`; `just package-l10n` with `desktop-file-validate` and
+  `appstreamcli` borrowed from nixpkgs (the source and the merged files
+  valid, `GenericName[pt_BR]`, `Comment[pt_BR]` and `Keywords[pt_BR]` in
+  both desktop entries, the metainfo's `pt-BR` elements),
+  `tools/package/test_l10n.py` (5) and `test_macos_plist.py` (2: the
+  Mac's bundle lists what `offered` does); skwir-core's words and locale
+  tests through nextest, 59 passed. Not seen in a window running in
+  Brazilian Portuguese.
+- **Proposed, not decided:** a regional catalog holding only what
+  differs from another of its language (`pt-PT` over `pt-BR`). The window
+  already looks a message up in every catalog that matches the reader,
+  `pt-PT` then `pt-BR`, before English; `just words` counts a catalog
+  alone, so such a catalog would be listed as incomplete, and
+  `locale::matching` ranks the Brazilian catalog first for `pt-AO`, where
+  CLDR's parent locales put Portugal's. Words a Portugal catalog would say
+  otherwise, counted from a list of known differences: about 1,600 of
+  7,571 messages, 21 % (arquivo for ficheiro in 722, the gerund in 255).
