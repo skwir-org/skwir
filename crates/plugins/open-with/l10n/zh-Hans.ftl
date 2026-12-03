@@ -90,6 +90,12 @@ open_with_file_manager_unchosen = 未选择
 open_with_file_manager_unchosen_opens = 未选择（{ $app }）
 
 # draft
+open_with_is_a_program = { $name }是一个程序
+
+# draft
+open_with_is_a_program_not_runnable = { $name }是一个程序，但它的文件未标记为你可以运行的程序
+
+# draft
 open_with_menu = 在菜单中显示默认应用
 
 # draft
@@ -165,6 +171,9 @@ open_with_open_files_with = 选择打开{ $kind ->
     }的应用
 
 # draft
+open_with_open_in_button = 用 { $app } 打开
+
+# draft
 open_with_open_terminal = 在此处打开终端
 
 # draft
@@ -198,6 +207,24 @@ open_with_plugin_description = 用默认应用或您选择的应用打开文件�
 open_with_plugin_title = 打开方式
 
 # draft
+open_with_programs = 打开程序
+
+# draft
+open_with_programs_ask = 每次询问
+
+# draft
+open_with_programs_description = 双击或按 Enter 对你可以运行的程序（编译好的程序、脚本、AppImage）所做的事。
+
+# draft
+open_with_programs_description_more = 只有按内容确实是程序的文件才算：标记为可执行的照片永远不会运行。打开时，脚本会显示在打开该类文件的应用程序中，而没有应用程序能打开的程序会提供运行它的选项。
+
+# draft
+open_with_programs_open = 打开它
+
+# draft
+open_with_programs_run = 运行它
+
+# draft
 open_with_properties = 在属性中显示默认应用
 
 # draft
@@ -213,7 +240,10 @@ open_with_related = 相关
 open_with_run = 运行
 
 # draft
-open_with_run_description = 在其所在文件夹中于后台运行所选的唯一程序（用户可以运行、且名称表明它是程序、脚本或 AppImage，或名称未说明类型的文件）：它输出的内容不会保留
+open_with_run_button = 运行
+
+# draft
+open_with_run_description = 在其所在文件夹中于后台运行所选的唯一程序（用户可以运行、且名称表明它是程序、脚本或 AppImage，或名称未说明类型的文件），或 `path` 指定的程序（用户可以运行、且名称或内容表明它是程序的文件）：它输出的内容不会保留
 
 # draft
 open_with_run_failed = 无法运行 { $name }：{ $error }
@@ -222,7 +252,10 @@ open_with_run_failed = 无法运行 { $name }：{ $error }
 open_with_run_in_terminal = 在终端中运行
 
 # draft
-open_with_run_in_terminal_description = 像“运行”一样运行所选的唯一程序，但在其所在文件夹的终端中运行；程序结束后，终端仍停留在用户的 shell 中
+open_with_run_in_terminal_button = 在终端中运行
+
+# draft
+open_with_run_in_terminal_description = 像“运行”一样运行所选的唯一程序或 `path` 指定的程序，但在其所在文件夹的终端中运行；程序结束后，终端仍停留在用户的 shell 中
 
 # draft
 open_with_run_in_terminal_menu = 在终端中运行
@@ -231,7 +264,13 @@ open_with_run_in_terminal_menu = 在终端中运行
 open_with_run_menu = 运行
 
 # draft
+open_with_run_program = 运行{ $name }？
+
+# draft
 open_with_search_applications = 搜索应用
+
+# draft
+open_with_section_opening = 打开文件
 
 # draft
 open_with_set_default = 设置某个类型的默认应用

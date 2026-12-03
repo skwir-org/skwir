@@ -91,6 +91,12 @@ open_with_file_manager_unchosen = Non choisi
 open_with_file_manager_unchosen_opens = Non choisi ({ $app })
 
 # draft
+open_with_is_a_program = { $name } est un programme
+
+# draft
+open_with_is_a_program_not_runnable = { $name } est un programme, mais son fichier n’est pas marqué comme un programme que vous pouvez exécuter
+
+# draft
 open_with_menu = Nommer l’application par défaut dans un menu
 
 # draft
@@ -166,6 +172,9 @@ open_with_open_files_with = Ouvrir { $kind ->
     } avec
 
 # draft
+open_with_open_in_button = Ouvrir dans { $app }
+
+# draft
 open_with_open_terminal = Ouvrir un terminal ici
 
 # draft
@@ -199,6 +208,24 @@ open_with_plugin_description = Ouvrir les fichiers avec leur application par dé
 open_with_plugin_title = Ouvrir avec
 
 # draft
+open_with_programs = Ouverture d’un programme
+
+# draft
+open_with_programs_ask = Demander à chaque fois
+
+# draft
+open_with_programs_description = Ce que fait un double-clic ou Entrée sur un programme que vous pouvez exécuter : un programme compilé, un script, une AppImage.
+
+# draft
+open_with_programs_description_more = Seul compte un fichier qui est un programme par son contenu : une photo marquée comme exécutable ne s’exécute jamais. Ouvert, un script s’affiche dans l’application qui ouvre son type de fichier, et un programme que rien n’ouvre propose de l’exécuter.
+
+# draft
+open_with_programs_open = L’ouvrir
+
+# draft
+open_with_programs_run = L’exécuter
+
+# draft
 open_with_properties = Nommer l’application par défaut dans les Propriétés
 
 # draft
@@ -214,7 +241,10 @@ open_with_related = Apparentées
 open_with_run = Exécuter
 
 # draft
-open_with_run_description = Exécuter le seul programme sélectionné (un fichier que l’utilisateur peut exécuter et dont le nom dit qu’il est un programme, un script, une AppImage, ou ne dit rien de lui), dans son dossier, en arrière-plan : ce qu’il écrit ne va nulle part
+open_with_run_button = Exécuter
+
+# draft
+open_with_run_description = Exécuter le seul programme sélectionné (un fichier que l’utilisateur peut exécuter et dont le nom dit qu’il est un programme, un script, une AppImage, ou ne dit rien de lui), ou celui que nomme `path` (un fichier que l’utilisateur peut exécuter et dont le nom ou les octets disent qu’il en est un), dans son dossier, en arrière-plan : ce qu’il écrit ne va nulle part
 
 # draft
 open_with_run_failed = exécuter { $name } : { $error }
@@ -223,7 +253,10 @@ open_with_run_failed = exécuter { $name } : { $error }
 open_with_run_in_terminal = Exécuter dans un terminal
 
 # draft
-open_with_run_in_terminal_description = Exécuter le seul programme sélectionné, comme le fait Exécuter, dans un terminal ouvert dans son dossier, qui reste ouvert sur le shell de l’utilisateur une fois le programme terminé
+open_with_run_in_terminal_button = Exécuter dans un terminal
+
+# draft
+open_with_run_in_terminal_description = Exécuter le seul programme sélectionné ou celui que nomme `path`, comme le fait Exécuter, dans un terminal ouvert dans son dossier, qui reste ouvert sur le shell de l’utilisateur une fois le programme terminé
 
 # draft
 open_with_run_in_terminal_menu = Exécuter dans un terminal
@@ -232,7 +265,13 @@ open_with_run_in_terminal_menu = Exécuter dans un terminal
 open_with_run_menu = Exécuter
 
 # draft
+open_with_run_program = Exécuter { $name } ?
+
+# draft
 open_with_search_applications = Rechercher des applications
+
+# draft
+open_with_section_opening = Ouverture des fichiers
 
 # draft
 open_with_set_default = Définir l’application par défaut d’un type

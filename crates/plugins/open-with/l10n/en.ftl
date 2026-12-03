@@ -83,6 +83,12 @@ open_with_file_manager_unchosen = Not chosen
 # The Default file manager setting's choice when the desktop names none: app is what opens folders meanwhile, as its desktop entry names it.
 open_with_file_manager_unchosen_opens = Not chosen ({ $app })
 
+# Said when a program that no application opens is opened (double-click, Enter), with buttons that run it. name: the file's name.
+open_with_is_a_program = { $name } is a program
+
+# Said when a program that no application opens is opened, while its file's permissions do not let the user run it. name: the file's name.
+open_with_is_a_program_not_runnable = { $name } is a program, but its file is not marked as one you may run
+
 open_with_menu = Name the default application in a menu
 
 open_with_menu_description = A menu's Open for the selection, or for the files named (the preview's: `entries`, as the pane lists them), naming the default application they share, and the other applications for their types in its Open With submenu; no items when their types or the applications are not known yet. Answers from memory
@@ -152,6 +158,9 @@ open_with_open_files_with = Open { $kind ->
        *[file] { $description } files
     } with
 
+# A button of the question asked when a program is opened: open the file in the application that opens its kind of file (a script in its editor). app: the application's name.
+open_with_open_in_button = Open in { $app }
+
 open_with_open_terminal = Open terminal here
 
 open_with_open_terminal_description = Open a terminal in the selected folder, else the folder shown, else (in a search) the folder holding the selection
@@ -179,6 +188,23 @@ open_with_plugin_description = Open files with their default application or one 
 
 open_with_plugin_title = Open with
 
+# A setting's title on the General page: what a double-click or Enter does with a program (a compiled program, a script, an AppImage).
+open_with_programs = Opening a program
+
+# A choice of the setting Opening a program: ask whether to run it, run it in a terminal or open it.
+open_with_programs_ask = Ask each time
+
+open_with_programs_description = What a double-click or Enter does with a program you may run: a compiled program, a script, an AppImage.
+
+# What a setting's description says after its first sentence, in its tooltip.
+open_with_programs_description_more = Only a file that is a program by its contents counts: a photo marked as executable never runs. Opened, a script shows in the application that opens its kind of file, and a program that nothing opens offers to run it.
+
+# A choice of the setting Opening a program: as any file of its kind opens (a script in its editor).
+open_with_programs_open = Open it
+
+# A choice of the setting Opening a program: run it in the background.
+open_with_programs_run = Run it
+
 open_with_properties = Name the default application in Properties
 
 open_with_properties_description = Properties' Opens with row for one file: the application its type opens with, and the way to change it
@@ -192,7 +218,10 @@ open_with_related = Related
 # A context menu item and a command: run the program selected (a program, a script, an AppImage), in its folder, in the background.
 open_with_run = Run
 
-open_with_run_description = Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), in its folder, in the background: what it writes goes nowhere
+# A button of what is said of a program opened: run it in the background.
+open_with_run_button = Run
+
+open_with_run_description = Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), or the one `path` names (a file the user may run whose name or bytes say it is one), in its folder, in the background: what it writes goes nowhere
 
 # A program the user ran from its menu did not start. name: the file's name; error: why (not a program the system can start, no permission).
 open_with_run_failed = run { $name }: { $error }
@@ -200,14 +229,23 @@ open_with_run_failed = run { $name }: { $error }
 # A context menu item and a command: run the program selected in a terminal, which stays open once it ends.
 open_with_run_in_terminal = Run in Terminal
 
-open_with_run_in_terminal_description = Run the one program selected, as Run does, in a terminal in its folder, which stays open on the user's shell once it ends
+# A button of what is said of a program opened: run it in a terminal, which stays open once it ends.
+open_with_run_in_terminal_button = Run in Terminal
+
+open_with_run_in_terminal_description = Run the one program selected or the one `path` names, as Run does, in a terminal in its folder, which stays open on the user's shell once it ends
 
 open_with_run_in_terminal_menu = Run in Terminal
 
 open_with_run_menu = Run
 
+# Asked when a program is opened (double-click, Enter) and the user chose to be asked, with buttons Run, Run in Terminal and, where an application opens it, Open in that application. name: the file's name.
+open_with_run_program = Run { $name }?
+
 # The chooser's field, before anything is typed in it.
 open_with_search_applications = Search applications
+
+# A heading of a section of the settings.
+open_with_section_opening = Opening files
 
 open_with_set_default = Set the default application for a type
 

@@ -2,7 +2,11 @@
 
 Status: accepted 2026-12-03, on the user's choices for skwir-org/skwir#26
 (a Run item for executables). Built on Linux the same day, checked in a
-window on Xvfb; macOS compiled only; Windows has no Run (5).
+window on Xvfb; macOS compiled only; Windows has no Run (5). Amended the
+same day on the user's choices for skwir-org/skwir#29 (double-clicking a
+program): opening a program is a setting, Open it by default (3); a
+program nothing opens says so, with what runs it (6); Skwir's own viewer
+is no fallback for Open (7).
 
 ## Context
 
@@ -42,10 +46,26 @@ window on Xvfb; macOS compiled only; Windows has no Run (5).
    shell once it ends (`open::then_your_shell`), for what it wrote. A
    program that does not start (no permission on its drive, no `#!` line)
    is said.
-3. **Double-click and Enter never run a program**: Open stays what it is,
-   the type's application. A program runs only when Run is chosen, so a
-   script just downloaded, or any file of an exFAT drive, never starts by
-   a stray double-click.
+3. **Double-click and Enter open a program as the user chose**
+   (amended for #29), the setting `open-with.programs` in Settings ›
+   General › Opening files, where Run is (5):
+   - **Open it**, the default: what the type's application does, as
+     before (a script shows in its editor). A program runs only when Run
+     is chosen, so a script just downloaded, or any file of an exFAT
+     drive, never starts by a stray double-click.
+   - **Ask each time**: a question that stays until answered (Run, Run in
+     Terminal, and Open in the application that opens its kind of file
+     where one does); closed, nothing is done.
+   - **Run it**: as Run does, in the background.
+
+   The setting counts only a file that is a program **by its bytes**
+   (`skwir_platform::program`: a `#!` line; an ELF executable, or a
+   shared object with an interpreter or marked a position-independent
+   executable, never a library; a Mach-O executable, whole or universal),
+   read on the worker that opens it, and that the user may run by its
+   mode as stat-ed then: stricter than the menu, which reads no bytes, so
+   neither a photo marked executable nor a `README` of an exFAT drive
+   ever runs on a double-click.
 4. **Two commands of the `open-with` plugin**, `open_with.run` and
    `open_with.run_in_terminal`, which check what they are given as the
    menu does and say why not ("… is no program you may run"). An agent's
@@ -55,6 +75,22 @@ window on Xvfb; macOS compiled only; Windows has no Run (5).
    own, as Open's application's is.
 5. **Linux and macOS** (Unix, where a file has a run bit). Windows has no
    Run: its Open runs a program, and its files have no run bit to ask.
+6. **A program nothing opens says so** (amended for #29), under Open it
+   on Linux: the desktop's opener would refuse it (KDE's `kde-open` runs
+   no program: KIO's "launching executables is not allowed in this
+   context") or show it in a viewer with nothing to show. A notice says
+   "… is a program", with Run and Run in Terminal buttons, which run that
+   file (`open_with.run` takes a `path`: one the user may run whose name
+   or bytes say it is a program); one the user may not run is said so,
+   with no button. A Mac's opener runs a Unix program in Terminal, as
+   Finder does, and is left to.
+7. **Skwir's own viewer is no fallback for Open** (amended for #29).
+   `skwir view`'s entry (ADR-151) declares `application/octet-stream`,
+   which the catalog, as the desktop, takes for every file's parent: a
+   program no application declares opened in it ("No preview").
+   `Catalog::default_for_lineage` now passes it by but where a list names
+   it the default for the file's own type (the user's choice); Open With
+   still lists it.
 
 ## Consequences
 
@@ -66,7 +102,11 @@ window on Xvfb; macOS compiled only; Windows has no Run (5).
 ## Rejected
 
 - **Running on double-click**, or asking each time (Run, Display,
-  Cancel): what starts a program must be chosen, never a habit's click.
+  Cancel), as the default: what starts a program must be chosen, never a
+  habit's click. Each is the user's to choose (3, amended for #29).
+- **A program typed by its name for the double-click** (amended for
+  #29): what the menu offers Run for may be any file of an exFAT drive
+  whose name says nothing; a double-click that runs must know it is one.
 - **Reading the file as the menu opens** (`#!`, an ELF header) to type a
   program by its bytes: a menu opens from memory, and a drive may be a
   server that waits.

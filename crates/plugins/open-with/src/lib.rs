@@ -19,6 +19,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::Mutex;
+#[cfg(unix)]
+use skwir_core::app::NotifyAction;
 use skwir_core::app::{App, NotifyLevel, PaneArg};
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Invocation, Outcome, Topic};
@@ -380,7 +382,37 @@ fn launch_defaults(app: &App, cache: &Cached, targets: Vec<Target>, cancel: &Can
             continue;
         }
         let lineage = mime::lineage(&target.mime());
-        match catalog.default_for_lineage(&lineage) {
+        let opener = catalog.default_for_lineage(&lineage);
+        // A program by its bytes, opened as the user chose (ADR-159,
+        // amended: issue #29).
+        #[cfg(unix)]
+        if let Some(may_run) = as_program(&target) {
+            if may_run {
+                match program_choice(app) {
+                    ProgramChoice::Run => {
+                        if let Err(e) = start_program(target.path, false) {
+                            app.notify(NotifyLevel::Error, Words::of_error(e));
+                        }
+                        continue;
+                    }
+                    ProgramChoice::Ask => {
+                        ask_program(app, &target.path, opener);
+                        continue;
+                    }
+                    ProgramChoice::Open => {}
+                }
+            }
+            // Nothing here opens it, and the desktop's opener would refuse
+            // it, or show it where nothing is to be seen: what may be
+            // done with it is said. A Mac's opener runs it in Terminal,
+            // as Finder does.
+            #[cfg(target_os = "linux")]
+            if opener.is_none() {
+                say_program(app, &target.path, may_run);
+                continue;
+            }
+        }
+        match opener {
             Some(application) => match runs.iter_mut().find(|(a, _)| a.id == application.id) {
                 Some((_, paths)) => paths.push(target.path),
                 None => runs.push((application, vec![target.path])),
@@ -401,6 +433,191 @@ fn launch_defaults(app: &App, cache: &Cached, targets: Vec<Target>, cancel: &Can
     for e in started.filter_map(Result::err) {
         app.notify(NotifyLevel::Error, Words::of_error(e));
     }
+}
+
+/// The setting that says what opening a program does (ADR-159, amended).
+#[cfg(unix)]
+const PROGRAMS_KEY: &str = "open-with.programs";
+
+/// What opening a program does, as the user chose ([`PROGRAMS_KEY`]).
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProgramChoice {
+    /// As any file of its type opens: a script in its editor; a program
+    /// nothing opens says what may be done with it.
+    Open,
+    /// Ask: Run, Run in Terminal, or open it where something does.
+    Ask,
+    /// Run it, in the background, as Run does.
+    Run,
+}
+
+#[cfg(unix)]
+fn program_choice(app: &App) -> ProgramChoice {
+    match app.settings.get::<String>(PROGRAMS_KEY).as_deref() {
+        Some("ask") => ProgramChoice::Ask,
+        Some("run") => ProgramChoice::Run,
+        _ => ProgramChoice::Open,
+    }
+}
+
+/// Declare [`PROGRAMS_KEY`]: where Run is (Linux and macOS, ADR-159, 5).
+#[cfg(unix)]
+fn declare_programs(app: &App) {
+    use skwir_core::settings::SettingSpec;
+    app.settings.declare(
+        SettingSpec::choice_words(
+            PROGRAMS_KEY,
+            words!(
+                open_with_programs = "Opening a program",
+                note = "A setting's title on the General page: what a double-click or Enter does with a program (a compiled program, a script, an AppImage)."
+            ),
+            (
+                words!(
+                    open_with_programs_description = "What a double-click or Enter does with a program you may run: a compiled program, a script, an AppImage."
+                ),
+                words!(
+                    open_with_programs_description_more = "Only a file that is a program by its contents counts: a photo marked as executable never runs. Opened, a script shows in the application that opens its kind of file, and a program that nothing opens offers to run it.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            "open",
+            vec![
+                (
+                    "open",
+                    words!(
+                        open_with_programs_open = "Open it",
+                        note = "A choice of the setting Opening a program: as any file of its kind opens (a script in its editor)."
+                    ),
+                ),
+                (
+                    "ask",
+                    words!(
+                        open_with_programs_ask = "Ask each time",
+                        note = "A choice of the setting Opening a program: ask whether to run it, run it in a terminal or open it."
+                    ),
+                ),
+                (
+                    "run",
+                    words!(
+                        open_with_programs_run = "Run it",
+                        note = "A choice of the setting Opening a program: run it in the background."
+                    ),
+                ),
+            ],
+        )
+        .page(skwir_core::settings::page::GENERAL)
+        .section_of(
+            "opening",
+            words!(
+                open_with_section_opening = "Opening files",
+                note = "A heading of a section of the settings."
+            ),
+        ),
+    );
+}
+
+/// Whether `target` is a program by its bytes (`skwir_platform::program`),
+/// and if so whether the user may run it, by its mode as stat-ed now. A
+/// folder, a package or what is no file is none. On a worker: reads its
+/// head.
+#[cfg(unix)]
+fn as_program(target: &Target) -> Option<bool> {
+    let entry = target.entry.as_ref()?;
+    if entry.opens() != EntryKind::File || entry.is_package() {
+        return None;
+    }
+    skwir_platform::program::of_path(target.read_path())?;
+    Some(skwir_core::fs::stat_path(&target.path).is_some_and(|entry| entry.may_run()))
+}
+
+/// A button that runs the program at `path`, in the background or in a
+/// terminal.
+#[cfg(unix)]
+fn run_button(path: &std::path::Path, terminal: bool) -> NotifyAction {
+    let (label, command) = if terminal {
+        (
+            words!(
+                open_with_run_in_terminal_button = "Run in Terminal",
+                note = "A button of what is said of a program opened: run it in a terminal, which stays open once it ends."
+            ),
+            "open_with.run_in_terminal",
+        )
+    } else {
+        (
+            words!(
+                open_with_run_button = "Run",
+                note = "A button of what is said of a program opened: run it in the background."
+            ),
+            "open_with.run",
+        )
+    };
+    NotifyAction {
+        label,
+        command: Invocation::new(command).with("path", PathArg::from(path)),
+        answers: true,
+    }
+}
+
+/// Say that the program at `path`, which nothing opens, is one, with what
+/// runs it where the user may (issue #29: the desktop's opener refuses a
+/// program, or showed it in Skwir's viewer, which has nothing to show).
+#[cfg(target_os = "linux")]
+fn say_program(app: &App, path: &std::path::Path, may_run: bool) {
+    if may_run {
+        app.notify_from(
+            ID,
+            NotifyLevel::Info,
+            words!(
+                open_with_is_a_program = "{ $name } is a program",
+                name = Name::of(path),
+                note = "Said when a program that no application opens is opened (double-click, Enter), with buttons that run it. name: the file's name."
+            ),
+            vec![run_button(path, false), run_button(path, true)],
+        );
+    } else {
+        app.notify_from(
+            ID,
+            NotifyLevel::Info,
+            words!(
+                open_with_is_a_program_not_runnable = "{ $name } is a program, but its file is not marked as one you may run",
+                name = Name::of(path),
+                note = "Said when a program that no application opens is opened, while its file's permissions do not let the user run it. name: the file's name."
+            ),
+            Vec::new(),
+        );
+    }
+}
+
+/// Ask what to do with the program at `path` (ADR-159, amended): run it,
+/// in the background or a terminal, or open it with `opener` where an
+/// application opens its kind of file (a script's editor). Closed, nothing
+/// is done.
+#[cfg(unix)]
+fn ask_program(app: &App, path: &std::path::Path, opener: Option<&Application>) {
+    let mut buttons = vec![run_button(path, false), run_button(path, true)];
+    if let Some(opener) = opener {
+        buttons.push(NotifyAction {
+            label: words!(
+                open_with_open_in_button = "Open in { $app }",
+                app = opener.name.clone(),
+                note = "A button of the question asked when a program is opened: open the file in the application that opens its kind of file (a script in its editor). app: the application's name."
+            ),
+            command: Invocation::new("open_with")
+                .with("app", opener.id.as_str())
+                .with("entries", [PathArg::from(path)]),
+            answers: true,
+        });
+    }
+    app.ask_quietly(
+        ID,
+        words!(
+            open_with_run_program = "Run { $name }?",
+            name = Name::of(path),
+            note = "Asked when a program is opened (double-click, Enter) and the user chose to be asked, with buttons Run, Run in Terminal and, where an application opens it, Open in that application. name: the file's name."
+        ),
+        buttons,
+    );
 }
 
 /// The directory a "here" action refers to: the single selected directory if
@@ -455,8 +672,26 @@ fn open_terminal(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {
 /// program does is its own, as Open's application's is. From the window,
 /// it starts on a worker in the folder's lane, a failure said.
 #[cfg(unix)]
-fn run(pane: Option<PaneId>, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
-    let pane = app.pane_or_active(pane);
+fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
+    // Named by its path (a notice's button, issue #29): read where it is,
+    // on a worker from the window.
+    if let Some(path) = args.path {
+        let path: PathBuf = path.into();
+        let lane = reach::lane(&path);
+        return start_off_window(app, lane, move || {
+            let entry = skwir_core::fs::stat_path(&path);
+            let may_run = entry.as_ref().is_some_and(skwir_core::Entry::may_run);
+            // What its name says, or, read here, what its bytes say.
+            let a_program = entry.as_ref().is_some_and(|entry| {
+                mime::may_be_a_program(mime::of_typed(&entry.typed()).as_ref())
+            }) || skwir_platform::program::of_path(&path).is_some();
+            if !may_run || !a_program {
+                anyhow::bail!(no_program_to_run(&path));
+            }
+            start_program(path, terminal)
+        });
+    }
+    let pane = app.pane_or_active(args.pane);
     let (path, typed, may_run) = {
         let ws = app.workspace.read();
         let p = ws.pane(pane).ok_or_else(no_such_pane)?;
@@ -472,40 +707,31 @@ fn run(pane: Option<PaneId>, terminal: bool, app: &App) -> anyhow::Result<Outcom
     };
     // Typed once the workspace is let go, as the menu types it.
     if !may_run || !mime::may_be_a_program(mime::of_typed(&typed).as_ref()) {
-        anyhow::bail!(words!(
-            open_with_not_a_program = "{ $name } is no program you may run",
-            name = Name::of(&path),
-            note = "Why Run did nothing: the file is not one the user may run (its mode), or its name says it is no program (a picture, a document). name: the file's name."
-        ));
+        anyhow::bail!(no_program_to_run(&path));
     }
-    let dir = path
-        .parent()
-        .map(std::path::Path::to_path_buf)
-        .ok_or_else(|| anyhow::anyhow!(no_location()))?;
-    let lane = reach::lane(&dir);
-    let start = move || -> anyhow::Result<()> {
-        if terminal {
-            // Kept open on the user's shell, for what it wrote.
-            let argv = skwir_platform::open::then_your_shell([path.into_os_string()]);
-            skwir_platform::open::open_terminal_watched(&dir, &argv, |_| {})
-        } else {
-            let mut command = skwir_platform::process::command(&path);
-            command
-                .current_dir(&dir)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
-            skwir_platform::process::spawn_detached(&mut command).map_err(|error| {
-                words!(
-                    open_with_run_failed = "run { $name }: { $error }",
-                    name = Name::of(&path),
-                    error = anyhow::Error::from(error),
-                    note = "A program the user ran from its menu did not start. name: the file's name; error: why (not a program the system can start, no permission)."
-                )
-                .into()
-            })
-        }
-    };
+    let lane = reach::lane(path.parent().unwrap_or(&path));
+    start_off_window(app, lane, move || start_program(path, terminal))
+}
+
+/// Why Run did nothing with the file named: the user may not run it (its
+/// mode), or it is no program (a picture, a document).
+#[cfg(unix)]
+fn no_program_to_run(path: &std::path::Path) -> Words {
+    words!(
+        open_with_not_a_program = "{ $name } is no program you may run",
+        name = Name::of(path),
+        note = "Why Run did nothing: the file is not one the user may run (its mode), or its name says it is no program (a picture, a document). name: the file's name."
+    )
+}
+
+/// `start` on a worker in `lane` from the window, a failure said there;
+/// elsewhere (an agent's call, a script's) here, its failure answered.
+#[cfg(unix)]
+fn start_off_window(
+    app: &App,
+    lane: Lane,
+    start: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
+) -> anyhow::Result<Outcome> {
     if on_window_thread() {
         spawn_in(
             app,
@@ -522,6 +748,38 @@ fn run(pane: Option<PaneId>, terminal: bool, app: &App) -> anyhow::Result<Outcom
         start()?;
     }
     Ok(Outcome::Done)
+}
+
+/// Start the program at `path` alone, in its folder: in the background,
+/// what it writes going nowhere, or in the user's terminal, kept open on
+/// their shell once it ends, for what it wrote (ADR-159). Touches the
+/// disk: call from a worker in its lane.
+#[cfg(unix)]
+fn start_program(path: PathBuf, terminal: bool) -> anyhow::Result<()> {
+    let dir = path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .ok_or_else(|| anyhow::anyhow!(no_location()))?;
+    if terminal {
+        let argv = skwir_platform::open::then_your_shell([path.into_os_string()]);
+        skwir_platform::open::open_terminal_watched(&dir, &argv, |_| {})
+    } else {
+        let mut command = skwir_platform::process::command(&path);
+        command
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        skwir_platform::process::spawn_detached(&mut command).map_err(|error| {
+            words!(
+                open_with_run_failed = "run { $name }: { $error }",
+                name = Name::of(&path),
+                error = anyhow::Error::from(error),
+                note = "A program the user ran from its menu did not start. name: the file's name; error: why (not a program the system can start, no permission)."
+            )
+            .into()
+        })
+    }
 }
 
 /// Why Run did nothing with what is selected: one file, which it runs.
@@ -819,6 +1077,19 @@ struct TargetArgs {
     /// for one entry): taken as it is, the file not read again to type it.
     #[serde(default)]
     mime: Option<String>,
+}
+
+/// What Run runs: the one program selected in a pane, or the one named.
+#[cfg(unix)]
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+struct RunArgs {
+    /// The pane whose selection is run; the active pane when omitted.
+    #[serde(default)]
+    pane: Option<PaneId>,
+    /// The program to run instead, by absolute path (what a notice's Run
+    /// names).
+    #[serde(default)]
+    path: Option<PathArg>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -1739,6 +2010,9 @@ impl Plugin for OpenWithPlugin {
         // The default file manager in Settings, beside the shell's
         // "Open folders from other programs in" (ADR-140).
         file_manager::register(app, &self.catalog);
+        // What opening a program does, where Run is (ADR-159, amended).
+        #[cfg(unix)]
+        declare_programs(app);
         let cache = Arc::clone(&self.catalog);
         app.commands.register::<OpenArgs, _>(
             ID, Topic::Go,
@@ -1808,7 +2082,7 @@ impl Plugin for OpenWithPlugin {
         #[cfg(unix)]
         {
             app.commands
-                .register::<PaneArg, _>(
+                .register::<RunArgs, _>(
                     ID, Topic::Files,
                     "open_with.run",
                     words!(
@@ -1816,13 +2090,13 @@ impl Plugin for OpenWithPlugin {
                         note = "A context menu item and a command: run the program selected (a program, a script, an AppImage), in its folder, in the background."
                     ),
                     words!(
-                        open_with_run_description = "Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), in its folder, in the background: what it writes goes nowhere"
+                        open_with_run_description = "Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), or the one `path` names (a file the user may run whose name or bytes say it is one), in its folder, in the background: what it writes goes nowhere"
                     ),
-                    |a, app| run(a.pane, false, app),
+                    |a, app| run(a, false, app),
                 )
                 .opens_elsewhere();
             app.commands
-                .register::<PaneArg, _>(
+                .register::<RunArgs, _>(
                     ID, Topic::Files,
                     "open_with.run_in_terminal",
                     words!(
@@ -1830,9 +2104,9 @@ impl Plugin for OpenWithPlugin {
                         note = "A context menu item and a command: run the program selected in a terminal, which stays open once it ends."
                     ),
                     words!(
-                        open_with_run_in_terminal_description = "Run the one program selected, as Run does, in a terminal in its folder, which stays open on the user's shell once it ends"
+                        open_with_run_in_terminal_description = "Run the one program selected or the one `path` names, as Run does, in a terminal in its folder, which stays open on the user's shell once it ends"
                     ),
-                    |a, app| run(a.pane, true, app),
+                    |a, app| run(a, true, app),
                 )
                 .opens_elsewhere();
             app.registry.menus.add(
@@ -2443,7 +2717,7 @@ mod tests {
         std::fs::create_dir_all(root.join("sub")).unwrap();
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
         app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
-        assert_eq!(app.registry.menus.all().len(), 5);
+        assert_eq!(app.registry.menus.all().len(), 5 + RUN_ITEMS);
         let pane = app.workspace.read().active_id();
         app.navigate(pane, &Location::from_path(&root)).unwrap();
         assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
@@ -2475,13 +2749,17 @@ mod tests {
         assert!(app.registry.menus.all().is_empty());
     }
 
+    /// Run and Run in Terminal, in the menu where a program may be run
+    /// (ADR-159, 5).
+    const RUN_ITEMS: usize = if cfg!(unix) { 2 } else { 0 };
+
     #[test]
     fn withdraws_on_disable() {
         let tmp = tempfile::tempdir().unwrap();
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
         app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
         assert!(app.commands.get("open").is_some());
-        assert_eq!(app.registry.menus.all().len(), 4);
+        assert_eq!(app.registry.menus.all().len(), 4 + RUN_ITEMS);
         assert_eq!(app.registry.menu_sources.all().len(), 2);
         app.plugins.set_enabled(ID, false, &app);
         assert!(app.commands.get("open").is_none());
@@ -2833,6 +3111,225 @@ mod tests {
         std::fs::set_permissions(&record, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
         record
+    }
+
+    /// A catalog of Skwir's own viewer, which takes any stream of bytes,
+    /// and an editor of plain text, each recording what it is given in
+    /// `out` (issue #29).
+    #[cfg(target_os = "linux")]
+    fn programs_catalog(dir: &std::path::Path, out: &std::path::Path) -> Cached {
+        let record = recorder(dir, out);
+        let apps = dir.join("applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        for (id, name, types) in [
+            (
+                skwir_platform::apps::own_viewer_id(),
+                "skwir view",
+                "application/octet-stream;",
+            ),
+            ("editor.desktop".to_owned(), "Editor", "text/plain;"),
+        ] {
+            std::fs::write(
+                apps.join(id),
+                format!(
+                    "[Desktop Entry]\nType=Application\nName={name}\nExec={} %F\nMimeType={types}\n",
+                    record.display()
+                ),
+            )
+            .unwrap();
+        }
+        std::fs::write(dir.join("mimeapps.list"), "").unwrap();
+        cached(dir)
+    }
+
+    /// A file that is a program by its bytes, as far as they are read: an
+    /// ELF executable's header, which the system would refuse to start.
+    #[cfg(target_os = "linux")]
+    fn an_elf(path: &std::path::Path, mode: u32) {
+        let mut head = vec![0u8; 64];
+        head[..4].copy_from_slice(b"\x7fELF");
+        head[4] = 2;
+        head[5] = 1;
+        head[6] = 1;
+        head[16] = 2;
+        head[18] = 62;
+        std::fs::write(path, head).unwrap();
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    }
+
+    /// A script that leaves `ran` in its folder once it runs.
+    #[cfg(target_os = "linux")]
+    fn a_script(path: &std::path::Path) {
+        std::fs::write(path, "#!/bin/sh\ntouch ran\n").unwrap();
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+
+    /// Wait until `path` is there.
+    #[cfg(target_os = "linux")]
+    fn appears(path: &std::path::Path) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !path.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{} never came",
+                path.display()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// An app with the plugin on [`programs_catalog`], showing `root`.
+    #[cfg(target_os = "linux")]
+    fn programs_app(
+        tmp: &std::path::Path,
+        root: &std::path::Path,
+        out: &std::path::Path,
+    ) -> (Arc<App>, PaneId) {
+        let plugin = OpenWithPlugin {
+            catalog: programs_catalog(tmp, out),
+        };
+        let app = App::new(AppConfig::ephemeral(tmp)).unwrap();
+        app.plugins.add(Arc::new(plugin), &app);
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+        (app, pane)
+    }
+
+    /// Issue #29: a program nothing opens went to Skwir's own viewer, which
+    /// showed nothing. Opened now, it is said a program, with buttons that
+    /// run it, or said not runnable where its mode says so; the viewer
+    /// starts for neither.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_nothing_opens_is_said_with_what_runs_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        let program = root.join("just go");
+        an_elf(&program, 0o755);
+        let out = tmp.path().join("out");
+        let (app, pane) = programs_app(tmp.path(), &root, &out);
+        select(&app, pane, &["just go"]);
+        app.dispatch(&Invocation::new("open")).unwrap();
+        let said = next_notification(&app);
+        assert_eq!(said.text.english(), "“just go” is a program");
+        let buttons: Vec<(String, &str, serde_json::Value)> = said
+            .actions
+            .iter()
+            .map(|a| {
+                (
+                    a.label.english(),
+                    &*a.command.name,
+                    a.command.args["path"].clone(),
+                )
+            })
+            .collect();
+        let path = serde_json::json!(program.display().to_string());
+        assert_eq!(
+            buttons,
+            [
+                ("Run".to_owned(), "open_with.run", path.clone()),
+                (
+                    "Run in Terminal".to_owned(),
+                    "open_with.run_in_terminal",
+                    path
+                ),
+            ]
+        );
+        std::fs::set_permissions(
+            &program,
+            std::os::unix::fs::PermissionsExt::from_mode(0o644),
+        )
+        .unwrap();
+        app.dispatch(&Invocation::new("open")).unwrap();
+        let said = next_notification(&app);
+        assert_eq!(
+            said.text.english(),
+            "“just go” is a program, but its file is not marked as one you may run"
+        );
+        assert!(said.actions.is_empty());
+        assert!(!out.exists(), "never shown in Skwir's viewer");
+    }
+
+    /// Opening a script opens it where its kind of file opens (Open it, the
+    /// default), runs it (Run it), or asks (Ask each time), whose buttons
+    /// run it or open it in its editor.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_opened_is_opened_run_or_asked_about_as_chosen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        let script = root.join("it's go.sh");
+        a_script(&script);
+        let out = tmp.path().join("out");
+        let (app, pane) = programs_app(tmp.path(), &root, &out);
+        select(&app, pane, &["it's go.sh"]);
+        // Open it: in the editor, never run.
+        app.dispatch(&Invocation::new("open")).unwrap();
+        assert_eq!(recorded(&out), [script.display().to_string()]);
+        assert!(!root.join("ran").exists());
+        std::fs::remove_file(&out).unwrap();
+        // Run it.
+        app.settings
+            .set(PROGRAMS_KEY, toml::Value::String("run".into()));
+        app.dispatch(&Invocation::new("open")).unwrap();
+        appears(&root.join("ran"));
+        std::fs::remove_file(root.join("ran")).unwrap();
+        // Ask each time: a question that stays, with Run, Run in Terminal
+        // and the editor.
+        app.settings
+            .set(PROGRAMS_KEY, toml::Value::String("ask".into()));
+        app.dispatch(&Invocation::new("open")).unwrap();
+        let asked = next_notification(&app);
+        assert!(asked.stays);
+        assert_eq!(asked.text.english(), "Run “it's go.sh”?");
+        let labels: Vec<String> = asked.actions.iter().map(|a| a.label.english()).collect();
+        assert_eq!(labels, ["Run", "Run in Terminal", "Open in Editor"]);
+        assert!(!root.join("ran").exists(), "asked, nothing ran");
+        app.dispatch(&asked.actions[2].command).unwrap();
+        assert_eq!(recorded(&out), [script.display().to_string()]);
+        app.dispatch(&asked.actions[0].command).unwrap();
+        appears(&root.join("ran"));
+        assert!(!tmp.path().join("ran").exists(), "run in its folder");
+    }
+
+    /// Run names a program by its path (a notice's button): one the user
+    /// may run whose name or bytes say it is one, never a picture marked
+    /// executable, nor a script they may not run.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn run_by_path_runs_only_a_program_the_user_may_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        let photo = root.join("photo.png");
+        std::fs::write(&photo, b"\x89PNG\r\n\x1a\n").unwrap();
+        std::fs::set_permissions(&photo, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        // A script whose name says nothing: its bytes say it.
+        let script = root.join("backup");
+        a_script(&script);
+        let out = tmp.path().join("out");
+        let (app, _) = programs_app(tmp.path(), &root, &out);
+        let run = |path: &std::path::Path| {
+            app.dispatch(&Invocation::new("open_with.run").with("path", PathArg::from(path)))
+        };
+        let refused = run(&photo).unwrap_err();
+        assert_eq!(
+            Words::of_error(refused).english(),
+            "“photo.png” is no program you may run"
+        );
+        run(&script).unwrap();
+        appears(&root.join("ran"));
+        std::fs::remove_file(root.join("ran")).unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .unwrap();
+        assert!(run(&script).is_err());
+        assert!(run(&root.join("missing")).is_err());
+        assert!(!root.join("ran").exists());
     }
 
     /// The lines `out` holds once a program wrote it, sorted.

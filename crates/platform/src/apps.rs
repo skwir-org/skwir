@@ -302,14 +302,25 @@ impl Catalog {
     /// has its own; else, most lists naming no default for most types, the
     /// first application associated with the nearest type that has one,
     /// added by a list or declared by its entry, and not removed.
+    ///
+    /// Skwir's own viewer (`skwir view`, ADR-151), whose entry takes any
+    /// stream of bytes, is never what opens a file by falling back to it
+    /// (issue #29: a program nothing opens went to it, which shows none):
+    /// it opens one where a list names it the default for the file's own
+    /// type, the user's choice, and stays listed among the applications
+    /// that open it (Open With).
     pub fn default_for_lineage(&self, lineage: &[Mime]) -> Option<&Application> {
+        let chosen = |nearest: bool, app: &&Application| nearest || !is_own_viewer(app);
         lineage
             .iter()
-            .find_map(|m| self.default_for(m.as_str()))
+            .enumerate()
+            .find_map(|(i, m)| self.default_for(m.as_str()).filter(|a| chosen(i == 0, a)))
             .or_else(|| {
-                lineage
-                    .iter()
-                    .find_map(|m| self.for_type(m.as_str()).into_iter().next())
+                lineage.iter().find_map(|m| {
+                    self.for_type(m.as_str())
+                        .into_iter()
+                        .find(|a| !is_own_viewer(a))
+                })
             })
     }
 
@@ -605,6 +616,20 @@ impl Application {
         }
         Ok(())
     }
+}
+
+/// The desktop file ID of Skwir's own viewer's entry (ADR-151:
+/// `org.skwir.skwir.view.desktop`, which the packages install).
+#[must_use]
+pub fn own_viewer_id() -> String {
+    format!("{}.view.desktop", skwir_core::APP_ID)
+}
+
+/// Whether `app` is Skwir's own viewer ([`own_viewer_id`]).
+fn is_own_viewer(app: &Application) -> bool {
+    app.id
+        .strip_prefix(skwir_core::APP_ID)
+        .is_some_and(|rest| rest == ".view.desktop")
 }
 
 /// The type `entry`, at `path`, is opened as: what it is when that is no
@@ -1239,6 +1264,59 @@ mod tests {
             "what opens any stream of bytes, as the desktop would"
         );
         assert_eq!(default(&["inode/directory"]), None, "nothing opens it");
+    }
+
+    /// Skwir's own viewer takes any stream of bytes (ADR-151), and is no
+    /// fallback for Open (issue #29): a program nothing opens is opened by
+    /// nothing, not shown in it. A list naming it the default for a file's
+    /// own type is the user's choice, kept; Open With lists it.
+    #[test]
+    fn skwir_s_own_viewer_is_no_fallback() {
+        let tmp = tempfile::tempdir().unwrap();
+        let apps = tmp.path().join("applications");
+        let viewer = own_viewer_id();
+        write(
+            &apps,
+            &viewer,
+            "[Desktop Entry]\nType=Application\nName=skwir view\nExec=skwir view %F\nMimeType=application/octet-stream;\n",
+        );
+        let list = tmp.path().join("mimeapps.list");
+        write(
+            tmp.path(),
+            "mimeapps.list",
+            &format!(
+                "[Default Applications]\ntext/markdown={viewer};\napplication/octet-stream={viewer};\n"
+            ),
+        );
+        let catalog = Catalog::from_paths(&[apps], &[list]);
+        let default = |types: &[&str]| {
+            let lineage: Vec<Mime> = types.iter().map(|t| Mime((*t).into())).collect();
+            catalog.default_for_lineage(&lineage).map(|a| a.id.clone())
+        };
+        assert_eq!(
+            default(&["application/x-executable", "application/octet-stream"]),
+            None,
+            "neither declared nor named for a parent: no fallback"
+        );
+        assert_eq!(
+            default(&["text/markdown", "text/plain", "application/octet-stream"]).as_deref(),
+            Some(viewer.as_str()),
+            "named the default for the file's own type"
+        );
+        assert_eq!(
+            default(&["application/octet-stream"]).as_deref(),
+            Some(viewer.as_str()),
+            "named for a file of no known type"
+        );
+        assert_eq!(
+            catalog
+                .for_type("application/octet-stream")
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
+            [viewer.as_str()],
+            "listed among what opens it"
+        );
     }
 
     /// The default named for folders, as `named_default` reads it: the

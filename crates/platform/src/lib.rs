@@ -99,6 +99,7 @@ pub mod preview;
 pub mod print;
 pub mod print_job;
 pub mod process;
+pub mod program;
 #[cfg(target_os = "linux")]
 mod qt_palette;
 pub mod raw;

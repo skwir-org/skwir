@@ -2879,6 +2879,18 @@ in every column, the folder shown's menu beside its column's rows and
 nothing beside another folder's. Left: Run on macOS compiled only; the
 reporter has not tried any of it.
 
+**Opening a program** (2026-12-03, issue #29, ADR-159 amended on the
+user's choices): double-click and Enter open a program as Settings ›
+General › Opening files says (`open-with.programs`): Open it, the
+default (a script in its editor), Ask each time (Run, Run in Terminal,
+Open in its application), or Run it; only for a file that is a program
+by its bytes (`skwir_platform::program`: `#!`, an ELF or Mach-O
+executable, never a library) and that the user may run. A program
+nothing opens is said one, with Run buttons (Linux), and Skwir's own
+viewer is no longer Open's fallback for what no application declares
+(`Catalog::default_for_lineage`). Checked in a window on Xvfb. Left:
+macOS compiled only; the reporter has not tried it.
+
 **The columns fill the pane at one width** (2026-12-03, ADR-160, the
 user's choice after #26): as many whole columns as fit, laid out in the
 strip's prepaint (`elements::strip`), the last taking the rest to the

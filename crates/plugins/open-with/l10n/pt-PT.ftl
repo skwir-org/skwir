@@ -63,6 +63,9 @@ open_with_file_manager_reading = A ler as aplicações que abrem pastas…
 open_with_file_manager_shows = O Skwir também mostra os ficheiros que outros programas mostram na pasta deles
 
 # draft
+open_with_is_a_program_not_runnable = { $name } é um programa, mas o ficheiro dele não está marcado como um programa que possa executar
+
+# draft
 open_with_menu = Nomear a aplicação predefinida num menu
 
 # draft
@@ -138,6 +141,12 @@ open_with_other_applications = Outras aplicações
 open_with_plugin_description = Abrir ficheiros com a aplicação predefinida deles ou com uma que escolher, e abrir um terminal aqui
 
 # draft
+open_with_programs_description = O que um duplo clique ou Enter faz com um programa que pode executar: um programa compilado, um script, uma AppImage.
+
+# draft
+open_with_programs_description_more = Só conta um ficheiro que é um programa pelo conteúdo: uma fotografia marcada como executável nunca é executada. Aberto, um script aparece na aplicação que abre esse tipo de ficheiro, e um programa que nada abre oferece executá-lo.
+
+# draft
 open_with_properties = Nomear a aplicação predefinida nas Propriedades
 
 # draft
@@ -150,13 +159,16 @@ open_with_recommended = Recomendadas
 open_with_related = Relacionadas
 
 # draft
-open_with_run_description = Executar o único programa selecionado (um ficheiro que o utilizador pode executar e cujo nome diz que é um programa, um script, uma AppImage, ou não diz nada), na pasta dele, em segundo plano: o que escreve não vai para lado nenhum
+open_with_run_description = Executar o único programa selecionado (um ficheiro que o utilizador pode executar e cujo nome diz que é um programa, um script, uma AppImage, ou não diz nada), ou aquele que `path` nomeia (um ficheiro que o utilizador pode executar e cujo nome ou bytes dizem que é um programa), na pasta dele, em segundo plano: o que escreve não vai para lado nenhum
 
 # draft
-open_with_run_in_terminal_description = Executar o único programa selecionado, como Executar faz, num terminal na pasta dele, que continua aberto no shell do utilizador quando o programa termina
+open_with_run_in_terminal_description = Executar o único programa selecionado ou aquele que `path` nomeia, como Executar faz, num terminal na pasta dele, que continua aberto no shell do utilizador quando o programa termina
 
 # draft
 open_with_search_applications = Pesquisar aplicações
+
+# draft
+open_with_section_opening = Abertura de ficheiros
 
 # draft
 open_with_set_default = Definir a aplicação predefinida para um tipo

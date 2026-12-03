@@ -27236,3 +27236,46 @@ and four agents to draft it.
   "Leitor" for both the player and the document reader, "mecanismo" or
   "motor", "ladrilhos" or "mosaicos"); no other regional catalog exists
   (`en-GB`, `es-419` would follow the same file).
+
+## 2026-12-03: issue #29, opening a program (ADR-159 amended)
+
+The reporter (Plasma 6, Wayland, 0.8.0) double-clicked a program and got
+Skwir's own viewer saying "No preview". Cause: Open walks a type's
+ancestors to `application/octet-stream`, which `skwir view`'s entry
+declares (ADR-151), and nothing declares `application/x-executable`.
+Built on the user's choices:
+
+- **Skwir's viewer is no fallback for Open**
+  (`Catalog::default_for_lineage`): it opens a file only where a list
+  names it the default for the file's own type; Open With lists it
+  (test `skwir_s_own_viewer_is_no_fallback`).
+- **A program by its bytes** (`skwir_platform::program`: `#!`; ELF
+  `ET_EXEC`, or `ET_DYN` with `PT_INTERP` or `DF_1_PIE`; Mach-O
+  `MH_EXECUTE`, whole or universal, a Java class told apart): seven
+  tests over synthetic headers (32/64-bit, both byte orders, a library,
+  a static PIE, a cut or lying file, a picture).
+- **The setting** `open-with.programs` (Settings › General › Opening
+  files; Linux and macOS): Open it (default), Ask each time (a question
+  that stays: Run, Run in Terminal, Open in its application), Run it.
+  Under Open it on Linux, a program nothing opens says "… is a program"
+  with Run and Run in Terminal buttons, or that its file is not marked as
+  one the user may run. `open_with.run` and `run_in_terminal` take a
+  `path` (the buttons'), checked on a worker: the run bit, and the name's
+  or the bytes' type. Tests: the notice and its buttons' commands, the
+  three choices (a script opened in the editor, run, asked; the
+  question's Open and Run buttons pressed), Run by path refusing a
+  picture with the run bit, a script without it, a missing file.
+- **Found on the way**: two open-with tests counted the menu without
+  ADR-159's two Run items (failing on Unix since 8de5ca76); fixed.
+- **In a window on Xvfb** (no applications installed in the test's
+  data folders): a double-click on a copy of `true` named `just go`
+  showed "“just go” is a program" with Run and Run in Terminal; Run in
+  Terminal asked the terminal (a stand-in) to run it in its folder, then
+  the shell. The row showed under General › Opening files; Ask each
+  time asked "Run “backup.sh”?" (no Open button: no editor there), Run
+  ran it; Run it ran it on a double-click.
+- **Checked**: clippy (`-D warnings`) on the platform, open-with and the
+  UI; their tests and the plugins' toggle test (1,621 and 11 passed);
+  `just words --check`; drafts in fr, it, pt-BR, pt-PT, zh-Hans.
+- **Left**: macOS compiled only; Windows has no setting (its Open runs a
+  program).
