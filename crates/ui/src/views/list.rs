@@ -106,7 +106,8 @@ const MARGIN: f32 = 12.0;
 /// pane, the sidebar's tree, whose menu is a folder's and whose rows have
 /// no band. The rows, their headings, the heading pinned over them and
 /// the header's columns stand inside it; the band knows it
-/// (`marquee::Source::Rows`). The columns view's columns keep it too.
+/// (`marquee::Source::Rows`). The columns view's columns keep its start,
+/// their scroll bar standing over their end.
 pub(crate) fn margins(shell: &Shell) -> (f32, f32) {
     if shell.is_folders(shell.pane) {
         (0., 0.)

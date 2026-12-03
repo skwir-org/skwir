@@ -7,7 +7,10 @@
 //! The columns stand at one width, the folder shown's `math::PANE` times
 //! it. Followed to its end, the strip shows as many whole columns as fit,
 //! and its last, the folder under the cursor, takes what is left to the
-//! edge (`math::Widths`). While a divider is dragged (`Strip::anchor`), the
+//! edge; with no folder under the cursor, or no room for a column of it,
+//! the folder shown's does (`math::Widths`). The strip draws the lines
+//! between its columns, never one at its edges. While a divider is
+//! dragged (`Strip::anchor`), the
 //! column before it keeps its start where it was: it grows under the
 //! pointer, the columns before it going out of view. That column is
 //! counted back from the folder shown's, which folders listed above
@@ -22,9 +25,9 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId,
-    Hitbox, InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, Overflow,
-    Pixels, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled, Window, point, px,
-    size,
+    Hitbox, Hsla, InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId,
+    Overflow, Pixels, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    point, px, size,
 };
 
 pub mod math {
@@ -42,27 +45,36 @@ pub mod math {
     }
 
     /// The columns' widths in a strip, from the first (the farthest folder
-    /// above) to the last (the folder under the cursor).
+    /// above) to the last (the folder under the cursor, where there is one).
     #[derive(Clone, Debug, PartialEq)]
     pub struct Widths(pub Vec<f32>);
 
     impl Widths {
         /// `above` columns `width` wide, the folder shown's `PANE` times
-        /// that, and the last, which takes what is left in a strip `view`
-        /// wide once as many whole columns as fit stand before it: never
-        /// less than `width` while a column above stands in view. A strip
-        /// narrower than the folder shown's column makes it as wide as the
-        /// strip, and leaves the last nothing.
-        pub fn fit(view: f32, width: f32, above: usize) -> Self {
+        /// that, and, with a folder under the cursor (`next`), its column,
+        /// which takes what is left in a strip `view` wide once as many
+        /// whole columns as fit stand before it: never less than `width`
+        /// while a column above stands in view. Without one, the folder
+        /// shown's takes what it would have, the columns before it where
+        /// they were, so none moves as the cursor goes from a folder to a
+        /// file. Where the last would be narrower than `width` (a narrow
+        /// strip), the folder shown's takes it too, the last left nothing.
+        pub fn fit(view: f32, width: f32, above: usize, next: bool) -> Self {
             let width = width.max(1.);
             let view = view.max(0.);
-            let pane = (width * PANE).min(view);
+            let mut pane = (width * PANE).min(view);
             let room = view - pane;
             let shown = beside(view, width).min(above);
-            let last = room - shown as f32 * width;
+            let mut last = room - shown as f32 * width;
+            if !next || last < width {
+                pane += last;
+                last = 0.;
+            }
             let mut each = vec![width; above];
             each.push(pane);
-            each.push(last);
+            if next {
+                each.push(last);
+            }
             Widths(each)
         }
 
@@ -111,12 +123,14 @@ impl StripState {
     }
 }
 
-/// A strip of `columns`, the folder shown's and the last's after those
-/// above, at `width` (px), remembering its frames in `state`.
+/// A strip of `columns`, the folder shown's after those above, then the
+/// folder's under the cursor where `next` says there is one, at `width`
+/// (px), remembering its frames in `state`.
 pub fn strip(
     id: impl Into<ElementId>,
     columns: Vec<AnyElement>,
     width: f32,
+    next: bool,
     state: &StripState,
 ) -> Strip {
     let mut base_style = StyleRefinement::default();
@@ -129,9 +143,11 @@ pub fn strip(
     Strip {
         columns,
         width,
+        next,
         state: state.clone(),
         anchor: None,
         scroll: None,
+        line: None,
         interactivity,
     }
 }
@@ -139,9 +155,11 @@ pub fn strip(
 pub struct Strip {
     columns: Vec<AnyElement>,
     width: f32,
+    next: bool,
     state: StripState,
     anchor: Option<usize>,
     scroll: Option<ScrollHandle>,
+    line: Option<Hsla>,
     interactivity: Interactivity,
 }
 
@@ -151,6 +169,13 @@ impl Strip {
     /// view, the strip scrolled as its width changes.
     pub fn anchor(mut self, back: Option<usize>) -> Self {
         self.anchor = back;
+        self
+    }
+
+    /// The line drawn between two columns, in `color`: never at the
+    /// strip's edges, nor before a column with no width.
+    pub fn lines(mut self, color: Hsla) -> Self {
+        self.line = Some(color);
         self
     }
 
@@ -185,7 +210,8 @@ impl IntoElement for Strip {
 
 impl Element for Strip {
     type RequestLayoutState = Vec<AnyElement>;
-    type PrepaintState = Option<Hitbox>;
+    /// Its hitbox, and the lines between its columns where they are drawn.
+    type PrepaintState = (Option<Hitbox>, Vec<Bounds<Pixels>>);
 
     fn id(&self) -> Option<ElementId> {
         self.interactivity.element_id.clone()
@@ -220,13 +246,14 @@ impl Element for Strip {
         drawn: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<Hitbox> {
+    ) -> Self::PrepaintState {
         // Everything that depends on the width is decided here, from the
         // real bounds.
         let view = f32::from(bounds.size.width);
         let height = bounds.size.height;
-        let above = self.columns.len().saturating_sub(2);
-        let widths = math::Widths::fit(view, self.width, above);
+        let next = self.next;
+        let above = self.columns.len().saturating_sub(1 + usize::from(next));
+        let widths = math::Widths::fit(view, self.width, above, next);
         let starts = widths.starts();
         let total = widths.total();
         let content = size(px(total.max(view)), height);
@@ -288,6 +315,22 @@ impl Element for Strip {
                     last.shown = shown;
                     last.scrolled = scrolled;
                 }
+                // Each line in the last pixel of the column before it, as a
+                // border at its end was; where both columns show and it is
+                // inside the strip.
+                let lines = starts
+                    .iter()
+                    .zip(&widths.0)
+                    .skip(1)
+                    .filter(|(_, width)| **width > 0.)
+                    .filter_map(|(start, _)| {
+                        let at = start - scrolled;
+                        (at > 1. && at < view - 0.5).then(|| {
+                            let x = if rtl { view - at } else { at - 1. };
+                            Bounds::new(bounds.origin + point(px(x), px(0.)), size(px(1.), height))
+                        })
+                    })
+                    .collect();
                 window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
                     for ((mut column, start), width) in
                         columns.drain(..).zip(&starts).zip(&widths.0)
@@ -307,7 +350,7 @@ impl Element for Strip {
                         drawn.push(column);
                     }
                 });
-                hitbox
+                (hitbox, lines)
             },
         )
     }
@@ -318,10 +361,11 @@ impl Element for Strip {
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         drawn: &mut Self::RequestLayoutState,
-        hitbox: &mut Option<Hitbox>,
+        (hitbox, lines): &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        let line = self.line;
         self.interactivity.paint(
             global_id,
             inspector_id,
@@ -333,6 +377,11 @@ impl Element for Strip {
                 window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
                     for column in drawn.iter_mut() {
                         column.paint(window, cx);
+                    }
+                    if let Some(color) = line {
+                        for at in lines.iter() {
+                            window.paint_quad(gpui::fill(*at, color));
+                        }
                     }
                 });
             },
@@ -349,7 +398,7 @@ mod tests {
     /// leaving it less than a column.
     #[test]
     fn whole_columns_fill_the_strip_and_the_last_takes_the_rest() {
-        let widths = Widths::fit(1010., 240., 5);
+        let widths = Widths::fit(1010., 240., 5, true);
         assert_eq!(widths.0.len(), 7);
         assert_eq!(widths.0[5..], [240. * PANE, 1010. - 300. - 240.]);
         // Followed to its end, the view starts where a column does.
@@ -360,7 +409,7 @@ mod tests {
     #[test]
     fn the_last_is_never_narrower_than_a_column_while_one_above_shows() {
         for view in [780., 800., 1019., 1020., 1021., 1500., 2000.] {
-            let widths = Widths::fit(view, 240., 9);
+            let widths = Widths::fit(view, 240., 9, true);
             let last = *widths.0.last().unwrap();
             assert!((240. ..480.).contains(&last), "{view}: {last}");
             assert!((widths.total() - view).rem_euclid(240.) < 0.01, "{view}");
@@ -371,7 +420,7 @@ mod tests {
     /// nothing scrolls.
     #[test]
     fn a_short_path_leaves_the_last_all_the_room() {
-        let widths = Widths::fit(1600., 240., 1);
+        let widths = Widths::fit(1600., 240., 1, true);
         assert_eq!(widths.0, vec![240., 300., 1600. - 540.]);
         assert_eq!(widths.total(), 1600.);
     }
@@ -385,13 +434,25 @@ mod tests {
         assert_eq!(beside(0., 240.), 0);
     }
 
-    /// Narrower than the folder shown's column and the last together: the
-    /// folder shown's stays whole, the last has what is left, or nothing.
+    /// No room for a column of the folder under the cursor: the folder
+    /// shown's takes it, and stays whole.
     #[test]
-    fn a_narrow_strip_keeps_the_folder_shown_whole() {
-        assert_eq!(Widths::fit(400., 240., 3).0[3..], [300., 100.]);
-        assert_eq!(Widths::fit(200., 240., 3).0[3..], [200., 0.]);
-        let widths = Widths::fit(400., 240., 3);
+    fn a_narrow_strip_gives_the_folder_shown_the_room() {
+        assert_eq!(Widths::fit(400., 240., 3, true).0[3..], [400., 0.]);
+        assert_eq!(Widths::fit(200., 240., 3, true).0[3..], [200., 0.]);
+        let widths = Widths::fit(400., 240., 3, true);
         assert_eq!(widths.total() - 400., 3. * 240.);
+    }
+
+    /// The cursor on a file: the folder shown's column takes what the
+    /// last would have, and no column before it moves.
+    #[test]
+    fn without_a_folder_under_the_cursor_the_folder_shown_reaches_the_edge() {
+        let with = Widths::fit(1010., 240., 5, true);
+        let without = Widths::fit(1010., 240., 5, false);
+        assert_eq!(without.0.len(), 6);
+        assert_eq!(without.0[..5], with.0[..5]);
+        assert_eq!(without.0[5], with.0[5] + with.0[6]);
+        assert_eq!(without.total(), with.total());
     }
 }

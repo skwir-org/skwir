@@ -365,10 +365,14 @@ around the views is in [shell.md](shell.md).
   width, the folder shown's 1.25 times it (ADR-160), laid out in the
   strip's prepaint, never from a size measured in `render`
   (`elements::strip`): as many whole columns as fit stand before the
-  folder shown's, and the last takes the rest to the pane's edge, never
-  narrower than a column while one stands before it, so no column is
-  cut where they start (`strip::math::Widths`). A border stands between
-  two columns, none after the last. Wider than the pane, they scroll
+  folder shown's, and the last, the folder under the cursor, takes the
+  rest to the pane's edge, never narrower than a column while one stands
+  before it, so no column is cut where they start
+  (`strip::math::Widths`). With no folder under the cursor (a file,
+  nothing), or no room for a whole column of it, the folder shown's
+  takes that room, the columns before it where they were. The strip
+  draws the lines between its columns (`Strip::lines`), never one at its
+  edges nor before a column with no width. Wider than the pane, they scroll
   sideways, and follow their end while they are at it
   (`columns::follow_end`): a folder opened lands there, and the folder
   shown stays in view as the pane narrows. Scrolled away, they stay
@@ -380,7 +384,9 @@ around the views is in [shell.md](shell.md).
   column after it, never over the scroll bar at the end of the one
   before; a double click gives back the width the view ships with.
 - After the pane's column comes the folder under the cursor (yazi's
-  preview of it, Finder's next column), always there, empty on a file. It
+  preview of it, Finder's next column), there from the moment the cursor
+  is on a folder, empty until it has rested there; on a file the folder
+  shown's column takes its room (ADR-160). It
   is listed once the cursor has rested on it (`columns::SETTLE`), so a
   key held down lists none of the folders it passes, and it is a kept
   location: going into it adopts its listing. The folder just left going
@@ -448,13 +454,14 @@ around the views is in [shell.md](shell.md).
   headings, the heading pinned over them and the header's columns. Its
   rows are hit only across what they hold (`Geometry::Rows::across`), and
   a band begun beside them selects them once it reaches them. The columns
-  view, which draws no band, keeps the list's margins in each of its
-  columns: in the pane's, the folder shown's, a right press beside the
-  rows opens its menu and a drop lands in it; a column beside it is
-  another folder, where a right press opens nothing (not the menu of the
-  folder shown, which would act elsewhere), on a row or beside them, and
-  a drop lands in that column's folder. The Folders pane, the sidebar's
-  tree, keeps none.
+  view keeps the list's margin at the start of each column's rows, none
+  at their end, where the scroll bar stands over them: in the pane's,
+  the folder shown's, a band begins there or under the rows, a right
+  press there opens its menu and a drop lands in it; a column beside it
+  is another folder, where no band begins, a right press opens nothing
+  (not the menu of the folder shown, which would act elsewhere), on a
+  row or beside them, and a drop lands in that column's folder. The
+  Folders pane, the sidebar's tree, keeps none.
 
 ## Grid
 

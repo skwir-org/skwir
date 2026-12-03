@@ -26984,3 +26984,20 @@ Built on the user's choices for the reporter's three suggestions
   width that is no length read as not dragged) and the band.
 - **Not tried**: a window mirrored (right to left), a split; Windows and
   macOS not compiled (`check-cross` not run; no code of one system).
+- **The user's remarks, the same day**: a line still showed at the end
+  of the last column with content (the folder shown's, before the empty
+  slot of a file under the cursor); no band in the columns (there never
+  was one: only the list and the grid drew it); the margin at the
+  columns' end looked odd. Now the folder shown's column takes the slot
+  when no folder is under the cursor (`Widths::fit`'s `next`, the
+  columns before it unmoved), the strip draws the lines between columns
+  (`Strip::lines`, none at its edges nor before a column with no width),
+  a column keeps only the start margin, its scroll bar over its rows'
+  end, and the folder shown's column has the list's band (`Marquee`,
+  `Source::Rows` with the start margin alone). In a window on Xvfb: no
+  folder under the cursor, the folder shown's column reached the pane's
+  edge with no line, in a split too; a folder under the cursor brought
+  its slot back, one line between them; a band from the start margin
+  selected the six rows it reached; idle CPU 0-1 %. Rustfmt, clippy on
+  skwir-ui, its tests of the strip, the columns, the session and the
+  band (40).

@@ -2,7 +2,10 @@
 
 Status: accepted 2026-12-03, on the user's choices after skwir-org/skwir#26
 (the room beside a column's rows). Built on Linux the same day, checked
-in a window on Xvfb.
+in a window on Xvfb. Amended the same day, on the user's remarks: the
+folder shown's column takes the last's room when no folder is under the
+cursor, the strip draws the lines between columns, a column keeps only
+its start margin, and the folder shown's column has a band (6).
 
 ## Context
 
@@ -38,14 +41,22 @@ in a window on Xvfb.
    shows as many whole columns as fit before the folder shown's, and the
    last, the folder under the cursor, takes what is left to the edge
    (`math::Widths::fit`): never less than the one width while a column
-   above shows, so followed to its end no column is cut. A pane
-   narrower than the folder shown's column makes it as wide as the pane.
-   Near the top, where every column fits, the last takes all the rest.
+   above shows, so followed to its end no column is cut. Near the top,
+   where every column fits, the last takes all the rest. With no folder
+   under the cursor (a file, nothing), or no room for a whole column of
+   it (a narrow pane), the folder shown's column takes that room; the
+   columns before it stay where they were, so only its end moves as the
+   cursor goes from a folder to a file. The slot is there from the moment
+   the cursor is on a folder, empty until its folder is listed, so a
+   key held down over folders moves nothing.
 3. **As many folders above are listed as fit**, three at least, as
    before (`StripState::fits`): a wider pane shows more of the path; the
    ones beyond what fits scroll into view. The strip's prepaint asks for
    one more frame when the count changes, for the view to list them.
-4. **A border between two columns, none after the last.**
+4. **A line between two columns, none at the strip's edges**: the
+   strip draws them (`Strip::lines`), so whatever column ends at the
+   pane's edge (scrolled, narrow, dragged) draws none there, nor before
+   a column with no width.
 5. **A divider dragged sets the one width**: every column takes the
    width that puts the divider under the pointer, the column before it
    keeping its start (`Strip::anchor`); let go, the strip goes back to
@@ -54,13 +65,21 @@ in a window on Xvfb.
    (`Session::columns_width`), as the list's column widths are. Its
    handle is in the start margin of the column after it, clear of the
    scroll bar at the end of the one before.
+6. **A column keeps the list's margin at the start of its rows, none at
+   their end**, where its scroll bar stands over them: the room issue
+   #26 asked for is the start's. In the folder shown's column a band
+   begins there or under the rows, as in the list (`marquee::Source::Rows`,
+   the start margin alone); never in a column beside it, another
+   folder.
 
 ## Consequences
 
 - Dragging never makes the width another than where it was let go;
   what moves on release is which columns are in view.
-- In a wide pane near the top of a drive, the last column is wide, and
-  empty while the cursor is on a file.
+- In a wide pane near the top of a drive, the last column, or the
+  folder shown's, is wide.
+- The folder shown's column narrows as the cursor goes onto a folder and
+  widens as it leaves: its rows' names are cut, or not, accordingly.
 - The divider has no key: as the sidebar's and the list's columns'
   edges, it is the pointer's. A double click resets it.
 

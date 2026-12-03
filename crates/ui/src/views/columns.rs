@@ -491,17 +491,15 @@ struct SideRow {
 }
 
 /// A column beside the pane's, a list box named `title` for assistive
-/// technology (`None` while it does not listen), its rows standing
-/// `beside` its room as the pane's column's do.
-#[allow(clippy::too_many_arguments)] // The column, and how its rows stand.
+/// technology (`None` while it does not listen), its rows standing after
+/// `room` at their start, as the pane's column's do.
 fn side_column(
     view: &ColumnsView,
     side: Side,
     (ids, arriving): (Arc<[EntryId]>, SideArriving),
     pane: skwir_core::workspace::PaneId,
     title: Option<gpui::SharedString>,
-    beside: (f32, f32),
-    theme: &Theme,
+    room: f32,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let (location, child, scroll, k) = match side {
@@ -755,8 +753,7 @@ fn side_column(
         }),
     )
     .track_scroll(&scroll)
-    .pad_start(px(beside.0))
-    .pad_end(px(beside.1))
+    .pad_start(px(room))
     .size_full();
     let mut col = div()
         .id(ids_of(if next { "colwrap-next" } else { "colwrap" }))
@@ -766,8 +763,6 @@ fn side_column(
         })
         .relative()
         .size_full()
-        // A border between two columns, none after the last.
-        .when(!next, |d| d.border_end(px(1.)).border_color(theme.border))
         // Another folder than the pane's, so neither its selection's menu
         // nor the folder shown's: a right press on a row, the room beside
         // them or below them opens nothing. A drop there lands in this
@@ -813,8 +808,9 @@ impl PaneView for ColumnsView {
     ) -> AnyElement {
         let theme = cx.global::<Theme>().clone();
         let pane = shell.pane;
-        // The room beside each column's rows, the list's (issue #26).
-        let beside = crate::views::list::margins(shell);
+        // The room at the start of each column's rows, the list's (issue
+        // #26); none at their end, where the scroll bar stands over them.
+        let room = crate::views::list::margins(shell).0;
         let (base, cursor, complete) = {
             let ws = shell.app.workspace.read();
             let p = ws.pane(pane);
@@ -957,8 +953,7 @@ impl PaneView for ColumnsView {
                 (ids, arriving),
                 pane,
                 named,
-                beside,
-                &theme,
+                room,
                 cx,
             ));
         }
@@ -1032,6 +1027,7 @@ impl PaneView for ColumnsView {
             )
         };
         self.drawn_order = Arc::clone(&shell.ui().list.sorted);
+        let band_rows = rows.clone();
         let last = uniform_list(
             "column-last",
             rows.len(),
@@ -1072,11 +1068,26 @@ impl PaneView for ColumnsView {
             }),
         )
         .track_scroll(&self.scroll)
-        // The folder's own room beside its rows, however full it is: a
-        // right press there opens its menu, a drop lands in it.
-        .pad_start(px(beside.0))
-        .pad_end(px(beside.1))
+        // The folder's own room before its rows, however full it is: a
+        // band begins there, a right press opens its menu, a drop lands in
+        // it.
+        .pad_start(px(room))
         .size_full();
+        // A band over the folder shown's column, begun before its rows or
+        // under them, as in the list; never in a column beside it, another
+        // folder.
+        let band = crate::elements::marquee::Marquee {
+            pane,
+            shell: cx.weak_entity(),
+            source: crate::elements::marquee::Source::Rows {
+                height: row_height(shell.row_zoom, files_scale(&theme)),
+                rows: band_rows,
+                beside: (room, 0.),
+            },
+            count,
+            scroll: self.scroll.0.borrow().base_handle.clone(),
+            drag: shell.marquee.clone(),
+        };
         let mut last_col = div()
             .id("column-last-wrap")
             .role(gpui::Role::ListBox)
@@ -1087,12 +1098,11 @@ impl PaneView for ColumnsView {
             })
             .relative()
             .size_full()
-            .border_end(px(1.))
-            .border_color(theme.border)
             // Before the list: it scrolls as these ask, in this frame.
             .child(kept)
             .children(reveal)
             .child(last)
+            .child(band)
             .child(
                 crate::elements::scrollbar::vertical(
                     ("column-scrollbar-last", pane.0 as usize),
@@ -1109,44 +1119,49 @@ impl PaneView for ColumnsView {
             None => {}
         }
         columns.push(last_col.into_any_element());
-        // Always there, empty on a file or while the cursor moves on, so the
-        // columns never shift as it goes.
-        columns.push(match next {
-            Some((next, ids)) => {
-                let named = title(&next);
-                let arriving = side_arriving(
-                    shell,
-                    &next,
-                    &ids,
-                    self.side_arriving.get(&next),
-                    self.side_keys.entry(next.clone()).or_default(),
-                );
-                drawn_sides.push(next.clone());
-                self.side_arriving.insert(next.clone(), arriving.clone());
-                side_column(
-                    self,
-                    Side::Next(next),
-                    (ids, arriving),
-                    pane,
-                    named,
-                    beside,
-                    &theme,
-                    cx,
-                )
+        // There while a folder is under the cursor, empty while the cursor
+        // rests on it, so no column shifts as it moves on; on a file, or on
+        // nothing, the folder shown's column takes its room (ADR-160).
+        let has_next = self.next.under.is_some();
+        columns.extend(has_next.then(|| {
+            match next {
+                Some((next, ids)) => {
+                    let named = title(&next);
+                    let arriving = side_arriving(
+                        shell,
+                        &next,
+                        &ids,
+                        self.side_arriving.get(&next),
+                        self.side_keys.entry(next.clone()).or_default(),
+                    );
+                    drawn_sides.push(next.clone());
+                    self.side_arriving.insert(next.clone(), arriving.clone());
+                    side_column(
+                        self,
+                        Side::Next(next),
+                        (ids, arriving),
+                        pane,
+                        named,
+                        room,
+                        cx,
+                    )
+                }
+                None => div()
+                    .relative()
+                    .size_full()
+                    .child(divider(pane, 0, crate::elements::strip::math::PANE, cx))
+                    .into_any_element(),
             }
-            None => div()
-                .relative()
-                .size_full()
-                .child(divider(pane, 0, crate::elements::strip::math::PANE, cx))
-                .into_any_element(),
-        });
+        }));
         let width = files_scale(&theme).f(shell.columns_width);
         let columns = crate::elements::strip::strip(
             ("columns", pane.0 as usize),
             columns,
             width,
+            has_next,
             &self.strip,
         )
+        .lines(theme.border)
         .anchor(anchor)
         .track_scroll(&self.row)
         .size_full();
