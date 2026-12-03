@@ -4451,11 +4451,14 @@ impl SettingsView {
                 },
             ));
             let key = spec.key.clone();
-            subscriptions.push(
-                cx.on_blur(&input.focus_handle(cx), window, move |this, _, cx| {
+            subscriptions.push(TextInput::on_left(
+                &input,
+                window,
+                cx,
+                move |this, _, cx| {
                     this.commit(&key, cx);
-                }),
-            );
+                },
+            ));
             input
         });
         Row {

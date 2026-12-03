@@ -1143,6 +1143,12 @@ commands_field_complete = Take what the field offers
 # Read by agents and in F1's list of actions. What is in backquotes is written as it is: the command's arguments and the values they take.
 commands_field_complete_description = Among what the field being typed in offers as it goes on (a placeholder begun, a sign), move the highlight by `step`, take the item `group` and `item` name, or the one lit: it takes the place of the part typed (ADR-137)
 
+# A window command's title: a row of a text field's menu (Cut, Copy, Paste…).
+commands_field_edit = Edit the field's text
+
+# Read by agents and in F1's list of actions. What is in backquotes is written as it is: the command's argument and the values it takes.
+commands_field_edit_description = Do to the text of the field that has the keyboard what a row of its menu does (`edit`: undo, redo, cut, copy, paste, delete, select_all), as its keys do
+
 # A window command's title: what the field being typed in takes (its placeholders, terms, signs), shown under it.
 commands_field_reference = What the field takes
 
@@ -4467,6 +4473,27 @@ menu_copy_link = Copy link address
 
 # An item of a menu: copy where the file is, as text.
 menu_copy_path = Copy path
+
+# An item of a text field's menu: copy the text selected.
+menu_field_copy = Copy
+
+# An item of a text field's menu: copy the text selected and take it out.
+menu_field_cut = Cut
+
+# An item of a text field's menu: take out the text selected.
+menu_field_delete = Delete
+
+# An item of a text field's menu: put the clipboard's text where the caret is.
+menu_field_paste = Paste
+
+# An item of a text field's menu: make again the change of its text just taken back.
+menu_field_redo = Redo
+
+# An item of a text field's menu: select all its text.
+menu_field_select_all = Select all
+
+# An item of a text field's menu: take back the last change of its text.
+menu_field_undo = Undo
 
 # An item of the terminal's menu on a link.
 menu_follow_link = Follow link

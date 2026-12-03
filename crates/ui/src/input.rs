@@ -60,6 +60,7 @@ actions!(
         Redo,
         DeleteWordLeft,
         DeleteWordRight,
+        OpenMenu,
     ]
 );
 
@@ -75,9 +76,8 @@ fn for_os<A: gpui::Action>(keys: &'static str, action: A, context: Option<&str>)
 /// Bindings for the input's own actions, scoped to [`KEY_CONTEXT`].
 pub fn key_bindings() -> Vec<KeyBinding> {
     let c = Some(KEY_CONTEXT);
-    vec![
+    let mut bindings = vec![
         KeyBinding::new("backspace", Backspace, c),
-        KeyBinding::new("delete", Delete, c),
         KeyBinding::new("left", Left, c),
         KeyBinding::new("right", Right, c),
         KeyBinding::new("shift-left", SelectLeft, c),
@@ -86,23 +86,134 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-right", WordRight, c),
         KeyBinding::new("ctrl-shift-left", SelectWordLeft, c),
         KeyBinding::new("ctrl-shift-right", SelectWordRight, c),
-        for_os("secondary-a", SelectAll, c),
         KeyBinding::new("home", Home, c),
         KeyBinding::new("end", End, c),
         KeyBinding::new("shift-home", SelectHome, c),
         KeyBinding::new("shift-end", SelectEnd, c),
-        for_os("secondary-v", Paste, c),
-        for_os("secondary-c", Copy, c),
-        for_os("secondary-x", Cut, c),
         KeyBinding::new("ctrl-backspace", DeleteWordLeft, c),
         KeyBinding::new("ctrl-delete", DeleteWordRight, c),
         // The field's own undo, before the window's (the file operations').
-        for_os("secondary-z", Undo, c),
-        for_os("secondary-shift-z", Redo, c),
         KeyBinding::new("ctrl-y", Redo, c),
         KeyBinding::new("enter", Submit, c),
         KeyBinding::new("escape", Cancel, c),
-    ]
+        // The field's menu from the keyboard, as the files' is.
+        KeyBinding::new("menu", OpenMenu, c),
+        KeyBinding::new("shift-f10", OpenMenu, c),
+    ];
+    // What its menu does, by the keys its rows say (`Edit::keys`).
+    bindings.extend(Edit::ALL.into_iter().map(|edit| edit.bound(c)));
+    bindings
+}
+
+/// What a field's menu does to its text, each what a key of the field
+/// does (`Edit::keys`), so the row and the key never disagree. A row runs
+/// `ui.field_edit` with it, which hands the field its key's action.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Edit {
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    Delete,
+    SelectAll,
+}
+
+impl Edit {
+    /// In the order of the menu's rows.
+    pub const ALL: [Edit; 7] = [
+        Edit::Undo,
+        Edit::Redo,
+        Edit::Cut,
+        Edit::Copy,
+        Edit::Paste,
+        Edit::Delete,
+        Edit::SelectAll,
+    ];
+
+    /// The keys that do it in a field, in the keymap's notation
+    /// (`secondary-` is Cmd on a Mac, Ctrl elsewhere).
+    pub fn keys(self) -> &'static str {
+        match self {
+            Edit::Undo => "secondary-z",
+            Edit::Redo => "secondary-shift-z",
+            Edit::Cut => "secondary-x",
+            Edit::Copy => "secondary-c",
+            Edit::Paste => "secondary-v",
+            Edit::Delete => "delete",
+            Edit::SelectAll => "secondary-a",
+        }
+    }
+
+    /// Its keys, bound to the field's action for it.
+    fn bound(self, context: Option<&str>) -> KeyBinding {
+        let keys = self.keys();
+        match self {
+            Edit::Undo => for_os(keys, Undo, context),
+            Edit::Redo => for_os(keys, Redo, context),
+            Edit::Cut => for_os(keys, Cut, context),
+            Edit::Copy => for_os(keys, Copy, context),
+            Edit::Paste => for_os(keys, Paste, context),
+            Edit::Delete => for_os(keys, Delete, context),
+            Edit::SelectAll => for_os(keys, SelectAll, context),
+        }
+    }
+
+    /// The field's action for it, which its keys run.
+    pub fn action(self) -> Box<dyn gpui::Action> {
+        match self {
+            Edit::Undo => Box::new(Undo),
+            Edit::Redo => Box::new(Redo),
+            Edit::Cut => Box::new(Cut),
+            Edit::Copy => Box::new(Copy),
+            Edit::Paste => Box::new(Paste),
+            Edit::Delete => Box::new(Delete),
+            Edit::SelectAll => Box::new(SelectAll),
+        }
+    }
+}
+
+/// What a field's menu offers, in its order, for a field holding `len`
+/// bytes with `selected` chosen: what would change nothing or cannot be
+/// done is left out (Copy with nothing selected, Undo with nothing to take
+/// back), and a secret is never cut or copied. Paste is always there:
+/// reading the clipboard as the menu opens could wait on another program.
+fn offered(
+    selected: &Range<usize>,
+    len: usize,
+    masked: bool,
+    (undo, redo): (bool, bool),
+) -> Vec<Edit> {
+    let chosen = !selected.is_empty();
+    Edit::ALL
+        .into_iter()
+        .filter(|edit| match edit {
+            Edit::Undo => undo,
+            Edit::Redo => redo,
+            Edit::Cut | Edit::Copy => chosen && !masked,
+            Edit::Delete => chosen,
+            Edit::Paste => true,
+            Edit::SelectAll => *selected != (0..len),
+        })
+        .collect()
+}
+
+/// A field asks the window for its menu (a right press in it, the Menu
+/// key or Shift+F10), handled by the shell, which draws every menu: where
+/// it stands, whether the keyboard opened it, what the field can do now,
+/// and the keyboard's place in the menu, which the field made so that it
+/// knows its menu has it (`TextInput::on_left`). Sent once the field has
+/// the keyboard, which the menu gives back however it closes.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(namespace = text_input, no_json)]
+pub struct AskMenu {
+    pub at: Point<Pixels>,
+    pub keyboard: bool,
+    pub edits: Vec<Edit>,
+    pub focus: FocusHandle,
 }
 
 const BULLET: char = '•';
@@ -467,6 +578,10 @@ pub struct TextInput {
     /// Whether Escape goes on to the window's bindings rather than being
     /// the field's (`let_escape_go_on`).
     escape_goes_on: bool,
+    /// Where the keyboard is while the field's menu is open: made here and
+    /// handed to the menu (`AskMenu`), so the field knows its keyboard went
+    /// into its own menu, which is no leaving it (`on_left`).
+    menu_focus: FocusHandle,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -498,7 +613,101 @@ impl TextInput {
             styles: Vec::new(),
             start_events: false,
             escape_goes_on: false,
+            menu_focus: cx.focus_handle(),
         }
+    }
+
+    /// Call `left` when the keyboard leaves `input` for anything but its
+    /// own menu, which gives it back to the field however it closes (a
+    /// press outside it only closes it): what acts on a field being left
+    /// (its text kept, a list folded, a setting saved) subscribes here,
+    /// never to the blur of its handle, which the menu taking the keyboard
+    /// would end.
+    pub fn on_left<T: 'static>(
+        input: &Entity<TextInput>,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        mut left: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> gpui::Subscription {
+        let (handle, menu) = {
+            let input = input.read(cx);
+            (input.focus_handle.clone(), input.menu_focus.clone())
+        };
+        cx.on_blur(&handle, window, move |this, window, cx| {
+            if !menu.is_focused(window) {
+                left(this, window, cx);
+            }
+        })
+    }
+
+    /// What the field's menu offers now, in its order (`offered`).
+    pub fn edits(&self) -> Vec<Edit> {
+        offered(
+            &self.selected_range,
+            self.content.len(),
+            self.masked,
+            (!self.history.undo.is_empty(), !self.history.redo.is_empty()),
+        )
+    }
+
+    /// Ask the window for the field's menu at `at`, the field holding the
+    /// keyboard, which the menu gives back as it closes. Sent from the
+    /// field once this event is over: the shell then reads nothing of the
+    /// field, which the menu's rows act on through its keys' actions.
+    fn ask_menu(
+        &mut self,
+        at: Point<Pixels>,
+        keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_selecting();
+        window.focus(&self.focus_handle, cx);
+        window.dispatch_action(
+            Box::new(AskMenu {
+                at,
+                keyboard,
+                edits: self.edits(),
+                focus: self.menu_focus.clone(),
+            }),
+            cx,
+        );
+    }
+
+    /// A right press: in the selection, it stays; elsewhere the caret goes
+    /// there; the menu opens at the pointer.
+    fn on_right_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.index_for_mouse_position(ev.position);
+        let range = &self.selected_range;
+        if range.is_empty() || at < range.start || at > range.end {
+            self.move_to(at, cx);
+        }
+        // The press is the menu's: nothing behind the field opens another,
+        // and the field does not take the keyboard back from the menu once
+        // this returns.
+        cx.stop_propagation();
+        window.prevent_default();
+        self.ask_menu(ev.position, false, window, cx);
+    }
+
+    /// The Menu key or Shift+F10: the menu under the caret.
+    fn open_menu(&mut self, _: &OpenMenu, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.caret_below();
+        self.ask_menu(at, true, window, cx);
+    }
+
+    /// Where the caret was drawn, at the foot of the field: where a menu
+    /// the keyboard asked for hangs.
+    fn caret_below(&self) -> Point<Pixels> {
+        let Some(bounds) = self.last_bounds else {
+            return Point::default();
+        };
+        let x = self.last_layout.as_ref().map_or(bounds.left(), |line| {
+            let shown = self.drawn().shown(self.cursor_offset());
+            (bounds.left() - self.scroll_x + line.x_for_index(shown))
+                .clamp(bounds.left(), bounds.right())
+        });
+        point(x, bounds.bottom())
     }
 
     /// Draw these parts of the text otherwise, by byte range into it, until
@@ -719,8 +928,12 @@ impl TextInput {
         window.focus(&self.focus_handle, cx);
     }
 
+    /// Whether the field has the keyboard: itself, or its own menu, which
+    /// gives it back (`AskMenu`). Whatever draws the field asks this, so
+    /// while its menu is open it is drawn as it was (the address's text,
+    /// a focused field's ring, its selection where the line scrolled).
     pub fn is_focused(&self, window: &Window) -> bool {
-        self.focus_handle.is_focused(window)
+        self.focus_handle.is_focused(window) || self.menu_focus.is_focused(window)
     }
 
     // ------------------------------------------------------------ actions
@@ -1571,7 +1784,7 @@ impl Element for TextElement {
         // A hint follows the text, muted, only where it shows.
         let hint = input
             .hint_shown()
-            .filter(|_| !input.content.is_empty() && input.focus_handle.is_focused(window))
+            .filter(|_| !input.content.is_empty() && input.is_focused(window))
             .cloned();
         let typed_len = display_text.len();
         let display_text: SharedString = match &hint {
@@ -1649,7 +1862,7 @@ impl Element for TextElement {
         // Unfocused, a long text shows its start, as a label would: where
         // its first character is drawn (its right end for a text read right
         // to left), from the field's start.
-        let scroll_x = if input.focus_handle.is_focused(window) {
+        let scroll_x = if input.is_focused(window) {
             scrolled(
                 input.scroll_x,
                 line.width,
@@ -1716,7 +1929,10 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus_handle = self.input.read(cx).focus_handle.clone();
+        let (focus_handle, focused) = {
+            let input = self.input.read(cx);
+            (input.focus_handle.clone(), input.is_focused(window))
+        };
         window.handle_input(
             &focus_handle,
             ElementInputHandler::new(bounds, self.input.clone()),
@@ -1740,9 +1956,7 @@ impl Element for TextElement {
                 cx,
             )
             .unwrap();
-            if focus_handle.is_focused(window)
-                && let Some(cursor) = prepaint.cursor.take()
-            {
+            if focused && let Some(cursor) = prepaint.cursor.take() {
                 window.paint_quad(cursor);
             }
         });
@@ -1916,7 +2130,9 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::redo))
             .on_action(cx.listener(Self::delete_word_left))
             .on_action(cx.listener(Self::delete_word_right))
+            .on_action(cx.listener(Self::open_menu))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .child(TextElement { input: cx.entity() })
@@ -2040,12 +2256,65 @@ fn styled_runs(run: &TextRun, text: &str, styles: &[(Range<usize>, Paint)]) -> V
 #[cfg(test)]
 mod tests {
     use super::{
-        Drawn, History, MOST_CHARS, Paint, Snapshot, Together, autoscroll_x, by_words,
-        changes_nothing, fitted, held, recolored, scrolled, selected_runs, snapped, typed_at,
-        unit_at, units, utf16_to_utf8, word_starts, word_toward,
+        Drawn, Edit, History, MOST_CHARS, Paint, Snapshot, Together, autoscroll_x, by_words,
+        changes_nothing, fitted, held, offered, recolored, scrolled, selected_runs, snapped,
+        typed_at, unit_at, units, utf16_to_utf8, word_starts, word_toward,
     };
     use gpui::SharedString;
     use unicode_segmentation::UnicodeSegmentation;
+
+    /// A field's menu offers what acts now (issue #26): nothing selected,
+    /// no Cut, Copy or Delete; nothing to take back, no Undo; all of it
+    /// selected, no Select all; a secret is never cut or copied, though
+    /// its selection may be deleted; Paste always.
+    #[test]
+    fn a_fields_menu_offers_what_acts_now() {
+        use Edit::{Copy, Cut, Delete, Paste, Redo, SelectAll, Undo};
+        assert_eq!(
+            offered(&(3..3), 10, false, (false, false)),
+            [Paste, SelectAll]
+        );
+        assert_eq!(
+            offered(&(2..5), 10, false, (true, true)),
+            [Undo, Redo, Cut, Copy, Paste, Delete, SelectAll]
+        );
+        assert_eq!(
+            offered(&(0..10), 10, false, (true, false)),
+            [Undo, Cut, Copy, Paste, Delete]
+        );
+        assert_eq!(
+            offered(&(2..5), 10, true, (false, false)),
+            [Paste, Delete, SelectAll]
+        );
+        // An empty field: nothing to select.
+        assert_eq!(offered(&(0..0), 0, false, (false, false)), [Paste]);
+    }
+
+    /// Each row of a field's menu says the keys that do what it does in a
+    /// field: they are bound there to the very action the row hands the
+    /// field (`Edit::keys`, `Edit::action`), so the two never differ.
+    #[test]
+    fn a_menu_rows_keys_run_its_action_in_the_field() {
+        let bindings = super::key_bindings();
+        for edit in Edit::ALL {
+            let keys = gpui::KeyBinding::new_for_os(
+                edit.keys(),
+                gpui::NoAction,
+                Some(super::KEY_CONTEXT),
+                crate::keymap::HOST_OS,
+            )
+            .unwrap();
+            let bound = bindings
+                .iter()
+                .filter(|binding| binding.keystrokes() == keys.keystrokes())
+                .collect::<Vec<_>>();
+            assert_eq!(bound.len(), 1, "{edit:?}: one binding of its keys");
+            assert!(
+                bound[0].action().partial_eq(edit.action().as_ref()),
+                "{edit:?}: its keys run its action"
+            );
+        }
+    }
 
     /// A field shows each bidirectional control of its text as a tag,
     /// never obeys it (ADR-139, 5): the name renamed reads in its real
