@@ -456,12 +456,24 @@ around the views is in [shell.md](shell.md).
   which entries a rectangle covers.
 - Its release listener is registered every frame: a quick click releases
   before the repaint that would register it.
+- Ctrl toggles, Shift adds (`marquee::BandMode`), read as the band is
+  pressed, never while it is drawn. With no key, what the band covers
+  is the selection; with Shift alone it is added to what was selected;
+  with Ctrl (Cmd on a Mac), Shift held too or not, it is toggled, as
+  Ctrl+click toggles one entry: what was selected is taken out while
+  the band covers it, the rest selected, as Dolphin's, Qt's and
+  Windows' bands do. What the band leaves goes back to what it was
+  before it. The cursor goes to the last entry covered, taken out or
+  not (`select`'s `cursor`), and stays where it is while the band
+  covers none.
 - A band being drawn sends what changed since its last move (`select`
   with mode `change`: `ids` added, `removed` taken out, typed through
-  `Shell::run_args`), never the whole selection again; what was selected
-  before it began is never taken out, and only the ids added are checked
-  against what the pane shows. The release settles it once, kept then
-  covered in the order shown (`band_change`).
+  `Shell::run_args`), never the whole selection again; what was
+  selected before it began is taken out only by a band that toggles,
+  and only the ids added are checked against what the pane shows. The
+  release settles it once, what is kept of what was selected first,
+  then what the band selected, in the order shown (`band_change`,
+  `band_settled`).
 - **Every view keeps room that is the folder's**, however full it is
   (issue #26): a band begins there, a right press opens the folder's own
   menu (New Folder, Paste: the way to them "in sight", `shell.md`) and a

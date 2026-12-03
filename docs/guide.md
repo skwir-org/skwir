@@ -349,7 +349,9 @@ configuration names is run, and nothing is written to it.
 - **Select.** A click or an arrow selects; `Shift` extends;
   `Ctrl+click` adds or removes one (or `Ctrl+arrows` to move, then
   `Ctrl+Space`); `Ctrl+A` selects all, `Ctrl+Shift+I` inverts, `Escape`
-  clears. Drag from an empty spot for a rectangle. The Menu key or
+  clears. Drag from an empty spot for a rectangle: with `Shift` it adds
+  to what is selected, with `Ctrl` it toggles what it covers (what was
+  selected there is deselected). The Menu key or
   `Shift+F10` opens the context menu.
 - **Copy, cut, paste:** `Ctrl+C`, `Ctrl+X`, `Ctrl+V`. What waits for a
   paste is dimmed and counted in the footer; a click on the count

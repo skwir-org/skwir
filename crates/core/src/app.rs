@@ -5149,6 +5149,11 @@ pub struct SelectArgs {
     /// knows it (a view, by its row): spares a search of the order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<usize>,
+    /// With `replace` or `change`: where the cursor goes, selected or not,
+    /// in place of the last of `ids` (a rubber band's last entry, which it
+    /// may have taken out). One the pane does not show is passed over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<EntryId>,
 }
 
 /// What `expand` does to the folders it is given.
@@ -5839,12 +5844,20 @@ mod builtin {
                         // longer shows: the rest was selected, and shown,
                         // already.
                         p.change_selection(&ids, &a.removed);
+                        if let Some(cursor) = a.cursor.filter(|id| p.is_shown(*id)) {
+                            p.selection.cursor = Some(cursor);
+                        }
                         return Ok(Outcome::Done);
                     }
                 }
                 // An id the pane no longer shows (a row drawn a moment
                 // ago) is not selected.
                 p.retain_shown();
+                if matches!(a.mode, SelectMode::Replace)
+                    && let Some(cursor) = a.cursor.filter(|id| p.is_shown(*id))
+                {
+                    p.selection.cursor = Some(cursor);
+                }
                 Ok(Outcome::Done)
             },
         )

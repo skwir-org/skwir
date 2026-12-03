@@ -27414,3 +27414,52 @@ a button the main window lacks.
 - **Left**: not tried under KDE, GNOME, macOS or Windows (only skwir-ui
   changed, no system's own code); `check-cross` and release-check not
   run.
+
+## 2026-12-03: a band with Ctrl toggles what it covers
+
+A rubber band pressed with Ctrl or Shift kept the selection and only
+added what it covered: a band could not take files out of a selection,
+as Dolphin's, Explorer's and Finder's do (the user's question).
+
+- **Ctrl toggles, Shift adds** (`marquee::BandMode`, the user's
+  choice): Ctrl (Cmd on a Mac), Shift held too or not, toggles what
+  the band covers, as Ctrl+click toggles one entry: what was selected
+  is taken out while covered and comes back once the band leaves it,
+  the rest selected. Shift alone adds, as before. Read in their
+  sources: Dolphin, Qt's views and Windows' classic list control (as
+  Wine has it) do the same, Ctrl+Shift included; GTK 3's lists add
+  with Ctrl+Shift; Thunar's icons, Nemo and Caja toggle with Shift
+  too; GNOME Files (GTK 4) adds with Ctrl and takes out with Shift.
+- **The keys are read as the band is pressed**, as GTK 3, Thunar,
+  Nemo and Caja do, not as it moves (Dolphin, Qt, Windows): there, a
+  press without a key has cleared the selection already, so Ctrl
+  pressed later has nothing to take out, and Ctrl let go a moment
+  before the button drops what was selected (the user's choice).
+- **The cursor goes to the last entry covered**, taken out or not, as
+  Ctrl+click leaves it on the entry it toggled; it stays where it is
+  while the band covers none. `select` takes a `cursor` for this, with
+  `replace` and `change` (one not shown is passed over), which also
+  ends the band's own way of moving it (sending the last entry covered
+  again among those added).
+- `band_change` keeps what the band covered, kept entries included, and
+  `band_settled` makes the selection its first move and its release
+  replace: kept first, in the selection's order, then what it selected,
+  in the order shown. Both linear in what the band covers and what was
+  kept.
+- **Checked**: rustfmt and clippy (`-D warnings`) on skwir-core and
+  skwir-ui; marquee tests (9 passed, among them
+  `ctrl_toggles_and_shift_adds`, Ctrl+Shift included,
+  `a_band_with_ctrl_toggles_what_it_covers` and
+  `a_band_settles_what_was_kept_then_what_it_covers`) and core's
+  selection tests (9 passed, among them
+  `the_cursor_goes_where_a_change_says`). A debug build's window on
+  Xvfb, grid of 12 files, eight selected by a band: a band with Ctrl
+  over one unselected and three selected selected the one and took the
+  three out while drawn (6 selected, the cursor on the last taken out),
+  gave them back once moved off them (8), and left 6 let go; a band
+  with Shift over four, one of them selected, added the other three
+  (9).
+- **Left**: not tried on macOS (Cmd) or Windows (only skwir-ui and the
+  `select` command changed, no system's own code); the list and columns
+  views not tried in a window (the band's selection is the shell's,
+  whatever view draws it); `check-cross` and release-check not run.

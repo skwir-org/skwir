@@ -2300,19 +2300,19 @@ impl Shell {
     // ------------------------------------------------------------ marquee
 
     /// A press on the empty part of a view: the selection goes (unless Ctrl
-    /// or Shift keeps it) and a rubber band may follow.
+    /// or Shift keeps it, `mode`) and a rubber band may follow.
     pub fn marquee_begin(
         &mut self,
         pane: PaneId,
         start: (f32, f32),
         position: gpui::Point<gpui::Pixels>,
-        keep: bool,
+        mode: crate::elements::marquee::BandMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.activate_pane(pane, cx);
         window.focus(&self.ui().focus, cx);
-        let kept = if keep {
+        let kept = if mode.keeps() {
             let ws = self.app.workspace.read();
             ws.pane(pane)
                 .map(|p| p.selection.iter().collect())
@@ -2326,6 +2326,7 @@ impl Shell {
             start,
             current: position,
             covered: Vec::new(),
+            mode,
             keeps: kept.iter().copied().collect(),
             kept,
             sent: None,
@@ -2356,6 +2357,7 @@ impl Shell {
             start,
             current: position,
             covered: Vec::new(),
+            mode: crate::elements::marquee::BandMode::Replace,
             kept: Vec::new(),
             keeps: HashSet::new(),
             sent: None,
@@ -2399,37 +2401,42 @@ impl Shell {
             let pane = drag.pane;
             self.with_pane(pane, |shell| {
                 let covered = shell.band_covers(&covered);
+                let cursor = shell.band_cursor(&covered);
                 let Some(drag) = shell.marquee.as_mut() else {
                     return;
                 };
+                let toggles = drag.mode == crate::elements::marquee::BandMode::Toggle;
                 // Its first move replaces the selection with what was kept
                 // and what it covers; each after sends what it changed
                 // (`band_change`), never the whole selection again.
                 let args = match drag.sent.as_mut() {
                     None => {
-                        drag.sent = Some(
-                            covered
-                                .iter()
-                                .copied()
-                                .filter(|id| !drag.keeps.contains(id))
-                                .collect(),
-                        );
-                        let mut ids = drag.kept.clone();
-                        ids.extend(covered);
+                        drag.sent = Some(covered.iter().copied().collect());
                         SelectArgs {
-                            ids,
+                            ids: crate::elements::marquee::band_settled(
+                                &drag.kept,
+                                &drag.keeps,
+                                toggles,
+                                &covered,
+                            ),
                             mode: SelectMode::Replace,
+                            cursor,
                             pane: Some(pane),
                             ..SelectArgs::default()
                         }
                     }
                     Some(sent) => {
-                        let (ids, removed) =
-                            crate::elements::marquee::band_change(&drag.keeps, sent, &covered);
+                        let (ids, removed) = crate::elements::marquee::band_change(
+                            &drag.keeps,
+                            toggles,
+                            sent,
+                            &covered,
+                        );
                         SelectArgs {
                             ids,
                             removed,
                             mode: SelectMode::Change,
+                            cursor,
                             pane: Some(pane),
                             ..SelectArgs::default()
                         }
@@ -2452,6 +2459,17 @@ impl Shell {
         ws.pane(self.pane)
             .map(|p| p.covered(rows, None))
             .unwrap_or_default()
+    }
+
+    /// Where a band covering `covered` (in the order shown) puts the
+    /// cursor: on the last entry it covers, as a click there would,
+    /// whether it selected it or (toggling) took it out; covering nothing,
+    /// where it is.
+    fn band_cursor(&self, covered: &[EntryId]) -> Option<EntryId> {
+        covered.last().copied().or_else(|| {
+            let ws = self.app.workspace.read();
+            ws.pane(self.pane).and_then(|p| p.selection.cursor)
+        })
     }
 
     /// The band let go: what it selected is settled as one band replacing
@@ -2495,11 +2513,16 @@ impl Shell {
         if drag.sent.is_some() {
             let pane = drag.pane;
             self.with_pane(pane, |shell| {
-                let mut ids = drag.kept;
-                ids.extend(shell.band_covers(&drag.covered));
+                let covered = shell.band_covers(&drag.covered);
                 let args = SelectArgs {
-                    ids,
+                    ids: crate::elements::marquee::band_settled(
+                        &drag.kept,
+                        &drag.keeps,
+                        drag.mode == crate::elements::marquee::BandMode::Toggle,
+                        &covered,
+                    ),
                     mode: SelectMode::Replace,
+                    cursor: shell.band_cursor(&covered),
                     pane: Some(pane),
                     ..SelectArgs::default()
                 };

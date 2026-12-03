@@ -313,3 +313,40 @@ fn a_change_adds_and_takes_out_only_what_it_names() {
     change(&[".hidden"], &[]);
     assert_eq!(selected(&app), ["c ü"], "what is not shown is not added");
 }
+
+/// A change or a replacement may say where the cursor goes, selected or
+/// not: a rubber band with Ctrl leaves it on the last entry it covers,
+/// which it may have taken out. One the pane does not show is passed over.
+#[test]
+fn the_cursor_goes_where_a_change_says() {
+    use skwir_core::app::{SelectArgs, SelectMode};
+    let (_tmp, app) = tree();
+    select(&app, &["a one", "b's", "c ü"]);
+    let run = |mode, ids: &[&str], removed: &[&str], cursor: &str| {
+        app.dispatch_args(
+            "select",
+            SelectArgs {
+                ids: ids.iter().map(|name| entry_id(&app, name)).collect(),
+                removed: removed.iter().map(|name| entry_id(&app, name)).collect(),
+                mode,
+                cursor: Some(entry_id(&app, cursor)),
+                ..SelectArgs::default()
+            },
+        )
+        .expect("select");
+    };
+    run(SelectMode::Change, &["d"], &["b's"], "b's");
+    assert_eq!(selected(&app), ["a one", "c ü", "d"]);
+    assert_eq!(cursor(&app).as_deref(), Some("b's"), "taken out");
+
+    run(SelectMode::Replace, &["a one", "d"], &[], "c ü");
+    assert_eq!(selected(&app), ["a one", "d"]);
+    assert_eq!(cursor(&app).as_deref(), Some("c ü"));
+
+    run(SelectMode::Change, &["b's"], &[], ".hidden");
+    assert_eq!(
+        cursor(&app).as_deref(),
+        Some("b's"),
+        "not shown: the last added"
+    );
+}

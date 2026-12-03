@@ -174,12 +174,14 @@ pub struct Drag {
     pub current: Point<Pixels>,
     /// What the last move selected, to skip moves that change nothing.
     pub covered: Vec<usize>,
+    /// What it does with the selection it was pressed on.
+    pub mode: BandMode,
     /// Entries selected before the drag, kept when it began with Ctrl/Shift,
     /// in the selection's order: the release settles them first.
     pub kept: Vec<EntryId>,
     /// `kept`, to tell one at once.
     pub keeps: HashSet<EntryId>,
-    /// What the band has selected beside `kept`, as last sent; `None`
+    /// What the band covered, kept entries included, as last sent; `None`
     /// before its first move.
     pub sent: Option<HashSet<EntryId>>,
     /// Drawn over another folder than the pane's (a column beside the
@@ -197,36 +199,96 @@ pub struct Elsewhere {
     pub chosen: HashSet<EntryId>,
 }
 
+/// What a band does with the selection it was pressed on, by the keys
+/// held then (never those pressed while it is drawn): Ctrl toggles,
+/// Shift adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BandMode {
+    /// No key: what it covers is the selection.
+    Replace,
+    /// Shift alone, as Shift extends a click: what it covers is added to
+    /// what was selected.
+    Add,
+    /// Ctrl (Cmd on a Mac), Shift held too or not, as Ctrl+click toggles
+    /// one entry: what it covers is selected if it was not and taken out
+    /// if it was, as Dolphin's, Qt's and Windows' bands do.
+    Toggle,
+}
+
+impl BandMode {
+    pub fn of(modifiers: &gpui::Modifiers) -> Self {
+        if crate::keymap::secondary(modifiers) {
+            Self::Toggle
+        } else if modifiers.shift {
+            Self::Add
+        } else {
+            Self::Replace
+        }
+    }
+
+    /// Whether what was selected before it began stays, the band
+    /// changing only what it covers.
+    pub fn keeps(self) -> bool {
+        self != Self::Replace
+    }
+}
+
 /// What a band covering `covered` (in the order shown) changes in the
 /// selection since it `sent` what it covered before, `keeps` selected
-/// beside it: what it newly covers, in the order shown, and what it no
-/// longer covers, never one kept. `sent` becomes what it covers now. The
-/// cursor goes to the last entry covered, as a band replacing the whole
-/// selection put it there: that entry ends what is added even when it was
-/// selected already, which adds nothing.
+/// before it began: what it newly covers is added, or taken out when it
+/// was kept and the band `toggles`; what it no longer covers goes back to
+/// what it was before the band. `sent` becomes what it covers now. What
+/// is added comes in the order shown, what it newly covers first. Nothing
+/// moves the cursor: the caller puts it on the last entry covered, which
+/// may be one taken out (`SelectArgs::cursor`).
 pub(crate) fn band_change(
     keeps: &HashSet<EntryId>,
+    toggles: bool,
     sent: &mut HashSet<EntryId>,
     covered: &[EntryId],
 ) -> (Vec<EntryId>, Vec<EntryId>) {
-    let now: HashSet<EntryId> = covered
-        .iter()
-        .copied()
-        .filter(|id| !keeps.contains(id))
-        .collect();
-    let mut added: Vec<EntryId> = covered
-        .iter()
-        .copied()
-        .filter(|id| now.contains(id) && !sent.contains(id))
-        .collect();
-    if let Some(&last) = covered.last()
-        && added.last() != Some(&last)
-    {
-        added.push(last);
+    let now: HashSet<EntryId> = covered.iter().copied().collect();
+    let (mut added, mut removed) = (Vec::new(), Vec::new());
+    for &id in covered.iter().filter(|id| !sent.contains(id)) {
+        if !keeps.contains(&id) {
+            added.push(id);
+        } else if toggles {
+            removed.push(id);
+        }
     }
-    let removed: Vec<EntryId> = sent.difference(&now).copied().collect();
+    for &id in sent.difference(&now) {
+        if !keeps.contains(&id) {
+            removed.push(id);
+        } else if toggles {
+            added.push(id);
+        }
+    }
     *sent = now;
     (added, removed)
+}
+
+/// The selection a band covering `covered` (in the order shown) leaves,
+/// `kept` selected before it began (in the selection's order; `keeps`
+/// them): what was kept first, then what it covers beside it, in the
+/// order shown. A band that `toggles` takes out what it covers of what
+/// was kept.
+pub(crate) fn band_settled(
+    kept: &[EntryId],
+    keeps: &HashSet<EntryId>,
+    toggles: bool,
+    covered: &[EntryId],
+) -> Vec<EntryId> {
+    let mut ids: Vec<EntryId> = if toggles {
+        let over: HashSet<EntryId> = covered.iter().copied().collect();
+        kept.iter()
+            .copied()
+            .filter(|id| !over.contains(id))
+            .collect()
+    } else {
+        kept.to_vec()
+    };
+    ids.extend(covered.iter().copied().filter(|id| !keeps.contains(id)));
+    ids
 }
 
 /// Where a view's entries are, read when the marquee paints: after the
@@ -405,7 +467,7 @@ impl Element for Marquee {
             if pressed.hits(x, y, count) {
                 return;
             }
-            let keep = crate::keymap::secondary(&event.modifiers) || event.modifiers.shift;
+            let mode = BandMode::of(&event.modifiers);
             shell
                 .update(cx, |shell, cx| match &elsewhere {
                     // Another folder's: what is selected in the pane's is
@@ -418,7 +480,7 @@ impl Element for Marquee {
                         window,
                         cx,
                     ),
-                    None => shell.marquee_begin(pane, (x, y), event.position, keep, window, cx),
+                    None => shell.marquee_begin(pane, (x, y), event.position, mode, window, cx),
                 })
                 .ok();
         });
@@ -469,7 +531,7 @@ mod tests {
 
     use skwir_core::{EntryId, FileId};
 
-    use super::{Geometry, Slots, band_change};
+    use super::{BandMode, Geometry, Slots, band_change, band_settled};
     use crate::elements::uniform_grid::math::Columns;
     use crate::views::groups::RowMap;
 
@@ -593,41 +655,99 @@ mod tests {
         inos.iter().map(|ino| id(*ino)).collect()
     }
 
+    fn sorted(mut ids: Vec<EntryId>) -> Vec<EntryId> {
+        ids.sort_by_key(|id| id.at);
+        ids
+    }
+
+    /// Ctrl toggles, Shift adds: Ctrl with Shift toggles too.
+    #[test]
+    fn ctrl_toggles_and_shift_adds() {
+        use gpui::Modifiers;
+        // This system's secondary key, Ctrl or a Mac's Cmd.
+        let ctrl = Modifiers {
+            control: true,
+            platform: true,
+            ..Modifiers::default()
+        };
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(BandMode::of(&Modifiers::default()), BandMode::Replace);
+        assert_eq!(BandMode::of(&shift), BandMode::Add);
+        assert_eq!(BandMode::of(&ctrl), BandMode::Toggle);
+        assert_eq!(
+            BandMode::of(&Modifiers {
+                shift: true,
+                ..ctrl
+            }),
+            BandMode::Toggle
+        );
+    }
+
     /// A band sends what changed since its last move, never the whole
-    /// selection: what it newly covers in the order shown, the last entry
-    /// covered at the end (the cursor's), what it no longer covers, and
-    /// never takes out what was selected before it began.
+    /// selection: what it newly covers in the order shown, what it no
+    /// longer covers, and never takes out what was selected before it
+    /// began.
     #[test]
     fn a_band_sends_what_it_changed() {
         let keeps: HashSet<EntryId> = ids(&[1, 20]).into_iter().collect();
         let mut sent: HashSet<EntryId> = HashSet::new();
+        let mut change = |covered: &[u64]| {
+            let (added, removed) = band_change(&keeps, false, &mut sent, &ids(covered));
+            (added, sorted(removed))
+        };
         // Growing down over 3..=5, then to 7.
-        assert_eq!(
-            band_change(&keeps, &mut sent, &ids(&[3, 4, 5])),
-            (ids(&[3, 4, 5]), vec![])
-        );
-        assert_eq!(
-            band_change(&keeps, &mut sent, &ids(&[3, 4, 5, 6, 7])),
-            (ids(&[6, 7]), vec![])
-        );
-        // Shrinking: what it left, and the cursor to the last still covered.
-        let (added, mut removed) = band_change(&keeps, &mut sent, &ids(&[3, 4]));
-        removed.sort_by_key(|id| id.at);
-        assert_eq!((added, removed), (ids(&[4]), ids(&[5, 6, 7])));
-        // Over an entry kept: added for the cursor alone, never taken out.
-        assert_eq!(
-            band_change(&keeps, &mut sent, &ids(&[3, 4, 20])),
-            (ids(&[20]), vec![])
-        );
-        assert_eq!(
-            band_change(&keeps, &mut sent, &ids(&[3, 4])),
-            (ids(&[4]), vec![])
-        );
-        assert_eq!(sent, ids(&[3, 4]).into_iter().collect::<HashSet<_>>());
+        assert_eq!(change(&[3, 4, 5]), (ids(&[3, 4, 5]), vec![]));
+        assert_eq!(change(&[3, 4, 5, 6, 7]), (ids(&[6, 7]), vec![]));
+        // Shrinking: what it left.
+        assert_eq!(change(&[3, 4]), (vec![], ids(&[5, 6, 7])));
+        // Over an entry kept, and off it again: it stays selected.
+        assert_eq!(change(&[3, 4, 20]), (vec![], vec![]));
+        assert_eq!(change(&[3, 4]), (vec![], vec![]));
         // Covering nothing: all it had taken goes, the kept stay.
-        let (added, mut removed) = band_change(&keeps, &mut sent, &[]);
-        removed.sort_by_key(|id| id.at);
-        assert_eq!((added, removed), (vec![], ids(&[3, 4])));
+        assert_eq!(change(&[]), (vec![], ids(&[3, 4])));
         assert!(sent.is_empty());
+    }
+
+    /// With Ctrl, a band toggles what it covers (Dolphin's): what was
+    /// selected before it began is taken out while covered and comes back
+    /// once the band leaves it, the rest selected while covered.
+    #[test]
+    fn a_band_with_ctrl_toggles_what_it_covers() {
+        let keeps: HashSet<EntryId> = ids(&[2, 3, 9]).into_iter().collect();
+        let mut sent: HashSet<EntryId> = HashSet::new();
+        let mut change = |covered: &[u64]| {
+            let (added, removed) = band_change(&keeps, true, &mut sent, &ids(covered));
+            (sorted(added), sorted(removed))
+        };
+        // Down over 1..=4: 1 and 4 selected, 2 and 3 taken out.
+        assert_eq!(change(&[1, 2, 3, 4]), (ids(&[1, 4]), ids(&[2, 3])));
+        // Up off 3 and 4: 3 back, 4 out again.
+        assert_eq!(change(&[1, 2]), (ids(&[3]), ids(&[4])));
+        // Covering nothing: the selection as it was before the band.
+        assert_eq!(change(&[]), (ids(&[2]), ids(&[1])));
+        assert!(sent.is_empty());
+    }
+
+    /// Let go, a band settles what was kept first, in the selection's
+    /// order, then what it covers in the order shown; with Ctrl, what it
+    /// covers of what was kept is taken out.
+    #[test]
+    fn a_band_settles_what_was_kept_then_what_it_covers() {
+        let kept = ids(&[9, 2, 3]);
+        let keeps: HashSet<EntryId> = kept.iter().copied().collect();
+        let covered = ids(&[1, 2, 3, 4]);
+        assert_eq!(
+            band_settled(&kept, &keeps, false, &covered),
+            ids(&[9, 2, 3, 1, 4])
+        );
+        assert_eq!(band_settled(&kept, &keeps, true, &covered), ids(&[9, 1, 4]));
+        assert_eq!(
+            band_settled(&[], &HashSet::new(), true, &covered),
+            covered,
+            "nothing kept: what it covers"
+        );
     }
 }
