@@ -52,6 +52,11 @@ fi
 # manager of systemd is out of reach already: `systemctl --user` looks for
 # it in the runtime folder, the tests' own.
 mkdir -p "$root/config/rclone" "$root/config/aws"
+# A type database (ADR-037) where the machine has none: the one vendored,
+# compiled once a release (tools/test/types.sh), put after the system's
+# folders. Windows' runner names its own (full.yml).
+# Named beside this script: a test runs it from its own folder.
+types=$(sh "$(dirname "$0")/types.sh" "$root")
 {
     [ -z "$bus" ] || echo "DBUS_SESSION_BUS_ADDRESS=$bus"
     echo "XDG_DATA_HOME=$root/data"
@@ -63,4 +68,5 @@ mkdir -p "$root/config/rclone" "$root/config/aws"
     echo "SSH_AUTH_SOCK=$root/runtime/no-ssh-agent"
     echo "AWS_CONFIG_FILE=$root/config/aws/config"
     echo "AWS_SHARED_CREDENTIALS_FILE=$root/config/aws/credentials"
+    [ -z "$types" ] || echo "XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$types"
 } >> "$NEXTEST_ENV"

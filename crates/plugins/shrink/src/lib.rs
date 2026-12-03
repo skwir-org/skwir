@@ -315,8 +315,9 @@ fn typed(app: &App, args: &ReduceArgs) -> anyhow::Result<Vec<(EntryRef, Kind)>> 
     );
     typed
         .into_iter()
-        .map(|(entry, name)| {
-            let mime = name.as_deref().and_then(skwir_platform::mime::by_name);
+        .map(|(entry, typed)| {
+            // A file by its name: a folder, a pipe or a package is neither.
+            let mime = typed.file().and_then(skwir_platform::mime::by_name);
             let kind = match mime.as_ref().map(skwir_platform::mime::Mime::as_str) {
                 Some("application/pdf") => Kind::Pdf,
                 Some("image/jpeg" | "image/png") => Kind::Picture,

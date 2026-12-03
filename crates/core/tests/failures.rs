@@ -315,7 +315,9 @@ fn a_name_too_long_is_refused_before_anything_changes() {
     let root = &tmp.path().join("files");
     std::fs::create_dir(root).unwrap();
     std::fs::write(root.join("a.txt"), b"a").unwrap();
-    let long = format!("{}.txt", "é".repeat(200));
+    // Past 255 whatever a filesystem counts: bytes (ext4), UTF-16 units
+    // (NTFS) or characters (APFS, which takes 200 `é`).
+    let long = format!("{}.txt", "é".repeat(300));
     let plan = Plan::with_steps(
         Words::as_written("rename"),
         vec![Box::new(Rename {

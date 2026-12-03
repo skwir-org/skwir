@@ -128,6 +128,19 @@ struct Pair {
 }
 
 impl Control {
+    /// The text field of a control with a list of its own (a choice typed
+    /// in, a file to write): among what holds its list, the one left only
+    /// for something else than its own menu (`TextInput::on_left`).
+    fn its_field(&self) -> Option<&Entity<TextInput>> {
+        match self {
+            Control::Choice {
+                input: Some(input), ..
+            }
+            | Control::Save { input, .. } => Some(input),
+            _ => None,
+        }
+    }
+
     /// What holds the keyboard while its list is unfolded: a choice's
     /// field and the button at its end that unfolds it (a file to write's
     /// too), a dropdown, a row drawn as one. None for a control with no
@@ -796,7 +809,6 @@ impl Shell {
                 },
                 // Its name put there once every field is (`save_open`).
                 Kind::Save { .. } => {
-                    use gpui::Focusable as _;
                     let input = self.form_input(
                         field,
                         field.placeholder.clone(),
@@ -808,10 +820,14 @@ impl Shell {
                     );
                     // Its popover folded, its name given back, once it is
                     // left.
-                    let text = input.read(cx).focus_handle(cx);
-                    subs.push(cx.on_blur(&text, window, move |this, window, cx| {
-                        this.save_left(at, window, cx);
-                    }));
+                    subs.push(TextInput::on_left(
+                        &input,
+                        window,
+                        cx,
+                        move |this, window, cx| {
+                            this.save_left(at, window, cx);
+                        },
+                    ));
                     Control::Save {
                         input,
                         focus: cx.focus_handle(),
@@ -827,10 +843,29 @@ impl Shell {
             }
             // Its list unfolded folds once the keyboard leaves it (Tab), as
             // a Save field's does (`save_left`).
+            // Its field is left only for something else than its own menu.
+            let its_field = control.its_field().cloned();
+            let field_handle = its_field.as_ref().map(|input| {
+                use gpui::Focusable as _;
+                input.read(cx).focus_handle(cx)
+            });
             for held in control.holding_its_list(cx) {
+                if field_handle.as_ref() == Some(&held) {
+                    continue;
+                }
                 subs.push(cx.on_blur(&held, window, move |this, window, cx| {
                     this.form_left(at, window, cx);
                 }));
+            }
+            if let Some(input) = its_field {
+                subs.push(TextInput::on_left(
+                    &input,
+                    window,
+                    cx,
+                    move |this, window, cx| {
+                        this.form_left(at, window, cx);
+                    },
+                ));
             }
             controls.push(control);
             helps.push(help);

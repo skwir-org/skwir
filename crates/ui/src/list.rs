@@ -1170,26 +1170,29 @@ impl Shell {
         here(SelectionCtx { bytes, ..ctx })
     }
 
-    /// What the selected entries are, by name (a link's target's), for a
-    /// menu's `kind:` and `has:` tokens. Walks the selection: when a menu
-    /// opens, never per frame.
+    /// What the selected entries are, as each is typed (`Entry::typed`: a
+    /// link's target, a package as one), for a menu's `kind:` and `has:`
+    /// tokens, and whether the one selected is one the user may run, for
+    /// `runs` (ADR-159). Walks the selection: when a menu opens, never per
+    /// frame.
     pub fn selection_types(&self) -> skwir_platform::mime::SelectionTypes {
-        let entries: Vec<(std::ffi::OsString, Option<&'static str>)> = {
+        let (entries, may_run): (Vec<skwir_core::Typed>, bool) = {
             let ws = self.app.workspace.read();
             let Some(pane) = ws.pane(self.pane) else {
                 return skwir_platform::mime::SelectionTypes::default();
             };
-            pane.selection
+            let selected: Vec<&skwir_core::Entry> = pane
+                .selection
                 .iter()
                 .filter_map(|id| pane.entry(id))
-                .map(|e| (e.type_name().to_owned(), e.inode_type()))
-                .collect()
+                .collect();
+            let may_run = matches!(&selected[..], [one] if one.may_run());
+            (
+                selected.into_iter().map(skwir_core::Entry::typed).collect(),
+                may_run,
+            )
         };
-        skwir_platform::mime::SelectionTypes::of(
-            entries
-                .iter()
-                .map(|(name, inode)| (name.as_os_str(), *inode)),
-        )
+        skwir_platform::mime::SelectionTypes::of(&entries).with_run(may_run)
     }
 
     pub fn sort_spec(&self) -> SortSpec {
@@ -2326,6 +2329,41 @@ impl Shell {
             keeps: kept.iter().copied().collect(),
             kept,
             sent: None,
+            elsewhere: None,
+        });
+        cx.notify();
+    }
+
+    /// A press on the empty part of a column beside the folder shown (the
+    /// columns view): a band over that folder, `at`, whose entries are
+    /// `ids` in the order shown. It selects nothing while drawn; let go
+    /// over entries, the pane goes there with them selected
+    /// (`marquee_end`). The pane's selection stays until then: a press
+    /// alone changes nothing.
+    pub fn marquee_begin_elsewhere(
+        &mut self,
+        pane: PaneId,
+        (at, ids): (skwir_core::Location, std::sync::Arc<[skwir_core::EntryId]>),
+        start: (f32, f32),
+        position: gpui::Point<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate_pane(pane, cx);
+        window.focus(&self.ui().focus, cx);
+        self.marquee = Some(crate::elements::marquee::Drag {
+            pane,
+            start,
+            current: position,
+            covered: Vec::new(),
+            kept: Vec::new(),
+            keeps: HashSet::new(),
+            sent: None,
+            elsewhere: Some(crate::elements::marquee::Elsewhere {
+                at,
+                ids,
+                chosen: HashSet::new(),
+            }),
         });
         cx.notify();
     }
@@ -2341,6 +2379,19 @@ impl Shell {
             return;
         };
         drag.current = position;
+        // Over another folder: what it covers there, shown, not selected.
+        if let Some(elsewhere) = drag.elsewhere.as_mut() {
+            if drag.covered != covered {
+                elsewhere.chosen = covered
+                    .iter()
+                    .filter_map(|ix| elsewhere.ids.get(*ix))
+                    .copied()
+                    .collect();
+                drag.covered = covered;
+            }
+            cx.notify();
+            return;
+        }
         if drag.covered != covered {
             drag.covered.clone_from(&covered);
             // In the pane the band began in, whichever is active now (a
@@ -2412,6 +2463,35 @@ impl Shell {
         let Some(drag) = self.marquee.take() else {
             return;
         };
+        // Let go over another folder's entries: the pane goes there, the
+        // folder's listing adopted as it stands, and selects them, in the
+        // order shown, as a band drawn there would have.
+        if let Some(elsewhere) = drag.elsewhere {
+            let ids: Vec<EntryId> = drag
+                .covered
+                .iter()
+                .filter_map(|ix| elsewhere.ids.get(*ix))
+                .copied()
+                .collect();
+            if !ids.is_empty() {
+                let pane = drag.pane;
+                self.run(
+                    "navigate",
+                    serde_json::json!({ "location": elsewhere.at.arg(), "pane": pane }),
+                    window,
+                    cx,
+                );
+                let args = SelectArgs {
+                    ids,
+                    mode: SelectMode::Replace,
+                    pane: Some(pane),
+                    ..SelectArgs::default()
+                };
+                self.run_args("select", args, window, cx);
+            }
+            cx.notify();
+            return;
+        }
         if drag.sent.is_some() {
             let pane = drag.pane;
             self.with_pane(pane, |shell| {

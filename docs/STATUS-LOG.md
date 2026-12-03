@@ -26341,3 +26341,761 @@ the branch, its per-site changes taken back, then the rework.
   on a Mac (the `UTType` calls, `/usr/bin/open`, the system's icon of a
   package), Open on a package (it would start the desktop's opener),
   `just release-check`.
+- **Then, the full checks** on the PR's head (run 46730434290, from a
+  branch of this repository made for it and deleted after): on
+  macos-latest the `UTType` test passed, with the package, icon and
+  Show Package Contents tests. No other failure came from the PR: no
+  test but the package tests installs a test, so `is_dir` is what it
+  was everywhere else. What failed is main's, in PLAN (the full
+  workflow's second run). Squashed on GitHub as 31dd0394, its author
+  the contributor's.
+
+## 2026-12-01: walks stop at packages (ADR-158 amended)
+
+The user's call 6B on #25, after its squash: what a walk below a root
+finds, it does not enter when it is a package, as the lens already did.
+
+- **One question, in core** (`walks::Below::is_package`; for a path
+  named without walking, `Below::package_above`, from `package::above`):
+  a package below the root, by its name alone. It is no folder left out:
+  never counted in `ListingEvent::LeftOut`, no hole in an index's
+  coverage, and `excluded:yes` does not open it; a walk asked of a
+  package walks what it holds. The walks' fingerprint carries whether
+  the system has packages (`PACKAGES_PASSED`), so a Mac counts again once
+  and Linux and Windows do not.
+- **The walkers**: the search (its walk finds a package as it finds a
+  folder left out, then counts it as none; the names indexes' answers,
+  their holes and the changes it follows leave what one holds), the
+  harvest (never entered, no hole; what a plan moves into one, or a
+  folder renamed into one, let go of in `Harvest::observe`), the
+  cleaners (met as an entry they do not judge, so its folder is not
+  empty), tags' counts (its own tags read, its folders never seeds) and
+  index (`load_reached`), the timeline (dated as a file). Usage draws it
+  as one block of all it holds (`Node::drawn_as_folder`), nothing inside
+  it drawn or lent. Unchanged: copies, moves, the trash, Count, sizes,
+  and Usage's totals (skwird's include what a package holds).
+- **Docs**: ADR-158 amended (decision 4, Next, Amendments; Open With for
+  an `.rtfd` moved to Open With off Linux), its row in the index,
+  AGENTS.md's packages, the search's walk (`locations.md`), Usage
+  (`views.md`), the indexes' scope (`indexes.md`).
+- **Checked**: rustfmt and `cargo clippy --all-targets -D warnings` on
+  core, query, tags, cleaners, timeline and the UI; their tests, 2,365,
+  all passed, five new or grown: `Below`'s answers with and without a
+  test, the fingerprint; the harvest's walk and `observe`; a search
+  finding a package and an `.rtfd` themselves, nothing inside them, none
+  counted left out, and a search of the package finding what it holds;
+  Usage's block. Not run: clippy for macOS and Windows (nothing here is
+  one system's), Wine, a window, anything on a Mac, skwird itself (its
+  answers are filtered on this side).
+
+## 2026-12-01: packages typed by the system, drops on an application (ADR-158 amended)
+
+The user's calls 5A (1A–5A) and 8B on #25, after its squash.
+
+- **One value says how an entry is typed** (`skwir_core::Typed`,
+  `Entry::typed`, `Typed::of` for what a walk found): what it is
+  whatever its name, a package by its name, a file by its name. It
+  replaces the pairs of a type name and an inode type carried past a
+  lock, which took a package for a file of its name: `App::selected_typed`
+  and `targets_typed` (a path held alone stat-ed by `fs::typed_path`,
+  where it was typed by the file name of what it leads to), a drop's
+  types (paths from another program were typed by their own name, a link
+  not as what it leads to), a menu's `kind:` (`SelectionTypes::of`),
+  the preview's, the player's queue (`media::types_of` became
+  `mime::of_all`), quick filters, custom actions, Find Similar, the
+  chooser's filter, recent files, an application's type. Geotagging,
+  Extract, Print and Shrink take only a file (`Typed::file`).
+- **A package's type is the system's**: `mime::package_type`, macOS's
+  `uttype::package_type` (the type declared for the extension among
+  `com.apple.package`'s), remembered once an extension; `x-uti/` and the
+  identifier for a type with no MIME name, found again by
+  `typeWithIdentifier`. `uttype::KINDS` reads `public.composite-content`
+  as a document. A selection's package is its type alone, no
+  `application/octet-stream`; a custom action written from a selection
+  says its kind, never an `x-uti/` id. `mime::of_entry` asks it.
+- **The search** takes a package for a file: `type:file`, `kind:` and
+  `mime:` by its type, never `type:dir` or `kind:folder`; a names index
+  is asked its folders for `type:file` where the system has packages,
+  and the term has the last word (`whole` false).
+- **Drops on an application** (8B): a package whose type is a program
+  (`mime::is_application`) is a drop target (`Look::application`,
+  `dnd::droppable_application`); the window runs `open` with `entries`
+  and `with`, which the open-with plugin hands to
+  `open::open_with_package` (`/usr/bin/open -a`, on a worker), the
+  application left out. Elsewhere `with` is "not available yet".
+- **Words**: two messages (the drop's failure, the system without
+  packages), drafted in French, Italian and Simplified Chinese.
+- **Docs**: ADR-158 amended twice (decision 3, the typed, the drop), its
+  row; AGENTS.md (typing an entry, packages), `shell.md` (a drop on an
+  application), PORTING.md.
+- **Checked**: rustfmt; `cargo clippy --all-targets -D warnings` on the
+  default members; clippy for `aarch64-apple-darwin` on core, the
+  platform, query, custom actions, geo, archives, print, shrink and
+  open-with; every default member's tests, 4,727, all passed, eight new
+  or grown (an entry typed, a selection's package, many typed at once,
+  which names are applications, the opener's arguments, the type terms,
+  Find Similar, a menu's types); the words check. A macOS test of
+  `package_type` (`x-uti/com.apple.application-bundle` said
+  "Application", a program; an `.rtfd` a document) for the full checks'
+  macOS job. Not run: anything on a Mac, a drop in a window, Wine.
+
+## 2026-12-02: the full workflow's failures, from its second run
+
+What run 46730434290 found of main's (the user's ask after #25), fixed
+on this machine; the runners say at the next run.
+
+- **A type database for every test run**: about 40 failures on macOS,
+  50 on Windows and the two DjVu tests that stopped Linux's `test-all`
+  typed files with none (the DjVu test fails here as on the runner with
+  no data folder holding one, and passes with the vendored one).
+  `tools/test/isolate-xdg.sh` compiles `vendor/shared-mime-info` with
+  `tools/package/mime-database.sh` once a release, where no data folder
+  holds a database and `update-mime-database` is found, made aside and
+  moved in whole, and puts it after the system's in `XDG_DATA_DIRS`; the
+  Mac job installs Homebrew's `shared-mime-info`, the Windows job
+  MSYS2's (`XDG_DATA_DIRS` naming it).
+- **`ChildGuard::exited`** asks how the child changed (ended, killed,
+  dumped): rustix takes any `waitid` answer with `si_signo` set for one,
+  and a Mac probably sets it for `WNOHANG` when nothing changed (CPython
+  checks `si_pid` for that), so every program watched there was taken
+  for ended at once and stopped (both process tests, "cancelled").
+- **Tests that assumed Linux or a name**: the wasm target in the native
+  jobs (the modules' 7); `std::env::home_dir` in git-worker's (24, no
+  `HOME` on Windows); typographic quotes where Windows refuses `"`
+  (harvest, fields, the index, query's content, the contents index);
+  Linux's mount table (`places`); a process looked for with a signal of
+  none, not `/proc` (terminal); APFS's refusal of a name not UTF-8
+  (`ignore` saying so on a Mac, the folder-icons part left out there);
+  `secondary-` keys and `⌥` (keymap, settings keys); `ui.icon_theme`
+  asked where the system draws no icons; `/var` reached as `/private/var`
+  (custom actions, control); 300 `é`, past APFS's 255 characters too;
+  rclone's stand-in server on a socket already gone (macOS's `EINVAL`);
+  edit-as-buffer skipped on a Mac (`open -a` takes no script); Windows'
+  own name for PNG in open-with's Properties.
+- **The jobs**: `just test-all` takes nextest's arguments and CI runs it
+  `--no-fail-fast`; the lint and window jobs run each check whatever the
+  one before found; `a11y-check` says the bus daemon's words;
+  `notices.py --check` prints what differs; `prepare.sh` removes Ubuntu's
+  dpkg exclusions (`/usr/share/doc`); the AppImage containers run with
+  `systempaths=unconfined`.
+- **Checked**: rustfmt; clippy on the default members, and for macOS and
+  Windows on the crates whose tests changed; every default member's
+  tests; the setup script with no database anywhere (compiled, then the
+  DjVu and type tests passing). Not run: the native jobs, Wine, the
+  containers' changes.
+
+## 2026-12-02: the full workflow's third run, and what it showed
+
+Run 46779372434 (on eb3fa4f6, pushed by the user to a branch of its own):
+the Ubuntu package and both AppImage containers pass; macOS 27 failures
+of 4,133 (97 before), Windows 12 of 3,738 (96), Linux every test run,
+20 of 4,782; `bench-check` ran and panicked; `a11y-check` and
+`notices-check` said why they fail.
+
+- **5A's regression**: `uttype::canonical` named a type with no MIME
+  name by its identifier, and `application/octet-stream` is declared as
+  `public.data`: every lineage on a Mac lost it (open-with's ranking,
+  the default for any stream of bytes). Only `package_type` names by
+  identifier now; `canonical` gives a MIME name or nothing, a test
+  saying so for `application/octet-stream`.
+- **The tests' database compiled whole** (`isolate-xdg.sh` runs
+  `update-mime-database` itself; `types-<version>-whole`), its types'
+  names too: the packages' leaves them out, and open-with's and the type
+  groups' tests read them.
+- **A spooled file held open** (`handover::linux::Spool`, `O_PATH`):
+  compared by device and inode alone, a file made under its name once
+  it went took its freed inode on ext4 and was removed.
+- **The bench**: `arriving_likes` copies shown entries alone (the tree's
+  hidden marker, listed first by ext4, made a copy no pane shows).
+- **`a11y-check`** starts its bus with dbus's `share/dbus-1/session.conf`.
+- **The dev shell** carries `poppler-utils` (`pdftotext`).
+- **Tests**: icon lookups in a theme of their own; the terminal types at
+  the prompt and waits for the shell to have moved; macOS's
+  "application"; `/private/var` (custom actions' working folder);
+  paths as paths (harvest); `os_path::canonical` for the contents
+  index's root; 400 ms of server delay for the HTTP tiles; the Theora
+  test on Linux alone.
+- **Found, left**: Usage's final breakdown depends on the order
+  subfolders end (`replace_pending` folds with partial counts); the
+  notices depend on the order a filesystem lists a crate's licence files
+  (merman's crates carry their own and their ported code's, both owed);
+  in PLAN with the rest.
+- **Checked**: rustfmt; clippy on the default members, and for macOS and
+  Windows on core, the platform, custom actions and the terminal; every
+  default member's tests (4,726 passed, the scheduler's held lane failed
+  once under load and passed five times alone); the crates touched with
+  no data folder holding a database, the print worker's included (2,171
+  passed); the HTTP test with its feature; the two arriving metrics.
+
+## 2026-12-02: the full workflow's fourth run, and what it showed
+
+Run 46862985126 (on c2c43517, pushed by the user to a branch of its own,
+the first one deleted): the Linux packages, the readers and the Mac's
+reveals pass; macOS 22 failures of 4,132 (27 before), Windows 9 of 3,737
+(12), Linux 4 of 4,782 (20). `lint` fails on the notices alone (the
+order a filesystem lists merman's licence files), `window` on
+`a11y-check` (the window never came on the bus) and `bench-check` (five
+budgets on a shared runner).
+
+- **Windows' undo of a replace**: the Recycle Bin item a trashing made
+  was not known (the `trash` crate says it not), so the undo restored
+  what was trashed last from the path: in a replace undone, what
+  replaced it, trashed by the undo a moment before (the clashes test:
+  `b.txt` came back "mine"). `sys::trash_item` holds the file open
+  across the shell's move (`fs::win::open`, shared for deletion) and
+  names the record (`$I`) of where it went (`fs::win::path_now`), as
+  Linux names its `.trashinfo`; where it cannot, the undo does as
+  before. Compiled for Windows here; the runner's clashes test is its
+  check (Wine's shell trashes nothing).
+- **A message naming a public path withheld on Windows**: the words a
+  path is cut from in a text (`a”: it is taken`) make a name Windows
+  refuses, whose marker lookup failed for another reason than absence,
+  which counted as a marker. `permissions::names_nothing`: absent, or a
+  name the system refuses (`InvalidFilename`: a `:` on Windows, a name
+  too long anywhere, which the test writes).
+- **A Mac's copy keeping attributes, of a file only read**: `clonefile`
+  keeps attributes and mode, and `transfer_attributes` wrote them again
+  onto a file of mode 444. What the copy holds already, the same, is not
+  written (one listing of its attributes).
+- **The print worker's fallback fonts**: `fc-match :lang=ja` gives the
+  nearest face, on the runner `DejaVu` Sans, which holds neither
+  character (its PDF read back "Kanji: 字 and more"). The tests ask
+  `fc-list :charset=6f22 5b57` and are skipped where nothing holds them;
+  checked with Ubuntu noble's `fonts-noto-cjk` (pass) and `DejaVu` Sans
+  alone (skipped; the old guard reproduced the runner's text).
+- **The print dialog's hung folders**: in the machine's lane, where the
+  newest job runs first, five hung ones held all of a runner's two or
+  three workers before "no folder" had its turn; `asked_together` takes
+  the lane, and the test puts them in their server's, as `fs::reach`
+  does (passed three times each on two, three and four CPUs, `taskset`).
+- **Tests**: `op::made` opens a file to write to give it a time;
+  `permissions`' stand-in automount point is resolved first; the
+  contents index compares paths; the systemd unit's words are Unix's;
+  an XMP rule is asked anew past a coarse clock's tick; the tags count
+  asserts what a check reads where change times tell; the Folders pane's
+  restored tree is waited for as drawn; the Trash's printed listing is
+  not tried on macOS; `a11y-check` prints the window's and the buses'
+  logs.
+- **Left**, in PLAN: Usage's order, the notices, the bench's budgets on
+  a runner (which can only report them), the accessibility check's
+  window, macOS's watches, the executor's widened action, plocate's test.
+- **Checked**: rustfmt; `just lint-all` (clippy for Linux, macOS and
+  Windows), `check-cross` again after the trash change; the tests of
+  core, print, the print worker, XMP, tags and remote (1,543 passed) and
+  the binary's copy, contents index and print tests (19).
+
+## 2026-12-02: the full workflow's fifth run; the bench reported, the notices whole
+
+Run 46887013679 (on eaa9a945, the second branch deleted): Windows' job
+passes whole, its clashes test with it (the undo of a replace restores
+the item its trashing made, `sys::trash_item`); Linux 1 failure of 4,782,
+Usage's order; the Mac's job was never given a runner ("not acquired by
+Runner of type hosted… capacity constraints"). The user's calls on the
+three left: the bench reported on a runner, the notices fixed as
+recommended, Usage's order to discuss.
+
+- **The bench on a runner** (`skwir-bench check --report`): what is over
+  its budget is said, nothing fails; the full workflow's window job uses
+  it, `release-check` enforces the budgets (`just bench-check`).
+- **The notices** (ADR-063 amended): cargo-about ranks a crate's licence
+  files by licence and confidence alone (its source, 0.9.0), so of two
+  MIT texts one was taken in the filesystem's order; and it copies a
+  crate's own licence alone. `about.toml` names the own files of the
+  Mermaid crates (eleven), granit-parser (its two MIT texts, Chen
+  Yuheng's and Ethiraric's) and faster-hex, with checksums; `notices.py`
+  adds after the licences what the linked crates carry of others' code
+  (`borrowed`), each text once with the crates and files carrying it:
+  about 9,000 lines more across eleven of the fourteen files.
+- **`a11y-check`**: the runner's logs (printed since the fourth run) had
+  the window drawn and never on the accessibility bus, and the bus
+  launcher's dconf refusing to keep a screen reader's flag. Its programs
+  keep their settings in memory (`GSETTINGS_BACKEND=memory`), and it has
+  the tests' type database where no data folder holds one
+  (`tools/test/types.sh`, out of `isolate-xdg.sh`): with the dev shell's
+  data folders alone, the window's files had no kind ("grouped by kind"
+  failed). The launcher's refusal was not reproduced here (the old
+  script passed with the dev shell's folders alone and the database):
+  the runner says whether the flag was its cause.
+- **Usage's order**: simulated (`trim` and `replace_pending` as written,
+  the test's 80 folders): 17 others in creation order (btrfs here), 5 in
+  the reverse, 1 to 17 over 2,000 random orders. A design proposed to
+  the user: exact shortlists while counting, the rule applied to the
+  final counts.
+- **Checked**: rustfmt; clippy on the bench; `notices-check` (14 notices
+  current); the package tools' 66 tests; `a11y-check` passed with the
+  dev shell's data folders alone and as here (release build of HEAD and
+  these changes).
+
+## 2026-12-02: the full workflow's sixth run; the tests' setup from any folder
+
+Run 46904021477 (on 2a53ef4b, `check/ci-fixes-4`).
+
+- **Seen fixed**: `a11y-check` and the smoke passed on the runner; the
+  bench (`--report`) said three metrics over their budgets and failed
+  nothing (`flat100k.stat_parallel_us` 60,423 µs of 40,000,
+  `images10k.thumbs_cold_per_image_us` 309 of 250,
+  `thumbs_warm_per_drawing_us` 108 of 100); `notices-check` found the 14
+  notices current; Windows' job passed whole. Whether the launcher's
+  dconf was `a11y-check`'s cause stays unknown: the settings in memory
+  and the type database came together.
+- **The tests' trash pruned** (`crates/skwir/tests/test_folders.rs`)
+  failed: the test runs `isolate-xdg.sh` from `crates/skwir`, where its
+  `sh tools/test/types.sh` named nothing ("No such file or directory")
+  and `set -e` ended the script; `types.sh` read `vendor/shared-mime-info`
+  the same way. Both now find the tree by their own path (`$0`, `CDPATH`
+  cleared so `cd` prints nothing). Checked: the test passes; the setup
+  run from `crates/skwir` with `XDG_DATA_DIRS=/nonexistent` and
+  `CDPATH=/` exits 0, writes nothing on stderr and names the vendored
+  database it compiled (2.5.1).
+- **Usage's order**: the one other failure, as in the fifth run (8
+  others where the test expects 17); to discuss.
+- **The Mac's job** (`macos-latest`, macOS 26 on arm64 in the fourth
+  run) had no runner in the fifth run nor the sixth: "The job was not
+  acquired by Runner of type hosted even after multiple attempts", and
+  a notice of capacity on macOS arm64. The reveals' job, on `macos-15`,
+  had one both times.
+
+## 2026-12-02: the full workflow's seventh run; what a Mac names differently
+
+Run 46970195064 (on 2908628d, `check/ci-fixes-5`): the Mac's job ran
+(15 failures of 4,131), Windows' 1 of 3,736, Linux's Usage's order
+alone; lint failed on `cargo deny` alone.
+
+- **pin-project-lite 0.2.18 yanked** between the sixth run and this one,
+  with every release from 0.2.7: 0.2.19 taken (`cargo update -p`), the
+  notices made again (ten files, its version).
+- **The updates plugin's tests** (Windows, `deb_copy`'s "asked"): the
+  plugin's start reads how the copy came on a job that, a window looked
+  at meanwhile, looks itself (`register`). The fixture waited for the
+  copy's channel alone, so the start's look could end inside the test's
+  first, the look the focus began then ending after the focus was let go
+  of: counted, it ended the wait of the next look before that one ran,
+  which then asked nothing. Reproduced by holding the start's job until
+  the first focus (2 failures in 100, the same panic); none in 100 with
+  the fixture waiting for the start's end (`Fixture::started`,
+  `wait_idle_here`) and the hold in place; 300 runs under full load had
+  not shown it without the hold. The hold was taken out.
+- **Temporary folders named as made** (the Mac's eight): a Mac's are
+  under `/var`, a link to `/private/var`, and Usage counts, watches and
+  caches by resolved path. Its tests' events and assertions named the
+  folder as made (six), and one refused every folder whose path held
+  `private`, the resolved one's whole (`Recording::refuse` now matches a
+  folder's own name). Their tests take a resolved folder (`temp()`,
+  `os_path::canonical`, as the worker). plocate's stand-in answered a
+  path through the link, which a search's `Reach` drops as no path a walk
+  finds. Reproduced on Linux with `TMPDIR` through a link under
+  `private` (on the root's filesystem: a search of `/` enters no mount
+  below it, `/home` here): HEAD's tests failed as the Mac's did (Usage's
+  seven; plocate's 0 hits for 1), these passed.
+- **skwird's drives** were mounted under `/media/someone`, where a Mac
+  mounts none: what is mounted elsewhere is not waited for
+  (`volume::user_mounted`, `/Volumes` there), so the second ask never
+  came. Its tests name drives where the system mounts them.
+- **The executor's widened action** renamed `it’s a.jpg`: on a Mac a
+  name not ASCII has no key (`footprint::folded`: APFS and HFS+ take each
+  normalization as one) and meets every name of its folder, the copy's
+  too, so the rename was held, by design. The test renames an ASCII name;
+  the rule has a test of its own on every system (a Mac's name not
+  ASCII, Windows' holding `~`).
+- **The remote's sources** told something within 900 ms of a write
+  beside what they follow, on the Mac alone; not reproduced with a
+  linked temporary folder. Probably FSEvents telling, once a stream
+  starts, what the test made a moment before: the tests let what is told
+  pass until quiet before writing beside. The next run says.
+- **A tag's place** (`exclusions`) never listed the four files counted,
+  on the Mac alone (its fixture is in the home folder: no link). The test
+  waits for the files expected and says what it lists where they never
+  come.
+- **Checked**: rustfmt; clippy on the crates changed; `check-cross`;
+  `deny`; `notices-check`; the tests of Usage, query, remote, skwird and
+  updates whole (487), core's footprint and executor (66), skwir's
+  `exclusions` and `test_folders`; the footprint's new test under Wine
+  (its `~`).
+
+## 2026-12-03: the full workflow's eighth run; a watch of a folder not read
+
+Run 47006842790 (on 56eecb83, `check/ci-fixes-6`): the Mac's job failed 3
+of 4,132 (15 in the seventh), Linux's 1 of 4,783, Usage's order on both;
+Windows, lint, the readers, the window, the reveals and the packages
+passed.
+
+- **The seventh run's fixes held** where they failed: Usage's seven,
+  plocate's, skwird's two, the executor's and its footprint's rule on the
+  Mac, the updates plugin's on Windows, `cargo deny`. The remote's two
+  sources tests passed on the Mac, letting their setup's events pass
+  first.
+- **Usage's unreadable folder** (the Mac): Usage watches each folder just
+  before it reads it. inotify refuses a watch of a folder it cannot
+  read; FSEvents watches a path, and the watch stayed after the read
+  failed, so the folder looked covered by a scan that never read it.
+  A folder whose read fails now gives its watch back (`Scanner::read`,
+  `Monitor::forget`, kept where a symlink above a request still needs
+  it); its parent's watch tells when it can be read. The test also runs
+  with a watcher that takes any path: without the fix it failed there as
+  on the Mac, with it it passes, the system's watcher too.
+- **A tag's place** listed `crate/target/debug/out` beside the four
+  expected. The searches before it left that folder out, and taught the
+  index its file; a place leaves out what its count marked as a cache's
+  (a `target` beside a `Cargo.toml` is one), which Linux's count did
+  (both folders, logged). No cause found by reading the count. The count
+  now logs, at debug, the folders it marked or cleared, and its end what
+  it left out and its root; the test keeps the tags plugin's log and says
+  it, with `tags.counted`, where the place lists otherwise.
+- **Checked**: rustfmt; clippy on Usage, tags and skwir; `check-cross`;
+  Usage's and tags' tests whole; skwir's `exclusions`.
+
+## 2026-12-03: the full workflow's ninth run; a folder's names as the system compares them
+
+Run 47015332191 (on 6367807a, `check/ci-fixes-7`): the Mac's job failed 6
+of 4,132, Linux's Usage's order alone (1 of 4,783); Windows, lint, the
+readers, the window, the reveals and the packages passed. Usage's
+unreadable folder passed on the Mac.
+
+- **A tag's place** (the Mac): its count logged `folders=8 read=16
+  left_out=3`, marking `built` alone (this machine's Linux: 6, 14, 4,
+  `built` and `crate/target`). A beside rule keeps the name of the file it asks for
+  as the system compares names (`folded`: lowercased on a Mac and
+  Windows); the tags count and the timeline looked it up among the names
+  their walk read, as the folder lists them, so `cargo.toml` was never
+  among `Cargo.toml`'s folder. Markers the other way: kept as written,
+  looked up as read. A walk now asks a folder's names through
+  `exclusions::Held` (each folded as the rule's are, made from what it
+  read), which `Below::marked_among` and `beside_among` alone take;
+  `NameMatch::exact` is core's, for its lookup on disk. Under Wine (a
+  system that folds) the walks test of the beside rule and a new one of
+  markers failed with names kept as read, as the Mac's count did, and
+  pass.
+- **A first batch after 210 ms** (the Mac, `listing_streams_without_
+  blocking_the_caller`): the bound was the bench's on a shared runner;
+  the test keeps that it streamed (a batch of at most 1,024 of 20,000
+  first) and says the time.
+- **The remote plugin re-enabled** showed a place where it had none
+  before (`plugins_toggle`): a Mac's remote shows only the servers it
+  knows (Nearby is Linux's), which follow the mounts other tests make;
+  where its remotes changed meanwhile, the test takes its places as
+  before, as it takes its remotes.
+- **Renames on a Mac**, not fixed: `a_folder_renamed_keeps_its_place_and_
+  its_selection` (the lens showed nothing for a moment) and
+  `tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`
+  (the selection lost the file a plan renamed); both passed in the
+  eighth run. Probably (not seen in the run's log): FSEvents does not
+  pair a rename's old and new paths
+  (notify 9 reports each as `RenameMode::Any`) and, with no latency,
+  tells the first change of a quiet folder at once; the provider pairs a
+  name gone with a name come by their file within one 50 ms window, so a
+  second half told later is a file removed and another added. A fix
+  holds what went for its partner a moment, to be chosen.
+- **Checked**: rustfmt; clippy on core, tags, timeline and skwir;
+  `check-cross`; core's walks, exclusions and listing tests (75); tags'
+  and timeline's whole (104); skwir's `exclusions`, `plugins_toggle`,
+  `lens_folders`, `notes_stores` (37); core's walks tests under Wine (12),
+  and with names kept as read (2 failing, as above).
+
+## 2026-12-03: the full workflow's tenth run; Usage's order and a Mac's renames
+
+Run 47023706582 (on 46448945, `check/ci-fixes-8`): Linux's test job
+failed Usage's order alone (1 of 4,784), the Mac's Usage's order and
+`a_tag_above_gone_to_has_the_way_back_down_selected` (2 of 4,133);
+Windows, lint, the readers, the window, the reveals and every package
+passed. The tag's place, the listing's first batch and the remote plugin
+re-enabled passed on the Mac, and its two rename tests passed this time.
+
+The user chose the two designs left (2026-12-03): Usage's exact
+shortlists, and a Mac's renames looked for by their file, a wait of 250
+ms only where the volume cannot say.
+
+- **Usage's order** (`worker.rs`): `trim` kept the 64 heaviest entries
+  and up to 16 folders holding a 64th of the folder's files, applied
+  again and again while the folder was counted, against totals still
+  growing; what it let go of then never came back, and its final pass
+  ran only where more than 80 entries were still listed. Now `keep`
+  (each entry counted) lets go only of what can never be kept: an entry
+  outside the 64 heaviest and outside the 16 folders holding the most
+  files among the rest so far, lists that only get harder to enter. The
+  threshold is asked by `trim`, once, of the folder's files all counted,
+  and `trim` counts the entries already among the other items. The
+  folder shown keeps the folders it has not counted apart
+  (`Progress::pending`), counted in name order: a snapshot shows the
+  next 64 by name, the only ones a map could show, the rest among the
+  other items; `replace_pending` is gone. Checked: a new test counts 360
+  entries as made, reversed and in 50 shuffled orders, each equal to
+  the rule applied at once; with the old trimming it and the
+  progressive root's test failed; Usage's 51 tests pass; `views.md` says
+  the rule. An index's breakdown (skwird's 64 and 16, the rest summed)
+  now has the threshold asked of it too, where the rest was counted as
+  entries.
+- **A tag's place said complete without its places** (the Mac): a
+  relisting read the index, then asked whether the count had ended; one
+  begun before it ended and asking after said complete with what it had
+  read, which the count's own relisting completed a moment later, after
+  the test (or a view) took it whole. It asks before reading. Checked:
+  with a pause after the index is read, `tags_location` tests (at least
+  three) failed as before, and all 14 pass with the fix.
+- **A rename on a Mac**: FSEvents tells a rename's two names apart
+  (notify 9 says so) and the first of a quiet folder at once, so the
+  second may come after the provider's 50 ms window, where names pair by
+  their file. The watcher on a Mac and Windows says which names were
+  told renamed (`Changes::renamed`). On a Mac, a name told renamed that
+  is gone from the folder is looked for by its file's number
+  (`Dir::path_of`: `fstatfs` for the volume, then `fsgetpath`, declared
+  here, the libc crate having none); its name now, where this folder
+  holds that very file under a name not listed, is read with the others,
+  and `pair_changes` pairs the two. Where the volume cannot say (asked of
+  the folder's own number as its watch starts), a window holding an odd
+  number of names told renamed waits up to `RENAME_PARTNER` (250 ms)
+  from its start for the other. Checked: the wait's test under Wine
+  (failing with the wait taken out); the lookup's and the provider's
+  tests are the Mac's alone, compiled by `check-cross`: the next run is
+  their first. The 250 ms is a choice, not a measurement.
+- **Checked** besides: rustfmt; clippy on core, tags and Usage;
+  `check-cross`; core's tests (1,171); tags' (93); skwir's
+  `lens_folders`, `notes_stores`, `tags_location`, `exclusions`.
+
+## 2026-12-03: the full workflow's eleventh run, whole
+
+Run 47030929373 (on ac29864d, `check/ci-fixes-9`), started by Claude
+with the user's leave for the night: every job passed. Linux's tests
+4,785 of 4,785, the Mac's 4,137 of 4,137, Windows' 3,739 of 3,739;
+lint, the window (smoke, `a11y-check`, the bench reported), the readers,
+the reveals on macOS 15 and the seven package jobs.
+
+- **On the Mac, run for the first time**: `Dir::path_of` found a file
+  renamed by its number (`fsgetpath` on the runner's APFS), and a name
+  told renamed alone paired with where its file went
+  (`a_name_renamed_told_alone_pairs_with_where_its_file_went`); the
+  watcher's wait for a rename's partner passed there as under Wine.
+- **Passed where they failed before**: Usage's order on both systems,
+  Usage's unreadable folder, the tag's place and a tag above gone to on
+  the Mac, the two rename tests on the Mac.
+- Left of the full workflow: the FlakeHub step's error note in each job
+  (noise), and `macos-latest` without a runner some days (`macos-15`
+  had one each time).
+
+## 2026-12-03: the Nix cache step without FlakeHub
+
+The Nix cache step (`magic-nix-cache-action`, in `full.yml` and
+`packages.yml`) tried FlakeHub's cache before GitHub's on every job,
+and, given no FlakeHub token (skwir keeps nothing there), wrote
+"Unable to authenticate to FlakeHub" as an error in each, green runs
+included. It is told not to (`use-flakehub: disabled`, an input of the
+action's); GitHub's cache, which it used all along, is taken as before.
+The next full run is the check that the note is gone.
+
+`macos-latest` stays the Mac's job's runner, though it had none in the
+fifth and sixth runs: it is the current macOS, and the Mac's tests run
+there alone. Its job is run again alone when it gets no runner.
+
+## 2026-12-03: issue #26, a field's menu, room beside the list, Run
+
+Built on the user's choices for the reporter's three suggestions
+(a1cdab70, 2c6e4ea0, 8de5ca76, 09820b38).
+
+- **A text field's menu**: every field (`input::TextInput`) asks the
+  window for its menu (`AskMenu`: a right press, the Menu key, Shift+F10),
+  carrying what it can do now (`TextInput::edits`, tested); its rows run
+  `ui.field_edit`, the user's alone, which hands the field its keys'
+  action, the keys said beside each row from the table that binds them
+  (tested). gpui tells a field it lost the keyboard only between frames,
+  so the menu closes back into its field however it closes, a press
+  outside it only closing it, and owners hear a field left through
+  `TextInput::on_left` (the address, a form's Save field and lists,
+  Settings' rows), never the blur of its handle; the field draws as
+  focused while its menu is open. A field's menu stands above every
+  deferred draw (the menus' 2 were under the rename prompt's 3 and the
+  address card's 3 and 4).
+- **Room beside the list's rows**: 12 px at their start, 12 px and the
+  scroll bar's 12 px gutter at their end (`views::list::margins`), the
+  rows, headings, pinned heading and header inside it; the band's rows
+  hit only across what they hold (`Geometry::Rows::across`, a test of a
+  thousand rows). None in the Folders pane.
+- **Run** (ADR-159): the `runs` token (`Entry::may_run` by the class's
+  run bit, `mime::may_be_a_program` by the name's type's lineage, both
+  tested), `open_with.run` and `open_with.run_in_terminal` in the Open
+  group, Unix only; a test runs a script that leaves a mark and refuses a
+  script without its bit, a text file with one and two files.
+- **Measured**: an exFAT image mounted by udisks gave a new `photo.jpg`
+  `-rwxr-xr-x` (fmask 0022), which is why the run bit alone is no test;
+  idle CPU of the debug window on Xvfb 0–1 % after the menus.
+- **In a window on Xvfb** (153 files, the list): a right press in the left
+  margin with a file selected opened the folder's menu; a band from the
+  margin into the rows selected the five it touched, one kept to the
+  margin none; the right margin, left of the bar, opened the folder's
+  menu. The address's menu kept its text under it; Cut, then Undo and
+  Paste offered, Paste put the text back; the Menu key opened it at the
+  caret above the address card, Down Down Enter selected all; in the
+  rename prompt the menu stood above the dialog, the selection kept, a
+  press outside closing it alone. A script's menu said Run and Run in
+  Terminal after Open; Run started it in its folder (its file appeared);
+  Run in Terminal asked `$TERMINAL` (a stand-in recording its call) in
+  the folder, the script then the user's shell; a JPEG with its run bit
+  offered no Run, an extensionless program did.
+- **Checked** besides: rustfmt; clippy on core, platform, ui and
+  open-with, and for Windows (those four) and macOS (core, platform,
+  open-with); skwir-ui's tests of the band, the field menu, the keymap
+  and the commands; the plugin toggle test; core's words tests;
+  `just words --check` (fr, it and zh-Hans drafted, 100 % of 7,604).
+  `release-check` not run.
+- **Not tried**: Run on macOS (compiled only). The user tried a
+  Settings field's and a form's menu.
+- **The columns view** (the same day, after the user's yes): every
+  column keeps the list's margins (`views::list::margins`), so the rule
+  "every view keeps room that is the folder's" holds there too. In a
+  window on Xvfb (157 entries, the folder shown's column full): a right
+  press in its start margin opened the folder's menu, one in its end
+  margin with a file selected too, the selection dropped; one in a
+  parent column's margin, or below its rows, opened nothing (below its
+  rows it opened the folder shown's menu before, which acted on another
+  folder than the one pressed). Rustfmt, clippy and skwir-ui's tests of
+  the band and the columns; idle CPU 0–1 % after a first 5 %.
+
+## 2026-12-03: the columns fill the pane at one width (ADR-160)
+
+- **Asked**: after #26's margins, the user asked for the columns view to
+  show more or fewer columns with the pane's width, for no border after
+  the last column (it looked like one more, empty), and for dividers to
+  drag. Of three ways to drag in a strip that fills (one width with the
+  last column taking the rest, each column its own as in Finder, every
+  column stretched alike as `NSBrowser` does by default), the user chose
+  the first.
+- **Built**: `elements::strip`, a row of columns laid out in its
+  prepaint from its real width, as the grid is (`math::Widths::fit`,
+  `math::beside`), scrolled through gpui's `Interactivity` as
+  `uniform_grid` is; the columns view lists as many folders above as fit
+  (`StripState::fits`, three at least, a frame asked when it changes);
+  dividers in each column's start margin (`columns::divider`), dragged
+  through `Shell::on_columns_drag`, the column before held by its place
+  counted back from the folder shown's (folders listed above meanwhile
+  move nothing); `Session::columns_width`.
+- **In a window on Xvfb** (the fixture's Long Folder, 157 entries, the
+  pane 1,010 px, text at 95 %): at the default width two folders above,
+  the folder shown's column 285 px and the last 269, none cut, no border
+  after the last. A divider dragged 90 px narrower made the columns
+  138 px: five folders above came, the farthest whole at the pane's
+  start. Restarted, the window came back at that width (`state.toml`
+  `columns_width = 145.0`). Dragged wider, the column sized kept its
+  start (782 px) and its edge followed the pointer; let go, the strip
+  went to its end: one folder above at 275 px, the folder shown's at
+  344, the last 390. A double click gave back 240 (saved as 0). The
+  sidebar hidden (the strip about 1,197 px), two above showed and the
+  last took 457 px, the third above one column to the left: a third in
+  view would have left the last 3 px short of a column. Idle CPU 0-1 %.
+- **Checked** besides: rustfmt, clippy on skwir-ui, its tests of the
+  strip (widths, what fits, a narrow strip), the columns, the session (a
+  width that is no length read as not dragged) and the band.
+- **Not tried**: a window mirrored (right to left), a split; Windows and
+  macOS not compiled (`check-cross` not run; no code of one system).
+- **The user's remarks, the same day**: a line still showed at the end
+  of the last column with content (the folder shown's, before the empty
+  slot of a file under the cursor); no band in the columns (there never
+  was one: only the list and the grid drew it); the margin at the
+  columns' end looked odd. Now the folder shown's column takes the slot
+  when no folder is under the cursor (`Widths::fit`'s `next`, the
+  columns before it unmoved), the strip draws the lines between columns
+  (`Strip::lines`, none at its edges nor before a column with no width),
+  a column keeps only the start margin, its scroll bar over its rows'
+  end, and the folder shown's column has the list's band (`Marquee`,
+  `Source::Rows` with the start margin alone). In a window on Xvfb: no
+  folder under the cursor, the folder shown's column reached the pane's
+  edge with no line, in a split too; a folder under the cursor brought
+  its slot back, one line between them; a band from the start margin
+  selected the six rows it reached; idle CPU 0-1 %. Rustfmt, clippy on
+  skwir-ui, its tests of the strip, the columns, the session and the
+  band (40).
+- **Then, on the user's choices** (after Finder's column view, looked at
+  in Jeff Johnson's screenshots of Sequoia and Tahoe: rows inset about
+  10 px on each side, the scroll bar in the right inset, columns resized
+  by a grip at the bottom of a divider or, in Tahoe, by the line itself):
+  margins of 12 px on each side, the end one the scroll bar's gutter;
+  the divider the line and 3 px of the margin after it (it took 6 of 12,
+  so a band begun near the line resized instead); the width at most the
+  strip over 3.25 (`math::widest`), never less than 240, the divider
+  stopping there and a narrower pane narrowing the columns, so a
+  divider always stands inside the strip (a column dragged too wide had
+  left the folder shown's alone, its divider at the pane's edge, out of
+  reach); `ui.columns_reset` in the palette (it never was: only the
+  list header's menu offered it) and resetting the columns view too; a
+  band in every column, one in a column beside the folder shown's
+  showing what it covers and, let go over entries, going there with
+  them selected (`marquee::Elsewhere`, `navigate` then `select`).
+  In a window on Xvfb: a band in the farthest column over four files
+  lit them there, the row on the way down unlit, nothing moving; let
+  go, the pane went to that folder with the four selected. A band begun
+  6 px from a line selected five rows; a double click 1 px from it
+  reset the width. A divider dragged to the pane's far right stopped at
+  369 px (the strip 1,200 px), saved as 388 at 100 %; let go, one folder
+  above, the folder shown's and the next stood in view. Reset column
+  widths from the palette gave back 240 (saved as 0). Idle CPU 0-1 %.
+  Rustfmt, clippy on skwir-ui, its tests of the strip, the columns, the
+  session, the band, the commands, the palette and the words (82),
+  `keymap_titles` (4), `just words` (fr, it and zh-Hans 100 % of 7,605,
+  the changed and new messages drafts).
+- **The dividers, thought through again** (the user: the first one in
+  view is useless and taken for the sidebar's; with two columns, the
+  divider could not be dragged right, the way that should narrow them).
+  A divider sat in the margin of the column after its line, so it read
+  as that column's left edge, yet it sized the column before, held at
+  its start: dragging right widened. Now the strip's end holds, a
+  divider is the left edge of the column after it and moves it, right
+  narrowing every column, left widening them; every column from a
+  divider to the end is a whole number of widths (`math::units`: the
+  next one, the folder shown's 2.25 with or without the next, each above
+  one more), so the width is the distance to the end over them and the
+  divider stays under the pointer, with nothing to snap when let go
+  (`Strip::anchor` gone). What whole columns leave goes to the first
+  column in view, which has no divider. The strip places the dividers
+  (`Strip::dividers`), where a column starts inside it. In a window on
+  Xvfb (the strip about 1,197 px): with a folder under the cursor, the
+  first column in view 455, the folder shown's 286, the next 230; the
+  last divider dragged right to 1,100 px stayed under the pointer, the
+  next 140 px and six folders above in view, unchanged when let go;
+  dragged left past the limit it stopped at 870 (the columns 370, the
+  folder shown's 460); the cursor on a file (two columns), the folder
+  shown's divider dragged right from 410 to 596 followed the pointer,
+  the columns 286, the first in view taking the room until a column
+  more fits. Idle CPU 0-2 %. Rustfmt, clippy on skwir-ui, its tests
+  (82: the strip's whole widths from every divider to the end among
+  them), `keymap_titles`.
+- **A band over folders opened a column of the last** (the user: a band
+  in another column left an empty column at the right): the cursor ends
+  on the last entry covered, and a folder under the cursor opened its
+  column, whatever else was selected. Now several entries selected open
+  none (`columns::folder_under_cursor`), as a file does not; the folder
+  shown's column takes the room. Going to the folder a band was let go
+  in stays, as a press on a file there does (a selection is the folder
+  shown's), the user agreeing. In a window on Xvfb: a band over five
+  folders two columns up went there with the five selected and no column
+  after the folder shown's; one folder clicked brought its column back;
+  a band over six folders in the folder shown's column opened none.
+  Rustfmt, clippy on skwir-ui, its tests of the strip, the columns, the
+  session and the band.
+- **Back to Finder's** (the user asked why the first column was the
+  widest and changed width as folders changed, then chose Finder's):
+  with the strip held at its end, what whole columns leave had to go to
+  the first in view for every divider to stay under the pointer; given
+  to the last, the dividers move against the pointer unless dragging
+  right widens. So the last column takes what is left again (the first
+  whole at the strip's edge), a divider is the right edge of the column
+  before its line, drawn there (the line and 3 px before it, the scroll
+  bar 4 px off the column's end, `Scrollbar::off_end`, the rows ending
+  16 px from it), right widening, left narrowing; the column holds its
+  start while dragged (`Strip::anchor` back), the last filling what is
+  left to the edge, and let go the strip settles at its end. In a window
+  on Xvfb: the first column whole at 228, the folder shown's reaching
+  the edge on nothing selected; a folder under the cursor, the folder
+  shown's 286 and the next 457; its right edge dragged right to 900 kept
+  its start (497) and followed the pointer, the next filling to the
+  edge, and let go the strip settled (one above at 323, the folder
+  shown's 405); the cursor on a file, the parent's right edge dragged
+  left to 240 followed the pointer, and let go three above came into
+  view at 203 each. Idle CPU 0-1 %. Rustfmt, clippy on skwir-ui, its
+  tests (82), `keymap_titles`.
+- **Mirrored and heard**: in the right-to-left pseudo-language
+  (`LANGUAGE=ar-XB`, a debug build) on Xvfb, the first column whole at
+  the strip's right edge and the folder shown's reaching its left one,
+  each scroll bar on its column's left, lines between columns alone; a
+  column's divider (its left edge there) dragged left kept the column's
+  start (its right edge) and followed the pointer, the strip settling
+  when let go; a band from the folder shown's start margin (its right
+  side) selected the five rows it reached. `just a11y-check` on the
+  debug build: passed, 94 checks, "the columns say it in its folder's
+  list" among them.

@@ -23,7 +23,10 @@ fn turned_on_the_window_listens_and_turned_off_it_leaves_nothing() {
         std::env::set_var("XDG_RUNTIME_DIR", runtime.path());
     }
     let address = channel::address().unwrap();
-    assert!(address.0.starts_with(runtime.path()));
+    // The runtime folder as its links lead (`folders::session_runtime`): a
+    // Mac's temporary folder is `/private/var` through `/var`.
+    let resolved = std::fs::canonicalize(runtime.path()).unwrap();
+    assert!(address.0.starts_with(&resolved), "{address:?}");
 
     let tmp = tempfile::tempdir().unwrap();
     let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();

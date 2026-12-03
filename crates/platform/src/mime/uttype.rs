@@ -14,7 +14,9 @@ pub const ASKED: bool = true;
 /// What a type conforming to each of these is, of skwir's kinds: the
 /// system's own groups (`UTCoreTypes`). What it leaves out (word
 /// processor files, Markdown as a document) the database's kinds add.
-const KINDS: [(&str, Kind); 13] = [
+/// A document kept as a package (an `.rtfd`, a Pages document) is
+/// composite content, as a PDF is.
+const KINDS: [(&str, Kind); 14] = [
     ("public.image", Kind::Image),
     ("public.movie", Kind::Video),
     ("public.audio", Kind::Audio),
@@ -28,6 +30,7 @@ const KINDS: [(&str, Kind); 13] = [
     ("com.adobe.pdf", Kind::Document),
     ("org.idpf.epub-container", Kind::Document),
     ("public.rtf", Kind::Document),
+    ("public.composite-content", Kind::Document),
 ];
 
 /// The type macOS declares for files named `*.extension`, by its MIME
@@ -48,16 +51,26 @@ pub fn by_extension(extension: &str) -> Option<Mime> {
 /// The extension comes lowercased (`skwir_core::package`); the system
 /// matches it in any case.
 pub fn is_package_extension(extension: &str) -> bool {
+    autoreleasepool(|_| package_declared(extension).is_some())
+}
+
+/// The type of a package named `*.extension` (ADR-158), as macOS declares
+/// it among packages: by its MIME name, or by its identifier where it has
+/// none (`x-uti/com.apple.application-bundle`).
+pub fn package_type(extension: &str) -> Option<Mime> {
     autoreleasepool(|_| {
-        let Some(package) = UTType::typeWithIdentifier(&NSString::from_str("com.apple.package"))
-        else {
-            return false;
-        };
-        // Asked among packages: asked alone, an extension is typed among
-        // data, as a file's.
-        UTType::typeWithFilenameExtension_conformingToType(&NSString::from_str(extension), &package)
-            .is_some_and(|declared| !declared.isDynamic() && declared.conformsToType(&package))
+        let declared = package_declared(extension)?;
+        Some(named(&declared))
     })
+}
+
+/// The type declared for `*.extension` among packages, never one made up.
+/// Asked among packages: asked alone, an extension is typed among data,
+/// as a file's.
+fn package_declared(extension: &str) -> Option<Retained<UTType>> {
+    let package = UTType::typeWithIdentifier(&NSString::from_str("com.apple.package"))?;
+    UTType::typeWithFilenameExtension_conformingToType(&NSString::from_str(extension), &package)
+        .filter(|declared| !declared.isDynamic() && declared.conformsToType(&package))
 }
 
 fn mime_of(declared: &UTType) -> Option<Mime> {
@@ -66,9 +79,20 @@ fn mime_of(declared: &UTType) -> Option<Mime> {
     mime.contains('/').then(|| Mime(mime.to_ascii_lowercase()))
 }
 
-/// The type declared with the MIME name `m`, by this name or another.
+/// The name skwir knows `declared` by: its MIME name, else its identifier
+/// after [`super::UTI`].
+fn named(declared: &UTType) -> Mime {
+    mime_of(declared).unwrap_or_else(|| Mime(format!("{}{}", super::UTI, declared.identifier())))
+}
+
+/// The type `m` names: declared with that MIME name, by this name or
+/// another, or with that identifier ([`super::UTI`]).
 fn declared(m: &Mime) -> Option<Retained<UTType>> {
-    UTType::typeWithMIMEType(&NSString::from_str(m.as_str())).filter(|t| !t.isDynamic())
+    match m.as_str().strip_prefix(super::UTI) {
+        Some(identifier) => UTType::typeWithIdentifier(&NSString::from_str(identifier)),
+        None => UTType::typeWithMIMEType(&NSString::from_str(m.as_str())),
+    }
+    .filter(|t| !t.isDynamic())
 }
 
 /// What the system calls files of type `m`, in the user's language.
@@ -76,9 +100,13 @@ pub fn description(m: &Mime) -> Option<String> {
     autoreleasepool(|_| Some(declared(m)?.localizedDescription()?.to_string()))
 }
 
-/// The name the system prefers for the type `m` is declared with.
+/// The MIME name the system prefers for the type `m` is declared with;
+/// `None` where it has none (`m` stays as it is named). Never an
+/// identifier: `application/octet-stream` is declared as `public.data`,
+/// which has no MIME name, and named `x-uti/public.data` here it would
+/// leave every type's lineage without what any stream of bytes is.
 pub fn canonical(m: &Mime) -> Option<Mime> {
-    autoreleasepool(|_| -> Option<Mime> {
+    autoreleasepool(|_| {
         let declared = declared(m)?;
         mime_of(&declared)
     })
@@ -140,5 +168,34 @@ mod tests {
         for extension in ["txt", "skwir-made-up", ""] {
             assert!(!super::is_package_extension(extension), "{extension}");
         }
+    }
+
+    /// A package is typed as the system declares it among packages: an
+    /// application by its identifier, as it has no MIME name, said and
+    /// sorted into a kind by the system; an `.rtfd` a document (ADR-158).
+    /// Run where macOS is, in English: the full checks' macOS job.
+    #[test]
+    fn a_package_is_typed_as_the_system_declares_it() {
+        let app = super::package_type("app").expect("an application's type");
+        assert_eq!(app.as_str(), "x-uti/com.apple.application-bundle");
+        // In the system's words, as it writes them ("application").
+        assert!(
+            super::description(&app).is_some_and(|said| said.eq_ignore_ascii_case("application")),
+            "{:?}",
+            super::description(&app)
+        );
+        assert_ne!(super::kinds(&app, 0) & super::Kind::Program.bit(), 0);
+        // No MIME name to prefer: it stays as it is named.
+        assert_eq!(super::canonical(&app), None);
+        // What any stream of bytes is keeps its MIME name.
+        let data = super::super::Mime("application/octet-stream".into());
+        assert!(super::canonical(&data).is_none_or(|m| m == data));
+        let rtfd = super::package_type("rtfd").expect("an RTFD's type");
+        assert_ne!(
+            super::kinds(&rtfd, 0) & super::Kind::Document.bit(),
+            0,
+            "{rtfd}"
+        );
+        assert_eq!(super::package_type("txt"), None);
     }
 }

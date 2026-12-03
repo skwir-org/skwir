@@ -600,9 +600,12 @@ pub struct Aspect {
 /// extension (`.gpx`); several, after commas, when any of them will do
 /// (`kind:application/pdf,image/jpeg`: every entry a PDF or a JPEG). A
 /// file whose name says nothing is of no kind: it fails `kind:` and does
-/// not count for `has:`. These two are for menus: a key binding's `when`
-/// is the pane's key context, which has no types. The preview's menu
-/// (`preview`) reads them of the file it shows.
+/// not count for `has:`. A third, `runs` (ADR-159), holds of one entry
+/// the user may run by its mode (`Entry::may_run`) whose name types it as
+/// what may be a program (`mime::may_be_a_program`: a program, a script,
+/// an `AppImage`, or a name that says nothing). These are for menus: a key
+/// binding's `when` is the pane's key context, which has no types. The
+/// preview's menu (`preview`) reads the first two of the file it shows.
 ///
 /// `submenu` moves a rarely used item under a row of that name, after the
 /// other groups, which opens its items beside it. `icon` names a bundled

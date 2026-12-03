@@ -1087,7 +1087,7 @@ commands_columns_description = Mostra o nascondi una delle colonne di dettaglio 
 commands_columns_reset = Reimposta le larghezze delle colonne
 
 # draft
-commands_columns_reset_description = Dai alle colonne di dettaglio dell’elenco le loro larghezze predefinite
+commands_columns_reset_description = Dai alle colonne di dettaglio dell’elenco, e a quelle della vista Colonne, le loro larghezze predefinite
 
 # draft
 commands_compare_copied = Confronta con il copiato
@@ -1258,6 +1258,12 @@ commands_field_complete = Accetta ciò che offre il campo
 
 # draft
 commands_field_complete_description = Tra ciò che il campo in cui si scrive offre man mano (un segnaposto iniziato, un segno), sposta l’evidenziazione di `step`, prende la voce indicata da `group` e `item`, oppure quella evidenziata: sostituisce la parte digitata (ADR-137)
+
+# draft
+commands_field_edit = Modifica il testo del campo
+
+# draft
+commands_field_edit_description = Fa al testo del campo che ha la tastiera ciò che fa una riga del suo menu (`edit`: undo, redo, cut, copy, paste, delete, select_all), come fanno i suoi tasti
 
 # draft
 commands_field_reference = Ciò che accetta il campo
@@ -5072,6 +5078,27 @@ menu_copy_link = Copia indirizzo del collegamento
 menu_copy_path = Copia percorso
 
 # draft
+menu_field_copy = Copia
+
+# draft
+menu_field_cut = Taglia
+
+# draft
+menu_field_delete = Elimina
+
+# draft
+menu_field_paste = Incolla
+
+# draft
+menu_field_redo = Ripeti
+
+# draft
+menu_field_select_all = Seleziona tutto
+
+# draft
+menu_field_undo = Annulla
+
+# draft
 menu_follow_link = Segui collegamento
 
 # draft
@@ -5406,6 +5433,9 @@ palette_about = Informazioni su Skwir
 
 # draft
 palette_asks = { $command } · { $argument }
+
+# draft
+palette_columns_reset = Reimposta le larghezze delle colonne
 
 # draft
 palette_command_palette = Tavolozza dei comandi

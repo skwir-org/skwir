@@ -359,13 +359,52 @@ around the views is in [shell.md](shell.md).
 - Only a view that says `opens_in_place` keeps them open; the shell
   closes them under any other.
 - The columns view's columns are a folder's parents or the places of a
-  location's trail (`PaneView::kept_locations` is given the trail).
-  Wider than the pane, they scroll sideways, as Finder's do, never cut,
-  and follow their right end while they are at it (`columns::follow_end`):
-  a folder opened lands there, and the folder shown stays in view as the
-  pane narrows. Scrolled away, they stay where they were put.
+  location's trail (`PaneView::kept_locations` is given the trail): as
+  many as fit in the pane, three at least (`strip::StripState::fits`,
+  the strip's prepaint asking a frame when it changes). They are one
+  width, the folder shown's 1.25 times it (ADR-160), laid out in the
+  strip's prepaint, never from a size measured in `render`
+  (`elements::strip`), as Finder's stand: followed to its end, the
+  strip shows as many whole columns as fit, the first starting at its
+  edge, and the last, the folder under the cursor, takes what is left to
+  the other edge, never narrower than a column while one above is out of
+  view (`strip::math::Widths`). With no folder under the cursor (a file,
+  nothing, several entries selected), the folder shown's takes its room,
+  the columns before it where they were; with no room for a column of
+  it, the folder shown's takes it too. The strip draws the lines between its columns
+  (`Strip::lines`), never one at its edges nor before a column with no
+  width. Wider than the pane, they scroll
+  sideways, and follow their end while they are at it
+  (`columns::follow_end`): a folder opened lands there, and the folder
+  shown stays in view as the pane narrows. Scrolled away, they stay
+  where they were put.
+- A divider is the right edge of the column before its line (mirrored,
+  its left), as Finder's: the line and 3 px before it, in that column's
+  end margin, where its scroll bar stands off them
+  (`Scrollbar::off_end`), placed by the strip (`Strip::dividers`) on
+  every line inside it: none at the strip's edges, none after the last
+  column. The column after keeps its whole start margin for a band.
+  Dragged, it moves that column's right edge, right widening every
+  column, left narrowing them, the column keeping its start meanwhile
+  (`Strip::anchor`, counted back from the folder shown's, which folders
+  listed above meanwhile do not move) and the last filling what is left
+  to the edge; let go, the strip goes back to its end, where a column
+  may come into view or leave it. The width is kept at 100 % in
+  `Shell::columns_width`, remembered with the window's shape; a double
+  click gives back the width the view ships with, and so does Reset
+  column widths (`ui.columns_reset`, in the palette), which needs no
+  divider.
+- The columns are never wider than leaves a column on each side of the
+  folder shown's (`strip::math::widest`, the strip a third and a quarter
+  of it), unless that is narrower than the width the view ships with
+  (`Strip::least`): a divider stops there, and a pane made narrower
+  narrows them, the width kept coming back once it is wider. So a
+  divider always stands inside the strip, where it can be dragged back.
 - After the pane's column comes the folder under the cursor (yazi's
-  preview of it, Finder's next column), always there, empty on a file. It
+  preview of it, Finder's next column), there from the moment the cursor
+  is on a folder, empty until it has rested there; on a file, or with
+  several entries selected (a band, Shift, Ctrl), the folder shown's
+  column takes its room (ADR-160). It
   is listed once the cursor has rested on it (`columns::SETTLE`), so a
   key held down lists none of the folders it passes, and it is a kept
   location: going into it adopts its listing. The folder just left going
@@ -423,6 +462,29 @@ around the views is in [shell.md](shell.md).
   before it began is never taken out, and only the ids added are checked
   against what the pane shows. The release settles it once, kept then
   covered in the order shown (`band_change`).
+- **Every view keeps room that is the folder's**, however full it is
+  (issue #26): a band begins there, a right press opens the folder's own
+  menu (New Folder, Paste: the way to them "in sight", `shell.md`) and a
+  drop lands in the folder. The grid has its gutters and margins
+  (`Slots`); the list has a margin at each side of its rows
+  (`views::list::margins`: at their end past the scroll bar's gutter,
+  which a long folder always holds), inside which stand its rows, their
+  headings, the heading pinned over them and the header's columns. Its
+  rows are hit only across what they hold (`Geometry::Rows::across`), and
+  a band begun beside them selects them once it reaches them. The columns
+  view keeps the list's margin at the start of each column's rows and,
+  at their end, its scroll bar's gutter and the divider before it
+  (`columns::END`), about as much room on each side as Finder keeps. In every column a band begins in that margin or under
+  the rows. In the folder shown's it selects as the list's does, a right
+  press there opens its menu and a drop lands in it. A column beside it
+  is another folder: a band there selects nothing while drawn, only
+  shows what it covers (`marquee::Elsewhere`), and let go over entries,
+  the pane goes to that folder (its listing adopted as it stands) and
+  selects them, as a press on a file there goes to it; let go over
+  nothing, or a press alone, changes nothing. A right press there opens
+  nothing (not the menu of the folder shown, which would act elsewhere),
+  on a row or beside them, and a drop lands in that column's folder. The
+  Folders pane, the sidebar's tree, keeps none.
 
 ## Grid
 
@@ -958,6 +1020,10 @@ around the views is in [shell.md](shell.md).
   The footer weighs the selection by its blocks (`usage::weigh`): what
   lies in a folder selected counts with it once. Leaving the view lets
   go of what it lent.
+- **A package** (ADR-158) is one block weighing all it holds
+  (`Node::drawn_as_folder`, by its name): what it holds is never drawn
+  inside it nor lent, and it is drawn as a file's block; its bytes and
+  files are all it holds.
 - Its toolbar holds the zoom's steps (`ui.zoom`, in the View menu's
   words: `usage::STEPS`) around the count of levels, which goes first
   when the pane is narrow (`elements::adaptive::AdaptiveRow`). The
@@ -1007,6 +1073,16 @@ around the views is in [shell.md](shell.md).
 - Progressive snapshots are lower bounds, marked incomplete, kept out of
   the completed cache, bounded, with entry identity kept as blocks
   reorder.
+- **A folder counted shows the same whatever order its entries came in.**
+  What it keeps is `trim`'s rule applied to the whole folder (its
+  entries, those already among its other items counted, all its files).
+  While it is counted, `keep` lets go only of what the rule can never
+  keep: an entry outside the heaviest and outside the most crowded among
+  the rest so far, lists that only get harder to enter. Whether a folder
+  is crowded enough asks the folder's files, so it is asked once all
+  are counted, never of a total still growing. The folder shown counts
+  its folders in name order; those waiting are shown as not counted, the
+  next by name first, which are the only ones a map could show.
 - A finished scan's chart stays through refreshes and is replaced
   atomically; it may still be incomplete (read errors). Revalidation never
   brings back unknown blocks or busy flashes.

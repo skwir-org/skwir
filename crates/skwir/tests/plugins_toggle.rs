@@ -316,6 +316,20 @@ fn every_plugin_disables_without_a_trace_and_re_enables() {
             "{id}: remotes known by another owner: {:?}",
             again.remotes
         );
+        // A server it knows is a place it shows: where it shows no other
+        // (Nearby is Linux's), it shows one only while it knows a server,
+        // and those mounts came or went meanwhile (a Mac's run, 2026-12-03).
+        if again.remotes != enabled.remotes {
+            again.places.retain(|owner| &**owner != id);
+            again.places.extend(
+                enabled
+                    .places
+                    .iter()
+                    .filter(|owner| &***owner == id)
+                    .cloned(),
+            );
+            again.places.sort();
+        }
         again.remotes.clone_from(&enabled.remotes);
         // What it offers to connect again follows those mounts alike
         // (ADR-149): its own alone.

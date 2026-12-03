@@ -27,8 +27,10 @@ use std::rc::Rc;
 
 use crate::theme::Theme;
 
-/// Width of the gutter the bar lives in.
-const GUTTER: f32 = 12.;
+/// Width of the gutter the bar lives in, over the end of what scrolls:
+/// room beside rows that must stay clear of the bar counts it
+/// (`views::list::margins`).
+pub(crate) const GUTTER: f32 = 12.;
 /// The bar at rest and while the pointer is over it.
 const BAR: f32 = 5.;
 const BAR_HOVER: f32 = 9.;
@@ -181,6 +183,8 @@ pub struct Scrollbar {
     axis: Axis,
     /// What the bar along the other edge drives, when not `scrolls`.
     across: Option<Scrolls>,
+    /// How far its gutter stands from the area's end (`off_end`).
+    off_end: f32,
 }
 
 /// A vertical scrollbar over `scrolls`. The id must be stable across frames,
@@ -191,6 +195,7 @@ pub fn vertical(id: impl Into<ElementId>, scrolls: Scrolls) -> Scrollbar {
         scrolls,
         axis: Axis::Vertical,
         across: None,
+        off_end: 0.,
     }
 }
 
@@ -202,6 +207,7 @@ pub fn horizontal(id: impl Into<ElementId>, scrolls: impl Into<Scrolls>) -> Scro
         scrolls: scrolls.into(),
         axis: Axis::Horizontal,
         across: None,
+        off_end: 0.,
     }
 }
 
@@ -211,6 +217,14 @@ impl Scrollbar {
     /// while it shows.
     pub fn across(mut self, scrolls: impl Into<Scrolls>) -> Self {
         self.across = Some(scrolls.into());
+        self
+    }
+
+    /// An upright bar's gutter `off` px from its area's end: room left
+    /// there for an edge dragged (a column's divider, `strip::DIVIDER`),
+    /// which never covers the bar.
+    pub fn off_end(mut self, off: f32) -> Self {
+        self.off_end = off;
         self
     }
 }
@@ -292,9 +306,9 @@ impl Element for Scrollbar {
             Axis::Vertical => {
                 style.inset.top = px(0.).into();
                 if window.layout_direction() == gpui::LayoutDirection::RightToLeft {
-                    style.inset.left = px(0.).into();
+                    style.inset.left = px(self.off_end).into();
                 } else {
-                    style.inset.right = px(0.).into();
+                    style.inset.right = px(self.off_end).into();
                 }
                 style.size.width = px(GUTTER).into();
                 style.size.height = relative(1.).into();

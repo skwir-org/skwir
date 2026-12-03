@@ -581,6 +581,12 @@ open_not_web_or_mail = seuls les liens web et de courriel s’ouvrent d’ici
 open_path_failed = ouvrir { $path } : { $error }
 
 # draft
+open_with_package_failed = ouvrir avec { $app } : { $error }
+
+# draft
+open_with_package_not_yet = Ouvrir des fichiers avec un paquet d’application n’est pas encore disponible sous { $system }
+
+# draft
 open_terminal_never_ran = le terminal n’a pas exécuté la commande
 
 # draft

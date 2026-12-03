@@ -152,6 +152,71 @@ mod unix {
             self.known().map(|(id, _)| id)
         }
 
+        /// Where the file numbered `ino` on the folder's volume is now,
+        /// asked of the volume by its number (`fsgetpath`): what a file
+        /// renamed is called now, where a Mac's watcher tells its old name and
+        /// its new one apart. A path the volume spells its way (a firmlink,
+        /// `/private`): what it names is to be checked by its identity.
+        ///
+        /// # Errors
+        /// Where the file is no more, where the volume keeps no map of its
+        /// files' numbers (a server's, probably), or the number is none it
+        /// gave.
+        #[cfg(target_os = "macos")]
+        pub fn path_of(&self, ino: u64) -> io::Result<PathBuf> {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::ffi::OsStrExt;
+
+            // libSystem's since macOS 10.13 (`sys/fsgetpath.h`), which the
+            // libc crate does not declare.
+            #[allow(unsafe_code)]
+            unsafe extern "C" {
+                fn fsgetpath(
+                    buf: *mut libc::c_char,
+                    size: libc::size_t,
+                    fsid: *mut libc::fsid_t,
+                    obj_id: u64,
+                ) -> libc::ssize_t;
+            }
+            let mut volume = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+            // SAFETY: the descriptor is open while `self` holds it, and
+            // `volume` is writable for a whole `statfs`, which the call
+            // fills when it answers 0.
+            #[allow(unsafe_code)]
+            let stated = unsafe { libc::fstatfs(self.0.as_raw_fd(), volume.as_mut_ptr()) };
+            if stated != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: filled by the call above, which answered 0; zeroed
+            // before.
+            #[allow(unsafe_code)]
+            let mut volume = unsafe { volume.assume_init() };
+            let mut path = vec![0_u8; libc::PATH_MAX as usize];
+            // SAFETY: `path` is writable for the length given, and the
+            // volume's identity is the one `fstatfs` filled.
+            #[allow(unsafe_code)]
+            let length = unsafe {
+                fsgetpath(
+                    path.as_mut_ptr().cast(),
+                    path.len(),
+                    &raw mut volume.f_fsid,
+                    ino,
+                )
+            };
+            let Ok(length) = usize::try_from(length) else {
+                return Err(io::Error::last_os_error());
+            };
+            // Its length, the NUL ending it counted or not.
+            let path = path.get(..length.min(path.len())).unwrap_or_default();
+            let path = path.split(|&b| b == 0).next().unwrap_or_default();
+            let path = PathBuf::from(OsStr::from_bytes(path));
+            if path.is_absolute() {
+                Ok(path)
+            } else {
+                Err(io::ErrorKind::InvalidData.into())
+            }
+        }
+
         /// The number of the mount the folder is on, where its program
         /// makes inode numbers up (`reach::mount_of`), 0 elsewhere: what
         /// its entries' identities are told apart by (`stat::file`).
@@ -415,5 +480,33 @@ mod windows {
         pub fn path_to(&self, name: &OsStr) -> Option<PathBuf> {
             Some(self.path.lock().join(name))
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// A file renamed is found by its number where it went, as the volume
+    /// spells its path; gone, it is found nowhere.
+    #[test]
+    fn a_file_renamed_is_found_by_its_number() {
+        use std::os::unix::fs::MetadataExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("it's old"), tmp.path().join("it's new"));
+        std::fs::write(&old, b"x").unwrap();
+        let ino = std::fs::metadata(&old).unwrap().ino();
+        let folder = Dir::open(tmp.path()).unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        let now = folder.path_of(ino).unwrap();
+        assert_eq!(now.file_name(), Some(OsStr::new("it's new")), "{now:?}");
+        assert_eq!(
+            std::fs::metadata(&now).unwrap().ino(),
+            ino,
+            "the file, however the volume spells its folder"
+        );
+        std::fs::remove_file(&new).unwrap();
+        assert!(folder.path_of(ino).is_err(), "gone");
     }
 }

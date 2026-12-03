@@ -353,8 +353,13 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             path
         };
+        // Windows refuses `"` in a name: there typographic quotes.
         let plain = write(
-            "l'été \"notes\".txt",
+            if cfg!(windows) {
+                "l'été “notes”.txt"
+            } else {
+                "l'été \"notes\".txt"
+            },
             "café au lait\nsecond line".as_bytes(),
         );
         assert_eq!(

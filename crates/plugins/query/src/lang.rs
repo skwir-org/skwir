@@ -1839,6 +1839,11 @@ impl Query {
                 }
                 Expr::Term(Term::Type(sel)) => {
                     let these = match sel {
+                        // A package is a file as shown (ADR-158), a folder
+                        // to an index: the term keeps it of the folders.
+                        KindSel::File if skwir_core::package::known() => {
+                            vec![EntryKind::File, EntryKind::Symlink, EntryKind::Directory]
+                        }
                         KindSel::File => vec![EntryKind::File, EntryKind::Symlink],
                         KindSel::Dir => vec![EntryKind::Directory, EntryKind::Symlink],
                         KindSel::Symlink => vec![EntryKind::Symlink],
@@ -1847,6 +1852,11 @@ impl Query {
                         None => these,
                         Some(before) => before.into_iter().filter(|k| these.contains(k)).collect(),
                     });
+                    // What a folder is, the term says of each, where a
+                    // package is one to the index and a file to the term.
+                    if skwir_core::package::known() {
+                        whole = false;
+                    }
                 }
                 _ => whole = false,
             }
@@ -1889,6 +1899,10 @@ pub struct Candidate<'a> {
     /// stays `Symlink` for a link that leads nowhere. `None` for a link
     /// not yet stat-ed: those terms wait for the stat.
     opens: Option<(EntryKind, &'a OsStr)>,
+    /// Whether what it opens is a package (ADR-158): a folder the type
+    /// terms take for the file it is shown as, typed as the system types
+    /// it.
+    package: bool,
     /// Without it, a place or `taken` term is never decided.
     late: Option<Late<'a>>,
     /// Types asked once per suffix, for many names at each key ([`Types`]).
@@ -1911,6 +1925,7 @@ impl<'a> Candidate<'a> {
             path,
             metadata,
             opens: (kind != EntryKind::Symlink).then_some((kind, name)),
+            package: kind == EntryKind::Directory && skwir_core::package::named(name),
             late: None,
             types: None,
             named: Name::new(name),
@@ -1921,6 +1936,7 @@ impl<'a> Candidate<'a> {
     pub fn of_entry(entry: &'a skwir_core::Entry, path: &'a Path) -> Self {
         Candidate {
             opens: Some((entry.opens(), entry.type_name())),
+            package: entry.is_package(),
             ..Candidate::new(&entry.name, entry.kind, path, Some(&entry.metadata))
         }
     }
@@ -2035,16 +2051,24 @@ impl Term {
                 yes_no(ext_of(c.lowered()).is_some_and(|e| exts.iter().any(|x| x == e)))
             }
             // A link is one whatever it leads to; a link to a folder is a
-            // folder too, as it is shown and opened.
+            // folder too, as it is shown and opened; a package a file
+            // (ADR-158).
             Term::Type(sel) => match (sel, c.opens) {
                 (KindSel::Symlink, _) => yes_no(c.kind == EntryKind::Symlink),
                 (_, None) => Verdict::Unknown,
-                (KindSel::File, Some((kind, _))) => yes_no(kind == EntryKind::File),
-                (KindSel::Dir, Some((kind, _))) => yes_no(kind == EntryKind::Directory),
+                (KindSel::File, Some((kind, _))) => yes_no(kind == EntryKind::File || c.package),
+                (KindSel::Dir, Some((kind, _))) => {
+                    yes_no(kind == EntryKind::Directory && !c.package)
+                }
             },
             Term::Mime(g, _) => match c.opens {
                 None => Verdict::Unknown,
                 Some((EntryKind::Symlink, _)) => yes_no(g.is_match("inode/symlink")),
+                // As the system types it, never as a folder.
+                Some((_, name)) if c.package => yes_no(
+                    skwir_platform::mime::package_type(name)
+                        .is_some_and(|m| g.is_match(m.as_str())),
+                ),
                 // A folder, a pipe, a device: what it is, whatever its name.
                 Some((kind, name)) => yes_no(match kind.inode_type() {
                     Some(inode) => g.is_match(inode),
@@ -2055,6 +2079,12 @@ impl Term {
                 use skwir_platform::mime::{Kind, is_kind};
                 match c.opens {
                     None => Verdict::Unknown,
+                    // An application a program, a document package a
+                    // document: the system's kinds, never a folder's.
+                    Some((_, name)) if c.package => yes_no(
+                        skwir_platform::mime::package_type(name)
+                            .is_some_and(|m| kinds.iter().any(|k| is_kind(&m, *k))),
+                    ),
                     Some((EntryKind::Directory, _)) => yes_no(kinds.contains(&Kind::Folder)),
                     // A link that leads nowhere, a pipe or a device is of
                     // no kind, whatever its name.
@@ -2385,7 +2415,15 @@ mod tests {
             std::fs::write(&path, holds).unwrap();
             path
         };
-        let doc = file("l'été \"draft\".doc", "xuaedrob");
+        // Windows refuses `"` in a name: there typographic quotes.
+        let doc = file(
+            if cfg!(windows) {
+                "l'été “draft”.doc"
+            } else {
+                "l'été \"draft\".doc"
+            },
+            "xuaedrob",
+        );
         let plain = file("notes.txt", "xuaedrob");
         let failing = file("broken.doc", "fail bordeaux");
         let decide = |query: &str, path: &Path, late: Option<Late<'_>>| {
@@ -3053,6 +3091,35 @@ mod tests {
             !at("size>=1000 created>=2026-01-01").whole,
             "a creation date is the search's"
         );
+    }
+
+    /// A package (ADR-158) is a file to the type terms, as it is shown,
+    /// typed as the system types it (no type here, so no kind); a names
+    /// index is asked its folders for `type:file`, the term the last word.
+    #[test]
+    fn a_package_is_a_file_to_the_type_terms() {
+        skwir_core::package::stand_in();
+        let app = cand("Mail ü.app", EntryKind::Directory, None);
+        let is = |text: &str, c: &Candidate<'_>| q(text).expr.unwrap().eval(c, false);
+        assert_eq!(is("type:file", &app), Verdict::Yes);
+        assert_eq!(is("type:dir", &app), Verdict::No);
+        assert_eq!(is("kind:folder", &app), Verdict::No);
+        assert_eq!(is("mime:inode/directory", &app), Verdict::No);
+        assert_eq!(is("ext:app", &app), Verdict::Yes);
+        let folder = cand("Mail", EntryKind::Directory, None);
+        assert_eq!(is("kind:folder", &folder), Verdict::Yes);
+        let file = cand("Mail ü.app", EntryKind::File, None);
+        assert_eq!(is("type:file", &file), Verdict::Yes);
+        let named = q("type:file").named(PathBuf::from("/r")).unwrap();
+        assert_eq!(
+            named.kinds,
+            Some(vec![
+                EntryKind::File,
+                EntryKind::Symlink,
+                EntryKind::Directory
+            ])
+        );
+        assert!(!named.whole, "the term checks what the index names");
     }
 
     // Types from the free desktops' database (step E, ADR-035).

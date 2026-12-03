@@ -261,6 +261,13 @@ mod args {
         item: Option<usize>,
     }
 
+    /// A row of a text field's menu: what it does to the text of the
+    /// field that has the keyboard, as its keys do.
+    #[derive(Deserialize, JsonSchema)]
+    pub(super) struct FieldEdit {
+        edit: crate::input::Edit,
+    }
+
     /// The preview's More's submenu beside its row: `open` one by its
     /// name, the keyboard on its first row; `back` to its row; `step` the
     /// keyboard along its rows, or to the last (`end`: true) or first.
@@ -711,11 +718,11 @@ mod args {
 
 use args::{
     Adjust, Amount, Ask, Bucket, ChooserChoice, ChooserFilter, ChooserFolders, Close, Continue,
-    CopyText, Count, Cursor, Delta, Dir, FieldComplete, FieldReference, Find, Fold, FolderItem,
-    Folders, History, Key, Layout, ListMoveArgs, Object, On, Pace, Page, PageLink, Pages, Pan,
-    Pick, Player, Pointer, Popup, PreviewScroll, Scrub, SelectGroup, Settings, ShowFolders, Split,
-    Submenu, Submit, TagsPrompt, TerminalPaste, Text, TextSize, TimelineCursor, TimelineDate,
-    Toggle, Toward, Url, UsageMode, View, ViewButton,
+    CopyText, Count, Cursor, Delta, Dir, FieldComplete, FieldEdit, FieldReference, Find, Fold,
+    FolderItem, Folders, History, Key, Layout, ListMoveArgs, Object, On, Pace, Page, PageLink,
+    Pages, Pan, Pick, Player, Pointer, Popup, PreviewScroll, Scrub, SelectGroup, Settings,
+    ShowFolders, Split, Submenu, Submit, TagsPrompt, TerminalPaste, Text, TextSize, TimelineCursor,
+    TimelineDate, Toggle, Toward, Url, UsageMode, View, ViewButton,
 };
 
 /// The window's commands an agent may run (ADR-044): they change only
@@ -2260,7 +2267,7 @@ pub fn declare_all(app: &App) {
         words!(commands_columns_reset = "Reset column widths"),
         words!(
             commands_columns_reset_description =
-                "Give the list's detail columns their default widths"
+                "Give the list's detail columns, and the Columns view's, their default widths"
         ),
     );
     declare::<SelectGroup>(
@@ -3034,6 +3041,19 @@ pub fn declare_all(app: &App) {
         words!(
             commands_field_complete_description = "Among what the field being typed in offers as it goes on (a placeholder begun, a sign), move the highlight by `step`, take the item `group` and `item` name, or the one lit: it takes the place of the part typed (ADR-137)",
             note = "Read by agents and in F1's list of actions. What is in backquotes is written as it is: the command's arguments and the values they take."
+        ),
+    );
+    declare::<FieldEdit>(
+        app,
+        Topic::Window,
+        "ui.field_edit",
+        words!(
+            commands_field_edit = "Edit the field's text",
+            note = "A window command's title: a row of a text field's menu (Cut, Copy, Paste…)."
+        ),
+        words!(
+            commands_field_edit_description = "Do to the text of the field that has the keyboard what a row of its menu does (`edit`: undo, redo, cut, copy, paste, delete, select_all), as its keys do",
+            note = "Read by agents and in F1's list of actions. What is in backquotes is written as it is: the command's argument and the values it takes."
         ),
     );
     // Answered by the focused button and the open popup themselves.
@@ -4061,6 +4081,8 @@ mod tests {
             // keys (ADR-137): the user's hand.
             "ui.field_reference",
             "ui.field_complete",
+            // A row of a field's menu: the user's hand in the field.
+            "ui.field_edit",
         ] {
             assert_eq!(effect(answer), Effect::UserOnly, "{answer}");
         }

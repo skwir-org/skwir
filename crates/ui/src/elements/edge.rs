@@ -1,6 +1,6 @@
 //! The edge the user drags to size an area: the sidebar's, the preview's,
 //! the split's, the archive's view's, the dock's, the terminal's, a list
-//! column's, a table preview's column's. One element for all: a strip over the area's border, the
+//! column's, a table preview's column's, the columns view's dividers. One element for all: a strip over the area's border, the
 //! resize cursor, the handle's color under the pointer, a double click
 //! back to the size the area ships with, and nothing following the
 //! pointer while dragged (the edge itself follows); an edge between two

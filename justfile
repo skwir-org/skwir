@@ -66,9 +66,10 @@ test:
     tools/build/prune.py record test --quiet
     tools/build/prune.py --if-below 40G --quiet
 
-# Run every test, native workers included (full release gate and manual CI).
-test-all:
-    cargo nextest run --workspace --no-tests=pass
+# Run every test, native workers included (full release gate and manual CI);
+# args go to nextest (`--no-fail-fast`).
+test-all *args:
+    cargo nextest run --workspace --no-tests=pass {{args}}
 
 # The real window on an X display of its own, driven by a script and checked
 # on disk (tools/test/smoke.py): Xvfb and Mesa's software Vulkan come from
@@ -92,6 +93,10 @@ a11y-check *args:
     python=$(python3 -c 'import sys; print(f"python{sys.version_info[0]}.{sys.version_info[1]}")')
     export PYTHONPATH="$(nixpkgs python3Packages.pygobject3)/lib/$python/site-packages"
     export GI_TYPELIB_PATH="$atspi/lib/girepository-1.0:$(nixpkgs glib.out)/lib/girepository-1.0:$(nixpkgs gobject-introspection.out)/lib/girepository-1.0"
+    # A type database where no data folder holds one (a CI runner's dev
+    # shell): the window's files are typed, and grouped by kind.
+    types=$(sh tools/test/types.sh "$HOME/.cache/skwir-tests/xdg")
+    [ -z "$types" ] || export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$types"
     tools/test/a11y.py \
         --xvfb "$(nixpkgs xorg.xorgserver)/bin/Xvfb" \
         --icd "$(nixpkgs mesa)/share/vulkan/icd.d/lvp_icd.x86_64.json" \

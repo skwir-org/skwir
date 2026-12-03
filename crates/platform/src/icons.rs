@@ -476,9 +476,41 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    /// A theme of the test's own, as hicolor (which every lookup tries): a
+    /// folder's icon and a file's of no type, so the lookups are tried
+    /// wherever the tests run, a CI runner with no theme included. The
+    /// data folders are this process's alone: nextest runs each test in
+    /// one of its own.
+    fn own_theme() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let hicolor = dir.path().join("icons/hicolor");
+        for (folder, name) in [
+            ("48x48/places", "folder.png"),
+            ("32x32/mimetypes", "application-x-generic.png"),
+        ] {
+            std::fs::create_dir_all(hicolor.join(folder)).unwrap();
+            std::fs::write(hicolor.join(folder).join(name), b"").unwrap();
+        }
+        std::fs::write(
+            hicolor.join("index.theme"),
+            "[Icon Theme]\nName=Hicolor\nDirectories=48x48/places,32x32/mimetypes\n\n\
+             [48x48/places]\nSize=48\nType=Fixed\n\n[32x32/mimetypes]\nSize=32\nType=Fixed\n",
+        )
+        .unwrap();
+        // SAFETY: nextest runs each test in a process of its own, and no
+        // thread reads the environment meanwhile.
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("XDG_DATA_DIRS", dir.path());
+        }
+        imp::forget_themes();
+        dir
+    }
+
     #[test]
     fn folder_resolves_and_is_cached() {
-        let p = folder(48).expect("an icon theme with a folder icon is installed");
+        let _theme = own_theme();
+        let p = folder(48).expect("a folder's icon in the theme");
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
         assert!(
             ext == "png" || ext == "svg",
@@ -629,6 +661,7 @@ mod tests {
 
     #[test]
     fn mime_icon_falls_back() {
+        let _theme = own_theme();
         let m = Mime("application/x-skwir-nonexistent".into());
         // Either the generic or last-resort icon must exist.
         assert!(for_mime(&m, 32).is_some());

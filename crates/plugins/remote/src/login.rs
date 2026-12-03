@@ -937,6 +937,10 @@ mod tests {
             .collect()
     }
 
+    /// Where a unit is made: its helpers (`mkdir`) are found on a Unix's
+    /// `PATH`; on Windows, where no unit is made, Git's would be, under a
+    /// path systemd refuses.
+    #[cfg(unix)]
     #[test]
     fn a_login_unit_runs_the_mount_command_word_for_word() {
         let at = hostile_at_login();

@@ -15,8 +15,14 @@
 //!   them (a category of the Exclusions page): told by their type in the
 //!   mount table, wherever mounted ([`Below::named`]).
 //!
+//! A package (ADR-158), a folder shown and opened as one file (a Mac's
+//! application), is found as that file and never entered
+//! ([`Below::is_package`], [`Below::package_above`]): it is no folder left
+//! out, never counted as one, and `excluded:yes` does not open it.
+//!
 //! Only what is below a walk's root is left out ([`Below`]): a search or a
-//! count asked of a folder the rules name walks it.
+//! count asked of a folder the rules name walks it, and one asked of a
+//! package (Show Package Contents) walks what it holds.
 //!
 //! A walk keeps nothing of the folders it finds, each asked once: what it
 //! remembers is what it read of the folders above the paths it is handed
@@ -30,7 +36,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use crate::exclusions::{Matcher, NameMatch, Names, Rule};
+use crate::exclusions::{Held, Matcher, Names, Rule};
 use crate::fs::reach;
 
 pub use crate::exclusions::{CACHEDIR_TAG, is_cache, tags_a_cache};
@@ -44,6 +50,11 @@ const ALWAYS: u64 = 2;
 /// (`excluded:yes`): what was made of a walk under one is not taken for
 /// the other's.
 const SNAPSHOTS_WALKED: u64 = 1 << 17;
+
+/// Set in the fingerprint where the system has packages
+/// (`package::known`), which no walk enters: what was made of a walk that
+/// entered them is made again, and nothing is where none are.
+const PACKAGES_PASSED: u64 = 1 << 18;
 
 /// How many folders above the paths a walk is handed it remembers what it
 /// read of ([`Below::stops_above`]), all forgotten once more are: an
@@ -90,7 +101,12 @@ impl LeftOut {
 
     /// What `rule` leaves out, and what is always left out.
     pub fn ruled(rule: Rule) -> LeftOut {
-        let fingerprint = rule.fingerprint() ^ ALWAYS.rotate_left(32);
+        let packages = if crate::package::known() {
+            PACKAGES_PASSED
+        } else {
+            0
+        };
+        let fingerprint = rule.fingerprint() ^ ALWAYS.rotate_left(32) ^ packages;
         LeftOut {
             rule,
             trash: trash_folders(),
@@ -286,21 +302,24 @@ impl Below {
     }
 
     /// Whether a beside rule leaves out the folder `dir`, its parent's
-    /// names known (`siblings`: whether one is there): for a walk that
+    /// names known (`siblings`, as its walk read them): for a walk that
     /// reads them.
-    pub fn beside_among(&self, dir: &Path, siblings: impl Fn(&NameMatch) -> bool) -> bool {
+    pub fn beside_among(&self, dir: &Path, siblings: &Held) -> bool {
         dir != self.root
             && self.probe
-            && dir
-                .file_name()
-                .is_some_and(|name| self.rule.rule().beside(name).any(siblings))
+            && dir.file_name().is_some_and(|name| {
+                self.rule
+                    .rule()
+                    .beside(name)
+                    .any(|sibling| siblings.has(sibling))
+            })
     }
 
-    /// Whether a marker held by `dir` (its names known: `names`) leaves it
+    /// Whether a marker held by `dir` (its names known: `held`) leaves it
     /// out, a `CACHEDIR.TAG` read for its signature: for a walk that reads
     /// them.
-    pub fn marked_among(&self, dir: &Path, names: impl Fn(&OsStr) -> bool) -> bool {
-        dir != self.root && self.probe && self.rule.rule().marked_among(dir, names)
+    pub fn marked_among(&self, dir: &Path, held: &Held) -> bool {
+        dir != self.root && self.probe && self.rule.rule().marked_among(dir, held)
     }
 
     /// The topmost folder below the root, holding `path`, that the walk
@@ -324,6 +343,26 @@ impl Below {
             }
         }
         None
+    }
+
+    /// Whether `dir`, a folder found below the root, is a package
+    /// (ADR-158): found as the file it is shown as, never entered, and no
+    /// folder left out (never counted as one, whatever `excluded:yes`
+    /// says). Its name alone is asked. The root itself never is: a walk
+    /// asked of a package walks what it holds.
+    pub fn is_package(&self, dir: &Path) -> bool {
+        dir != self.root
+            && dir.starts_with(&self.root)
+            && dir.file_name().is_some_and(crate::package::named)
+    }
+
+    /// The topmost package below the root holding `path`: what a path
+    /// named without walking (an index's answer, a change arriving) lies
+    /// in, where a walk, not entering it, would not have found it. `path`
+    /// itself is not asked: a package is still found itself. The names on
+    /// the way alone are asked, nothing read.
+    pub fn package_above(&self, path: &Path) -> Option<PathBuf> {
+        crate::package::above(&self.root, path)
     }
 
     /// [`read_out`](Self::read_out) of `dir`, a folder above a path asked,
@@ -422,6 +461,53 @@ mod tests {
             "found itself"
         );
         assert_eq!(below.stops_above(&root.join("a/b.js")), None);
+        assert!(
+            !below.is_package(&root.join("a/Mail.app")),
+            "no folder is one where the system has none"
+        );
+        assert_eq!(below.package_above(&root.join("a/Mail.app/b")), None);
+    }
+
+    #[test]
+    fn a_package_is_found_and_never_entered_nor_left_out() {
+        let before = LeftOut::none().fingerprint();
+        crate::package::stand_in();
+        assert_ne!(
+            LeftOut::none().fingerprint(),
+            before,
+            "what a walk that entered packages made is made again"
+        );
+        let root = Path::new("/r/Tools.app");
+        let below = rule(&[]).below(root, false);
+        let app = root.join("Apps/Mail ü.app");
+        assert!(below.is_package(&app));
+        assert!(!below.leaves_out(&app), "no folder left out");
+        assert!(
+            !below.is_package(root),
+            "a package asked walks what it holds"
+        );
+        assert!(!below.is_package(&root.join("Apps")));
+        assert_eq!(
+            below
+                .package_above(&app.join("Contents/Info.plist"))
+                .as_deref(),
+            Some(app.as_path())
+        );
+        assert_eq!(
+            below
+                .package_above(&app.join("Contents/PlugIns/Part.app/x"))
+                .as_deref(),
+            Some(app.as_path()),
+            "the topmost"
+        );
+        assert_eq!(below.package_above(&app), None, "found itself");
+        assert_eq!(below.package_above(&root.join("Apps/notes.txt")), None);
+        assert!(
+            Arc::new(LeftOut::none())
+                .below(root, false)
+                .is_package(&app),
+            "excluded:yes opens none"
+        );
     }
 
     #[test]
@@ -487,6 +573,46 @@ mod tests {
         assert!(
             !left.names(&crate_dir.join("target")),
             "known only by looking"
+        );
+        // A walk that read the folders asks the names it read, as the
+        // system compares them: the rule keeps its name folded where the
+        // system folds case (a Mac, Windows), the folder lists it as
+        // written.
+        let read = |dir: &Path| {
+            Held::of(
+                std::fs::read_dir(dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name()),
+            )
+        };
+        assert!(below.beside_among(&crate_dir.join("target"), &read(&crate_dir)));
+        assert!(!below.beside_among(&other.join("target"), &read(&other)));
+        let shouted = Held::of([std::ffi::OsString::from("CARGO.TOML")]);
+        assert_eq!(
+            below.beside_among(&crate_dir.join("target"), &shouted),
+            cfg!(any(target_os = "macos", windows)),
+            "another case is the same name where the system says so"
+        );
+    }
+
+    #[test]
+    fn a_marker_among_the_names_read_is_one_as_the_system_compares_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let built = tmp.path().join("built");
+        std::fs::create_dir(&built).unwrap();
+        std::fs::write(
+            built.join("CACHEDIR.TAG"),
+            b"Signature: 8a477f597d28d172789f06886806bc55\n",
+        )
+        .unwrap();
+        let left = Arc::new(LeftOut::ruled(Rule::of(&[]).holding("CACHEDIR.TAG")));
+        let below = left.below(tmp.path(), true);
+        let names = |names: &[&str]| Held::of(names.iter().map(std::ffi::OsString::from));
+        assert!(below.marked_among(&built, &names(&["CACHEDIR.TAG"])));
+        assert!(!below.marked_among(&built, &names(&["other"])));
+        assert_eq!(
+            below.marked_among(&built, &names(&["cachedir.tag"])),
+            cfg!(any(target_os = "macos", windows)),
         );
     }
 

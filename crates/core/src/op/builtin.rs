@@ -3104,8 +3104,20 @@ fn transfer_attributes(src: &Path, dst: &Path, ctx: &StepContext) -> anyhow::Res
         rules.attributes(src).unwrap_or_default()
     };
     let all = merge_attributes(own.clone(), beside);
+    // What the copy holds already, the same, is not written again: a clone
+    // (APFS's `clonefile`) keeps every attribute, and the mode too, which
+    // may forbid writing them (a file only read).
+    let held: std::collections::HashSet<OsString> = crate::fs::xattr::list(dst)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     let mut refused = false;
     for (name, value) in &all {
+        if held.contains(OsStr::new(name))
+            && crate::fs::xattr::get(dst, name).ok().flatten().as_deref() == Some(value.as_slice())
+        {
+            continue;
+        }
         match crate::fs::xattr::set(dst, name, value) {
             Ok(()) => {}
             Err(e) if crate::fs::xattr::refused(&e) => {
@@ -3910,8 +3922,9 @@ pub struct Restore {
     #[schemars(with = "PathArg")]
     pub path: PathBuf,
     /// The item's record (`.trashinfo`, `$I`), when one item is meant:
-    /// undoing a trash names it where it is known (Linux: a plan that
-    /// trashes a path twice, a replace undone, restores each its own),
+    /// undoing a trash names it where it is known (a plan that trashes a
+    /// path twice, a replace undone, restores each its own; on Windows,
+    /// where the file held open across its trashing went, `sys::trash_item`),
     /// and without it restores what was trashed last from `path`. On
     /// macOS, whose trash keeps no record, the item itself, where
     /// `trashItemAtURL` put it.

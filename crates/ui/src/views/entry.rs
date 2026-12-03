@@ -128,6 +128,9 @@ pub struct Look {
     pub place: Option<(Location, Option<usize>)>,
     /// A folder's own path: where files dropped on it go.
     pub path: Option<PathBuf>,
+    /// An application's own path (a package, ADR-158): what is dropped on
+    /// it opens with it.
+    pub application: Option<PathBuf>,
     /// The file the player plays, playing or paused (`Shell::plays`).
     pub plays: Option<icons::Plays>,
     /// What its repository says of it (ADR-134, `keys::VCS`): marked on its
@@ -169,6 +172,9 @@ impl Shell {
         let e = pane.drawn_entry(id)?;
         // A folder's path, read once: its icon's place and its own.
         let folder = if e.is_dir() { pane.path_of(id) } else { None };
+        let application = (e.is_package() && skwir_platform::mime::is_application(e.type_name()))
+            .then(|| pane.path_of(id))
+            .flatten();
         let place = pane.location_of(id).map(|place| {
             let tag = e
                 .metadata
@@ -212,6 +218,7 @@ impl Shell {
             ring: self.ring_of(e),
             place,
             path: folder,
+            application,
             plays: self.plays(&e.name, || pane.path_of(id)),
             vcs: skwir_core::vcs::State::of(e),
             writing: matches!(
@@ -286,6 +293,8 @@ pub fn behave(
         el = dnd::droppable_place(el, place.clone(), cx);
     } else if let Some(dir) = &look.path {
         el = dnd::droppable_dir(el, dir.clone(), cx);
+    } else if let Some(application) = &look.application {
+        el = dnd::droppable_application(el, application.clone(), cx);
     }
     el
 }
@@ -485,6 +494,7 @@ mod tests {
             ring: None,
             place: None,
             path: None,
+            application: None,
             plays: None,
             vcs: None,
             writing: false,

@@ -105,30 +105,26 @@ fn dropped_gone() -> Words {
     )
 }
 
-/// What was dropped, as a drop's menu asks about it: the entries, and
-/// what each is as its name says (the name that says its type, and the
-/// type it has whatever its name: a folder), for the `drop` items' `when`.
+/// What was dropped, as a drop's menu asks about it: the entries, and how
+/// each is typed (`Entry::typed`: a folder whatever its name, a package as
+/// one, a file by its name), for the `drop` items' `when`.
 #[derive(Clone, Debug, Default)]
 pub struct Dropped {
     pub entries: Vec<EntryRef>,
-    pub types: Vec<(std::ffi::OsString, Option<&'static str>)>,
+    pub types: Vec<skwir_core::Typed>,
 }
 
 impl Dropped {
-    /// Paths from another application: who they are and whether each is a
-    /// folder (a link, as what it leads to), read from the disk, on a
-    /// worker. Those gone are left out.
+    /// Paths from another application: who they are and how each is typed
+    /// (a link as what it leads to), read from the disk, on a worker.
+    /// Those gone are left out.
     fn of_paths(paths: &[PathBuf]) -> Self {
         let mut dropped = Dropped::default();
         for path in paths {
             let Some(entry) = EntryRef::from_path(path) else {
                 continue;
             };
-            let folder = std::fs::metadata(path).is_ok_and(|m| m.is_dir());
-            dropped.types.push((
-                path.file_name().unwrap_or_default().to_owned(),
-                folder.then_some("inode/directory"),
-            ));
+            dropped.types.push(skwir_core::fs::typed_path(path));
             dropped.entries.push(entry);
         }
         dropped
@@ -153,20 +149,13 @@ impl Dropped {
     /// files, and their types. Nothing of where it is: a drop's menu is
     /// about what was dropped.
     fn when(&self) -> (crate::menu::SelectionCtx, SelectionTypes) {
-        let folder =
-            |(_, inode): &(std::ffi::OsString, Option<&str>)| *inode == Some("inode/directory");
         let ctx = crate::menu::SelectionCtx {
             count: self.entries.len(),
-            all_dirs: self.types.iter().all(folder),
-            all_files: !self.types.iter().any(folder),
+            all_dirs: self.types.iter().all(skwir_core::Typed::is_folder),
+            all_files: !self.types.iter().any(skwir_core::Typed::is_folder),
             ..crate::menu::SelectionCtx::default()
         };
-        let types = SelectionTypes::of(
-            self.types
-                .iter()
-                .map(|(name, inode)| (name.as_os_str(), *inode)),
-        );
-        (ctx, types)
+        (ctx, SelectionTypes::of(&self.types))
     }
 }
 
@@ -635,7 +624,7 @@ impl Shell {
                         .iter()
                         .filter(|id| !id.is_place())
                         .filter_map(|id| p.entry(id))
-                        .map(|e| (e.type_name().to_owned(), e.inode_type()))
+                        .map(skwir_core::Entry::typed)
                         .collect()
                 })
                 .unwrap_or_default()
@@ -930,6 +919,30 @@ pub fn droppable_dir<E: InteractiveElement>(el: E, dir: PathBuf, cx: &mut Contex
         }))
 }
 
+/// Make an element a drop target onto `application`, a Mac's application
+/// (a package, ADR-158): what is dropped on it opens with it, for in-window
+/// drags and for compositor drags. Nothing goes into it.
+pub fn droppable_application<E: InteractiveElement>(
+    el: E,
+    application: PathBuf,
+    cx: &mut Context<Shell>,
+) -> E {
+    let theme = cx.global::<Theme>().clone();
+    let (tint, edge) = (theme.drop_target, theme.accent);
+    let application2 = application.clone();
+    marked_alone(el, cx)
+        .drag_over::<DragPayload>(move |s, _, _, _| s.bg(tint).border_color(edge))
+        .on_drop(cx.listener(move |this, payload: &DragPayload, window, cx| {
+            cx.stop_propagation();
+            this.drop_on_application(payload.pane, &application, window, cx);
+        }))
+        .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint).border_color(edge))
+        .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+            cx.stop_propagation();
+            this.drop_paths_on_application(paths.paths(), &application2, window, cx);
+        }))
+}
+
 /// Make an element a drop target onto `place`, a location that is no
 /// folder but takes files (`Verbs::drop`: a tag's gives them its tag),
 /// for in-window drags and for compositor drags.
@@ -955,6 +968,74 @@ pub fn droppable_place<E: InteractiveElement>(
 }
 
 impl Shell {
+    /// `from`'s selection dropped on `application` (a package, ADR-158):
+    /// handed to it (`open` with `with`), never moved into it. A dialog's
+    /// window goes to what is dropped (ADR-144, 10).
+    pub fn drop_on_application(
+        &mut self,
+        from: PaneId,
+        application: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.chooser.is_some() {
+            let paths = self.drag_paths(from);
+            return self.dialog_takes_drop(&paths, window, cx);
+        }
+        let entries = self.app.selected_refs(from);
+        if entries.is_empty() || entries.iter().all(|e| e.path == application) {
+            return false;
+        }
+        let args = serde_json::json!({
+            "entries": entries,
+            "with": PathArg::from(application),
+        });
+        self.run("open", args, window, cx);
+        true
+    }
+
+    /// Paths from another application dropped on `application`: who each
+    /// is, read on a worker in their lane, then handed to it.
+    pub fn drop_paths_on_application(
+        &mut self,
+        paths: &[PathBuf],
+        application: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.dialog_takes_drop(paths, window, cx) {
+            return true;
+        }
+        if self.is_own_drag(paths) {
+            return self.drop_on_application(self.pane, application, window, cx);
+        }
+        let paths = paths.to_vec();
+        let application = application.to_path_buf();
+        self.off_thread(
+            crate::shell::lane_of(&paths),
+            "drop-on-application",
+            move || {
+                let entries: Vec<EntryRef> = paths.iter().filter_map(EntryRef::from_path).collect();
+                entries
+            },
+            move |shell, entries, window, cx| {
+                // None named would take the selection.
+                if entries.is_empty() {
+                    shell.set_status(dropped_gone(), true, cx);
+                    return;
+                }
+                let args = serde_json::json!({
+                    "entries": entries,
+                    "with": PathArg::from(application.as_path()),
+                });
+                shell.run("open", args, window, cx);
+            },
+            window,
+            cx,
+        );
+        true
+    }
+
     /// `from`'s selection dropped on `place`, a location that is no
     /// folder: what its provider says a drop means there (`Verbs::drop`),
     /// told whether the files move (not with Ctrl: a tag's then takes
@@ -1238,7 +1319,13 @@ mod tests {
             entries: Vec::new(),
             types: types
                 .iter()
-                .map(|(name, folder)| ((*name).into(), folder.then_some("inode/directory")))
+                .map(|(name, folder)| {
+                    if *folder {
+                        skwir_core::Typed::Inode("inode/directory")
+                    } else {
+                        skwir_core::Typed::Name((*name).into())
+                    }
+                })
                 .collect(),
         };
         let holds = |dropped: &Dropped, when: &str| {

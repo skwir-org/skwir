@@ -438,11 +438,16 @@ impl ChildGuard {
             let pid = self
                 .pid()
                 .ok_or_else(|| io::Error::other("invalid child pid"))?;
+            // Ended is how it changed (`si_code`): an answer alone says
+            // nothing on a Mac, whose `waitid` probably fills `si_signo`
+            // for `WNOHANG` when nothing changed (as CPython's `os.waitid`
+            // allows for), which took every program watched there for
+            // one that had ended.
             Ok(waitid(
                 WaitId::Pid(pid),
                 WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
             )?
-            .is_some())
+            .is_some_and(|status| status.exited() || status.killed() || status.dumped()))
         }
         #[cfg(not(unix))]
         {

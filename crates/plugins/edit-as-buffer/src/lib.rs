@@ -1156,6 +1156,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "a Mac opens its terminal by `open -a`, which no script stands in for"
+    )]
     fn end_to_end_with_a_fake_editor_and_terminal() {
         let tmp = scratch();
         let gate = tmp.path().join("gate");
@@ -1185,6 +1189,10 @@ mod tests {
     /// is no line, so emptying the buffer never trashes it unseen.
     #[cfg(unix)]
     #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "a Mac opens its terminal by `open -a`, which no script stands in for"
+    )]
     fn the_buffer_holds_only_what_the_pane_shows() {
         let tmp = scratch();
         let gate = tmp.path().join("gate");
@@ -1220,6 +1228,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "a Mac opens its terminal by `open -a`, which no script stands in for"
+    )]
     fn a_session_ending_after_disable_proposes_nothing() {
         let tmp = scratch();
         let gate = tmp.path().join("gate");

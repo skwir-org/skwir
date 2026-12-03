@@ -48,12 +48,14 @@ tests run in the full checks' macOS job.
    - the columns view does not open it beside it, and the list does not
      unfold it;
    - a lens tests it as a file and does not look inside it;
-   - nothing dropped on it goes into it;
+   - nothing dropped on it goes into it (an application opens it,
+     amended below);
    - its extension sorts and groups it.
 
-   It is typed by its name (`Entry::inode_type` is `None`), and nothing
-   is read to show it (`Entry::content` is `None`): no preview,
-   thumbnail or field reads a folder as a file. Its icon is the system's.
+   It is typed as the system types packages (amended below; at first by
+   its name), and nothing is read to show it (`Entry::content` is
+   `None`): no preview, thumbnail or field reads a folder as a file. Its
+   icon is the system's.
 4. **A folder on disk.** `kind` stays `Directory`. What sizes, counts or
    walks asks `Entry::is_folder_on_disk`:
    - its own size is no weight: the Size column is blank for it, as for
@@ -62,8 +64,8 @@ tests run in the full checks' macOS job.
      a selection;
    - its permissions and times read as a folder's.
 
-   Copies, moves, the trash, searches and indexes go by the kind,
-   unchanged.
+   Copies, moves and the trash go by the kind, unchanged; a walk below a
+   root finds a package and does not enter it (amended below, 2026-12-01).
 5. **Opened by the system's opener, wherever a file opens**: in a
    folder, a search's results, the shelf. Open hands a package to the
    desktop's opener (`open_path`: `/usr/bin/open` on macOS), never to an
@@ -86,21 +88,16 @@ tests run in the full checks' macOS job.
   and counts, the lens's reach, a name being written, a rename's
   folders, a selection's or a view's weight, the printed listing's size,
   the timeline's bytes and an edited buffer's slash.
-- Until packages are typed (below), an application's type is said from
-  its extension ("APP file").
+- At first an application's type was said from its extension ("APP
+  file"): packages are typed since (amended below).
 - Linux and Windows are unchanged: no test is installed there.
 - Tests run on every system with a test standing for macOS's
   (`package::stand_in`: `app` and `rtfd`).
 
 ## Next
 
-To amend this, after it lands:
-
-- packages typed by the system ("Application" rather than "APP file";
-  Open With for an `.rtfd`);
-- searches, indexes, the cleaners and Usage stopping at packages, as the
-  lens does;
-- files dropped on an application opened with it.
+Open With for an `.rtfd` waits for Open With off Linux (Launch Services
+is not read: `docs/PORTING.md`).
 
 ## Rejected
 
@@ -118,3 +115,84 @@ To amend this, after it lands:
   listing, a server's too.
 - **Starting it only from a folder, browsing it elsewhere** (as #25 first
   proposed): an application found by a search opened as a folder.
+
+## Amendments
+
+**2026-12-01: walks stop at packages** (the user's call 6B on #25).
+What a walk below a root finds as it would a file, it does not enter: a
+package below the root is found itself, as the file it is shown as, and
+what it holds is not (`walks::Below::is_package`; an index's answer or a
+change inside one, `Below::package_above`, from `package::above`). It is
+no folder left out: never counted as one (`ListingEvent::LeftOut`), no
+hole in an index's coverage, and `excluded:yes`, which walks what the
+exclusions leave out, does not open it; a walk asked of a package (Show
+Package Contents, then a search) walks what it holds. So do the search
+(its walk, the names indexes' answers and holes, the changes it
+follows), the harvest of the indexes (what a plan moves into one, or a
+folder renamed into one, let go of), the cleaners (met as an entry they
+do not judge, so a folder holding one is not empty), tags' counts and
+index (its own tags read), and the timeline (dated as a file). Usage
+draws it as one block of all it holds, nothing drawn inside it nor lent
+(`Node::drawn_as_folder`); its bytes and files are all it holds. Copies,
+moves, the trash, Count and sizes go through it, as before. The walks'
+fingerprint says whether the system has packages, so what was counted
+where they were entered is counted again, and nothing is on Linux or
+Windows.
+
+**2026-12-01: packages typed by the system** (the user's calls 5A: 1A,
+2A, 3A, 4A, 5A).
+
+1. **How an entry is typed is one value**, `skwir_core::Typed`
+   (`Entry::typed`): what it is whatever its name, a package by its
+   name, or a file by its name. What types an entry after a lock is let
+   go carries it: a selection's types (`App::selected_typed`,
+   `targets_typed`), a drop, a menu's `kind:`, the player's queue, quick
+   filters, custom actions, Find Similar. The platform types it
+   (`mime::of_typed`, `of_all` for many); a path held alone is stat-ed as
+   a listing would (`fs::typed_path`: a link as what it leads to). What
+   only a file can be (an archive to extract, a picture, a PDF) asks
+   `Typed::file`, which a package never answers. The pairs of a type name
+   and an inode type it replaces took a package for a file of its name:
+   a Keynote, Pages or Numbers document kept as a package was typed as
+   the zip it is as one file.
+2. **A package's type is the system's**: what it declares for the
+   extension among packages (`mime::package_type`, macOS's
+   `uttype::package_type`, asked once an extension), never the
+   database's, whose globs name files. Its words and kinds are the
+   system's: an application is a program ("Application"); a document
+   package is a document, as `uttype::KINDS` now reads
+   `public.composite-content` (which a PDF is too). A selection's package
+   is its type alone, none of what a file's implies
+   (`application/octet-stream`): nothing offered for any file's bytes
+   takes it.
+3. **A type the system declares without a MIME name** (an application)
+   is named by its identifier after `x-uti/` (`mime::UTI`:
+   `x-uti/com.apple.application-bundle`), a form no MIME type takes and
+   of no kind's top level, found again by the identifier; never said to
+   people, nor written for them (a custom action's types say its kind).
+4. **The search's `type:`, `kind:` and `mime:`** take a package for a
+   file, typed as the system types it: `type:file` holds, `type:dir` and
+   `kind:folder` do not, `kind:program` finds applications. Where the
+   system has packages, a names index is asked its folders for
+   `type:file`, and the term has the last word on what it names.
+
+Linux and Windows are unchanged: no package is typed there
+(`package_type` is `None`). Checked on Linux with the stand-in and the
+type a name gives; macOS's answers (`x-uti/com.apple.application-bundle`
+said "Application", a program; an `.rtfd` a document) by a test the
+full checks' macOS job runs.
+
+**2026-12-01: files dropped on an application open with it** (the
+user's call 8B). A package whose type is a program (`mime::is_application`,
+the system's type for it, so after the amendment above) takes a drop:
+what is dropped, from a pane or another program, is handed to it, never
+moved into it, and no menu asks (`Look::application`,
+`dnd::droppable_application`). The window runs the core command `open`
+with `entries` and `with`, the application's path, which the open-with
+plugin hands to the system's opener at once (`open::open_with_package`:
+`/usr/bin/open -a <app> <files…>`, on a worker in the files' lane), the
+application itself left out. A document package takes no drop, a file
+as shown; nothing goes into either. Elsewhere `with` says opening with a
+package is not available on that system: none is a package there.
+Checked on Linux: the opener's arguments, which names are applications
+(none there); `/usr/bin/open -a` compiled only.

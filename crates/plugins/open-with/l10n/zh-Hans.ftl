@@ -118,6 +118,9 @@ open_with_none_opens = 没有应用可打开{ $kind ->
 open_with_not_a_file = { $name }不是普通文件：Skwir 不会打开它
 
 # draft
+open_with_not_a_program = { $name }不是你可以运行的程序
+
+# draft
 open_with_not_changed = 未更改默认应用：{ $error }
 
 # draft
@@ -141,6 +144,9 @@ open_with_now_opens = 现在用 { $app } 打开{ $kind ->
 
 # draft
 open_with_one_package = 请只选择一个包以显示其内容
+
+# draft
+open_with_one_program = 请选择一个要运行的程序
 
 # draft
 open_with_one_type_at_a_time = 一次只能为一种文件类型选择默认应用
@@ -202,6 +208,27 @@ open_with_recommended = 推荐
 
 # draft
 open_with_related = 相关
+
+# draft
+open_with_run = 运行
+
+# draft
+open_with_run_description = 在其所在文件夹中于后台运行所选的唯一程序（用户可以运行、且名称表明它是程序、脚本或 AppImage，或名称未说明类型的文件）：它输出的内容不会保留
+
+# draft
+open_with_run_failed = 无法运行 { $name }：{ $error }
+
+# draft
+open_with_run_in_terminal = 在终端中运行
+
+# draft
+open_with_run_in_terminal_description = 像“运行”一样运行所选的唯一程序，但在其所在文件夹的终端中运行；程序结束后，终端仍停留在用户的 shell 中
+
+# draft
+open_with_run_in_terminal_menu = 在终端中运行
+
+# draft
+open_with_run_menu = 运行
 
 # draft
 open_with_search_applications = 搜索应用

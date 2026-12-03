@@ -38,6 +38,7 @@ use parking_lot::{Condvar, Mutex};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{EntryId, EntryKind, FileId};
+use skwir_core::exclusions::Held;
 use skwir_core::fs::reach;
 use skwir_core::names::{Change, Journal, Mark, Since};
 use skwir_core::walks::{Below, LeftOut};
@@ -332,12 +333,15 @@ fn seeds_of(
         holding(&path, &mut seeds);
         seeds.push((path, true));
     }
-    // Each once, below the root, nothing the walk leaves out; one inside a
-    // folder read with what it holds read with it.
+    // Each once, below the root, nothing the walk leaves out nor a package
+    // or what one holds (ADR-158); one inside a folder read with what it
+    // holds read with it.
     seeds.retain(|(path, _)| {
         path.starts_with(root)
             && !below.leaves_out(path)
             && below.stops_above(path).is_none()
+            && !below.is_package(path)
+            && below.package_above(path).is_none()
             && !reach::is_point(path)
     });
     (nearest_kept(seeds), removed)
@@ -422,10 +426,13 @@ fn walk_with(
     }
     let mut learned = walk.learned.into_inner();
     // What the index knew in folders no longer there (not those left out
-    // below, which the walk did not read: asking costs a read for each).
+    // below, nor packages, which the walk did not read: asking costs a
+    // read for each).
     for (dir, paths) in walk.known.into_inner() {
         if !below.leaves_out(&dir)
             && below.stops_above(&dir).is_none()
+            && !below.is_package(&dir)
+            && below.package_above(&dir).is_none()
             && std::fs::symlink_metadata(&dir).is_err()
         {
             learned.extend(paths.into_iter().map(|p| (p, Vec::new())));
@@ -434,6 +441,11 @@ fn walk_with(
     index.learn(learned);
     let (found, cleared) = walk.caches.into_inner();
     if !found.is_empty() || !cleared.is_empty() {
+        tracing::debug!(
+            ?found,
+            ?cleared,
+            "tags: folders a count found left out by what they hold or a file beside, or no longer"
+        );
         index.mark_caches(found, &cleared);
     }
     let counted = Counted {
@@ -529,14 +541,14 @@ impl Walk<'_> {
             return inside;
         };
         let entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
-        let held: HashSet<OsString> = entries.iter().map(std::fs::DirEntry::file_name).collect();
+        let held = Held::of(entries.iter().map(std::fs::DirEntry::file_name));
         let (app, covered) = (self.app, self.covered);
         // A folder below the root holding a marker that says so (a signed
         // `CACHEDIR.TAG`, among its names) is not read, nor seen: once it
         // no longer says so, the next check reads it whole.
         let below = self.below;
         if dir != below.root() && below.probes() {
-            if below.marked_among(dir, |name| held.contains(name)) {
+            if below.marked_among(dir, &held) {
                 self.left_out.fetch_add(1, Ordering::Relaxed);
                 self.caches.lock().0.push(dir.to_owned());
                 return inside;
@@ -545,11 +557,6 @@ impl Walk<'_> {
                 self.caches.lock().1.push(dir.to_owned());
             }
         }
-        // Whether this folder holds a sibling a beside rule asks for.
-        let beside = |sibling: &skwir_core::exclusions::NameMatch| match sibling.exact() {
-            Some(name) => held.contains(name),
-            None => held.iter().any(|name| sibling.matches(name)),
-        };
         self.folders.fetch_add(1, Ordering::Relaxed);
         // Off Unix a folder is known by its path alone (ADR-035).
         let id = skwir_core::fs::stat::identity(dir, &meta).unwrap_or(FileId::new(0, 0));
@@ -612,7 +619,7 @@ impl Walk<'_> {
                 // what a pane taught it of what it holds is left out too.
                 if below.named(&path) {
                     self.left_out.fetch_add(1, Ordering::Relaxed);
-                } else if below.beside_among(&path, beside) {
+                } else if below.beside_among(&path, &held) {
                     self.left_out.fetch_add(1, Ordering::Relaxed);
                     self.caches.lock().0.push(path.clone());
                 } else if below.passes_over(
@@ -621,6 +628,9 @@ impl Walk<'_> {
                 ) {
                     // A snapshot (ADR-125, 14): a copy, not counted again.
                     self.left_out.fetch_add(1, Ordering::Relaxed);
+                } else if below.is_package(&path) {
+                    // A package is a file as shown (ADR-158): its own tags
+                    // read, never entered, no folder left out.
                 } else {
                     inside.push(path);
                 }
@@ -803,7 +813,11 @@ mod tests {
         .unwrap()
         .unwrap()
         .2;
-        assert_eq!(counted.read, 1, "built/z.o: {counted:?}");
+        // Where change times tell: a Mac's are not taken to (`trusted`),
+        // and every folder is read whole at each check.
+        if skwir_platform::filesystem::change_times_tell(&root) {
+            assert_eq!(counted.read, 1, "built/z.o: {counted:?}");
+        }
         assert!(!index.is_cache(&root.join("built")));
         assert_eq!(index.files_under(&root, None).len(), 5);
 
@@ -854,6 +868,16 @@ mod tests {
         // Nothing stored without a cache: the folders seen are handed back.
         let known: std::collections::HashSet<u64> = dirs.iter().copied().collect();
 
+        // What a check reads, where change times tell: a Mac's are not
+        // taken to (`trusted`), and every folder is read whole at each
+        // check, what it finds the same.
+        let tells = skwir_platform::filesystem::change_times_tell(&root);
+        let read = |counted: &super::Counted, expected: usize, what: &str| {
+            if tells {
+                assert_eq!(counted.read, expected, "{what}: {counted:?}");
+            }
+        };
+
         // Nothing changed since: nothing is read.
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
         let check = |index: &Arc<crate::index::TagIndex>| {
@@ -869,7 +893,7 @@ mod tests {
             .unwrap()
             .2
         };
-        assert_eq!(check(&index).read, 0);
+        read(&check(&index), 0, "nothing");
 
         // A folder moved in keeps its times: it is read whole. A file
         // removed is forgotten.
@@ -877,8 +901,7 @@ mod tests {
         tag(&tmp.path().join("outside/deep/d"), "deep");
         std::fs::rename(tmp.path().join("outside/deep"), root.join("deep")).unwrap();
         std::fs::remove_file(root.join("sub/c")).unwrap();
-        let counted = check(&index);
-        assert_eq!(counted.read, 1, "deep/d only: {counted:?}");
+        read(&check(&index), 1, "deep/d only");
         assert_eq!(tally(&index), owned(&[("deep", 1), ("work", 1)]));
 
         // A file tagged by another application after the count began is
@@ -897,7 +920,7 @@ mod tests {
         .unwrap()
         .unwrap()
         .2;
-        assert_eq!(counted.read, 2, "b, and deep/d, still a folder not seen");
+        read(&counted, 2, "b, and deep/d, still a folder not seen");
         assert_eq!(
             tally(&index),
             owned(&[("deep", 1), ("new", 1), ("work", 1)])

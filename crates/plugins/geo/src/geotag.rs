@@ -1172,7 +1172,7 @@ fn typed(
     app: &App,
     pane: Option<PaneId>,
     entries: Vec<skwir_core::op::EntryArg>,
-) -> anyhow::Result<Vec<(EntryRef, Option<std::ffi::OsString>)>> {
+) -> anyhow::Result<Vec<(EntryRef, skwir_core::Typed)>> {
     match app.targets_typed(pane, entries) {
         Err(error) if skwir_core::command::is_nothing_selected(&error) => Ok(Vec::new()),
         typed => typed,
@@ -1190,7 +1190,7 @@ fn geotag(
     anyhow::ensure!(
         typed
             .iter()
-            .filter_map(|(_, name)| name.as_deref())
+            .filter_map(|(_, typed)| typed.file())
             .any(|name| Format::of(Path::new(name)).is_some()),
         select_track()
     );
@@ -1522,8 +1522,9 @@ fn remove_location(app: &App, args: RemoveArgs) -> anyhow::Result<Outcome> {
     );
     let mut left = LeftOut::default();
     let mut steps = Vec::new();
-    for (r, name) in typed {
-        match name.and_then(|name| mime::by_name(&name)) {
+    for (r, typed) in typed {
+        // A file by its name: a folder, a pipe or a package is no picture.
+        match typed.file().and_then(mime::by_name) {
             Some(m) if mime::is_kind(&m, Kind::Image) && is_raw(&m) => left.raw += 1,
             Some(m) if mime::is_kind(&m, Kind::Image) => steps.push(SetPosition {
                 entry: r,

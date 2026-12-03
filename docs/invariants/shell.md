@@ -1097,6 +1097,28 @@ asks the direction.
   Tags…). A chip in a side column or
   on another place's card is no entry of the pane: a press there opens
   nothing.
+- **A text field's menu** (issue #26): every field is one
+  `input::TextInput`, so every field has it, the address, a dialog's, a
+  setting's, the palette's. A right press in it (in the selection, the
+  selection stays; elsewhere the caret goes there), the Menu key or
+  Shift+F10 asks the window for it (`input::AskMenu`, sent once the field
+  has the keyboard, carrying what the field can do now: the shell reads
+  nothing of the field), and the shell draws it as every menu
+  (`Shell::open_field_menu`): Undo, Redo; Cut, Copy, Paste, Delete;
+  Select all, each said only where it acts (`TextInput::edits`: a secret
+  is never cut or copied), with the keys that do it in the field beside
+  it, from the one table that binds them (`input::Edit::keys`). A row
+  runs `ui.field_edit`, which hands the field its keys' action once the
+  menu gave it the keyboard back: a row and its key never differ.
+  - **It closes back into its field**, however it closes, and a press
+    outside it only closes it: what the press lands on would take the
+    keyboard in the same frame, and gpui tells a field it lost the
+    keyboard only from one frame to the next. The menu's keyboard is a
+    handle the field made (`AskMenu::focus`), so the field knows it went
+    into its own menu. What acts on a field being left (the address's
+    text given back, a form's list folded, a setting saved) subscribes
+    through `TextInput::on_left`, never to the blur of its handle, which
+    its menu would end.
 
 ## Drag and drop
 
@@ -1132,6 +1154,12 @@ asks the direction.
   from the cursor's row: extracting across a split is a drop's row.
 - A drop on a place uses its location's verb (`Verbs::drop`). A drag
   carrying places is not asked about.
+- **A drop on an application** (a package whose type is a program,
+  ADR-158: `mime::is_application`, `Look::application`) opens what was
+  dropped with it, never moves it in, and asks nothing: the core command
+  `open` with `entries` and `with`, the application itself left out
+  (`dnd::droppable_application`). A document package takes no drop:
+  it is a file.
 - **A drag of files shows what it took** as the views draw it
   (`dragicon.rs`): the row pressed, else the selection's first, and as
   many more as `ui.drag_image` lays out (`dragicon::Layout`: a fan, the

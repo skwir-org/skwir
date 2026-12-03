@@ -759,7 +759,9 @@ impl Places {
                             journal = followed.as_ref().is_some_and(|f| f.journal.is_some()),
                             folders = counted.folders,
                             read = counted.read,
+                            left_out = counted.left_out,
                             ruled,
+                            root = %root.display(),
                             "tags: counted for a tag location"
                         );
                         if ruled {
@@ -992,6 +994,11 @@ impl Open {
     /// last time. Reads the index: on a worker.
     fn relist(&self) {
         let index = &self.places.index;
+        // Asked before the index is read: a relisting that read it before
+        // the count ended never says the listing complete with what it
+        // read, which the next one, the count's, completes (a Mac's run,
+        // 2026-12-03: complete without its places).
+        let counted = self.places.done(&self.root);
         let tagged = self.places.tagged(&self.address, &self.root);
         let drafts = self.places.drafts_of(&self.root);
         let contents = contents(&self.address, &tagged, &drafts);
@@ -1167,7 +1174,7 @@ impl Open {
         if !added.is_empty() {
             self.sink.send(ListingEvent::Added(added));
         }
-        if !sent.complete && self.places.done(&self.root) {
+        if !sent.complete && counted {
             sent.complete = true;
             self.sink.send(ListingEvent::Complete);
         }

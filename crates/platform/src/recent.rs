@@ -340,7 +340,8 @@ pub fn add(paths: &[PathBuf]) -> anyhow::Result<()> {
 }
 
 /// The type a bookmark of `path` says, as GTK's recent manager asks it of
-/// the file: what it is whatever its name (a folder, a pipe), else what a
+/// the file: what it is whatever its name (a folder, a pipe, a package),
+/// else what a
 /// link leads to, by its name and, where that does not settle it, its
 /// bytes; where nothing is there yet (a file about to be saved), the name
 /// it is saved under. `application/octet-stream` where none says. Reads
@@ -348,12 +349,13 @@ pub fn add(paths: &[PathBuf]) -> anyhow::Result<()> {
 fn type_of(path: &Path) -> String {
     let typed = match skwir_core::fs::stat::stat_path(path) {
         None => path.file_name().and_then(crate::mime::by_name),
-        Some(entry) => match entry.inode_type() {
-            Some(kind) => Some(crate::mime::Mime(kind.to_owned())),
-            None => entry.content(path).and_then(|content| {
+        Some(entry) => match entry.typed() {
+            skwir_core::Typed::Name(_) => entry.content(path).and_then(|content| {
                 let read = content.path;
                 crate::mime::identify(read.file_name()?, read.as_path())
             }),
+            // A folder, a pipe, a package: what it is, nothing read.
+            typed => crate::mime::of_typed(&typed),
         },
     };
     typed.map_or_else(|| UNKNOWN_TYPE.to_owned(), |mime| mime.0)

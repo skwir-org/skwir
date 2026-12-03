@@ -613,6 +613,13 @@ pub struct Shell {
     /// The wheel over the tab strip, counted in notches like the zoom's.
     pub tab_wheel: crate::reader_scroll::WheelTurn,
     pub column_widths: crate::views::list::PerColumn<f32>,
+    /// The columns view's one width, at 100 % (ADR-160): a divider dragged
+    /// sets it, remembered with the window's shape.
+    pub columns_width: f32,
+    /// The columns view's divider being dragged: its pane, and its column,
+    /// counted back from the folder shown's, which holds its start
+    /// (`strip::Strip::anchor`, ADR-160).
+    pub columns_resizing: Option<(PaneId, usize)>,
     /// Where the pointer and the size were as an edge's drag began, for an
     /// edge whose area grows by the pointer's travel (a list column's, a
     /// table preview's): the pointer where it pressed the edge
@@ -1050,6 +1057,8 @@ impl Shell {
             zoom_wheel: crate::reader_scroll::WheelTurn::default(),
             tab_wheel: crate::reader_scroll::WheelTurn::default(),
             column_widths: crate::views::list::default_widths(),
+            columns_width: crate::views::columns::COLUMN_W,
+            columns_resizing: None,
             edge_start: None,
             edge_pressed: 0.,
             preview: PreviewState::default(),
@@ -1323,6 +1332,9 @@ impl Shell {
                 self.column_widths[column.detail] = crate::views::list::clamp_width(*width);
             }
         }
+        if session.columns_width > 0. {
+            self.columns_width = crate::views::columns::clamp_width(session.columns_width);
+        }
         // Restored tabs bring their own splits. One made here starts even:
         // the remembered share is put back after it.
         if split
@@ -1453,14 +1465,12 @@ impl Shell {
         // The field let go of while typed in (a click elsewhere, Tab, F6):
         // what it shows stays, as Enter keeps it, and nothing waits to
         // show (`omnibox_left`). The window put behind another keeps it.
-        let left = {
-            let handle = gpui::Focusable::focus_handle(address.read(cx), cx);
-            cx.on_blur(&handle, window, move |this, window, cx| {
+        let left =
+            crate::input::TextInput::on_left(&address, window, cx, move |this, window, cx| {
                 if window.is_window_active() {
                     this.omnibox_left(id, cx);
                 }
-            })
-        };
+            });
         // Read the revision before the descriptors: a registration landing
         // between the two reads is then picked up by the next sync_views.
         let views_revision = self.app.registry.views.revision();
@@ -3797,6 +3807,11 @@ impl Shell {
     /// above Settings (a list's record, a password, ADR-086) is walked and
     /// answered by the keys pressed in it (`keyed`), and by them alone.
     fn takes_now(&self, name: &str, keyed: bool) -> bool {
+        // A field's own edit, from its menu, is the field's, in whatever
+        // dialog it is: it acts on the field that has the keyboard.
+        if name == "ui.field_edit" {
+            return true;
+        }
         if self.settings.is_some() {
             let asked_above = keyed
                 && (self.form.is_some()
@@ -4143,6 +4158,17 @@ impl Shell {
                 self.run_chooser(name, args, window, cx);
             }
             "type_end" => self.end_typed(cx),
+            // A row of a field's menu, the keyboard back in the field: its
+            // keys' action, as they would run it.
+            "field_edit" => {
+                let edit = args
+                    .get("edit")
+                    .cloned()
+                    .and_then(|edit| serde_json::from_value::<crate::input::Edit>(edit).ok());
+                if let Some(edit) = edit {
+                    window.dispatch_action(edit.action(), cx);
+                }
+            }
             "focus_address" => {
                 self.omnibox_begin(crate::omnibox::Begin::Path, None, window, cx);
             }
@@ -6124,6 +6150,8 @@ impl Render for Shell {
             })
             .capture_action(cx.listener(Self::capture_run_command))
             .on_action(cx.listener(Self::on_run_command))
+            // A text field asks for its menu, wherever it is in the window.
+            .on_action(cx.listener(Self::open_field_menu))
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, window, cx| {
                 this.peek_key_released(&event.keystroke.key, window, cx);
             }))
@@ -6290,6 +6318,8 @@ impl Shell {
             .key_context(keymap::ROOT)
             .capture_action(cx.listener(Self::capture_run_command))
             .on_action(cx.listener(Self::on_run_command))
+            // A text field asks for its menu, wherever it is in the window.
+            .on_action(cx.listener(Self::open_field_menu))
             .on_modifiers_changed(cx.listener(Self::on_modifiers))
             // A press is a sign of the user the harvest waits for (ADR-092).
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {

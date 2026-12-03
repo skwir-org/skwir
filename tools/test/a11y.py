@@ -70,6 +70,10 @@ class Window:
             LANG="en_GB.UTF-8",
             # The terminal's shell: a plain one, with nothing of the user's.
             SHELL="/bin/sh",
+            # Settings kept in memory: the accessibility bus keeps there
+            # that a screen reader listens (`IsEnabled`), which dconf, where
+            # a desktop keeps it, refuses on a runner that has none.
+            GSETTINGS_BACKEND="memory",
             DISPLAY=self.display,
             DBUS_SESSION_BUS_ADDRESS=self.bus,
             HOME=str(self.home),
@@ -111,7 +115,13 @@ class Window:
         os.environ.pop("AT_SPI_BUS_ADDRESS", None)
         Atspi.init()
         if not until(lambda: self.find_app() is not None, 60):
-            fail(f"the window never came on the bus; see {self.root / 'skwir.log'}")
+            # Said here: a runner's folders go with it.
+            said = {log: (self.root / log).read_text(errors="replace").strip()
+                    for log in ("skwir.log", "atspi.log", "registryd.log")
+                    if (self.root / log).exists()}
+            fail("the window never came on the bus; what was said:\n"
+                 + "\n".join(f"--- {log}\n{text[-3000:] or 'nothing'}"
+                              for log, text in said.items()))
 
     def start_display(self):
         """A display of its own, from :90 up, never one the desktop may use."""
@@ -140,10 +150,15 @@ class Window:
         registry, and the flag a screen reader raises when it starts."""
         socket = self.runtime / "bus"
         self.bus = f"unix:path={socket}"
-        self.spawn([f"{self.args.dbus}/bin/dbus-daemon", "--session", "--nofork",
-                    f"--address={self.bus}"], "dbus.log")
+        # Its own package's configuration: the default is the system's
+        # /etc/dbus-1/session.conf, which a CI runner has not.
+        self.spawn([f"{self.args.dbus}/bin/dbus-daemon",
+                    f"--config-file={self.args.dbus}/share/dbus-1/session.conf",
+                    "--nofork", f"--address={self.bus}"], "dbus.log")
         if not until(socket.exists, 10):
-            fail("the session bus did not start")
+            # What the daemon said: on a CI runner, the only word of why.
+            said = (self.root / "dbus.log").read_text(errors="replace").strip()
+            fail(f"the session bus did not start: {said[-2000:] or 'it said nothing'}")
         libexec = pathlib.Path(self.args.atspi) / "libexec"
         self.spawn([str(libexec / "at-spi-bus-launcher"), "--launch-immediately"], "atspi.log")
         session = Gio.DBusConnection.new_for_address_sync(

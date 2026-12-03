@@ -21,6 +21,7 @@
 
 use std::cell::RefCell;
 use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Whether a folder named with this extension (without its dot, ASCII
@@ -128,6 +129,19 @@ pub fn named(name: &OsStr) -> bool {
         .try_with(|answers| answers.borrow_mut().answer(lower, test))
         // A thread ending, its own already gone: asked again.
         .unwrap_or_else(|_| asked(test, lower))
+}
+
+/// The topmost package below `root` holding `path`, where a walk of `root`,
+/// which never enters one (`walks::Below`), would not find `path`. Neither
+/// is asked itself: a walk asked of a package walks what it holds, and a
+/// package is found itself. The names on the way alone are asked.
+pub fn above(root: &Path, path: &Path) -> Option<PathBuf> {
+    if !known() {
+        return None;
+    }
+    let folders = path.strip_prefix(root).ok()?.parent()?;
+    let at = folders.components().position(|c| named(c.as_os_str()))?;
+    Some(root.join(folders.components().take(at + 1).collect::<PathBuf>()))
 }
 
 /// For tests and the bench on any system: install a test standing for

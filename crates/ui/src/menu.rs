@@ -143,10 +143,16 @@ fn token_holds(token: &str, ctx: SelectionCtx, types: &SelectionTypes) -> bool {
     types.token(token).unwrap_or_else(|| ctx.holds(token))
 }
 
-/// Whether `when` says anything about the selection's types, which are
-/// worth working out only then.
+/// Whether `when` says anything about the selection's types (`kind:`,
+/// `has:`, `runs`), which are worth working out only then.
 pub fn asks_types(when: Option<&str>) -> bool {
-    when.is_some_and(|when| when.contains("kind:") || when.contains("has:"))
+    when.is_some_and(|when| {
+        when.contains("kind:")
+            || when.contains("has:")
+            || when
+                .split(|c: char| c.is_whitespace() || c == '|' || c == '!')
+                .any(|token| token == "runs")
+    })
 }
 
 pub struct MenuState {
@@ -201,6 +207,10 @@ pub struct MenuState {
     /// (the Folders pane, ADR-154, is never it). `None` for the others (a
     /// tab's, a place's), whose items name what they act on.
     pub pane: Option<skwir_core::workspace::PaneId>,
+    /// A text field's menu (`open_field_menu`): it closes back into the
+    /// field however it closes, so a press outside it only closes it,
+    /// and the field is never left for its own menu (`TextInput::on_left`).
+    field: bool,
 }
 
 /// Where a menu opened with the Menu key or Shift+F10 is drawn: under the
@@ -245,15 +255,18 @@ impl KeyboardAnchor {
 }
 
 impl MenuState {
-    /// Take the keyboard for a menu of `items` at `position`.
+    /// Take the keyboard for a menu of `items` at `position`, at `focus`
+    /// (a field's menu's, which the field made), else a place of its own.
     pub(crate) fn open(
         position: Point<Pixels>,
         items: Vec<MenuItem>,
+        focus: Option<gpui::FocusHandle>,
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Self {
         let back = FocusReturn::capture(window, cx);
-        let focus = cx.focus_handle();
+        let field = focus.is_some();
+        let focus = focus.unwrap_or_else(|| cx.focus_handle());
         window.focus(&focus, cx);
         // GPUI focuses the focusable element under a mouse-down after our
         // handler ran (the pane, here) unless the event is marked handled;
@@ -278,6 +291,7 @@ impl MenuState {
             scroll: ScrollHandle::new(),
             held: None,
             pane: None,
+            field,
         }
     }
 }
@@ -293,6 +307,14 @@ pub enum Row {
     /// value.
     Choice(usize),
 }
+
+/// Where a menu is drawn among deferred draws (popups, dialogs): over the
+/// window's parts and the popups hung from them.
+const MENU: usize = 2;
+/// Where a text field's menu is drawn: above every other deferred draw,
+/// since its field may stand in any of them (a dialog, the palette, the
+/// address's card, which opens as it is typed in).
+const FIELD_MENU: usize = usize::MAX;
 
 /// How long the pointer rests on a row before the submenu it opens opens,
 /// or the one it leaves closes: long enough to cross another row on the
@@ -772,13 +794,125 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<&mut MenuState> {
+        self.open_menu_at(position, items, None, window, cx)
+    }
+
+    /// `open_menu`, the keyboard at `focus` while it is open (a field's
+    /// menu's, which the field made: `open_field_menu`).
+    fn open_menu_at(
+        &mut self,
+        position: Point<Pixels>,
+        items: Vec<MenuItem>,
+        focus: Option<gpui::FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<&mut MenuState> {
         let items = self.items_run_here(items);
         if items.is_empty() {
             return None;
         }
-        self.menu = Some(MenuState::open(position, items, window, cx));
+        self.menu = Some(MenuState::open(position, items, focus, window, cx));
         cx.notify();
         self.menu.as_mut()
+    }
+
+    /// A text field's menu (`input::AskMenu`): what it can do to its text
+    /// now, each row saying its keys and running `ui.field_edit`, which
+    /// hands the field its keys' action once the menu gave it the
+    /// keyboard back. Opened by the keyboard, its first row is ready.
+    pub fn open_field_menu(
+        &mut self,
+        ask: &crate::input::AskMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::input::Edit;
+        let row = |edit: Edit| {
+            let (order, title, icon) = match edit {
+                Edit::Undo => (
+                    0,
+                    words!(
+                        menu_field_undo = "Undo",
+                        note = "An item of a text field's menu: take back the last change of its text."
+                    ),
+                    "revert",
+                ),
+                Edit::Redo => (
+                    1,
+                    words!(
+                        menu_field_redo = "Redo",
+                        note = "An item of a text field's menu: make again the change of its text just taken back."
+                    ),
+                    "redo",
+                ),
+                Edit::Cut => (
+                    100,
+                    words!(
+                        menu_field_cut = "Cut",
+                        note = "An item of a text field's menu: copy the text selected and take it out."
+                    ),
+                    "cut",
+                ),
+                Edit::Copy => (
+                    101,
+                    words!(
+                        menu_field_copy = "Copy",
+                        note = "An item of a text field's menu: copy the text selected."
+                    ),
+                    "copy",
+                ),
+                Edit::Paste => (
+                    102,
+                    words!(
+                        menu_field_paste = "Paste",
+                        note = "An item of a text field's menu: put the clipboard's text where the caret is."
+                    ),
+                    "paste",
+                ),
+                Edit::Delete => (
+                    103,
+                    words!(
+                        menu_field_delete = "Delete",
+                        note = "An item of a text field's menu: take out the text selected."
+                    ),
+                    "close",
+                ),
+                Edit::SelectAll => (
+                    200,
+                    words!(
+                        menu_field_select_all = "Select all",
+                        note = "An item of a text field's menu: select all its text."
+                    ),
+                    "check",
+                ),
+            };
+            let args = serde_json::json!({ "edit": edit });
+            MenuItem::new(
+                "field",
+                title,
+                icon,
+                order,
+                skwir_core::command::Invocation::with_args("ui.field_edit", &args),
+            )
+        };
+        let items: Vec<MenuItem> = ask.edits.iter().copied().map(row).collect();
+        let keys: Vec<Option<String>> = ask
+            .edits
+            .iter()
+            .map(|edit| Some(crate::keymap::display_keys(edit.keys())))
+            .collect();
+        let Some(menu) = self.open_menu_at(ask.at, items, Some(ask.focus.clone()), window, cx)
+        else {
+            return;
+        };
+        // Every row is run here (a window's own command), so the rows and
+        // their keys stay in step.
+        if menu.items.len() == keys.len() {
+            menu.keys = keys;
+        }
+        if ask.keyboard {
+            menu.highlighted = Some(0);
+        }
     }
 
     /// The context menu's items for the selection: the registered items
@@ -1918,14 +2052,22 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         // A press on the submenu beside it is no press outside the menu.
         .on_mouse_down_out(
             cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                if this
-                    .menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.in_sub(event.position))
-                {
+                let Some(menu) = this.menu.as_ref() else {
+                    return;
+                };
+                if menu.in_sub(event.position) {
                     return;
                 }
+                // A field's menu gives the keyboard back to the field, and
+                // the press does nothing else: what it lands on would take
+                // the keyboard in this frame, and the field would never be
+                // told it was left (`TextInput::on_left`).
+                let field = menu.field;
                 this.close_context_menu(window, cx);
+                if field {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
             }),
         );
     // The rows scroll inside the panel's padding, so the first and the
@@ -1947,15 +2089,16 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         rows = rows.child(row_element(shell, menu, row, at, &theme, cx));
     }
     let panel = panel.child(rows).into_any_element();
+    let priority = if menu.field { FIELD_MENU } else { MENU };
     let panel = if let Some(anchor) = &menu.keyboard {
         let anchors = [anchor.row.clone(), anchor.area.clone()];
         if anchor.host.above() {
-            PopoverAnchor::popup_first_above(&anchors, 2, panel)
+            PopoverAnchor::popup_first_above(&anchors, priority, panel)
         } else {
-            PopoverAnchor::popup_first(&anchors, 2, panel)
+            PopoverAnchor::popup_first(&anchors, priority, panel)
         }
     } else {
-        PopoverAnchor::popup_at(menu.position, 2, panel)
+        PopoverAnchor::popup_at(menu.position, priority, panel)
     };
     let Some(name) = menu.open.clone() else {
         return Some(panel);
@@ -2481,8 +2624,6 @@ fn choice_element(
 #[cfg(test)]
 mod tests {
     use skwir_core::words::Words;
-    #[cfg(target_os = "linux")]
-    use std::ffi::OsStr;
 
     use skwir_core::command::Invocation;
     use skwir_core::registry::{MenuItem, MenuSource};
@@ -2496,11 +2637,17 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn types(entries: &[(&str, bool)]) -> SelectionTypes {
-        SelectionTypes::of(
-            entries
-                .iter()
-                .map(|(name, dir)| (OsStr::new(*name), dir.then_some("inode/directory"))),
-        )
+        let typed: Vec<skwir_core::Typed> = entries
+            .iter()
+            .map(|(name, dir)| {
+                if *dir {
+                    skwir_core::Typed::Inode("inode/directory")
+                } else {
+                    skwir_core::Typed::Name((*name).into())
+                }
+            })
+            .collect();
+        SelectionTypes::of(&typed)
     }
 
     #[test]

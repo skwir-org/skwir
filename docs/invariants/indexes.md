@@ -70,6 +70,10 @@ text field and its readers, the index and fulltext plugins; not yet
 - A private folder is never entered, never read, never indexed, never
   named to a helper: `Scope::enters` asks `Privacy` before a folder, on a
   worker.
+- A package (ADR-158), a file as shown with nothing to read as one, is
+  never entered and is no hole (`walks::Below::is_package`): what a plan
+  moves into one, or a folder renamed into one, is let go of
+  (`Harvest::observe`).
 - A remote is never read unasked (`docs/invariants/remote.md`); a
   removable volume is asked once per volume, and the answer kept by its
   UUID.

@@ -1541,6 +1541,7 @@ fn names_that_leave_the_directory_are_rejected() {
 
 #[cfg(unix)]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "APFS refuses a name that is not UTF-8")]
 fn a_name_that_is_not_utf8_survives_rename_undo_and_json() {
     use std::os::unix::ffi::OsStringExt;
     let tmp = Scratch::new();

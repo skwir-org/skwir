@@ -1615,12 +1615,17 @@ From skwir-org/skwir#25 (a Mac's applications opened as folders). A
 folder the system shows as one file (an application, an `.rtfd`), known
 by the type macOS declares for its extension, is shown, typed and
 opened as a file (by the system's opener, wherever a file opens), and
-stays a folder on disk for sizes, counts, copies and walks; a trashed
-one is looked into, as a trashed folder; Show Package Contents shows
-what one holds. Worked out from the name when asked, never stored on the
-entry. Built on Linux with a test standing for macOS's; the macOS calls
-compiled only. Left: packages typed, walkers stopping at them, files
-dropped on an application opened with it (ADR-158, Next).
+stays a folder on disk for sizes, counts and copies; a trashed one is
+looked into, as a trashed folder; Show Package Contents shows what one
+holds. Worked out from the name when asked, never stored on the entry.
+Walks below a root find a package and never enter it (amended the same
+day): the search, the indexes' harvest, the cleaners, tags' counts and
+the timeline; Usage draws it as one block. Typed as the system declares
+it (`Typed`, carried where a type was a name and an inode type; an
+application `x-uti/com.apple.application-bundle`, "Application"), a file
+to the search's type terms; files dropped on an application open with
+it. Built on Linux with a test standing for macOS's; the macOS calls
+compiled only but the `UTType` tests, run on a Mac.
 
 ## What is left
 
@@ -1630,13 +1635,14 @@ may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
 **A package is shown and opened as one file** (ADR-158, built
-2026-12-01 on Linux with a test standing for macOS's). Left: packages
-typed by the system (an application's type says "APP file", Open With
-lists nothing for an `.rtfd`); searches, the indexes, the cleaners and
-Usage stopping at packages, as the lens does; files dropped on an
-application opened with it; every macOS call run on a Mac (the
-`UTType` test, `/usr/bin/open`, the system's icon of a package); opening
-a package by Open never run in a test (it starts the desktop's opener).
+2026-12-01 on Linux with a test standing for macOS's). Left: the new
+`UTType` test of packages' types (`package_type`: an application's
+identifier and words, an `.rtfd` a document) to run in the full checks'
+macOS job; the macOS calls but the `UTType` tests run on a Mac
+(`/usr/bin/open`, `open -a` for a drop on an application, the system's
+icon of a package; the first test passed in run 46730434290); opening a
+package by Open, or a drop on one, never run in a test (it starts the
+desktop's opener).
 
 **A folder keeps its own icon** (ADR-156, built 2026-11-29): Linux
 alone. Left: Windows' `desktop.ini` and Finder's custom icons (each
@@ -2069,6 +2075,253 @@ Wine says text/csv: to check, as it would reach users); the two DjVu
 tests fail on the runner with no word said (DjVuLibre absent, djvu-rs
 answering nothing); `a11y-check` finds no session bus there; the
 AppImage checks in Docker fail on bubblewrap (`Can't mount proc`).
+
+**The full workflow's second run** (2026-12-01, on #25's head, run
+46730434290; the native jobs now run every test, ad4d49d6). Nothing
+failed from #25. Fixed since (2026-12-02), to see on the runners at the
+next run:
+- **No type database for tests** where the machine had none: the
+  native jobs, and Linux's too (the dev shell keeps only its own data
+  folders, so the DjVu tests, which stopped `test-all`, typed nothing;
+  reproduced here with no database). The tests' setup script compiles
+  the vendored one where none is found; the Mac job installs Homebrew's
+  `shared-mime-info`, the Windows job MSYS2's.
+- **The tests' assumptions**: WebAssembly's target in the native jobs
+  (the modules' 7); git-worker's home folder on Windows (24); names
+  Windows refuses (`"`, 8); Linux's mount table and `/proc`; APFS
+  refusing names not UTF-8 (skipped there, said why); keys a Mac binds
+  (`secondary-`, `⌥`); `ui.icon_theme` asked where icon themes are;
+  `/var` reached through `/private/var`; a name too long for APFS too;
+  rclone's stand-in server on a socket gone; edit-as-buffer's stand-in
+  terminal skipped on a Mac (`open -a` takes no script); the registry's
+  name for PNG on Windows.
+- **A bug they found**: `ChildGuard::exited` took any answer of
+  `waitid` for an end, and a Mac probably answers when nothing changed:
+  every program watched there (`run_watching`) was taken for ended and
+  stopped. It now asks how the child changed.
+- **The jobs**: `test-all` runs every test in CI (`--no-fail-fast`);
+  the lint and window jobs run each check whatever the one before found
+  (`bench-check` was never reached); `a11y-check` says what the session
+  bus's daemon said; `notices-check` shows what differs; Ubuntu's
+  minimized container kept `/usr/share/doc` (the notices, the fonts'
+  licences) out of what dpkg installs; the AppImage containers mount
+  `/proc` for bubblewrap (`systempaths=unconfined`).
+
+**The third run** (2026-12-02, run 46779372434, on those fixes): the
+Ubuntu package and both AppImage containers pass; macOS 27 of 4,133
+failed (97 before), Windows 12 of 3,738 (96), Linux's every test ran,
+20 of 4,782. Fixed since, to see at the next run:
+- the tests' database compiled whole (its types' names: open-with's 7
+  and the type groups' said "PNG", the packages' carrying none);
+- `uttype::canonical` gave `x-uti/public.data` for
+  `application/octet-stream` (5A's change, found by the Mac job): every
+  type's lineage lost what any stream of bytes is, and the hex view was
+  offered for nothing; it gives MIME names alone again;
+- a spooled file held open (`O_PATH`) while held, so a file made under
+  its name once it went is never taken for it (ext4 gives its inode to
+  the next file: removed on the runner);
+- the bench's arriving items copied the tree's hidden marker where
+  ext4 lists it first (`arriving_placed_again` panicked);
+- `a11y-check`'s bus read `/etc/dbus-1/session.conf`, which the runner
+  has not: it names dbus's own;
+- `pdftotext` in the dev shell (the print worker's checks read their
+  PDFs back with lopdf without it, no CJK and another layout);
+- icon tests with a theme of their own; the terminal's tests type at
+  the prompt (typed before it, the output follows it on its line);
+  macOS's lowercase "application"; `/private/var` again (custom
+  actions); paths compared as paths on Windows (harvest); the contents
+  index's root without `\\?\`; the HTTP tiles' delay longer than a
+  TLS start; an `.ogg`'s bytes read the free desktops' way on Linux
+  alone (a Mac's and Windows' types say audio, first there).
+
+Left: **Usage's final breakdown depends on the order subfolders end**
+(a progressive root folds with partial counts, `replace_pending`, which
+no fold undoes: 8, 16 and 17 others on three machines); **the notices
+depend on the filesystem's order** (cargo-about offline takes the first
+MIT text it lists; merman's crates carry their own and their ported
+code's, dagre's and Cytoscape's, both owed: `about.toml` should name
+them); macOS's watches (Usage's 7 more, tags' counts, the remote's
+sources, skwird's drive questions), a large action widened (executor),
+a path reaching another machine (permissions, macOS and Windows), the
+Trash's printed listing, extended attributes kept by a copy, plocate's
+test, the remote plugin turned on again, a folder that does not answer
+in print (macOS and Windows); Windows' `op::made`, clashes, a login
+unit's command, an XMP sidecar, the contents index; the scheduler's
+held lane once under a full run's load here (passes alone).
+
+**The fourth run** (2026-12-02, run 46862985126, on those fixes): the
+Linux packages, the readers and the Mac's reveals pass; macOS 22 of
+4,132 failed (27 before), Windows 9 of 3,737 (12), Linux 4 of 4,782
+(20). Fixed since, to see at the next run:
+- **Windows' undo of a replace brought back the wrong file**: the shell
+  says not which Recycle Bin item a trashing made, so the undo took
+  what was trashed last from the path, which is what replaced it,
+  trashed by the same undo a moment before. The trashing now holds the
+  file open across the shell's move and names the item's record (`$I`)
+  where it went, as Linux's names its `.trashinfo` (`sys::trash_item`);
+- **Windows withheld a whole message naming a public path**: in
+  `cannot copy “C:\…\a”: it is taken`, the words after the quote
+  taken for a path (`a”: it is taken`) are a name Windows refuses, and
+  a marker that could not be looked up counted as there. A name the
+  system refuses names nothing (`permissions::names_nothing`; a name
+  too long, its test everywhere);
+- **a Mac's copy that keeps attributes failed on a file only read**:
+  APFS's clone keeps its attributes and mode, and writing them again
+  was refused; what the copy holds already, the same, is not written
+  again (`transfer_attributes`);
+- the print worker's fallback tests took `fc-match`'s nearest face for
+  `:lang=ja`, the runner's `DejaVu` Sans: they ask for a font holding
+  the characters (`fc-list :charset=`), skipped where none;
+- the print dialog's hung folders were in the machine's lane in their
+  test, where the newest job runs first and five hung ones held a
+  runner's two or three workers: in their server's lane, as
+  `fs::reach` gives a remote's (`asked_together` takes the lane);
+- tests: a time given to a file opened to write (Windows asks it,
+  `op::made`); a stand-in automount point resolved, as a mount table
+  says one (`RUNNER~1`, `/private/var`); the contents index's results
+  compared as paths; the systemd unit's words where units are made
+  (Unix: Windows' `PATH` finds Git's `mkdir`); an XMP sidecar's rule
+  asked anew after a coarse clock's tick (Windows' 15 ms); the tags
+  count's incremental reads asserted where change times tell (a Mac's
+  are not taken to, `trusted`, and every folder is read whole); the
+  Folders pane's restored tree waited for as drawn; the Trash's
+  printed listing not on macOS, whose trash is not listed yet;
+  `a11y-check` says the window's and the buses' logs when the window
+  never comes on the bus (the runner's are lost with it).
+
+Left: Usage's order and the notices, as above; **the benchmark's
+budgets on a runner** (the reference machine's: `flat100k.stream_complete`
+101.8 ms of 100, `images10k.stat_parallel` and the thumbnails' four on
+a shared runner), which a runner can only report; the accessibility
+check's window on the runner (its logs said next run); macOS's watches
+(Usage's 8, a tag's place, a name following its tags, the remote's
+sources, skwird's drive questions), a large action widened (executor),
+plocate's test (its one hit not listed).
+
+**The fifth run** (2026-12-02, run 46887013679, on those fixes): Windows'
+job passes whole (its clashes test: the undo restores the trashed item
+it made); Linux 1 failure of 4,782 (Usage's order); the Mac's job never
+ran (no runner of GitHub's for it: "not acquired… capacity
+constraints"), to run again. `a11y-check` said why at last: the window
+drew and never came on the accessibility bus, the bus launcher's dconf
+refusing what it keeps ("failed to commit changes to dconf"), so a
+screen reader's flag stayed down. Fixed since, to see at the next run:
+- the bench's budgets are reported in the full workflow, never failed
+  (`skwir-bench check --report`); `release-check` enforces them;
+- the notices name the Mermaid crates' and granit-parser's own texts
+  (`about.toml`'s `clarify`) and carry what the crates hold of others'
+  code (ADR-063 amended);
+- `a11y-check` keeps its programs' settings in memory
+  (`GSETTINGS_BACKEND`), and has a type database where no data folder
+  holds one (`tools/test/types.sh`, the tests' setup's, made a script
+  of its own): without one, the window's files have no kind to be
+  grouped by. Not reproduced here (this machine's launcher keeps the
+  flag itself, its settings' schema out of reach), passed as the runner
+  is (the dev shell's data folders alone) and as here.
+
+**The sixth run** (2026-12-02, run 46904021477, on those fixes): what
+the fifth left is seen fixed. `a11y-check` and the smoke pass, the bench
+says three metrics over their budgets and fails nothing, the notices are
+current, Windows' job passes whole. Linux 2 failures of 4,782: Usage's
+order, and the tests' trash pruned (`test_folders`), whose setup asked
+`tools/test/types.sh` from the test's own folder, where it names nothing
+(fixed since: both scripts find the tree by their own path). The Mac's
+job had no runner again (`macos-latest`, macOS 26 on arm64), while the
+reveals' job, on `macos-15`, had one both times.
+
+**The seventh run** (2026-12-02, run 46970195064, on those fixes): the
+Mac's job ran, 15 failures of 4,131 (22 in the fourth); Windows 1 of
+3,736; Linux Usage's order alone; lint `cargo deny` alone (pin-project-lite
+0.2.18 yanked that day). Fixed since, to see at the next run:
+- pin-project-lite 0.2.19, the one release after 0.2.6 not yanked;
+- the updates plugin's tests took the look its start catches up on for
+  the one they made (`Fixture::started`: the start's job ends first);
+- tests naming their temporary folder as made (a Mac's `/var/…`) where
+  what they test names it resolved (`/private/var/…`): Usage's seven
+  (one refusing every folder whose path held `private`) and plocate's (a
+  hit through a link is none a walk finds); skwird's two named their
+  drives under `/media`, where a Mac mounts none (`/Volumes`);
+- the executor's widened action renamed a name not ASCII, which a Mac
+  compares as any name of its folder (APFS takes each normalization as
+  one): an ASCII one, the rule a test of its own (`footprint`);
+- the remote's two sources tests let their setup's events pass before
+  expecting none: probably a Mac telling, once a watch begins, a change
+  made a moment before (not reproduced here);
+- a tag's place test says what the place lists where it is not what was
+  counted: the Mac's listed something else, unsaid.
+
+**The eighth run** (2026-12-03, run 47006842790, on those fixes): every
+fix above held on its system (the remote's sources too); Windows, lint,
+the readers, the window and the packages passed. The Mac failed 3 of
+4,132, Linux 1 of 4,783, Usage's order on both. The Mac's other two:
+- Usage watches a folder just before reading it: Linux refuses a watch
+  of a folder it cannot read, a Mac's FSEvents takes one by its path and
+  kept it after the read failed. A folder not read now gives its watch
+  back on every system (`Scanner::read`), and the test also runs with a
+  watcher that takes any path;
+- a tag's place listed the crate's `target/debug/out`, which its count
+  leaves out (it marks a folder beside its tool's file as a cache's);
+  the search did not. No cause read here (Linux marks it): the test now
+  says, where it fails, the tags plugin's log, each count and what it
+  marked.
+
+**The ninth run** (2026-12-03, run 47015332191): Usage's unreadable folder
+held; Windows, lint, the readers, the window and the packages passed;
+Linux failed Usage's order alone. The Mac failed 6 of 4,132:
+- the tag's place: its count's log said it entered the crate's `target`
+  and marked `built` alone. A beside rule keeps its file's name as the
+  system compares names (`Cargo.toml` lowercased on a Mac and Windows);
+  the tags count and the timeline looked that up among the names their
+  walk read, as written. A folder's names read are now asked through
+  core alone (`exclusions::Held`, folded alike; markers too), the
+  lookup on disk the search makes unchanged. Under Wine, core's walks
+  test failed without it as the Mac's count did;
+- a shared runner's load and mounts: a first batch after 210 ms against
+  a bound of 200 (the bench's to measure, `stream_first_batch_us`), and
+  the remote plugin showing a server's place once re-enabled where it
+  had none before (a Mac shows Nearby nowhere: its places follow the
+  mounts, which the test lets change already);
+- **a rename on a Mac seen as a name gone and another come** (two tests:
+  a folder renamed outside left the lens for a moment, a file renamed by
+  a plan left the selection). Probably: FSEvents does not pair a
+  rename's two names (notify says so), and tells the first change at
+  once: its second half can come after the provider's 50 ms window,
+  where the names are paired by their file. Not fixed: how long a name gone is held for its
+  partner is a choice to make.
+
+**The tenth run** (2026-12-03, run 47023706582): the tag's place, the
+listing's first batch and the remote re-enabled passed on the Mac, and
+the renames there too, this time; Windows, lint, the window and every
+package passed. Linux failed Usage's order alone, the Mac Usage's order
+and a tag's place said complete without its places (a relisting begun
+before the count ended said so with what it read before). Fixed since,
+with the two designs chosen (2026-12-03):
+- **Usage's order**: exact shortlists. While a folder is counted, `keep`
+  lets go only of what `trim` can never keep, and `trim` asks whether a
+  folder is crowded enough once the folder's files are all counted, its
+  entries among its other items counted; the folder shown counts its
+  folders in name order (`views.md`);
+- a tag's place asks whether its count ended before it reads the index;
+- **a rename on a Mac**: a file gone under a name told renamed is looked
+  for by its number where it is now (`Dir::path_of`, `fsgetpath`), and
+  its new name read with the others, so the two pair; where the volume
+  cannot say (asked of the folder as its watch starts), a window holding
+  one name of a rename alone waits up to 250 ms for the other
+  (`RENAME_PARTNER`). Compiled for macOS and its tests there only: the
+  next run on a Mac is their first.
+
+**The eleventh run** (2026-12-03, run 47030929373, on those fixes):
+every job passed, the first whole run of the full workflow on all three
+systems: Linux's 4,785 tests, the Mac's 4,137 (the rename's lookup and
+its pairing among them, run for the first time), Windows' 3,739, lint,
+the window, the readers, the reveals and every package.
+
+Left of the full workflow: `macos-latest` going without a runner some
+days (`macos-15` had one each time). It stays: it is the current macOS,
+and the Mac's tests run in that job alone; a job left without a runner
+is run again alone (`gh run rerun <run> --failed`). The Nix cache step
+no longer looks for FlakeHub, where skwir keeps nothing
+(`use-flakehub: disabled`): it said so as an error in every job.
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
@@ -2608,6 +2861,36 @@ leads to one, with its link's mark; a folder's icon where the theme has
 none. Left: on macOS and Windows a user folder is drawn with the
 system's picture of it, by its path (`system_icons::for_name`),
 compiled only; the reporter has not tried it.
+
+**A field's menu, room beside the list, Run** (2026-12-03, issue #26,
+on the user's choices): every text field has a right-click menu (Undo,
+Redo; Cut, Copy, Paste, Delete; Select all), which closes back into its
+field (`docs/invariants/shell.md`); the list keeps a margin at each
+side of its rows that is the folder's background, where a band begins
+and a right press opens the folder's menu however full it is
+(`docs/invariants/views.md`); Run and Run in Terminal for one program
+the user may run (ADR-159); the columns view keeps the list's margins
+in every column, the folder shown's menu beside its column's rows and
+nothing beside another folder's. Left: Run on macOS compiled only; the
+reporter has not tried any of it.
+
+**The columns fill the pane at one width** (2026-12-03, ADR-160, the
+user's choice after #26): as many whole columns as fit, laid out in the
+strip's prepaint (`elements::strip`), the last taking the rest to the
+pane's edge (the folder shown's, with no folder under the cursor), the
+strip drawing the lines between columns, none at its edges; as many
+folders above listed as fit, three at least; a divider dragged sets the
+one width, remembered with the window's shape, a double click resetting
+it, the width at most what leaves a column on each side of the folder
+shown's, and Reset column widths in the palette; equal margins, the
+scroll bar in the end one, a divider 3 px into the start one; a band in
+every column, one in another folder going there with what it covered
+selected; a divider the right edge of the column before it, as
+Finder's (right widens, left narrows), the last column taking what is
+left (the strip held at its end and the first column taking it was
+tried and left the same day); tried mirrored (`ar-XB`), and heard
+(`just a11y-check`). Left: not compiled for Windows and macOS
+(`check-cross` not run; no code of one system).
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,

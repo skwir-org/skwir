@@ -94,6 +94,27 @@ const SIDEBAR_ZOOM: u32 = 16;
 /// The name never gets narrower than this, at 100 %; detail columns give
 /// way first.
 const NAME_MIN: f32 = 150.0;
+/// The room at each side of the rows, a pointer's target (issue #26):
+/// a press there is on no entry, however full the folder.
+const MARGIN: f32 = 12.0;
+
+/// The room beside the list's rows, at their start and at their end: the
+/// folder's background, where a band begins, a right press opens the
+/// folder's own menu (New Folder, Paste) and a drop lands in the folder,
+/// however full it is (issue #26). At their end it is past the scroll
+/// bar's gutter, which a long folder always holds. None in the Folders
+/// pane, the sidebar's tree, whose menu is a folder's and whose rows have
+/// no band. The rows, their headings, the heading pinned over them and
+/// the header's columns stand inside it; the band knows it
+/// (`marquee::Source::Rows`). The columns view's columns keep its start,
+/// and at their end their scroll bar's gutter alone.
+pub(crate) fn margins(shell: &Shell) -> (f32, f32) {
+    if shell.is_folders(shell.pane) {
+        (0., 0.)
+    } else {
+        (MARGIN, MARGIN + crate::elements::scrollbar::GUTTER)
+    }
+}
 /// The tree's disclosure triangle, and how far each level is indented: a
 /// child's triangle stands under its parent's icon.
 const DISCLOSURE: f32 = 12.0;
@@ -564,9 +585,12 @@ impl Shell {
         )
     }
 
-    /// `ui.columns_reset`: back to the widths the view ships with.
+    /// `ui.columns_reset`: back to the widths the views ship with, the
+    /// list's detail columns' and the Columns view's (ADR-160): a way back
+    /// that needs no divider.
     pub fn reset_column_widths(&mut self, cx: &mut Context<Self>) {
         self.column_widths = default_widths();
+        self.columns_width = crate::views::columns::COLUMN_W;
         self.remember_session();
         cx.notify();
     }
@@ -1601,7 +1625,16 @@ fn header_cell(
     }
 }
 
-fn header(shell: &Shell, theme: &Theme, tree: bool, cx: &mut Context<Shell>) -> Div {
+/// The header over the rows, its columns over theirs, as far from the
+/// pane's sides as the rows are (`beside`, `margins`); its line under it
+/// across the pane.
+fn header(
+    shell: &Shell,
+    theme: &Theme,
+    tree: bool,
+    beside: (f32, f32),
+    cx: &mut Context<Shell>,
+) -> Div {
     let icon = icon_px(shell.row_zoom);
     let scale = files_scale(theme);
     let height = scale.f(ROW_HEIGHT);
@@ -1643,11 +1676,8 @@ fn header(shell: &Shell, theme: &Theme, tree: bool, cx: &mut Context<Shell>) -> 
         // One line, all it holds (a row of fixed height).
         .whitespace_nowrap()
         .w_full()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_2()
+        .pad_start(px(beside.0))
+        .pad_end(px(beside.1))
         .text_small()
         .text_color(theme.text_muted)
         .border_b_1()
@@ -1660,8 +1690,17 @@ fn header(shell: &Shell, theme: &Theme, tree: bool, cx: &mut Context<Shell>) -> 
                 this.open_column_menu(ev.position, window, cx);
             }),
         )
-        .when(!tree, |d| d.child(div().w(px(icon)).flex_none()))
-        .child(line)
+        .child(
+            div()
+                .size_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .when(!tree, |d| d.child(div().w(px(icon)).flex_none()))
+                .child(line),
+        )
 }
 
 /// The keys of a view of rows (the list, the tree, the columns' last):
@@ -1724,6 +1763,7 @@ impl PaneView for ListView {
         let tree = self.tree;
         let height = row_height(shell.row_zoom, files_scale(&theme));
         let icon_px = u16::try_from(shell.row_zoom).unwrap_or(u16::MAX);
+        let beside = margins(shell);
         if (height - self.height).abs() > f32::EPSILON {
             // Zoomed, or the text resized: the row at the top stays at the
             // top, as far into it.
@@ -1834,6 +1874,8 @@ impl PaneView for ListView {
             }),
         )
         .track_scroll(&self.scroll)
+        .pad_start(px(beside.0))
+        .pad_end(px(beside.1))
         .when(rows.grouped(), |list| {
             list.with_decoration(groups::Pinned {
                 rows: rows.clone(),
@@ -1851,10 +1893,15 @@ impl PaneView for ListView {
         let marquee = crate::elements::marquee::Marquee {
             pane,
             shell: cx.weak_entity(),
-            source: crate::elements::marquee::Source::Rows { height, rows },
+            source: crate::elements::marquee::Source::Rows {
+                height,
+                rows,
+                beside,
+            },
             count: entries,
             scroll: self.scroll.0.borrow().base_handle.clone(),
             drag: shell.marquee.clone(),
+            elsewhere: None,
         };
         div()
             .size_full()
@@ -1862,7 +1909,7 @@ impl PaneView for ListView {
             .flex_col()
             // The Folders pane has no header: its names alone (ADR-154, 6).
             .when(!shell.is_folders(pane), |d| {
-                d.child(header(shell, &theme, tree, cx))
+                d.child(header(shell, &theme, tree, beside, cx))
             })
             .child(
                 div()

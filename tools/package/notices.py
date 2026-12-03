@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """The third-party notices each package ships: every crate its programs
 link, under the licence it is used under, with that licence's text as the
-crate carries it (its copyright lines included). The MIT, BSD, ISC and
-Zlib licences ask for their notices in a program's distribution.
+crate carries it (its copyright lines included), then the notices and
+licences a crate carries of code it took from elsewhere (`borrowed`:
+merman's of Mermaid and dagre, crossbeam's of Go). The MIT, BSD, ISC and
+Zlib licences ask for their notices in a program's distribution. A crate
+carrying several texts of one licence has its own named in about.toml
+(`clarify`): cargo-about would take one in the order the filesystem lists
+them.
 
     tools/package/notices.py            # into tools/package/notices/<package>/THIRD-PARTY-NOTICES
     tools/package/notices.py --check    # fail if those are not what the crates say now
@@ -36,6 +41,7 @@ pins, which tools/package/skwird.py carries beside it as they are
 (amended 2026-11-27). None is made here.
 """
 
+import difflib
 import functools
 import json
 import pathlib
@@ -146,20 +152,81 @@ def carried():
     return out
 
 
-def katex_fonts():
-    """KaTeX's fonts, which ratex-katex-fonts carries into the math helper
-    (ADR-129): under the SIL Open Font License, not the crate's own MIT, as
-    the notice beside them says; both are the crate's version's."""
+@functools.cache
+def folders():
+    """Where each crate of Cargo.lock is, by `name version`."""
     run = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked", "--offline"],
         cwd=ROOT, capture_output=True, text=True, check=True,
     )
-    crate = next(p for p in json.loads(run.stdout)["packages"] if p["name"] == "ratex-katex-fonts")
-    fonts = pathlib.Path(crate["manifest_path"]).parent / "fonts"
+    return {f'{p["name"]} {p["version"]}': pathlib.Path(p["manifest_path"]).parent
+            for p in json.loads(run.stdout)["packages"]}
+
+
+# What a crate carries for code it took from elsewhere, beside its own
+# licence, which cargo-about reads alone: files of these names at its top,
+# and every file in folders of these names. A file of a `LICENSES` folder
+# named as REUSE names one (`MIT.txt`) is the crate's own licence, left
+# out; a crate's own texts kept elsewhere (granit-parser's `.licenses`)
+# are about.toml's to name (`clarify`).
+BORROWED_FILES = ("THIRD_PARTY", "THIRD-PARTY", "THIRDPARTY", "LICENSE-THIRD-PARTY", "NOTICE")
+BORROWED_FOLDERS = ("THIRD_PARTY_LICENSES", "LICENSE-THIRD-PARTY", "LICENSES")
+REUSE_OWN = {"MIT.txt", "Apache-2.0.txt", "MIT", "Apache-2.0"}
+
+
+def borrowed_files(folder):
+    """The files `folder`, a crate's, carries for others' code: sorted,
+    relative to it."""
+    found = []
+    for entry in folder.iterdir():
+        if entry.is_file() and entry.name.upper().startswith(BORROWED_FILES):
+            found.append(entry)
+        elif entry.is_dir() and entry.name in BORROWED_FOLDERS:
+            found += [f for f in entry.rglob("*") if f.is_file()
+                      and not (entry.name == "LICENSES" and f.name in REUSE_OWN)]
+    return sorted(f.relative_to(folder) for f in found)
+
+
+def borrowed(crates):
+    """The notices `crates` carry for code they took from elsewhere
+    (merman's of Mermaid, dagre and Cytoscape, crossbeam's of Go,
+    subsetter's of ttf-parser): `crates` maps `name version` to the
+    licence texts printed for it already, which are not repeated. Each
+    text once, with every crate and file that carries it."""
+    texts = {}
+    for crate in sorted(crates):
+        folder = folders().get(crate)
+        if folder is None:
+            continue
+        for path in borrowed_files(folder):
+            raw = (folder / path).read_bytes().decode("utf-8", errors="replace")
+            text = raw.replace("\r\n", "\n").replace("\r", "\n").strip()
+            if text and text not in crates[crate]:
+                texts.setdefault(text, []).append(f"{crate}: {path.as_posix()}")
+    if not texts:
+        return []
+    rule = "-" * 72
+    out = [rule, "What the crates carry of code taken from elsewhere", "",
+           *textwrap.wrap("Beside its own licence above, a crate may carry the notices "
+                          "and licences of code it took from elsewhere (translated, "
+                          "copied, generated): each follows, once, after the crates and "
+                          "files that carry it.", 72, break_on_hyphens=False), ""]
+    for text, where in sorted(texts.items(), key=lambda kv: kv[1]):
+        out += [rule, *where, "", text, ""]
+    return out
+
+
+def katex_fonts():
+    """KaTeX's fonts, which ratex-katex-fonts carries into the math helper
+    (ADR-129): under the SIL Open Font License, not the crate's own MIT, as
+    the notice beside them says; both are the crate's version's."""
+    crate, folder = next((c, f) for c, f in folders().items()
+                         if c.split()[0] == "ratex-katex-fonts")
+    fonts = folder / "fonts"
     rule = "-" * 72
     return [rule, "SIL Open Font License 1.1 (OFL-1.1)", "",
             *textwrap.wrap(f"Used by: KaTeX's fonts (KaTeX_*.ttf), carried by "
-                           f"ratex-katex-fonts {crate['version']}", 72, break_on_hyphens=False), "",
+                           f"{crate}", 72, break_on_hyphens=False), "",
             (fonts / "FONT_NOTICE.txt").read_text().rstrip("\n"), "",
             (fonts / "OFL.txt").read_text().rstrip("\n"), ""]
 
@@ -196,11 +263,15 @@ def notices(package, programs, target):
         "",
     ]
     rule = "-" * 72
+    linked = {}
     for (ident, name, text), crates in sorted(merged.items(), key=lambda kv: (kv[0][0], sorted(kv[1]))):
         used = sorted(crates - ours)
         if not used:
             continue
+        for crate in used:
+            linked.setdefault(crate, set()).add(text)
         out += [rule, f"{name} ({ident})", "", "Used by: " + ", ".join(used), "", text, ""]
+    out += borrowed(linked)
     if "skwir" in programs:
         out += carried()
     if "skwir-math-worker" in programs:
@@ -222,6 +293,13 @@ def main():
         stale = [p for p, text in made.items()
                  if p not in kept or (OUT / p).read_bytes() != text.encode()]
         if stale or kept - made.keys():
+            # What differs, a few lines of each: where the crates were read
+            # elsewhere (a CI runner), the only word of why.
+            for p in sorted(stale):
+                before = (OUT / p).read_text().splitlines() if p in kept else []
+                diff = list(difflib.unified_diff(before, made[p].splitlines(),
+                                                 f"kept/{p}", f"now/{p}", lineterm="", n=1))
+                print("\n".join(diff[:60]), file=sys.stderr)
             listed = ", ".join(str(p) for p in sorted([*stale, *(kept - made.keys())]))
             sys.exit(f"The notices in {OUT.relative_to(ROOT)} are not the crates' now "
                      f"({listed}): run `just notices`")

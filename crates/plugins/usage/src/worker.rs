@@ -13,7 +13,7 @@
 //! alias re-resolves the request instead of falling back to polling.
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -479,6 +479,19 @@ impl Monitor<'_> {
             }
         }
     }
+
+    /// `path` covered by no scan: its kernel watch is let go unless a
+    /// symlink above a request still needs it (`Use::alias`).
+    fn forget(&mut self, path: &Path) {
+        let Some(r) = self.registrations.get_mut(path) else {
+            return;
+        };
+        r.scan = false;
+        if r.alias == 0 {
+            self.registrations.remove(path);
+            let _ = self.watcher.unwatch(path);
+        }
+    }
 }
 
 /// Newer visible requests preempt a running scan at its checkpoints.
@@ -520,20 +533,35 @@ struct Scanner<'a> {
 /// Only the visible level and the branch being counted are retained. Partial
 /// nodes never enter Cache; descendants still cache only completed breakdowns.
 struct Progress {
+    /// The entries counted (`keep`), and what the folder holds so far.
     tree: Node,
+    /// The folders listed and not counted yet, each by its name, its entry
+    /// and when it changed: counted in name order, the next last. Weighing
+    /// nothing known yet, those a map could show are the next by name, so
+    /// a snapshot is made of those alone, however many wait.
+    pending: Vec<(OsString, EntryId, i64)>,
     branch: Option<Node>,
 }
 impl Progress {
     fn snapshot(&self) -> Node {
         let mut tree = self.tree.clone();
         tree.incomplete = true;
+        let shown = self.pending.len().min(MAX_CHILDREN);
+        for (name, id, modified) in self.pending.iter().rev().take(shown) {
+            tree.children
+                .push(not_counted(&self.tree.path, name, *id, *modified));
+        }
+        // The others among the other items, not counted.
+        let waiting = (self.pending.len() - shown) as u64;
+        tree.other_count += waiting;
+        tree.other_incomplete += waiting;
         if let Some(branch) = &self.branch {
             // Read only: merging would copy the root's links every snapshot.
             add_totals(&mut tree, branch);
             let (size, alloc) = self.tree.links.overlap(&branch.links);
             tree.size -= size;
             tree.alloc -= alloc;
-            replace_pending(&mut tree, branch.clone());
+            tree.children.push(as_row(branch.clone()));
         }
         // Shown, never cached: the links stay with the tree being counted.
         tree.shared = self.tree.links.shared();
@@ -541,6 +569,27 @@ impl Progress {
         trim(&mut tree);
         tree
     }
+}
+
+/// A folder of `root` listed and not counted yet, as its listing found it.
+fn not_counted(root: &Path, name: &OsStr, id: EntryId, modified: i64) -> Node {
+    Node {
+        id: Some(id),
+        path: root.join(name),
+        name: name.to_string_lossy().into_owned(),
+        is_dir: true,
+        incomplete: true,
+        modified,
+        ..Node::default()
+    }
+}
+
+/// An entry as a row of its folder: its links were added to the folder's,
+/// and what it holds is its own breakdown's.
+fn as_row(mut child: Node) -> Node {
+    child.links = Arc::default();
+    child.children.clear();
+    child
 }
 
 impl Links {
@@ -647,22 +696,6 @@ fn reclaim_whole(node: &mut Node) {
     }
 }
 
-fn replace_pending(tree: &mut Node, mut child: Node) {
-    // Its links were added to the tree's; a row needs none.
-    child.links = Arc::default();
-    if let Some(index) = tree.children.iter().position(|n| n.path == child.path) {
-        tree.children.swap_remove(index);
-    } else {
-        // Pending children have no known bytes. They may be in the bounded
-        // aggregate rather than individually displayed.
-        tree.other_count = tree.other_count.saturating_sub(1);
-        tree.other_incomplete = tree.other_incomplete.saturating_sub(1);
-    }
-    child.children.clear();
-    tree.children.push(child);
-    trim(tree);
-}
-
 /// The file `metadata` is of: what a file of several links is counted
 /// once by.
 fn file_of(metadata: &std::fs::Metadata) -> FileId {
@@ -762,6 +795,26 @@ impl<'a> Scanner<'a> {
         Ok(covered)
     }
 
+    /// The entries of `path`, watched just before ([`watch`](Self::watch)).
+    /// A folder that cannot be read is covered by no scan: its watch is
+    /// given back, where the system took one (a Mac watches a path it
+    /// cannot read; Linux refuses the watch). Below the request's folder,
+    /// its parent's watch tells when it can be read.
+    fn read(
+        &mut self,
+        path: &Path,
+    ) -> anyhow::Result<impl Iterator<Item = std::io::Result<std::fs::DirEntry>> + use<'a>> {
+        let request: &'a Request = self.request;
+        let read = entries(path, &request.cancel);
+        if let Err(error) = &read
+            && error.is::<std::io::Error>()
+            && let Some(monitor) = self.monitor.as_mut()
+        {
+            monitor.forget(path);
+        }
+        read
+    }
+
     /// Between entries: cancellation, preemption by newer requests, delayed progress.
     fn checkpoint(&mut self, now: Instant) -> anyhow::Result<()> {
         self.ensure()?;
@@ -827,8 +880,8 @@ impl<'a> Scanner<'a> {
         if let Some(node) = self.indexed_root()? {
             return Ok(node);
         }
-        let subdirectories = self.list_root()?;
-        self.scan_children(subdirectories)?;
+        self.list_root()?;
+        self.scan_children()?;
         self.ensure()?;
         let mut node = self.preview.take().expect("root preview").tree;
         trim(&mut node);
@@ -1001,8 +1054,8 @@ impl<'a> Scanner<'a> {
 
     /// One pass over the root: files and unknown folders are visible before
     /// any subtree is descended. Only the names of subdirectories on the
-    /// root's device are retained for the descent.
-    fn list_root(&mut self) -> anyhow::Result<Vec<(OsString, EntryId, i64)>> {
+    /// root's device are retained for the descent (`Progress::pending`).
+    fn list_root(&mut self) -> anyhow::Result<()> {
         if !cfg!(unix) {
             return Err(skwir_core::system::not_yet_words(words!(
                 usage_not_yet = "Disk usage is not available on { $system } yet",
@@ -1042,12 +1095,13 @@ impl<'a> Scanner<'a> {
                 reclaim: self.places.of(path),
                 ..Node::default()
             },
+            pending: Vec::new(),
             branch: None,
         });
         self.root_modified = meta::modified(&metadata);
         let root = file_of(&metadata);
         let mut subdirectories = Vec::new();
-        let entries = entries(path, &self.request.cancel)?;
+        let entries = self.read(path)?;
         if !covered {
             self.unmonitored += 1;
         }
@@ -1060,13 +1114,6 @@ impl<'a> Scanner<'a> {
             };
             match entry_node(&entry, root, self.dev, &mut self.types) {
                 Ok((child, descend)) => {
-                    if descend {
-                        subdirectories.push((
-                            entry.file_name(),
-                            child.id.expect("stat-ed"),
-                            child.modified,
-                        ));
-                    }
                     let tags = !child.is_dir
                         && child.name == marks::CACHEDIR_TAG
                         && marks::tags_a_cache(&child.path);
@@ -1076,9 +1123,14 @@ impl<'a> Scanner<'a> {
                     }
                     add_contents(tree, &child);
                     tree.dirs += u64::from(child.is_dir);
-                    tree.children.push(child);
-                    if tree.children.len() > MAX_CHILDREN * 2 {
-                        trim(tree);
+                    if descend {
+                        subdirectories.push((
+                            entry.file_name(),
+                            child.id.expect("stat-ed"),
+                            child.modified,
+                        ));
+                    } else {
+                        keep(tree, child);
                     }
                 }
                 Err(_) => self.errors += 1,
@@ -1088,26 +1140,29 @@ impl<'a> Scanner<'a> {
                 self.checkpoint(Instant::now())?;
             }
         }
+        // Counted in name order, the next last: as `trim` orders folders
+        // that weigh nothing known.
+        subdirectories.sort_by(|(a, ..), (b, ..)| {
+            b.to_string_lossy()
+                .cmp(&a.to_string_lossy())
+                .then_with(|| b.cmp(a))
+        });
+        self.preview.as_mut().expect("root preview").pending = subdirectories;
         // The visible level is complete: show it before the progress delay.
         self.publish(false);
-        Ok(subdirectories)
+        Ok(())
     }
 
-    fn scan_children(
-        &mut self,
-        subdirectories: Vec<(OsString, EntryId, i64)>,
-    ) -> anyhow::Result<()> {
-        for (name, id, modified) in subdirectories {
+    /// Count the folders `list_root` left pending, one after the other.
+    fn scan_children(&mut self) -> anyhow::Result<()> {
+        loop {
             self.ensure()?;
-            let pending = Node {
-                path: self.path.join(&name),
-                name: name.to_string_lossy().into_owned(),
-                is_dir: true,
-                incomplete: true,
-                modified,
-                ..Node::default()
+            let preview = self.preview.as_mut().expect("root preview");
+            let Some((name, id, modified)) = preview.pending.pop() else {
+                return Ok(());
             };
-            self.preview.as_mut().expect("root preview").branch = Some(pending.clone());
+            let pending = not_counted(self.path, &name, id, modified);
+            preview.branch = Some(pending.clone());
             let child = match self.directory(&pending.path, 1, id, modified) {
                 Ok(child) => child,
                 Err(_) if self.interrupted() => anyhow::bail!("Scan interrupted"),
@@ -1119,10 +1174,9 @@ impl<'a> Scanner<'a> {
             let preview = self.preview.as_mut().expect("root preview");
             preview.branch = None;
             add_contents(&mut preview.tree, &child);
-            replace_pending(&mut preview.tree, child);
+            keep(&mut preview.tree, as_row(child));
             self.progress(Instant::now());
         }
-        Ok(())
     }
 
     /// `id` and `modified` come from the parent's stat: each entry is
@@ -1169,7 +1223,7 @@ impl<'a> Scanner<'a> {
             ..Node::default()
         };
         self.checkpoint(Instant::now())?;
-        let entries = entries(path, &self.request.cancel)?;
+        let entries = self.read(path)?;
         if !covered {
             self.unmonitored += 1;
         }
@@ -1246,11 +1300,8 @@ impl<'a> Scanner<'a> {
             // Its links were added to the folder's; a row needs none.
             child.children.clear();
             child.links = Arc::default();
-            node.children.push(child);
-            // Keep transient memory bounded even in directories with millions of entries.
-            if node.children.len() > MAX_CHILDREN * 2 {
-                trim(&mut node);
-            }
+            // Bounded even in a folder of millions of entries.
+            keep(&mut node, child);
             self.entries += 1;
             if self.entries.is_multiple_of(256) {
                 self.checkpoint(Instant::now())?;
@@ -1268,28 +1319,72 @@ impl<'a> Scanner<'a> {
         Ok(node)
     }
 }
+/// The entries of a folder, heaviest first (by name, then path, where
+/// they weigh the same): the order `trim` keeps them by.
+fn by_weight(a: &Node, b: &Node) -> std::cmp::Ordering {
+    b.alloc
+        .cmp(&a.alloc)
+        .then_with(|| a.name.cmp(&b.name))
+        .then_with(|| a.path.cmp(&b.path))
+}
+
+/// The folders holding the most files first, then `by_weight`: the order
+/// `trim` keeps crowded folders by. A file holds none here.
+fn by_files(a: &Node, b: &Node) -> std::cmp::Ordering {
+    let crowd = |n: &Node| if n.is_dir { n.files } else { 0 };
+    crowd(b).cmp(&crowd(a)).then_with(|| by_weight(a, b))
+}
+
 /// Keep the `MAX_CHILDREN` heaviest entries, and among the rest up to
 /// `MAX_CROWDED` folders holding the most files, each at least a
 /// `MAX_CHILDREN`th of the folder's (a map sized by files draws them
-/// large); the others join the folder's other items.
+/// large); the others join the folder's other items. Applied to a whole
+/// folder (what joined its other items while it was counted, `keep`,
+/// counted among its entries), its files counted: a folder counted
+/// shows the same whatever order its entries came in.
 fn trim(node: &mut Node) {
-    let order = |a: &Node, b: &Node| b.alloc.cmp(&a.alloc).then_with(|| a.name.cmp(&b.name));
-    node.children.sort_by(order);
-    if node.children.len() > MAX_CHILDREN + MAX_CROWDED {
-        let mut rest = node.children.split_off(MAX_CHILDREN);
-        rest.sort_by_key(|c| Reverse(if c.is_dir { c.files } else { 0 }));
-        let least = node.files.max(1);
-        let crowded = rest
-            .iter()
-            .take(MAX_CROWDED)
-            .take_while(|c| c.is_dir && c.files.saturating_mul(MAX_CHILDREN as u64) >= least)
-            .count();
-        for child in rest.split_off(crowded) {
-            fold(node, &child);
-        }
-        node.children.append(&mut rest);
-        node.children.sort_by(order);
+    node.children.sort_by(by_weight);
+    let entries = node.children.len() as u64 + node.other_count;
+    if entries <= (MAX_CHILDREN + MAX_CROWDED) as u64 || node.children.len() <= MAX_CHILDREN {
+        return;
     }
+    let mut rest = node.children.split_off(MAX_CHILDREN);
+    rest.sort_by(by_files);
+    let least = node.files.max(1);
+    let crowded = rest
+        .iter()
+        .take(MAX_CROWDED)
+        .take_while(|c| c.is_dir && c.files.saturating_mul(MAX_CHILDREN as u64) >= least)
+        .count();
+    for child in rest.split_off(crowded) {
+        fold(node, &child);
+    }
+    node.children.append(&mut rest);
+    node.children.sort_by(by_weight);
+}
+
+/// One more entry of a folder being counted. Memory stays bounded however
+/// many it holds: past a few times what `trim` keeps, what it can never
+/// keep joins the folder's other items at once. That is an entry outside
+/// the `MAX_CHILDREN` heaviest and outside the `MAX_CROWDED` folders
+/// holding the most files among the rest: each list only gets harder to
+/// enter as entries come, so it would be outside them at the end too.
+/// Whether a folder kept is crowded enough is `trim`'s to say, once the
+/// folder's files are all counted: asked while they were not, a few
+/// files counted made any folder look crowded (the full workflow, 1 to
+/// 17 other items for one folder by the order its folders ended).
+fn keep(node: &mut Node, child: Node) {
+    node.children.push(child);
+    if node.children.len() <= 2 * (MAX_CHILDREN + MAX_CROWDED) {
+        return;
+    }
+    node.children.sort_by(by_weight);
+    let mut rest = node.children.split_off(MAX_CHILDREN);
+    rest.sort_by(by_files);
+    for child in rest.split_off(MAX_CROWDED) {
+        fold(node, &child);
+    }
+    node.children.append(&mut rest);
 }
 
 /// `child` joins `node`'s other items.
@@ -2312,7 +2407,7 @@ mod tests {
     /// pane's selection is found among its rows: each of a file's names.
     #[test]
     fn its_entries_are_the_listings_each_name_of_a_file_its_own() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let dir = tmp.path().join("linked");
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), b"one file").unwrap();
@@ -2513,6 +2608,28 @@ mod tests {
         }
     }
 
+    /// A temporary folder, named as the worker names what it counts:
+    /// resolved (`Request`s are scanned by canonical path). A Mac's
+    /// temporary folders are under `/var`, a link to `/private/var`: a
+    /// request through it watches the link as an alias, and the system tells
+    /// a change by the resolved path.
+    struct Temp {
+        _dir: tempfile::TempDir,
+        path: PathBuf,
+    }
+
+    impl Temp {
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    fn temp() -> Temp {
+        let dir = tempfile::tempdir().unwrap();
+        let path = skwir_core::os_path::canonical(dir.path()).unwrap();
+        Temp { _dir: dir, path }
+    }
+
     fn shared() -> Arc<Shared> {
         Arc::new(Shared {
             statuses: Mutex::default(),
@@ -2623,7 +2740,8 @@ mod tests {
         unwatched: Arc<AtomicUsize>,
         /// Registration calls beyond this many report an exhausted budget.
         budget: Option<usize>,
-        /// Registrations of paths containing this fail as unwatchable.
+        /// Registrations of a folder of this name fail as unwatchable (by
+        /// its own name: a Mac's temporary folders are under `/private`).
         refuse: Option<&'static str>,
     }
     struct RecordingWatcher(Recording);
@@ -2633,11 +2751,7 @@ mod tests {
         }
         fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
             assert_eq!(mode, RecursiveMode::NonRecursive);
-            if self
-                .0
-                .refuse
-                .is_some_and(|needle| path.to_string_lossy().contains(needle))
-            {
+            if self.0.refuse.is_some_and(|name| path.ends_with(name)) {
                 return Err(notify::Error::path_not_found());
             }
             let n = self.0.watched.fetch_add(1, Ordering::SeqCst) + 1;
@@ -2673,7 +2787,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_entry_says_what_it_is_itself() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let folder = tmp.path().join("a folder");
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(tmp.path().join("notes.txt"), b"x").unwrap();
@@ -2700,7 +2814,7 @@ mod tests {
 
     #[test]
     fn navigation_interrupts_watch_setup_before_visiting_the_remaining_tree() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         for i in 0..12 {
             let dir = tmp.path().join(format!("Folder-{i}"));
             std::fs::create_dir(&dir).unwrap();
@@ -2745,7 +2859,7 @@ mod tests {
 
     #[test]
     fn refresh_progress_retains_finished_results_until_replacement_is_ready() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         std::fs::create_dir(tmp.path().join("child")).unwrap();
         let file = tmp.path().join("child/payload");
         std::fs::write(&file, b"old").unwrap();
@@ -2814,7 +2928,7 @@ mod tests {
 
     #[test]
     fn cold_roots_read_each_entry_once_and_show_the_visible_level_first() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let file = tmp.path().join("direct");
         std::fs::write(&file, b"old").unwrap();
         std::fs::create_dir(tmp.path().join("child")).unwrap();
@@ -2841,7 +2955,7 @@ mod tests {
 
     #[test]
     fn progressive_root_shows_files_before_subtrees_and_finishes_with_exact_totals() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         std::fs::write(tmp.path().join("summary.txt"), b"hello").unwrap();
         for index in 0..80 {
             let dir = tmp.path().join(format!("folder-{index:02}"));
@@ -2899,7 +3013,7 @@ mod tests {
 
     #[test]
     fn a_file_with_several_links_is_counted_once_where_they_meet() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let root = tmp.path();
         std::fs::create_dir_all(root.join("photos/nested")).unwrap();
         std::fs::create_dir(root.join("backup")).unwrap();
@@ -2962,8 +3076,8 @@ mod tests {
     #[test]
     fn a_folder_says_its_kinds_its_newest_change_and_the_room_it_gives_back() {
         use skwir_platform::mime::Kind;
-        let tmp = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let tmp = temp();
+        let root = tmp.path().to_path_buf();
         for dir in ["film/clips", "build/out", "not a cache", "Trash", "empty"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
@@ -3093,9 +3207,83 @@ mod tests {
         assert_eq!((node.other_count, node.other_files), (4, 10 + 11 + 12 + 13));
     }
 
+    /// A folder counted shows the same whatever order its entries came in:
+    /// what `trim` makes of them all at once, though `keep` let go of most
+    /// as they came, and a folder is crowded enough by all the folder's
+    /// files alone (the full workflow found 1 to 17 other items for one
+    /// folder, by the order its folders ended).
+    #[test]
+    fn a_folder_shows_the_same_whatever_order_its_entries_are_counted_in() {
+        // Heavy files, many weighing the same; light folders of few files
+        // to many, the most crowded among the rest; files weighing nothing.
+        let entries: Vec<Node> = (0..120u64)
+            .map(|i| Node {
+                files: 1,
+                ..row(&format!("/r/heavy {i:03}"), 1000 + i % 7, false)
+            })
+            .chain((0..120u64).map(|i| Node {
+                files: 1 + i,
+                ..row(&format!("/r/folder {i:03}"), i % 3, true)
+            }))
+            .chain((0..120u64).map(|i| Node {
+                files: 1,
+                ..row(&format!("/r/light {i:03}"), 0, false)
+            }))
+            .collect();
+        let shows = |node: &Node| {
+            (
+                node.children
+                    .iter()
+                    .map(|c| c.name.clone())
+                    .collect::<Vec<_>>(),
+                node.other_count,
+                node.other_alloc,
+                node.other_files,
+            )
+        };
+        let counted = |order: &[Node]| {
+            let mut node = breakdown("/r", Vec::new());
+            for child in order {
+                add_contents(&mut node, child);
+                keep(&mut node, child.clone());
+                assert!(node.children.len() <= 2 * (MAX_CHILDREN + MAX_CROWDED));
+            }
+            trim(&mut node);
+            shows(&node)
+        };
+        let at_once = {
+            let mut node = breakdown("/r", Vec::new());
+            for child in &entries {
+                add_contents(&mut node, child);
+            }
+            node.children.clone_from(&entries);
+            trim(&mut node);
+            shows(&node)
+        };
+        // The 64 heaviest files, and the three folders holding a 64th of
+        // the folder's 7,500 files.
+        assert_eq!(at_once.0.len(), MAX_CHILDREN + 3, "{at_once:?}");
+        assert_eq!(at_once.1, 360 - (MAX_CHILDREN as u64 + 3));
+        let mut order = entries.clone();
+        assert_eq!(counted(&order), at_once, "as made");
+        order.reverse();
+        assert_eq!(counted(&order), at_once, "the other way");
+        // Shuffled the same way every run.
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        for shuffle in 0..50 {
+            for at in (1..order.len()).rev() {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                order.swap(at, usize::try_from(seed % (at as u64 + 1)).unwrap());
+            }
+            assert_eq!(counted(&order), at_once, "shuffle {shuffle}");
+        }
+    }
+
     #[test]
     fn progressive_branch_counts_nested_and_cached_contents_once() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let child = tmp.path().join("child");
         std::fs::create_dir_all(child.join("nested")).unwrap();
         std::fs::write(child.join("direct"), b"one").unwrap();
@@ -3117,9 +3305,9 @@ mod tests {
             scan.preview = Some(Progress {
                 tree: Node {
                     dirs: 1,
-                    children: vec![pending.clone()],
                     ..Node::default()
                 },
+                pending: Vec::new(),
                 branch: Some(pending),
             });
             let result = scan.directory(&child, 1, id, 0).unwrap();
@@ -3134,7 +3322,7 @@ mod tests {
 
     #[test]
     fn cancelling_a_partial_scan_never_caches_the_unfinished_root() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         std::fs::create_dir(tmp.path().join("child")).unwrap();
         std::fs::write(tmp.path().join("child/payload"), b"data").unwrap();
         let request = request(0, tmp.path().into());
@@ -3169,7 +3357,7 @@ mod tests {
 
     #[test]
     fn updates_only_touch_intersecting_panes_and_due_fallbacks() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let left = tmp.path().join("left");
         let right = tmp.path().join("right");
         let fallback = tmp.path().join("fallback");
@@ -3326,7 +3514,7 @@ mod tests {
 
     #[test]
     fn unchanged_siblings_are_reused_in_trees_larger_than_the_cache() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let (dirs, subdirs) = (80, 60);
         tree(tmp.path(), dirs, subdirs);
         assert!(dirs * subdirs + dirs > MAX_DIRECTORIES);
@@ -3364,7 +3552,7 @@ mod tests {
 
     #[test]
     fn lost_batches_keep_revalidating_instead_of_trusting_old_coverage() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let file = tmp.path().join("file");
         std::fs::write(&file, b"a").unwrap();
         let request = request(0, tmp.path().into());
@@ -3450,7 +3638,7 @@ mod tests {
 
     #[test]
     fn attribute_events_keep_watches_and_reread_only_the_changed_chain() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         for side in ["left", "right"] {
             std::fs::create_dir_all(tmp.path().join(side).join("deep")).unwrap();
             std::fs::write(tmp.path().join(side).join("deep/file"), b"data").unwrap();
@@ -3512,7 +3700,7 @@ mod tests {
                 let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
             }
         }
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let root = tmp.path().join("root");
         std::fs::create_dir_all(root.join("ok")).unwrap();
         std::fs::write(root.join("ok/file"), b"data").unwrap();
@@ -3525,47 +3713,73 @@ mod tests {
             eprintln!("skipped: permissions are not enforced for this user");
             return;
         }
-        let Ok(watcher) = notify::RecommendedWatcher::new(|_| {}, notify::Config::default()) else {
-            eprintln!("skipped: no native watcher");
-            return;
-        };
-        let request = request(0, root.clone());
-        let shared = shared();
-        register_status(&shared, &request);
-        let mut worker = worker(
-            Arc::clone(&shared),
-            Some(Box::new(watcher) as Box<dyn Watcher>),
-        );
-        worker.admit(request);
-        let status = shared.statuses.lock()[&PaneId(0)].clone();
-        assert_eq!(status.size, 4);
-        assert!(!status.stale, "one unreadable folder is not a coverage gap");
-        assert!(status.tree.unwrap().incomplete);
-        assert!(
-            status
-                .error
-                .unwrap()
-                .english()
-                .starts_with("1 entry could not be read")
-        );
-        assert_eq!(worker.active[&PaneId(0)].coverage, Coverage::Full);
-        let registered = scan_registrations(&worker);
-        assert!(registered.contains(&root.join("ok")));
-        assert!(!registered.contains(&locked));
-        assert!(worker.cache.dirs.contains_key(&root.join("ok")));
-        // No filesystem change: no revalidation, however long the wait.
-        let revision = self::revision(&shared);
-        let started = Instant::now();
-        for k in 1..=3 {
-            worker.update(&HashSet::new(), started + REVALIDATE * 3 * k);
+        // The system's watcher, and one watching any path as a Mac's does,
+        // a folder it cannot read included, which Linux's refuses.
+        let any_path = Recording::default();
+        let mut watchers = vec![("one watching any path", recording(&any_path))];
+        match notify::RecommendedWatcher::new(|_| {}, notify::Config::default()) {
+            Ok(native) => watchers.push(("the system's", Box::new(native) as Box<dyn Watcher>)),
+            Err(_) => eprintln!("no native watcher here: the stand-in alone"),
         }
-        assert_eq!(self::revision(&shared), revision);
-        assert_eq!(shared.statuses.lock()[&PaneId(0)].scanned_dirs, 2);
+        for (watcher_is, watcher) in watchers {
+            let request = request(0, root.clone());
+            let shared = shared();
+            register_status(&shared, &request);
+            let mut worker = worker(Arc::clone(&shared), Some(watcher));
+            worker.admit(request);
+            let status = shared.statuses.lock()[&PaneId(0)].clone();
+            assert_eq!(status.size, 4, "{watcher_is}");
+            assert!(
+                !status.stale,
+                "{watcher_is}: one unreadable folder is not a coverage gap"
+            );
+            assert!(status.tree.unwrap().incomplete, "{watcher_is}");
+            assert!(
+                status
+                    .error
+                    .unwrap()
+                    .english()
+                    .starts_with("1 entry could not be read"),
+                "{watcher_is}"
+            );
+            assert_eq!(
+                worker.active[&PaneId(0)].coverage,
+                Coverage::Full,
+                "{watcher_is}"
+            );
+            let registered = scan_registrations(&worker);
+            assert!(registered.contains(&root.join("ok")), "{watcher_is}");
+            assert!(
+                !registered.contains(&locked),
+                "{watcher_is}: a folder not read is covered by no watch"
+            );
+            assert!(
+                worker.cache.dirs.contains_key(&root.join("ok")),
+                "{watcher_is}"
+            );
+            // No filesystem change: no revalidation, however long the wait.
+            let revision = self::revision(&shared);
+            let started = Instant::now();
+            for k in 1..=3 {
+                worker.update(&HashSet::new(), started + REVALIDATE * 3 * k);
+            }
+            assert_eq!(self::revision(&shared), revision, "{watcher_is}");
+            assert_eq!(
+                shared.statuses.lock()[&PaneId(0)].scanned_dirs,
+                2,
+                "{watcher_is}"
+            );
+        }
+        assert_eq!(
+            any_path.unwatched.load(Ordering::SeqCst),
+            1,
+            "the watch taken of the folder not read is given back"
+        );
     }
 
     #[test]
     fn exhausted_watch_budgets_release_registrations_and_back_off() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         tree(tmp.path(), 3, 2);
         let request = request(0, tmp.path().into());
         let shared = shared();
@@ -3606,7 +3820,7 @@ mod tests {
     /// and the worker wakes for them then.
     #[test]
     fn changes_that_keep_coming_wait_for_their_recount_to_rest() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let folder = tmp.path().join("l'été");
         std::fs::create_dir(&folder).unwrap();
         let request = request(0, tmp.path().into());
@@ -3676,7 +3890,7 @@ mod tests {
 
     #[test]
     fn new_requests_preempt_a_running_fallback_scan() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let slow = tmp.path().join("slow");
         std::fs::create_dir(&slow).unwrap();
         tree(&slow, 12, 1);
@@ -3715,7 +3929,7 @@ mod tests {
 
     #[test]
     fn aliases_are_monitored_through_their_parent_and_re_resolved() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let root = tmp.path().join("root");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("file"), b"original").unwrap();
@@ -3788,7 +4002,7 @@ mod tests {
 
     #[test]
     fn cancelled_requests_drop_their_status_but_not_a_newer_generation() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = temp();
         let shared = shared();
         let mut worker = worker(Arc::clone(&shared), None);
         let first = request(0, tmp.path().into());
@@ -4025,7 +4239,7 @@ mod tests {
     /// and the folder above it, outside the index; the stand-in index
     /// summing it; a window looked at, and a worker measuring.
     struct Indexing {
-        _tmp: tempfile::TempDir,
+        _tmp: Temp,
         _state: tempfile::TempDir,
         root: PathBuf,
         above: PathBuf,
@@ -4045,8 +4259,8 @@ mod tests {
         /// `cached/private` out, and says what the disk does not hold
         /// elsewhere, so what is read from where shows.
         fn new(recording: &Recording) -> Indexing {
-            let tmp = tempfile::tempdir().unwrap();
-            let above = std::fs::canonicalize(tmp.path()).unwrap();
+            let tmp = temp();
+            let above = tmp.path().to_path_buf();
             let root = above.join("measured");
             for dir in ["big/part", "kept out", "cached/inner", "cached/private"] {
                 std::fs::create_dir_all(root.join(dir)).unwrap();
@@ -4462,8 +4676,8 @@ mod tests {
     /// as before.
     #[test]
     fn without_an_index_the_disk_is_read() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let tmp = temp();
+        let root = tmp.path().to_path_buf();
         std::fs::write(root.join("file"), b"four").unwrap();
         let state = tempfile::tempdir().unwrap();
         let app =

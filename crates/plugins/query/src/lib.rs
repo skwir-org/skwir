@@ -3359,15 +3359,18 @@ mod tests {
         use skwir_core::location::RestsOn;
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let bin = tmp.path().join("bin");
+        // Named as plocate's database names a file, resolved: a hit
+        // through a link (a Mac's `/var`) is none the walk would find.
+        let base = skwir_core::os_path::canonical(tmp.path()).unwrap();
+        let bin = base.join("bin");
         std::fs::create_dir(&bin).unwrap();
-        let db = tmp.path().join("plocate db");
+        let db = base.join("plocate db");
         let updated = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_007);
         std::fs::File::create(&db)
             .unwrap()
             .set_modified(updated)
             .unwrap();
-        let hit = tmp.path().join("q3 report.txt");
+        let hit = base.join("q3 report.txt");
         std::fs::write(&hit, "x").unwrap();
         // Its help as plocate's says it, on standard output.
         let script = format!(
@@ -3387,7 +3390,7 @@ mod tests {
             std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
             std::env::remove_var("LOCATE_PATH");
         }
-        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let app = App::new(AppConfig::ephemeral(base.join("state"))).unwrap();
         app.plugins.add(Arc::new(QueryPlugin::default()), &app);
         let pane = app.workspace.read().active_id();
         let search = |root: &Path| {
@@ -3435,7 +3438,7 @@ mod tests {
         assert_eq!(answer["total"], 1);
         assert_eq!(answer["entries"][0]["path"], hit.to_str().unwrap());
 
-        let (rests_on, answer) = search(tmp.path());
+        let (rests_on, answer) = search(&base);
         assert_eq!(rests_on, None, "a walk is the files as they are");
         assert!(answer.get("as_of").is_none(), "{answer}");
         assert!(answer.get("index").is_none(), "{answer}");
@@ -3483,6 +3486,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "APFS refuses a name that is not UTF-8")]
     fn a_folder_whose_name_is_not_utf8_can_be_searched() {
         use std::os::unix::ffi::OsStrExt;
         let tmp = tempfile::tempdir().unwrap();

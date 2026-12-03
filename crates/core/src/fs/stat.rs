@@ -586,6 +586,24 @@ pub fn content_path(path: &Path) -> Option<Cow<'_, Path>> {
     meta.is_file().then_some(content)
 }
 
+/// How what is at `path` is typed (`Entry::typed`), for whoever holds a
+/// path rather than an entry: stat-ed as a listing stats it (a link by
+/// what it leads to, a folder or a pipe whatever its name, a package as
+/// one), by its name when nothing is there (a file about to be made).
+/// Reads the disk: on a worker.
+pub fn typed_path(path: &Path) -> crate::Typed {
+    stat_path(path).map_or_else(|| typed_by_name(path), |entry| entry.typed())
+}
+
+/// How `path` is typed where it is not read: by its name, as a file's.
+pub fn typed_by_name(path: &Path) -> crate::Typed {
+    crate::Typed::Name(
+        path.file_name()
+            .map(OsStr::to_os_string)
+            .unwrap_or_default(),
+    )
+}
+
 /// What a stat of an entry found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stated {

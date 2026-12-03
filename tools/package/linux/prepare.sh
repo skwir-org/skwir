@@ -19,6 +19,11 @@ rust() {
 # shellcheck disable=SC2046 # one argument per package named
 case "${1:-}" in
 debian | ubuntu)
+    # Ubuntu's container image keeps /usr/share/doc out of what dpkg
+    # installs (a minimized system), where a package's notices and its
+    # fonts' licences are: a user's Ubuntu keeps them, as `unminimize`
+    # makes it again.
+    rm -f /etc/dpkg/dpkg.cfg.d/excludes
     apt-get update -q
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $(cat "$here/build-deps.debian")
     rust

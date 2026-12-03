@@ -20,6 +20,10 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: DeterminateSystems/nix-installer-action@v23
       - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          # GitHub's cache alone: skwir keeps nothing on FlakeHub, where
+          # the step looked first and said so as an error in every job.
+          use-flakehub: disabled
       - name: Build and check in separate Ubuntu roots
         run: nix develop --command just package-appimage
       - uses: actions/upload-artifact@v7
@@ -47,8 +51,13 @@ jobs:
     container:
       image: ${{ matrix.image }}
       # The real app runs nested bubblewrap sandboxes in these disposable
-      # test containers; Docker's default profiles refuse their namespaces.
-      options: --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+      # test containers; Docker's default profiles refuse their namespaces,
+      # and the paths it masks in /proc (`/proc/kcore`…) make the kernel
+      # refuse the /proc a sandbox mounts ("Can't mount proc on /proc"):
+      # `systempaths=unconfined` leaves them unmasked.
+      options: >-
+        --cap-add SYS_ADMIN --security-opt seccomp=unconfined
+        --security-opt apparmor=unconfined --security-opt systempaths=unconfined
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

@@ -263,7 +263,12 @@ working in an area, also read that area's rules (see
   entry. Compare a stat with a row through `entry.file()`.
 - A rename is an entry renamed: the provider pairs the name that went
   with the one that came by their file and sends `ListingEvent::Renamed`;
-  the pane follows (`Listing::take_renamed`, `Selection::rekey`). A name
+  the pane follows (`Listing::take_renamed`, `Selection::rekey`). A Mac
+  tells the two names apart, the second maybe in a later window
+  (`watch::Changes::renamed`): a file gone under a name told renamed is
+  looked for by its number where it is now (`Dir::path_of`), and where
+  the volume cannot say, the window waits for the other name a moment
+  (`RENAME_PARTNER`). A name
   another file takes (a rename onto it, an editor saving) is its row
   still: the provider sends the old id renamed to the new. A folder shown
   that moves says so (`ListingEvent::Moved`), and the pane shows it where
@@ -314,15 +319,28 @@ working in an area, also read that area's rules (see
   a writer, and a device may act. `Entry::content` and `fs::content_path`
   are `None` for it (and for a link that leads nowhere), so no preview,
   thumbnail, field or plugin is asked to read it. Type an entry through
-  `mime::of_entry` (its `Entry::inode_type` first, then its type name).
+  `mime::of_entry`; what is typed after a lock is let go (a selection, a
+  column, a drop) carries `Entry::typed` (what it is whatever its name, a
+  package as one, a file by its name) to `mime::of_typed` or `of_all`, a
+  path held alone `fs::typed_path`, never its name and inode type apart,
+  which take a package for a file. What only a file can be (an archive,
+  a picture) asks `Typed::file`.
 - **Packages (ADR-158).** A folder the system shows as one file (a Mac's
   application, an `.rtfd`), or a link to one, is a package
-  (`Entry::is_package`): its kind stays `Directory`, and it is shown,
-  typed and opened as a file (`is_dir` false, `inode_type` and `content`
-  `None`, opened by the system's opener). What sizes, counts or walks
-  asks `Entry::is_folder_on_disk`; what is shown or opened asks `is_dir`.
+  (`Entry::is_package`): its kind stays `Directory`, and it is shown and
+  opened as a file (`is_dir` false, `content` `None`, opened by the
+  system's opener), typed as the system declares its extension among
+  packages (`Typed::Package`, `mime::package_type`: a Mac's application
+  is `x-uti/com.apple.application-bundle`, said "Application"), never as
+  a file of its name; the search's `type:` and `kind:` take it for a
+  file. What sizes, counts or walks asks `Entry::is_folder_on_disk`;
+  what is shown or opened asks `is_dir`.
   Which folders are packages is the system's answer for the type name's
   extension (`skwir_core::package`, installed by the binary), never a list.
+  A walk below a root finds a package and never enters it, and counts it
+  as no folder left out (`walks::Below::is_package`, `package_above` for
+  a path named without walking); a walk asked of one walks what it holds.
+  Files dropped on an application open with it (`open` with `with`).
 - Code that opens a file it was handed uses `file::open_regular` (core's
   `fs::file`, re-exported by the platform). A file another application
   keeps beside a file (a sidecar, a `.trashinfo`, a `._` file) is read
@@ -594,7 +612,8 @@ working in an area, also read that area's rules (see
   `ctrl-?` and `ctrl-+`; `ctrl-shift-?` parses and never fires.
 - `when` is a space-separated list of tokens that must all hold:
   `selection`, `single`, `dir`, `file`, `package` (a package, which
-  `file` holds of too, ADR-158), `empty`, `folder`, `search`,
+  `file` holds of too, ADR-158), `runs` (one program the user may run,
+  menus alone, ADR-159), `empty`, `folder`, `search`,
   `sweep`, `place`, `refs`, `drops`, `creates`, `restores`, `split` (the
   panes split), `filtered` (a folder filtered by name), `completes`,
   `labelling` (a preview's links labelled for keys), `reference` (a
@@ -801,6 +820,11 @@ just run [dir] / dist / flame [dir]   run the release build; build for packaging
   was trashed there more than a day ago is pruned at each run. On
   macOS and Windows skwir's folders and the trash are the system's, which
   these variables do not move (`docs/HELP-WANTED.md` says so to testers).
+  Where no data folder holds a type database (a CI runner, whose dev
+  shell keeps only its own folders; a Mac), it compiles the vendored one
+  once a release and puts it after the system's (`XDG_DATA_DIRS`): a
+  test asking a type has a database wherever it runs, the machine's
+  where it has one. Windows' CI job names MSYS2's.
   Each test has a process of its own there: in core's own tests, what
   changes what is process-wide (`locale`'s setters, the size units, the
   catalogs) refuses in a test sharing its process, as `cargo test` runs
@@ -831,9 +855,12 @@ just run [dir] / dist / flame [dir]   run the release build; build for packaging
   `skwir-bench gen` and git-ignored. `skwir-bench list|check --only
   <metric,…>` (`just bench-check --only …`) measures only the metrics
   named and generates only the trees they read; a metric without a
-  budget is reported, not failed. It does not check UI startup, frame
-  times or idle PSS: `just idle-pss` measures idle memory and the first
-  frame; frame times need the real-app checks below.
+  budget is reported, not failed, and `--report` fails none (the full
+  workflow's: a shared runner is not the reference machine whose
+  budgets they are; `release-check` enforces them). It does not check
+  UI startup, frame times or idle PSS: `just idle-pss` measures idle
+  memory and the first frame; frame times need the real-app checks
+  below.
 
 ## Verifying UI changes
 

@@ -107,7 +107,9 @@ pub(crate) fn walk(
             let path = folder.join(&listed.name);
             match listed.kind {
                 EntryKind::Directory => {
-                    if below.leaves_out(&path) || privacy.holds(&path) {
+                    // A package is a file as shown (ADR-158): met, never
+                    // entered.
+                    if below.leaves_out(&path) || below.is_package(&path) || privacy.holds(&path) {
                         visit(Met::Other { parent: index });
                     } else {
                         folders.push((path, Some(index), None));

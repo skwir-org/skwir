@@ -26,7 +26,7 @@ pub use hydrate::{
 };
 pub use newest::{Newest, Reading, Tickets};
 pub use path_provider::{PathProvider, wait_let_go};
-pub use stat::{Statter, content_path, stat_entry, stat_path};
+pub use stat::{Statter, content_path, stat_entry, stat_path, typed_by_name, typed_path};
 pub use watch::Settled;
 
 /// The setting of how sizes are counted ([`SizeUnits`]).

@@ -41,8 +41,11 @@ fn wait(app: &App, pane: PaneId, what: &str, done: impl Fn(&Pane) -> bool) {
 
 /// The names in the order the pane shows them, indented by depth.
 fn drawn(app: &App, pane: PaneId) -> Vec<String> {
-    let ws = app.workspace.read();
-    let p = ws.pane(pane).expect("pane");
+    drawn_in(app.workspace.read().pane(pane).expect("pane"))
+}
+
+/// [`drawn`], of the pane `p`.
+fn drawn_in(p: &Pane) -> Vec<String> {
     p.order()
         .iter()
         .map(|id| {
@@ -953,11 +956,11 @@ fn the_tree_put_away_remembers_what_it_had_open() {
     as_at_a_start(&app, window, pane);
     assert_eq!(drawn(&app, pane), ["Docs", "Home"]);
     app.restore_folders(window, asleep, Some(dir.path()), None, false);
-    wait(&app, pane, "a open again", |p| {
-        p.kept(&Location::from_path(dir.path().join("a")))
-            .is_some_and(Listing::is_complete)
+    // What is drawn, waited for: `a`'s listing, kept from before the
+    // fold, may be complete before Home opens again.
+    wait(&app, pane, "a open again under Home", |p| {
+        drawn_in(p) == ["Docs", "Home", "  a", "    x", "  b"]
     });
-    assert_eq!(drawn(&app, pane), ["Docs", "Home", "  a", "    x", "  b"]);
 }
 
 /// What was open under a place no longer shown (hidden, its section put

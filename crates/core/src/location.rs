@@ -1579,9 +1579,7 @@ impl SortKey {
             SortKey::Duration => differs(keys::DURATION),
             SortKey::Vcs => differs(keys::VCS),
             // What it is or leads to changed, so its type may have.
-            SortKey::Kind | SortKey::Type => {
-                old.inode_type() != new.inode_type() || old.type_name() != new.type_name()
-            }
+            SortKey::Kind | SortKey::Type => old.typed() != new.typed(),
         }
     }
 }

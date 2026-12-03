@@ -1255,8 +1255,12 @@ fn arriving_likes(
     let likes: Vec<Entry> = {
         let ws = app.workspace.read();
         let listing = &ws.pane(pane).expect("pane").listing;
+        // Shown ones alone: the tree's marker (`.skwir-bench-complete`) is
+        // hidden, and where a filesystem lists it among the first (ext4
+        // does) its copy would be one no pane shows.
         listing
             .iter()
+            .filter(|e| !e.is_hidden())
             .step_by(every)
             .take(count)
             .map(|e| {

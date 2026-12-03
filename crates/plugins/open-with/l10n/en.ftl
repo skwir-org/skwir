@@ -108,6 +108,9 @@ open_with_none_opens = No application opens { $kind ->
 # Said when a pipe, a socket or a device is opened: what would wait or act is never opened.
 open_with_not_a_file = { $name } is not a file: Skwir does not open it
 
+# Why Run did nothing: the file is not one the user may run (its mode), or its name says it is no program (a picture, a document). name: the file's name.
+open_with_not_a_program = { $name } is no program you may run
+
 open_with_not_changed = The default application was not changed: { $error }
 
 # An error: the application's desktop file ID (org.gnome.Loupe.desktop) is as it was given.
@@ -130,6 +133,9 @@ open_with_now_opens = { $app } now opens { $kind ->
 
 # An error an agent or a script reads: Show Package Contents was asked with no package, or several things, selected. A package is a folder macOS shows as one file (an application).
 open_with_one_package = select one package to show what it holds
+
+# Why Run did nothing: nothing, or more than one file, is selected.
+open_with_one_program = Select one program to run
 
 open_with_one_type_at_a_time = A default application is chosen for one type of file at a time
 
@@ -182,6 +188,23 @@ open_with_recommended = Recommended
 
 # A heading in the chooser of applications: those that open a type it is a kind of (plain text, for a C source).
 open_with_related = Related
+
+# A context menu item and a command: run the program selected (a program, a script, an AppImage), in its folder, in the background.
+open_with_run = Run
+
+open_with_run_description = Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), in its folder, in the background: what it writes goes nowhere
+
+# A program the user ran from its menu did not start. name: the file's name; error: why (not a program the system can start, no permission).
+open_with_run_failed = run { $name }: { $error }
+
+# A context menu item and a command: run the program selected in a terminal, which stays open once it ends.
+open_with_run_in_terminal = Run in Terminal
+
+open_with_run_in_terminal_description = Run the one program selected, as Run does, in a terminal in its folder, which stays open on the user's shell once it ends
+
+open_with_run_in_terminal_menu = Run in Terminal
+
+open_with_run_menu = Run
 
 # The chooser's field, before anything is typed in it.
 open_with_search_applications = Search applications

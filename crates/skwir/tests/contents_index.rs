@@ -5,7 +5,7 @@
 //! the walk's; a document's text found through its reader (ADR-091).
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,8 +13,9 @@ use skwir_core::app::{App, AppConfig};
 use skwir_core::command::{Invocation, Outcome};
 use skwir_core::coverage::Proof;
 
-/// What the pane's search of `expr` found, relative to `root`.
-fn search(app: &App, expr: &str, root: &Path) -> BTreeSet<String> {
+/// What the pane's search of `expr` found, relative to `root`: paths,
+/// compared as such, which Windows writes with its own separator.
+fn search(app: &App, expr: &str, root: &Path) -> BTreeSet<PathBuf> {
     let pane = app.workspace.read().active_id();
     app.dispatch(&Invocation::with_args(
         "query.search",
@@ -36,8 +37,7 @@ fn search(app: &App, expr: &str, root: &Path) -> BTreeSet<String> {
             Path::new(e["path"].as_str().unwrap())
                 .strip_prefix(root)
                 .unwrap()
-                .display()
-                .to_string()
+                .to_path_buf()
         })
         .collect()
 }
@@ -83,10 +83,16 @@ fn build(app: &App, root: &Path) {
 #[test]
 fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     let tmp = tempfile::tempdir().unwrap();
-    // The real path: the harvest records it as the index knows it.
-    let root = std::fs::canonicalize(tmp.path())
+    // The real path: the harvest records it as the index knows it, as
+    // skwir resolves one (no `\\?\` on Windows). Windows refuses `"` in a
+    // name: there typographic quotes.
+    let root = skwir_core::os_path::canonical(tmp.path())
         .unwrap()
-        .join("l'été \"documents\"");
+        .join(if cfg!(windows) {
+            "l'été “documents”"
+        } else {
+            "l'été \"documents\""
+        });
     let write = |rel: &str, text: &str| {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -147,6 +153,8 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     // A file changed outside Skwir is found once read again.
     write("sub/other.txt", "now a cooperative too");
     build(&app, &root);
-    assert!(search(&app, "content:cooperative depth:9", &root).contains("sub/other.txt"));
+    assert!(
+        search(&app, "content:cooperative depth:9", &root).contains(Path::new("sub/other.txt"))
+    );
     assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
 }

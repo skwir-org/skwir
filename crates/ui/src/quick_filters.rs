@@ -690,7 +690,7 @@ fn count(app: &App, ask: &Ask, cancel: &CancelToken) -> Counted {
                 .filter(|e| !(e.is_place() || ask.filtered && e.is_dir()))
                 .map(|e| Read {
                     tags: crate::tags::tags_of(e),
-                    typed: listed.then(|| (e.inode_type(), e.type_name().to_owned())),
+                    typed: listed.then(|| e.typed()),
                     modified: e
                         .metadata
                         .value(skwir_core::entry::keys::MODIFIED)
@@ -703,9 +703,9 @@ fn count(app: &App, ask: &Ask, cancel: &CancelToken) -> Counted {
                 tags: r.tags,
                 kinds: r
                     .typed
-                    .and_then(|(inode, name)| match inode {
-                        Some(inode) => Some(skwir_platform::mime::Mime(inode.to_owned())),
-                        None => types.of(&name),
+                    .and_then(|how| match how {
+                        skwir_core::Typed::Name(name) => types.of(&name),
+                        how => skwir_platform::mime::of_typed(&how),
                     })
                     .map(|m| skwir_platform::mime::kinds(&m))
                     .unwrap_or_default(),
@@ -754,7 +754,7 @@ fn alike(files: &[File]) -> Option<Alike> {
 /// What a count reads of a file under the lock: its type is told after.
 struct Read {
     tags: Vec<String>,
-    typed: Option<(Option<&'static str>, std::ffi::OsString)>,
+    typed: Option<skwir_core::Typed>,
     modified: Option<SystemTime>,
 }
 
