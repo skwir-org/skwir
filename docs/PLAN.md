@@ -2888,9 +2888,9 @@ every column, one in another folder going there with what it covered
 selected; a divider the right edge of the column before it, as
 Finder's (right widens, left narrows), the last column taking what is
 left (the strip held at its end and the first column taking it was
-tried and left the same day). Left: not tried in a window mirrored (right to left); not
-compiled for Windows and macOS (`check-cross` not run; no code of one
-system).
+tried and left the same day); tried mirrored (`ar-XB`), and heard
+(`just a11y-check`). Left: not compiled for Windows and macOS
+(`check-cross` not run; no code of one system).
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,

@@ -27089,3 +27089,13 @@ Built on the user's choices for the reporter's three suggestions
   left to 240 followed the pointer, and let go three above came into
   view at 203 each. Idle CPU 0-1 %. Rustfmt, clippy on skwir-ui, its
   tests (82), `keymap_titles`.
+- **Mirrored and heard**: in the right-to-left pseudo-language
+  (`LANGUAGE=ar-XB`, a debug build) on Xvfb, the first column whole at
+  the strip's right edge and the folder shown's reaching its left one,
+  each scroll bar on its column's left, lines between columns alone; a
+  column's divider (its left edge there) dragged left kept the column's
+  start (its right edge) and followed the pointer, the strip settling
+  when let go; a band from the folder shown's start margin (its right
+  side) selected the five rows it reached. `just a11y-check` on the
+  debug build: passed, 94 checks, "the columns say it in its folder's
+  list" among them.
