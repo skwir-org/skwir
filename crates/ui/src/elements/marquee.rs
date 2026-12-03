@@ -7,6 +7,12 @@
 //! this frame's), turns pointer positions into content coordinates, and asks
 //! pure geometry which entries a rectangle covers. The drag itself lives in the shell,
 //! anchored in content coordinates, so it survives re-renders and scrolling.
+//!
+//! A band may also be drawn over another folder than the pane's: a column
+//! of the columns view beside the folder shown (`Marquee::elsewhere`). It
+//! selects nothing while drawn, only shows what it covers there
+//! (`Elsewhere::chosen`); let go, the pane goes to that folder with them
+//! selected.
 
 use gpui::{
     App, Bounds, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
@@ -15,9 +21,10 @@ use gpui::{
 };
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use skwir_core::EntryId;
 use skwir_core::workspace::PaneId;
+use skwir_core::{EntryId, Location};
 
 use crate::elements::uniform_grid::UniformGridScrollHandle;
 use crate::elements::uniform_grid::math::Slots;
@@ -175,6 +182,19 @@ pub struct Drag {
     /// What the band has selected beside `kept`, as last sent; `None`
     /// before its first move.
     pub sent: Option<HashSet<EntryId>>,
+    /// Drawn over another folder than the pane's (a column beside the
+    /// folder shown): what it covers there, none of it selected yet.
+    pub elsewhere: Option<Elsewhere>,
+}
+
+/// A band over another folder than the pane's: the folder, its entries in
+/// the order its column shows them, and those the band covers now. Let go,
+/// the pane goes there with them selected (`Shell::marquee_end`).
+#[derive(Clone, Debug)]
+pub struct Elsewhere {
+    pub at: Location,
+    pub ids: Arc<[EntryId]>,
+    pub chosen: HashSet<EntryId>,
 }
 
 /// What a band covering `covered` (in the order shown) changes in the
@@ -267,6 +287,17 @@ pub struct Marquee {
     /// The handle the view scrolls with.
     pub scroll: ScrollHandle,
     pub drag: Option<Drag>,
+    /// Over another folder than the pane's: that folder, and its entries
+    /// in the order shown, which `count` counts. `None`: the pane's own.
+    pub elsewhere: Option<(Location, Arc<[EntryId]>)>,
+}
+
+impl Marquee {
+    /// Whether `drag` is this band's: in its pane, over its folder.
+    fn holds(&self, drag: &Drag) -> bool {
+        drag.pane == self.pane
+            && drag.elsewhere.as_ref().map(|e| &e.at) == self.elsewhere.as_ref().map(|(at, _)| at)
+    }
 }
 
 impl IntoElement for Marquee {
@@ -339,7 +370,7 @@ impl Element for Marquee {
                 f32::from(position.y - bounds.origin.y - offset.y),
             )
         };
-        if let Some(drag) = self.drag.as_ref().filter(|drag| drag.pane == pane) {
+        if let Some(drag) = self.drag.as_ref().filter(|drag| self.holds(drag)) {
             let start = point(
                 bounds.origin.x + offset.x + px(drag.start.0),
                 bounds.origin.y + offset.y + px(drag.start.1),
@@ -365,6 +396,7 @@ impl Element for Marquee {
         let shell = self.shell.clone();
         let hitbox = hitbox.clone();
         let pressed = geometry.clone();
+        let elsewhere = self.elsewhere.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if !phase.bubble() || event.button != MouseButton::Left || !hitbox.is_hovered(window) {
                 return;
@@ -375,8 +407,18 @@ impl Element for Marquee {
             }
             let keep = crate::keymap::secondary(&event.modifiers) || event.modifiers.shift;
             shell
-                .update(cx, |shell, cx| {
-                    shell.marquee_begin(pane, (x, y), event.position, keep, window, cx);
+                .update(cx, |shell, cx| match &elsewhere {
+                    // Another folder's: what is selected in the pane's is
+                    // not kept, whatever the keys held.
+                    Some((at, ids)) => shell.marquee_begin_elsewhere(
+                        pane,
+                        (at.clone(), Arc::clone(ids)),
+                        (x, y),
+                        event.position,
+                        window,
+                        cx,
+                    ),
+                    None => shell.marquee_begin(pane, (x, y), event.position, keep, window, cx),
                 })
                 .ok();
         });
@@ -394,7 +436,7 @@ impl Element for Marquee {
         let Some(start) = self
             .drag
             .as_ref()
-            .filter(|drag| drag.pane == pane)
+            .filter(|drag| self.holds(drag))
             .map(|drag| drag.start)
         else {
             return;

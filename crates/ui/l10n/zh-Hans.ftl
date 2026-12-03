@@ -1020,7 +1020,7 @@ commands_columns_description = 显示或隐藏列表的某个详细信息列
 commands_columns_reset = 重置列宽
 
 # draft
-commands_columns_reset_description = 将列表的详细信息列恢复为默认宽度
+commands_columns_reset_description = 将列表的详细信息列及分栏视图的列恢复为默认宽度
 
 # draft
 commands_compare_copied = 与复制的内容比较
@@ -5220,6 +5220,9 @@ palette_about = 关于 Skwir
 
 # draft
 palette_asks = { $command } · { $argument }
+
+# draft
+palette_columns_reset = 重置列宽
 
 # draft
 palette_command_palette = 命令面板

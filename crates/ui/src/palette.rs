@@ -126,6 +126,13 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
             r#"{"reset":true}"#,
             words!(palette_sidebar_section_reset = "Sidebar: show every group in its place"),
         ),
+        // The way back from a width dragged, that needs no divider: the
+        // list's detail columns' and the Columns view's (ADR-160).
+        (
+            "ui.columns_reset",
+            "{}",
+            words!(palette_columns_reset = "Reset column widths"),
+        ),
         (
             "ui.grid_fill",
             "{}",

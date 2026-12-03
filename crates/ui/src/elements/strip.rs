@@ -35,6 +35,13 @@ pub mod math {
     /// one worked in.
     pub const PANE: f32 = 1.25;
 
+    /// The widest the columns stand in a strip `view` wide: one column
+    /// before the folder shown's and one after it still fit, so a divider
+    /// always stands inside the strip, where it can be dragged back.
+    pub fn widest(view: f32) -> f32 {
+        view.max(0.) / (PANE + 2.)
+    }
+
     /// How many whole columns `width` wide stand before the folder shown's
     /// in a strip `view` wide, the last's `width` kept beside it; a hair
     /// of rounding is no column less.
@@ -101,7 +108,8 @@ pub mod math {
 /// started, which was the folder shown's, and how far it was scrolled,
 /// from its start; the column a drag holds where it was (`Strip::anchor`,
 /// counted back from the folder shown's), with where that was in view;
-/// and how many columns fit before the folder shown's (`fits`).
+/// how many columns fit before the folder shown's (`fits`); and how wide
+/// it was (`widest`).
 #[derive(Clone, Default)]
 pub struct StripState(Rc<RefCell<Drawn>>);
 
@@ -112,6 +120,7 @@ struct Drawn {
     scrolled: f32,
     anchor: Option<(usize, f32)>,
     fits: usize,
+    view: f32,
 }
 
 impl StripState {
@@ -120,6 +129,12 @@ impl StripState {
     /// lists. A change draws another frame, for its owner to list them.
     pub fn fits(&self) -> usize {
         self.0.borrow().fits
+    }
+
+    /// The widest its columns stood when it was last drawn
+    /// (`math::widest`, in px), for a divider dragged to stop there.
+    pub fn widest(&self) -> f32 {
+        math::widest(self.0.borrow().view)
     }
 }
 
@@ -143,6 +158,7 @@ pub fn strip(
     Strip {
         columns,
         width,
+        least: 0.,
         next,
         state: state.clone(),
         anchor: None,
@@ -155,6 +171,7 @@ pub fn strip(
 pub struct Strip {
     columns: Vec<AnyElement>,
     width: f32,
+    least: f32,
     next: bool,
     state: StripState,
     anchor: Option<usize>,
@@ -169,6 +186,14 @@ impl Strip {
     /// view, the strip scrolled as its width changes.
     pub fn anchor(mut self, back: Option<usize>) -> Self {
         self.anchor = back;
+        self
+    }
+
+    /// However narrow the strip, the columns are never made narrower than
+    /// `least` (px) to keep one column on each side of the folder shown's
+    /// (`math::widest`): the width the view ships with.
+    pub fn least(mut self, least: f32) -> Self {
+        self.least = least;
         self
     }
 
@@ -253,12 +278,15 @@ impl Element for Strip {
         let height = bounds.size.height;
         let next = self.next;
         let above = self.columns.len().saturating_sub(1 + usize::from(next));
-        let widths = math::Widths::fit(view, self.width, above, next);
+        // No wider than leaves a column on each side of the folder shown's,
+        // unless that is narrower than `least`: the width kept stays as it
+        // was, for a wider strip.
+        let width = self.width.min(math::widest(view).max(self.least));
+        let widths = math::Widths::fit(view, width, above, next);
         let starts = widths.starts();
         let total = widths.total();
         let content = size(px(total.max(view)), height);
         let rtl = window.layout_direction().is_rtl();
-        let width = self.width;
         let mut columns = std::mem::take(&mut self.columns);
         // The folder shown's column, after those above.
         let shown = above;
@@ -314,6 +342,7 @@ impl Element for Strip {
                     last.starts.clone_from(&starts);
                     last.shown = shown;
                     last.scrolled = scrolled;
+                    last.view = view;
                 }
                 // Each line in the last pixel of the column before it, as a
                 // border at its end was; where both columns show and it is
@@ -423,6 +452,18 @@ mod tests {
         let widths = Widths::fit(1600., 240., 1, true);
         assert_eq!(widths.0, vec![240., 300., 1600. - 540.]);
         assert_eq!(widths.total(), 1600.);
+    }
+
+    /// At the widest, a column before the folder shown's and one after it
+    /// still stand in the strip.
+    #[test]
+    fn at_the_widest_a_column_stands_on_each_side_of_the_folder_shown() {
+        for view in [700., 1010., 1600.] {
+            let width = super::math::widest(view);
+            assert_eq!(beside(view, width), 1, "{view}");
+            let widths = Widths::fit(view, width, 4, true);
+            assert!(*widths.0.last().unwrap() >= width - 0.01, "{view}");
+        }
     }
 
     #[test]

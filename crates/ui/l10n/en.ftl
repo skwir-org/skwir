@@ -988,7 +988,7 @@ commands_columns_description = Show or hide one of the list's detail columns
 
 commands_columns_reset = Reset column widths
 
-commands_columns_reset_description = Give the list's detail columns their default widths
+commands_columns_reset_description = Give the list's detail columns, and the Columns view's, their default widths
 
 commands_compare_copied = Compare with copied
 
@@ -4818,6 +4818,8 @@ palette_about = About Skwir
 
 # The label before the palette's field while it asks for an argument; command: the command's name; argument: the argument's name (both identifiers).
 palette_asks = { $command } · { $argument }
+
+palette_columns_reset = Reset column widths
 
 palette_command_palette = Command palette
 

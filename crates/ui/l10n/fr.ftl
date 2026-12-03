@@ -1073,7 +1073,7 @@ commands_columns_description = Afficher ou masquer l’une des colonnes de déta
 commands_columns_reset = Réinitialiser la largeur des colonnes
 
 # draft
-commands_columns_reset_description = Rendre aux colonnes de détails de la liste leur largeur par défaut
+commands_columns_reset_description = Rendre aux colonnes de détails de la liste, et à celles de la vue Colonnes, leur largeur par défaut
 
 # draft
 commands_compare_copied = Comparer au texte copié
@@ -5425,6 +5425,9 @@ palette_about = À propos de Skwir
 
 # draft
 palette_asks = { $command } · { $argument }
+
+# draft
+palette_columns_reset = Réinitialiser la largeur des colonnes
 
 # draft
 palette_command_palette = Palette de commandes

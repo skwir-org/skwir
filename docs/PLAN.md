@@ -2881,9 +2881,13 @@ pane's edge (the folder shown's, with no folder under the cursor), the
 strip drawing the lines between columns, none at its edges; as many
 folders above listed as fit, three at least; a divider dragged sets the
 one width, remembered with the window's shape, a double click resetting
-it; a column keeps only its start margin, and the folder shown's has a
-band. Left: not tried in a window mirrored (right to left); not compiled
-for Windows and macOS (`check-cross` not run; no code of one system).
+it, the width at most what leaves a column on each side of the folder
+shown's, and Reset column widths in the palette; equal margins, the
+scroll bar in the end one, a divider 3 px into the start one; a band in
+every column, one in another folder going there with what it covered
+selected. Left: not tried in a window mirrored (right to left); not
+compiled for Windows and macOS (`check-cross` not run; no code of one
+system).
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,

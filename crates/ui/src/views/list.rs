@@ -107,7 +107,7 @@ const MARGIN: f32 = 12.0;
 /// no band. The rows, their headings, the heading pinned over them and
 /// the header's columns stand inside it; the band knows it
 /// (`marquee::Source::Rows`). The columns view's columns keep its start,
-/// their scroll bar standing over their end.
+/// and at their end their scroll bar's gutter alone.
 pub(crate) fn margins(shell: &Shell) -> (f32, f32) {
     if shell.is_folders(shell.pane) {
         (0., 0.)
@@ -585,9 +585,12 @@ impl Shell {
         )
     }
 
-    /// `ui.columns_reset`: back to the widths the view ships with.
+    /// `ui.columns_reset`: back to the widths the views ship with, the
+    /// list's detail columns' and the Columns view's (ADR-160): a way back
+    /// that needs no divider.
     pub fn reset_column_widths(&mut self, cx: &mut Context<Self>) {
         self.column_widths = default_widths();
+        self.columns_width = crate::views::columns::COLUMN_W;
         self.remember_session();
         cx.notify();
     }
@@ -1898,6 +1901,7 @@ impl PaneView for ListView {
             count: entries,
             scroll: self.scroll.0.borrow().base_handle.clone(),
             drag: shell.marquee.clone(),
+            elsewhere: None,
         };
         div()
             .size_full()

@@ -380,9 +380,17 @@ around the views is in [shell.md](shell.md).
 - A divider dragged sets the one width (`Shell::columns_width`, at 100 %,
   remembered with the window's shape): the column before it keeps its
   start while the pointer moves (`Strip::anchor`), and let go, the strip
-  follows its end again. Its edge stands in the start margin of the
-  column after it, never over the scroll bar at the end of the one
-  before; a double click gives back the width the view ships with.
+  follows its end again. Its edge is the line and 3 px of the start
+  margin of the column after it (`columns::DIVIDER`), the rest of which
+  begins a band; a double click gives back the width the view ships
+  with, and so does Reset column widths (`ui.columns_reset`, in the
+  palette), which needs no divider.
+- The columns are never wider than leaves a column on each side of the
+  folder shown's (`strip::math::widest`, the strip a third and a quarter
+  of it), unless that is narrower than the width the view ships with
+  (`Strip::least`): a divider stops there, and a pane made narrower
+  narrows them, the width kept coming back once it is wider. So a
+  divider always stands inside the strip, where it can be dragged back.
 - After the pane's column comes the folder under the cursor (yazi's
   preview of it, Finder's next column), there from the moment the cursor
   is on a folder, empty until it has rested there; on a file the folder
@@ -454,13 +462,18 @@ around the views is in [shell.md](shell.md).
   headings, the heading pinned over them and the header's columns. Its
   rows are hit only across what they hold (`Geometry::Rows::across`), and
   a band begun beside them selects them once it reaches them. The columns
-  view keeps the list's margin at the start of each column's rows, none
-  at their end, where the scroll bar stands over them: in the pane's,
-  the folder shown's, a band begins there or under the rows, a right
-  press there opens its menu and a drop lands in it; a column beside it
-  is another folder, where no band begins, a right press opens nothing
-  (not the menu of the folder shown, which would act elsewhere), on a
-  row or beside them, and a drop lands in that column's folder. The
+  view keeps the list's margin at the start of each column's rows and
+  its scroll bar's gutter at their end, as much room on each side as
+  Finder keeps. In every column a band begins in that margin or under
+  the rows. In the folder shown's it selects as the list's does, a right
+  press there opens its menu and a drop lands in it. A column beside it
+  is another folder: a band there selects nothing while drawn, only
+  shows what it covers (`marquee::Elsewhere`), and let go over entries,
+  the pane goes to that folder (its listing adopted as it stands) and
+  selects them, as a press on a file there goes to it; let go over
+  nothing, or a press alone, changes nothing. A right press there opens
+  nothing (not the menu of the folder shown, which would act elsewhere),
+  on a row or beside them, and a drop lands in that column's folder. The
   Folders pane, the sidebar's tree, keeps none.
 
 ## Grid

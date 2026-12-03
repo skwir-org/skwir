@@ -1445,6 +1445,7 @@ impl PaneView for GridView {
             count: entries,
             scroll: self.scroll.0.borrow().base_handle.clone(),
             drag: shell.marquee.clone(),
+            elsewhere: None,
         };
         // Ctrl and the wheel resize the tiles.
         let wheel = zoom_wheel::overlay(Zoomed::View(pane), cx);

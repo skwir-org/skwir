@@ -2267,7 +2267,7 @@ pub fn declare_all(app: &App) {
         words!(commands_columns_reset = "Reset column widths"),
         words!(
             commands_columns_reset_description =
-                "Give the list's detail columns their default widths"
+                "Give the list's detail columns, and the Columns view's, their default widths"
         ),
     );
     declare::<SelectGroup>(

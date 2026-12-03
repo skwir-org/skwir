@@ -27001,3 +27001,31 @@ Built on the user's choices for the reporter's three suggestions
   selected the six rows it reached; idle CPU 0-1 %. Rustfmt, clippy on
   skwir-ui, its tests of the strip, the columns, the session and the
   band (40).
+- **Then, on the user's choices** (after Finder's column view, looked at
+  in Jeff Johnson's screenshots of Sequoia and Tahoe: rows inset about
+  10 px on each side, the scroll bar in the right inset, columns resized
+  by a grip at the bottom of a divider or, in Tahoe, by the line itself):
+  margins of 12 px on each side, the end one the scroll bar's gutter;
+  the divider the line and 3 px of the margin after it (it took 6 of 12,
+  so a band begun near the line resized instead); the width at most the
+  strip over 3.25 (`math::widest`), never less than 240, the divider
+  stopping there and a narrower pane narrowing the columns, so a
+  divider always stands inside the strip (a column dragged too wide had
+  left the folder shown's alone, its divider at the pane's edge, out of
+  reach); `ui.columns_reset` in the palette (it never was: only the
+  list header's menu offered it) and resetting the columns view too; a
+  band in every column, one in a column beside the folder shown's
+  showing what it covers and, let go over entries, going there with
+  them selected (`marquee::Elsewhere`, `navigate` then `select`).
+  In a window on Xvfb: a band in the farthest column over four files
+  lit them there, the row on the way down unlit, nothing moving; let
+  go, the pane went to that folder with the four selected. A band begun
+  6 px from a line selected five rows; a double click 1 px from it
+  reset the width. A divider dragged to the pane's far right stopped at
+  369 px (the strip 1,200 px), saved as 388 at 100 %; let go, one folder
+  above, the folder shown's and the next stood in view. Reset column
+  widths from the palette gave back 240 (saved as 0). Idle CPU 0-1 %.
+  Rustfmt, clippy on skwir-ui, its tests of the strip, the columns, the
+  session, the band, the commands, the palette and the words (82),
+  `keymap_titles` (4), `just words` (fr, it and zh-Hans 100 % of 7,605,
+  the changed and new messages drafts).

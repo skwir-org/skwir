@@ -1087,7 +1087,7 @@ commands_columns_description = Mostra o nascondi una delle colonne di dettaglio 
 commands_columns_reset = Reimposta le larghezze delle colonne
 
 # draft
-commands_columns_reset_description = Dai alle colonne di dettaglio dell’elenco le loro larghezze predefinite
+commands_columns_reset_description = Dai alle colonne di dettaglio dell’elenco, e a quelle della vista Colonne, le loro larghezze predefinite
 
 # draft
 commands_compare_copied = Confronta con il copiato
@@ -5433,6 +5433,9 @@ palette_about = Informazioni su Skwir
 
 # draft
 palette_asks = { $command } · { $argument }
+
+# draft
+palette_columns_reset = Reimposta le larghezze delle colonne
 
 # draft
 palette_command_palette = Tavolozza dei comandi

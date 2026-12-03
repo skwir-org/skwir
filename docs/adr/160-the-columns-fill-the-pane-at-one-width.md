@@ -4,8 +4,10 @@ Status: accepted 2026-12-03, on the user's choices after skwir-org/skwir#26
 (the room beside a column's rows). Built on Linux the same day, checked
 in a window on Xvfb. Amended the same day, on the user's remarks: the
 folder shown's column takes the last's room when no folder is under the
-cursor, the strip draws the lines between columns, a column keeps only
-its start margin, and the folder shown's column has a band (6).
+cursor, the strip draws the lines between columns, and a band; then,
+on the user's choices, equal margins with the scroll bar in the end one,
+a divider 3 px into the margin, a limit to the width, Reset column
+widths in the palette, and a band in every column (5 to 7).
 
 ## Context
 
@@ -63,14 +65,25 @@ its start margin, and the folder shown's column has a band (6).
    its end, as many whole columns as now fit. A double click gives back
    240. The width is kept at 100 % and remembered with the window's shape
    (`Session::columns_width`), as the list's column widths are. Its
-   handle is in the start margin of the column after it, clear of the
-   scroll bar at the end of the one before.
-6. **A column keeps the list's margin at the start of its rows, none at
-   their end**, where its scroll bar stands over them: the room issue
-   #26 asked for is the start's. In the folder shown's column a band
-   begins there or under the rows, as in the list (`marquee::Source::Rows`,
-   the start margin alone); never in a column beside it, another
-   folder.
+   handle is the line and 3 px of the start margin of the column after
+   it (`columns::DIVIDER`), the rest of which begins a band. The width
+   never goes past what leaves a column on each side of the folder
+   shown's (`math::widest`: the strip over 3.25), unless that is less
+   than 240: the divider stops there, and a narrower pane narrows the
+   columns, the width kept coming back in a wider one. So a divider
+   always stands inside the strip. Reset column widths (`ui.columns_reset`,
+   now in the palette) gives back 240 without one.
+6. **A column keeps the list's margin at the start of its rows and its
+   scroll bar's gutter at their end**, 12 px each, as Finder keeps about
+   10 on each side: the room issue #26 asked for is the start's.
+7. **A band in every column** (`marquee::Source::Rows`, begun in the
+   start margin or under the rows). In the folder shown's it selects as
+   in the list. In a column beside it, another folder, it selects
+   nothing while drawn and shows what it covers there
+   (`marquee::Elsewhere`); let go over entries, the pane goes to that
+   folder, adopting its listing, and selects them (`navigate`, then
+   `select`), as a press on a file there goes to it. Nothing moves while
+   it is drawn; a press alone changes nothing.
 
 ## Consequences
 
@@ -81,7 +94,11 @@ its start margin, and the folder shown's column has a band (6).
 - The folder shown's column narrows as the cursor goes onto a folder and
   widens as it leaves: its rows' names are cut, or not, accordingly.
 - The divider has no key: as the sidebar's and the list's columns'
-  edges, it is the pointer's. A double click resets it.
+  edges, it is the pointer's. A double click resets it, and so does
+  Reset column widths from the palette.
+- A band in another column than the folder shown's leaves the pane's
+  selection as it was until it is let go: Ctrl and Shift keep nothing
+  there, the selection being in another folder.
 
 ## Rejected
 
