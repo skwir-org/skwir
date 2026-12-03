@@ -27389,3 +27389,28 @@ and their words were lost on a light or busy one.
   #E6E6E6 (4.9:1).
 - **Left**: not tried on macOS or Windows (only skwir-ui changed, no
   system's own code); `check-cross` and release-check not run.
+
+## 2026-12-03: a viewer's window has the main window's buttons alone
+
+A viewer's card kept peek's × ("Close preview") where the system frames
+the window (`title_bar::draws_close` false): under KDE's, Windows',
+macOS's or an X11 window manager's title bar it was a second Close, and
+on Hyprland or sway, whose frame has none, the one place a viewer had
+a button the main window lacks.
+
+- **The card has no × of its own** (ADR-151, 3 and 4 amended, on the
+  user's question): a viewer's window buttons are the main window's for
+  each `ui.title_bar` on each desktop, and none where the system's frame
+  has none. Escape, Ctrl+W, Ctrl+Q and the compositor's own key close
+  it there, as they close the main window. `title_bar::draws_close`,
+  left without a caller, is gone; peek's card keeps its ×.
+- **Checked**: rustfmt and clippy (`-D warnings`) on skwir-ui; its
+  title bar, peek and viewer tests (13 passed). A debug build's
+  `skwir --new-instance view` on a headless sway with a frame of
+  borders (`default_border pixel 4`), its own bus and XDG folders:
+  Automatic, the header ends with Properties and no ×, and Escape ended
+  the program; In the top row, it ends with the window's round Close
+  alone.
+- **Left**: not tried under KDE, GNOME, macOS or Windows (only skwir-ui
+  changed, no system's own code); `check-cross` and release-check not
+  run.

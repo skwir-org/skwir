@@ -404,20 +404,6 @@ pub fn top_row_buttons(shell: &Shell, end: End, cx: &mut Context<Shell>) -> Opti
     buttons(shell, end, cx)
 }
 
-/// Whether skwir draws the window's Close (its bar's, or the top row's;
-/// on macOS, the traffic lights moved there): what has a × of its own for
-/// the window (a viewer's header, ADR-151) leaves it out then, and keeps it
-/// where the system frames the window, which may have none (Hyprland's).
-pub fn draws_close(frame: &Frame) -> bool {
-    frame.drawn != Drawn::None
-        && (cfg!(target_os = "macos")
-            || frame
-                .start
-                .iter()
-                .chain(&frame.end)
-                .any(|button| *button == WindowButton::Close))
-}
-
 /// Over a first row whose height is known only once it is laid out (a
 /// viewer's header, ADR-151, whose facts wrap), its first child while the
 /// window's buttons are in the top row: on macOS, the element putting the

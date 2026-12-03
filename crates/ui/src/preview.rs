@@ -8151,9 +8151,9 @@ enum Heads {
     Peek,
     /// A viewer's window (ADR-151, 3), whose top row it is: Properties,
     /// and the window's buttons at its ends while they are in the top row,
-    /// its empty parts moving the window; its × (`Shell::close_peek`
-    /// closing the window) only where skwir draws no Close of the window's
-    /// (`title_bar::draws_close`), the system framing it.
+    /// its empty parts moving the window. No × of its own: its window's
+    /// buttons are the main window's, where the setting puts them (ADR-138),
+    /// and none where the system's frame has none.
     Viewer,
 }
 
@@ -8173,8 +8173,7 @@ fn header(
 ) -> AnyElement {
     let top_row =
         heads == Heads::Viewer && shell.title_bar.drawn == crate::title_bar::Drawn::TopRow;
-    let closes = heads == Heads::Peek
-        || heads == Heads::Viewer && !crate::title_bar::draws_close(&shell.title_bar);
+    let closes = heads == Heads::Peek;
     let ends = top_row.then(|| {
         (
             crate::title_bar::top_row_buttons(shell, crate::title_bar::End::Start, cx),

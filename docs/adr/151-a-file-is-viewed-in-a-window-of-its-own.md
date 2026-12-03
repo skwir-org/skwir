@@ -25,7 +25,9 @@ from a review of the window: what a viewer offers is each command's to
 say, as for dialogs, and More's rows, keys and buttons ask it (5); what
 it says is drawn over its card (3). Amended the same day, on the user's
 answers before 0.7.1 was published: the Open With entry is named "skwir
-view" and declares `application/octet-stream` alone (8).
+view" and declares `application/octet-stream` alone (8). Amended
+2026-12-03, on the user's question: the card has no × of its own, its
+window's buttons being the main window's (3, 4).
 
 ## Context
 
@@ -177,20 +179,25 @@ view" and declares `application/octet-stream` alone (8).
      the system's, skwir's above or compact, none on the whole screen.
      In the top row, the card's header is that row: the window's buttons
      at its ends, as the desktop orders them (the start's before the
-     file's icon, the end's last), its empty parts moving the window. The card has a × of its own only where the system frames the
-     window, whose frame may have no Close (Hyprland's); where skwir draws
-     the window's Close, it is the one (amended as tried, 2026-11-25: the
-     buttons had a row of their own above the card, the start's left out,
-     and two × stood at the top right).
+     file's icon, the end's last), its empty parts moving the window
+     (amended as tried, 2026-11-25: the buttons had a row of their own
+     above the card, the start's left out, and two × stood at the top
+     right).
+   - The card has no × of its own: the window's buttons are the main
+     window's for each setting on each desktop, and none where the
+     system's frame has none (Hyprland's, sway's), where the main window
+     has none either (amended 2026-12-03, on the user's question: peek's
+     × had stayed where the system frames the window, a second Close
+     under KDE's, Windows' and macOS's title bars).
 4. **Its keys.**
    - Peek's: the arrows step, F goes to the whole screen.
-   - Escape, Ctrl+W, Quit (Ctrl+Q), the window's Close and the card's ×
-     close the window: whatever ends peek there ends the window
-     (`Shell::close_peek`; amended as tried, 2026-11-25, the × having
-     closed only the preview). On the whole screen, Escape leaves the
-     whole screen first. In a viewer's own program, that ends it, once
-     what runs (a print being sent) is finished, as a window's closing
-     does (ADR-115).
+   - Escape, Ctrl+W, Quit (Ctrl+Q) and the window's Close close the
+     window: whatever ends peek there ends the window
+     (`Shell::close_peek`; amended as tried, 2026-11-25, the card's ×,
+     since gone (3), having closed only the preview). On the whole
+     screen, Escape leaves the whole screen first. In a viewer's own
+     program, that ends it, once what runs (a print being sent) is
+     finished, as a window's closing does (ADR-115).
    - In the Skwir running (amended 2026-11-26), a viewer's Quit closes
      that viewer alone. The user's Quit closes their windows and the
      dialogs' and leaves viewers', which launches wait on: what it stops
