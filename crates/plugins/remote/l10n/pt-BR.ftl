@@ -735,7 +735,7 @@ remote_nearby_title = Dispositivos próximos
     .em = nos Dispositivos próximos
 
 # draft
-remote_nearby_wsdd_ended = o wsdd terminou como começou ({ $status }): ele pode ser antigo demais para descobrir
+remote_nearby_wsdd_ended = o wsdd terminou ao iniciar ({ $status }): ele pode ser antigo demais para descobrir
 
 # draft
 remote_nearby_wsdd_no_start = o wsdd não iniciou
