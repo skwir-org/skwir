@@ -60,6 +60,8 @@ refused in either mode. So is a translation that parts by a plain space a
 number written in it from what its English joins it to by a no-break space
 (`24\u{a0}MP`, `1920\u{a0}×\u{a0}1080`), the unit translated or not: an
 argument so joined is the catalogs' test's to hold.
+A translation holding a tool's placeholder for a character where the
+character belongs (`@NBSP@` for a no-break space) is refused too.
 Messages of tests (in a tests.rs or a tests/ folder, or whose id begins
 with `test_`) are not a crate's. Also refused: a plugin whose
 `enabled_by_default` answers anything but a literal, and a record naming a
@@ -398,6 +400,23 @@ def english_of(source):
     """Each message's text in an English catalog's `source`, by its id, as
     `joined_problems` takes the English: its lines joined."""
     return {id_: "\n".join(text for _, _, text in lines) for id_, (_, lines) in bodies_of(source).items()}
+
+
+# What a tool that kept a character safe while translating left in its
+# place (`@NBSP@` for a no-break space): no word of any language.
+PLACEHOLDER = re.compile(r"@[A-Z][A-Z0-9_]*@")
+
+
+def placeholder_problems(path, source):
+    """Each message of a translation that holds a tool's placeholder for a
+    character (`@NBSP@`) where the character belongs: the window would
+    show it as written."""
+    return [
+        f"{shown(path)}: {id_} says {found}, a placeholder: write the character it stands for"
+        for id_, (_, lines) in bodies_of(source).items()
+        for _, _, text in lines
+        for found in PLACEHOLDER.findall(text)
+    ]
 
 
 def joined_problems(path, source, english):
@@ -780,6 +799,7 @@ def main():
         for path in sorted(english.parent.glob("*.ftl")):
             if path != english:
                 problems += joined_problems(path, path.read_text(), said)
+                problems += placeholder_problems(path, path.read_text())
     known = {share["language"] for share in language_shares}
     problems += [
         f"{shown(OFFERED)}: {tag} is no language a catalog is in" for tag in record if tag not in known

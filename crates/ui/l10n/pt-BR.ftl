@@ -3779,7 +3779,7 @@ form_unfold_folders = Pastas
 form_waiting_keys = Esc para cancelar
 
 # draft
-format_dimensions = { $width }@NBSP@×@NBSP@{ $height }
+format_dimensions = { $width } × { $height }
 
 # draft
 format_facts = { $first } · { $then }
@@ -3788,19 +3788,19 @@ format_facts = { $first } · { $then }
 format_left_few_seconds = faltam alguns segundos
 
 # draft
-format_left_hours = faltam cerca de { $hours }@NBSP@h
+format_left_hours = faltam cerca de { $hours } h
 
 # draft
-format_left_hours_minutes = faltam cerca de { $hours }@NBSP@h { $minutes }@NBSP@min
+format_left_hours_minutes = faltam cerca de { $hours } h { $minutes } min
 
 # draft
-format_left_minutes = faltam cerca de { $minutes }@NBSP@min
+format_left_minutes = faltam cerca de { $minutes } min
 
 # draft
 format_left_more_than_a_day = falta mais de um dia
 
 # draft
-format_left_seconds = faltam cerca de { $seconds }@NBSP@s
+format_left_seconds = faltam cerca de { $seconds } s
 
 # draft
 format_number = { $count }
@@ -3812,19 +3812,19 @@ format_speed = { $size }/s
 format_today = Hoje { $time }
 
 # draft
-format_took_hours = { $hours }@NBSP@h
+format_took_hours = { $hours } h
 
 # draft
-format_took_hours_minutes = { $hours }@NBSP@h { $minutes }@NBSP@min
+format_took_hours_minutes = { $hours } h { $minutes } min
 
 # draft
-format_took_minutes = { $minutes }@NBSP@min
+format_took_minutes = { $minutes } min
 
 # draft
-format_took_minutes_seconds = { $minutes }@NBSP@min { $seconds }@NBSP@s
+format_took_minutes_seconds = { $minutes } min { $seconds } s
 
 # draft
-format_took_seconds = { $seconds }@NBSP@s
+format_took_seconds = { $seconds } s
 
 # draft
 format_weekday_time = { $weekday } { $time }

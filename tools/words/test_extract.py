@@ -222,6 +222,18 @@ class Messages(unittest.TestCase):
         )
         self.assertIn("parts 1\u202f080 from what comes before", french[1])
 
+    def test_a_tool_s_placeholder_for_a_character_is_refused(self):
+        source = (
+            "# draft\nleft = faltam { $m }@NBSP@min\n"
+            "dims = { $w }\u00a0×\u00a0{ $h }\n"
+            "mail = escreva para nome@exemplo.pt\n"
+            "sel = { $n ->\n    [one] um\n   *[other] { $n }@NNBSP@itens\n}\n"
+        )
+        said = extract.placeholder_problems(Path("pt-BR.ftl"), source)
+        self.assertEqual(len(said), 2, said)
+        self.assertIn("left says @NBSP@, a placeholder", said[0])
+        self.assertIn("sel says @NNBSP@", said[1])
+
     def test_the_english_compared_is_what_the_code_says(self):
         # A message whose code now joins a number its en.ftl still parts:
         # the translation is held to the code's English.
