@@ -479,6 +479,19 @@ impl Monitor<'_> {
             }
         }
     }
+
+    /// `path` covered by no scan: its kernel watch is let go unless a
+    /// symlink above a request still needs it (`Use::alias`).
+    fn forget(&mut self, path: &Path) {
+        let Some(r) = self.registrations.get_mut(path) else {
+            return;
+        };
+        r.scan = false;
+        if r.alias == 0 {
+            self.registrations.remove(path);
+            let _ = self.watcher.unwatch(path);
+        }
+    }
 }
 
 /// Newer visible requests preempt a running scan at its checkpoints.
@@ -760,6 +773,26 @@ impl<'a> Scanner<'a> {
         let covered = self.monitor.as_mut().is_none_or(|m| m.watch(path));
         self.ensure()?;
         Ok(covered)
+    }
+
+    /// The entries of `path`, watched just before ([`watch`](Self::watch)).
+    /// A folder that cannot be read is covered by no scan: its watch is
+    /// given back, where the system took one (a Mac watches a path it
+    /// cannot read; Linux refuses the watch). Below the request's folder,
+    /// its parent's watch tells when it can be read.
+    fn read(
+        &mut self,
+        path: &Path,
+    ) -> anyhow::Result<impl Iterator<Item = std::io::Result<std::fs::DirEntry>> + use<'a>> {
+        let request: &'a Request = self.request;
+        let read = entries(path, &request.cancel);
+        if let Err(error) = &read
+            && error.is::<std::io::Error>()
+            && let Some(monitor) = self.monitor.as_mut()
+        {
+            monitor.forget(path);
+        }
+        read
     }
 
     /// Between entries: cancellation, preemption by newer requests, delayed progress.
@@ -1047,7 +1080,7 @@ impl<'a> Scanner<'a> {
         self.root_modified = meta::modified(&metadata);
         let root = file_of(&metadata);
         let mut subdirectories = Vec::new();
-        let entries = entries(path, &self.request.cancel)?;
+        let entries = self.read(path)?;
         if !covered {
             self.unmonitored += 1;
         }
@@ -1169,7 +1202,7 @@ impl<'a> Scanner<'a> {
             ..Node::default()
         };
         self.checkpoint(Instant::now())?;
-        let entries = entries(path, &self.request.cancel)?;
+        let entries = self.read(path)?;
         if !covered {
             self.unmonitored += 1;
         }
@@ -3544,42 +3577,68 @@ mod tests {
             eprintln!("skipped: permissions are not enforced for this user");
             return;
         }
-        let Ok(watcher) = notify::RecommendedWatcher::new(|_| {}, notify::Config::default()) else {
-            eprintln!("skipped: no native watcher");
-            return;
-        };
-        let request = request(0, root.clone());
-        let shared = shared();
-        register_status(&shared, &request);
-        let mut worker = worker(
-            Arc::clone(&shared),
-            Some(Box::new(watcher) as Box<dyn Watcher>),
-        );
-        worker.admit(request);
-        let status = shared.statuses.lock()[&PaneId(0)].clone();
-        assert_eq!(status.size, 4);
-        assert!(!status.stale, "one unreadable folder is not a coverage gap");
-        assert!(status.tree.unwrap().incomplete);
-        assert!(
-            status
-                .error
-                .unwrap()
-                .english()
-                .starts_with("1 entry could not be read")
-        );
-        assert_eq!(worker.active[&PaneId(0)].coverage, Coverage::Full);
-        let registered = scan_registrations(&worker);
-        assert!(registered.contains(&root.join("ok")));
-        assert!(!registered.contains(&locked));
-        assert!(worker.cache.dirs.contains_key(&root.join("ok")));
-        // No filesystem change: no revalidation, however long the wait.
-        let revision = self::revision(&shared);
-        let started = Instant::now();
-        for k in 1..=3 {
-            worker.update(&HashSet::new(), started + REVALIDATE * 3 * k);
+        // The system's watcher, and one watching any path as a Mac's does,
+        // a folder it cannot read included, which Linux's refuses.
+        let any_path = Recording::default();
+        let mut watchers = vec![("one watching any path", recording(&any_path))];
+        match notify::RecommendedWatcher::new(|_| {}, notify::Config::default()) {
+            Ok(native) => watchers.push(("the system's", Box::new(native) as Box<dyn Watcher>)),
+            Err(_) => eprintln!("no native watcher here: the stand-in alone"),
         }
-        assert_eq!(self::revision(&shared), revision);
-        assert_eq!(shared.statuses.lock()[&PaneId(0)].scanned_dirs, 2);
+        for (watcher_is, watcher) in watchers {
+            let request = request(0, root.clone());
+            let shared = shared();
+            register_status(&shared, &request);
+            let mut worker = worker(Arc::clone(&shared), Some(watcher));
+            worker.admit(request);
+            let status = shared.statuses.lock()[&PaneId(0)].clone();
+            assert_eq!(status.size, 4, "{watcher_is}");
+            assert!(
+                !status.stale,
+                "{watcher_is}: one unreadable folder is not a coverage gap"
+            );
+            assert!(status.tree.unwrap().incomplete, "{watcher_is}");
+            assert!(
+                status
+                    .error
+                    .unwrap()
+                    .english()
+                    .starts_with("1 entry could not be read"),
+                "{watcher_is}"
+            );
+            assert_eq!(
+                worker.active[&PaneId(0)].coverage,
+                Coverage::Full,
+                "{watcher_is}"
+            );
+            let registered = scan_registrations(&worker);
+            assert!(registered.contains(&root.join("ok")), "{watcher_is}");
+            assert!(
+                !registered.contains(&locked),
+                "{watcher_is}: a folder not read is covered by no watch"
+            );
+            assert!(
+                worker.cache.dirs.contains_key(&root.join("ok")),
+                "{watcher_is}"
+            );
+            // No filesystem change: no revalidation, however long the wait.
+            let revision = self::revision(&shared);
+            let started = Instant::now();
+            for k in 1..=3 {
+                worker.update(&HashSet::new(), started + REVALIDATE * 3 * k);
+            }
+            assert_eq!(self::revision(&shared), revision, "{watcher_is}");
+            assert_eq!(
+                shared.statuses.lock()[&PaneId(0)].scanned_dirs,
+                2,
+                "{watcher_is}"
+            );
+        }
+        assert_eq!(
+            any_path.unwatched.load(Ordering::SeqCst),
+            1,
+            "the watch taken of the folder not read is given back"
+        );
     }
 
     #[test]
