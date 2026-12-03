@@ -613,6 +613,13 @@ pub struct Shell {
     /// The wheel over the tab strip, counted in notches like the zoom's.
     pub tab_wheel: crate::reader_scroll::WheelTurn,
     pub column_widths: crate::views::list::PerColumn<f32>,
+    /// The columns view's one width, at 100 % (ADR-160): a divider dragged
+    /// sets it, remembered with the window's shape.
+    pub columns_width: f32,
+    /// The columns view's divider being dragged: its pane, and the column
+    /// before it, counted back from the folder shown's, which holds its
+    /// start (`strip::Strip::anchor`).
+    pub columns_resizing: Option<(PaneId, usize)>,
     /// Where the pointer and the size were as an edge's drag began, for an
     /// edge whose area grows by the pointer's travel (a list column's, a
     /// table preview's): the pointer where it pressed the edge
@@ -1050,6 +1057,8 @@ impl Shell {
             zoom_wheel: crate::reader_scroll::WheelTurn::default(),
             tab_wheel: crate::reader_scroll::WheelTurn::default(),
             column_widths: crate::views::list::default_widths(),
+            columns_width: crate::views::columns::COLUMN_W,
+            columns_resizing: None,
             edge_start: None,
             edge_pressed: 0.,
             preview: PreviewState::default(),
@@ -1322,6 +1331,9 @@ impl Shell {
             if let Some(width) = session.column_widths.get(column.key) {
                 self.column_widths[column.detail] = crate::views::list::clamp_width(*width);
             }
+        }
+        if session.columns_width > 0. {
+            self.columns_width = crate::views::columns::clamp_width(session.columns_width);
         }
         // Restored tabs bring their own splits. One made here starts even:
         // the remembered share is put back after it.

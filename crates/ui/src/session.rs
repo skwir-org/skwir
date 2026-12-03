@@ -84,6 +84,7 @@ fn first_dialog(user: Option<Session>) -> Session {
         sidebar_sections: user.sidebar_sections,
         sidebar_width: user.sidebar_width,
         column_widths: user.column_widths,
+        columns_width: user.columns_width,
         ..Session::default()
     }
 }
@@ -228,6 +229,8 @@ pub struct Session {
     /// The list's detail columns dragged to another width than their own,
     /// by `Column::key`.
     pub column_widths: std::collections::BTreeMap<String, f32>,
+    /// The columns view's width dragged, at 100 %; 0 until then (ADR-160).
+    pub columns_width: f32,
     /// Where the window was and how big (ADR-122).
     pub window: Option<Placement>,
 }
@@ -543,6 +546,11 @@ impl Shell {
                     )
                 })
                 .collect(),
+            columns_width: if (self.columns_width - crate::views::columns::COLUMN_W).abs() >= 0.5 {
+                self.columns_width.round()
+            } else {
+                0.
+            },
             window: Some(self.placement.clone()),
         }
     }
@@ -661,6 +669,7 @@ impl Session {
             &mut self.preview_height,
             &mut self.player_height,
             &mut self.terminal_height,
+            &mut self.columns_width,
         ] {
             length(value);
         }
@@ -879,7 +888,7 @@ mod tests {
         // What a hand could write and no window would: not dragged.
         let edited: Session = toml::from_str(
             "sidebar_width = inf\npreview_width = -3.0\npreview_height = nan\n\
-             split_share = 1.5\nplayer_height = 120.0\n\
+             split_share = 1.5\nplayer_height = 120.0\ncolumns_width = -inf\n\
              [column_widths]\nsize = nan\nmodified = 140.0",
         )
         .unwrap();
@@ -892,7 +901,14 @@ mod tests {
             ),
             (0., 0., 0.)
         );
-        assert_eq!((edited.split_share, edited.player_height), (0., 120.));
+        assert_eq!(
+            (
+                edited.split_share,
+                edited.player_height,
+                edited.columns_width
+            ),
+            (0., 120., 0.)
+        );
         assert_eq!(
             edited.column_widths.into_iter().collect::<Vec<_>>(),
             [("modified".to_owned(), 140.)]

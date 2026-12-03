@@ -1,0 +1,397 @@
+//! A row of columns that scrolls sideways, each as wide as the strip's
+//! own width makes it: the columns view's (ADR-160). Laid out in
+//! `prepaint`, from the strip's real width, as `uniform_grid` is, so a
+//! resize never shows a column cut at the edge, nor one frame of the old
+//! widths.
+//!
+//! The columns stand at one width, the folder shown's `math::PANE` times
+//! it. Followed to its end, the strip shows as many whole columns as fit,
+//! and its last, the folder under the cursor, takes what is left to the
+//! edge (`math::Widths`). While a divider is dragged (`Strip::anchor`), the
+//! column before it keeps its start where it was: it grows under the
+//! pointer, the columns before it going out of view. That column is
+//! counted back from the folder shown's, which folders listed above
+//! meanwhile do not move.
+//!
+//! As `uniform_grid`, it reaches gpui's scrolling through `Interactivity`:
+//! `track_scroll` makes the handle's offset the strip's, and the wheel and
+//! the offset's clamping come with `overflow.x = Scroll`.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId,
+    Hitbox, InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, Overflow,
+    Pixels, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled, Window, point, px,
+    size,
+};
+
+pub mod math {
+    /// How much wider than the others the folder shown's column is: the
+    /// one worked in.
+    pub const PANE: f32 = 1.25;
+
+    /// How many whole columns `width` wide stand before the folder shown's
+    /// in a strip `view` wide, the last's `width` kept beside it; a hair
+    /// of rounding is no column less.
+    pub fn beside(view: f32, width: f32) -> usize {
+        let width = width.max(1.);
+        let room = view - (width * PANE).min(view.max(0.));
+        (((room - width) / width) + 1e-3).floor().max(0.) as usize
+    }
+
+    /// The columns' widths in a strip, from the first (the farthest folder
+    /// above) to the last (the folder under the cursor).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Widths(pub Vec<f32>);
+
+    impl Widths {
+        /// `above` columns `width` wide, the folder shown's `PANE` times
+        /// that, and the last, which takes what is left in a strip `view`
+        /// wide once as many whole columns as fit stand before it: never
+        /// less than `width` while a column above stands in view. A strip
+        /// narrower than the folder shown's column makes it as wide as the
+        /// strip, and leaves the last nothing.
+        pub fn fit(view: f32, width: f32, above: usize) -> Self {
+            let width = width.max(1.);
+            let view = view.max(0.);
+            let pane = (width * PANE).min(view);
+            let room = view - pane;
+            let shown = beside(view, width).min(above);
+            let last = room - shown as f32 * width;
+            let mut each = vec![width; above];
+            each.push(pane);
+            each.push(last);
+            Widths(each)
+        }
+
+        /// How wide the columns are together.
+        pub fn total(&self) -> f32 {
+            self.0.iter().sum()
+        }
+
+        /// Where each column starts, from the strip's start.
+        pub fn starts(&self) -> Vec<f32> {
+            self.0
+                .iter()
+                .scan(0., |at, width| {
+                    let start = *at;
+                    *at += width;
+                    Some(start)
+                })
+                .collect()
+        }
+    }
+}
+
+/// What a strip remembers of the frame it last drew: where its columns
+/// started, which was the folder shown's, and how far it was scrolled,
+/// from its start; the column a drag holds where it was (`Strip::anchor`,
+/// counted back from the folder shown's), with where that was in view;
+/// and how many columns fit before the folder shown's (`fits`).
+#[derive(Clone, Default)]
+pub struct StripState(Rc<RefCell<Drawn>>);
+
+#[derive(Default)]
+struct Drawn {
+    starts: Vec<f32>,
+    shown: usize,
+    scrolled: f32,
+    anchor: Option<(usize, f32)>,
+    fits: usize,
+}
+
+impl StripState {
+    /// How many whole columns stood before the folder shown's when the
+    /// strip was last drawn (`math::beside`): the folders above its owner
+    /// lists. A change draws another frame, for its owner to list them.
+    pub fn fits(&self) -> usize {
+        self.0.borrow().fits
+    }
+}
+
+/// A strip of `columns`, the folder shown's and the last's after those
+/// above, at `width` (px), remembering its frames in `state`.
+pub fn strip(
+    id: impl Into<ElementId>,
+    columns: Vec<AnyElement>,
+    width: f32,
+    state: &StripState,
+) -> Strip {
+    let mut base_style = StyleRefinement::default();
+    base_style.overflow.x = Some(Overflow::Scroll);
+    // `Interactivity`'s other fields are `pub(crate)`; the two public ones
+    // (id and base style) are all a scrollable element needs.
+    let mut interactivity = Interactivity::new();
+    interactivity.element_id = Some(id.into());
+    interactivity.base_style = Box::new(base_style);
+    Strip {
+        columns,
+        width,
+        state: state.clone(),
+        anchor: None,
+        scroll: None,
+        interactivity,
+    }
+}
+
+pub struct Strip {
+    columns: Vec<AnyElement>,
+    width: f32,
+    state: StripState,
+    anchor: Option<usize>,
+    scroll: Option<ScrollHandle>,
+    interactivity: Interactivity,
+}
+
+impl Strip {
+    /// While its divider is dragged, the column `back` columns before
+    /// the folder shown's (0: that one) keeps its start where it was in
+    /// view, the strip scrolled as its width changes.
+    pub fn anchor(mut self, back: Option<usize>) -> Self {
+        self.anchor = back;
+        self
+    }
+
+    /// Scroll with `handle` (the wheel, the bar, `columns::follow_end`).
+    pub fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
+        self.scroll = Some(handle.clone());
+        <Self as StatefulInteractiveElement>::track_scroll(self, handle)
+    }
+}
+
+impl Styled for Strip {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.interactivity.base_style
+    }
+}
+
+impl InteractiveElement for Strip {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        &mut self.interactivity
+    }
+}
+
+impl StatefulInteractiveElement for Strip {}
+
+impl IntoElement for Strip {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for Strip {
+    type RequestLayoutState = Vec<AnyElement>;
+    type PrepaintState = Option<Hitbox>;
+
+    fn id(&self) -> Option<ElementId> {
+        self.interactivity.element_id.clone()
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let layout_id = self.interactivity.request_layout(
+            global_id,
+            inspector_id,
+            window,
+            cx,
+            |style, window, cx| window.request_layout(style, None, cx),
+        );
+        (layout_id, Vec::new())
+    }
+
+    fn prepaint(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        drawn: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Hitbox> {
+        // Everything that depends on the width is decided here, from the
+        // real bounds.
+        let view = f32::from(bounds.size.width);
+        let height = bounds.size.height;
+        let above = self.columns.len().saturating_sub(2);
+        let widths = math::Widths::fit(view, self.width, above);
+        let starts = widths.starts();
+        let total = widths.total();
+        let content = size(px(total.max(view)), height);
+        let rtl = window.layout_direction().is_rtl();
+        let width = self.width;
+        let mut columns = std::mem::take(&mut self.columns);
+        // The folder shown's column, after those above.
+        let shown = above;
+        let anchor = self.anchor.filter(|back| *back <= shown);
+        let state = self.state.clone();
+        let base = self.scroll.clone();
+        self.interactivity.prepaint(
+            global_id,
+            inspector_id,
+            bounds,
+            content,
+            window,
+            cx,
+            |_style, scroll_offset, hitbox, window, cx| {
+                // How far the strip is scrolled from its start: gpui counts
+                // down from 0 left to right, up from 0 mirrored (`sides`).
+                let max = (total - view).max(0.);
+                let x = f32::from(scroll_offset.x);
+                let mut scrolled = if rtl { x } else { -x };
+                {
+                    let mut last = state.0.borrow_mut();
+                    let fits = math::beside(view, width);
+                    if last.fits != fits {
+                        last.fits = fits;
+                        window.on_next_frame(|window, _| window.refresh());
+                    }
+                    match anchor {
+                        Some(back) => {
+                            let column = shown - back;
+                            // Where its start was in view as the drag began.
+                            let at = match last.anchor {
+                                Some((held, at)) if held == back => at,
+                                _ => {
+                                    let at = last
+                                        .shown
+                                        .checked_sub(back)
+                                        .and_then(|before| last.starts.get(before))
+                                        .map_or(starts[column] - scrolled, |start| {
+                                            start - last.scrolled
+                                        });
+                                    last.anchor = Some((back, at));
+                                    at
+                                }
+                            };
+                            scrolled = (starts[column] - at).clamp(0., max);
+                            if let Some(base) = &base {
+                                let x = if rtl { scrolled } else { -scrolled };
+                                base.set_offset(point(px(x), scroll_offset.y));
+                            }
+                        }
+                        None => last.anchor = None,
+                    }
+                    last.starts.clone_from(&starts);
+                    last.shown = shown;
+                    last.scrolled = scrolled;
+                }
+                window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
+                    for ((mut column, start), width) in
+                        columns.drain(..).zip(&starts).zip(&widths.0)
+                    {
+                        // From the start: the right, mirrored.
+                        let x = if rtl {
+                            view - start - width + scrolled
+                        } else {
+                            start - scrolled
+                        };
+                        let available = size(
+                            AvailableSpace::Definite(px(*width)),
+                            AvailableSpace::Definite(height),
+                        );
+                        column.layout_as_root(available, window, cx);
+                        column.prepaint_at(bounds.origin + point(px(x), px(0.)), window, cx);
+                        drawn.push(column);
+                    }
+                });
+                hitbox
+            },
+        )
+    }
+
+    fn paint(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        drawn: &mut Self::RequestLayoutState,
+        hitbox: &mut Option<Hitbox>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.interactivity.paint(
+            global_id,
+            inspector_id,
+            bounds,
+            hitbox.as_ref(),
+            window,
+            cx,
+            |_, window, cx| {
+                window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
+                    for column in drawn.iter_mut() {
+                        column.paint(window, cx);
+                    }
+                });
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::math::{PANE, Widths, beside};
+
+    /// A strip 1010 px wide, columns 240: one above in view beside the
+    /// folder shown's 300, the last taking the 470 left, a second above
+    /// leaving it less than a column.
+    #[test]
+    fn whole_columns_fill_the_strip_and_the_last_takes_the_rest() {
+        let widths = Widths::fit(1010., 240., 5);
+        assert_eq!(widths.0.len(), 7);
+        assert_eq!(widths.0[5..], [240. * PANE, 1010. - 300. - 240.]);
+        // Followed to its end, the view starts where a column does.
+        let scrolled = widths.total() - 1010.;
+        assert!(widths.starts().contains(&scrolled));
+    }
+
+    #[test]
+    fn the_last_is_never_narrower_than_a_column_while_one_above_shows() {
+        for view in [780., 800., 1019., 1020., 1021., 1500., 2000.] {
+            let widths = Widths::fit(view, 240., 9);
+            let last = *widths.0.last().unwrap();
+            assert!((240. ..480.).contains(&last), "{view}: {last}");
+            assert!((widths.total() - view).rem_euclid(240.) < 0.01, "{view}");
+        }
+    }
+
+    /// Near the top, every column fits: the last takes all the rest and
+    /// nothing scrolls.
+    #[test]
+    fn a_short_path_leaves_the_last_all_the_room() {
+        let widths = Widths::fit(1600., 240., 1);
+        assert_eq!(widths.0, vec![240., 300., 1600. - 540.]);
+        assert_eq!(widths.total(), 1600.);
+    }
+
+    #[test]
+    fn as_many_fit_before_the_folder_shown_as_leave_the_last_a_column() {
+        assert_eq!(beside(1010., 240.), 1);
+        assert_eq!(beside(1020., 240.), 2);
+        assert_eq!(beside(1019.9999, 240.), 2, "rounding");
+        assert_eq!(beside(400., 240.), 0);
+        assert_eq!(beside(0., 240.), 0);
+    }
+
+    /// Narrower than the folder shown's column and the last together: the
+    /// folder shown's stays whole, the last has what is left, or nothing.
+    #[test]
+    fn a_narrow_strip_keeps_the_folder_shown_whole() {
+        assert_eq!(Widths::fit(400., 240., 3).0[3..], [300., 100.]);
+        assert_eq!(Widths::fit(200., 240., 3).0[3..], [200., 0.]);
+        let widths = Widths::fit(400., 240., 3);
+        assert_eq!(widths.total() - 400., 3. * 240.);
+    }
+}

@@ -26947,3 +26947,40 @@ Built on the user's choices for the reporter's three suggestions
   rows it opened the folder shown's menu before, which acted on another
   folder than the one pressed). Rustfmt, clippy and skwir-ui's tests of
   the band and the columns; idle CPU 0–1 % after a first 5 %.
+
+## 2026-12-03: the columns fill the pane at one width (ADR-160)
+
+- **Asked**: after #26's margins, the user asked for the columns view to
+  show more or fewer columns with the pane's width, for no border after
+  the last column (it looked like one more, empty), and for dividers to
+  drag. Of three ways to drag in a strip that fills (one width with the
+  last column taking the rest, each column its own as in Finder, every
+  column stretched alike as `NSBrowser` does by default), the user chose
+  the first.
+- **Built**: `elements::strip`, a row of columns laid out in its
+  prepaint from its real width, as the grid is (`math::Widths::fit`,
+  `math::beside`), scrolled through gpui's `Interactivity` as
+  `uniform_grid` is; the columns view lists as many folders above as fit
+  (`StripState::fits`, three at least, a frame asked when it changes);
+  dividers in each column's start margin (`columns::divider`), dragged
+  through `Shell::on_columns_drag`, the column before held by its place
+  counted back from the folder shown's (folders listed above meanwhile
+  move nothing); `Session::columns_width`.
+- **In a window on Xvfb** (the fixture's Long Folder, 157 entries, the
+  pane 1,010 px, text at 95 %): at the default width two folders above,
+  the folder shown's column 285 px and the last 269, none cut, no border
+  after the last. A divider dragged 90 px narrower made the columns
+  138 px: five folders above came, the farthest whole at the pane's
+  start. Restarted, the window came back at that width (`state.toml`
+  `columns_width = 145.0`). Dragged wider, the column sized kept its
+  start (782 px) and its edge followed the pointer; let go, the strip
+  went to its end: one folder above at 275 px, the folder shown's at
+  344, the last 390. A double click gave back 240 (saved as 0). The
+  sidebar hidden (the strip about 1,197 px), two above showed and the
+  last took 457 px, the third above one column to the left: a third in
+  view would have left the last 3 px short of a column. Idle CPU 0-1 %.
+- **Checked** besides: rustfmt, clippy on skwir-ui, its tests of the
+  strip (widths, what fits, a narrow strip), the columns, the session (a
+  width that is no length read as not dragged) and the band.
+- **Not tried**: a window mirrored (right to left), a split; Windows and
+  macOS not compiled (`check-cross` not run; no code of one system).

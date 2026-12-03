@@ -359,11 +359,26 @@ around the views is in [shell.md](shell.md).
 - Only a view that says `opens_in_place` keeps them open; the shell
   closes them under any other.
 - The columns view's columns are a folder's parents or the places of a
-  location's trail (`PaneView::kept_locations` is given the trail).
-  Wider than the pane, they scroll sideways, as Finder's do, never cut,
-  and follow their right end while they are at it (`columns::follow_end`):
-  a folder opened lands there, and the folder shown stays in view as the
-  pane narrows. Scrolled away, they stay where they were put.
+  location's trail (`PaneView::kept_locations` is given the trail): as
+  many as fit in the pane, three at least (`strip::StripState::fits`,
+  the strip's prepaint asking a frame when it changes). They are one
+  width, the folder shown's 1.25 times it (ADR-160), laid out in the
+  strip's prepaint, never from a size measured in `render`
+  (`elements::strip`): as many whole columns as fit stand before the
+  folder shown's, and the last takes the rest to the pane's edge, never
+  narrower than a column while one stands before it, so no column is
+  cut where they start (`strip::math::Widths`). A border stands between
+  two columns, none after the last. Wider than the pane, they scroll
+  sideways, and follow their end while they are at it
+  (`columns::follow_end`): a folder opened lands there, and the folder
+  shown stays in view as the pane narrows. Scrolled away, they stay
+  where they were put.
+- A divider dragged sets the one width (`Shell::columns_width`, at 100 %,
+  remembered with the window's shape): the column before it keeps its
+  start while the pointer moves (`Strip::anchor`), and let go, the strip
+  follows its end again. Its edge stands in the start margin of the
+  column after it, never over the scroll bar at the end of the one
+  before; a double click gives back the width the view ships with.
 - After the pane's column comes the folder under the cursor (yazi's
   preview of it, Finder's next column), always there, empty on a file. It
   is listed once the cursor has rested on it (`columns::SETTLE`), so a

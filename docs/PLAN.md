@@ -2874,6 +2874,15 @@ in every column, the folder shown's menu beside its column's rows and
 nothing beside another folder's. Left: Run on macOS compiled only; the
 reporter has not tried any of it.
 
+**The columns fill the pane at one width** (2026-12-03, ADR-160, the
+user's choice after #26): as many whole columns as fit, laid out in the
+strip's prepaint (`elements::strip`), the last taking the rest to the
+pane's edge, no border after it; as many folders above listed as fit,
+three at least; a divider dragged sets the one width, remembered with the
+window's shape, a double click resetting it. Left: not tried in a window
+mirrored (right to left) nor in a split; not compiled for Windows and
+macOS (`check-cross` not run; no code of one system).
+
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,
 what each left in its status); [Grammars and
