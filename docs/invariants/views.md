@@ -393,8 +393,9 @@ around the views is in [shell.md](shell.md).
   divider always stands inside the strip, where it can be dragged back.
 - After the pane's column comes the folder under the cursor (yazi's
   preview of it, Finder's next column), there from the moment the cursor
-  is on a folder, empty until it has rested there; on a file the folder
-  shown's column takes its room (ADR-160). It
+  is on a folder, empty until it has rested there; on a file, or with
+  several entries selected (a band, Shift, Ctrl), the folder shown's
+  column takes its room (ADR-160). It
   is listed once the cursor has rested on it (`columns::SETTLE`), so a
   key held down lists none of the folders it passes, and it is a kept
   location: going into it adopts its listing. The folder just left going

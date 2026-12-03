@@ -45,8 +45,9 @@ widths in the palette, and a band in every column (5 to 7).
    (`math::Widths::fit`): never less than the one width while a column
    above shows, so followed to its end no column is cut. Near the top,
    where every column fits, the last takes all the rest. With no folder
-   under the cursor (a file, nothing), or no room for a whole column of
-   it (a narrow pane), the folder shown's column takes that room; the
+   under the cursor (a file, nothing), several entries selected (a band
+   over folders ending on one), or no room for a whole column of it (a
+   narrow pane), the folder shown's column takes that room; the
    columns before it stay where they were, so only its end moves as the
    cursor goes from a folder to a file. The slot is there from the moment
    the cursor is on a folder, empty until its folder is listed, so a

@@ -334,10 +334,16 @@ fn side_arriving(
 }
 
 /// The folder or place the cursor of the pane drawn is on: where going into
-/// it leads, as Open goes. `None` on a file.
+/// it leads, as Open goes. `None` on a file, or with several selected.
 fn folder_under_cursor(shell: &Shell) -> Option<Location> {
     let ws = shell.app.workspace.read();
     let p = ws.pane(shell.pane)?;
+    // Several entries selected (a band, Shift, Ctrl), the cursor on a
+    // folder among them is no folder to look into: no column of it, as on
+    // a file (ADR-160).
+    if p.selection.len() > 1 {
+        return None;
+    }
     let id = p.selection.cursor?;
     if !p.entry(id)?.is_dir() {
         return None;
@@ -1187,9 +1193,10 @@ impl PaneView for ColumnsView {
             None => {}
         }
         columns.push(last_col.into_any_element());
-        // There while a folder is under the cursor, empty while the cursor
-        // rests on it, so no column shifts as it moves on; on a file, or on
-        // nothing, the folder shown's column takes its room (ADR-160).
+        // There while a folder is under the cursor, alone selected, empty
+        // while the cursor rests on it, so no column shifts as it moves on;
+        // on a file, on nothing, or with several selected, the folder
+        // shown's column takes its room (ADR-160).
         let has_next = self.next.under.is_some();
         columns.extend(has_next.then(|| {
             match next {

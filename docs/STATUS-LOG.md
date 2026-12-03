@@ -27029,3 +27029,16 @@ Built on the user's choices for the reporter's three suggestions
   session, the band, the commands, the palette and the words (82),
   `keymap_titles` (4), `just words` (fr, it and zh-Hans 100 % of 7,605,
   the changed and new messages drafts).
+- **A band over folders opened a column of the last** (the user: a band
+  in another column left an empty column at the right): the cursor ends
+  on the last entry covered, and a folder under the cursor opened its
+  column, whatever else was selected. Now several entries selected open
+  none (`columns::folder_under_cursor`), as a file does not; the folder
+  shown's column takes the room. Going to the folder a band was let go
+  in stays, as a press on a file there does (a selection is the folder
+  shown's), the user agreeing. In a window on Xvfb: a band over five
+  folders two columns up went there with the five selected and no column
+  after the folder shown's; one folder clicked brought its column back;
+  a band over six folders in the folder shown's column opened none.
+  Rustfmt, clippy on skwir-ui, its tests of the strip, the columns, the
+  session and the band.
