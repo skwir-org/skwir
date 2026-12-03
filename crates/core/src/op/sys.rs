@@ -1057,6 +1057,22 @@ pub(super) mod access {
         pub fn may_give(&self, gid: u32) -> bool {
             self.root || self.groups.contains(&gid)
         }
+
+        /// Whether they may run a file of `mode` owned by `uid` and
+        /// `gid`: by the run bit of the one class they are in, owner,
+        /// else group, else others, as the system asks it; root by any.
+        pub fn may_run(&self, mode: u32, uid: u32, gid: u32) -> bool {
+            let bit = if self.root {
+                0o111
+            } else if uid == self.uid {
+                0o100
+            } else if self.groups.contains(&gid) {
+                0o010
+            } else {
+                0o001
+            };
+            mode & bit != 0
+        }
     }
 
     /// Why a file's group is not changed where groups are not numbers

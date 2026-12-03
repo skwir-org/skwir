@@ -856,6 +856,30 @@ pub fn lineage(mime: &Mime) -> Vec<Mime> {
     out
 }
 
+/// Whether a file of `mime`, as its name types it (no bytes read: a menu
+/// opens from memory), may be a program, which Run starts (ADR-159): its
+/// type descends from `application/x-executable` (a program, a script
+/// in any language the database knows, an `AppImage`), or its name says
+/// nothing of what it is (no type, `application/octet-stream`), as a
+/// program's seldom does (`backup`, `setup.bin`). A library (`.so`), a
+/// document, a picture are no programs, whatever their mode says: on a
+/// drive made for Windows every file may be run. The run bit is asked
+/// apart (`Entry::may_run`).
+pub fn may_be_a_program(mime: Option<&Mime>) -> bool {
+    mime.is_none_or(|mime| lineage_of_a_program(&lineage(mime)))
+}
+
+/// [`may_be_a_program`] of a type by its lineage (`lineage`, nearest
+/// first).
+fn lineage_of_a_program(lineage: &[Mime]) -> bool {
+    lineage
+        .first()
+        .is_none_or(|own| own.as_str() == "application/octet-stream")
+        || lineage
+            .iter()
+            .any(|m| m.as_str() == "application/x-executable")
+}
+
 /// Off Linux, the data folder whose `mime` holds the type database
 /// (ADR-037), the first of: beside skwir (`database_beside` the
 /// program's folder, its links followed: what a package ships), where a

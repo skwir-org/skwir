@@ -446,6 +446,93 @@ fn open_terminal(pane: Option<PaneId>, app: &App) -> anyhow::Result<Outcome> {
     Ok(Outcome::Done)
 }
 
+/// Run the one program selected (ADR-159), in its folder: in the
+/// background, what it writes nowhere, or in a terminal kept open on the
+/// user's shell once it ends, for what it wrote. What it applies to is
+/// what the menu's `runs` says: one file the user may run, whose name
+/// types it as what may be a program; a key, the palette or an agent
+/// asked for another is told why not. Never a plan, never undone: what a
+/// program does is its own, as Open's application's is. From the window,
+/// it starts on a worker in the folder's lane, a failure said.
+#[cfg(unix)]
+fn run(pane: Option<PaneId>, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
+    let pane = app.pane_or_active(pane);
+    let (path, typed, may_run) = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).ok_or_else(no_such_pane)?;
+        let mut selected = p.selection.iter();
+        let (Some(id), None) = (selected.next(), selected.next()) else {
+            anyhow::bail!(one_program());
+        };
+        let entry = p.entry(id).ok_or_else(|| anyhow::anyhow!(one_program()))?;
+        let path = p
+            .path_of(id)
+            .ok_or_else(|| anyhow::anyhow!(no_location()))?;
+        (path, entry.typed(), entry.may_run())
+    };
+    // Typed once the workspace is let go, as the menu types it.
+    if !may_run || !mime::may_be_a_program(mime::of_typed(&typed).as_ref()) {
+        anyhow::bail!(words!(
+            open_with_not_a_program = "{ $name } is no program you may run",
+            name = Name::of(&path),
+            note = "Why Run did nothing: the file is not one the user may run (its mode), or its name says it is no program (a picture, a document). name: the file's name."
+        ));
+    }
+    let dir = path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .ok_or_else(|| anyhow::anyhow!(no_location()))?;
+    let lane = reach::lane(&dir);
+    let start = move || -> anyhow::Result<()> {
+        if terminal {
+            // Kept open on the user's shell, for what it wrote.
+            let argv = skwir_platform::open::then_your_shell([path.into_os_string()]);
+            skwir_platform::open::open_terminal_watched(&dir, &argv, |_| {})
+        } else {
+            let mut command = skwir_platform::process::command(&path);
+            command
+                .current_dir(&dir)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            skwir_platform::process::spawn_detached(&mut command).map_err(|error| {
+                words!(
+                    open_with_run_failed = "run { $name }: { $error }",
+                    name = Name::of(&path),
+                    error = anyhow::Error::from(error),
+                    note = "A program the user ran from its menu did not start. name: the file's name; error: why (not a program the system can start, no permission)."
+                )
+                .into()
+            })
+        }
+    };
+    if on_window_thread() {
+        spawn_in(
+            app,
+            lane,
+            "open-with.run",
+            app.lifetime().child(),
+            move |app| {
+                if let Err(e) = start() {
+                    app.notify(NotifyLevel::Error, Words::of_error(e));
+                }
+            },
+        );
+    } else {
+        start()?;
+    }
+    Ok(Outcome::Done)
+}
+
+/// Why Run did nothing with what is selected: one file, which it runs.
+#[cfg(unix)]
+fn one_program() -> Words {
+    words!(
+        open_with_one_program = "Select one program to run",
+        note = "Why Run did nothing: nothing, or more than one file, is selected."
+    )
+}
+
 /// Show what the package selected holds, as a folder, instead of opening
 /// it (ADR-158): where its location keeps it (the Trash's), else at its
 /// path. Read under the workspace's lock, dropped before navigating, which
@@ -1715,6 +1802,62 @@ impl Plugin for OpenWithPlugin {
                 .when("package single"),
             );
         }
+        // A program the user may run, from its menu (ADR-159): in the
+        // background or in a terminal, its folder theirs. Not on Windows,
+        // where Open runs it.
+        #[cfg(unix)]
+        {
+            app.commands
+                .register::<PaneArg, _>(
+                    ID, Topic::Files,
+                    "open_with.run",
+                    words!(
+                        open_with_run = "Run",
+                        note = "A context menu item and a command: run the program selected (a program, a script, an AppImage), in its folder, in the background."
+                    ),
+                    words!(
+                        open_with_run_description = "Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), in its folder, in the background: what it writes goes nowhere"
+                    ),
+                    |a, app| run(a.pane, false, app),
+                )
+                .opens_elsewhere();
+            app.commands
+                .register::<PaneArg, _>(
+                    ID, Topic::Files,
+                    "open_with.run_in_terminal",
+                    words!(
+                        open_with_run_in_terminal = "Run in Terminal",
+                        note = "A context menu item and a command: run the program selected in a terminal, which stays open once it ends."
+                    ),
+                    words!(
+                        open_with_run_in_terminal_description = "Run the one program selected, as Run does, in a terminal in its folder, which stays open on the user's shell once it ends"
+                    ),
+                    |a, app| run(a.pane, true, app),
+                )
+                .opens_elsewhere();
+            app.registry.menus.add(
+                ID,
+                MenuItem::new(
+                    "context",
+                    words!(open_with_run_menu = "Run"),
+                    "play",
+                    1,
+                    Invocation::new("open_with.run"),
+                )
+                .when("runs"),
+            );
+            app.registry.menus.add(
+                ID,
+                MenuItem::new(
+                    "context",
+                    words!(open_with_run_in_terminal_menu = "Run in Terminal"),
+                    "terminal",
+                    2,
+                    Invocation::new("open_with.run_in_terminal"),
+                )
+                .when("runs"),
+            );
+        }
         app.registry.menus.add(
             ID,
             MenuItem::new(
@@ -2090,6 +2233,90 @@ mod tests {
             root,
             "a selected file does not change the target"
         );
+    }
+
+    /// Run (ADR-159) starts the one program selected, in its folder, and
+    /// refuses what is no program the user may run: a script without its
+    /// run bit, a text file with one, two files at once.
+    #[cfg(unix)]
+    #[test]
+    fn run_starts_the_one_program_selected_in_its_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Instant;
+        // A folder whose files may be run: `/tmp` may not let them.
+        let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("run-")
+            .tempdir_in(&base)
+            .unwrap();
+        let write = |name: &str, text: &str, mode: u32| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        write("it's a script.sh", "#!/bin/sh\necho ran > ran.txt\n", 0o755);
+        write("plain.sh", "#!/bin/sh\necho ran > plain.txt\n", 0o644);
+        write("notes.txt", "words\n", 0o755);
+        let (app, pane) = window_app(tmp.path());
+        // What the run bit is read from: each entry stat-ed.
+        let ids: Vec<EntryId> = app
+            .workspace
+            .read()
+            .pane(pane)
+            .unwrap()
+            .listing
+            .ids()
+            .collect();
+        app.dispatch(&Invocation::with_args(
+            "hydrate",
+            &serde_json::json!({ "pane": pane, "ids": ids }),
+        ))
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            app.pump();
+            let hydrated = {
+                let ws = app.workspace.read();
+                let listing = &ws.pane(pane).unwrap().listing;
+                ids.iter()
+                    .all(|id| listing.get(*id).is_some_and(|e| e.metadata.is_hydrated()))
+            };
+            if hydrated {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the entries were stat-ed");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let select = |names: &[&str]| {
+            let mut ws = app.workspace.write();
+            let p = ws.pane_mut(pane).unwrap();
+            let ids: Vec<EntryId> = names
+                .iter()
+                .map(|name| p.listing.find_by_name(name.as_ref()).unwrap().id)
+                .collect();
+            p.selection.set(ids);
+        };
+        for refused in [
+            &["plain.sh"][..],
+            &["notes.txt"],
+            &["it's a script.sh", "notes.txt"],
+        ] {
+            select(refused);
+            assert!(
+                app.dispatch(&Invocation::new("open_with.run")).is_err(),
+                "{refused:?}"
+            );
+        }
+        select(&["it's a script.sh"]);
+        app.dispatch(&Invocation::new("open_with.run")).unwrap();
+        let ran = tmp.path().join("ran.txt");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::fs::read_to_string(&ran).ok().as_deref() != Some("ran\n") {
+            assert!(Instant::now() < deadline, "the script ran in its folder");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!tmp.path().join("plain.txt").exists());
     }
 
     /// A socket (as a pipe or a device) is what it is whatever its name

@@ -813,6 +813,28 @@ impl Entry {
         !self.is_place() && crate::package::named(self.type_name())
     }
 
+    /// Whether the user Skwir runs as may run it (ADR-159): a file, or a
+    /// link to one, whose mode, owner and group, as it was stat-ed (a
+    /// link's are its target's), give them its run bit. False for a
+    /// folder, a package, a special file, an entry not stat-ed yet, and
+    /// where users are not numbers (Windows, where a program is what Open
+    /// runs). Whether it is a program its type says, apart.
+    pub fn may_run(&self) -> bool {
+        if self.opens() != EntryKind::File || self.is_package() {
+            return false;
+        }
+        let number = |key| {
+            let n = self.metadata.value(key).and_then(Value::as_u64)?;
+            u32::try_from(n).ok()
+        };
+        let (Some(mode), Some(uid), Some(gid)) =
+            (number(keys::MODE), number(keys::UID), number(keys::GID))
+        else {
+            return false;
+        };
+        crate::op::me().is_some_and(|me| me.may_run(mode, uid, gid))
+    }
+
     /// What the entry opens as: a link's target's kind (`Symlink` for a
     /// link that leads nowhere), the entry's own otherwise.
     pub fn opens(&self) -> EntryKind {
@@ -955,6 +977,57 @@ mod tests {
         both.hidden = true;
         assert!(both.is_hidden() && !both.hidden_unsaid(), "its dot says it");
         assert!(!named("notes.txt").is_hidden() && !named("notes.txt").hidden_unsaid());
+    }
+
+    /// The user may run a file by the run bit of their own class, as
+    /// stat-ed (ADR-159): the owner's for theirs, the group's for a group
+    /// of theirs, the others' else; never a folder, nor what was not
+    /// stat-ed. Root runs what has any run bit.
+    #[cfg(unix)]
+    #[test]
+    fn the_user_may_run_a_file_by_their_classs_run_bit() {
+        let me = crate::op::me().unwrap();
+        let mine = me.groups[0];
+        // A group they are not in, a user they are not.
+        let strangers = (1..u32::MAX).find(|g| !me.groups.contains(g)).unwrap();
+        let someone = if me.uid == 4242 { 4243 } else { 4242 };
+        let file = |mode: u32, uid: u32, gid: u32, kind: EntryKind| {
+            let mut e = Entry::new(
+                EntryId {
+                    file: FileId::new(1, 1),
+                    at: 0,
+                },
+                "run me",
+                kind,
+            );
+            let p = Provenance::Filesystem;
+            e.metadata
+                .set(keys::MODE, Value::UInt(u64::from(mode)), p.clone());
+            e.metadata
+                .set(keys::UID, Value::UInt(u64::from(uid)), p.clone());
+            e.metadata.set(keys::GID, Value::UInt(u64::from(gid)), p);
+            e
+        };
+        let regular = 0o100_000;
+        assert!(file(regular | 0o755, me.uid, mine, EntryKind::File).may_run());
+        assert!(file(regular | 0o750, someone, mine, EntryKind::File).may_run());
+        assert!(file(regular | 0o701, someone, strangers, EntryKind::File).may_run());
+        assert!(!file(0o40_755, me.uid, mine, EntryKind::Directory).may_run());
+        let unread = Entry::new(
+            EntryId {
+                file: FileId::new(1, 2),
+                at: 0,
+            },
+            "unread",
+            EntryKind::File,
+        );
+        assert!(!unread.may_run(), "nothing known of its mode");
+        if !me.root {
+            assert!(!file(regular | 0o644, me.uid, mine, EntryKind::File).may_run());
+            // The owner's bit alone counts for the owner.
+            assert!(!file(regular | 0o611, me.uid, mine, EntryKind::File).may_run());
+            assert!(!file(regular | 0o770, someone, strangers, EntryKind::File).may_run());
+        }
     }
 
     fn sized(file: u64, at: u64, size: u64, kind: EntryKind) -> Entry {

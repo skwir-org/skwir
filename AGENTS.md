@@ -612,7 +612,8 @@ working in an area, also read that area's rules (see
   `ctrl-?` and `ctrl-+`; `ctrl-shift-?` parses and never fires.
 - `when` is a space-separated list of tokens that must all hold:
   `selection`, `single`, `dir`, `file`, `package` (a package, which
-  `file` holds of too, ADR-158), `empty`, `folder`, `search`,
+  `file` holds of too, ADR-158), `runs` (one program the user may run,
+  menus alone, ADR-159), `empty`, `folder`, `search`,
   `sweep`, `place`, `refs`, `drops`, `creates`, `restores`, `split` (the
   panes split), `filtered` (a folder filtered by name), `completes`,
   `labelling` (a preview's links labelled for keys), `reference` (a

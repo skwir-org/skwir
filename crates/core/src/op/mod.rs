@@ -65,6 +65,9 @@ pub use made::{MadeItem, MadeTree, Placing};
 pub use order::{RenameOrderError, RenameRequest, order_renames};
 pub use staging::Staging;
 pub use steps::{Steps, each as each_step};
+/// Who runs skwir (`Entry::may_run` asks it); `None` where users are not
+/// numbers (Windows).
+pub(crate) use sys::access::me;
 /// The trash folders of the user's on this machine's own volumes, which
 /// the trash place lists: no network mount's (`trash_list`).
 #[cfg(target_os = "linux")]

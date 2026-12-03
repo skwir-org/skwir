@@ -143,10 +143,16 @@ fn token_holds(token: &str, ctx: SelectionCtx, types: &SelectionTypes) -> bool {
     types.token(token).unwrap_or_else(|| ctx.holds(token))
 }
 
-/// Whether `when` says anything about the selection's types, which are
-/// worth working out only then.
+/// Whether `when` says anything about the selection's types (`kind:`,
+/// `has:`, `runs`), which are worth working out only then.
 pub fn asks_types(when: Option<&str>) -> bool {
-    when.is_some_and(|when| when.contains("kind:") || when.contains("has:"))
+    when.is_some_and(|when| {
+        when.contains("kind:")
+            || when.contains("has:")
+            || when
+                .split(|c: char| c.is_whitespace() || c == '|' || c == '!')
+                .any(|token| token == "runs")
+    })
 }
 
 pub struct MenuState {

@@ -1,5 +1,5 @@
 //! What chosen entries are, as their names say, asked of words that name
-//! types: a menu's `kind:` and `has:` (`skwir_core::registry::MenuItem`
+//! types: a menu's `kind:`, `has:` and `runs` (`skwir_core::registry::MenuItem`
 //! has the vocabulary) and what a custom action applies to (ADR-152) ask
 //! this one matcher.
 
@@ -16,6 +16,9 @@ pub struct SelectionTypes {
     /// Each distinct type of the selection once, in no order: what is
     /// asked of them holds of all or of one.
     types: Vec<EntryType>,
+    /// The one entry chosen, which the user may run by its mode
+    /// (`Entry::may_run`, `with_run`): `runs` asks its type too.
+    may_run: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -70,13 +73,31 @@ impl SelectionTypes {
         }
         SelectionTypes {
             types: types.into_iter().collect(),
+            may_run: false,
         }
     }
 
-    /// Whether a `kind:` or `has:` token holds of these types; `None` for
-    /// a token about something else.
+    /// These types, of one entry the user may run by its mode where
+    /// `may_run` (`Entry::may_run`, asked by whoever holds the entries).
+    #[must_use]
+    pub fn with_run(mut self, may_run: bool) -> Self {
+        self.may_run = may_run;
+        self
+    }
+
+    /// Whether a `kind:` or `has:` token holds of these types, or `runs`:
+    /// one entry chosen, which the user may run (`with_run`) and whose
+    /// name types it as what may be a program (`may_be_a_program`,
+    /// ADR-159); `None` for a token about something else.
     #[must_use]
     pub fn token(&self, token: &str) -> Option<bool> {
+        if token == "runs" {
+            return Some(
+                self.may_run
+                    && matches!(&self.types[..], [one] if !one.dir
+                        && super::lineage_of_a_program(&one.lineage)),
+            );
+        }
         match token.split_once(':') {
             Some(("kind", what)) => Some(self.every(what)),
             Some(("has", what)) => Some(self.some(what)),
@@ -222,5 +243,36 @@ mod tests {
         assert!(!types.some("application/octet-stream"));
         let file = SelectionTypes::of(&[Typed::Name("notes.txt".into())]);
         assert!(file.some("application/octet-stream"), "a file is bytes");
+    }
+
+    /// `runs` (ADR-159): one entry the user may run, whose name types it as
+    /// a program, a script or an `AppImage`, or says nothing of it; never a
+    /// picture or a library, whatever their mode says, nor a folder, nor
+    /// two entries, nor one the user may not run.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn runs_is_one_program_the_user_may_run() {
+        let runs = |typed: &[Typed], may_run: bool| {
+            SelectionTypes::of(typed)
+                .with_run(may_run)
+                .token("runs")
+                .unwrap()
+        };
+        let named = |name: &str| Typed::Name(name.into());
+        for program in [
+            "it's a script.sh",
+            "tool.py",
+            "Some App-x86_64.AppImage",
+            "backup",
+            "setup.bin",
+        ] {
+            assert!(runs(&[named(program)], true), "{program}");
+            assert!(!runs(&[named(program)], false), "{program}: not runnable");
+        }
+        for other in ["photo.jpg", "libthing.so", "notes.txt", "page.html"] {
+            assert!(!runs(&[named(other)], true), "{other}");
+        }
+        assert!(!runs(&[Typed::Inode("inode/directory")], true));
+        assert!(!runs(&[named("a.sh"), named("b.py")], true), "two types");
     }
 }

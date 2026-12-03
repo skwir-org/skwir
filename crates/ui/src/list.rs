@@ -1172,20 +1172,27 @@ impl Shell {
 
     /// What the selected entries are, as each is typed (`Entry::typed`: a
     /// link's target, a package as one), for a menu's `kind:` and `has:`
-    /// tokens. Walks the selection: when a menu opens, never per frame.
+    /// tokens, and whether the one selected is one the user may run, for
+    /// `runs` (ADR-159). Walks the selection: when a menu opens, never per
+    /// frame.
     pub fn selection_types(&self) -> skwir_platform::mime::SelectionTypes {
-        let entries: Vec<skwir_core::Typed> = {
+        let (entries, may_run): (Vec<skwir_core::Typed>, bool) = {
             let ws = self.app.workspace.read();
             let Some(pane) = ws.pane(self.pane) else {
                 return skwir_platform::mime::SelectionTypes::default();
             };
-            pane.selection
+            let selected: Vec<&skwir_core::Entry> = pane
+                .selection
                 .iter()
                 .filter_map(|id| pane.entry(id))
-                .map(skwir_core::Entry::typed)
-                .collect()
+                .collect();
+            let may_run = matches!(&selected[..], [one] if one.may_run());
+            (
+                selected.into_iter().map(skwir_core::Entry::typed).collect(),
+                may_run,
+            )
         };
-        skwir_platform::mime::SelectionTypes::of(&entries)
+        skwir_platform::mime::SelectionTypes::of(&entries).with_run(may_run)
     }
 
     pub fn sort_spec(&self) -> SortSpec {
