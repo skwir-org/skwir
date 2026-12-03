@@ -423,6 +423,17 @@ around the views is in [shell.md](shell.md).
   before it began is never taken out, and only the ids added are checked
   against what the pane shows. The release settles it once, kept then
   covered in the order shown (`band_change`).
+- **Every view keeps room that is the folder's**, however full it is
+  (issue #26): a band begins there, a right press opens the folder's own
+  menu (New Folder, Paste: the way to them "in sight", `shell.md`) and a
+  drop lands in the folder. The grid has its gutters and margins
+  (`Slots`); the list has a margin at each side of its rows
+  (`views::list::margins`: at their end past the scroll bar's gutter,
+  which a long folder always holds), inside which stand its rows, their
+  headings, the heading pinned over them and the header's columns. Its
+  rows are hit only across what they hold (`Geometry::Rows::across`), and
+  a band begun beside them selects them once it reaches them. The Folders
+  pane, the sidebar's tree, keeps none.
 
 ## Grid
 

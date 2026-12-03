@@ -29,9 +29,15 @@ use crate::views::groups::{Row, RowMap, Tile};
 /// left of the scrolled content).
 #[derive(Clone, Debug)]
 pub enum Geometry {
-    /// Full-width rows of one height, its groups' headings among them
-    /// (`RowMap`).
-    Rows { height: f32, rows: RowMap },
+    /// Rows of one height, its groups' headings among them (`RowMap`),
+    /// held `across` from one x to the other: the room beside them is
+    /// the folder's background (`views::list::margins`), where a band
+    /// begins however full the folder.
+    Rows {
+        height: f32,
+        rows: RowMap,
+        across: (f32, f32),
+    },
     /// A grid's tiles, placed from `origin` (the grid's border and
     /// padding), each an entry or what arrives (`rows`). The gutters
     /// between them are empty: a band can begin there, but not under the
@@ -45,15 +51,21 @@ pub enum Geometry {
 }
 
 impl Geometry {
-    /// The entry under a point, if any. Rows span the width; the space after
-    /// the last entry, and beside the last column, is empty, and so is a
-    /// heading, which is no entry.
+    /// The entry under a point, if any. Rows are held across their width
+    /// alone; the room beside them, the space after the last entry, and
+    /// beside the last column, is empty, and so is a heading, which is no
+    /// entry.
     pub fn item_at(&self, x: f32, y: f32, count: usize) -> Option<usize> {
         if x < 0. || y < 0. {
             return None;
         }
         let index = match self {
-            Geometry::Rows { height, rows } => match rows.at((y / *height) as usize)? {
+            Geometry::Rows {
+                height,
+                rows,
+                across,
+            } => match rows.at((y / *height) as usize)? {
+                _ if x < across.0 || x >= across.1 => return None,
                 Row::Entry(index) => index,
                 Row::Heading(_) | Row::Fresh(_) | Row::Arriving(_) => return None,
             },
@@ -74,8 +86,12 @@ impl Geometry {
     /// an entry, or a group's heading.
     pub fn hits(&self, x: f32, y: f32, count: usize) -> bool {
         match self {
-            Geometry::Rows { height, rows } if x >= 0. && y >= 0. => {
-                rows.at((y / *height) as usize).is_some()
+            Geometry::Rows {
+                height,
+                rows,
+                across,
+            } if y >= 0. => {
+                (across.0..across.1).contains(&x) && rows.at((y / *height) as usize).is_some()
             }
             Geometry::Cells {
                 slots,
@@ -112,8 +128,10 @@ impl Geometry {
             return Vec::new();
         }
         match self {
-            // The entries among the rows touched: never a heading.
-            Geometry::Rows { height, rows } => rows
+            // The entries among the rows touched, once the band reaches
+            // them from the room beside them: never a heading.
+            Geometry::Rows { across, .. } if x1 < across.0 || x0 >= across.1 => Vec::new(),
+            Geometry::Rows { height, rows, .. } => rows
                 .entries_in((y0 / height) as usize..(y1 / height) as usize + 1)
                 .filter(|index| *index < count)
                 .collect(),
@@ -195,16 +213,33 @@ pub(crate) fn band_change(
 /// view's own prepaint, so the scroll offset and the grid's slots are this
 /// frame's, never the last one's.
 pub enum Source {
-    Rows { height: f32, rows: RowMap },
+    /// Rows of one `height`, with `beside` them the room at their start
+    /// and at their end (`views::list::margins`).
+    Rows {
+        height: f32,
+        rows: RowMap,
+        beside: (f32, f32),
+    },
     Grid(UniformGridScrollHandle, RowMap),
 }
 
 impl Source {
-    fn geometry(&self) -> Geometry {
+    /// Where the entries are in the view `width` wide.
+    fn geometry(&self, width: f32) -> Geometry {
         match self {
-            Source::Rows { height, rows } => Geometry::Rows {
+            Source::Rows {
+                height,
+                rows,
+                beside: (start, end),
+            } => Geometry::Rows {
                 height: *height,
                 rows: rows.clone(),
+                // Mirrored, the start is at the right (`sides`).
+                across: if crate::sides::rtl() {
+                    (*end, width - start)
+                } else {
+                    (*start, width - end)
+                },
             },
             Source::Grid(grid, rows) => {
                 let slots = grid.slots();
@@ -293,7 +328,7 @@ impl Element for Marquee {
     ) {
         // Painted after the view laid itself out and scrolled: current.
         let (geometry, count, offset, pane) = (
-            self.source.geometry(),
+            self.source.geometry(f32::from(bounds.size.width)),
             self.count,
             self.scroll.offset(),
             self.pane,
@@ -396,17 +431,22 @@ mod tests {
     use crate::elements::uniform_grid::math::Columns;
     use crate::views::groups::RowMap;
 
+    /// Rows held from 12 to 976 px in a view 1000 px wide: the room beside
+    /// them is the folder's (issue #26).
+    const ACROSS: (f32, f32) = (12., 976.);
+
     #[test]
     fn rows_are_hit_across_their_width_and_the_space_below_is_empty() {
         let rows = Geometry::Rows {
             height: 26.,
             rows: RowMap::flat(10),
+            across: ACROSS,
         };
         assert_eq!(rows.item_at(900., 30., 3), Some(1));
         assert_eq!(rows.item_at(10., 26. * 3. + 1., 3), None);
         assert_eq!(rows.covered((5., 100.), (400., 20.), 10), [0, 1, 2, 3]);
         assert_eq!(
-            rows.covered((5., 60.), (9., 9000.), 4),
+            rows.covered((20., 60.), (24., 9000.), 4),
             [2, 3],
             "clamped to the entries"
         );
@@ -427,13 +467,36 @@ mod tests {
         let rows = Geometry::Rows {
             height: 20.,
             rows: RowMap::new(std::sync::Arc::from([span(0, 2), span(2, 2)]), 4),
+            across: ACROSS,
         };
         assert_eq!(rows.covered((5., 45.), (300., 85.), 4), [1, 2]);
         assert_eq!(rows.covered((5., 0.), (300., 10.), 4), Vec::<usize>::new());
-        assert_eq!(rows.item_at(10., 65., 4), None, "a heading is no entry");
-        assert_eq!(rows.item_at(10., 85., 4), Some(2));
-        assert!(rows.hits(10., 65., 4), "but no band begins on it");
-        assert!(!rows.hits(10., 125., 4), "below the last row");
+        assert_eq!(rows.item_at(20., 65., 4), None, "a heading is no entry");
+        assert_eq!(rows.item_at(20., 85., 4), Some(2));
+        assert!(rows.hits(20., 65., 4), "but no band begins on it");
+        assert!(!rows.hits(20., 125., 4), "below the last row");
+    }
+
+    /// However full the folder, the room beside its rows is its own: a band
+    /// begins there, at their start or at their end, and selects the rows
+    /// once it reaches them; a press there is on no entry.
+    #[test]
+    fn a_band_begins_beside_the_rows_of_a_full_folder() {
+        let rows = Geometry::Rows {
+            height: 26.,
+            rows: RowMap::flat(1000),
+            across: ACROSS,
+        };
+        for x in [0., 11., 976., 999.] {
+            assert!(!rows.hits(x, 260., 1000), "beside the rows at {x}");
+            assert_eq!(rows.item_at(x, 260., 1000), None);
+        }
+        assert!(rows.hits(12., 260., 1000) && rows.hits(975., 260., 1000));
+        // Down the room beside them, nothing; into them, the rows touched.
+        assert!(rows.covered((4., 30.), (8., 100.), 1000).is_empty());
+        assert!(rows.covered((990., 30.), (980., 100.), 1000).is_empty());
+        assert_eq!(rows.covered((4., 30.), (40., 100.), 1000), [1, 2, 3]);
+        assert_eq!(rows.covered((990., 100.), (900., 30.), 1000), [1, 2, 3]);
     }
 
     /// A press on the heading pinned at the top of a grid, over a gutter of

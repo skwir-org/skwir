@@ -27,8 +27,10 @@ use std::rc::Rc;
 
 use crate::theme::Theme;
 
-/// Width of the gutter the bar lives in.
-const GUTTER: f32 = 12.;
+/// Width of the gutter the bar lives in, over the end of what scrolls:
+/// room beside rows that must stay clear of the bar counts it
+/// (`views::list::margins`).
+pub(crate) const GUTTER: f32 = 12.;
 /// The bar at rest and while the pointer is over it.
 const BAR: f32 = 5.;
 const BAR_HOVER: f32 = 9.;
