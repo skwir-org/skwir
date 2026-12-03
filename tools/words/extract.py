@@ -33,6 +33,16 @@ one offered as a draft short of the draft's bar (`--release`: its new
 messages are drafted before a release), while between releases each stays
 offered, its missing messages said in English.
 
+A regional catalog (`tools/words/regions`, ADR-139, 13) holds only what
+its region says otherwise than the catalog it is over (`pt-PT` over
+`pt-BR`): its share counts what it leaves to that one, reviewed or a
+draft as that one says it. A message it says as that one does is
+refused (left to it, never copied), unless that one's says a word the
+region says otherwise (`otherwise:`), which the copy confirms is the
+region's there too; a message it leaves holding such a word is named,
+and refused by `--release` once the region is offered, as a draft's
+undrafted messages are.
+
 A plugin from outside Skwir that this workspace holds
 (`crates/plugins-outside/*`, ADR-045, ADR-046) brings its own catalogs
 beside its manifest, its English written by its author, said by the host
@@ -521,13 +531,129 @@ def own_name(found, names, language):
     return language
 
 
-def shares(found, names):
+REGIONS = ROOT / "tools" / "words" / "regions"
+OVER = "over:"
+OTHERWISE = "otherwise:"
+
+
+def read_regions(path):
+    """The regional catalogs `path` declares (ADR-139, 13): each region's
+    tag, the tag of the catalog it is over, and the words of that catalog
+    it says otherwise, lower-cased; and the problems met. A line is a tag,
+    then `over:` and one tag, or `otherwise:` and words."""
+    if not path.exists():
+        return {}, []
+    regions, problems = {}, []
+    for line in path.read_text().splitlines():
+        words = line.split()
+        if not words or words[0].startswith("#"):
+            continue
+        tag, key, rest = words[0], words[1] if len(words) > 1 else "", words[2:]
+        region = regions.setdefault(tag, {"over": None, "otherwise": set()})
+        if key == OVER and len(rest) == 1 and region["over"] is None:
+            region["over"] = rest[0]
+        elif key == OTHERWISE and rest:
+            region["otherwise"].update(word.lower() for word in rest)
+        else:
+            problems.append(
+                f"{shown(path)}: `{line.strip()}`: a line is a tag, then `{OVER}` and the tag of the"
+                f" catalog it is over (once), or `{OTHERWISE}` and words"
+            )
+    for tag, region in regions.items():
+        if region["over"] is None:
+            problems.append(f"{shown(path)}: {tag} says over which catalog it is nowhere")
+        elif tag in chain(regions, region["over"]):
+            problems.append(f"{shown(path)}: {tag} is over itself")
+    return regions, problems
+
+
+def chain(regions, tag):
+    """The catalogs a reader of `tag` reads a message in, the first that
+    says it, before the English: `tag`'s, then each catalog it is over
+    (`pt-PT`, then `pt-BR`); a loop read once."""
+    out = [tag]
+    while tag in regions and regions[tag]["over"] and regions[tag]["over"] not in out:
+        tag = regions[tag]["over"]
+        out.append(tag)
+    return out
+
+
+def said_in(folder, languages):
+    """Each message the catalogs of `folder` in `languages` say, by its id,
+    as a reader of the first reads it (the first that says it): whether it
+    is a draft, its text, and the language said in."""
+    out = {}
+    for language in languages:
+        path = folder / "l10n" / f"{language}.ftl"
+        if not path.exists():
+            continue
+        for id_, (draft, lines) in bodies_of(path.read_text()).items():
+            if id_ not in out:
+                out[id_] = (draft, "\n".join(text.rstrip() for _, _, text in lines).strip(), language)
+    return out
+
+
+# A word of a message, outside its arguments, its variants' keys, its
+# functions (`FORM(`, `case: "de"`) and what it writes in backquotes, as
+# it is in every language (a command's argument, `link`).
+NOT_WORDS = re.compile(r'\$[a-z_][a-z0-9_]*|\[[^\]\n]*\]|[A-Z]+\(|case: *"[^"]*"|`[^`\n]*`')
+WORD = re.compile(r"[\w-]+")
+
+
+def otherwise_said(text, otherwise):
+    """The words of a message's `text` in `otherwise`, sorted, each once."""
+    return sorted({word for word in WORD.findall(NOT_WORDS.sub(" ", text)) if word.lower() in otherwise})
+
+
+def regional_problems(found, regions):
+    """What a regional catalog says wrong (ADR-139, 13): a message it says
+    as the catalog it is over does (a copy, which it leaves to that one),
+    unless that one's says a word the region says otherwise (`otherwise:`):
+    written the same, it says the word is the region's too there (an
+    archive's "arquivo" in Portugal's catalog); and, apart, the messages
+    it leaves to that one which say such a word, read as the region's
+    though written for another, each with the region's tag. A region no
+    catalog is in yet leaves nothing: its readers read the other. Each a
+    sentence."""
+    copies, left = [], []
+    for tag, region in sorted(regions.items()):
+        if region["over"] is None or not any((folder / "l10n" / f"{tag}.ftl").exists() for folder in found):
+            continue
+        below = chain(regions, region["over"])
+        for folder in sorted(found):
+            own = said_in(folder, [tag])
+            under = said_in(folder, below)
+            path = shown(folder / "l10n" / f"{tag}.ftl")
+            for id_, (_, text, _) in sorted(own.items()):
+                if (
+                    id_ in under
+                    and " ".join(text.split()) == " ".join(under[id_][1].split())
+                    and not otherwise_said(text, region["otherwise"])
+                ):
+                    copies.append(f"{path}: {id_} says what {under[id_][2]} says: leave it to {under[id_][2]}")
+            for id_, (_, text, language) in sorted(under.items()):
+                if id_ in own or id_ not in found[folder]:
+                    continue
+                said = otherwise_said(text, region["otherwise"])
+                if said:
+                    left.append((
+                        tag,
+                        f"{path}: {id_} is left to {language}, which says {', '.join(said)}: {tag} says it"
+                        f" otherwise, or confirms the word by saying the message as {language} does",
+                    ))
+    return copies, left
+
+
+def shares(found, names, regions=None):
     """Each language a catalog is in, by its tag, sorted: of all the
     crates' messages, how many it translates and how many of those are
     reviewed, whether every message of the crates on by default is
     translated, and reviewed, and its name in itself. `found` holds each
-    crate's messages by its folder, `names` its package name. Also the
-    problems met."""
+    crate's messages by its folder, `names` its package name. A regional
+    catalog (`regions`, ADR-139, 13) counts what it leaves to the catalog
+    it is over as that one says it, reviewed or a draft. Also the problems
+    met."""
+    regions = regions or {}
     problems, defaults = [], {}
     for folder in found:
         try:
@@ -551,8 +677,7 @@ def shares(found, names):
             "name": own_name(found, names, language),
         }
         for folder, messages in sorted(found.items()):
-            path = folder / "l10n" / f"{language}.ftl"
-            said = messages_of(path.read_text()) if path.exists() else {}
+            said = {id_: draft for id_, (draft, _, _) in said_in(folder, chain(regions, language)).items()}
             translated = [id_ for id_ in said if id_ in messages]
             reviewed = sum(1 for id_ in translated if not said[id_])
             share["translated"] += len(translated)
@@ -773,10 +898,26 @@ def main():
     check = release or "--check" in sys.argv[1:]
     found, problems = catalogs()
     names = {folder: crate_of(folder / "Cargo.toml")[1] for folder in found}
-    language_shares, share_problems = shares(found, names)
+    regions, region_problems = read_regions(REGIONS)
+    problems += region_problems
+    language_shares, share_problems = shares(found, names, regions)
     problems += share_problems
     record, record_problems = read_offered(OFFERED)
     problems += record_problems
+    # A regional catalog never copies the catalog it is over; what it
+    # leaves to it holding a word it says otherwise waits, as an
+    # untranslated message does, until a release offers the region.
+    copies, left = regional_problems(found, regions)
+    problems += copies
+    refused = [said for tag, said in left if release and tag in record]
+    problems += refused
+    waiting = [said for tag, said in left if not (release and tag in record)]
+    if waiting:
+        print(
+            f"warning: {len(waiting)} messages left to the catalog a regional one is over say a word"
+            f" it says otherwise (a release offering the region refuses them), as: {waiting[0]}",
+            file=sys.stderr,
+        )
     listed, listed_problems = read_quoted(QUOTED)
     problems += listed_problems + quoted_problems(found, listed)
     for folder in sorted(found):
@@ -801,6 +942,11 @@ def main():
                 problems += joined_problems(path, path.read_text(), said)
                 problems += placeholder_problems(path, path.read_text())
     known = {share["language"] for share in language_shares}
+    problems += [
+        f"{shown(REGIONS)}: {tag} is over {region['over']}, which no catalog is in"
+        for tag, region in sorted(regions.items())
+        if region["over"] and region["over"] not in known
+    ]
     problems += [
         f"{shown(OFFERED)}: {tag} is no language a catalog is in" for tag in record if tag not in known
     ]

@@ -296,12 +296,26 @@ sentence, never a sentence assembled from pieces.
   being in the script that language is most likely written in (`zh` is
   Simplified Chinese, `sr` Cyrillic Serbian). So `zh-TW`, `zh-HK` and
   `zh-MO` find `zh-Hant`, `zh-CN` and `zh-SG` find `zh-Hans` or `zh`, and
-  `sr-Latn` never `sr`. Among those, its region's first, then one naming
-  none (`fr-CA` finds `fr`), then another region's (`pt-BR` finds
-  `pt-PT` only after `pt-BR` and `pt`). The code's English is the catalog
-  `en`, so an `en-GB` one comes first for a British reader. What the
-  system translates (a desktop entry's `Name[zh_TW]`, the type database's
-  `xml:lang`) is chosen the same way (`locale::Ranker`).
+  `sr-Latn` never `sr`. Among those, its region's first, then the
+  regions of CLDR's parent locales (`pt-AO` finds `pt-PT`, `es-MX`
+  `es-419`), then one naming none (`fr-CA` finds `fr`), then another
+  region's (`pt-BR` finds `pt-PT` only after `pt-BR` and `pt`). The
+  code's English is the catalog `en`, so an `en-GB` one comes first for a
+  British reader. What the system translates (a desktop entry's
+  `Name[zh_TW]`, the type database's `xml:lang`) is chosen the same way
+  (`locale::Ranker`).
+- **A region that writes a language apart has a regional catalog**
+  (ADR-139, 13, amended 2026-12-03): only the messages it says otherwise
+  than the whole catalog it is over (`pt-PT` over `pt-BR`), declared in
+  `tools/words/regions` with the words of that catalog it says otherwise
+  (`otherwise:`). A message is read in the first of the reader's catalogs
+  that says it, so the rest is the one it is over's: never copy a
+  message there (refused), and write one there whole when the region
+  would read the other's as another region's (its glossary,
+  `docs/glossary-pt-PT.md`). Its share counts what it leaves, as that
+  catalog says it. A message drafted for the whole catalog that holds an
+  `otherwise:` word is drafted for the region too before a release that
+  offers the region.
 - **When a language is offered** (ADR-139, 13, amended 2026-11-18):
   Automatic speaks a language only once `tools/words/offered` names it,
   reviewed or as a draft (`zh-Hans draft`), and Skwir's own words are
@@ -365,6 +379,12 @@ sentence, never a sentence assembled from pieces.
     number written in the message and its unit or `×`, translated or not
     (`24\u{a0}MP`, Italian `da 12 a 24\u{a0}MP`; `just words --check`);
   - no catalog keeps an id the code no longer says;
+  - no translation holds a tool's placeholder for a character (`@NBSP@`)
+    where the character belongs;
+  - a regional catalog says no message as the catalog it is over does,
+    `tools/words/regions` is read in `locale::matching`'s order (the
+    catalogs' test), and, for a release offering the region, no message
+    it leaves to that catalog holds a word it says otherwise;
   - the languages' shares counted and the record current; for a
     release, no language offered under 75% reviewed.
 

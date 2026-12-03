@@ -34,6 +34,11 @@ Amended again 2026-11-18, on the user's choice: Automatic speaks a
 translation once it is translated, before it is reviewed, and the window
 says it is a draft (13).
 
+Amended 2026-12-03, on the user's choice after Brazilian Portuguese came
+as a pull request (#27): a region that writes a language apart has a
+catalog of only what it says otherwise, over the whole one (`pt-PT` over
+`pt-BR`), and a reader's catalogs follow CLDR's parent locales (13).
+
 ## Context
 
 - **Skwir speaks English only, and its English is finished text
@@ -358,6 +363,46 @@ says it is a draft (13).
       either. For a release, a language offered reviewed must keep 75 %
       reviewed, and one offered as a draft the draft's bar (its new
       messages drafted first), or it goes back to incomplete.
+    - **A regional catalog says only what differs** (amended 2026-12-03,
+      the user's choice, after the Brazilian Portuguese pull request,
+      #27). A language two regions write apart (Portugal's Portuguese and
+      Brazil's, Britain's English and the code's) has one catalog whole
+      and, for the other region, a catalog of only the messages it says
+      otherwise, as CLDR keeps `pt_PT` beside `pt`: of 7,605 messages,
+      about a fifth hold a word Portugal says otherwise (ficheiro for
+      arquivo, guardar for salvar, the gerund), and copying the other
+      four fifths would double every new message's work and let the
+      copies drift. `tools/words/regions` declares each (`pt-PT  over:
+      pt-BR`), with the words of the catalog it is over that the region
+      says otherwise (`otherwise:`, its glossary's table).
+      - **The window reads it first, then the one it is over, then
+        English**, message by message: what a reader's catalogs are,
+        closest first (`locale::matching`), their region's, then the
+        regions of CLDR's parent locales (ICU4X's fallbacker, its data
+        already compiled in: Angola's and Mozambique's Portuguese read
+        Portugal's catalog before Brazil's, Mexico's Spanish `es-419`'s),
+        then their language alone, then another region's. The catalogs'
+        test holds every line of `tools/words/regions` to that order. A
+        sentence left to the catalog it is over takes a place's gender
+        and forms from the region's catalog where it says the place (one
+        language in one script), so Portugal's "o Lixo" agrees in
+        Brazil's sentences; its plurals are its own catalog's (Brazil's
+        singular for 0).
+      - **`just words` counts it with what it leaves**, each message
+        reviewed or a draft as the catalog that says it is, so it is
+        offered by the bars above; refuses a message it says as the one
+        it is over does (left to that one, never copied); and names each
+        message left to that one that holds an `otherwise:` word, which
+        a release refuses once the region is offered, as it refuses a
+        draft's undrafted messages. A region no catalog is in yet leaves
+        nothing: its readers read the other, as before.
+      - **The desktop file and the metainfo** have no inheritance in
+        gettext (`pt_PT` falls back to `pt`, never `pt_BR`): their PO is
+        whole for each region, nine messages.
+      - **The whole catalog keeps its region's tag** (`pt-BR`, not
+        `pt`, though CLDR's `pt` is Brazil's): gettext's and Weblate's
+        `pt` is Portugal's, and a catalog named so would draw Portugal's
+        translators into Brazil's.
     - **A draft says it is one** (amended 2026-11-18): the first start
       on which Automatic speaks a draft, a toast says "This translation
       is a draft, not fully reviewed yet." with a button for English;
@@ -456,6 +501,11 @@ says it is a draft (13).
 - **A sentence naming a place reads its noun's attributes** (amended
   2026-11-18), each parsed from its catalog when first asked and kept
   beside the catalog's messages, as a message is. English reads none.
+- **A region's messages wait on its base's** (amended 2026-12-03): a
+  message drafted for the whole catalog (`pt-BR`) that holds a word its
+  region says otherwise (`pt-PT`) is drafted there too before a
+  release that offers the region. On Weblate a regional catalog shows what it leaves as
+  untranslated: its translators are told to write only what differs.
 - **The checks cannot see an argument's type** (amended 2026-11-18):
   the catalogs' test refuses `GENDER` and `FORM` on what the English
   chooses by (a count, a kind), and the resolver treats any argument

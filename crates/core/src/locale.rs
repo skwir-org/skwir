@@ -21,8 +21,9 @@ use std::collections::HashMap;
 use icu_decimal::CompactDecimalFormatter;
 use icu_decimal::options::CompactDecimalFormatterOptions;
 use icu_locale::LocaleExpander;
+use icu_locale::fallback::{LocaleFallbackConfig, LocaleFallbacker};
 use icu_locale_core::subtags::{Language, Region, Script, Variants};
-use icu_locale_core::{LanguageIdentifier, Locale};
+use icu_locale_core::{DataLocale, LanguageIdentifier, Locale};
 use parking_lot::RwLock;
 
 use crate::words::Offer;
@@ -467,13 +468,19 @@ thread_local! {
 /// What a tag says, as a reader's and a catalog's are matched: its
 /// language and its script (the one it names, else the one CLDR says the
 /// language is most likely written in), its region as written and as
-/// likely, its variants.
+/// likely, the regions of its parent locales, its variants.
 #[derive(Debug)]
 struct Named {
     language: Language,
     script: Option<Script>,
     region: Option<Region>,
     likely_region: Option<Region>,
+    /// The regions CLDR's parent locales name between the tag and its
+    /// language alone, the nearest first: Portugal's for Angola's or
+    /// Mozambique's Portuguese (`pt-AO` → `pt-PT` → `pt`), Latin America's
+    /// for Mexico's Spanish (`es-MX` → `es-419`), 001 for Australia's
+    /// English. Empty for most tags (`pt-BR` → `pt`, `fr-CA` → `fr`).
+    parents: Vec<Region>,
     variants: Variants,
 }
 
@@ -490,6 +497,7 @@ impl Named {
             script: likely.script,
             region: written.region,
             likely_region: likely.region,
+            parents: parent_regions(&written),
             variants: written.variants,
         })
     }
@@ -510,12 +518,44 @@ impl Named {
         } else {
             return None;
         };
+        // The reader's region, then the regions of its parent locales
+        // (Portugal's for Angola's Portuguese), then none, then another.
         let region = match self.region {
             Some(region) if Some(region) == reader.likely_region => 0,
-            None => 1,
-            Some(_) => 2,
+            Some(region) => match reader.parents.iter().position(|parent| *parent == region) {
+                Some(0) => 1,
+                Some(_) => 2,
+                None => 4,
+            },
+            None => 3,
         };
-        Some(variant * 3 + region)
+        Some(variant * 5 + region)
+    }
+}
+
+/// The regions of the locales CLDR names as `written`'s parents before its
+/// language alone (ICU4X's fallbacker, its data compiled in), the nearest
+/// first: `pt-AO` has Portugal's, `es-MX` Latin America's (419), `en-AU`
+/// 001's; a tag whose parent is its language alone, none.
+fn parent_regions(written: &LanguageIdentifier) -> Vec<Region> {
+    let Some(own) = written.region else {
+        return Vec::new();
+    };
+    let fallbacker = LocaleFallbacker::new().for_config(LocaleFallbackConfig::default());
+    let mut steps = fallbacker.fallback_for(DataLocale::from(written));
+    let mut parents = Vec::new();
+    loop {
+        steps.step();
+        let at = steps.get();
+        let Some(region) = at.region else {
+            return parents;
+        };
+        if at.language != written.language || at.is_unknown() {
+            return parents;
+        }
+        if region != own && !parents.contains(&region) {
+            parents.push(region);
+        }
     }
 }
 
@@ -561,9 +601,13 @@ pub(crate) fn writer_of(script: Script) -> Option<LanguageIdentifier> {
 ///   `zh-MO` find `zh-Hant`, `zh-CN` and `zh-SG` find `zh-Hans` or `zh`,
 ///   `sr-Latn` never `sr`;
 /// - among those, one of the reader's region first (`zh-Hant` finds
-///   `zh-TW`), then one that names none (`fr-CA` finds `fr`), then one of
-///   another region (`pt-BR` finds `pt-PT` only after `pt-BR` and `pt`);
-///   ties in the order of `among`.
+///   `zh-TW`), then one of a region CLDR's parent locales name for it
+///   (`pt-AO` and `pt-MZ` find `pt-PT`, `es-MX` finds `es-419`), then one
+///   that names none (`fr-CA` finds `fr`), then one of another region
+///   (`pt-BR` finds `pt-PT` only after `pt-BR` and `pt`); ties in the
+///   order of `among`. So a regional catalog that says only what its
+///   region says otherwise (`pt-PT` over `pt-BR`, `tools/words/regions`)
+///   is read first, and what it leaves from the next.
 ///
 /// English, the code's own words (named `en`, by its language alone), is
 /// among them for a reader of English, where its closeness puts it: a
@@ -1054,8 +1098,8 @@ mod tests {
         assert_eq!(Ranker::new(&[]).closest([("fr", "fr")]), None);
         // Each language read once, then remembered.
         let ranker = Ranker::new(&langs(&["fr-CA", "en"]));
-        assert_eq!(ranker.rank("fr"), Some((0, 2)));
-        assert_eq!(ranker.rank("fr"), Some((0, 2)));
+        assert_eq!(ranker.rank("fr"), Some((0, 4)));
+        assert_eq!(ranker.rank("fr"), Some((0, 4)));
         assert_eq!(ranker.rank("fr-CA"), Some((0, 0)));
         assert_eq!(ranker.rank("en"), Some((1, 0)));
         assert_eq!(ranker.rank("de"), None);
@@ -1128,7 +1172,12 @@ mod tests {
         assert_eq!(of("sr-ME"), ["sr-Latn"], "Montenegro's Serbian is Latin");
         assert_eq!(of("pt-BR"), ["pt", "pt-PT"], "pt is Brazil's");
         assert_eq!(of("pt-PT"), ["pt-PT", "pt"]);
-        assert_eq!(of("pt-AO"), ["pt", "pt-PT"]);
+        assert_eq!(
+            of("pt-AO"),
+            ["pt-PT", "pt"],
+            "Angola's parent is Portugal's"
+        );
+        assert_eq!(of("pt-MZ"), ["pt-PT", "pt"]);
         assert_eq!(of("fr-CA"), ["fr-CA", "fr"]);
         assert_eq!(of("FR_be".replace('_', "-").as_str()), ["fr", "fr-CA"]);
         assert_eq!(of("en-GB"), ["en-GB", "en"]);
@@ -1147,6 +1196,37 @@ mod tests {
         assert_eq!(of("de-DE"), Vec::<&str>::new());
         // No BCP 47 tag: as written, then by fewer subtags.
         assert_eq!(matching("x_y-fr", ["x_y-fr", "x_y"]), ["x_y-fr", "x_y"]);
+    }
+
+    /// A regional catalog (`pt-PT` over `pt-BR`, ADR-139, 13) is read first
+    /// by its region's readers and by those CLDR's parent locales lead to
+    /// it, then the catalog it is over: each message it leaves is the
+    /// next's.
+    #[test]
+    fn a_reader_finds_its_parent_locale_s_region() {
+        let of = |reader: &str| matching(reader, ["pt-BR", "pt-PT"]);
+        assert_eq!(of("pt-PT"), ["pt-PT", "pt-BR"]);
+        assert_eq!(
+            of("pt-AO"),
+            ["pt-PT", "pt-BR"],
+            "Angola's parent is Portugal's"
+        );
+        assert_eq!(of("pt-CV"), ["pt-PT", "pt-BR"]);
+        assert_eq!(of("pt-BR"), ["pt-BR", "pt-PT"]);
+        assert_eq!(of("pt"), ["pt-BR", "pt-PT"], "pt is Brazil's");
+        let of = |reader: &str| matching(reader, ["es", "es-419", "es-ES"]);
+        assert_eq!(
+            of("es-MX"),
+            ["es-419", "es", "es-ES"],
+            "Mexico's parent is 419"
+        );
+        assert_eq!(of("es-ES"), ["es-ES", "es", "es-419"]);
+        assert_eq!(of("es-419"), ["es-419", "es", "es-ES"]);
+        assert_eq!(
+            matching("en-AU", ["en-001", "en-GB"]),
+            ["en-001", "en", "en-GB"],
+            "Australia's parent is 001, then the code's English"
+        );
     }
 
     #[test]

@@ -1312,33 +1312,19 @@ mod reading {
     }
 }
 
-/// Every translated catalog of the workspace (`crates/**/l10n/<lang>.ftl`)
-/// says what its crate's English says: each message one the English has,
-/// in the part of Fluent Skwir speaks, naming only the arguments the
-/// English gives, and keeping on one line what the English keeps there: an
-/// argument the English joins to the words beside it by a no-break space
-/// (a number to its unit, `{ $n }\u{a0}MB`, `10\u{a0}{ $unit }`) or to a
-/// percent sign (`{ $n }%`) is never parted from them by a plain one. Its
-/// grammar is its language's (`tools/words/grammar`, `grammar_problems`):
-/// a noun's attributes, `GENDER` and `FORM`. How much of each language is
-/// there, and how much is still a draft (a message whose comment says
-/// `draft`), is printed.
-#[test]
-fn every_catalog_says_what_its_english_says() {
-    use std::collections::BTreeMap;
-
-    use reading::{grammar_problems, grammars, messages};
-
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+/// The repository's root: core is two folders below it.
+fn repository() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
-        .expect("core is two folders below the repository's root");
-    let grammar_file = root.join("tools/words/grammar");
-    let grammars = grammars(&std::fs::read_to_string(&grammar_file).unwrap())
-        .unwrap_or_else(|why| panic!("{}: {why}", grammar_file.display()));
-    let crates = root.join("crates");
+        .expect("core is two folders below the repository's root")
+        .to_path_buf()
+}
+
+/// Every crate's catalogs' folder (`crates/**/l10n`).
+fn catalog_folders(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut folders = Vec::new();
-    let mut walk = vec![crates];
+    let mut walk = vec![root.join("crates")];
     while let Some(dir) = walk.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
@@ -1356,9 +1342,70 @@ fn every_catalog_says_what_its_english_says() {
             }
         }
     }
+    folders
+}
+
+/// Each regional catalog `tools/words/regions` declares (ADR-139, 13:
+/// `pt-PT` over `pt-BR`) is read by its region's readers first, then the
+/// catalog it is over, before any other (`locale::matching`): what `just
+/// words` counts a regional catalog with is what the window reads for it.
+#[test]
+fn a_regional_catalog_is_read_before_what_it_is_over() {
+    let root = repository();
+    let mut languages = std::collections::BTreeSet::new();
+    for folder in catalog_folders(&root) {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "ftl")
+                && let Some(language) = path.file_stem().and_then(|s| s.to_str())
+            {
+                languages.insert(language.to_owned());
+            }
+        }
+    }
+    let regions = std::fs::read_to_string(root.join("tools/words/regions")).unwrap();
+    let mut declared = 0;
+    for line in regions.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let &[region, "over:", over] = words.as_slice() else {
+            continue;
+        };
+        declared += 1;
+        let among = languages.iter().map(String::as_str).chain([region, over]);
+        let found = crate::locale::matching(region, among);
+        assert_eq!(
+            found.get(..2),
+            Some(&[region, over][..]),
+            "{region} over {over}: {found:?}"
+        );
+    }
+    assert!(declared > 0, "tools/words/regions declares no region");
+}
+
+/// Every translated catalog of the workspace (`crates/**/l10n/<lang>.ftl`)
+/// says what its crate's English says: each message one the English has,
+/// in the part of Fluent Skwir speaks, naming only the arguments the
+/// English gives, and keeping on one line what the English keeps there: an
+/// argument the English joins to the words beside it by a no-break space
+/// (a number to its unit, `{ $n }\u{a0}MB`, `10\u{a0}{ $unit }`) or to a
+/// percent sign (`{ $n }%`) is never parted from them by a plain one. Its
+/// grammar is its language's (`tools/words/grammar`, `grammar_problems`):
+/// a noun's attributes, `GENDER` and `FORM`. How much of each language is
+/// there, and how much is still a draft (a message whose comment says
+/// `draft`), is printed.
+#[test]
+fn every_catalog_says_what_its_english_says() {
+    use std::collections::BTreeMap;
+
+    use reading::{grammar_problems, grammars, messages};
+
+    let root = repository();
+    let grammar_file = root.join("tools/words/grammar");
+    let grammars = grammars(&std::fs::read_to_string(&grammar_file).unwrap())
+        .unwrap_or_else(|why| panic!("{}: {why}", grammar_file.display()));
     let mut problems = Vec::new();
     let mut said: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
-    for folder in folders {
+    for folder in catalog_folders(&root) {
         let english = std::fs::read_to_string(folder.join("en.ftl")).unwrap_or_default();
         let english = match messages(&english) {
             Ok(english) => english,

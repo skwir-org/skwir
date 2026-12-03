@@ -388,6 +388,78 @@ class Crates(unittest.TestCase):
         self.assertEqual([share["name"] for share in shares], ["de", "Français", "简体中文"])
         self.assertEqual(extract.rust_string('a "b" \\c'), '"a \\"b\\" \\\\c"')
 
+    def test_a_region_line_is_a_tag_then_over_or_otherwise(self):
+        path = self.root / "regions"
+        path.write_text(
+            "# Regions.\n"
+            "pt-PT  over: pt-BR\n"
+            "pt-PT  otherwise: Arquivo salvar\n"
+            "pt-PT  otherwise: lixeira\n"
+            "pt-AO  over: pt-PT\n"
+        )
+        regions, problems = extract.read_regions(path)
+        self.assertEqual(problems, [])
+        self.assertEqual(regions["pt-PT"], {"over": "pt-BR", "otherwise": {"arquivo", "salvar", "lixeira"}})
+        self.assertEqual(extract.chain(regions, "pt-AO"), ["pt-AO", "pt-PT", "pt-BR"])
+        self.assertEqual(extract.chain(regions, "fr"), ["fr"])
+        path.write_text("es-MX  over: es\nes-MX  over: es-419\nen-GB  otherwise: color\nxx  under: yy\na  over: b\nb  over: a\n")
+        _, problems = extract.read_regions(path)
+        self.assertEqual(len(problems), 6, problems)
+        self.assertTrue(any("en-GB says over which catalog it is nowhere" in p for p in problems))
+        self.assertTrue(any("a is over itself" in p for p in problems))
+        self.assertTrue(any("b is over itself" in p for p in problems))
+        self.assertEqual(extract.read_regions(self.root / "none"), ({}, []))
+
+    def test_a_regional_catalog_counts_what_it_leaves(self):
+        core = self.crate("skwir-sample-core")
+        found = {core: {f"core_{n}": ("English", "") for n in range(5)}}
+        names = {core: "skwir-sample-core"}
+        # Brazil: four reviewed, one a draft, one more not translated.
+        self.catalog(core, "pt-BR", "core_0 = Um\ncore_1 = Um\ncore_2 = Um\n# draft\ncore_3 = Um\n")
+        # Portugal: says core_0 otherwise (a draft), and core_4 Brazil lacks.
+        self.catalog(core, "pt-PT", "# draft\ncore_0 = Outro\ncore_4 = Cinco\n")
+        regions = {"pt-PT": {"over": "pt-BR", "otherwise": set()}}
+        shares, problems = extract.shares(found, names, regions)
+        self.assertEqual(problems, [])
+        portugal = next(share for share in shares if share["language"] == "pt-PT")
+        self.assertEqual((portugal["translated"], portugal["reviewed"]), (5, 3), "its own two and Brazil's three")
+        brazil = next(share for share in shares if share["language"] == "pt-BR")
+        self.assertEqual((brazil["translated"], brazil["reviewed"]), (4, 3), "Brazil reads nothing of Portugal's")
+        alone, _ = extract.shares(found, names)
+        self.assertEqual(next(s for s in alone if s["language"] == "pt-PT")["translated"], 2, "undeclared, alone")
+
+    def test_a_regional_catalog_never_copies_and_names_what_it_leaves(self):
+        core = self.crate("skwir-sample-core")
+        ids = ("save", "saved", "files", "count", "gone", "archive", "said")
+        found = {core: {id_: ("English", "") for id_ in ids}}
+        self.catalog(
+            core,
+            "pt-BR",
+            "save = Salvar\nsaved = { $count ->\n    [one] Arquivo salvo\n   *[other] { $count } arquivos salvos\n}\n"
+            "files = Os { $salvar } aqui\ncount = { $n } itens\ngone = Salvar o que se foi\n"
+            "archive = Arquivo\nsaid = Com `salvar` escrito\n",
+        )
+        self.catalog(
+            core, "pt-PT", "# draft\nsave = Guardar\n# draft\ncount = { $n }  itens\n# draft\narchive = Arquivo\n"
+        )
+        regions = {"pt-PT": {"over": "pt-BR", "otherwise": {"salvar", "salvo", "arquivo", "arquivos"}}}
+        copies, left = extract.regional_problems(found, regions)
+        self.assertEqual({tag for tag, _ in left}, {"pt-PT"})
+        left = [said for _, said in left]
+        self.assertEqual(len(copies), 1, copies)
+        self.assertIn("count says what pt-BR says: leave it to pt-BR", copies[0])
+        self.assertEqual(len(left), 2, left)
+        self.assertIn("gone is left to pt-BR, which says Salvar: pt-PT says it otherwise", left[0])
+        self.assertIn("saved is left to pt-BR, which says Arquivo, arquivos, salvo:", left[1], "salvos unlisted")
+        # An argument named as a word is no word, nor what backquotes hold:
+        # `files` and `said` name none. Said as Brazil says it, "Arquivo"
+        # (an archive) is confirmed as Portugal's too: no copy, nothing left.
+        self.assertFalse(any(" files " in said or " said " in said for said in left))
+        self.assertFalse(any("archive" in said for said in copies + left))
+        # A region no catalog is in yet leaves nothing: its readers read
+        # Brazil's, as before it was declared.
+        self.assertEqual(extract.regional_problems(found, {"pt-AO": {"over": "pt-BR", "otherwise": {"salvar"}}}), ([], []))
+
     def test_shares_round_down(self):
         share = {"messages": 1000, "translated": 999, "reviewed": 749}
         self.assertEqual(extract.percent(share, "translated"), 99)
@@ -419,6 +491,7 @@ class Offering(unittest.TestCase):
             "ROOT": self.root,
             "OFFERED": self.offered,
             "QUOTED": self.quoted,
+            "REGIONS": self.root / "tools" / "words" / "regions",
             "CATALOGS_RS": self.root / "crates" / "skwir" / "src" / "catalogs.rs",
         }.items():
             patch = mock.patch.object(extract, name, value)
@@ -525,6 +598,39 @@ class Offering(unittest.TestCase):
         self.translate(11, reviewed=0)
         self.assertEqual(self.run_tool()[0], 0)
         self.assertEqual(self.run_tool("--release")[0], 0)
+
+    def test_a_regional_catalog_is_offered_with_what_it_leaves(self):
+        self.say(10)
+        (self.core / "l10n").mkdir(exist_ok=True)
+        (self.core / "l10n" / "pt-BR.ftl").write_text(
+            "".join(f"# draft\nsaid_{n} = Dito {n}\n" for n in range(9)) + "# draft\nsaid_9 = Arquivo salvo\n"
+        )
+        (self.core / "l10n" / "pt-PT.ftl").write_text("# draft\nsaid_0 = Outro\n")
+        regions = self.root / "tools" / "words" / "regions"
+        regions.write_text("pt-PT  over: pt-BR\npt-PT  otherwise: arquivo salvo\n")
+        code, said = self.run_tool()
+        self.assertEqual(code, 0, said)
+        # Portugal's one message and Brazil's nine others: translated whole.
+        self.assertEqual(extract.read_offered(self.offered), ({"pt-BR": True, "pt-PT": True}, []))
+        self.assertIn('language: "pt-PT",\n        messages: 10,\n        translated: 10,', extract.CATALOGS_RS.read_text())
+        # What it leaves holding Brazil's word waits, until a release.
+        self.assertIn("warning: 1 messages left to the catalog a regional one is over say a word", said)
+        self.assertIn("a release offering the region refuses them", said)
+        self.assertEqual(self.run_tool("--check")[0], 0)
+        code, said = self.run_tool("--release")
+        self.assertEqual(code, 1)
+        self.assertIn("said_9 is left to pt-BR, which says Arquivo, salvo: pt-PT says it otherwise", said)
+        # Said otherwise, a release takes it; a copy is refused whenever.
+        (self.core / "l10n" / "pt-PT.ftl").write_text("# draft\nsaid_0 = Outro\n# draft\nsaid_9 = Ficheiro guardado\n")
+        self.assertEqual(self.run_tool("--release")[0], 0)
+        (self.core / "l10n" / "pt-PT.ftl").write_text("# draft\nsaid_1 = Dito 1\n# draft\nsaid_9 = Ficheiro guardado\n")
+        code, said = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("said_1 says what pt-BR says: leave it to pt-BR", said)
+        # Over a catalog no crate has: refused.
+        regions.write_text("pt-PT  over: pt-XX\n")
+        code, said = self.run_tool("--check")
+        self.assertIn("pt-PT is over pt-XX, which no catalog is in", said)
 
     def test_a_plugin_from_outside_keeps_its_catalogs_its_own(self):
         # Its catalogs, written by its author beside its manifest, are said

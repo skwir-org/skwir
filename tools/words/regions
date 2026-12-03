@@ -1,0 +1,44 @@
+# Regional catalogs (ADR-139, 13): a catalog of a language as a region
+# says it, holding only the messages that region says otherwise than the
+# catalog it is over. A reader of the region reads each message in it,
+# else in the catalog it is over, else in English: `locale::matching`
+# puts them in that order (the region's own, then CLDR's parent locales'
+# regions, then its language alone, then another region's), which the
+# catalogs' test holds each line here to (crates/core/src/words/tests.rs).
+#
+# A line is a region's tag, then `over:` and the tag of the catalog it is
+# over (once), or `otherwise:` and words (as many lines as wanted). `just
+# words` (tools/words/extract.py):
+# - counts a regional catalog's share with what it leaves to the one it
+#   is over, reviewed or a draft as that one says it;
+# - refuses a message a regional catalog says as the one it is over does:
+#   it is left to that one, never copied;
+# - names each message left to the one it is over that says one of the
+#   `otherwise:` words (whole words, any case: what the region says with
+#   another word, its glossary's table), which a release refuses once the
+#   region is offered (`tools/words/offered`), as it refuses a draft's
+#   messages not yet drafted; a region no catalog is in yet leaves
+#   nothing, its readers reading the other.
+
+# European Portuguese over Brazilian (docs/glossary-pt-PT.md).
+pt-PT  over: pt-BR
+pt-PT  otherwise: arquivo arquivos aplicativo aplicativos lixeira lixeiras
+pt-PT  otherwise: compactar compactado compactada compactados compactadas compactando compactação
+pt-PT  otherwise: salvar salvo salva salvos salvas salvando salvou salve
+pt-PT  otherwise: recortar recortado recortada recortados recortadas
+pt-PT  otherwise: renomear renomeado renomeada renomeados renomeadas renomeando renomeie renomeou renomeia
+pt-PT  otherwise: pular pule pulado pulada pulados puladas pulando pulou
+pt-PT  otherwise: mesclar mesclado mesclada mesclados mescladas mesclando mesclagem link links
+pt-PT  otherwise: configurações aba abas visualização visualizações grade grades tela telas
+pt-PT  otherwise: usuário usuários usuária senha senhas chaveiro
+pt-PT  otherwise: compartilhar compartilhado compartilhada compartilhados compartilhadas compartilhamento compartilhamentos compartilha
+pt-PT  otherwise: conectar conectado conectada conectados conectadas conectando conecta conectou conexão conexões desconectar desconectado desconectada
+pt-PT  otherwise: gerenciar gerenciador gerenciadores gerenciado gerenciamento gerencia
+pt-PT  otherwise: reprodutor mídia mídias câmera câmeras celular celulares mouse
+pt-PT  otherwise: baixar baixado baixados baixando
+pt-PT  otherwise: digitar digite digitado digitada digitados digitando digita
+pt-PT  otherwise: pressionar pressione pressionado pressionada pressionando pressiona
+pt-PT  otherwise: rodar rodando rodou rodam rolar rolagem trilha trilhas
+pt-PT  otherwise: equipe planilha planilhas registro registros contato contatos seção seções
+pt-PT  otherwise: detectar detectado detectada detectados detecta detectou
+pt-PT  otherwise: gênero gêneros eletrônico eletrônicos eletrônica eletrônicas anônimo anônimos econômico
