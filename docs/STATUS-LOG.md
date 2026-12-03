@@ -26884,3 +26884,56 @@ The next full run is the check that the note is gone.
 `macos-latest` stays the Mac's job's runner, though it had none in the
 fifth and sixth runs: it is the current macOS, and the Mac's tests run
 there alone. Its job is run again alone when it gets no runner.
+
+## 2026-12-03: issue #26, a field's menu, room beside the list, Run
+
+Built on the user's choices for the reporter's three suggestions
+(a1cdab70, 2c6e4ea0, 8de5ca76, 09820b38).
+
+- **A text field's menu**: every field (`input::TextInput`) asks the
+  window for its menu (`AskMenu`: a right press, the Menu key, Shift+F10),
+  carrying what it can do now (`TextInput::edits`, tested); its rows run
+  `ui.field_edit`, the user's alone, which hands the field its keys'
+  action, the keys said beside each row from the table that binds them
+  (tested). gpui tells a field it lost the keyboard only between frames,
+  so the menu closes back into its field however it closes, a press
+  outside it only closing it, and owners hear a field left through
+  `TextInput::on_left` (the address, a form's Save field and lists,
+  Settings' rows), never the blur of its handle; the field draws as
+  focused while its menu is open. A field's menu stands above every
+  deferred draw (the menus' 2 were under the rename prompt's 3 and the
+  address card's 3 and 4).
+- **Room beside the list's rows**: 12 px at their start, 12 px and the
+  scroll bar's 12 px gutter at their end (`views::list::margins`), the
+  rows, headings, pinned heading and header inside it; the band's rows
+  hit only across what they hold (`Geometry::Rows::across`, a test of a
+  thousand rows). None in the Folders pane.
+- **Run** (ADR-159): the `runs` token (`Entry::may_run` by the class's
+  run bit, `mime::may_be_a_program` by the name's type's lineage, both
+  tested), `open_with.run` and `open_with.run_in_terminal` in the Open
+  group, Unix only; a test runs a script that leaves a mark and refuses a
+  script without its bit, a text file with one and two files.
+- **Measured**: an exFAT image mounted by udisks gave a new `photo.jpg`
+  `-rwxr-xr-x` (fmask 0022), which is why the run bit alone is no test;
+  idle CPU of the debug window on Xvfb 0–1 % after the menus.
+- **In a window on Xvfb** (153 files, the list): a right press in the left
+  margin with a file selected opened the folder's menu; a band from the
+  margin into the rows selected the five it touched, one kept to the
+  margin none; the right margin, left of the bar, opened the folder's
+  menu. The address's menu kept its text under it; Cut, then Undo and
+  Paste offered, Paste put the text back; the Menu key opened it at the
+  caret above the address card, Down Down Enter selected all; in the
+  rename prompt the menu stood above the dialog, the selection kept, a
+  press outside closing it alone. A script's menu said Run and Run in
+  Terminal after Open; Run started it in its folder (its file appeared);
+  Run in Terminal asked `$TERMINAL` (a stand-in recording its call) in
+  the folder, the script then the user's shell; a JPEG with its run bit
+  offered no Run, an extensionless program did.
+- **Checked** besides: rustfmt; clippy on core, platform, ui and
+  open-with, and for Windows (those four) and macOS (core, platform,
+  open-with); skwir-ui's tests of the band, the field menu, the keymap
+  and the commands; the plugin toggle test; core's words tests;
+  `just words --check` (fr, it and zh-Hans drafted, 100 % of 7,604).
+  `release-check` not run.
+- **Not tried**: a Settings field's and a form's menu in a window; Run
+  on macOS (compiled only).
