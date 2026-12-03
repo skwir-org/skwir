@@ -128,7 +128,8 @@ struct Provider {
 /// The session of the archive at `path`, for as long as the preview shows
 /// it (`shown`, `PreviewRequest::shown`).
 struct Kept {
-    path: std::path::PathBuf,
+    /// Where the archive is: a preview's, moved with it when renamed.
+    path: skwir_core::fs::Whereabouts,
     shown: CancelToken,
     session: Arc<archive::Session>,
 }
@@ -138,7 +139,7 @@ impl Provider {
     /// it: the one kept, or a new one in its place.
     fn session(
         &self,
-        path: &std::path::Path,
+        path: &skwir_core::fs::Whereabouts,
         shown: &CancelToken,
     ) -> anyhow::Result<Arc<archive::Session>> {
         let mut kept = self
@@ -147,13 +148,13 @@ impl Provider {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(kept) = kept
             .as_ref()
-            .filter(|kept| kept.path == path && !kept.shown.is_cancelled())
+            .filter(|kept| kept.path.shares(path) && !kept.shown.is_cancelled())
         {
             return Ok(Arc::clone(&kept.session));
         }
         let session = Arc::new(archive::Session::open(path, shown)?);
         *kept = Some(Kept {
-            path: path.to_owned(),
+            path: path.clone(),
             shown: shown.clone(),
             session: Arc::clone(&session),
         });
@@ -184,7 +185,8 @@ impl PreviewProvider for Provider {
         // The helper reads the archive by its path: a remote's, as it was
         // read once (ADR-101), the copy the listing was read from.
         let held = req.held()?;
-        let path = held.path_for_program(cancel)?;
+        let at = held.whereabouts_for_program(cancel)?;
+        let path = at.now();
         // Found as the listing showed it; written out as the member is to be
         // looked at, by the helper kept while the archive is shown: walking
         // its members reads a compressed tar once, not once each.
@@ -197,7 +199,7 @@ impl PreviewProvider for Provider {
                 note = "Said in the preview of a member of an archive chosen in its listing."
             )
         );
-        let session = self.session(&path, req.shown())?;
+        let session = self.session(&at, req.shown())?;
         Ok(Some(skwir_core::preview::Member {
             own_file: false,
             name: member.file_name().to_owned(),

@@ -490,7 +490,8 @@ impl Shell {
     pub(crate) fn arm_slideshow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ready = self.preview.phase == PreviewPhase::Idle && self.preview.content.is_some();
         let seconds = crate::settings::slideshow_seconds(self);
-        let shown = (self.preview.pane(), self.preview.entry_id());
+        // The file shown, wherever it is renamed meanwhile (ADR-162).
+        let shown = self.preview.shown();
         let Some(slideshow) = self
             .preview
             .fullscreen
@@ -509,7 +510,7 @@ impl Shell {
             let _ = this.update_in(cx, |this, window, cx| {
                 // Something else moved the preview meanwhile: its own
                 // arrival arms the wait again.
-                if (this.preview.pane(), this.preview.entry_id()) != shown {
+                if this.preview.shown() != shown {
                     return;
                 }
                 this.slideshow_next(window, cx);

@@ -240,7 +240,7 @@ fn hash_of(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<Valu
     if let Some(bytes) = held.held_whole() {
         hasher.update(bytes);
     } else {
-        let mut file = skwir_platform::file::open_regular(held.path())?;
+        let mut file = skwir_platform::file::open_regular(&held.whereabouts().now())?;
         let mut chunk = vec![0; CHUNK];
         loop {
             anyhow::ensure!(!cancel.is_cancelled(), "cancelled");

@@ -27463,3 +27463,69 @@ as Dolphin's, Explorer's and Finder's do (the user's question).
   `select` command changed, no system's own code); the list and columns
   views not tried in a window (the band's selection is the shell's,
   whatever view draws it); `check-cross` and release-check not run.
+
+## 2026-12-03: a preview follows its file renamed (ADR-162)
+
+The user asked that renaming a file shown not read its preview again,
+nor anything similar. The panel's key held the entry and its path, both
+of which a rename changes, so F2, Bulk Rename, Undo, another program's
+rename and the folder shown moving each read the file again from the
+start; only a file playing was kept (ADR-136).
+
+- **The panel follows the file** (`Shell::preview_moved`,
+  `follow_moved`): the same file of the same pane, read through the same
+  file by the same providers (`PreviewKey::moved_to`), its preview
+  shown, its new name deciding the same type and colors (`Named`): the
+  key, header and icon move, and what was kept by entry (the walk, the
+  wish to play it, its ways, answered by serial now, its count, a
+  picture's sharper part); a slideshow waits on the file
+  (`PreviewState::shown`). A new type, a preview still on its way or a
+  folder's stand-in reads again, as before.
+- **Where the file is now is one shared value** (`fs::Whereabouts`,
+  core): what is held (`Held::whereabouts`), the helpers made from it
+  (`Held::whereabouts_for_program`: the document engines, the archive
+  helper, the map's `SQLite`, passed by the documents, DjVu, books,
+  comics, archives and map-tiles plugins) and `kept_open`'s entries, so
+  a plan taking the new name lets go of them first. The panel moves it
+  once (`HeldSlot::moved_to`, which keeps the providers' answers).
+  `Held::path` stays the name as read; what opened or stat-ed it (the
+  default field reader, the index's checksum, the Office conversion's
+  fingerprint) asks `whereabouts` now.
+- **A move is no rewrite** for a document session: the change time a
+  rename moves is taken when its size and time modified are unchanged
+  (`Whereabouts::moves`); an archive session compares its archive by
+  inode, size and time, no longer by path.
+- **Checked**: rustfmt on the touched crates; new tests
+  `clones_move_together_and_count_moves`,
+  `a_slot_moved_with_its_file_keeps_what_it_read` (core),
+  `a_session_follows_its_document_renamed` (stand-in engine: answered
+  after the rename, started again at the new name, a rewrite there
+  refused), `a_session_follows_its_archive_renamed` (a plan taking the
+  new name ends the helper; started again at the new name),
+  `a_key_moves_only_with_its_file`, `a_name_decides_the_type_and_the_colors`,
+  `a_walk_goes_on_from_an_entry_renamed` (ui); a rename moves the change
+  time on this machine (checked with `stat`). A debug build's window on
+  Xvfb: a 5-page PDF on page 3 renamed by `mv` showed the new name within
+  0.4 s, still on page 3, the same engine process (no new worker), and
+  drew page 4 there; F2 kept page 4 and the engine, Undo kept it and drew
+  page 5; a 29.2 MB log (not held whole) renamed at row 400,000 then read
+  at row 204,911 from the disk at its new name; `.log` to `.txt` read
+  again from the top as plain text; a picture zoomed to 78 % kept its
+  zoom and scroll. `tools/words/extract.py --check`, clippy
+  (`-D warnings`) and the tests of the nine crates touched (core,
+  platform, ui, archives, comics, djvu, books, map-tiles, index: 2929
+  passed, 24 skipped), in a memory-capped scope.
+- **Found, not changed**: a change of the change time alone (a tag
+  written as an attribute, a mode changed) makes a document engine
+  refuse its next page ("document changed; reopen the preview"), its
+  version holding the change time since the reader was built; shown by a
+  throwaway test on the stand-in engine. Held and the panel's version
+  take size and time modified alone.
+- **Left**: not compiled for Windows and macOS (`check-cross` not run;
+  no system's own code changed); on Windows a plan renaming the file shown
+  ends its engine first, which starts again where the panel moved it, so
+  a page asked between the plan's end and the panel following the rename
+  fails once. Not tried in a window: the folder shown moved (its entries
+  keep their ids, `EntryId::in_folder` hashing the folder's file, and
+  only their paths move), a move into another folder shown in a tree,
+  Bulk Rename. Release-check not run.

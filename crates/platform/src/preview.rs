@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use anyhow::Context;
 use parking_lot::{Mutex, MutexGuard};
 use skwir_core::cache::CacheSlot;
+use skwir_core::fs::Whereabouts;
 use skwir_core::preview::{Preview, PreviewInfo, PreviewProvider, PreviewRequest};
 use skwir_core::{CancelToken, thumbs::Image, words};
 
@@ -442,8 +443,7 @@ impl DocumentPreviews {
         cancel: &CancelToken,
     ) -> anyhow::Result<PathBuf> {
         let held = req.held()?;
-        let source = held.path();
-        let base = fingerprint(req, source)?;
+        let base = fingerprint(req, &held.whereabouts().now())?;
         let conversion_key = conversion_key(&base, office)?;
         let pdf = scratch.join("document.pdf");
         if let Some(bytes) = self
@@ -475,7 +475,7 @@ impl DocumentPreviews {
             );
             check(cancel)?;
             anyhow::ensure!(
-                fingerprint(req, source)? == base,
+                fingerprint(req, &held.whereabouts().now())? == base,
                 words!(
                     preview_changed_converting = "file changed during conversion",
                     note = "Why an office document is not shown: it was written to while it was turned into a PDF."
@@ -661,8 +661,10 @@ impl PreviewProvider for DocumentPreviews {
         // The reader's worker reads the file by its path: a remote's, as it
         // was read once (ADR-101), so its jumps through it read this disk.
         let held = req.held()?;
-        let source = held.path().to_path_buf();
-        let base = fingerprint(req, &source)?;
+        // Where it is now, moved with it when it is renamed while shown:
+        // the session's worker, started again, reads it there.
+        let source = held.whereabouts().clone();
+        let base = fingerprint(req, &source.now())?;
         let available: Vec<Engine> = engines
             .iter()
             .copied()
@@ -689,17 +691,17 @@ impl PreviewProvider for DocumentPreviews {
             // megabytes, is copied in with them).
             let scratch = crate::file::memory_dir("skwir-pages-")?;
             let pdf = match &converted {
-                None => held.path_for_program(lifetime)?.into_owned(),
+                None => held.whereabouts_for_program(lifetime)?,
                 Some((_, converted)) => {
                     let pdf = scratch.path().join("document.pdf");
                     if std::fs::hard_link(converted, &pdf).is_err() {
                         std::fs::copy(converted, &pdf)?;
                     }
-                    pdf
+                    Whereabouts::from(pdf)
                 }
             };
             anyhow::ensure!(
-                fingerprint(req, &source)? == base,
+                fingerprint(req, &source.now())? == base,
                 words!(
                     preview_changed_opening = "file changed during document open",
                     note = "Why a document is not shown: it was written to while it was opened."

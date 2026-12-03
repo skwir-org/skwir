@@ -152,7 +152,7 @@ impl PreviewProvider for Reader {
         lifetime: &CancelToken,
     ) -> anyhow::Result<Option<Arc<dyn DocumentSession>>> {
         let held = req.held()?;
-        let path = held.path_for_program(lifetime)?;
+        let path = held.whereabouts_for_program(lifetime)?;
         if let Some(session) = document::open(&path, self.engines, lifetime)? {
             return Ok(Some(Arc::new(Holding {
                 session,

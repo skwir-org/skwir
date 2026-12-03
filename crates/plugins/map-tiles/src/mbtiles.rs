@@ -5,13 +5,14 @@
 //! as the tables preview reads a database: read-only and immutable, so
 //! nothing is written beside it, its schema not trusted to run functions,
 //! and a request's cancellation interrupting SQLite between steps.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context;
 use parking_lot::Mutex;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, types::ValueRef};
 use skwir_core::CancelToken;
+use skwir_core::fs::Whereabouts;
 use skwir_core::fs::kept_open::{self, KeptOpen};
 use skwir_core::geo::Bounds;
 use skwir_core::preview::Held;
@@ -31,7 +32,9 @@ pub(crate) struct MbTiles {
     /// ended. SQLite opens without the sharing that lets Windows remove or
     /// move a file open.
     connection: Arc<Mutex<Option<Open>>>,
-    path: PathBuf,
+    /// Where the database is now: a preview's, moved with it when it is
+    /// renamed, so the connection opened again after a plan finds it.
+    path: Whereabouts,
     about: About,
     /// What a preview holds of the file, kept while SQLite reads it: a
     /// remote's file is read from the copy what is held keeps
@@ -62,9 +65,9 @@ fn connect(path: &Path) -> anyhow::Result<Connection> {
 }
 
 /// `connection`, kept open in `shared` until a plan takes `path`.
-fn kept(path: &Path, shared: &Arc<Mutex<Option<Open>>>, connection: Connection) -> Open {
+fn kept(path: &Whereabouts, shared: &Arc<Mutex<Option<Open>>>, connection: Connection) -> Open {
     let shared = Arc::downgrade(shared);
-    let kept = kept_open::keep_open(path.to_owned(), move |_| {
+    let kept = kept_open::keep_open(path, move |_| {
         if let Some(shared) = shared.upgrade() {
             shared.lock().take();
         }
@@ -79,8 +82,12 @@ fn kept(path: &Path, shared: &Arc<Mutex<Option<Open>>>, connection: Connection) 
 const STEPS: i32 = 1000;
 
 impl MbTiles {
-    pub(crate) fn open(path: &Path, cancel: &CancelToken) -> anyhow::Result<MbTiles> {
-        let mut connection = connect(path)?;
+    pub(crate) fn open(
+        path: impl Into<Whereabouts>,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<MbTiles> {
+        let path = path.into();
+        let mut connection = connect(&path.now())?;
         let token = cancel.clone();
         connection.progress_handler(STEPS, Some(move || token.is_cancelled()))?;
         let meta = metadata(&connection)?;
@@ -113,10 +120,10 @@ impl MbTiles {
         about.min_zoom = min.min(max);
         about.max_zoom = max;
         let shared = Arc::new(Mutex::new(None));
-        *shared.lock() = Some(kept(path, &shared, connection));
+        *shared.lock() = Some(kept(&path, &shared, connection));
         Ok(MbTiles {
             connection: shared,
-            path: path.to_owned(),
+            path,
             about,
             _held: None,
         })
@@ -125,7 +132,7 @@ impl MbTiles {
     /// The archive a preview holds (ADR-101): SQLite reads a file by its
     /// path, so it is handed what a program is.
     pub(crate) fn of_held(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<MbTiles> {
-        let archive = MbTiles::open(&held.path_for_program(cancel)?, cancel)?;
+        let archive = MbTiles::open(held.whereabouts_for_program(cancel)?, cancel)?;
         Ok(MbTiles {
             _held: Some(Arc::clone(held)),
             ..archive
@@ -216,10 +223,11 @@ impl Archive for MbTiles {
             // Taken by a plan still running: not opened again under it,
             // nor waited for (each tile would hold a worker for the plan's
             // length); the map asks again once it has ended.
-            if let Some(taken) = kept_open::taken(&self.path) {
+            let path = self.path.now();
+            if let Some(taken) = kept_open::taken(&path) {
                 return Err(taken.into());
             }
-            *slot = Some(kept(&self.path, &self.connection, connect(&self.path)?));
+            *slot = Some(kept(&self.path, &self.connection, connect(&path)?));
         }
         let connection = &mut slot.as_mut().expect("opened above").connection;
         let token = cancel.clone();

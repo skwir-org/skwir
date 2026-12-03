@@ -446,7 +446,7 @@ impl PreviewProvider for Provider {
                 book.map(|book| Arc::new(book) as Arc<dyn skwir_core::document::DocumentSession>)
             );
         }
-        let source = held.path_for_program(lifetime)?.into_owned();
+        let source = held.whereabouts_for_program(lifetime)?;
         let session = skwir_platform::document::open_book(source, req.text_size, lifetime.clone())?;
         let Some(session) = session else {
             use skwir_platform::packaged::Install;

@@ -2921,6 +2921,19 @@ tried and left the same day); tried mirrored (`ar-XB`), and heard
 (`just a11y-check`). Left: not compiled for Windows and macOS
 (`check-cross` not run; no code of one system).
 
+**A preview follows its file renamed** (2026-12-03, ADR-162, the
+user's ask): the file shown renamed or moved (F2, Bulk Rename, Undo,
+another program, the folder shown moving), its new name deciding the
+same type and colors, keeps its preview as it was, nothing read again:
+a PDF's page and engine, a text's place past what is held, a picture's
+zoom. Where the file is now is one value shared by what is held, the
+helpers made from it and `kept_open` (`fs::Whereabouts`), moved once.
+Checked in a window on Xvfb. Left: not compiled for Windows and macOS
+(`check-cross` not run; no code of one system); the folder shown moved,
+a move shown in a tree and Bulk Rename not tried in a window; a tag or a mode changed on
+a document shown still makes its engine refuse the next page (its
+version holds the change time), found and not changed.
+
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,
 what each left in its status); [Grammars and

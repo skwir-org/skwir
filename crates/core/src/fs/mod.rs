@@ -15,6 +15,7 @@ pub mod volume;
 // Public for what hears that a drive is to be removed (the platform's
 // Windows window, ADR-149, 16): the watches on it are let go of first.
 pub mod watch;
+mod whereabouts;
 #[cfg(windows)]
 pub(crate) mod win;
 pub mod xattr;
@@ -28,6 +29,7 @@ pub use newest::{Newest, Reading, Tickets};
 pub use path_provider::{PathProvider, wait_let_go};
 pub use stat::{Statter, content_path, stat_entry, stat_path, typed_by_name, typed_path};
 pub use watch::Settled;
+pub use whereabouts::Whereabouts;
 
 /// The setting of how sizes are counted ([`SizeUnits`]).
 pub const SIZE_UNITS_KEY: &str = "core.size_units";

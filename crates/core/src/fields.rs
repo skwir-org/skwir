@@ -143,14 +143,14 @@ pub trait FieldProvider: Send + Sync {
     /// once (`preview::Held`, ADR-101), so every provider asked of a file
     /// reads the same bytes: the harvest's one read (ADR-091). A provider
     /// whose reader takes a `FileSource` reads `held`; by default the file
-    /// is read at its path.
+    /// is read where it is now (renamed since it was held, ADR-162).
     fn read_held(
         &self,
         keys: &[&str],
         held: &Arc<Held>,
         cancel: &CancelToken,
     ) -> Vec<anyhow::Result<Option<Value>>> {
-        self.read_keys(keys, held.path(), cancel)
+        self.read_keys(keys, &held.whereabouts().now(), cancel)
     }
 }
 
@@ -468,7 +468,13 @@ impl Fields {
         identity: Identity,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
-        self.answer(keys, held.path(), Some(identity), Some(held), cancel)
+        self.answer(
+            keys,
+            &held.whereabouts().now(),
+            Some(identity),
+            Some(held),
+            cancel,
+        )
     }
 
     /// Keep `value` as the answer for `key` of the file at `path` (what is

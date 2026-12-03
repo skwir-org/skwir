@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 
+use super::Whereabouts;
 use crate::cancel::{CancelSignal, CancelToken};
 use crate::op::PlanId;
 
@@ -34,7 +35,10 @@ type LetGo = Arc<dyn Fn(PlanId) + Send + Sync>;
 
 struct Kept {
     id: u64,
-    path: PathBuf,
+    /// Where the file is now: a holder made from what a preview holds
+    /// shares it, so a plan that takes the file at a name it was renamed
+    /// to finds it kept.
+    path: Whereabouts,
     let_go: LetGo,
 }
 
@@ -62,12 +66,16 @@ pub struct KeptOpen(u64);
 
 /// Say that `path` is kept open until the returned guard is dropped;
 /// `let_go` closes it when a plan is to take it, on the plan's thread,
-/// and must not wait for the window.
-pub fn keep_open(path: PathBuf, let_go: impl Fn(PlanId) + Send + Sync + 'static) -> KeptOpen {
+/// and must not wait for the window. Given as [`Whereabouts`] shared with
+/// what shows the file, it is kept open wherever that file moves.
+pub fn keep_open(
+    path: impl Into<Whereabouts>,
+    let_go: impl Fn(PlanId) + Send + Sync + 'static,
+) -> KeptOpen {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     KEPT.lock().push(Kept {
         id,
-        path,
+        path: path.into(),
         let_go: Arc::new(let_go),
     });
     COUNT.fetch_add(1, Ordering::Release);
@@ -79,7 +87,9 @@ impl KeptOpen {
     /// (a player to the track it had queued).
     pub fn now_at(&self, path: PathBuf) {
         if let Some(kept) = KEPT.lock().iter_mut().find(|kept| kept.id == self.0) {
-            kept.path = path;
+            // Another file, not this one moved: whatever shared where it
+            // was stays there.
+            kept.path = Whereabouts::new(path);
         }
     }
 
@@ -148,13 +158,17 @@ pub fn let_go_of(plan: PlanId, takes: impl Fn(&Path) -> bool, at_most: Duration)
     let deadline = Instant::now() + at_most;
     let closing: Vec<(u64, LetGo)> = {
         let kept = KEPT.lock();
-        let closing: Vec<&Kept> = kept.iter().filter(|kept| takes(&kept.path)).collect();
+        let closing: Vec<(&Kept, PathBuf)> = kept
+            .iter()
+            .map(|kept| (kept, kept.path.now()))
+            .filter(|(_, path)| takes(path))
+            .collect();
         TAKING
             .lock()
-            .extend(closing.iter().map(|kept| (plan, kept.path.clone())));
+            .extend(closing.iter().map(|(_, path)| (plan, path.clone())));
         closing
             .into_iter()
-            .map(|kept| (kept.id, Arc::clone(&kept.let_go)))
+            .map(|(kept, _)| (kept.id, Arc::clone(&kept.let_go)))
             .collect()
     };
     // Told outside the lock: closing may take its own locks, and a holder
@@ -277,21 +291,25 @@ pub const TAKEN_AT_MOST: Duration = Duration::from_secs(60);
 /// ends its helper, and starts one for the next request once the plan
 /// has ended.
 pub struct WhileOpen {
-    path: PathBuf,
+    path: Whereabouts,
     open: Option<(CancelToken, CancelSignal, KeptOpen)>,
 }
 
 impl WhileOpen {
-    /// For a helper that opens `path`.
-    pub fn new(path: PathBuf) -> Self {
-        WhileOpen { path, open: None }
+    /// For a helper that opens `path`, wherever it moves when it is
+    /// [`Whereabouts`] shared with what shows the file.
+    pub fn new(path: impl Into<Whereabouts>) -> Self {
+        WhileOpen {
+            path: path.into(),
+            open: None,
+        }
     }
 
     /// A helper is about to open the file: once no plan takes it (or
     /// `cancel` ends the wait), it counts as kept open.
     pub fn opening(&mut self, cancel: &CancelToken) {
         self.open = None;
-        wait_while_taken(&self.path, cancel, TAKEN_AT_MOST);
+        wait_while_taken(&self.path.now(), cancel, TAKEN_AT_MOST);
         let asked = CancelToken::new();
         let signal = asked.subscribe();
         let told = asked.clone();

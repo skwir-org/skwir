@@ -131,8 +131,9 @@ impl PreviewProvider for Provider {
         lifetime: &CancelToken,
     ) -> anyhow::Result<Option<Arc<dyn DocumentSession>>> {
         let held = req.held()?;
-        let path = held.path_for_program(lifetime)?.into_owned();
-        let session = archive::Session::open(&path, lifetime)?;
+        // Where the comic is now, moved with it when it is renamed: the
+        // helper started again reads it there.
+        let session = archive::Session::open(held.whereabouts_for_program(lifetime)?, lifetime)?;
         let listing = session.list(inspection::limits::Bounds::QUICK, lifetime)?;
         let pages = pages(&listing)?;
         let count = u32::try_from(pages.len())?;

@@ -23,8 +23,21 @@ is binding, like `AGENTS.md`.
   preview), names the file by `held.path()`, decides `accepts` on the
   name, the type and `held.head()`, and hands a program that reads by
   path `held.path_for_program` (a remote's file held whole, copied once
-  into the preview's folder). A provider's `accepts` is asked once per
-  file, type and registry revision (`HeldSlot`), whatever the stage.
+  into the preview's folder), one that lives on (a document's engine,
+  an archive's helper, `SQLite`) `held.whereabouts_for_program`. A
+  provider's `accepts` is asked once per file, type and registry
+  revision (`HeldSlot`), whatever the stage.
+- **`held.path()` names the file as it was read; nothing opens it**
+  (ADR-162). Where the file is now is `held.whereabouts()`
+  (`fs::Whereabouts`), one value shared by what is held, every helper
+  made from it and what says it keeps the file open, moved once when
+  the file shown is renamed (`HeldSlot::moved_to`). What opens or stats
+  the file again (a read past what is held, a helper started again, a
+  session's look at its version, a field read by path) asks
+  `whereabouts`; what is named by the file (its type, its language, the
+  folder its relative links resolve from in what is shown) keeps
+  `path()`. A helper that would take a plain path is handed
+  `Whereabouts`, so a rename reaches it.
   Never a memory map, never a descriptor kept between reads, but by a
   helper reading what is shown, for as long as it is (ADR-105).
 - **What keeps a file shown open lets go of it for a plan** (ADR-136):
@@ -1161,9 +1174,26 @@ is still to come are in `docs/preview-frame.md`.
   is another frame than the one the panel shows, so the wait would end
   on a different picture. It is the film's picture only when no frame
   comes (media.md, Posters).
+- **A preview is of a file, never of a name (ADR-162).** The entry
+  shown renamed or moved (a plan, another program, the folder shown
+  moving) is the same preview when it is the same file of the same
+  pane, read through the same file (a link's target) by the same
+  providers (`PreviewKey::moved_to`), its preview shown (not still on its
+  way), and its new name decides what the old one did: its type by name
+  and what its text is colored as (`Named`: the extension, else the
+  whole name; nothing for a folder). The panel follows it
+  (`Shell::follow_moved`): its key, header, icon and what it kept by
+  entry (the walk, the wish to play it, its ways, its count, a
+  picture's sharper part) are the new entry's, what is held is moved,
+  and nothing is read again; the reader stays where it was. Anything
+  else a rename changes is another preview. The file standing for a
+  folder is found again: it was found by its path in it. A file playing
+  plays on whatever its new name (ADR-136). What waits on the file shown
+  (a slideshow) compares `PreviewState::shown`, the file, never the
+  entry id.
 - **A changed file is read again in place.** Pane, entry, path and
-  providers identify a preview (`PreviewKey`); a change in any is another
-  preview, and nothing of the last survives. The file's date, size and
+  providers identify a preview (`PreviewKey`); a change in any but a
+  move (above) is another preview, and nothing of the last survives. The file's date, size and
   code colors (`code_preview::CodeTheme`: the look code is in and its
   chosen theme) are its `Version`. A new version asks the same request
   again (`Shell::preview_changed`); the reader keeps its page, zoom, find

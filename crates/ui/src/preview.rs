@@ -337,6 +337,16 @@ impl Walk {
         self.at = Some((pane, id, index));
     }
 
+    /// The entry shown last is now `to`, renamed: no step, the walk goes on
+    /// from it.
+    fn renamed(&mut self, from: EntryId, to: EntryId) {
+        if let Some((_, id, _)) = &mut self.at
+            && *id == from
+        {
+            *id = to;
+        }
+    }
+
     /// Where the walk goes next in `pane`, listed in `sorted`: the way the
     /// last step went, the next entry before any.
     fn next(&self, pane: PaneId, sorted: &[EntryId]) -> Option<EntryId> {
@@ -919,6 +929,43 @@ fn shown_entry(
     ))
 }
 
+/// What a file's name decides of how it is shown: its type by name
+/// (`mime::of_entry`) and what its text is colored as
+/// (`highlight::language_of`: its extension, else its whole name; a folder
+/// is never colored). A file renamed to a name that decides the same is
+/// shown the same: its preview follows it (ADR-162).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Named {
+    mime: Option<String>,
+    colored_as: Option<std::ffi::OsString>,
+}
+
+impl Named {
+    fn of(entry: &skwir_core::Entry) -> Named {
+        let name = Path::new(entry.type_name());
+        Named {
+            mime: skwir_platform::mime::of_entry(entry).map(|mime| mime.0),
+            colored_as: (!entry.is_dir())
+                .then(|| name.extension().or_else(|| name.file_name()))
+                .flatten()
+                .map(std::ffi::OsStr::to_owned),
+        }
+    }
+}
+
+impl PreviewKey {
+    /// Whether `now` is this entry's file at another name or in another
+    /// folder: the same pane, the same file read through the same file,
+    /// by the same providers.
+    fn moved_to(&self, now: &PreviewKey) -> bool {
+        self != now
+            && self.pane == now.pane
+            && self.providers == now.providers
+            && self.id.file == now.id.file
+            && self.content.as_ref().map(|c| c.id) == now.content.as_ref().map(|c| c.id)
+    }
+}
+
 impl Version {
     /// Whether the file itself changed. A date or size learnt for the first
     /// time (the entry's metadata arriving after it was selected) is no
@@ -1068,6 +1115,10 @@ pub struct PreviewState {
     pub(crate) generation: u64,
     key: Option<PreviewKey>,
     version: Option<Version>,
+    /// What the name of the file shown decided when its preview began:
+    /// renamed to a name that decides the same, it is the same preview
+    /// (`Shell::preview_moved`).
+    named: Option<Named>,
     /// What is read of the file shown, as it was at its time modified
     /// (ADR-101): every request about it shares the slot.
     held: Option<(EntryRef, Option<SystemTime>, HeldSlot)>,
@@ -1191,9 +1242,12 @@ pub struct PreviewState {
     /// (`ways_for`), never before it.
     pub(crate) ways: Vec<(&'static str, skwir_core::preview::Way)>,
     ways_for: Option<PreviewKey>,
+    /// The last ask's serial, which its answer carries: an answer to an
+    /// ask for the file shown before it moved is its answer still.
+    ways_asked: u64,
     ways_cancel: Option<CancelToken>,
-    ways_tx: flume::Sender<(PreviewKey, Vec<(&'static str, skwir_core::preview::Way)>)>,
-    ways_rx: flume::Receiver<(PreviewKey, Vec<(&'static str, skwir_core::preview::Way)>)>,
+    ways_tx: flume::Sender<(u64, Vec<(&'static str, skwir_core::preview::Way)>)>,
+    ways_rx: flume::Receiver<(u64, Vec<(&'static str, skwir_core::preview::Way)>)>,
     /// The way of looking chosen for folders (ADR-133: History): every
     /// folder it looks at shows it, until it is turned off; part of the
     /// window's shape.
@@ -1524,6 +1578,7 @@ impl Default for PreviewState {
             generation: 0,
             key: None,
             version: None,
+            named: None,
             held: None,
             refresh: false,
             page: 1,
@@ -1574,6 +1629,7 @@ impl Default for PreviewState {
             stand_in_asked: None,
             ways: Vec::new(),
             ways_for: None,
+            ways_asked: 0,
             ways_cancel: None,
             ways_tx,
             ways_rx,
@@ -3180,31 +3236,12 @@ impl Shell {
             && self.preview.key.as_ref() == Some(&key)
             && self.preview.phase != PreviewPhase::Queued
             && self.preview.stand_in_asked != self.stand_ins_wanted();
-        // The file the panel plays, renamed (by a plan or by another
-        // program): the same file, which plays on under its new name, the
-        // preview kept (ADR-136). A track gone into from a playlist is the
-        // playlist's.
-        let renamed_playing = self.preview.media.session.is_some()
-            && self.preview.nested.is_empty()
-            && self.preview.key.as_ref().is_some_and(|before| {
-                *before != key
-                    && before.pane == key.pane
-                    && before.id.file == key.id.file
-                    && before.content.as_ref().map(|c| c.id) == key.content.as_ref().map(|c| c.id)
-            });
-        if renamed_playing {
-            if let Some(autoplay) = &mut self.preview.autoplay
-                && self
-                    .preview
-                    .key
-                    .as_ref()
-                    .is_some_and(|before| before.id == autoplay.id)
-            {
-                autoplay.id = key.id;
-            }
-            self.preview.key = Some(key.clone());
-            self.preview.info.name = crate::views::entry::DrawnName::of(&entry.name).to_string();
-            cx.notify();
+        // The file shown, renamed or moved (by a plan, by another program):
+        // the same preview, which follows it (ADR-162). What was read of it
+        // stays, and so does where the reader is; what reads it again
+        // reads it at its new name. A file playing plays on (ADR-136).
+        if !here && !stale && self.preview_moved(&key, &entry) {
+            self.follow_moved(&key, &entry, cx);
         }
         if self.preview.key.as_ref() != Some(&key) || stale || restand {
             if self
@@ -3292,6 +3329,7 @@ impl Shell {
                 });
             }
             self.preview.version = Some(version.clone());
+            self.preview.named = Some(Named::of(&entry));
             self.describe_version(&version, entry.is_dir());
             if !here && !entry.metadata.is_filled() {
                 self.request_hydrate(vec![id]);
@@ -3433,7 +3471,7 @@ impl Shell {
         self.sync_count(cx);
         // The other ways of looking at the entry, as they come.
         while let Ok((asked, ways)) = self.preview.ways_rx.try_recv() {
-            if self.preview.ways_for.as_ref() == Some(&asked) {
+            if asked == self.preview.ways_asked {
                 self.preview.ways = ways;
                 cx.notify();
             }
@@ -3697,6 +3735,78 @@ impl Shell {
         self.cancel_pending_preview();
         self.preview.refresh = true;
         self.preview.phase = PreviewPhase::Queued;
+        cx.notify();
+    }
+
+    /// Whether `key`, `entry` of the pane, is the file shown renamed or
+    /// moved, to be followed rather than read again (ADR-162): the same
+    /// file, read through the same file, its preview shown (not still
+    /// asked of the name it had), its new name deciding the same type and
+    /// colors (`Named`). A file playing plays on whatever its new name
+    /// (ADR-136). Not the file standing for a folder, found by its path in
+    /// it: the folder moved, it is found again.
+    fn preview_moved(&self, key: &PreviewKey, entry: &skwir_core::Entry) -> bool {
+        let Some(before) = self.preview.key.as_ref() else {
+            return false;
+        };
+        if !before.moved_to(key) || self.preview.stand_in().is_some() {
+            return false;
+        }
+        if self.preview.media.session.is_some() {
+            return true;
+        }
+        self.preview.phase == PreviewPhase::Idle
+            && self.preview.named.as_ref() == Some(&Named::of(entry))
+    }
+
+    /// The file shown is now `key`, `entry` of the pane (`preview_moved`):
+    /// the preview stays, known by its new name. What is read of it reads
+    /// it there, and with it what was made from it (a document's engine,
+    /// an archive's helper, a map's tiles: `HeldSlot::moved_to`); what was
+    /// kept by its entry (the walk, the wish to play it, its ways, the
+    /// count of it, a picture's sharper part) is its new entry's.
+    fn follow_moved(
+        &mut self,
+        key: &PreviewKey,
+        entry: &skwir_core::Entry,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(before) = self.preview.key.replace(key.clone()) else {
+            return;
+        };
+        if let Some(content) = &key.content
+            && let Some((held, _, slot)) = self.preview.held.as_mut()
+            && held.id == content.id
+        {
+            slot.moved_to(content);
+            held.clone_from(content);
+        }
+        if let Some(autoplay) = &mut self.preview.autoplay
+            && autoplay.pane == before.pane
+            && autoplay.id == before.id
+        {
+            autoplay.id = key.id;
+        }
+        self.preview.walk.renamed(before.id, key.id);
+        if self.preview.ways_for.as_ref() == Some(&before) {
+            self.preview.ways_for = Some(key.clone());
+        }
+        if let Some(count) = &mut self.preview.count
+            && count.counted == Counted::Shown(before.id)
+        {
+            count.counted = Counted::Shown(key.id);
+        }
+        if let Some(detail) = &mut self.preview.detail
+            && detail.key == before
+        {
+            detail.key = key.clone();
+        }
+        // Playing on whatever its new name says (ADR-136): what it decides
+        // is the new name's.
+        self.preview.named = Some(Named::of(entry));
+        self.preview.info.name = crate::views::entry::DrawnName::of(&entry.name).to_string();
+        // A folder's icon may be its name's (one named for what it holds).
+        self.preview.info.icon = self.icons.for_entry(entry, || Some(key.path.clone()), 48);
         cx.notify();
     }
 
@@ -4098,12 +4208,17 @@ impl Shell {
             }
             let cancel = self.app.lifetime().child();
             self.preview.ways_cancel = Some(cancel.clone());
+            self.preview.ways_asked += 1;
             let (previews, asked, folder) = (
                 Arc::clone(&self.app.previews),
                 request.clone(),
                 entry.is_dir(),
             );
-            let (tx, key, wake) = (self.preview.ways_tx.clone(), key.clone(), self.waker());
+            let (tx, serial, wake) = (
+                self.preview.ways_tx.clone(),
+                self.preview.ways_asked,
+                self.waker(),
+            );
             self.app.scheduler.spawn_in(
                 skwir_core::fs::reach::lane(&asked.entry.path),
                 Priority::Visible,
@@ -4111,7 +4226,8 @@ impl Shell {
                 cancel.clone(),
                 move || {
                     let ways = previews.ways(&asked, folder, &cancel);
-                    if !cancel.is_cancelled() && !ways.is_empty() && tx.send((key, ways)).is_ok() {
+                    if !cancel.is_cancelled() && !ways.is_empty() && tx.send((serial, ways)).is_ok()
+                    {
                         wake();
                     }
                 },
@@ -10017,6 +10133,98 @@ mod tests {
             file: skwir_core::FileId::new(1, ino),
             at: ino * 7,
         }
+    }
+
+    /// The key of the file shown moves with it, renamed or moved: never to
+    /// another file, another pane, other providers, nor a link pointed
+    /// elsewhere (ADR-162).
+    #[test]
+    fn a_key_moves_only_with_its_file() {
+        use super::PreviewKey;
+        use skwir_core::FileId;
+        use skwir_core::op::EntryRef;
+        let at = |name: &str| std::path::Path::new("/files").join(name);
+        let content = |file: FileId, name: &str| {
+            Some(EntryRef {
+                id: file,
+                path: at(name),
+                only_name: true,
+            })
+        };
+        let key = |pane: u32, file: FileId, entry: u64, name: &str| PreviewKey {
+            pane: PaneId(pane),
+            id: skwir_core::EntryId { file, at: entry },
+            path: at(name),
+            content: content(file, name),
+            providers: 3,
+        };
+        let file = FileId::new(1, 40);
+        let shown = key(1, file, 1, "l'été.pdf");
+        assert!(shown.moved_to(&key(1, file, 2, "Summer [v2].pdf")));
+        assert!(!shown.moved_to(&shown), "where it was");
+        assert!(!shown.moved_to(&key(1, FileId::new(1, 41), 2, "Summer.pdf")));
+        assert!(
+            !shown.moved_to(&key(2, file, 1, "l'été.pdf")),
+            "another pane"
+        );
+        let other = PreviewKey {
+            providers: 4,
+            ..key(1, file, 2, "Summer.pdf")
+        };
+        assert!(!shown.moved_to(&other), "other providers");
+        // A link renamed reads the same file; pointed elsewhere, another.
+        let link = FileId::new(1, 50);
+        let through = PreviewKey {
+            content: shown.content.clone(),
+            ..key(1, link, 3, "link.pdf")
+        };
+        let renamed = PreviewKey {
+            content: shown.content.clone(),
+            ..key(1, link, 4, "renamed link.pdf")
+        };
+        assert!(through.moved_to(&renamed));
+        let elsewhere = PreviewKey {
+            content: content(FileId::new(1, 41), "other.pdf"),
+            ..renamed
+        };
+        assert!(!through.moved_to(&elsewhere));
+    }
+
+    /// A rename keeps a preview only where the new name decides what the
+    /// old one did: the type by name, and what text is colored as (its
+    /// extension, else its whole name); a folder is colored as nothing.
+    #[test]
+    fn a_name_decides_the_type_and_the_colors() {
+        use super::Named;
+        use skwir_core::{Entry, EntryKind};
+        let named = |name: &str, kind: EntryKind| Named::of(&Entry::new(id(1), name, kind));
+        let file = |name: &str| named(name, EntryKind::File);
+        assert_eq!(file("l'été.pdf"), file("Summer [v2].pdf"));
+        assert_eq!(file("notes.txt"), file("  todo .txt"));
+        assert_ne!(file("notes.txt"), file("notes.md"), "another type");
+        assert_ne!(file("main.c"), file("main.h"));
+        assert_ne!(file("Makefile"), file("Makefile.old"));
+        assert_ne!(file("README"), file("NOTES"), "colored by its whole name");
+        let folder = |name: &str| named(name, EntryKind::Directory);
+        assert_eq!(folder("Photos 2024"), folder("Pictures, l'été"));
+    }
+
+    /// The entry shown renamed is no step: the walk goes on from it.
+    #[test]
+    fn a_walk_goes_on_from_an_entry_renamed() {
+        let pane = PaneId(1);
+        let mut walk = super::Walk::default();
+        let sorted = [id(1), id(2), id(3)];
+        walk.moved(Some((pane, id(1))), &sorted);
+        walk.moved(Some((pane, id(2))), &sorted);
+        walk.renamed(id(2), id(9));
+        assert_eq!(walk.next(pane, &[id(1), id(9), id(3)]), Some(id(3)));
+        walk.renamed(id(5), id(6));
+        assert_eq!(
+            walk.next(pane, &[id(1), id(9), id(3)]),
+            Some(id(3)),
+            "another entry renamed"
+        );
     }
 
     #[test]

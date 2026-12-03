@@ -18,6 +18,7 @@ use std::time::SystemTime;
 use parking_lot::Mutex;
 
 use crate::CancelToken;
+use crate::fs::Whereabouts;
 
 /// The first bytes held of every file: what decides its type, whether it
 /// is text, and what a provider's `accepts` reads.
@@ -58,7 +59,12 @@ impl Stamp {
 
 /// What a preview holds of one version of a file.
 pub struct Held {
+    /// What names it, as it was read: its type and language.
     path: PathBuf,
+    /// Where it is now: what opens it again (a read past what is held, a
+    /// program, a helper made from it), moved with it when it is renamed
+    /// (`Held::moved_to`).
+    at: Whereabouts,
     stamp: Stamp,
     /// Whether the file is on a remote, where every read is a request.
     remote: bool,
@@ -116,6 +122,7 @@ impl Held {
         let short = head.len() < HEAD;
         let opened = Held {
             path: path.to_path_buf(),
+            at: Whereabouts::from(path),
             stamp,
             remote: crate::fs::reach::of(path).is_some(),
             keeps,
@@ -141,8 +148,10 @@ impl Held {
         let head: Arc<[u8]> = bytes[..bytes.len().min(HEAD)].into();
         let whole = OnceLock::new();
         let _ = whole.set(Arc::clone(&bytes));
+        let path: PathBuf = path.into();
         Held {
-            path: path.into(),
+            at: Whereabouts::from(path.as_path()),
+            path,
             stamp: Stamp {
                 len: bytes.len() as u64,
                 modified: None,
@@ -174,11 +183,26 @@ impl Held {
         held
     }
 
-    /// The file's own path: what names it (its extension, its language).
-    /// Never read again by a provider: what is held is. A program is
-    /// handed [`Held::path_for_program`].
+    /// The file's own path as it was read: what names it (its extension,
+    /// its language). Never read again by a provider: what is held is. A
+    /// program is handed [`Held::path_for_program`], a helper that lives
+    /// on [`Held::whereabouts_for_program`]: the file may have been renamed
+    /// since, its type left alone ([`Held::moved_to`]).
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Where the file is now: what opens it again.
+    pub fn whereabouts(&self) -> &Whereabouts {
+        &self.at
+    }
+
+    /// The file, the same version, is now at `path`: renamed or moved, its
+    /// type by name the same. What is held and everything made from it
+    /// (a helper, a reader, what says it keeps the file open) read it
+    /// there from now on.
+    pub fn moved_to(&self, path: PathBuf) {
+        self.at.moved_to(path);
     }
 
     /// What a program that reads the file by its path (Pandoc,
@@ -192,21 +216,45 @@ impl Held {
     /// # Errors
     /// When the copy cannot be written.
     pub fn path_for_program(&self, cancel: &CancelToken) -> io::Result<Cow<'_, Path>> {
+        Ok(match self.copy_for_program(cancel)? {
+            Some(copy) => Cow::Borrowed(copy),
+            None => Cow::Owned(self.at.now()),
+        })
+    }
+
+    /// What a program kept running after the step that started it (a
+    /// document's engine, an archive's helper, `SQLite` over a map's
+    /// tiles) is handed: [`Held::path_for_program`], as [`Whereabouts`]
+    /// that follow the file when it is the file's own path, so the
+    /// program, started again, opens it where it is.
+    ///
+    /// # Errors
+    /// When the copy cannot be written.
+    pub fn whereabouts_for_program(&self, cancel: &CancelToken) -> io::Result<Whereabouts> {
+        Ok(match self.copy_for_program(cancel)? {
+            Some(copy) => Whereabouts::from(copy),
+            None => self.at.clone(),
+        })
+    }
+
+    /// The copy of a remote's file held whole a program is handed, written
+    /// once; `None` where the program is handed the file itself.
+    fn copy_for_program(&self, cancel: &CancelToken) -> io::Result<Option<&Path>> {
         if !self.remote {
-            return Ok(Cow::Borrowed(&self.path));
+            return Ok(None);
         }
         if let Some((_, copy)) = self.copy.get() {
-            return Ok(Cow::Borrowed(copy));
+            return Ok(Some(copy));
         }
         let Some(scratch) = &self.scratch else {
-            return Ok(Cow::Borrowed(&self.path));
+            return Ok(None);
         };
         let Some(whole) = self.whole(self.keeps, cancel)? else {
-            return Ok(Cow::Borrowed(&self.path));
+            return Ok(None);
         };
         let _reading = self.reading.lock();
         if let Some((_, copy)) = self.copy.get() {
-            return Ok(Cow::Borrowed(copy));
+            return Ok(Some(copy));
         }
         std::fs::create_dir_all(scratch)?;
         let folder = tempfile::Builder::new()
@@ -219,9 +267,7 @@ impl Held {
         let copy = folder.path().join(name);
         std::fs::write(&copy, &whole[..])?;
         let _ = self.copy.set((folder, copy));
-        Ok(Cow::Borrowed(
-            self.copy.get().map_or(&self.path, |(_, copy)| copy),
-        ))
+        Ok(self.copy.get().map(|(_, copy)| copy.as_path()))
     }
 
     /// Its length when it was opened.
@@ -275,7 +321,7 @@ impl Held {
     fn changed(&self) -> io::Error {
         io::Error::other(crate::words!(
             preview_changed = "{ $path } changed while it was shown",
-            path = self.path.display().to_string(),
+            path = self.at.now().display().to_string(),
             note = "A file previewed was changed by another program as it was read: its path."
         ))
     }
@@ -283,7 +329,7 @@ impl Held {
     /// The file opened again for a read: refused when it is another
     /// version than the one held.
     fn reopen(&self) -> io::Result<File> {
-        let file = crate::fs::file::open_regular(&self.path)?;
+        let file = crate::fs::file::open_regular(&self.at.now())?;
         if Stamp::of(&file)? != self.stamp {
             return Err(self.changed());
         }
@@ -498,12 +544,12 @@ impl Read for Reader {
                 // Taken by a plan still running: not opened again under
                 // it. Once it has ended the file is gone, moved (which
                 // `reopen` says) or left.
-                if let Some(taken) = crate::fs::kept_open::taken(&self.held.path) {
+                if let Some(taken) = crate::fs::kept_open::taken(&self.held.at.now()) {
                     return Err(io::Error::other(taken));
                 }
                 let file = self.held.reopen()?;
                 let shared = Arc::downgrade(&self.file);
-                let kept = crate::fs::kept_open::keep_open(self.held.path.clone(), move |_| {
+                let kept = crate::fs::kept_open::keep_open(self.held.at.clone(), move |_| {
                     if let Some(shared) = shared.upgrade() {
                         shared.lock().take();
                     }
@@ -891,6 +937,26 @@ impl HeldSlot {
         &self.0.shown
     }
 
+    /// The file it holds is now `to`: the same file renamed or moved, its
+    /// version and its type by name the same (`Shell::sync_preview`
+    /// follows the entry shown). Known by `to` from now on, what is held
+    /// stays, read where it is ([`Held::moved_to`], and so everything made
+    /// from it), and what providers answered for it stands. Nothing of
+    /// another file moves.
+    pub fn moved_to(&self, to: &crate::op::EntryRef) {
+        if let Some((of, held)) = self.0.held.lock().as_mut()
+            && of.id == to.id
+        {
+            held.moved_to(to.path.clone());
+            *of = to.clone();
+        }
+        for (asked, _) in self.0.accepted.lock().iter_mut() {
+            if asked.entry.id == to.id {
+                asked.entry = to.clone();
+            }
+        }
+    }
+
     /// What it holds now, if it was read.
     pub fn get(&self) -> Option<Arc<Held>> {
         self.0
@@ -1163,5 +1229,56 @@ mod tests {
             false
         });
         assert_eq!(asked, 3);
+    }
+
+    /// The file shown renamed, the panel following it: what was read of it
+    /// stays, and so do what providers answered; what is past its head is
+    /// read under its new name, by a reader kept open there too, which a
+    /// plan taking that name closes.
+    #[test]
+    fn a_slot_moved_with_its_file_keeps_what_it_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let long: Vec<u8> = (0..HEAD * 2).map(|n| (n % 7) as u8).collect();
+        let path = file(dir.path(), "l'été.log", &long);
+        let entry = crate::op::EntryRef::from_path(&path).unwrap();
+        let slot = HeldSlot::default();
+        let held = slot.of(&entry).unwrap();
+        let mut reader = held.reader();
+        let mut buf = [0u8; 3];
+        reader.seek(SeekFrom::Start(HEAD as u64)).unwrap();
+        reader.read_exact(&mut buf).unwrap();
+        assert!(slot.accepted(&entry, Some("text/plain"), "code", 1, || true));
+        let renamed = dir.path().join("Renamed [v2].log");
+        std::fs::rename(&path, &renamed).unwrap();
+        let moved = crate::op::EntryRef {
+            path: renamed.clone(),
+            ..entry.clone()
+        };
+        slot.moved_to(&moved);
+        assert!(
+            Arc::ptr_eq(&slot.of(&moved).unwrap(), &held),
+            "not read again"
+        );
+        assert!(slot.accepted(&moved, Some("text/plain"), "code", 1, || {
+            panic!("asked again")
+        }));
+        assert_eq!(held.path(), path, "named as it was read");
+        assert_eq!(
+            held.path_for_program(&CancelToken::new()).unwrap(),
+            renamed.as_path()
+        );
+        let mut past = [0u8; 4];
+        assert_eq!(held.read_at(HEAD as u64 + 1, &mut past).unwrap(), 4);
+        assert_eq!(past, long[HEAD + 1..HEAD + 5]);
+        // The reader opened before: a plan taking the new name closes it.
+        let taking = crate::fs::kept_open::let_go_of(
+            crate::op::PlanId::fresh(),
+            |taken| taken == renamed,
+            std::time::Duration::from_secs(5),
+        );
+        assert_eq!(taking.count(), 1);
+        drop(taking);
+        reader.read_exact(&mut buf).unwrap();
+        assert_eq!(buf, long[HEAD + 3..HEAD + 6]);
     }
 }

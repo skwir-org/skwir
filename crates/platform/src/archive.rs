@@ -5,6 +5,7 @@ use crate::sandbox::{self, Otherwise};
 use anyhow::Context;
 use serde::Deserialize;
 use skwir_core::CancelToken;
+use skwir_core::fs::Whereabouts;
 use skwir_core::fs::kept_open::WhileOpen;
 use skwir_core::words;
 use skwir_core::words::{Name, Size, Words};
@@ -388,18 +389,20 @@ pub struct Session {
 
 impl Session {
     /// A session of the archive at `path`, as it is now, for as long as
-    /// `lifetime`. Its helper starts at the first request.
-    pub fn open(path: &Path, lifetime: &CancelToken) -> anyhow::Result<Session> {
-        Session::with_worker(worker()?, path, lifetime, true)
+    /// `lifetime`. Its helper starts at the first request, and again after
+    /// a plan took the archive: where it is then, when `path` is
+    /// [`Whereabouts`] a preview shares (`Held::whereabouts_for_program`).
+    pub fn open(path: impl Into<Whereabouts>, lifetime: &CancelToken) -> anyhow::Result<Session> {
+        Session::with_worker(worker()?, path.into(), lifetime, true)
     }
 
     fn with_worker(
         executable: std::path::PathBuf,
-        path: &Path,
+        path: Whereabouts,
         lifetime: &CancelToken,
         isolate: bool,
     ) -> anyhow::Result<Session> {
-        let key = listing_key(path).ok_or_else(|| {
+        let key = listing_key(&path.now()).ok_or_else(|| {
             anyhow::Error::from(words!(
                 archive_gone = "The archive is gone",
                 note = "Why an archive cannot be read: it was moved or deleted."
@@ -414,8 +417,8 @@ impl Session {
                 Manager {
                     executable,
                     isolate,
-                    path: key.0.clone(),
-                    open: WhileOpen::new(key.0.clone()),
+                    open: WhileOpen::new(&path),
+                    path,
                     key,
                     scratch: scratch.path().to_owned(),
                     lifetime,
@@ -519,8 +522,10 @@ struct Manager {
     /// Whether the helper runs isolated where the system can: always, but
     /// for tests that watch a stand-in's process.
     isolate: bool,
-    path: std::path::PathBuf,
+    /// The archive where it is now.
+    path: Whereabouts,
     /// The archive as the session began: another version of it ends it.
+    /// Its path is where it was then: moved since, it is the same file.
     key: ListingKey,
     scratch: std::path::PathBuf,
     lifetime: CancelToken,
@@ -626,7 +631,8 @@ impl Manager {
     /// Whether the archive is still the version the session began with:
     /// another one ends its helper, reading the old one open.
     fn unchanged(&mut self) -> anyhow::Result<()> {
-        if listing_key(&self.path).as_ref() == Some(&self.key) {
+        let version = |key: &ListingKey| (key.1, key.2, key.3);
+        if listing_key(&self.path.now()).as_ref().map(version) == Some(version(&self.key)) {
             return Ok(());
         }
         self.helper = None;
@@ -671,14 +677,15 @@ impl Manager {
         anyhow::ensure!(!cancel.is_cancelled(), "archive read cancelled");
         // An archive is a file nobody vouched for: its helper runs isolated
         // where the system can, reading it and writing its own folder.
+        let path = self.path.now();
         let mut run = if self.isolate {
-            sandbox::untrusted(&self.executable, &self.path, &self.scratch, Otherwise::Run)?
+            sandbox::untrusted(&self.executable, &path, &self.scratch, Otherwise::Run)?
         } else {
-            sandbox::plain(&self.executable, &self.path, &self.scratch)
+            sandbox::plain(&self.executable, &path, &self.scratch)
         };
         run.command
             .arg(&run.input)
-            .args(stem(&self.path))
+            .args(stem(&path))
             .arg("--serve")
             .arg(&run.work);
         let mut helper = crate::process::Helper::saying(
@@ -1428,9 +1435,17 @@ mod tests {
     /// bytes, telling where it runs (its process and its folder) in `dir`.
     #[cfg(target_os = "linux")]
     fn stand_in_session(dir: &Path, lifetime: &CancelToken) -> (Session, std::path::PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
         let archive = dir.join("it's a café.tar.gz");
-        std::fs::write(&archive, b"synthetic").unwrap();
+        let session = stand_in_session_at(dir, &Whereabouts::from(archive.as_path()), lifetime);
+        (session, archive)
+    }
+
+    /// A session of a stand-in helper over the archive `at`, which writes
+    /// its process id, its folder and the archive it was handed beside the
+    /// archive, in `dir`.
+    fn stand_in_session_at(dir: &Path, at: &Whereabouts, lifetime: &CancelToken) -> Session {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(at.now(), b"synthetic").unwrap();
         let helper = dir.join("helper");
         let shell = crate::process::required("sh").unwrap();
         let script = format!(
@@ -1439,6 +1454,7 @@ mod tests {
                 "for work; do :; done\n",
                 "printf '%s' \"$$\" > '{told}/pid'\n",
                 "printf '%s' \"$work\" > '{told}/work'\n",
+                "printf '%s' \"$1\" > '{told}/archive'\n",
                 "printf '%s\\n' '{{\"id\":0,\"body\":\"Ready\"}}'\n",
                 "while IFS= read -r line; do\n",
                 " id=${{line#*\\\"id\\\":}}; id=${{id%%,*}}\n",
@@ -1452,8 +1468,7 @@ mod tests {
         std::fs::write(&helper, script).unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
         // It reports its process id, which isolation renumbers.
-        let session = Session::with_worker(helper, &archive, lifetime, false).unwrap();
-        (session, archive)
+        Session::with_worker(helper, at.clone(), lifetime, false).unwrap()
     }
 
     #[cfg(target_os = "linux")]
@@ -1546,6 +1561,40 @@ mod tests {
             read.push(member.index);
         });
         assert!(result.is_err() && read.is_empty());
+    }
+
+    /// An archive renamed while it is shown, the preview following it
+    /// (`Held::moved_to`): read on, the same archive; a helper started
+    /// again after a plan took it reads it under its new name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_session_follows_its_archive_renamed() {
+        use skwir_core::fs::kept_open::let_go_of;
+        let dir = scratch_dir();
+        let at = Whereabouts::from(dir.path().join("it's a café.cbz"));
+        let session = stand_in_session_at(dir.path(), &at, &CancelToken::new());
+        let cancel = CancelToken::new();
+        session.read_one(&page(), Bounds::QUICK, &cancel).unwrap();
+        let renamed = dir.path().join("Renamed – l'été [v2].cbz");
+        std::fs::rename(at.now(), &renamed).unwrap();
+        at.moved_to(renamed.clone());
+        assert_eq!(
+            session.read_one(&page(), Bounds::QUICK, &cancel).unwrap(),
+            b"abc"
+        );
+        let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+        // A plan taking it under its new name finds the helper keeping it.
+        let taking = let_go_of(
+            skwir_core::op::PlanId::fresh(),
+            |path| path == renamed,
+            std::time::Duration::from_secs(5),
+        );
+        assert_eq!(taking.count(), 1);
+        drop(taking);
+        until(|| !Path::new(&format!("/proc/{pid}")).exists());
+        session.read_one(&page(), Bounds::QUICK, &cancel).unwrap();
+        let archive = std::fs::read_to_string(dir.path().join("archive")).unwrap();
+        assert_eq!(Path::new(&archive), renamed);
     }
 
     /// A member larger than the bounds is refused before the helper is

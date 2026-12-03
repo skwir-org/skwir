@@ -20,6 +20,7 @@ use skwir_core::document::{
     DocumentInfo, DocumentPage, DocumentSession, MAX_PAGE_SIZE, MAX_PART_SIDE, MAX_REPLY,
     PIXELS_FILE, SearchHit, WorkerReply, WorkerRequest,
 };
+use skwir_core::fs::Whereabouts;
 use skwir_core::fs::kept_open::WhileOpen;
 use skwir_core::words;
 
@@ -121,7 +122,9 @@ pub fn worker(engine: Engine) -> crate::process::Worker {
 /// What the manager starts a worker with.
 struct Launch {
     executable: PathBuf,
-    pdf: PathBuf,
+    /// What the worker reads: the document where it is now (a preview's,
+    /// moved with it when renamed), or a copy of it.
+    pdf: Whereabouts,
     scratch: PathBuf,
     setup: Setup,
     /// Whether it runs isolated where the system can (`sandbox`): always,
@@ -167,10 +170,11 @@ impl Layout {
 /// the reader: the same session as a PDF's, over pages the engine made.
 /// `None` when the `MuPDF` worker is absent. Called on a scheduler worker.
 pub fn open_book(
-    source: PathBuf,
+    source: impl Into<Whereabouts>,
     text_size: Option<f32>,
     lifetime: CancelToken,
 ) -> anyhow::Result<Option<Arc<dyn DocumentSession>>> {
+    let source = source.into();
     let setup = Setup {
         library: None,
         layout: Some(Layout::book(text_size)),
@@ -227,19 +231,22 @@ pub const AUTO: [Engine; 2] = [Engine::Pdfium, Engine::Poppler];
 pub const DJVU_AUTO: [Engine; 2] = [Engine::Djvulibre, Engine::DjvuRs];
 
 /// The document at `source` read by the first of `engines` whose worker
-/// there is, for the reader. `None` when there is none: an engine gives
-/// way to the next only when it is absent, never when it fails on the
-/// document (that is the document's error). Called on a scheduler worker.
+/// there is, for the reader: where it is now, when `source` is
+/// [`Whereabouts`] a preview shares. `None` when there is none: an engine
+/// gives way to the next only when it is absent, never when it fails on
+/// the document (that is the document's error). Called on a scheduler
+/// worker.
 pub fn open(
-    source: &Path,
+    source: impl Into<Whereabouts>,
     engines: &[Engine],
     lifetime: &CancelToken,
 ) -> anyhow::Result<Option<Arc<dyn DocumentSession>>> {
+    let source = source.into();
     for &engine in engines {
         if let Some(session) = WorkerSession::open(
             engine,
-            source.to_owned(),
-            source.to_owned(),
+            source.clone(),
+            source.clone(),
             crate::file::memory_dir("skwir-pages-")?,
             Setup::default(),
             lifetime.clone(),
@@ -330,8 +337,8 @@ pub fn compose(
         ))?;
     let Some(session) = WorkerSession::start(
         executable,
-        pdf.to_owned(),
-        pdf.to_owned(),
+        pdf.into(),
+        pdf.into(),
         scratch,
         setup,
         cancel.child(),
@@ -375,8 +382,8 @@ pub fn print_on(
     };
     let Some(session) = WorkerSession::start(
         executable,
-        pdf.to_owned(),
-        pdf.to_owned(),
+        pdf.into(),
+        pdf.into(),
         crate::file::memory_dir("skwir-print-")?,
         setup,
         cancel.child(),
@@ -399,10 +406,15 @@ pub fn print_on(
 impl WorkerSession {
     /// Called on a scheduler worker. None means the optional worker/library is
     /// absent; malformed or encrypted documents produce an ordinary error.
+    /// `pdf` is what its worker reads, `source` the document whose
+    /// version the session keeps: the same, or the original of a copy.
+    /// Each follows the file shown when it is [`Whereabouts`] a preview
+    /// shares (`Held::whereabouts_for_program`), so a worker started again
+    /// after a rename reads it where it is.
     pub(crate) fn open(
         engine: Engine,
-        pdf: PathBuf,
-        source: PathBuf,
+        pdf: impl Into<Whereabouts>,
+        source: impl Into<Whereabouts>,
         scratch: tempfile::TempDir,
         setup: Setup,
         lifetime: CancelToken,
@@ -410,13 +422,21 @@ impl WorkerSession {
         let Some(executable) = worker_path(engine) else {
             return Ok(None);
         };
-        Self::open_with_worker(executable, pdf, source, scratch, setup, lifetime, true)
+        Self::open_with_worker(
+            executable,
+            pdf.into(),
+            source.into(),
+            scratch,
+            setup,
+            lifetime,
+            true,
+        )
     }
 
     fn open_with_worker(
         executable: PathBuf,
-        pdf: PathBuf,
-        source: PathBuf,
+        pdf: Whereabouts,
+        source: Whereabouts,
         scratch: tempfile::TempDir,
         setup: Setup,
         lifetime: CancelToken,
@@ -432,8 +452,8 @@ impl WorkerSession {
     /// than a reader does (`compose`).
     fn start(
         executable: PathBuf,
-        pdf: PathBuf,
-        source: PathBuf,
+        pdf: Whereabouts,
+        source: Whereabouts,
         scratch: tempfile::TempDir,
         setup: Setup,
         lifetime: CancelToken,
@@ -441,7 +461,7 @@ impl WorkerSession {
     ) -> anyhow::Result<Option<WorkerSession>> {
         // What it reads, kept by the session's scratch folder or the file
         // itself, is a PDF when it says so in its first bytes.
-        let read = pdf.clone();
+        let read = pdf.now();
         let is_pdf = crate::file::open_regular(&read).is_ok_and(|mut file| {
             let mut magic = [0u8; 5];
             std::io::Read::read_exact(&mut file, &mut magic).is_ok() && &magic == b"%PDF-"
@@ -472,8 +492,9 @@ impl WorkerSession {
                         _ => anyhow::bail!("invalid document worker greeting"),
                     }
                 };
-                let setup = || -> anyhow::Result<(Worker, DocumentInfo, FileVersion)> {
-                    let version = file_version(&source)?;
+                let setup = || -> anyhow::Result<(Worker, DocumentInfo, FileVersion, u64)> {
+                    let moves = source.moves();
+                    let version = file_version(&source.now())?;
                     // An engine without its library is no failure of
                     // its helper: the next engine is tried.
                     let (worker, info) = started().map_err(|error| {
@@ -483,15 +504,16 @@ impl WorkerSession {
                             crate::process::explain(&launch.executable, &lifetime, error)
                         }
                     })?;
-                    Ok((worker, info, version))
+                    Ok((worker, info, version, moves))
                 };
                 match setup() {
-                    Ok((worker, info, version)) => {
+                    Ok((worker, info, version, moves)) => {
                         if ready.send(Ok(info)).is_ok() {
                             Manager {
                                 launch,
                                 source,
                                 version,
+                                moves,
                                 lifetime,
                                 worker: Some(worker),
                                 open,
@@ -679,8 +701,11 @@ pub(crate) fn file_version(path: &Path) -> anyhow::Result<FileVersion> {
 /// The session's manager thread: the one owner of the worker process.
 struct Manager {
     launch: Launch,
-    source: PathBuf,
+    /// The document whose version is kept, where it is now.
+    source: Whereabouts,
     version: FileVersion,
+    /// How many times `source` had moved when `version` was taken.
+    moves: u64,
     lifetime: CancelToken,
     worker: Option<Worker>,
     /// The document as its worker keeps it open: a plan that takes it
@@ -825,9 +850,20 @@ impl Manager {
         }
     }
 
-    fn unchanged(&self) -> anyhow::Result<()> {
+    fn unchanged(&mut self) -> anyhow::Result<()> {
+        let moves = self.source.moves();
+        let now = file_version(&self.source.now())?;
+        if moves != self.moves {
+            // Renamed since, as the preview followed it: a move changes
+            // the file's change time and nothing else. Its size and time
+            // modified tell whether it was also rewritten.
+            self.moves = moves;
+            if (now.0, now.1) == (self.version.0, self.version.1) {
+                self.version = now;
+            }
+        }
         anyhow::ensure!(
-            file_version(&self.source)? == self.version,
+            now == self.version,
             words!(
                 document_changed = "document changed; reopen the preview",
                 note = "Why a page of a document is not shown: the file was rewritten since it was opened."
@@ -913,6 +949,9 @@ fn start(launch: &Launch, cancel: &CancelToken) -> anyhow::Result<(Worker, Worke
     // `PDFium`'s library: the one asked, else the one the settings name
     // (`PDFIUM`), for every `PDFium` helper started.
     let library = pdfium_library(launch);
+    // Where the document is now: renamed since the session began, it is
+    // read there.
+    let pdf = launch.pdf.now();
     // A document is a file nobody vouched for: its engine runs isolated
     // where the system can (ADR-041), as skwir's other helpers on such
     // files do, reading its own folder (where a package carries
@@ -923,13 +962,13 @@ fn start(launch: &Launch, cancel: &CancelToken) -> anyhow::Result<(Worker, Worke
         readable.extend(launch.setup.also.iter().map(PathBuf::as_path));
         crate::sandbox::untrusted_reading(
             &launch.executable,
-            &launch.pdf,
+            &pdf,
             &launch.scratch,
             crate::sandbox::Otherwise::Run,
             &readable,
         )?
     } else {
-        crate::sandbox::plain(&launch.executable, &launch.pdf, &launch.scratch)
+        crate::sandbox::plain(&launch.executable, &pdf, &launch.scratch)
     };
     let mut command = run.command;
     // Run as it is (no sandbox here), a document whose path is no
@@ -1009,6 +1048,8 @@ mod tests {
         _root: tempfile::TempDir,
         scratch: PathBuf,
         source: PathBuf,
+        /// Where the session reads it, as a preview shares it.
+        at: Whereabouts,
         lifetime: CancelToken,
         session: Option<Arc<dyn DocumentSession>>,
     }
@@ -1025,6 +1066,7 @@ mod tests {
                 concat!(
                     "#!{}\n",
                     "printf '%s' \"$$\" > \"$2/pid\"\n",
+                    "printf '%s' \"$1\" > \"$2/input\"\n",
                     "printf '%s\\n' '{{\"id\":0,\"body\":{{\"Ready\":{{\"pages\":3,\"outlines\":[]}}}}}}'\n",
                     "while IFS= read -r line; do\n",
                     " id=${{line#*\\\"id\\\":}}; id=${{id%%,*}}\n",
@@ -1043,10 +1085,11 @@ mod tests {
             let scratch = tempfile::tempdir().unwrap();
             let scratch_path = scratch.path().to_owned();
             let lifetime = CancelToken::new();
+            let at = Whereabouts::from(source.as_path());
             let session = WorkerSession::open_with_worker(
                 executable,
-                source.clone(),
-                source.clone(),
+                at.clone(),
+                at.clone(),
                 scratch,
                 Setup::default(),
                 lifetime.clone(),
@@ -1058,6 +1101,7 @@ mod tests {
             Self {
                 _root: root,
                 source,
+                at,
                 scratch: scratch_path,
                 lifetime,
                 session: Some(session),
@@ -1100,8 +1144,8 @@ mod tests {
         let scratch_path = scratch.path().to_owned();
         let session = WorkerSession::open_with_worker(
             executable,
-            source.clone(),
-            source,
+            source.as_path().into(),
+            source.into(),
             scratch,
             Setup::default(),
             CancelToken::new(),
@@ -1151,8 +1195,8 @@ mod tests {
         let scratch_path = scratch.path().to_owned();
         let session = WorkerSession::open_with_worker(
             executable,
-            source.clone(),
-            source,
+            source.as_path().into(),
+            source.into(),
             scratch,
             Setup::default(),
             CancelToken::new(),
@@ -1283,6 +1327,41 @@ mod tests {
         );
         wait_until(|| !Path::new(&format!("/proc/{original_pid}")).exists());
         assert_ne!(fixture.pid(), original_pid);
+    }
+
+    /// A document renamed while it is shown, the preview following it
+    /// (`Held::moved_to`): its next request is answered, the change time a
+    /// rename moves no rewrite; a worker started again opens it under its
+    /// new name; rewritten there, it is another version.
+    #[test]
+    fn a_session_follows_its_document_renamed() {
+        let fixture = Fixture::new();
+        let session = fixture.session.as_ref().unwrap();
+        let renamed = fixture.source.with_file_name("Renamed – l'été [v2].pdf");
+        std::fs::rename(&fixture.source, &renamed).unwrap();
+        fixture.at.moved_to(renamed.clone());
+        assert!(
+            session
+                .search("needle", &CancelToken::new())
+                .unwrap()
+                .is_empty()
+        );
+        let first = fixture.pid();
+        assert!(cancel_search(&fixture, "hang").contains("cancelled"));
+        assert!(
+            session
+                .search("needle", &CancelToken::new())
+                .unwrap()
+                .is_empty()
+        );
+        wait_until(|| fixture.pid() != first);
+        assert_eq!(
+            std::fs::read_to_string(fixture.scratch.join("input")).unwrap(),
+            renamed.to_str().unwrap()
+        );
+        std::fs::write(&renamed, b"changed synthetic document").unwrap();
+        let error = session.search("needle", &CancelToken::new()).unwrap_err();
+        assert!(error.to_string().contains("document changed"));
     }
 
     #[test]
