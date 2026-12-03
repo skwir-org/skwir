@@ -1011,6 +1011,16 @@ around the views is in [shell.md](shell.md).
 - Progressive snapshots are lower bounds, marked incomplete, kept out of
   the completed cache, bounded, with entry identity kept as blocks
   reorder.
+- **A folder counted shows the same whatever order its entries came in.**
+  What it keeps is `trim`'s rule applied to the whole folder (its
+  entries, those already among its other items counted, all its files).
+  While it is counted, `keep` lets go only of what the rule can never
+  keep: an entry outside the heaviest and outside the most crowded among
+  the rest so far, lists that only get harder to enter. Whether a folder
+  is crowded enough asks the folder's files, so it is asked once all
+  are counted, never of a total still growing. The folder shown counts
+  its folders in name order; those waiting are shown as not counted, the
+  next by name first, which are the only ones a map could show.
 - A finished scan's chart stays through refreshes and is replaced
   atomically; it may still be incomplete (read errors). Revalidation never
   brings back unknown blocks or busy flashes.

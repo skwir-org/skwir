@@ -13,7 +13,7 @@
 //! alias re-resolves the request instead of falling back to polling.
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -533,20 +533,35 @@ struct Scanner<'a> {
 /// Only the visible level and the branch being counted are retained. Partial
 /// nodes never enter Cache; descendants still cache only completed breakdowns.
 struct Progress {
+    /// The entries counted (`keep`), and what the folder holds so far.
     tree: Node,
+    /// The folders listed and not counted yet, each by its name, its entry
+    /// and when it changed: counted in name order, the next last. Weighing
+    /// nothing known yet, those a map could show are the next by name, so
+    /// a snapshot is made of those alone, however many wait.
+    pending: Vec<(OsString, EntryId, i64)>,
     branch: Option<Node>,
 }
 impl Progress {
     fn snapshot(&self) -> Node {
         let mut tree = self.tree.clone();
         tree.incomplete = true;
+        let shown = self.pending.len().min(MAX_CHILDREN);
+        for (name, id, modified) in self.pending.iter().rev().take(shown) {
+            tree.children
+                .push(not_counted(&self.tree.path, name, *id, *modified));
+        }
+        // The others among the other items, not counted.
+        let waiting = (self.pending.len() - shown) as u64;
+        tree.other_count += waiting;
+        tree.other_incomplete += waiting;
         if let Some(branch) = &self.branch {
             // Read only: merging would copy the root's links every snapshot.
             add_totals(&mut tree, branch);
             let (size, alloc) = self.tree.links.overlap(&branch.links);
             tree.size -= size;
             tree.alloc -= alloc;
-            replace_pending(&mut tree, branch.clone());
+            tree.children.push(as_row(branch.clone()));
         }
         // Shown, never cached: the links stay with the tree being counted.
         tree.shared = self.tree.links.shared();
@@ -554,6 +569,27 @@ impl Progress {
         trim(&mut tree);
         tree
     }
+}
+
+/// A folder of `root` listed and not counted yet, as its listing found it.
+fn not_counted(root: &Path, name: &OsStr, id: EntryId, modified: i64) -> Node {
+    Node {
+        id: Some(id),
+        path: root.join(name),
+        name: name.to_string_lossy().into_owned(),
+        is_dir: true,
+        incomplete: true,
+        modified,
+        ..Node::default()
+    }
+}
+
+/// An entry as a row of its folder: its links were added to the folder's,
+/// and what it holds is its own breakdown's.
+fn as_row(mut child: Node) -> Node {
+    child.links = Arc::default();
+    child.children.clear();
+    child
 }
 
 impl Links {
@@ -658,22 +694,6 @@ fn reclaim_whole(node: &mut Node) {
     if node.reclaim.is_some() {
         node.reclaimable = node.alloc;
     }
-}
-
-fn replace_pending(tree: &mut Node, mut child: Node) {
-    // Its links were added to the tree's; a row needs none.
-    child.links = Arc::default();
-    if let Some(index) = tree.children.iter().position(|n| n.path == child.path) {
-        tree.children.swap_remove(index);
-    } else {
-        // Pending children have no known bytes. They may be in the bounded
-        // aggregate rather than individually displayed.
-        tree.other_count = tree.other_count.saturating_sub(1);
-        tree.other_incomplete = tree.other_incomplete.saturating_sub(1);
-    }
-    child.children.clear();
-    tree.children.push(child);
-    trim(tree);
 }
 
 /// The file `metadata` is of: what a file of several links is counted
@@ -860,8 +880,8 @@ impl<'a> Scanner<'a> {
         if let Some(node) = self.indexed_root()? {
             return Ok(node);
         }
-        let subdirectories = self.list_root()?;
-        self.scan_children(subdirectories)?;
+        self.list_root()?;
+        self.scan_children()?;
         self.ensure()?;
         let mut node = self.preview.take().expect("root preview").tree;
         trim(&mut node);
@@ -1034,8 +1054,8 @@ impl<'a> Scanner<'a> {
 
     /// One pass over the root: files and unknown folders are visible before
     /// any subtree is descended. Only the names of subdirectories on the
-    /// root's device are retained for the descent.
-    fn list_root(&mut self) -> anyhow::Result<Vec<(OsString, EntryId, i64)>> {
+    /// root's device are retained for the descent (`Progress::pending`).
+    fn list_root(&mut self) -> anyhow::Result<()> {
         if !cfg!(unix) {
             return Err(skwir_core::system::not_yet_words(words!(
                 usage_not_yet = "Disk usage is not available on { $system } yet",
@@ -1075,6 +1095,7 @@ impl<'a> Scanner<'a> {
                 reclaim: self.places.of(path),
                 ..Node::default()
             },
+            pending: Vec::new(),
             branch: None,
         });
         self.root_modified = meta::modified(&metadata);
@@ -1093,13 +1114,6 @@ impl<'a> Scanner<'a> {
             };
             match entry_node(&entry, root, self.dev, &mut self.types) {
                 Ok((child, descend)) => {
-                    if descend {
-                        subdirectories.push((
-                            entry.file_name(),
-                            child.id.expect("stat-ed"),
-                            child.modified,
-                        ));
-                    }
                     let tags = !child.is_dir
                         && child.name == marks::CACHEDIR_TAG
                         && marks::tags_a_cache(&child.path);
@@ -1109,9 +1123,14 @@ impl<'a> Scanner<'a> {
                     }
                     add_contents(tree, &child);
                     tree.dirs += u64::from(child.is_dir);
-                    tree.children.push(child);
-                    if tree.children.len() > MAX_CHILDREN * 2 {
-                        trim(tree);
+                    if descend {
+                        subdirectories.push((
+                            entry.file_name(),
+                            child.id.expect("stat-ed"),
+                            child.modified,
+                        ));
+                    } else {
+                        keep(tree, child);
                     }
                 }
                 Err(_) => self.errors += 1,
@@ -1121,26 +1140,29 @@ impl<'a> Scanner<'a> {
                 self.checkpoint(Instant::now())?;
             }
         }
+        // Counted in name order, the next last: as `trim` orders folders
+        // that weigh nothing known.
+        subdirectories.sort_by(|(a, ..), (b, ..)| {
+            b.to_string_lossy()
+                .cmp(&a.to_string_lossy())
+                .then_with(|| b.cmp(a))
+        });
+        self.preview.as_mut().expect("root preview").pending = subdirectories;
         // The visible level is complete: show it before the progress delay.
         self.publish(false);
-        Ok(subdirectories)
+        Ok(())
     }
 
-    fn scan_children(
-        &mut self,
-        subdirectories: Vec<(OsString, EntryId, i64)>,
-    ) -> anyhow::Result<()> {
-        for (name, id, modified) in subdirectories {
+    /// Count the folders `list_root` left pending, one after the other.
+    fn scan_children(&mut self) -> anyhow::Result<()> {
+        loop {
             self.ensure()?;
-            let pending = Node {
-                path: self.path.join(&name),
-                name: name.to_string_lossy().into_owned(),
-                is_dir: true,
-                incomplete: true,
-                modified,
-                ..Node::default()
+            let preview = self.preview.as_mut().expect("root preview");
+            let Some((name, id, modified)) = preview.pending.pop() else {
+                return Ok(());
             };
-            self.preview.as_mut().expect("root preview").branch = Some(pending.clone());
+            let pending = not_counted(self.path, &name, id, modified);
+            preview.branch = Some(pending.clone());
             let child = match self.directory(&pending.path, 1, id, modified) {
                 Ok(child) => child,
                 Err(_) if self.interrupted() => anyhow::bail!("Scan interrupted"),
@@ -1152,10 +1174,9 @@ impl<'a> Scanner<'a> {
             let preview = self.preview.as_mut().expect("root preview");
             preview.branch = None;
             add_contents(&mut preview.tree, &child);
-            replace_pending(&mut preview.tree, child);
+            keep(&mut preview.tree, as_row(child));
             self.progress(Instant::now());
         }
-        Ok(())
     }
 
     /// `id` and `modified` come from the parent's stat: each entry is
@@ -1279,11 +1300,8 @@ impl<'a> Scanner<'a> {
             // Its links were added to the folder's; a row needs none.
             child.children.clear();
             child.links = Arc::default();
-            node.children.push(child);
-            // Keep transient memory bounded even in directories with millions of entries.
-            if node.children.len() > MAX_CHILDREN * 2 {
-                trim(&mut node);
-            }
+            // Bounded even in a folder of millions of entries.
+            keep(&mut node, child);
             self.entries += 1;
             if self.entries.is_multiple_of(256) {
                 self.checkpoint(Instant::now())?;
@@ -1301,28 +1319,72 @@ impl<'a> Scanner<'a> {
         Ok(node)
     }
 }
+/// The entries of a folder, heaviest first (by name, then path, where
+/// they weigh the same): the order `trim` keeps them by.
+fn by_weight(a: &Node, b: &Node) -> std::cmp::Ordering {
+    b.alloc
+        .cmp(&a.alloc)
+        .then_with(|| a.name.cmp(&b.name))
+        .then_with(|| a.path.cmp(&b.path))
+}
+
+/// The folders holding the most files first, then `by_weight`: the order
+/// `trim` keeps crowded folders by. A file holds none here.
+fn by_files(a: &Node, b: &Node) -> std::cmp::Ordering {
+    let crowd = |n: &Node| if n.is_dir { n.files } else { 0 };
+    crowd(b).cmp(&crowd(a)).then_with(|| by_weight(a, b))
+}
+
 /// Keep the `MAX_CHILDREN` heaviest entries, and among the rest up to
 /// `MAX_CROWDED` folders holding the most files, each at least a
 /// `MAX_CHILDREN`th of the folder's (a map sized by files draws them
-/// large); the others join the folder's other items.
+/// large); the others join the folder's other items. Applied to a whole
+/// folder (what joined its other items while it was counted, `keep`,
+/// counted among its entries), its files counted: a folder counted
+/// shows the same whatever order its entries came in.
 fn trim(node: &mut Node) {
-    let order = |a: &Node, b: &Node| b.alloc.cmp(&a.alloc).then_with(|| a.name.cmp(&b.name));
-    node.children.sort_by(order);
-    if node.children.len() > MAX_CHILDREN + MAX_CROWDED {
-        let mut rest = node.children.split_off(MAX_CHILDREN);
-        rest.sort_by_key(|c| Reverse(if c.is_dir { c.files } else { 0 }));
-        let least = node.files.max(1);
-        let crowded = rest
-            .iter()
-            .take(MAX_CROWDED)
-            .take_while(|c| c.is_dir && c.files.saturating_mul(MAX_CHILDREN as u64) >= least)
-            .count();
-        for child in rest.split_off(crowded) {
-            fold(node, &child);
-        }
-        node.children.append(&mut rest);
-        node.children.sort_by(order);
+    node.children.sort_by(by_weight);
+    let entries = node.children.len() as u64 + node.other_count;
+    if entries <= (MAX_CHILDREN + MAX_CROWDED) as u64 || node.children.len() <= MAX_CHILDREN {
+        return;
     }
+    let mut rest = node.children.split_off(MAX_CHILDREN);
+    rest.sort_by(by_files);
+    let least = node.files.max(1);
+    let crowded = rest
+        .iter()
+        .take(MAX_CROWDED)
+        .take_while(|c| c.is_dir && c.files.saturating_mul(MAX_CHILDREN as u64) >= least)
+        .count();
+    for child in rest.split_off(crowded) {
+        fold(node, &child);
+    }
+    node.children.append(&mut rest);
+    node.children.sort_by(by_weight);
+}
+
+/// One more entry of a folder being counted. Memory stays bounded however
+/// many it holds: past a few times what `trim` keeps, what it can never
+/// keep joins the folder's other items at once. That is an entry outside
+/// the `MAX_CHILDREN` heaviest and outside the `MAX_CROWDED` folders
+/// holding the most files among the rest: each list only gets harder to
+/// enter as entries come, so it would be outside them at the end too.
+/// Whether a folder kept is crowded enough is `trim`'s to say, once the
+/// folder's files are all counted: asked while they were not, a few
+/// files counted made any folder look crowded (the full workflow, 1 to
+/// 17 other items for one folder by the order its folders ended).
+fn keep(node: &mut Node, child: Node) {
+    node.children.push(child);
+    if node.children.len() <= 2 * (MAX_CHILDREN + MAX_CROWDED) {
+        return;
+    }
+    node.children.sort_by(by_weight);
+    let mut rest = node.children.split_off(MAX_CHILDREN);
+    rest.sort_by(by_files);
+    for child in rest.split_off(MAX_CROWDED) {
+        fold(node, &child);
+    }
+    node.children.append(&mut rest);
 }
 
 /// `child` joins `node`'s other items.
@@ -3145,6 +3207,80 @@ mod tests {
         assert_eq!((node.other_count, node.other_files), (4, 10 + 11 + 12 + 13));
     }
 
+    /// A folder counted shows the same whatever order its entries came in:
+    /// what `trim` makes of them all at once, though `keep` let go of most
+    /// as they came, and a folder is crowded enough by all the folder's
+    /// files alone (the full workflow found 1 to 17 other items for one
+    /// folder, by the order its folders ended).
+    #[test]
+    fn a_folder_shows_the_same_whatever_order_its_entries_are_counted_in() {
+        // Heavy files, many weighing the same; light folders of few files
+        // to many, the most crowded among the rest; files weighing nothing.
+        let entries: Vec<Node> = (0..120u64)
+            .map(|i| Node {
+                files: 1,
+                ..row(&format!("/r/heavy {i:03}"), 1000 + i % 7, false)
+            })
+            .chain((0..120u64).map(|i| Node {
+                files: 1 + i,
+                ..row(&format!("/r/folder {i:03}"), i % 3, true)
+            }))
+            .chain((0..120u64).map(|i| Node {
+                files: 1,
+                ..row(&format!("/r/light {i:03}"), 0, false)
+            }))
+            .collect();
+        let shows = |node: &Node| {
+            (
+                node.children
+                    .iter()
+                    .map(|c| c.name.clone())
+                    .collect::<Vec<_>>(),
+                node.other_count,
+                node.other_alloc,
+                node.other_files,
+            )
+        };
+        let counted = |order: &[Node]| {
+            let mut node = breakdown("/r", Vec::new());
+            for child in order {
+                add_contents(&mut node, child);
+                keep(&mut node, child.clone());
+                assert!(node.children.len() <= 2 * (MAX_CHILDREN + MAX_CROWDED));
+            }
+            trim(&mut node);
+            shows(&node)
+        };
+        let at_once = {
+            let mut node = breakdown("/r", Vec::new());
+            for child in &entries {
+                add_contents(&mut node, child);
+            }
+            node.children.clone_from(&entries);
+            trim(&mut node);
+            shows(&node)
+        };
+        // The 64 heaviest files, and the three folders holding a 64th of
+        // the folder's 7,500 files.
+        assert_eq!(at_once.0.len(), MAX_CHILDREN + 3, "{at_once:?}");
+        assert_eq!(at_once.1, 360 - (MAX_CHILDREN as u64 + 3));
+        let mut order = entries.clone();
+        assert_eq!(counted(&order), at_once, "as made");
+        order.reverse();
+        assert_eq!(counted(&order), at_once, "the other way");
+        // Shuffled the same way every run.
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        for shuffle in 0..50 {
+            for at in (1..order.len()).rev() {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                order.swap(at, usize::try_from(seed % (at as u64 + 1)).unwrap());
+            }
+            assert_eq!(counted(&order), at_once, "shuffle {shuffle}");
+        }
+    }
+
     #[test]
     fn progressive_branch_counts_nested_and_cached_contents_once() {
         let tmp = temp();
@@ -3169,9 +3305,9 @@ mod tests {
             scan.preview = Some(Progress {
                 tree: Node {
                     dirs: 1,
-                    children: vec![pending.clone()],
                     ..Node::default()
                 },
+                pending: Vec::new(),
                 branch: Some(pending),
             });
             let result = scan.directory(&child, 1, id, 0).unwrap();
