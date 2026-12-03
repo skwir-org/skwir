@@ -364,27 +364,36 @@ around the views is in [shell.md](shell.md).
   the strip's prepaint asking a frame when it changes). They are one
   width, the folder shown's 1.25 times it (ADR-160), laid out in the
   strip's prepaint, never from a size measured in `render`
-  (`elements::strip`): as many whole columns as fit stand before the
-  folder shown's, and the last, the folder under the cursor, takes the
-  rest to the pane's edge, never narrower than a column while one stands
-  before it, so no column is cut where they start
-  (`strip::math::Widths`). With no folder under the cursor (a file,
-  nothing), or no room for a whole column of it, the folder shown's
-  takes that room, the columns before it where they were. The strip
-  draws the lines between its columns (`Strip::lines`), never one at its
-  edges nor before a column with no width. Wider than the pane, they scroll
+  (`elements::strip`), as Finder's stand: followed to its end, the
+  strip shows as many whole columns as fit, the first starting at its
+  edge, and the last, the folder under the cursor, takes what is left to
+  the other edge, never narrower than a column while one above is out of
+  view (`strip::math::Widths`). With no folder under the cursor (a file,
+  nothing, several entries selected), the folder shown's takes its room,
+  the columns before it where they were; with no room for a column of
+  it, the folder shown's takes it too. The strip draws the lines between its columns
+  (`Strip::lines`), never one at its edges nor before a column with no
+  width. Wider than the pane, they scroll
   sideways, and follow their end while they are at it
   (`columns::follow_end`): a folder opened lands there, and the folder
   shown stays in view as the pane narrows. Scrolled away, they stay
   where they were put.
-- A divider dragged sets the one width (`Shell::columns_width`, at 100 %,
-  remembered with the window's shape): the column before it keeps its
-  start while the pointer moves (`Strip::anchor`), and let go, the strip
-  follows its end again. Its edge is the line and 3 px of the start
-  margin of the column after it (`columns::DIVIDER`), the rest of which
-  begins a band; a double click gives back the width the view ships
-  with, and so does Reset column widths (`ui.columns_reset`, in the
-  palette), which needs no divider.
+- A divider is the right edge of the column before its line (mirrored,
+  its left), as Finder's: the line and 3 px before it, in that column's
+  end margin, where its scroll bar stands off them
+  (`Scrollbar::off_end`), placed by the strip (`Strip::dividers`) on
+  every line inside it: none at the strip's edges, none after the last
+  column. The column after keeps its whole start margin for a band.
+  Dragged, it moves that column's right edge, right widening every
+  column, left narrowing them, the column keeping its start meanwhile
+  (`Strip::anchor`, counted back from the folder shown's, which folders
+  listed above meanwhile do not move) and the last filling what is left
+  to the edge; let go, the strip goes back to its end, where a column
+  may come into view or leave it. The width is kept at 100 % in
+  `Shell::columns_width`, remembered with the window's shape; a double
+  click gives back the width the view ships with, and so does Reset
+  column widths (`ui.columns_reset`, in the palette), which needs no
+  divider.
 - The columns are never wider than leaves a column on each side of the
   folder shown's (`strip::math::widest`, the strip a third and a quarter
   of it), unless that is narrower than the width the view ships with
@@ -463,9 +472,9 @@ around the views is in [shell.md](shell.md).
   headings, the heading pinned over them and the header's columns. Its
   rows are hit only across what they hold (`Geometry::Rows::across`), and
   a band begun beside them selects them once it reaches them. The columns
-  view keeps the list's margin at the start of each column's rows and
-  its scroll bar's gutter at their end, as much room on each side as
-  Finder keeps. In every column a band begins in that margin or under
+  view keeps the list's margin at the start of each column's rows and,
+  at their end, its scroll bar's gutter and the divider before it
+  (`columns::END`), about as much room on each side as Finder keeps. In every column a band begins in that margin or under
   the rows. In the folder shown's it selects as the list's does, a right
   press there opens its menu and a drop lands in it. A column beside it
   is another folder: a band there selects nothing while drawn, only

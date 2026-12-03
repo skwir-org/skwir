@@ -27029,6 +27029,32 @@ Built on the user's choices for the reporter's three suggestions
   session, the band, the commands, the palette and the words (82),
   `keymap_titles` (4), `just words` (fr, it and zh-Hans 100 % of 7,605,
   the changed and new messages drafts).
+- **The dividers, thought through again** (the user: the first one in
+  view is useless and taken for the sidebar's; with two columns, the
+  divider could not be dragged right, the way that should narrow them).
+  A divider sat in the margin of the column after its line, so it read
+  as that column's left edge, yet it sized the column before, held at
+  its start: dragging right widened. Now the strip's end holds, a
+  divider is the left edge of the column after it and moves it, right
+  narrowing every column, left widening them; every column from a
+  divider to the end is a whole number of widths (`math::units`: the
+  next one, the folder shown's 2.25 with or without the next, each above
+  one more), so the width is the distance to the end over them and the
+  divider stays under the pointer, with nothing to snap when let go
+  (`Strip::anchor` gone). What whole columns leave goes to the first
+  column in view, which has no divider. The strip places the dividers
+  (`Strip::dividers`), where a column starts inside it. In a window on
+  Xvfb (the strip about 1,197 px): with a folder under the cursor, the
+  first column in view 455, the folder shown's 286, the next 230; the
+  last divider dragged right to 1,100 px stayed under the pointer, the
+  next 140 px and six folders above in view, unchanged when let go;
+  dragged left past the limit it stopped at 870 (the columns 370, the
+  folder shown's 460); the cursor on a file (two columns), the folder
+  shown's divider dragged right from 410 to 596 followed the pointer,
+  the columns 286, the first in view taking the room until a column
+  more fits. Idle CPU 0-2 %. Rustfmt, clippy on skwir-ui, its tests
+  (82: the strip's whole widths from every divider to the end among
+  them), `keymap_titles`.
 - **A band over folders opened a column of the last** (the user: a band
   in another column left an empty column at the right): the cursor ends
   on the last entry covered, and a folder under the cursor opened its
@@ -27042,3 +27068,24 @@ Built on the user's choices for the reporter's three suggestions
   a band over six folders in the folder shown's column opened none.
   Rustfmt, clippy on skwir-ui, its tests of the strip, the columns, the
   session and the band.
+- **Back to Finder's** (the user asked why the first column was the
+  widest and changed width as folders changed, then chose Finder's):
+  with the strip held at its end, what whole columns leave had to go to
+  the first in view for every divider to stay under the pointer; given
+  to the last, the dividers move against the pointer unless dragging
+  right widens. So the last column takes what is left again (the first
+  whole at the strip's edge), a divider is the right edge of the column
+  before its line, drawn there (the line and 3 px before it, the scroll
+  bar 4 px off the column's end, `Scrollbar::off_end`, the rows ending
+  16 px from it), right widening, left narrowing; the column holds its
+  start while dragged (`Strip::anchor` back), the last filling what is
+  left to the edge, and let go the strip settles at its end. In a window
+  on Xvfb: the first column whole at 228, the folder shown's reaching
+  the edge on nothing selected; a folder under the cursor, the folder
+  shown's 286 and the next 457; its right edge dragged right to 900 kept
+  its start (497) and followed the pointer, the next filling to the
+  edge, and let go the strip settled (one above at 323, the folder
+  shown's 405); the cursor on a file, the parent's right edge dragged
+  left to 240 followed the pointer, and let go three above came into
+  view at 203 each. Idle CPU 0-1 %. Rustfmt, clippy on skwir-ui, its
+  tests (82), `keymap_titles`.

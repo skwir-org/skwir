@@ -616,9 +616,9 @@ pub struct Shell {
     /// The columns view's one width, at 100 % (ADR-160): a divider dragged
     /// sets it, remembered with the window's shape.
     pub columns_width: f32,
-    /// The columns view's divider being dragged: its pane, and the column
-    /// before it, counted back from the folder shown's, which holds its
-    /// start (`strip::Strip::anchor`).
+    /// The columns view's divider being dragged: its pane, and its column,
+    /// counted back from the folder shown's, which holds its start
+    /// (`strip::Strip::anchor`, ADR-160).
     pub columns_resizing: Option<(PaneId, usize)>,
     /// Where the pointer and the size were as an edge's drag began, for an
     /// edge whose area grows by the pointer's travel (a list column's, a

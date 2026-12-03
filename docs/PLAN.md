@@ -2885,7 +2885,10 @@ it, the width at most what leaves a column on each side of the folder
 shown's, and Reset column widths in the palette; equal margins, the
 scroll bar in the end one, a divider 3 px into the start one; a band in
 every column, one in another folder going there with what it covered
-selected. Left: not tried in a window mirrored (right to left); not
+selected; a divider the right edge of the column before it, as
+Finder's (right widens, left narrows), the last column taking what is
+left (the strip held at its end and the first column taking it was
+tried and left the same day). Left: not tried in a window mirrored (right to left); not
 compiled for Windows and macOS (`check-cross` not run; no code of one
 system).
 

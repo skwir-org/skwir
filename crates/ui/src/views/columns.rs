@@ -57,26 +57,31 @@ pub(crate) fn clamp_width(width: f32) -> f32 {
     width.clamp(140., 600.)
 }
 
-/// Payload of a drag of the divider before a column: the column before
-/// it, `back` columns before the folder shown's (0: that one), `unit`
-/// times the one width, follows the pointer, and every column with it
-/// (ADR-160). Counted back, it stays the same column as folders above
-/// are listed meanwhile.
+/// Payload of a drag of a column's divider, its right edge (its left,
+/// mirrored), as Finder's: the column `back` columns before the folder
+/// shown's (0: that one), `unit` times the one width, follows the pointer,
+/// and every column with it, up to `widest` (at 100 %) (ADR-160). Counted
+/// back, it stays the same column as folders above are listed meanwhile.
 #[derive(Clone)]
 pub struct ColumnsResize {
     pane: skwir_core::workspace::PaneId,
     back: usize,
     unit: f32,
-    /// The widest the one width may be dragged, at 100 % (`Look::widest`).
     widest: f32,
 }
 
+/// How far a column's rows keep from its end: its scroll bar's gutter,
+/// and before it the divider (`strip::DIVIDER` and the line), which never
+/// covers the bar.
+const END: f32 = crate::elements::scrollbar::GUTTER + crate::elements::strip::DIVIDER + 1.;
+
 impl Shell {
-    /// A divider of the columns view dragged: the one width becomes what
-    /// puts it under the pointer, the column before it holding its start
-    /// (`strip::Strip::anchor`). Kept at 100 %, whatever the size it is
-    /// dragged at, and remembered with the window's shape once let go
-    /// (`Shell::resize_hook`).
+    /// A divider of the columns view dragged: its column's right edge
+    /// follows the pointer, right widening every column, left narrowing
+    /// them, the column keeping its start meanwhile
+    /// (`strip::Strip::anchor`); let go, the strip goes back to its end.
+    /// Kept at 100 %, whatever the size it is dragged at, and remembered
+    /// with the window's shape once let go (`Shell::resize_hook`).
     pub fn on_columns_drag(
         &mut self,
         ev: &gpui::DragMoveEvent<ColumnsResize>,
@@ -99,24 +104,20 @@ impl Shell {
     }
 }
 
-/// How far the divider before a column reaches into its start margin, the
-/// rest of which begins a band: with the line itself, the pixel before,
-/// over the edge of the scroll bar of the column before, it is 4 px wide.
-const DIVIDER: f32 = 3.;
-
-/// The divider before a column, on the line and in its start margin:
-/// dragged, it sizes the column `back` columns before the folder shown's,
-/// `unit` times the one width, and every column with it, up to `widest`;
-/// a double click gives them back their own width.
+/// The divider of a column, `back` columns before the folder shown's (0:
+/// that one), `unit` times the one width, which the strip places on the
+/// line after it (`strip::Strip::dividers`): dragged, it moves the
+/// column's right edge, every column with it, up to `widest`; a double
+/// click gives them back their own width.
 fn divider(
     pane: skwir_core::workspace::PaneId,
     (back, unit): (usize, f32),
     widest: f32,
     cx: &mut Context<Shell>,
-) -> gpui::Stateful<gpui::Div> {
+) -> AnyElement {
     crate::elements::edge::edge(
         ("columns-divider", back),
-        crate::elements::edge::Side::Start,
+        crate::elements::edge::Side::End,
         ColumnsResize {
             pane,
             back,
@@ -126,20 +127,20 @@ fn divider(
         |shell| shell.columns_width = COLUMN_W,
         cx,
     )
-    .inset_start(px(-1.))
-    .w(px(DIVIDER + 1.))
+    // Laid out by the strip, as wide as it says.
+    .relative()
+    .size_full()
+    .into_any_element()
 }
 
 /// How every column stands, read once a frame: the room at the start of
-/// its rows (none of which `DIVIDER` takes), its rows' height for a band
-/// over them, the band being drawn, and the widest the one width may be
-/// dragged (at 100 %).
+/// its rows (`END` at their end), its rows' height for a band over them,
+/// and the band being drawn.
 #[derive(Clone)]
 struct Look {
     room: f32,
     height: f32,
     drag: Option<crate::elements::marquee::Drag>,
-    widest: f32,
 }
 /// How long the cursor rests on a folder before its column is listed: a
 /// key held down the column (a repeat every 30 to 40 ms) lists none of the
@@ -555,13 +556,6 @@ fn side_column(
         ),
     };
     let next = child.is_none();
-    // The divider before it sizes the column before it, counted back from
-    // the folder shown's: that one before the last.
-    let before = if next {
-        Some((0, crate::elements::strip::math::PANE))
-    } else {
-        (k > 0).then(|| (view.ancestors.len() + 1 - k, 1.))
-    };
     let path = location.path();
     let ids_of = |name: &'static str| (name, k);
     // What the rows read their listing by, in the closure that draws them.
@@ -579,7 +573,7 @@ fn side_column(
         source: crate::elements::marquee::Source::Rows {
             height: look.height,
             rows: side_rows.clone(),
-            beside: (look.room, crate::elements::scrollbar::GUTTER),
+            beside: (look.room, END),
         },
         count,
         scroll: scroll.0.borrow().base_handle.clone(),
@@ -814,7 +808,7 @@ fn side_column(
     .track_scroll(&scroll)
     .pad_start(px(look.room))
     // Its scroll bar's gutter at the end, as much room as at the start.
-    .pad_end(px(crate::elements::scrollbar::GUTTER))
+    .pad_end(px(END))
     .size_full();
     let mut col = div()
         .id(ids_of(if next { "colwrap-next" } else { "colwrap" }))
@@ -843,9 +837,9 @@ fn side_column(
                 }),
                 crate::elements::scrollbar::Scrolls::Offset(scroll.0.borrow().base_handle.clone()),
             )
-            .across(view.row.clone()),
-        )
-        .children(before.map(|before| divider(pane, before, look.widest, cx)));
+            .across(view.row.clone())
+            .off_end(crate::elements::strip::DIVIDER + 1.),
+        );
     col = match location.path() {
         Some(dir) => dnd::droppable_dir(col, dir, cx),
         None => dnd::droppable_place(col, location, cx),
@@ -871,15 +865,12 @@ impl PaneView for ColumnsView {
         let theme = cx.global::<Theme>().clone();
         let pane = shell.pane;
         // How every column stands: the list's room at the start of its rows
-        // (issue #26), its scroll bar's gutter at their end; the widest the
-        // one width may be dragged, from the strip as last drawn, never
-        // less than the width the view ships with (ADR-160).
+        // (issue #26), its scroll bar's gutter at their end (ADR-160).
         let scale = files_scale(&theme);
         let look = Look {
             room: crate::views::list::margins(shell).0,
             height: row_height(shell.row_zoom, scale),
             drag: shell.marquee.clone(),
-            widest: scale.at_100(self.strip.widest()).max(COLUMN_W),
         };
         let room = look.room;
         let (base, cursor, complete) = {
@@ -986,8 +977,8 @@ impl PaneView for ColumnsView {
         // last taking the rest (`strip`, ADR-160); more than fit, they
         // scroll sideways and follow their end (`follow_end`).
         let mut columns: Vec<AnyElement> = Vec::new();
-        // While a divider of this pane's is dragged, the column before it
-        // holds its start; let go, the strip goes back to its end.
+        // While a divider of this pane's is dragged, its column holds its
+        // start; let go, the strip goes back to its end.
         let anchor = shell
             .columns_resizing
             .filter(|(at, _)| *at == pane && cx.has_active_drag())
@@ -1143,7 +1134,7 @@ impl PaneView for ColumnsView {
         // band begins there, a right press opens its menu, a drop lands in
         // it. At their end, its scroll bar's gutter.
         .pad_start(px(room))
-        .pad_end(px(crate::elements::scrollbar::GUTTER))
+        .pad_end(px(END))
         .size_full();
         // A band over the folder shown's column, begun before its rows or
         // under them, as in the list.
@@ -1153,7 +1144,7 @@ impl PaneView for ColumnsView {
             source: crate::elements::marquee::Source::Rows {
                 height: look.height,
                 rows: band_rows,
-                beside: (room, crate::elements::scrollbar::GUTTER),
+                beside: (room, END),
             },
             count,
             scroll: self.scroll.0.borrow().base_handle.clone(),
@@ -1182,10 +1173,8 @@ impl PaneView for ColumnsView {
                         self.scroll.0.borrow().base_handle.clone(),
                     ),
                 )
-                .across(self.row.clone()),
-            )
-            .children(
-                (!self.ancestors.is_empty()).then(|| divider(pane, (1, 1.), look.widest, cx)),
+                .across(self.row.clone())
+                .off_end(crate::elements::strip::DIVIDER + 1.),
             );
         match base.as_ref().map(|b| (b.path(), b)) {
             Some((Some(dir), _)) => last_col = dnd::droppable_dir(last_col, dir, cx),
@@ -1198,41 +1187,49 @@ impl PaneView for ColumnsView {
         // on a file, on nothing, or with several selected, the folder
         // shown's column takes its room (ADR-160).
         let has_next = self.next.under.is_some();
-        columns.extend(has_next.then(|| {
-            match next {
-                Some((next, ids)) => {
-                    let named = title(&next);
-                    let arriving = side_arriving(
-                        shell,
-                        &next,
-                        &ids,
-                        self.side_arriving.get(&next),
-                        self.side_keys.entry(next.clone()).or_default(),
-                    );
-                    drawn_sides.push(next.clone());
-                    self.side_arriving.insert(next.clone(), arriving.clone());
-                    side_column(
-                        self,
-                        Side::Next(next),
-                        (ids, arriving),
-                        pane,
-                        named,
-                        look.clone(),
-                        cx,
-                    )
-                }
-                None => div()
-                    .relative()
-                    .size_full()
-                    .child(divider(
-                        pane,
-                        (0, crate::elements::strip::math::PANE),
-                        look.widest,
-                        cx,
-                    ))
-                    .into_any_element(),
+        columns.extend(has_next.then(|| match next {
+            Some((next, ids)) => {
+                let named = title(&next);
+                let arriving = side_arriving(
+                    shell,
+                    &next,
+                    &ids,
+                    self.side_arriving.get(&next),
+                    self.side_keys.entry(next.clone()).or_default(),
+                );
+                drawn_sides.push(next.clone());
+                self.side_arriving.insert(next.clone(), arriving.clone());
+                side_column(
+                    self,
+                    Side::Next(next),
+                    (ids, arriving),
+                    pane,
+                    named,
+                    look.clone(),
+                    cx,
+                )
             }
+            None => div().size_full().into_any_element(),
         }));
+        // A divider for every column but the last, its right edge, the strip
+        // placing those inside it. They stop where a column still stands on
+        // each side of the folder shown's (`math::widest`, as the strip was
+        // last drawn, never under the width the view ships with).
+        let widest = (scale.at_100(self.strip.view()) / (crate::elements::strip::math::PANE + 2.))
+            .max(COLUMN_W);
+        let above = self.ancestors.len();
+        let dividers = (0..columns.len())
+            .map(|i| {
+                // Counted back from the folder shown's: the folders above
+                // one width, it `PANE`, before the column of the next.
+                let sized = match above.checked_sub(i) {
+                    Some(0) => has_next.then_some((0, crate::elements::strip::math::PANE)),
+                    Some(back) => Some((back, 1.)),
+                    None => None,
+                };
+                sized.map(|sized| divider(pane, sized, widest, cx))
+            })
+            .collect();
         let columns = crate::elements::strip::strip(
             ("columns", pane.0 as usize),
             columns,
@@ -1243,6 +1240,7 @@ impl PaneView for ColumnsView {
         .least(scale.f(COLUMN_W))
         .lines(theme.border)
         .anchor(anchor)
+        .dividers(dividers)
         .track_scroll(&self.row)
         .size_full();
         let drawn_sides: std::collections::HashSet<Location> = drawn_sides.into_iter().collect();

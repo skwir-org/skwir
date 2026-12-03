@@ -7,7 +7,11 @@ folder shown's column takes the last's room when no folder is under the
 cursor, the strip draws the lines between columns, and a band; then,
 on the user's choices, equal margins with the scroll bar in the end one,
 a divider 3 px into the margin, a limit to the width, Reset column
-widths in the palette, and a band in every column (5 to 7).
+widths in the palette, and a band in every column (5 to 7); then the
+end held, a divider the left edge of the column after it, the first
+column in view taking what is left; then, on the user's choice, back to
+Finder's: the last column taking what is left and a divider the right
+edge of the column before it (2, 5).
 
 ## Context
 
@@ -38,20 +42,22 @@ widths in the palette, and a band in every column (5 to 7).
 1. **One width for every column**, the folder shown's 1.25 times it
    (`strip::math::PANE`), 240 px at 100 % until dragged, drawn at the
    files' scale (ADR-117).
-2. **Whole columns fill the pane**: the strip of columns
-   (`elements::strip`), laid out in its prepaint from its real width,
-   shows as many whole columns as fit before the folder shown's, and the
-   last, the folder under the cursor, takes what is left to the edge
-   (`math::Widths::fit`): never less than the one width while a column
-   above shows, so followed to its end no column is cut. Near the top,
-   where every column fits, the last takes all the rest. With no folder
-   under the cursor (a file, nothing), several entries selected (a band
-   over folders ending on one), or no room for a whole column of it (a
-   narrow pane), the folder shown's column takes that room; the
-   columns before it stay where they were, so only its end moves as the
-   cursor goes from a folder to a file. The slot is there from the moment
-   the cursor is on a folder, empty until its folder is listed, so a
-   key held down over folders moves nothing.
+2. **Whole columns fill the pane**, as Finder's stand: the strip of
+   columns (`elements::strip`), laid out in its prepaint from its real
+   width, follows its end and shows as many whole columns as fit, the
+   first starting at its edge; the last, the folder under the cursor,
+   takes what is left to the other edge (`math::Widths::fit`), never
+   less than the one width while a column above is out of view, so no
+   column is cut. Near the top, where every column fits, the last takes
+   all the rest. With no folder under the cursor (a file, nothing,
+   several entries selected), the folder shown's column takes its room;
+   the columns before it stay where they were, so only its end moves as
+   the cursor goes from a folder to a file. The slot is there from the
+   moment the cursor is on a folder, empty until its folder is listed,
+   so a key held down over folders moves nothing. With no room for a
+   column of it (a narrow pane), the folder shown's takes it too. The
+   columns on the left keep their width as the folders change: only the
+   last takes up what changes, as Finder's does.
 3. **As many folders above are listed as fit**, three at least, as
    before (`StripState::fits`): a wider pane shows more of the path; the
    ones beyond what fits scroll into view. The strip's prepaint asks for
@@ -60,23 +66,28 @@ widths in the palette, and a band in every column (5 to 7).
    strip draws them (`Strip::lines`), so whatever column ends at the
    pane's edge (scrolled, narrow, dragged) draws none there, nor before
    a column with no width.
-5. **A divider dragged sets the one width**: every column takes the
-   width that puts the divider under the pointer, the column before it
-   keeping its start (`Strip::anchor`); let go, the strip goes back to
-   its end, as many whole columns as now fit. A double click gives back
-   240. The width is kept at 100 % and remembered with the window's shape
-   (`Session::columns_width`), as the list's column widths are. Its
-   handle is the line and 3 px of the start margin of the column after
-   it (`columns::DIVIDER`), the rest of which begins a band. The width
-   never goes past what leaves a column on each side of the folder
-   shown's (`math::widest`: the strip over 3.25), unless that is less
-   than 240: the divider stops there, and a narrower pane narrows the
-   columns, the width kept coming back in a wider one. So a divider
-   always stands inside the strip. Reset column widths (`ui.columns_reset`,
-   now in the palette) gives back 240 without one.
-6. **A column keeps the list's margin at the start of its rows and its
-   scroll bar's gutter at their end**, 12 px each, as Finder keeps about
-   10 on each side: the room issue #26 asked for is the start's.
+5. **A divider is the right edge of the column before it, and dragged
+   sets the one width**, as Finder's: right widens every column, left
+   narrows them. Its column keeps its start while the pointer moves
+   (`Strip::anchor`), its edge under the pointer and the last column
+   filling what is left; let go, the strip goes back to its end, where a
+   column may come into view or leave it: the one step there is. There
+   is none at the strip's edges, nor after the last column. Its handle
+   is the line and 3 px before it (`strip::DIVIDER`), in the column's end
+   margin, where the scroll bar stands off them (`Scrollbar::off_end`),
+   so the column after keeps its whole start margin for a band. A double
+   click gives back 240. The width is kept at 100 % and remembered with
+   the window's shape (`Session::columns_width`), as the list's column
+   widths are. The width never goes past what leaves a column on each
+   side of the folder shown's (`math::widest`: the strip over 3.25),
+   unless that is less than 240: the divider stops there, and a narrower
+   pane narrows the columns, the width kept coming back in a wider one.
+   So a divider always stands inside the strip. Reset column widths
+   (`ui.columns_reset`, now in the palette) gives back 240 without one.
+6. **A column keeps the list's margin at the start of its rows and, at
+   their end, its scroll bar's gutter and the divider's 4 px**, 12 and
+   16 px, as Finder keeps about 10 on each side: the room issue #26 asked
+   for is the start's.
 7. **A band in every column** (`marquee::Source::Rows`, begun in the
    start margin or under the rows). In the folder shown's it selects as
    in the list. In a column beside it, another folder, it selects
@@ -88,12 +99,11 @@ widths in the palette, and a band in every column (5 to 7).
 
 ## Consequences
 
-- Dragging never makes the width another than where it was let go;
-  what moves on release is which columns are in view.
-- In a wide pane near the top of a drive, the last column, or the
-  folder shown's, is wide.
-- The folder shown's column narrows as the cursor goes onto a folder and
-  widens as it leaves: its rows' names are cut, or not, accordingly.
+- Dragging never makes the width another than where it was let go; when
+  the number of columns that fit changes, the strip settles once let
+  go, a column coming into view or leaving it.
+- In a wide pane near the top of a drive, the last column is wide, and
+  empty while the cursor is on a folder not yet listed.
 - The divider has no key: as the sidebar's and the list's columns'
   edges, it is the pointer's. A double click resets it, and so does
   Reset column widths from the palette.
@@ -108,6 +118,12 @@ widths in the palette, and a band in every column (5 to 7).
   where they were in a strip meant to fill.
 - **Every column stretched alike** (`NSBrowser`'s default): the width
   dragged cannot stay (Context).
+- **The strip's end held, a divider the left edge of the column after
+  it** (built, then left the same day): right narrowed, and the divider
+  stayed under the pointer with nothing to settle, but only because the
+  first column in view took what whole columns left, the farthest folder
+  wide and changing width as folders changed, where Finder keeps the
+  left still and lets the last take it.
 - **Each column fitted to its longest name** (Dolphin's default):
   widths that jump as the cursor goes into a folder of longer names, and
   every name of a folder of 100,000 measured.
