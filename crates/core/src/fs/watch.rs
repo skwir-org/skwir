@@ -45,6 +45,12 @@ pub struct Changes {
     /// another program writes (a download, a copy in a terminal) is marked
     /// so. A name told so is told again once it is written no more.
     pub writing: HashSet<OsString>,
+    /// Of `names`, those told renamed, where the system tells each name
+    /// of a rename alone (a Mac's watcher, Windows'): what went, or what
+    /// came. Its old name and its new one may be told in two windows (a
+    /// Mac's), so the folder's provider asks where a file gone so is now
+    /// (`Dir::path_of`) to pair them.
+    pub renamed: HashSet<OsString>,
 }
 
 impl Changes {
@@ -62,6 +68,7 @@ impl Changes {
         self.deleted |= later.deleted;
         self.unmounted |= later.unmounted;
         self.writing.extend(later.writing);
+        self.renamed.extend(later.renamed);
     }
 }
 
@@ -751,6 +758,7 @@ mod imp {
     ) -> std::io::Result<Live> {
         let cancel = cancel.clone();
         let deliver = Arc::clone(deliver);
+        let renames = renames_wait(dir);
         let (raw_tx, raw_rx) = unbounded::<notify::Result<notify::Event>>();
         let mut watcher = notify::recommended_watcher(move |res| {
             let _ = raw_tx.send(res);
@@ -774,7 +782,7 @@ mod imp {
         std::thread::Builder::new()
             .name("skwir-watch".into())
             .spawn(move || {
-                coalesce(&raw_rx, &deliver, &dirs, window, &cancel);
+                coalesce(&raw_rx, &deliver, &dirs, window, renames, &cancel);
                 drop(ends);
             })?;
         Ok(Live {
@@ -783,10 +791,47 @@ mod imp {
         })
     }
 
+    /// How long the window holding one name of a rename alone waits for
+    /// the other, at most, where the volume cannot say where a file renamed
+    /// is (`renames_wait`): told within it, the two pair as one rename.
+    const RENAME_PARTNER: Duration = Duration::from_millis(250);
+
+    /// How long a window holding a name renamed alone waits for its
+    /// partner. A Mac tells each name of a rename alone, the first at
+    /// once, and the other may come after the window: where the volume
+    /// says where a file is by its number (`Dir::path_of`, asked of the
+    /// folder's own), the provider finds the new name itself, and nothing
+    /// waits; elsewhere (a server's), `RENAME_PARTNER`. Windows tells the
+    /// two together. Asked as the watch starts, on its worker.
+    fn renames_wait(dir: &Path) -> Duration {
+        #[cfg(target_os = "macos")]
+        {
+            let answers = crate::fs::Dir::open(dir)
+                .and_then(|folder| {
+                    let own = folder.identity()?;
+                    folder.path_of(own.ino)
+                })
+                .is_ok();
+            if answers {
+                Duration::ZERO
+            } else {
+                RENAME_PARTNER
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (dir, RENAME_PARTNER);
+            Duration::ZERO
+        }
+    }
+
     /// What was gathered and not told yet: a window's changes, and the
     /// names only written to (`WRITTEN_WINDOW`), each with when it is told.
     struct Gathered {
         window: Duration,
+        /// How long a window holding a name renamed alone waits for its
+        /// partner, from its start (`renames_wait`).
+        renames: Duration,
         pending: Option<(Changes, Instant)>,
         written: Option<(HashSet<OsString>, Instant)>,
         /// The names written to, by when they last were (ADR-135): being
@@ -820,8 +865,20 @@ mod imp {
                 .insert(name.to_os_string());
         }
 
+        /// When the window's changes are told: at its end, or, holding a
+        /// name renamed whose partner did not come (an odd number of
+        /// them), once the partner had `renames` to come.
+        fn pending_due(&self) -> Option<Instant> {
+            let (changes, at) = self.pending.as_ref()?;
+            if changes.renamed.len() % 2 == 1 {
+                Some(*at + self.renames.saturating_sub(self.window))
+            } else {
+                Some(*at)
+            }
+        }
+
         fn due(&self) -> Option<Instant> {
-            let pending = self.pending.as_ref().map(|(_, at)| *at);
+            let pending = self.pending_due();
             let written = self.written.as_ref().map(|(_, at)| *at);
             let quiet = self.open.values().map(|at| *at + super::QUIET).min();
             pending.into_iter().chain(written).chain(quiet).min()
@@ -857,7 +914,7 @@ mod imp {
         /// What is told by `now`: the window's changes with the names only
         /// written to, or those alone once they waited enough.
         fn take_names(&mut self, now: Instant) -> Option<Changes> {
-            if self.pending.as_ref().is_some_and(|(_, at)| *at <= now) {
+            if self.pending_due().is_some_and(|at| at <= now) {
                 let (mut changes, _) = self.pending.take()?;
                 if let Some((written, _)) = self.written.take() {
                     changes.names.extend(written);
@@ -880,10 +937,12 @@ mod imp {
         deliver: &Deliver,
         dirs: &[PathBuf],
         window: Duration,
+        renames: Duration,
         cancel: &CancelToken,
     ) {
         let mut gathered = Gathered {
             window,
+            renames,
             pending: None,
             written: None,
             open: std::collections::HashMap::new(),
@@ -958,7 +1017,11 @@ mod imp {
                     ) {
                         gathered.open.remove(name);
                     }
-                    gathered.changes(now).names.insert(name.to_os_string());
+                    let changes = gathered.changes(now);
+                    if matches!(ev.kind, EventKind::Modify(ModifyKind::Name(_))) {
+                        changes.renamed.insert(name.to_os_string());
+                    }
+                    changes.names.insert(name.to_os_string());
                 }
             } else if watched(Some(&p)) {
                 if matches!(ev.kind, EventKind::Modify(ModifyKind::Metadata(_))) {
@@ -967,6 +1030,59 @@ mod imp {
                     gathered.changes(now).rescan = true;
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use notify::event::RenameMode;
+
+        use super::*;
+
+        /// One name of a rename told alone waits for the other where the
+        /// volume cannot say where a file went, the two then told
+        /// together; alone, once it waited enough; and nothing waits
+        /// where the volume says it (no wait asked).
+        #[test]
+        fn a_name_renamed_alone_waits_a_moment_for_its_partner() {
+            const WINDOW: Duration = Duration::from_millis(50);
+            let dir = std::env::temp_dir().join("watched");
+            let dirs = [dir.clone()];
+            let renamed = |name: &str| {
+                Ok(
+                    notify::Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Any)))
+                        .add_path(dir.join(name)),
+                )
+            };
+            let names = |names: &[&str]| -> HashSet<OsString> {
+                names.iter().map(OsString::from).collect()
+            };
+            let gathered = |renames| Gathered {
+                window: WINDOW,
+                renames,
+                pending: None,
+                written: None,
+                open: std::collections::HashMap::new(),
+            };
+            let mut g = gathered(RENAME_PARTNER);
+            let t = Instant::now();
+            absorb(&mut g, renamed("it's old"), &dirs, t);
+            assert!(g.take(t + WINDOW).is_none(), "waits past its window");
+            assert_eq!(g.due(), Some(t + RENAME_PARTNER));
+            absorb(&mut g, renamed("new ü"), &dirs, t + WINDOW * 2);
+            let told = g.take(t + WINDOW * 2).expect("told with its partner");
+            assert_eq!(told.names, names(&["it's old", "new ü"]));
+            assert_eq!(told.renamed, names(&["it's old", "new ü"]));
+
+            let t = t + WINDOW * 3;
+            absorb(&mut g, renamed("away"), &dirs, t);
+            assert!(g.take(t + RENAME_PARTNER / 2).is_none());
+            let told = g.take(t + RENAME_PARTNER).expect("told alone");
+            assert_eq!(told.renamed, names(&["away"]));
+
+            let mut g = gathered(Duration::ZERO);
+            absorb(&mut g, renamed("away"), &dirs, t);
+            assert!(g.take(t + WINDOW).is_some(), "at its window's end");
         }
     }
 }

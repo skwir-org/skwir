@@ -1728,6 +1728,48 @@ impl Shared {
         );
     }
 
+    /// The names in this folder that files listed under a name in
+    /// `renamed`, and gone from it, have now: asked of the volume by each
+    /// file's number (`Dir::path_of`), and kept where the name here is
+    /// that file (the volume spells its paths its own way) and is not
+    /// listed already. None where the volume cannot say.
+    #[cfg(target_os = "macos")]
+    fn renamed_here(
+        &self,
+        folder: &Dir,
+        renamed: &std::collections::HashSet<OsString>,
+    ) -> Vec<OsString> {
+        let listed: Vec<(OsString, FileId)> = {
+            let names = self.names.lock();
+            renamed
+                .iter()
+                .filter_map(|name| names.by_name.get(name).map(|id| (name.clone(), id.file)))
+                .collect()
+        };
+        let mut here = Vec::new();
+        for (name, file) in listed {
+            let mut gone = Entry::new(EntryId::UNKNOWN, name, EntryKind::Unknown);
+            if stat_entry_as(folder, &mut gone) != Stated::Gone {
+                continue;
+            }
+            let Some(now) = folder
+                .path_of(file.ino)
+                .ok()
+                .and_then(|now| now.file_name().map(OsStr::to_os_string))
+            else {
+                continue;
+            };
+            let mut came = Entry::new(EntryId::UNKNOWN, now.clone(), EntryKind::Unknown);
+            if stat_entry_as(folder, &mut came) == Stated::Found
+                && came.file() == file
+                && !self.names.lock().by_name.contains_key(&now)
+            {
+                here.push(now);
+            }
+        }
+        here
+    }
+
     fn apply_changes(self: &Arc<Self>, c: watch::Changes) {
         if self.is_lost() {
             return;
@@ -1810,6 +1852,12 @@ impl Shared {
             .filter_map(|n| self.ctx.companions.owner(n))
             .collect();
         names.extend(owners);
+        // A Mac tells a rename's two names alone, the second maybe in a
+        // later window: a file gone under a name told renamed is looked
+        // for where it is now, and its new name here read with the
+        // others, so that the two pair (`pair_changes`).
+        #[cfg(target_os = "macos")]
+        names.extend(self.renamed_here(&folder, &c.renamed));
         // Dropped last, after what this read sends.
         let _reading = self.reading();
         // Each entry's stat's ticket (`send_stated`): taken after what is
@@ -2193,6 +2241,47 @@ mod tests {
                 return seen;
             }
         }
+    }
+
+    /// A Mac tells a rename's names alone, the second maybe in a later
+    /// window: told the name gone alone, the folder asks where its file
+    /// went, and the two pair as a rename, the row kept. Asked at once,
+    /// inside the window its own watch gathers what it is told in.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_name_renamed_told_alone_pairs_with_where_its_file_went() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("it's renamed");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("old's.txt"), "a").unwrap();
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &dir, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        std::fs::rename(dir.join("old's.txt"), dir.join("new's.txt")).unwrap();
+        let renamed = std::collections::HashSet::from([OsString::from("old's.txt")]);
+        let folder = Dir::open(&dir).unwrap();
+        assert_eq!(
+            shared.renamed_here(&folder, &renamed),
+            [OsString::from("new's.txt")]
+        );
+        shared.apply_changes(watch::Changes {
+            names: renamed.clone(),
+            renamed,
+            ..watch::Changes::default()
+        });
+        let told = events_until(&open.rx, |e| {
+            matches!(e, ListingEvent::Renamed(_) | ListingEvent::Removed(_))
+        });
+        assert!(
+            matches!(
+                told.last(),
+                Some(ListingEvent::Renamed(pairs))
+                    if pairs.len() == 1 && pairs[0].1.name == OsStr::new("new's.txt")
+            ),
+            "{told:?}"
+        );
+        open.close();
     }
 
     /// A folder lost says nothing more (ADR-149): what a worker of it

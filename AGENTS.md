@@ -263,7 +263,12 @@ working in an area, also read that area's rules (see
   entry. Compare a stat with a row through `entry.file()`.
 - A rename is an entry renamed: the provider pairs the name that went
   with the one that came by their file and sends `ListingEvent::Renamed`;
-  the pane follows (`Listing::take_renamed`, `Selection::rekey`). A name
+  the pane follows (`Listing::take_renamed`, `Selection::rekey`). A Mac
+  tells the two names apart, the second maybe in a later window
+  (`watch::Changes::renamed`): a file gone under a name told renamed is
+  looked for by its number where it is now (`Dir::path_of`), and where
+  the volume cannot say, the window waits for the other name a moment
+  (`RENAME_PARTNER`). A name
   another file takes (a rename onto it, an editor saving) is its row
   still: the provider sends the old id renamed to the new. A folder shown
   that moves says so (`ListingEvent::Moved`), and the pane shows it where
