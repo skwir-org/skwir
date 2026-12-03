@@ -492,9 +492,8 @@ impl WorkerSession {
                         _ => anyhow::bail!("invalid document worker greeting"),
                     }
                 };
-                let setup = || -> anyhow::Result<(Worker, DocumentInfo, FileVersion, u64)> {
-                    let moves = source.moves();
-                    let version = file_version(&source.now())?;
+                let setup = || -> anyhow::Result<(Worker, DocumentInfo, SessionVersion)> {
+                    let version = session_version(&source.now())?;
                     // An engine without its library is no failure of
                     // its helper: the next engine is tried.
                     let (worker, info) = started().map_err(|error| {
@@ -504,16 +503,15 @@ impl WorkerSession {
                             crate::process::explain(&launch.executable, &lifetime, error)
                         }
                     })?;
-                    Ok((worker, info, version, moves))
+                    Ok((worker, info, version))
                 };
                 match setup() {
-                    Ok((worker, info, version, moves)) => {
+                    Ok((worker, info, version)) => {
                         if ready.send(Ok(info)).is_ok() {
                             Manager {
                                 launch,
                                 source,
                                 version,
-                                moves,
                                 lifetime,
                                 worker: Some(worker),
                                 open,
@@ -690,12 +688,24 @@ impl DocumentSession for WorkerSession {
 
 pub(crate) type FileVersion = (u64, SystemTime, Option<SystemTime>);
 /// Size, modification and change time (`fs::stat::changed`, which Windows
-/// answers too): what tells a file was rewritten, its modification time
-/// kept, for sessions and for preview cache keys alike.
+/// answers too): what a preview's cache keys what it made of a file by,
+/// which a change of anything said of the file only makes again.
 pub(crate) fn file_version(path: &Path) -> anyhow::Result<FileVersion> {
     let m = path.metadata()?;
     let changed = skwir_core::fs::stat::changed(path, &m);
     Ok((m.len(), m.modified()?, changed))
+}
+
+/// The version of the document a session reads: its size and time
+/// modified, as what a preview holds takes it (ADR-101, `Held`). Never
+/// its change time, which a tag written as an attribute, a mode changed
+/// or a rename moves without a byte of it changing (ADR-162, amended):
+/// the next page would be refused as another version's.
+type SessionVersion = (u64, SystemTime);
+
+fn session_version(path: &Path) -> anyhow::Result<SessionVersion> {
+    let m = path.metadata()?;
+    Ok((m.len(), m.modified()?))
 }
 
 /// The session's manager thread: the one owner of the worker process.
@@ -703,9 +713,7 @@ struct Manager {
     launch: Launch,
     /// The document whose version is kept, where it is now.
     source: Whereabouts,
-    version: FileVersion,
-    /// How many times `source` had moved when `version` was taken.
-    moves: u64,
+    version: SessionVersion,
     lifetime: CancelToken,
     worker: Option<Worker>,
     /// The document as its worker keeps it open: a plan that takes it
@@ -850,20 +858,9 @@ impl Manager {
         }
     }
 
-    fn unchanged(&mut self) -> anyhow::Result<()> {
-        let moves = self.source.moves();
-        let now = file_version(&self.source.now())?;
-        if moves != self.moves {
-            // Renamed since, as the preview followed it: a move changes
-            // the file's change time and nothing else. Its size and time
-            // modified tell whether it was also rewritten.
-            self.moves = moves;
-            if (now.0, now.1) == (self.version.0, self.version.1) {
-                self.version = now;
-            }
-        }
+    fn unchanged(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            now == self.version,
+            session_version(&self.source.now())? == self.version,
             words!(
                 document_changed = "document changed; reopen the preview",
                 note = "Why a page of a document is not shown: the file was rewritten since it was opened."
@@ -1327,6 +1324,34 @@ mod tests {
         );
         wait_until(|| !Path::new(&format!("/proc/{original_pid}")).exists());
         assert_ne!(fixture.pid(), original_pid);
+    }
+
+    /// What changes no byte of the document moves its change time alone
+    /// (a mode changed here, as a tag written as an attribute does): the
+    /// same version, its next request answered (ADR-162, amended).
+    #[test]
+    fn a_change_time_moved_alone_is_the_same_version() {
+        let fixture = Fixture::new();
+        let changed = || {
+            let meta = std::fs::metadata(&fixture.source).unwrap();
+            skwir_core::fs::stat::changed(&fixture.source, &meta)
+        };
+        let before = changed();
+        // Changed again until it shows: the time is counted in ticks.
+        let mut mode = 0o600;
+        wait_until(|| {
+            std::fs::set_permissions(&fixture.source, std::fs::Permissions::from_mode(mode))
+                .unwrap();
+            mode ^= 0o040;
+            changed() != before
+        });
+        let session = fixture.session.as_ref().unwrap();
+        assert!(
+            session
+                .search("needle", &CancelToken::new())
+                .unwrap()
+                .is_empty()
+        );
     }
 
     /// A document renamed while it is shown, the preview following it

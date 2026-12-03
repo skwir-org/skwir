@@ -101,7 +101,11 @@ Measurements: `docs/pdf-comparison.md`, ADR-061 for `DjVu`.
   the page asked. What the panel shows of a kept page stays in the atlas
   until the cache lets it go (`DocumentScroll::holds`).
 - A document whose file changes reopens at the same page, zoom and mode
-  (`reader_reopen`).
+  (`reader_reopen`). Changed is its size or time modified, as for the
+  panel and what is held (ADR-101): a session refuses a request only for
+  another version (`document::session_version`), never for its change
+  time alone, which a tag written as an attribute, a mode changed or a
+  rename moves (ADR-162).
 - The column is an item per page, built on the window's thread: every
   count the reader reads of a session is `reader::page_count`, the
   engine's held to `document::MAX_PAGES`, whichever engine or plugin

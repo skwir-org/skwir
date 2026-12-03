@@ -5,7 +5,10 @@ preview again, though nothing of it changed). Built on Linux and checked
 there in a window on Xvfb; not compiled for Windows and macOS yet (no
 code of one system). Amends ADR-101 (what is held
 names the file as it was read, and knows where it is now) and ADR-136
-(the panel's file playing is one case of this).
+(the panel's file playing is one case of this). Amended 2026-12-04 on
+the user's answer: a document session's version is its size and time
+modified alone (4), which also ends the refusal of a page after a tag
+or a mode changed.
 
 ## Context
 
@@ -28,6 +31,11 @@ names the file as it was read, and knows where it is now) and ADR-136
   have shown the next page as an error.
 - **A rename changes the change time** (ext4, btrfs, tmpfs all set it on
   the inode renamed): the document engine's check took it for a rewrite.
+  So did a tag written as an attribute or a mode changed, which change
+  no byte and which the panel never takes for a rewrite (its `Version`
+  and what is held compare size and time modified): the next page was
+  refused, "document changed; reopen the preview", though nothing was
+  reopened (found 2026-12-03, a probe on the stand-in engine).
 - **Reading again in place** (as a file rewritten is,
   `Shell::preview_changed`) keeps the place, but reads the file again (a
   download on a mount that keeps nothing, ADR-101), runs LibreOffice or a
@@ -64,10 +72,16 @@ names the file as it was read, and knows where it is now) and ADR-136
    already shown. Nothing opens or stats it: where it is now is
    `whereabouts` (the default field reader, the index's checksum, the
    Office conversion's fingerprint moved to it).
-4. **A move is no rewrite.** A document session's version takes the
-   change time a move brings when its size and time modified are what
-   they were (`Whereabouts::moves` counted since the version was taken);
-   rewritten at its new name, it is another version, refused as before.
+4. **A document session's version is its size and time modified**
+   (`document::session_version`), as what is held takes it (ADR-101), never
+   its change time: a move, a tag written as an attribute or a mode
+   changed is the same version, rewritten (at its new name or not) another,
+   refused as before. A rewrite that sets its time modified back to what
+   it was at the same size goes unseen, as it does by the panel and by
+   what is held. A preview's cache keeps what it made of a file by its
+   change time still (`file_version`): there a change of it only makes
+   again. (Built first, the same day, as the change time taken when a
+   move came with it; amended to this on 2026-12-04.)
 5. **What the panel kept by entry follows it**: the walk (no step), the
    wish to play it, its other ways of looking (answered by the ask's
    serial, so an ask begun before the move lands), the count of it, a
@@ -81,9 +95,8 @@ names the file as it was read, and knows where it is now) and ADR-136
   new entry (its fields read by its new path).
 - A preview still on its way when its file is renamed is asked again at
   the new name, as before; so is the stand-in of a folder renamed.
-- A change of the change time alone (a tag written in an attribute, a
-  mode changed) is no move: a document's engine still refuses its next
-  page as changed. Not changed here.
+- A tag or a mode changed on a document shown leaves its engine reading
+  it: its next page is drawn.
 - Not done: not compiled for Windows and macOS yet. On Windows a plan
   renaming the file takes it from a document's engine first (ADR-136),
   whose next request starts it again where the panel moved it: a page

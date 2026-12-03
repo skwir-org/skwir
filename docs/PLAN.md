@@ -2930,9 +2930,10 @@ zoom. Where the file is now is one value shared by what is held, the
 helpers made from it and `kept_open` (`fs::Whereabouts`), moved once.
 Checked in a window on Xvfb. Left: not compiled for Windows and macOS
 (`check-cross` not run; no code of one system); the folder shown moved,
-a move shown in a tree and Bulk Rename not tried in a window; a tag or a mode changed on
-a document shown still makes its engine refuse the next page (its
-version holds the change time), found and not changed.
+a move shown in a tree and Bulk Rename not tried in a window. Fixed on
+the way (2026-12-04): a tag or a mode changed on a document shown made
+its engine refuse the next page; a session's version is now its size
+and time modified, as what is held's.
 
 **Planned** (in the sections below): Indexing and AI (Phase 7, designed
 2026-10-26: ADR-089 to ADR-095; A, B and part of C built 2026-12-01,

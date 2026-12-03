@@ -27529,3 +27529,34 @@ start; only a file playing was kept (ADR-136).
   keep their ids, `EntryId::in_folder` hashing the folder's file, and
   only their paths move), a move into another folder shown in a tree,
   Bulk Rename. Release-check not run.
+
+## 2026-12-04: a tag on a document shown no longer refuses its next page
+
+Found while building ADR-162, fixed on the user's answer: a document
+session took the file's change time for part of its version
+(`file_version`: size, time modified, change time) and refused a
+request once it moved. A tag written as an attribute, a mode changed or
+a rename moves it without changing a byte, so the next page of a PDF
+tagged while shown failed with "document changed; reopen the preview",
+though the panel, whose version is size and time modified, never
+reopened it. Since the reader was built (2026-09-22).
+
+- A session's version is its size and time modified
+  (`document::session_version`), as what is held's (ADR-101); the
+  preview's cache keys keep the change time (`file_version`), where a
+  change of it only makes again. ADR-162's fourth point amended: the
+  change time taken when a move came with it (built the day before)
+  gave way to this, and `Whereabouts` counts moves no longer.
+- **Checked**: the refusal shown first by a throwaway test on the
+  stand-in engine (an attribute written on the document, then a search:
+  "document changed; reopen the preview"); new test
+  `a_change_time_moved_alone_is_the_same_version` (a mode changed until
+  the change time shows it moved, then a search answered);
+  `source_change_invalidates_session` and
+  `a_session_follows_its_document_renamed` (a rewrite at the new name
+  still refused) pass; the new test fails, "document changed; reopen
+  the preview", when the change time is checked again. Rustfmt, words
+  check, clippy (`-D warnings`) and the tests of skwir-core,
+  skwir-platform and the djvu, books and print plugins (1949 passed, 22
+  skipped), in a memory-capped scope. Not tried in a window;
+  release-check and check-cross not run.
