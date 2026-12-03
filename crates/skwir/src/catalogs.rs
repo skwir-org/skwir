@@ -1109,8 +1109,8 @@ pub static SHARES: &[skwir_core::words::Share] = &[
     },
     skwir_core::words::Share {
         language: "pt-BR",
-        messages: 7_584,
-        translated: 7_584,
+        messages: 7_605,
+        translated: 7_605,
         reviewed: 0,
         offered: skwir_core::words::Offer::Draft,
         name: "Português (Brasil)",

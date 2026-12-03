@@ -1062,7 +1062,7 @@ Settings are grouped by subject, whichever plugin brings them:
 
 | Page | What it sets |
 | --- | --- |
-| General | The language Skwir speaks (Automatic, your system's, else English; French and Simplified Chinese are drafts so far, which the window says), what Skwir does at startup and with folders other programs open in it, on Linux whether it is the default file manager and answers other programs' Open and Save dialogs ([below](#skwir-for-other-programs)), with tabs, the split and the path above the files, with what you drag and drop, and what is new after an update (Updates) |
+| General | The language Skwir speaks (Automatic, your system's, else English; French, Italian, Brazilian Portuguese and Simplified Chinese are drafts so far, which the window says), what Skwir does at startup and with folders other programs open in it, on Linux whether it is the default file manager and answers other programs' Open and Save dialogs ([below](#skwir-for-other-programs)), with tabs, the split and the path above the files, with what you drag and drop, and what is new after an update (Updates) |
 | Appearance | How it looks: theme, your desktop's colors or Skwir's palettes, the font, the text's size (the whole window's, and the file views' of their own), icons, dates |
 | Folders and views | The order of folders and files, how sizes are counted (Decimal, a thousand bytes to a kilobyte as disks are sold; or Binary, 1024), the grid, the list's columns, thumbnails |
 | Tags and notes | The tags the sidebar suggests, tags kept when copying, companion files, and where tags, ratings and comments are read and written |

@@ -583,6 +583,12 @@ open_path_failed = abrir { $path }: { $error }
 open_terminal_never_ran = o terminal não rodou o comando
 
 # draft
+open_with_package_failed = abrir com { $app }: { $error }
+
+# draft
+open_with_package_not_yet = Abrir arquivos com um pacote de aplicativo ainda não está disponível em { $system }
+
+# draft
 places_bitlocker_asks = O Windows pede a senha de uma unidade BitLocker por conta própria: abra a unidade
 
 # draft

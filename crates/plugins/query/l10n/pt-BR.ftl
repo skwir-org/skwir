@@ -43,7 +43,11 @@ query_chip_contains = Contém
 query_chip_created = Criado
 
 # draft
-query_chip_in = Em { $place }
+query_chip_in = Dentro { GENDER($place) ->
+        [masculine] { FORM($place, case: "de") }
+        [feminine] { FORM($place, case: "de") }
+       *[other] de { $place }
+    }
 
 # draft
 query_chip_kind = Categoria
@@ -193,7 +197,11 @@ query_expects_type = { $key } espera { $file }, { $dir } ou { $link }, veio `{ $
 query_expects_value = { $key } espera um valor
 
 # draft
-query_field_among = entre os arquivos em { $place }
+query_field_among = entre os arquivos { GENDER($place) ->
+        [masculine] { FORM($place, case: "de") }
+        [feminine] { FORM($place, case: "de") }
+       *[other] de { $place }
+    }
 
 # draft
 query_field_close_quote = Feche as aspas para pesquisar
@@ -202,7 +210,11 @@ query_field_close_quote = Feche as aspas para pesquisar
 query_field_home = em todo o Início
 
 # draft
-query_field_in_folders = em { $place } e suas pastas
+query_field_in_folders = { GENDER($place) ->
+        [masculine] { FORM($place, case: "em") }
+        [feminine] { FORM($place, case: "em") }
+       *[other] em { $place }
+    } e em suas pastas
 
 # draft
 query_field_more_tags = { $count ->
@@ -214,10 +226,18 @@ query_field_more_tags = { $count ->
 query_field_narrow_tags = Digite mais do nome para estreitá-las
 
 # draft
-query_field_recent_in = em { $place }
+query_field_recent_in = { GENDER($place) ->
+        [masculine] { FORM($place, case: "em") }
+        [feminine] { FORM($place, case: "em") }
+       *[other] em { $place }
+    }
 
 # draft
-query_field_saved_in = { $filter } em { $place }
+query_field_saved_in = { $filter } { GENDER($place) ->
+        [masculine] { FORM($place, case: "em") }
+        [feminine] { FORM($place, case: "em") }
+       *[other] em { $place }
+    }
 
 # draft
 query_field_search = Pesquisar { $search }
@@ -241,7 +261,11 @@ query_field_type_value = Digite um valor para pesquisar
 query_field_whole_disk = no disco inteiro
 
 # draft
-query_field_within = entre todos os arquivos dentro de { $place }
+query_field_within = entre todos os arquivos dentro { GENDER($place) ->
+        [masculine] { FORM($place, case: "de") }
+        [feminine] { FORM($place, case: "de") }
+       *[other] de { $place }
+    }
 
 # draft
 query_filter = Filtrar pasta
@@ -538,7 +562,11 @@ query_name_contains_menu = O nome contém…
 query_name_placeholder = Palavras ou padrões: fatura *.pdf
 
 # draft
-query_named_in = { $what } em { $place }
+query_named_in = { $what } { GENDER($place) ->
+        [masculine] { FORM($place, case: "em") }
+        [feminine] { FORM($place, case: "em") }
+       *[other] em { $place }
+    }
 
 # draft
 query_narrow = Mudar a lente
@@ -1239,10 +1267,10 @@ query_value_false = Falso
 query_value_file = Arquivo
 
 # draft
-query_value_insensitive = Insensível
+query_value_insensitive = Ignora maiúsculas e minúsculas
 
 # draft
-query_value_sensitive = Sensível
+query_value_sensitive = Diferencia maiúsculas e minúsculas
 
 # draft
 query_value_symlink = Link

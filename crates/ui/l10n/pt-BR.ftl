@@ -287,7 +287,11 @@ address_a_to_z_said = A a Z
 address_about = Sobre o Skwir
 
 # draft
-address_above = Acima de { $place }
+address_above = Acima { GENDER($place) ->
+        [masculine] { FORM($place, case: "de") }
+        [feminine] { FORM($place, case: "de") }
+       *[other] de { $place }
+    }
 
 # draft
 address_at_the_bottom = Na parte de baixo
@@ -401,7 +405,11 @@ address_edit_search = Editar esta pesquisa
 address_fewer_levels = Menos níveis (ou Ctrl e a roda)
 
 # draft
-address_folders_above = Pastas acima de { $folder }
+address_folders_above = Pastas acima { GENDER($folder) ->
+        [masculine] { FORM($folder, case: "de") }
+        [feminine] { FORM($folder, case: "de") }
+       *[other] de { $folder }
+    }
 
 # draft
 address_folders_first = Pastas primeiro
@@ -449,7 +457,11 @@ address_highest = mais alta
 address_highest_first = Mais alta primeiro
 
 # draft
-address_in = Em { $place }
+address_in = Dentro { GENDER($place) ->
+        [masculine] { FORM($place, case: "de") }
+        [feminine] { FORM($place, case: "de") }
+       *[other] de { $place }
+    }
 
 # draft
 address_larger = Maior (ou Ctrl e a roda)
@@ -587,7 +599,11 @@ address_remove_kept = Remover da barra lateral
 address_search_folder = Pesquisar nesta pasta e nas subpastas
 
 # draft
-address_search_place = Pesquisar em { $place }
+address_search_place = Pesquisar { GENDER($place) ->
+        [masculine] { FORM($place, case: "em") }
+        [feminine] { FORM($place, case: "em") }
+       *[other] em { $place }
+    }
 
 # draft
 address_settings = Configurações…
@@ -806,7 +822,11 @@ chooser_no_folder = Não existe a pasta { $folder }
 chooser_no_window_folder = Nenhuma das suas janelas mostra uma pasta para ir
 
 # draft
-chooser_not_given = Arquivos em { $place } não podem ser escolhidos
+chooser_not_given = Os arquivos { GENDER($place) ->
+        [masculine] { FORM($place, case: "de") }
+        [feminine] { FORM($place, case: "de") }
+       *[other] de { $place }
+    } não podem ser escolhidos
 
 # draft
 chooser_replace = Substituir { $name }? Já existe um arquivo com esse nome em { $folder }.
@@ -1076,7 +1096,7 @@ commands_columns_description = Mostrar ou ocultar uma das colunas de detalhe da 
 commands_columns_reset = Restaurar as larguras das colunas
 
 # draft
-commands_columns_reset_description = Dar às colunas de detalhe da lista as larguras padrão
+commands_columns_reset_description = Dar às colunas de detalhe da lista, e às da visualização em colunas, as larguras padrão
 
 # draft
 commands_compare_copied = Comparar com o copiado
@@ -1247,6 +1267,12 @@ commands_field_complete = Aceitar o que o campo oferece
 
 # draft
 commands_field_complete_description = Entre o que o campo em que se digita oferece conforme continua (um marcador começado, um sinal), mover o destaque por `step`, aceitar o item que `group` e `item` nomeiam, ou o aceso: ele toma o lugar da parte digitada (ADR-137)
+
+# draft
+commands_field_edit = Editar o texto do campo
+
+# draft
+commands_field_edit_description = Fazer no texto do campo que tem o teclado o que uma linha do menu dele faz (`edit`: undo, redo, cut, copy, paste, delete, select_all), como as teclas dele fazem
 
 # draft
 commands_field_reference = O que o campo aceita
@@ -4832,7 +4858,7 @@ loading_location_read = Carregando local… { $count ->
 loading_not_answering = { $name } não está respondendo…
 
 # draft
-loading_opening = Abrindo { $place }…
+loading_opening = Abrindo { FORM($place, case: "definite") }…
 
 # draft
 loading_partly_failed = Parte deste local não pôde ser lida: { $error }
@@ -5055,6 +5081,27 @@ menu_copy_link = Copiar o endereço do link
 
 # draft
 menu_copy_path = Copiar caminho
+
+# draft
+menu_field_copy = Copiar
+
+# draft
+menu_field_cut = Recortar
+
+# draft
+menu_field_delete = Excluir
+
+# draft
+menu_field_paste = Colar
+
+# draft
+menu_field_redo = Refazer
+
+# draft
+menu_field_select_all = Selecionar tudo
+
+# draft
+menu_field_undo = Desfazer
 
 # draft
 menu_follow_link = Seguir link
@@ -5391,6 +5438,9 @@ palette_about = Sobre o Skwir
 
 # draft
 palette_asks = { $command } · { $argument }
+
+# draft
+palette_columns_reset = Restaurar as larguras das colunas
 
 # draft
 palette_command_palette = Paleta de comandos
@@ -8571,7 +8621,7 @@ shortcuts_tip = Dica: pressione { $keys } para { $action }. F1 lista as teclas d
 shortcuts_title = Atalhos aqui
 
 # draft
-sidebar_eject = Ejetar { $place }
+sidebar_eject = Ejetar { FORM($place, case: "definite") }
 
 # draft
 sidebar_fold = Recolher
@@ -8595,13 +8645,13 @@ sidebar_folders_under_places = Sob cada local
 sidebar_folders_way = Árvore de pastas
 
 # draft
-sidebar_hid = Ocultei { $place } da barra lateral
+sidebar_hid = Você ocultou { FORM($place, case: "definite") } da barra lateral
 
 # draft
 sidebar_hid_undo = Desfazer
 
 # draft
-sidebar_kept_by_owner = { $place } é mantido na barra lateral por seu dono: seu menu o organiza
+sidebar_kept_by_owner = O local { $place } é mantido na barra lateral pelo dono: o menu dele o organiza
 
 # draft
 sidebar_move_down = Mover para baixo
@@ -8622,7 +8672,7 @@ sidebar_rename_accept = Renomear
 sidebar_rename_placeholder = Nome (vazio: { $own })
 
 # draft
-sidebar_rename_title = Renomear { $place } na barra lateral
+sidebar_rename_title = Renomear { FORM($place, case: "definite") } na barra lateral
 
 # draft
 sidebar_reset_section = Restaurar { $section }
@@ -9366,8 +9416,8 @@ toast_deleted = { $count ->
 
 # draft
 toast_deleted_kept = { $count ->
-        [1] Excluído { $name } (em { $trash })
-       *[other] Excluídos { $count } itens (em { $trash })
+        [1] { $name } excluído ({ $trash } o guarda)
+       *[other] { $count } itens excluídos ({ $trash } os guarda)
     }
 
 # draft
