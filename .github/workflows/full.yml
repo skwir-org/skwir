@@ -75,6 +75,10 @@ jobs:
           fetch-depth: 0
       - uses: DeterminateSystems/nix-installer-action@v23
       - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          # GitHub's cache alone: skwir keeps nothing on FlakeHub, where
+          # the step looked first and said so as an error in every job.
+          use-flakehub: disabled
       - name: ${{ matrix.name }}
         run: nix develop --command sh -c '${{ matrix.run }}'
 

@@ -26870,3 +26870,17 @@ the reveals on macOS 15 and the seven package jobs.
 - Left of the full workflow: the FlakeHub step's error note in each job
   (noise), and `macos-latest` without a runner some days (`macos-15`
   had one each time).
+
+## 2026-12-03: the Nix cache step without FlakeHub
+
+The Nix cache step (`magic-nix-cache-action`, in `full.yml` and
+`packages.yml`) tried FlakeHub's cache before GitHub's on every job,
+and, given no FlakeHub token (skwir keeps nothing there), wrote
+"Unable to authenticate to FlakeHub" as an error in each, green runs
+included. It is told not to (`use-flakehub: disabled`, an input of the
+action's); GitHub's cache, which it used all along, is taken as before.
+The next full run is the check that the note is gone.
+
+`macos-latest` stays the Mac's job's runner, though it had none in the
+fifth and sixth runs: it is the current macOS, and the Mac's tests run
+there alone. Its job is run again alone when it gets no runner.

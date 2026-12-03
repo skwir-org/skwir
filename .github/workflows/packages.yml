@@ -20,6 +20,10 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: DeterminateSystems/nix-installer-action@v23
       - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          # GitHub's cache alone: skwir keeps nothing on FlakeHub, where
+          # the step looked first and said so as an error in every job.
+          use-flakehub: disabled
       - name: Build and check in separate Ubuntu roots
         run: nix develop --command just package-appimage
       - uses: actions/upload-artifact@v7

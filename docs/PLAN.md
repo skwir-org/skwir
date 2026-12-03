@@ -2316,10 +2316,12 @@ systems: Linux's 4,785 tests, the Mac's 4,137 (the rename's lookup and
 its pairing among them, run for the first time), Windows' 3,739, lint,
 the window, the readers, the reveals and every package.
 
-Left of the full workflow: the FlakeHub step's error note in each job
-(noise: the dev shell comes from the Nix cache all the same), and
-`macos-latest` going without a runner some days (`macos-15` had one
-each time: pinning it is an option).
+Left of the full workflow: `macos-latest` going without a runner some
+days (`macos-15` had one each time). It stays: it is the current macOS,
+and the Mac's tests run in that job alone; a job left without a runner
+is run again alone (`gh run rerun <run> --failed`). The Nix cache step
+no longer looks for FlakeHub, where skwir keeps nothing
+(`use-flakehub: disabled`): it said so as an error in every job.
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
