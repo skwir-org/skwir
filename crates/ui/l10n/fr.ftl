@@ -2939,6 +2939,9 @@ dnd_no_other_pane = Il n’y a pas d’autre panneau : divisez d’abord la vue
 dnd_not_copied_to_trash = Impossible de copier des fichiers dans la corbeille : mettez-les plutôt à la corbeille
 
 # draft
+dnd_promise_not_written = Ce qui a été déposé n’a pas été écrit dans { $folder } : { $error }
+
+# draft
 dock_fullscreen = Plein écran
 
 # draft

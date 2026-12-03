@@ -32,6 +32,7 @@ pub mod about;
 pub mod access;
 #[cfg(test)]
 mod any_input;
+pub mod ark;
 pub mod askpass;
 pub mod bat;
 #[cfg(target_os = "linux")]

@@ -1216,6 +1216,9 @@ dnd_link_here = Criar ligação aqui
 dnd_not_copied_to_trash = Não é possível copiar ficheiros para o Lixo: mova-os para lá
 
 # draft
+dnd_promise_not_written = O que foi largado não foi gravado em { $folder }: { $error }
+
+# draft
 dock_fullscreen = Ecrã inteiro
 
 # draft

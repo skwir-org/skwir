@@ -2950,6 +2950,9 @@ dnd_no_other_pane = Non c’è un altro riquadro: dividi prima la finestra
 dnd_not_copied_to_trash = Non è possibile copiare i file nel cestino: spostali lì
 
 # draft
+dnd_promise_not_written = Ciò che è stato rilasciato non è stato scritto in { $folder }: { $error }
+
+# draft
 dock_fullscreen = Schermo intero
 
 # draft

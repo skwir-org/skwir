@@ -27279,3 +27279,72 @@ Built on the user's choices:
   `just words --check`; drafts in fr, it, pt-BR, pt-PT, zh-Hans.
 - **Left**: macOS compiled only; Windows has no setting (its Open runs a
   program).
+
+## 2026-12-03: issue #28, files another program writes where dropped (ADR-161)
+
+Ark 26.08.3's drag (`part/archivemodel.cpp`, read from nixpkgs' source)
+carries only its bus name and object; gpui asked every drag for
+`text/uri-list` and refused it. Built on the user's choice of every
+system's way:
+
+- **gpui** (patches 0093, 0094): `PromisedFiles`, entered by
+  `FileDropEvent::PromiseEntered`, asked for by the drop's handler while
+  the drop is dispatched; `PlatformPromise::write_into` says what was
+  written and each failure (`PromiseWritten`). Wayland and X11 read
+  Ark's two types; X11 answers a direct save (XDS; Thunar's side read
+  for the protocol, freedesktop's page refuses robots), finishing the
+  drop once the source answers. Tests: a promised drop lands on the
+  element that takes it, never on one taking paths
+  (`promised_files_drop_where_they_are_taken`); Ark's read entered, a
+  stale one dropped (`ark_s_drag_enters_as_promised_files`).
+- **Skwir**: folder targets and the panes' backgrounds take them
+  (`Shell::drop_promised_into`); Ark asked on a worker, on a bus
+  connection of its own with a 10 s call timeout
+  (`skwir_platform::ark`, two tests against a stand-in Ark on a
+  peer-to-peer bus: the folder's whole path asked, a bad object path, an
+  object not there, a bad bus name and a non-UTF-8 folder refused); a
+  failure said in Skwir's sentence; what the platform wrote selected
+  once listed.
+- **In windows**: Ark on X11 (Xvfb, the test's bus) and on Wayland
+  (headless sway, Ark and skwir as Wayland clients, a virtual pointer
+  rebuilt as `~/.cache/skwir-tests/tools/vpointer`): an entry dragged
+  into the empty folder was extracted there. Engrampa on X11 (XDS):
+  `hello.txt` saved into the folder; onto a folder's row, into it, the
+  row marked under the pointer. Engrampa suggests the name `xds.txt` and
+  writes its entries by their own names into the URI's folder, asking
+  its own question where a name is taken (it kept the drop open: the
+  wait is five minutes); nothing is selected then.
+- **Windows** (patch 0096, by a track of its own): virtual files read
+  from `FileGroupDescriptorW`, written on a thread of their own through
+  an agile reference (`IDataObjectAsyncCapability` where the source has
+  it), hostile names refused. Under Wine (`just gpui-check-windows`, 6
+  passed): 8 accepted and 25 hostile names; nested folders, a stream, a
+  memory block cut to its size and a compound file written through a
+  proxy, every `GetData` on the source's thread; `taken.txt` placed as
+  `taken (2).txt`, its original untouched; write times kept; a missing
+  file and one failing midway each its own failure, nothing outside the
+  folder; an asynchronous source told it ended. The drop target itself
+  was compiled only: Wine draws no gpui window. Also found: gpui_windows's
+  tests no longer compiled since 0090 (a test helper without `piece`),
+  folded into 0090; `check-windows.sh`'s exit trap now stops its Xvfb
+  when no Wine server started.
+- **macOS** (patch 0095, by a track of its own): `NSFilePromiseReceiver`
+  taken beside the paths' type, files received into a folder of the
+  destination's volume and moved into place without replacing
+  (`renamex_np`, `RENAME_EXCL`; a placeholder where the volume has no
+  such rename). Compiled and linted for `aarch64-apple-darwin` (xmac,
+  SDK 26.5); its answer counting and placing tested on Linux by a scratch
+  crate building the file itself (7 passed). Nothing of it has run.
+- **`PromiseWritten`**: both tracks asked for a result saying what was
+  written and each failure: a drop of many files may fail in part, and
+  the window says what failed while selecting what came.
+- **Checked**: clippy (`-D warnings`) on the platform, open-with, the UI
+  and the binary, on Linux and for Windows (and the platform and
+  open-with for macOS); their tests and the plugins' toggle test;
+  `just gpui-check` for gpui (205 passed) and gpui_linux (9); the series
+  rebuilt from Zed's checkout at the vendored commit and compared with
+  `vendor/zed`, identical; `just words --check`; drafts in fr, it,
+  pt-BR, pt-PT, zh-Hans.
+- **Left**: macOS never run; on Windows no real Outlook, Explorer or
+  7-Zip drag tried, the ANSI descriptor and `TYMED_FILE` not read, no
+  cancelling a long write; what Ark extracts arrives unselected.

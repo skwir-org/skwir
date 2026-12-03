@@ -1105,10 +1105,17 @@ impl PaneView for BoardView {
         }
         // Another application's files dropped beside the columns land in
         // the place shown, as on the list.
-        let row = row.on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-            this.activate_pane(pane, cx);
-            this.drop_external(paths.paths(), window, cx);
-        }));
+        let row = row
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                this.activate_pane(pane, cx);
+                this.drop_external(paths.paths(), window, cx);
+            }))
+            .on_drop(
+                cx.listener(move |this, promised: &gpui::PromisedFiles, window, cx| {
+                    this.activate_pane(pane, cx);
+                    this.drop_promised_external(promised, window, cx);
+                }),
+            );
         div()
             .relative()
             .size_full()

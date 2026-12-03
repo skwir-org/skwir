@@ -2401,6 +2401,9 @@ dnd_no_other_pane = There is no other pane: split the window first
 # Said when files are dropped on the Trash with the keys that copy or link them.
 dnd_not_copied_to_trash = Files cannot be copied to the trash: move them there instead
 
+# Said when files another program offered to write where they were dropped (an archive's entries, an attachment) were not written. folder: where they were dropped; error: why, in English.
+dnd_promise_not_written = What was dropped was not written into { $folder }: { $error }
+
 # The pinned player's button: show its film on the whole screen.
 dock_fullscreen = Fullscreen
 

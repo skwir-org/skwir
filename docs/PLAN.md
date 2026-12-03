@@ -2891,6 +2891,18 @@ viewer is no longer Open's fallback for what no application declares
 (`Catalog::default_for_lineage`). Checked in a window on Xvfb. Left:
 macOS compiled only; the reporter has not tried it.
 
+**Files another program writes where they are dropped** (2026-12-03,
+issue #28, ADR-161, the user's choice of every system's way): gpui's
+`PromisedFiles` (patches 0093–0096) go where files from other programs
+go. KDE's Ark is asked over the bus to extract there, as Dolphin asks
+it (Wayland, X11); X11's direct save is answered; a Mac's file promises
+are received beside the folder and moved in under Skwir's rule for a
+name taken; Windows' virtual files are written on a thread of their
+own, a hostile name refused. No plan, no Undo: another program writes
+them. Left: macOS compiled only; on Windows the drop target compiled
+only and no real Outlook or Explorer drag tried; Ark's files arrive
+unselected (it says nothing once done); the reporter has not tried it.
+
 **The columns fill the pane at one width** (2026-12-03, ADR-160, the
 user's choice after #26): as many whole columns as fit, laid out in the
 strip's prepaint (`elements::strip`), the last taking the rest to the

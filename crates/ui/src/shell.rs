@@ -2278,6 +2278,33 @@ impl Shell {
     /// Wait for `reveal` in its pane, bound to the location the pane shows
     /// now (`Pane::shown_lifetime`, which its tab's sleep does not end):
     /// shown elsewhere since, it goes (`Reveal::due`).
+    /// What another program wrote into `folder` at a drop on `pane`
+    /// (issue #28: a promised file written), selected once listed where the
+    /// pane still shows that folder.
+    pub(crate) fn select_arrived(
+        &mut self,
+        pane: PaneId,
+        folder: &std::path::Path,
+        paths: &[std::path::PathBuf],
+    ) {
+        let shows = self
+            .app
+            .workspace
+            .read()
+            .pane(pane)
+            .and_then(|p| p.location().and_then(skwir_core::Location::path))
+            .is_some_and(|shown| shown == folder);
+        let names: Vec<std::ffi::OsString> = paths
+            .iter()
+            .filter(|path| path.parent() == Some(folder))
+            .filter_map(|path| path.file_name().map(ToOwned::to_owned))
+            .collect();
+        tracing::debug!(?paths, folder = %folder.display(), shows, "written where dropped");
+        if shows && !names.is_empty() {
+            self.wait_reveal(Reveal::new(pane, names));
+        }
+    }
+
     fn wait_reveal(&mut self, mut reveal: Reveal) {
         let lifetime = self
             .app

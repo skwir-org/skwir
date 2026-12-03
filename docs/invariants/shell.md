@@ -1154,6 +1154,15 @@ asks the direction.
   from the cursor's row: extracting across a split is a drop's row.
 - A drop on a place uses its location's verb (`Verbs::drop`). A drag
   carrying places is not asked about.
+- **Files another program writes where they are dropped** (ADR-161:
+  Ark's entries, X11's direct save, a Mac's file promise, Windows'
+  virtual files; gpui's `PromisedFiles`) go where files from other
+  programs go (`dnd::droppable_dir`, the panes' backgrounds), marked
+  alone as they are, and are asked for in the drop's handler
+  (`Shell::drop_promised_into`), never later: the source lets go once
+  the drop ends. Nothing asks (the source writes; the menu would come
+  too late), no plan is made and Undo has nothing to take back. A
+  place that is no folder, a dialog's window and the terminal take none.
 - **A drop on an application** (a package whose type is a program,
   ADR-158: `mime::is_application`, `Look::application`) opens what was
   dropped with it, never moves it in, and asks nothing: the core command

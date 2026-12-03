@@ -91,6 +91,12 @@ archive_quarantine_unheld = { $name } n’a pas pu être mis en quarantaine
 archive_quarantine_unread = la quarantaine de l’archive n’a pas pu être lue
 
 # draft
+ark_not_asked = Ark n’a pas pu extraire dans { $folder } : { $error }
+
+# draft
+ark_not_yet = Extraire ce qui est glissé hors d’Ark n’est pas encore disponible sous { $system }
+
+# draft
 askpass_unsupported = la demande d’un mot de passe par ssh n’est pas encore disponible sur ce système
 
 # draft

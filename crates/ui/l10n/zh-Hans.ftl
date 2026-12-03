@@ -2826,6 +2826,9 @@ dnd_no_other_pane = 没有另一个窗格：请先分屏
 dnd_not_copied_to_trash = 无法将文件复制到回收站：请改为将其移到回收站
 
 # draft
+dnd_promise_not_written = 拖放的内容未写入 { $folder }：{ $error }
+
+# draft
 dock_fullscreen = 全屏
 
 # draft

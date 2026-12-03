@@ -2959,6 +2959,9 @@ dnd_no_other_pane = Não há outro painel: divida a janela primeiro
 dnd_not_copied_to_trash = Não é possível copiar arquivos para a Lixeira: mova-os para lá
 
 # draft
+dnd_promise_not_written = O que foi solto não foi gravado em { $folder }: { $error }
+
+# draft
 dock_fullscreen = Tela cheia
 
 # draft

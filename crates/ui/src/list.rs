@@ -2651,6 +2651,14 @@ impl Shell {
                 this.activate_pane(pane, cx);
                 this.drop_external(paths.paths(), window, cx);
             }))
+            // Files another program writes where they are dropped (#28).
+            .drag_over::<gpui::PromisedFiles>(move |s, _, _, _| s.bg(tint))
+            .on_drop(
+                cx.listener(move |this, promised: &gpui::PromisedFiles, window, cx| {
+                    this.activate_pane(pane, cx);
+                    this.drop_promised_external(promised, window, cx);
+                }),
+            )
             .child(content)
             .children(typed)
             .into_any_element()

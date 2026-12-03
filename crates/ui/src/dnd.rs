@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    Context, Div, ExternalPaths, Pixels, Point, Render, RenderImage, Stateful, Window, div, img,
-    point, prelude::*, px,
+    Context, Div, ExternalPaths, Pixels, Point, PromiseKeeper, PromisedFiles, Render, RenderImage,
+    Stateful, Window, div, img, point, prelude::*, px,
 };
 use skwir_core::EntryId;
 use skwir_core::command::Invocation;
@@ -813,6 +813,115 @@ impl Shell {
         };
         self.drop_paths_into(paths, &dest, window, cx);
     }
+
+    /// Files another program will write where they are dropped (issue
+    /// #28), dropped beside a pane's rows: into the folder it shows. A
+    /// place that is no folder takes none: they exist nowhere yet.
+    pub fn drop_promised_external(
+        &mut self,
+        promised: &PromisedFiles,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dest) = self.pane_folder(self.pane) else {
+            self.set_status(cannot_drop_here(), true, cx);
+            return;
+        };
+        self.drop_promised_into(promised, &dest, window, cx);
+    }
+
+    /// Have the files another program offers written into `dest` (issue
+    /// #28, ADR-161): KDE's Ark asked over the bus to extract them there,
+    /// as Dolphin asks it, or the platform's protocol made to write them
+    /// (X11's direct save, a Mac's file promises, Windows' virtual files),
+    /// each under a name nothing there holds. Asked now, while the drop is
+    /// dispatched: the source lets go of them once it ends. What the
+    /// platform wrote is selected once listed; what Ark extracts arrives
+    /// in its own time. Neither is a plan of Skwir's: another program
+    /// writes the files, and Undo has nothing to take back. A dialog's
+    /// window takes no file that exists nowhere.
+    pub fn drop_promised_into(
+        &mut self,
+        promised: &PromisedFiles,
+        dest: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.chooser.is_some() {
+            self.set_status(cannot_drop_here(), true, cx);
+            return;
+        }
+        let pane = self.pane;
+        let dest = dest.to_path_buf();
+        match promised.keeper() {
+            PromiseKeeper::Ark { service, path } => {
+                let (service, object, folder) =
+                    (service.to_string(), path.to_string(), dest.clone());
+                self.off_thread(
+                    crate::shell::lane_of([&dest]),
+                    "ark-extract",
+                    move || skwir_platform::ark::extract_into(&service, &object, &folder),
+                    |shell, asked, _, cx| {
+                        if let Err(error) = asked {
+                            shell.set_status(Words::of_error(error), true, cx);
+                        }
+                    },
+                    window,
+                    cx,
+                );
+            }
+            PromiseKeeper::Platform(promise) => {
+                let name_for: gpui::NameFor =
+                    Arc::new(|folder: &Path, name: &std::ffi::OsStr| free_path(folder, name));
+                let written = promise.write_into(dest.clone(), name_for);
+                cx.spawn_in(window, async move |shell, cx| {
+                    let written = written.await;
+                    shell
+                        .update(cx, |shell, cx| {
+                            // Listed already, maybe: the next sync looks.
+                            shell.select_arrived(pane, &dest, &written.written);
+                            if !written.failed.is_empty() {
+                                let why: Vec<String> =
+                                    written.failed.iter().map(|e| format!("{e:#}")).collect();
+                                tracing::debug!("not written where dropped: {why:?}");
+                                shell.set_status(not_written(&dest, why.join("; ")), true, cx);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .detach();
+            }
+        }
+    }
+}
+
+/// Why what another program was to write where it was dropped is not
+/// there, all of it or some: the platform's words, in English, in Skwir's
+/// sentence.
+fn not_written(folder: &Path, why: String) -> Words {
+    words!(
+        dnd_promise_not_written = "What was dropped was not written into { $folder }: { $error }",
+        folder = skwir_core::words::Folder::of(folder),
+        error = why,
+        note = "Said when files another program offered to write where they were dropped (an archive's entries, an attachment) were not written. folder: where they were dropped; error: why, in English."
+    )
+}
+
+/// Where a file another program writes into `folder` under `name` goes: at
+/// that name where nothing holds it, else beside it as what is made there
+/// (`name (2).ext`, `op::clash::kept_name`). A name that is no single name
+/// (a separator, `..`) goes nowhere outside the folder: its last part is
+/// taken. Reads the folder: called off the window's thread.
+fn free_path(folder: &Path, name: &std::ffi::OsStr) -> PathBuf {
+    let name = Path::new(name)
+        .file_name()
+        .map_or_else(|| std::ffi::OsString::from("dropped"), ToOwned::to_owned);
+    let taken = |name: &std::ffi::OsStr| std::fs::symlink_metadata(folder.join(name)).is_ok();
+    if !taken(&name) {
+        return folder.join(name);
+    }
+    folder.join(skwir_core::op::clash::kept_name(&name, "", false, taken))
 }
 
 /// Whether `dropped` are exactly `own`, a selection's paths (each once), in
@@ -895,7 +1004,10 @@ pub fn draggable(el: Stateful<Div>, pane: PaneId, cx: &mut Context<Shell>) -> St
 /// it. Other drags (an edge, a tab, a place moved) pass it by, so their
 /// release is heard behind it (gpui patch 0046).
 pub fn marked_alone<E: InteractiveElement>(el: E, cx: &gpui::App) -> E {
-    if cx.has_active_drag_of::<DragPayload>() || cx.has_active_drag_of::<ExternalPaths>() {
+    if cx.has_active_drag_of::<DragPayload>()
+        || cx.has_active_drag_of::<ExternalPaths>()
+        || cx.has_active_drag_of::<PromisedFiles>()
+    {
         el.block_mouse_except_scroll()
     } else {
         el
@@ -908,6 +1020,7 @@ pub fn droppable_dir<E: InteractiveElement>(el: E, dir: PathBuf, cx: &mut Contex
     let theme = cx.global::<Theme>().clone();
     let (tint, edge) = (theme.drop_target, theme.accent);
     let dir2 = dir.clone();
+    let dir3 = dir.clone();
     marked_alone(el, cx)
         .drag_over::<DragPayload>(move |s, _, _, _| s.bg(tint).border_color(edge))
         .on_drop(cx.listener(move |this, payload: &DragPayload, window, cx| {
@@ -917,6 +1030,13 @@ pub fn droppable_dir<E: InteractiveElement>(el: E, dir: PathBuf, cx: &mut Contex
         .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
             this.drop_paths_into(paths.paths(), &dir2, window, cx);
         }))
+        // Files another program writes where they are dropped (issue #28).
+        .drag_over::<PromisedFiles>(move |s, _, _, _| s.bg(tint).border_color(edge))
+        .on_drop(
+            cx.listener(move |this, promised: &PromisedFiles, window, cx| {
+                this.drop_promised_into(promised, &dir3, window, cx);
+            }),
+        )
 }
 
 /// Make an element a drop target onto `application`, a Mac's application

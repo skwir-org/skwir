@@ -91,6 +91,12 @@ archive_quarantine_unheld = 无法将{ $name }置于隔离状态
 archive_quarantine_unread = 无法读取压缩文件的隔离信息
 
 # draft
+ark_not_asked = Ark 无法解压到 { $folder }：{ $error }
+
+# draft
+ark_not_yet = { $system } 上尚不支持解压从 Ark 拖出的内容
+
+# draft
 askpass_unsupported = 此系统暂不支持通过 ssh 询问密码
 
 # draft

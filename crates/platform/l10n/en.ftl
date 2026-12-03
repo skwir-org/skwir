@@ -90,6 +90,12 @@ archive_quarantine_unheld = { $name } could not be held in quarantine
 # macOS: what a downloaded archive is marked with (where it came from) could not be read, so its files are not marked alike.
 archive_quarantine_unread = the archive's quarantine could not be read
 
+# Said when files dragged out of Ark (KDE's archive manager) were dropped in a folder and Ark, asked to extract them there, did not answer or refused. folder: where they were dropped; error: why, in English.
+ark_not_asked = Ark could not extract into { $folder }: { $error }
+
+# Said when files dragged out of Ark (KDE's archive manager) are dropped where the session bus it answers on does not exist.
+ark_not_yet = Extracting what is dragged out of Ark is not available on { $system } yet
+
 # ssh is the program that connects to servers (a name).
 askpass_unsupported = asking for a password through ssh is not available on this system yet
 
