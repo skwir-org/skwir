@@ -26790,3 +26790,63 @@ unreadable folder passed on the Mac.
   and timeline's whole (104); skwir's `exclusions`, `plugins_toggle`,
   `lens_folders`, `notes_stores` (37); core's walks tests under Wine (12),
   and with names kept as read (2 failing, as above).
+
+## 2026-12-03: the full workflow's tenth run; Usage's order and a Mac's renames
+
+Run 47023706582 (on 46448945, `check/ci-fixes-8`): Linux's test job
+failed Usage's order alone (1 of 4,784), the Mac's Usage's order and
+`a_tag_above_gone_to_has_the_way_back_down_selected` (2 of 4,133);
+Windows, lint, the readers, the window, the reveals and every package
+passed. The tag's place, the listing's first batch and the remote plugin
+re-enabled passed on the Mac, and its two rename tests passed this time.
+
+The user chose the two designs left (2026-12-03): Usage's exact
+shortlists, and a Mac's renames looked for by their file, a wait of 250
+ms only where the volume cannot say.
+
+- **Usage's order** (`worker.rs`): `trim` kept the 64 heaviest entries
+  and up to 16 folders holding a 64th of the folder's files, applied
+  again and again while the folder was counted, against totals still
+  growing; what it let go of then never came back, and its final pass
+  ran only where more than 80 entries were still listed. Now `keep`
+  (each entry counted) lets go only of what can never be kept: an entry
+  outside the 64 heaviest and outside the 16 folders holding the most
+  files among the rest so far, lists that only get harder to enter. The
+  threshold is asked by `trim`, once, of the folder's files all counted,
+  and `trim` counts the entries already among the other items. The
+  folder shown keeps the folders it has not counted apart
+  (`Progress::pending`), counted in name order: a snapshot shows the
+  next 64 by name, the only ones a map could show, the rest among the
+  other items; `replace_pending` is gone. Checked: a new test counts 360
+  entries as made, reversed and in 50 shuffled orders, each equal to
+  the rule applied at once; with the old trimming it and the
+  progressive root's test failed; Usage's 51 tests pass; `views.md` says
+  the rule. An index's breakdown (skwird's 64 and 16, the rest summed)
+  now has the threshold asked of it too, where the rest was counted as
+  entries.
+- **A tag's place said complete without its places** (the Mac): a
+  relisting read the index, then asked whether the count had ended; one
+  begun before it ended and asking after said complete with what it had
+  read, which the count's own relisting completed a moment later, after
+  the test (or a view) took it whole. It asks before reading. Checked:
+  with a pause after the index is read, `tags_location` tests (at least
+  three) failed as before, and all 14 pass with the fix.
+- **A rename on a Mac**: FSEvents tells a rename's two names apart
+  (notify 9 says so) and the first of a quiet folder at once, so the
+  second may come after the provider's 50 ms window, where names pair by
+  their file. The watcher on a Mac and Windows says which names were
+  told renamed (`Changes::renamed`). On a Mac, a name told renamed that
+  is gone from the folder is looked for by its file's number
+  (`Dir::path_of`: `fstatfs` for the volume, then `fsgetpath`, declared
+  here, the libc crate having none); its name now, where this folder
+  holds that very file under a name not listed, is read with the others,
+  and `pair_changes` pairs the two. Where the volume cannot say (asked of
+  the folder's own number as its watch starts), a window holding an odd
+  number of names told renamed waits up to `RENAME_PARTNER` (250 ms)
+  from its start for the other. Checked: the wait's test under Wine
+  (failing with the wait taken out); the lookup's and the provider's
+  tests are the Mac's alone, compiled by `check-cross`: the next run is
+  their first. The 250 ms is a choice, not a measurement.
+- **Checked** besides: rustfmt; clippy on core, tags and Usage;
+  `check-cross`; core's tests (1,171); tags' (93); skwir's
+  `lens_folders`, `notes_stores`, `tags_location`, `exclusions`.

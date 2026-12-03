@@ -2289,9 +2289,28 @@ Linux failed Usage's order alone. The Mac failed 6 of 4,132:
   where the names are paired by their file. Not fixed: how long a name gone is held for its
   partner is a choice to make.
 
-Left: **Usage's order**, its design proposed (exact shortlists, the rule
-applied to the final counts); **a rename on a Mac** (above), a design to
-choose.
+**The tenth run** (2026-12-03, run 47023706582): the tag's place, the
+listing's first batch and the remote re-enabled passed on the Mac, and
+the renames there too, this time; Windows, lint, the window and every
+package passed. Linux failed Usage's order alone, the Mac Usage's order
+and a tag's place said complete without its places (a relisting begun
+before the count ended said so with what it read before). Fixed since,
+with the two designs chosen (2026-12-03):
+- **Usage's order**: exact shortlists. While a folder is counted, `keep`
+  lets go only of what `trim` can never keep, and `trim` asks whether a
+  folder is crowded enough once the folder's files are all counted, its
+  entries among its other items counted; the folder shown counts its
+  folders in name order (`views.md`);
+- a tag's place asks whether its count ended before it reads the index;
+- **a rename on a Mac**: a file gone under a name told renamed is looked
+  for by its number where it is now (`Dir::path_of`, `fsgetpath`), and
+  its new name read with the others, so the two pair; where the volume
+  cannot say (asked of the folder as its watch starts), a window holding
+  one name of a rename alone waits up to 250 ms for the other
+  (`RENAME_PARTNER`). Compiled for macOS and its tests there only: the
+  next run on a Mac is their first.
+
+Left: what the next run says of these.
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
