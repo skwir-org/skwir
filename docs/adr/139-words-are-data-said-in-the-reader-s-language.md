@@ -387,8 +387,11 @@ European Portuguese drafted so, by a model, not reviewed.
         sentence left to the catalog it is over takes a place's gender
         and forms from the region's catalog where it says the place (one
         language in one script), so Portugal's "o Lixo" agrees in
-        Brazil's sentences; its plurals are its own catalog's (Brazil's
-        singular for 0).
+        Brazil's sentences. A message read from the catalog it is over
+        is said in the reader's language, only its words that catalog's:
+        Portugal's plurals (0 is plural there, singular in Brazil) and
+        Portugal's quotes around a name, so one window quotes alike
+        whichever catalog a sentence comes from.
       - **`just words` counts it with what it leaves**, each message
         reviewed or a draft as the catalog that says it is, so it is
         offered by the bars above; refuses a message it says as the one

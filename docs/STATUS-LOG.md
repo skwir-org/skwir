@@ -27214,10 +27214,23 @@ and four agents to draft it.
   skwir-core; `just words --check` and `--release` with nothing named;
   `just package-l10n` with desktop-file-validate and appstreamcli
   borrowed from nixpkgs, `test_l10n.py`, `test_macos_plist.py` (the Mac
-  bundle lists `pt-PT` from `offered`). That a message left to Brazil
-  is said with Brazil's plurals (0 in the singular) was read in the
-  code (`say_found` hands `say` the language of the catalog that said
-  it), not tried. Not seen in a window running in European Portuguese.
+  bundle lists `pt-PT` from `offered`). Not seen in a window running in
+  European Portuguese.
+- **Said in the reader's language** (found as the agents reported):
+  a message left to Brazil's catalog was said in pt-BR, the catalog's
+  tag, so in a Portuguese window it took Brazil's plurals (0 singular)
+  and Brazil's quotes around a name (“a.txt” beside Portugal's «a.txt»);
+  the core agent had written two messages again with a `[many]` variant
+  only to bring them into pt-PT. `say_found` now says a found message in
+  the first of the reader's languages written as its catalog is
+  (`reader_of`), so its words are Brazil's and the rest Portugal's (a
+  `fr-CA` reader reads `fr`'s words as Canada's French); the two copies
+  are gone. Test: `a_message_left_to_another_region_is_said_in_the_reader_s`
+  (0 plural in Portugal, singular in Brazil, « » in Portugal and Angola).
+  Checked: clippy on skwir-core, all its tests through nextest (1,175
+  passed). Also from the core agent: Brazil's `remote_nearby_wsdd_ended`
+  said "terminou como começou" (ended the way it began) for "ended as it
+  started": "terminou ao iniciar".
 - **Left**: a review by someone who speaks European Portuguese (the
   glossary's "For the reviewer": what was left to Brazil, "mudar o nome",
   "Leitor" for both the player and the document reader, "mecanismo" or

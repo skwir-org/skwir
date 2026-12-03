@@ -313,7 +313,8 @@ sentence, never a sentence assembled from pieces.
   message there (refused), and write one there whole when the region
   would read the other's as another region's (its glossary,
   `docs/glossary-pt-PT.md`). Its share counts what it leaves, as that
-  catalog says it. A message drafted for the whole catalog that holds an
+  catalog says it. What it leaves is said in the reader's language, only
+  its words that catalog's: the reader's plurals and quotes. A message drafted for the whole catalog that holds an
   `otherwise:` word is drafted for the region too before a release that
   offers the region.
 - **When a language is offered** (ADR-139, 13, amended 2026-11-18):

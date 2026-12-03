@@ -220,6 +220,44 @@ fn a_name_is_quoted_as_its_language_quotes_and_its_controls_shown() {
     assert_eq!(quoted("zh-Hant"), "“a.txt”");
 }
 
+/// A message a regional catalog leaves to another of its language
+/// (`pt-PT` over `pt-BR`, ADR-139, 13) is said in the reader's language:
+/// its plurals and its names' quotes are Portugal's, only its words
+/// Brazil's.
+#[test]
+fn a_message_left_to_another_region_is_said_in_the_reader_s() {
+    for (language, quotes) in [
+        ("pt-BR", "name_quote_open = “\nname_quote_close = ”\n"),
+        ("pt-PT", "name_quote_open = «\nname_quote_close = »\n"),
+    ] {
+        register("words-test", "skwir-core", Catalog::new(language, quotes));
+    }
+    register(
+        "words-test",
+        "skwir-core-words-test",
+        Catalog::new(
+            "pt-BR",
+            "moved = Movido { $count ->\n    [one] { $count } item\n   *[other] { $count } itens\n}\nmade = Criado { $name }\n",
+        ),
+    );
+    let moved = |n| Words::message(&MOVED, vec![("count", Arg::Count(n))]);
+    let made = Words::message(&MADE, vec![("name", Name("a.txt".into()).into())]);
+    // Brazil says 0 in the singular, Portugal in the plural.
+    assert_eq!(moved(0).say_in(&langs(&["pt-BR"])), "Movido 0 item");
+    assert_eq!(moved(0).say_in(&langs(&["pt-PT"])), "Movido 0 itens");
+    assert_eq!(moved(1).say_in(&langs(&["pt-PT"])), "Movido 1 item");
+    // Portugal's quotes around a name, in Brazil's words: one window
+    // quotes alike, whichever catalog a sentence comes from.
+    assert_eq!(made.say_in(&langs(&["pt-PT"])), "Criado «a.txt»");
+    assert_eq!(made.say_in(&langs(&["pt-BR"])), "Criado “a.txt”");
+    assert_eq!(
+        made.say_in(&langs(&["pt-AO"])),
+        "Criado «a.txt»",
+        "Angola reads Portugal's"
+    );
+    withdraw("words-test");
+}
+
 /// French quotes, as a catalog of core's writes them: guillemets, a narrow
 /// no-break space inside each, written as Fluent's escape.
 fn register_french_quotes() {

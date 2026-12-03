@@ -887,11 +887,11 @@ impl Words {
                     find(&carried.domain, &carried.id, languages),
                     &carried.pattern,
                 ) {
-                    (Some((said, language)), _) => {
+                    (Some((said, found)), _) => {
                         say(
                             &said,
                             &carried.args,
-                            &language,
+                            &reader_of(found, languages),
                             languages,
                             out,
                             false,
@@ -935,7 +935,8 @@ impl Words {
             return out.push_str(&pseudo(&english));
         }
         match find(message.domain, message.id, languages) {
-            Some((said, language)) => {
+            Some((said, found)) => {
+                let language = reader_of(found, languages);
                 say(&said, args, &language, languages, out, false, &mut heading);
             }
             None => say(
@@ -949,6 +950,21 @@ impl Words {
             ),
         }
     }
+}
+
+/// The language a message found in the catalog `found` is said in: the
+/// first of the reader's `languages` written as that catalog is
+/// (`locale::same_writing`), whose catalogs found it. So a message a
+/// regional catalog leaves to another of its language (`pt-PT` over
+/// `pt-BR`, ADR-139, 13) takes the reader's plurals (Portugal's 0 is
+/// plural), quotes and casing, only its text the other catalog's; and a
+/// reader of `fr-CA` reads `fr`'s words as Canada's French.
+fn reader_of(found: String, languages: &[String]) -> String {
+    languages
+        .iter()
+        .find(|reader| crate::locale::same_writing(reader, &found))
+        .cloned()
+        .unwrap_or(found)
 }
 
 /// The languages and the formats words are said in for the window (no name

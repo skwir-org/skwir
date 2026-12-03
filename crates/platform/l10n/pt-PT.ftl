@@ -163,13 +163,6 @@ http_stopped = os pedidos pararam
 inspection_drawing_inflated = O desenho é demasiado grande para ser lido
 
 # draft
-inspection_lines = { $count ->
-        [one] { $count } linha
-        [many] { $count } linhas
-       *[other] { $count } linhas
-    }
-
-# draft
 inspection_not_regular = a pré-visualização precisa de um ficheiro comum
 
 # draft

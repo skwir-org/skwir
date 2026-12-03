@@ -188,9 +188,10 @@ The places to read first: what the drafts were least sure of.
   pronoun's place, *você*) are found by reading.
 - **Rename** as “mudar o nome” in running text, where “renomear” may read
   better.
-- **A count of 0 in a message left to Brazil's catalog** is said with
-  Brazil's plurals, its `[one]` (“0 linha”): a message whose `[one]`
-  reads wrong for 0 in Portugal is written here.
+- **A message left to Brazil's catalog is said in Portugal's
+  language**: its plurals (0 is plural, `*[other]`: “0 linhas”) and the
+  quotes around a name («a.txt») are Portugal's, only its words Brazil's.
+  Never write a message here for its plurals or its quotes alone.
 - **“Leitor”** names both the player and the document reader
   (`keymap_place_reader`, “Leitor de documentos”, left to Brazil's).
 - **Words confirmed as Brazil writes them**: a message `pt-PT.ftl` says

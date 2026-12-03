@@ -484,17 +484,6 @@ fs_too_large = ficheiro demasiado grande
 fs_volume_no_hidden = o seu volume não guarda marca de oculto
 
 # draft
-inspection_mesh_colours = a malha tem { $colours ->
-        [one] { $colours } cor
-        [many] { $colours } cores
-       *[other] { $colours } cores
-    } para { $positions ->
-        [one] { $positions } posição
-        [many] { $positions } posições
-       *[other] { $positions } posições
-    }
-
-# draft
 io_bad_name = o nome é demasiado longo, ou não é permitido lá
 
 # draft
