@@ -1,0 +1,94 @@
+# Catálogo de português (Portugal) de cleaners, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
+
+# draft
+cleaners_duplicates = Encontrar duplicados para o Lixo
+
+# draft
+cleaners_duplicates_description = Ficheiros abaixo de uma pasta cujos conteúdos são iguais (pelo seu hash): a cópia mais antiga de cada um é mantida, as restantes vão para o Lixo (plano, revisto). Ligações físicas são um só ficheiro, nunca duplicados; ficheiros vazios ficam de fora
+
+# draft
+cleaners_duplicates_empty = { $count ->
+        [one] { $count } ficheiro vazio fica de fora: todos os ficheiros vazios são iguais.
+       *[other] { $count } ficheiros vazios ficam de fora: todos os ficheiros vazios são iguais.
+    }
+
+# draft
+cleaners_duplicates_none = nenhum duplicado abaixo de { $root }
+
+# draft
+cleaners_duplicates_none_unread = { $count ->
+        [one] nenhum duplicado abaixo de { $root }; { $count } ficheiro cujo tamanho outro tem não pôde ser lido
+       *[other] nenhum duplicado abaixo de { $root }; { $count } ficheiros cujos tamanhos outros têm não puderam ser lidos
+    }
+
+# draft
+cleaners_duplicates_title = { $count ->
+        [one] mover { $count } cópia duplicada para o Lixo
+       *[other] mover { $count } cópias duplicadas para o Lixo
+    }
+
+# draft
+cleaners_duplicates_unread = { $count ->
+        [one] { $count } ficheiro cujo tamanho outro tem não pôde ser lido, e fica de fora.
+       *[other] { $count } ficheiros cujos tamanhos outros têm não puderam ser lidos, e ficam de fora.
+    }
+
+# draft
+cleaners_empty_folders = Encontrar pastas vazias para o Lixo
+
+# draft
+cleaners_empty_folders_description = Pastas abaixo de uma pasta que não contêm nada, nem sequer um ficheiro oculto, ou só pastas vazias, colocadas no Lixo, a mais exterior de cada (plano, revisto). A própria pasta, as pastas próprias do ambiente de trabalho e as dos marcadores são mantidas
+
+# draft
+cleaners_empty_places = { $count ->
+        [one] { $count } pasta própria do seu ambiente de trabalho ou marcada é mantida, por mais vazia que esteja.
+       *[other] { $count } pastas próprias do seu ambiente de trabalho ou marcadas são mantidas, por mais vazias que estejam.
+    }
+
+# draft
+cleaners_empty_title = { $count ->
+        [one] mover { $count } pasta vazia para o Lixo
+       *[other] mover { $count } pastas vazias para o Lixo
+    }
+
+# draft
+cleaners_empty_within = { $count ->
+        [one] { $count } pasta vazia dentro delas vai com elas.
+       *[other] { $count } pastas vazias dentro delas vão com elas.
+    }
+
+# draft
+cleaners_in_trash = { $folder } está no Lixo
+
+# draft
+cleaners_no_downloads = não há pasta Transferências
+
+# draft
+cleaners_no_trash_there = { $folder } está numa pasta de rede que um programa monta, que não tem Lixo: o que um limpador encontra vai para o Lixo
+
+# draft
+cleaners_plugin_description = Encontra ficheiros duplicados, pastas vazias e transferências antigas, e propõe pô-los no Lixo: revê o que encontrou antes de alguma coisa sair do lugar
+
+# draft
+cleaners_stale_downloads = Encontrar transferências antigas para o Lixo
+
+# draft
+cleaners_stale_downloads_description = Ficheiros na sua pasta Transferências, e abaixo dela, não modificados há 90 dias (ou os dias indicados, de 24 horas cada), colocados no Lixo (plano, revisto). Uma transferência ainda a ser escrita nunca é levada
+
+# draft
+cleaners_stale_note = { $days ->
+        [one] Ficheiros em { $folder } não modificados há mais de um dia, de 24 horas.
+       *[other] Ficheiros em { $folder } não modificados há mais de { $days } dias, de 24 horas cada.
+    }
+
+# draft
+cleaners_stale_title = { $count ->
+        [one] mover { $count } transferência antiga para o Lixo
+       *[other] mover { $count } transferências antigas para o Lixo
+    }
+
+# draft
+cleaners_stale_unsure = { $count ->
+        [one] { $count } ficheiro a ser escrito, ou datado no futuro, fica de fora.
+       *[other] { $count } ficheiros a ser escritos, ou datados no futuro, ficam de fora.
+    }

@@ -152,10 +152,10 @@ start a program that is gone.
    a tab. Say where the lights sit and whether anything overlaps them
    (ADR-138).
 
-14. **Your language** (try). With French, Italian, Brazilian Portuguese
-   or Simplified Chinese first in System Settings › General › Language &
-   Region (or chosen for Skwir alone there), the window speaks it, saying
-   once that it is a draft;
+14. **Your language** (try). With French, Italian, Portuguese (Brazil's
+   or Portugal's) or Simplified Chinese first in System Settings ›
+   General › Language & Region (or chosen for Skwir alone there), the
+   window speaks it, saying once that it is a draft;
    dates, times, numbers and the order of names are your region's (sorted
    by name, a Swedish region puts Ä after Z), the 12- or 24-hour switch
    followed. Hebrew or Arabic in a file's name, a text field and a
@@ -270,8 +270,8 @@ change under a service running as the system.
    back, on the open window too, at the window's new size (ADR-138).
 
 14. **Your language** (try). With Windows' display language French,
-   Italian, Brazilian Portuguese or Simplified Chinese (Settings › Time &
-   language › Language & region),
+   Italian, Portuguese (Brazil's or Portugal's) or Simplified Chinese
+   (Settings › Time & language › Language & region),
    the window speaks it, saying once that it is a draft; dates, times
    (Windows' short time, 12 or 24 hours), numbers and the order of names
    follow the region's formats. Hebrew or Arabic in a file's name, a text

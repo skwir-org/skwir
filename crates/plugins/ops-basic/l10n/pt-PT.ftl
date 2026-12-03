@@ -1,0 +1,37 @@
+# Catálogo de português (Portugal) de ops-basic, sobre o de português (Brasil): só o que Portugal diz de outro modo (tools/words/regions, ADR-139), rascunhado por um modelo; cada mensagem é um rascunho até ser revista.
+
+# draft
+ops_basic_clipboard_clear = Esquecer ficheiros cortados ou copiados
+
+# draft
+ops_basic_clipboard_clear_description = Esvaziar a área de transferência; os ficheiros cortados ficam onde estão
+
+# draft
+ops_basic_copied_into_trash = Ficheiros copiados não podem ir para o Lixo: corte-os
+
+# draft
+ops_basic_cut = Cortar
+
+# draft
+ops_basic_menu_cut = Cortar
+
+# draft
+ops_basic_menu_delete = Eliminar permanentemente
+
+# draft
+ops_basic_menu_new_file = Novo ficheiro
+
+# draft
+ops_basic_menu_open_tab = Abrir num novo separador
+
+# draft
+ops_basic_menu_rename = Mudar o nome
+
+# draft
+ops_basic_menu_trash = Mover para o Lixo
+
+# draft
+ops_basic_paste_description = Copiar ou mover a área de transferência para o diretório atual (plano): a do Skwir, ou os ficheiros dados como `clipboard`
+
+# draft
+ops_basic_plugin_description = Atalhos predefinidos, menu de contexto e área de transferência

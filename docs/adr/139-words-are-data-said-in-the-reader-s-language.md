@@ -38,6 +38,7 @@ Amended 2026-12-03, on the user's choice after Brazilian Portuguese came
 as a pull request (#27): a region that writes a language apart has a
 catalog of only what it says otherwise, over the whole one (`pt-PT` over
 `pt-BR`), and a reader's catalogs follow CLDR's parent locales (13).
+European Portuguese drafted so, by a model, not reviewed.
 
 ## Context
 

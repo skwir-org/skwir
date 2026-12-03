@@ -27157,3 +27157,69 @@ Portugal, Angola or Mozambique too: another region's catalog matches
   CLDR's parent locales put Portugal's. Words a Portugal catalog would say
   otherwise, counted from a list of known differences: about 1,600 of
   7,571 messages, 21 % (arquivo for ficheiro in 722, the gerund in 255).
+
+## 2026-12-03: regional catalogs, and European Portuguese over Brazilian (ADR-139)
+
+The user asked whether Portugal's Portuguese could share Brazil's
+catalog and keep only what differs, then chose it (ADR-139, 13 amended)
+and four agents to draft it.
+
+- **A reader's catalogs follow CLDR's parent locales** (`locale::matching`):
+  the reader's region, then the regions its parent locales name (ICU4X's
+  fallbacker, `icu_locale::fallback`, data already linked through the
+  formatters), then the language alone, then another region's. Angola's,
+  Mozambique's and Cape Verde's Portuguese read `pt-PT` before `pt-BR`
+  (they read Brazil's first before), Mexico's Spanish `es-419`,
+  Australia's English `en-001`. The window already read each message in
+  the first of the reader's catalogs that says it, so `pt-PT` then
+  `pt-BR` then English needed nothing more.
+- **`tools/words/regions`** declares `pt-PT  over: pt-BR` and the
+  Brazilian words Portugal says otherwise (`otherwise:`, 150 forms).
+  `just words` counts a regional catalog with what it leaves (its
+  share 100%, offered as a draft), refuses a message it says as the
+  Brazilian does unless the Brazilian's holds a listed word (written the
+  same, it confirms the word is Portugal's there: an archive's
+  "arquivo"), and names each message it leaves holding a listed word
+  (a warning, refused by `--release`); words in backquotes are no words.
+  The catalogs' test holds every `over:` line to `matching`'s order.
+- **`just words` refuses a tool's placeholder** (`@NBSP@`): PR #27's
+  Brazilian catalog held it in ten of the window's messages where U+00A0
+  belongs (645f955d), which the drafting agents found and the review of
+  #27 had not. They found six more Brazilian errors, fixed in ad65602d:
+  programming languages said "idioma" (15 messages, now "linguagem"),
+  "mas no mosaico" for "except in the mosaic", "1 operação concluídas",
+  a plural said "terminou", a distance made to agree, a short count's
+  plain space.
+- **The draft**: `docs/glossary-pt-PT.md` (only what differs: ficheiro,
+  guardar, eliminar, definições, separador, ecrã, utilizador,
+  palavra-passe, partilhar, ligar, "A copiar…", « », the 1990 agreement as
+  Portugal writes it, the Trash "o Lixo", masculine, given its forms;
+  grown by the agents' choices), then four agents each read every
+  message of their crates (the window in two halves; core, platform,
+  extend, remote and query; the other plugins, that agent splitting its
+  share with three forks of itself) and wrote 2,777 of 7,605 in 52
+  `pt-PT.ftl` files (345 KB against Brazil's 659 KB): words, and also
+  possessives with their article, pronouns after the verb, gerunds,
+  *você*. They aligned their terms by message (menu Ver, tipo de letra,
+  espreitar, âmbito, frase-passe, reproduzir, Repor). Read by me: about
+  40 messages at random, and every one the checks named. Also
+  `tools/package/linux/po/pt_PT.po`, whole (gettext reads no `pt_BR` for
+  `pt_PT`).
+- **Checked**: tools/words' tests (26, 5 new: the regions file, counting,
+  copies and confirmations, backquotes, a release refusing what is left,
+  a placeholder); skwir-core's words and locale tests through nextest,
+  53 passed, the catalogs' test over every pt-PT file among them, and
+  the two new (`a_reader_finds_its_parent_locale_s_region`,
+  `a_regional_catalog_is_read_before_what_it_is_over`); clippy on
+  skwir-core; `just words --check` and `--release` with nothing named;
+  `just package-l10n` with desktop-file-validate and appstreamcli
+  borrowed from nixpkgs, `test_l10n.py`, `test_macos_plist.py` (the Mac
+  bundle lists `pt-PT` from `offered`). That a message left to Brazil
+  is said with Brazil's plurals (0 in the singular) was read in the
+  code (`say_found` hands `say` the language of the catalog that said
+  it), not tried. Not seen in a window running in European Portuguese.
+- **Left**: a review by someone who speaks European Portuguese (the
+  glossary's "For the reviewer": what was left to Brazil, "mudar o nome",
+  "Leitor" for both the player and the document reader, "mecanismo" or
+  "motor", "ladrilhos" or "mosaicos"); no other regional catalog exists
+  (`en-GB`, `es-419` would follow the same file).

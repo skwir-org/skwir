@@ -52,8 +52,8 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
   closed, as is much that no phase planned ([Built beyond the
   plan](#built-beyond-the-plan)).
 - **Next:** the user's review of the French drafts and a
-  speaker's of the Simplified Chinese, the Italian and the Brazilian
-  Portuguese ([words in every language](#words-in-every-language-adr-139), step G);
+  speaker's of the Simplified Chinese, the Italian, and the Brazilian
+  and European Portuguese ([words in every language](#words-in-every-language-adr-139), step G);
   then skwird's steps (ADR-050) and
   Phase 7, which the user put after the release (2026-10-07). [Remote folders](#remote-folders)
   were built on 2026-10-21 (ADR-077): what they leave is in their
@@ -1730,7 +1730,7 @@ day for this release, before the review round). Left:
   2026-12-01, README says so).
 
 **Custom actions** (ADR-152, built 2026-11-28). Left:
-- the French, Italian, Chinese and Brazilian Portuguese words are drafts;
+- the French, Italian, Chinese and Portuguese (both) words are drafts;
 - the list in Settings shows no icon beside an action's name (its form
   and the menus do);
 - a terminal on macOS (a script `open -a` hands Terminal, saying when
@@ -2656,12 +2656,10 @@ speaker's review of the Simplified Chinese drafts and `zh_CN.po`
 drafts and `it.po` (`docs/glossary-it.md`'s "For the reviewer"; #14,
 2026-11-22), and of the Brazilian Portuguese drafts and `pt_BR.po`
 (`docs/glossary-pt-BR.md`'s "For the reviewer"; #27, 2026-12-03),
-which the next release's notes name; a reader in Portugal, Angola or
-Mozambique is spoken the Brazilian draft (another region's catalog
-matching), and a regional catalog holding only what differs from
-another of its language (`pt-PT` over `pt-BR`, `en-GB` over English),
-counted with what it inherits, its parents CLDR's, was proposed
-(2026-12-03), not decided; Hosted Weblate, on
+which the next release's notes name, and of the European Portuguese
+drafts and `pt_PT.po` (`docs/glossary-pt-PT.md`'s "For the reviewer";
+2026-12-03), a regional catalog over the Brazilian one, which no one
+who speaks it has read; Hosted Weblate, on
 hold until its Libre plan can be asked (a project three months old with
 contributors), translations coming as pull requests meanwhile; a real
 right-to-left catalog and its review (only the pseudo-language `ar-XB`
@@ -5722,9 +5720,14 @@ agents' English, data or what leaves the window (`Words::say_plain`).
   `pt-BR.ftl`, `pt-BR` in `tools/words/grammar` with its `de+` and `em+`
   forms), its sentences naming a place given those forms and its
   `pt_BR.po` drafted the same day, for a speaker of Brazilian Portuguese
-  to review. Left: the user's review of the French drafts in the window
-  (and `fr.po`'s nine), a review of the Chinese, the Italian and the
-  Brazilian Portuguese, Weblate.
+  to review. European Portuguese the same day as the first regional
+  catalog (ADR-139, 13 amended): only the 2,777 messages Portugal says
+  otherwise, over the Brazilian catalog, in `tools/words/regions` with
+  the Brazilian words it says otherwise, drafted by four agents from
+  `docs/glossary-pt-PT.md`; a reader's catalogs follow CLDR's parent
+  locales (Angola and Mozambique read Portugal's). Left: the user's
+  review of the French drafts in the window (and `fr.po`'s nine), a
+  review of the Chinese, the Italian and both Portuguese, Weblate.
   - A glossary settled with the user first: Skwir's terms, and French
     typography (« », U+202F before `; : ! ?`).
   - Every crate's `fr.ftl`, drafted by a model crate by crate as each is
