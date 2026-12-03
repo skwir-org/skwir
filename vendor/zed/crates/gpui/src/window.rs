@@ -6218,6 +6218,7 @@ impl Window {
             // ever land there.
             PlatformInput::FileDrop(
                 FileDropEvent::Entered { .. }
+                | FileDropEvent::PromiseEntered { .. }
                 | FileDropEvent::Pending { .. }
                 | FileDropEvent::Submit { .. },
             ) => InputModality::Mouse,
@@ -6283,6 +6284,29 @@ impl Window {
                         cx.active_drag = Some(AnyDrag {
                             value: Arc::new(paths.clone()),
                             view: cx.new(|_| paths).into(),
+                            cursor_offset: position,
+                            cursor_style: None,
+                            external_payload_source: None,
+                        });
+                    }
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Modifiers::default(),
+                    })
+                }
+                // SKWIR: files to be written are dragged as files are.
+                FileDropEvent::PromiseEntered { position, promised } => {
+                    self.mouse_position = position;
+                    let source_window = self.handle.window_id();
+                    if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+                        // Kept on the main thread, as every drag's value is:
+                        // its platform side is the window's.
+                        #[allow(clippy::arc_with_non_send_sync)]
+                        let value = Arc::new(promised.clone());
+                        cx.active_drag = Some(AnyDrag {
+                            value,
+                            view: cx.new(|_| promised).into(),
                             cursor_offset: position,
                             cursor_style: None,
                             external_payload_source: None,
@@ -9835,6 +9859,95 @@ mod tests {
         })
         .unwrap();
         assert_eq!(dropped.get(), 1);
+    }
+
+    /// SKWIR: files another program will write are dropped as files are,
+    /// on the element that takes them, never on one that takes paths, and
+    /// asked for there, while the drop is dispatched.
+    #[gpui::test]
+    fn promised_files_drop_where_they_are_taken(cx: &mut TestAppContext) {
+        struct Written(Rc<RefCell<Vec<PathBuf>>>);
+
+        impl crate::PlatformPromise for Written {
+            fn write_into(
+                &self,
+                folder: PathBuf,
+                name_for: crate::NameFor,
+            ) -> crate::Task<crate::PromiseWritten> {
+                let path = name_for(&folder, std::ffi::OsStr::new("entry.txt"));
+                self.0.borrow_mut().push(path.clone());
+                crate::Task::ready(crate::PromiseWritten {
+                    written: vec![path],
+                    failed: Vec::new(),
+                })
+            }
+        }
+
+        struct DropView {
+            paths: Rc<Cell<usize>>,
+            promised: Rc<Cell<usize>>,
+        }
+
+        impl Render for DropView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let paths = self.paths.clone();
+                let promised = self.promised.clone();
+                div()
+                    .size_full()
+                    .child(
+                        div()
+                            .absolute()
+                            .size(px(20.))
+                            .on_drop(move |_: &ExternalPaths, _, _| paths.set(paths.get() + 1)),
+                    )
+                    .on_drop(move |files: &crate::PromisedFiles, _, _| {
+                        promised.set(promised.get() + 1);
+                        let crate::PromiseKeeper::Platform(promise) = files.keeper() else {
+                            panic!("written by the platform");
+                        };
+                        let _ = promise.write_into(
+                            PathBuf::from("/folder"),
+                            Arc::new(|folder, name| folder.join(name)),
+                        );
+                    })
+            }
+        }
+
+        let paths = Rc::new(Cell::new(0));
+        let promised = Rc::new(Cell::new(0));
+        let written = Rc::new(RefCell::new(Vec::new()));
+        let window: AnyWindowHandle = cx
+            .add_window({
+                let paths = paths.clone();
+                let promised = promised.clone();
+                move |_, _| DropView { paths, promised }
+            })
+            .into();
+        let files = crate::PromisedFiles::written_by(
+            [crate::SharedString::from("entry.txt")],
+            Rc::new(Written(written.clone())),
+        );
+        assert_eq!(files.names(), [crate::SharedString::from("entry.txt")]);
+        for at in [point(px(10.), px(10.)), point(px(60.), px(60.))] {
+            cx.update_window(window, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                window.dispatch_event(
+                    FileDropEvent::PromiseEntered {
+                        position: at,
+                        promised: files.clone(),
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                assert!(cx.has_active_drag_of::<crate::PromisedFiles>());
+                window.dispatch_event(FileDropEvent::Submit { position: at }.to_platform_input(), cx);
+                window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx);
+            })
+            .unwrap();
+        }
+        assert_eq!(paths.get(), 0, "an element taking paths takes none");
+        assert_eq!(promised.get(), 2, "the folder's background takes both");
+        assert_eq!(*written.borrow(), vec![PathBuf::from("/folder/entry.txt"); 2]);
     }
 
     #[gpui::test]

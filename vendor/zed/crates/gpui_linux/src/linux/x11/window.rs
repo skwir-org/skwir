@@ -50,6 +50,11 @@ x11rb::atom_manager! {
         XdndTypeList,
         XdndActionCopy,
         TextUriList: b"text/uri-list",
+        // SKWIR: what promises files rather than naming them (PromisedFiles):
+        // X11's direct save, and KDE's Ark.
+        XdndDirectSave0,
+        ArkDndService: b"application/x-kde-ark-dndextract-service",
+        ArkDndPath: b"application/x-kde-ark-dndextract-path",
         UTF8_STRING,
         TEXT,
         STRING,

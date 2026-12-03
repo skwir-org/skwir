@@ -101,6 +101,9 @@ RUNS = [
         # A frame larger than a texture, cut and drawn in pieces (0090).
         "assets::tests::a_frame_larger_than_a_texture",
         "window::tests::an_image_wider_than_a_texture",
+        # Files another program will write, dropped where they are taken
+        # (0093).
+        "window::tests::promised_files",
     ]),
     # All of them: the atlas (an upload to a removed texture), the context,
     # the renderer and the text system (a variable face's weights, 0045).
@@ -110,8 +113,9 @@ RUNS = [
     # The clipboard (0024), and the space bar with Shift (0039).
     # Shortcuts named on layouts whose letters are not Latin, the digit
     # row, the US positions (0076).
+    # What KDE's Ark drags, entered as promised files (0094).
     ("gpui_linux", [], ["clipboard", "the_space_bar_with_shift", "a_shortcut_is_named",
-                        "a_us_position_is"]),
+                        "a_us_position_is", "ark_s_drag_enters"]),
 ]
 
 

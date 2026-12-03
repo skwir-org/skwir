@@ -157,7 +157,83 @@ pub struct Xdnd {
     drag_type: u32,
     retrieved: bool,
     position: Point<Pixels>,
+    /// SKWIR: every type the source offers.
+    offered: Vec<u32>,
+    /// SKWIR: where KDE's Ark answers, read before its object's path.
+    ark_service: Option<String>,
+    /// SKWIR: the direct save the drag offers (X11's XDS), once entered.
+    direct_save: Option<Rc<DirectSaveAsk>>,
 }
+
+/// SKWIR: what a drop asks of a direct save (XDS): the name the source
+/// suggests, and, once the drop's handler asked for the file, where and how
+/// it is answered.
+#[derive(Default)]
+pub(crate) struct DirectSaveAsk {
+    name: String,
+    asked: RefCell<Option<DirectSaveAsked>>,
+}
+
+impl std::fmt::Debug for DirectSaveAsk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DirectSaveAsk")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// SKWIR: where the drop's handler asked a direct save's file to be
+/// written, and who is told what was.
+type DirectSaveAsked = (
+    PathBuf,
+    gpui::NameFor,
+    futures::channel::oneshot::Sender<gpui::PromiseWritten>,
+);
+
+/// SKWIR: a direct save waiting for its source to say it saved.
+struct DirectSaving {
+    /// Which of the client's saves it is: a timeout of an earlier one ends
+    /// nothing.
+    id: u64,
+    target: xproto::Window,
+    source: xproto::Window,
+    path: PathBuf,
+    done: futures::channel::oneshot::Sender<gpui::PromiseWritten>,
+}
+
+/// SKWIR: the direct save's side of `gpui::PromisedFiles`.
+struct DirectSavePromise {
+    ask: Rc<DirectSaveAsk>,
+    executor: gpui::ForegroundExecutor,
+}
+
+impl gpui::PlatformPromise for DirectSavePromise {
+    fn write_into(
+        &self,
+        folder: PathBuf,
+        name_for: gpui::NameFor,
+    ) -> gpui::Task<gpui::PromiseWritten> {
+        let mut asked = self.ask.asked.borrow_mut();
+        if asked.is_some() {
+            return gpui::Task::ready(gpui::PromiseWritten::failed(anyhow::anyhow!(
+                "the file was asked for already"
+            )));
+        }
+        let (done, answer) = futures::channel::oneshot::channel();
+        *asked = Some((folder, name_for, done));
+        self.executor.spawn(async move {
+            answer.await.unwrap_or_else(|_| {
+                gpui::PromiseWritten::failed(anyhow::anyhow!(
+                    "the drop ended before the file was saved"
+                ))
+            })
+        })
+    }
+}
+
+/// SKWIR: how long a direct save's source may take to save: it may ask its
+/// own question first (Engrampa, about a name taken there).
+const DIRECT_SAVE_PATIENCE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug)]
 struct PointerDeviceState {
@@ -182,6 +258,10 @@ struct ScrollAxisState {
 pub struct X11ClientState {
     /// A weak pointer to this state, for event-loop callbacks registered by its methods.
     this: X11ClientStatePtr,
+    /// SKWIR: the direct save dropped, waiting for its source to save.
+    direct_saving: Option<DirectSaving>,
+    /// SKWIR: the direct saves begun, which names each.
+    direct_saves: u64,
     pub(crate) loop_handle: LoopHandle<'static, ()>,
     /// Long-lived sources this client registered on the loop, removed when its
     /// [`X11Connection`] drops.
@@ -576,6 +656,8 @@ impl X11Connection {
                 clipboard_item: None,
                 clipboard_files: None,
                 xdnd_state: Xdnd::default(),
+                direct_saving: None,
+                direct_saves: 0,
             })
         })));
         // From here on, `Drop` removes whatever was registered if a later step fails.
@@ -916,6 +998,181 @@ impl X11Client {
         }
     }
 
+    /// SKWIR: the drop of a direct save (X11's XDS) dispatched: where its
+    /// handler asked for the file, its name is chosen there (off the main
+    /// thread: it reads the folder), written as a URI on the source's
+    /// window, and the source asked to save there; the drop is finished
+    /// once it answers. Where nothing asked, the drop is refused.
+    fn begin_direct_save(
+        &self,
+        ask: &DirectSaveAsk,
+        target: xproto::Window,
+        source: xproto::Window,
+    ) {
+        let Some((folder, name_for, done)) = ask.asked.borrow_mut().take() else {
+            let state = self.0.borrow();
+            xdnd_send_finished(&state.xcb_connection, &state.atoms, target, source, false);
+            return;
+        };
+        let name = ask.name.clone();
+        let (background, foreground) = {
+            let state = self.0.borrow();
+            let common = state.common.borrow();
+            (common.background_executor.clone(), common.foreground_executor.clone())
+        };
+        let named = background.spawn(async move { name_for(&folder, std::ffi::OsStr::new(&name)) });
+        let client = Rc::downgrade(&self.0);
+        foreground
+            .spawn(async move {
+                let path = named.await;
+                let Some(client) = client.upgrade() else {
+                    return;
+                };
+                let client = X11Client(client);
+                let Some(id) = client.ask_direct_save(target, source, path, done) else {
+                    return;
+                };
+                background.timer(DIRECT_SAVE_PATIENCE).await;
+                if client.0.borrow().direct_saving.as_ref().is_some_and(|s| s.id == id) {
+                    client.answer_direct_save(None);
+                }
+            })
+            .detach();
+    }
+
+    /// SKWIR: tell the direct save's source to save at `path`, and wait for
+    /// its answer: its id, or none where it cannot be asked.
+    fn ask_direct_save(
+        &self,
+        target: xproto::Window,
+        source: xproto::Window,
+        path: PathBuf,
+        done: futures::channel::oneshot::Sender<gpui::PromiseWritten>,
+    ) -> Option<u64> {
+        let mut state = self.0.borrow_mut();
+        let Ok(uri) = Url::from_file_path(&path) else {
+            done.send(gpui::PromiseWritten::failed(anyhow::anyhow!(
+                "{} names no file",
+                path.display()
+            )))
+            .ok();
+            xdnd_send_finished(&state.xcb_connection, &state.atoms, target, source, false);
+            return None;
+        };
+        // A save asked before and never answered is given up on.
+        if state.direct_saving.is_some() {
+            drop(state);
+            self.answer_direct_save(None);
+            state = self.0.borrow_mut();
+        }
+        let asked = check_reply(
+            || "Failed to set XdndDirectSave0",
+            state.xcb_connection.change_property8(
+                xproto::PropMode::REPLACE,
+                source,
+                state.atoms.XdndDirectSave0,
+                state.atoms.TEXT_PLAIN,
+                uri.as_str().as_bytes(),
+            ),
+        )
+        .and_then(|()| {
+            check_reply(
+                || "Failed to convert XdndDirectSave0",
+                state.xcb_connection.convert_selection(
+                    target,
+                    state.atoms.XdndSelection,
+                    state.atoms.XdndDirectSave0,
+                    state.atoms.XDND_DATA,
+                    x11rb::CURRENT_TIME,
+                ),
+            )
+        });
+        state.xcb_connection.flush().log_err();
+        if let Err(error) = asked {
+            done.send(gpui::PromiseWritten::failed(error)).ok();
+            xdnd_send_finished(&state.xcb_connection, &state.atoms, target, source, false);
+            return None;
+        }
+        state.direct_saves += 1;
+        let id = state.direct_saves;
+        state.direct_saving = Some(DirectSaving {
+            id,
+            target,
+            source,
+            path,
+            done,
+        });
+        Some(id)
+    }
+
+    /// SKWIR: the direct save's source answered (its selection's data, on
+    /// `requestor`'s `XDND_DATA`).
+    fn end_direct_save(&self, requestor: xproto::Window) {
+        let answer = {
+            let state = self.0.borrow();
+            get_reply(
+                || "Failed to get the direct save's answer",
+                state.xcb_connection.get_property(
+                    true,
+                    requestor,
+                    state.atoms.XDND_DATA,
+                    AtomEnum::ANY,
+                    0,
+                    16,
+                ),
+            )
+            .log_err()
+            .and_then(|reply| reply.value.first().copied())
+        };
+        self.answer_direct_save(answer);
+    }
+
+    /// SKWIR: the direct save waited for ends with its source's `answer`:
+    /// `S` saved, `F` failed (the target may write what the source sends;
+    /// Skwir does not, and says so by an empty name), `E` an error, none:
+    /// no answer in time. The drop is finished, taken if saved.
+    fn answer_direct_save(&self, answer: Option<u8>) {
+        let mut state = self.0.borrow_mut();
+        let Some(saving) = state.direct_saving.take() else {
+            return;
+        };
+        let saved = answer == Some(b'S');
+        let result = match answer {
+            Some(b'S') => Ok(saving.path),
+            Some(b'F') => {
+                check_reply(
+                    || "Failed to clear XdndDirectSave0",
+                    state.xcb_connection.change_property8(
+                        xproto::PropMode::REPLACE,
+                        saving.source,
+                        state.atoms.XdndDirectSave0,
+                        state.atoms.TEXT_PLAIN,
+                        b"",
+                    ),
+                )
+                .log_err();
+                Err(anyhow::anyhow!("the program it came from could not save it there"))
+            }
+            Some(b'E') => Err(anyhow::anyhow!("the program it came from failed to save it")),
+            _ => Err(anyhow::anyhow!("the program it came from did not say it saved it")),
+        };
+        let written = match result {
+            Ok(path) => gpui::PromiseWritten {
+                written: vec![path],
+                failed: Vec::new(),
+            },
+            Err(error) => gpui::PromiseWritten::failed(error),
+        };
+        saving.done.send(written).ok();
+        xdnd_send_finished(
+            &state.xcb_connection,
+            &state.atoms,
+            saving.target,
+            saving.source,
+            saved,
+        );
+    }
+
     pub(crate) fn get_window(&self, win: xproto::Window) -> Option<X11WindowStatePtr> {
         let state = self.0.borrow();
         state
@@ -972,20 +1229,21 @@ impl X11Client {
 
                 if event.type_ == state.atoms.XdndEnter {
                     state.xdnd_state.other_window = atom;
-                    if (arg1 & 0x1) == 0x1 {
-                        state.xdnd_state.drag_type = xdnd_get_supported_atom(
+                    // SKWIR: every type offered, for what promises files.
+                    let offered = if (arg1 & 0x1) == 0x1 {
+                        xdnd_type_list(
                             &state.xcb_connection,
                             &state.atoms,
                             state.xdnd_state.other_window,
-                        );
+                        )
                     } else {
-                        if let Some(atom) = [arg2, arg3, arg4]
+                        [arg2, arg3, arg4]
                             .into_iter()
-                            .find(|atom| xdnd_is_atom_supported(*atom, &state.atoms))
-                        {
-                            state.xdnd_state.drag_type = atom;
-                        }
-                    }
+                            .filter(|atom| *atom != 0)
+                            .collect()
+                    };
+                    state.xdnd_state.drag_type = xdnd_chosen_type(&offered, &state.atoms);
+                    state.xdnd_state.offered = offered;
                 } else if event.type_ == state.atoms.XdndLeave {
                     let position = state.xdnd_state.position;
                     drop(state);
@@ -1001,7 +1259,35 @@ impl X11Client {
                         state.xdnd_state.position =
                             Point::new(px(pos.win_x as f32), px(pos.win_y as f32));
                     }
-                    if !state.xdnd_state.retrieved {
+                    // SKWIR: a direct save names its file on the source's
+                    // window: the drag is promised files at once.
+                    let mut entered = None;
+                    if !state.xdnd_state.retrieved
+                        && state.xdnd_state.drag_type == state.atoms.XdndDirectSave0
+                    {
+                        state.xdnd_state.retrieved = true;
+                        if let Some(name) = direct_save_name(
+                            &state.xcb_connection,
+                            &state.atoms,
+                            state.xdnd_state.other_window,
+                        ) {
+                            let ask = Rc::new(DirectSaveAsk {
+                                name: name.clone(),
+                                asked: RefCell::default(),
+                            });
+                            state.xdnd_state.direct_save = Some(Rc::clone(&ask));
+                            let executor = state.common.borrow().foreground_executor.clone();
+                            entered = Some(FileDropEvent::PromiseEntered {
+                                position: state.xdnd_state.position,
+                                promised: gpui::PromisedFiles::written_by(
+                                    [gpui::SharedString::from(name)],
+                                    Rc::new(DirectSavePromise { ask, executor }),
+                                ),
+                            });
+                        }
+                    }
+                    // Ark's object is asked for once its name is read.
+                    if !state.xdnd_state.retrieved && state.xdnd_state.ark_service.is_none() {
                         check_reply(
                             || "Failed to convert selection for drag and drop",
                             state.xcb_connection.convert_selection(
@@ -1023,25 +1309,37 @@ impl X11Client {
                     );
                     let position = state.xdnd_state.position;
                     drop(state);
+                    if let Some(entered) = entered {
+                        window.handle_input(PlatformInput::FileDrop(entered));
+                    }
                     window
                         .handle_input(PlatformInput::FileDrop(FileDropEvent::Pending { position }));
                 } else if event.type_ == state.atoms.XdndDrop {
-                    xdnd_send_finished(
-                        &state.xcb_connection,
-                        &state.atoms,
-                        event.window,
-                        state.xdnd_state.other_window,
-                    );
+                    // SKWIR: a direct save is finished once its source saved,
+                    // or at once where the drop's handler asked for nothing.
+                    let direct_save = state.xdnd_state.direct_save.take();
+                    let source = state.xdnd_state.other_window;
+                    if direct_save.is_none() {
+                        xdnd_send_finished(&state.xcb_connection, &state.atoms, event.window, source, true);
+                    }
                     let position = state.xdnd_state.position;
                     drop(state);
                     window
                         .handle_input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
                     self.0.borrow_mut().xdnd_state = Xdnd::default();
+                    if let Some(ask) = direct_save {
+                        self.begin_direct_save(&ask, event.window, source);
+                    }
                 }
             }
             Event::SelectionNotify(event) => {
                 let window = self.get_window(event.requestor)?;
-                let state = self.0.borrow_mut();
+                // SKWIR: a direct save's source answering whether it saved.
+                if event.target == self.0.borrow().atoms.XdndDirectSave0 {
+                    self.end_direct_save(event.requestor);
+                    return Some(());
+                }
+                let mut state = self.0.borrow_mut();
                 let reply = get_reply(
                     || "Failed to get XDND_DATA",
                     state.xcb_connection.get_property(
@@ -1057,6 +1355,50 @@ impl X11Client {
                 let Some(reply) = reply else {
                     return Some(());
                 };
+                // SKWIR: KDE's Ark names where it answers, then its object:
+                // what is dragged is promised files, extracted where dropped.
+                if event.target == state.atoms.ArkDndService {
+                    let service = String::from_utf8_lossy(&reply.value)
+                        .trim_end_matches('\0')
+                        .trim()
+                        .to_owned();
+                    if !service.is_empty() {
+                        state.xdnd_state.ark_service = Some(service);
+                        check_reply(
+                            || "Failed to convert selection for drag and drop",
+                            state.xcb_connection.convert_selection(
+                                event.requestor,
+                                state.atoms.XdndSelection,
+                                state.atoms.ArkDndPath,
+                                state.atoms.XDND_DATA,
+                                event.time,
+                            ),
+                        )
+                        .log_err();
+                        state.xcb_connection.flush().log_err();
+                    }
+                    return Some(());
+                }
+                if event.target == state.atoms.ArkDndPath {
+                    let path = String::from_utf8_lossy(&reply.value)
+                        .trim_end_matches('\0')
+                        .trim()
+                        .to_owned();
+                    let Some(service) = state.xdnd_state.ark_service.clone() else {
+                        return Some(());
+                    };
+                    if path.is_empty() || state.xdnd_state.retrieved {
+                        return Some(());
+                    }
+                    state.xdnd_state.retrieved = true;
+                    let input = PlatformInput::FileDrop(FileDropEvent::PromiseEntered {
+                        position: state.xdnd_state.position,
+                        promised: gpui::PromisedFiles::ark(service, path),
+                    });
+                    drop(state);
+                    window.handle_input(input);
+                    return Some(());
+                }
                 if let Ok(file_list) = str::from_utf8(&reply.value) {
                     let paths: SmallVec<[_; 2]> = file_list
                         .lines()
@@ -1069,6 +1411,15 @@ impl X11Client {
                             }
                         })
                         .collect();
+                    // SKWIR: no file named (a link, a picture's address) where
+                    // the source offers a direct save: the drag is that.
+                    if paths.is_empty()
+                        && state.xdnd_state.drag_type != state.atoms.XdndDirectSave0
+                        && state.xdnd_state.offered.contains(&state.atoms.XdndDirectSave0)
+                    {
+                        state.xdnd_state.drag_type = state.atoms.XdndDirectSave0;
+                        return Some(());
+                    }
                     let input = PlatformInput::FileDrop(FileDropEvent::Entered {
                         position: state.xdnd_state.position,
                         paths: gpui::ExternalPaths(paths),
@@ -2497,11 +2848,13 @@ fn xdnd_is_atom_supported(atom: u32, atoms: &XcbAtoms) -> bool {
         || atom == atoms.TextUriList
 }
 
-fn xdnd_get_supported_atom(
+/// SKWIR: every type the source lists (`XdndTypeList`), where it offers
+/// more than three.
+fn xdnd_type_list(
     xcb_connection: &XCBConnection,
     supported_atoms: &XcbAtoms,
     target: xproto::Window,
-) -> u32 {
+) -> Vec<u32> {
     if let Some(reply) = get_reply(
         || "Failed to get XDnD supported atoms",
         xcb_connection.get_property(
@@ -2516,13 +2869,47 @@ fn xdnd_get_supported_atom(
     .log_with_level(Level::Warn)
         && let Some(atoms) = reply.value32()
     {
-        for atom in atoms {
-            if xdnd_is_atom_supported(atom, supported_atoms) {
-                return atom;
-            }
-        }
+        return atoms.collect();
     }
-    0
+    Vec::new()
+}
+
+/// SKWIR: the type a drag offering `offered` is read as: the files it names
+/// first; else what promises files (KDE's Ark, both its types; a direct
+/// save); else text, as gpui took it.
+fn xdnd_chosen_type(offered: &[u32], atoms: &XcbAtoms) -> u32 {
+    let offers = |atom: u32| offered.contains(&atom);
+    if offers(atoms.TextUriList) {
+        atoms.TextUriList
+    } else if offers(atoms.ArkDndService) && offers(atoms.ArkDndPath) {
+        atoms.ArkDndService
+    } else if offers(atoms.XdndDirectSave0) {
+        atoms.XdndDirectSave0
+    } else {
+        offered
+            .iter()
+            .copied()
+            .find(|atom| xdnd_is_atom_supported(*atom, atoms))
+            .unwrap_or(0)
+    }
+}
+
+/// SKWIR: the name a direct save's source suggests (`XdndDirectSave0` on
+/// its window, as text): a name alone, never a path.
+fn direct_save_name(
+    xcb_connection: &XCBConnection,
+    atoms: &XcbAtoms,
+    source: xproto::Window,
+) -> Option<String> {
+    let reply = get_reply(
+        || "Failed to get XdndDirectSave0",
+        xcb_connection.get_property(false, source, atoms.XdndDirectSave0, AtomEnum::ANY, 0, 1024),
+    )
+    .log_err()?;
+    let name = String::from_utf8_lossy(&reply.value)
+        .trim_end_matches('\0')
+        .to_owned();
+    (!name.is_empty() && !name.contains('/') && name != "." && name != "..").then_some(name)
 }
 
 fn xdnd_send_finished(
@@ -2530,12 +2917,19 @@ fn xdnd_send_finished(
     atoms: &XcbAtoms,
     source: xproto::Window,
     target: xproto::Window,
+    // SKWIR: whether the drop was taken (a direct save: its file saved).
+    accepted: bool,
 ) {
+    let (accepted, action) = if accepted {
+        (1, atoms.XdndActionCopy)
+    } else {
+        (0, 0)
+    };
     let message = ClientMessageEvent {
         format: 32,
         window: target,
         type_: atoms.XdndFinished,
-        data: ClientMessageData::from([source, 1, atoms.XdndActionCopy, 0, 0]),
+        data: ClientMessageData::from([source, accepted, action, 0, 0]),
         sequence: 0,
         response_type: xproto::CLIENT_MESSAGE_EVENT,
     };

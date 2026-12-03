@@ -1,7 +1,7 @@
 0090 image-pieces: an image larger than the atlas's largest texture is drawn in pieces (PlatformAtlas::max_texture_side, wgpu's the device's), each holding the pixel beside its own where another lies, clipped to its own on whole device pixels, uploaded only where it shows, dropped with all of them
 
 diff --git a/crates/gpui/src/assets.rs b/crates/gpui/src/assets.rs
-index c1d8dcef..54344d80 100644
+index c1d8dce..54344d8 100644
 --- a/crates/gpui/src/assets.rs
 +++ b/crates/gpui/src/assets.rs
 @@ -1,4 +1,4 @@
@@ -134,7 +134,7 @@ index c1d8dcef..54344d80 100644
 +    }
  }
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index 6ac9751c..203c124d 100644
+index 6ac9751..203c124 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
 @@ -1942,6 +1942,14 @@ pub trait PlatformAtlas {
@@ -161,7 +161,7 @@ index 6ac9751c..203c124d 100644
      }
  
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index a4399e86..b78cb6ca 100644
+index a4399e8..b78cb6c 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -5431,9 +5431,28 @@ impl Window {
@@ -425,7 +425,7 @@ index a4399e86..b78cb6ca 100644
      /// at, until its caller drops it; an SVG it never drew is no matter.
      #[crate::test]
 diff --git a/crates/gpui_apple/src/metal_atlas.rs b/crates/gpui_apple/src/metal_atlas.rs
-index 8bb14d60..552f20e4 100644
+index 8bb14d6..552f20e 100644
 --- a/crates/gpui_apple/src/metal_atlas.rs
 +++ b/crates/gpui_apple/src/metal_atlas.rs
 @@ -557,6 +557,7 @@ mod tests {
@@ -437,7 +437,7 @@ index 8bb14d60..552f20e4 100644
      }
  
 diff --git a/crates/gpui_platform/benches/atlas_upload.rs b/crates/gpui_platform/benches/atlas_upload.rs
-index d74300f5..17ac40e7 100644
+index d74300f..17ac40e 100644
 --- a/crates/gpui_platform/benches/atlas_upload.rs
 +++ b/crates/gpui_platform/benches/atlas_upload.rs
 @@ -189,6 +189,7 @@ fn make_entry(kind: AtlasTextureKind, dimensions: Size<DevicePixels>, index: usi
@@ -449,7 +449,7 @@ index d74300f5..17ac40e7 100644
          AtlasTextureKind::Subpixel => unreachable!(),
      };
 diff --git a/crates/gpui_wgpu/src/wgpu_atlas.rs b/crates/gpui_wgpu/src/wgpu_atlas.rs
-index b2a7bfeb..fddbd973 100644
+index b2a7bfe..fddbd97 100644
 --- a/crates/gpui_wgpu/src/wgpu_atlas.rs
 +++ b/crates/gpui_wgpu/src/wgpu_atlas.rs
 @@ -122,6 +122,10 @@ impl PlatformAtlas for WgpuAtlas {
@@ -487,3 +487,16 @@ index b2a7bfeb..fddbd973 100644
              })
          };
          let insert = |key: AtlasKey| {
+diff --git a/crates/gpui_windows/src/directx_atlas.rs b/crates/gpui_windows/src/directx_atlas.rs
+index 622c1cb..ee4fde7 100644
+--- a/crates/gpui_windows/src/directx_atlas.rs
++++ b/crates/gpui_windows/src/directx_atlas.rs
+@@ -376,6 +376,8 @@ mod tests {
+         AtlasKey::Image(RenderImageParams {
+             image_id: ImageId(image_id),
+             frame_index: 0,
++            // SKWIR: a frame drawn whole (0090).
++            piece: 0,
+         })
+     }
+ 

@@ -1,0 +1,854 @@
+0095 promised-files-macos: macOS: a drag offering file promises (NSFilePromiseReceiver) and no paths is promised files, the drop answered YES only where its handler asked for them; they are received on an operation queue of their own into a folder of the destination's volume (NSItemReplacementDirectory), then each moved into place at the name the application chooses, never replacing (renamex_np, RENAME_EXCL), what failed said apart
+
+diff --git a/crates/gpui_macos/Cargo.toml b/crates/gpui_macos/Cargo.toml
+index cf2f85f..46a60b9 100644
+--- a/crates/gpui_macos/Cargo.toml
++++ b/crates/gpui_macos/Cargo.toml
+@@ -42,11 +42,14 @@ image.workspace = true
+ itertools.workspace = true
+ log.workspace = true
+ objc2.workspace = true
+-objc2-app-kit = { workspace = true, features = ["objc2-uniform-type-identifiers"] }
++# SKWIR: files promised to a drop (NSFilePromiseReceiver), called in on an
++# operation queue of their own (NSOperation), in a folder on the volume they
++# are dropped on (NSFileManager, NSPathUtilities).
++objc2-app-kit = { workspace = true, features = ["objc2-uniform-type-identifiers", "NSFilePromiseReceiver"] }
+ objc2-core-graphics = { workspace = true, features = ["CGColor", "objc2"] }
+ objc2-core-media = { workspace = true, optional = true }
+ objc2-core-video = { workspace = true, features = ["CVHostTime"] }
+-objc2-foundation.workspace = true
++objc2-foundation = { workspace = true, features = ["NSFileManager", "NSOperation", "NSPathUtilities"] }
+ objc2-screen-capture-kit = { workspace = true, optional = true }
+ objc2-uniform-type-identifiers.workspace = true
+ objc2-user-notifications.workspace = true
+diff --git a/crates/gpui_macos/src/gpui_macos.rs b/crates/gpui_macos/src/gpui_macos.rs
+index 8732bad..a5e3fda 100644
+--- a/crates/gpui_macos/src/gpui_macos.rs
++++ b/crates/gpui_macos/src/gpui_macos.rs
+@@ -24,6 +24,8 @@ pub mod metal_renderer {
+ }
+ 
+ mod platform;
++// SKWIR: what is left to do once a drag's file promises are called in.
++mod promised_files;
+ mod window;
+ mod window_appearance;
+ 
+diff --git a/crates/gpui_macos/src/promised_files.rs b/crates/gpui_macos/src/promised_files.rs
+new file mode 100644
+index 0000000..ab304cc
+--- /dev/null
++++ b/crates/gpui_macos/src/promised_files.rs
+@@ -0,0 +1,449 @@
++//! SKWIR: what is left to do once a drag's file promises are called in: gathering what
++//! the source says of each file as it writes it, then moving each from the folder it was
++//! written in into the folder dropped on, at the name the application gives it, never
++//! over what is there. Nothing here asks `AppKit`, so its tests run on any system.
++
++use anyhow::{Context as _, anyhow};
++use futures::channel::oneshot;
++use std::{
++    ffi::OsStr,
++    fs, io, mem,
++    path::{Path, PathBuf},
++};
++
++/// What the source of files promised said of them: the files it wrote, in the folder it
++/// was asked to write them in, and why it wrote no others.
++#[derive(Debug, Default)]
++pub(crate) struct Received {
++    pub(crate) files: Vec<PathBuf>,
++    pub(crate) failed: Vec<anyhow::Error>,
++}
++
++/// The source's answers, one for each file as it is written or fails, which may come
++/// before or after the number awaited is known, on any thread. Sent once every one is
++/// in, or once `AppKit` lets go of the reader that takes them.
++pub(crate) struct PromiseAnswers {
++    expected: Option<usize>,
++    received: Received,
++    done: Option<oneshot::Sender<Received>>,
++}
++
++impl PromiseAnswers {
++    pub(crate) fn new(done: oneshot::Sender<Received>) -> Self {
++        Self {
++            expected: None,
++            received: Received::default(),
++            done: Some(done),
++        }
++    }
++
++    pub(crate) fn answer(&mut self, answer: anyhow::Result<PathBuf>) {
++        match answer {
++            Ok(file) => self.received.files.push(file),
++            Err(error) => self.received.failed.push(error),
++        }
++        self.finish_if_answered();
++    }
++
++    pub(crate) fn expect(&mut self, expected: usize) {
++        self.expected = Some(expected);
++        self.finish_if_answered();
++    }
++
++    fn answered(&self) -> usize {
++        self.received.files.len() + self.received.failed.len()
++    }
++
++    fn finish_if_answered(&mut self) {
++        if self
++            .expected
++            .is_some_and(|expected| self.answered() >= expected)
++        {
++            self.finish();
++        }
++    }
++
++    /// Sends what was answered, and one failure for the files never answered for.
++    fn finish(&mut self) {
++        let Some(done) = self.done.take() else {
++            return;
++        };
++        let answered = self.answered();
++        let unanswered = self.expected.unwrap_or(answered).saturating_sub(answered);
++        if unanswered > 0 {
++            self.received.failed.push(anyhow!(
++                "the source said nothing of {unanswered} of the files it promised"
++            ));
++        }
++        done.send(mem::take(&mut self.received)).ok();
++    }
++}
++
++impl Drop for PromiseAnswers {
++    // AppKit let go of the reader: what was not answered for by then never will be.
++    fn drop(&mut self) {
++        self.finish();
++    }
++}
++
++/// Moves each file `received` in `received_in` into `folder`, at the path `name_for`
++/// gives for its name, never over what is there, then removes `received_in` where
++/// nothing is left in it. A file that cannot be moved stays where it was received, which
++/// its failure names. Says what was placed, and why the rest was not.
++pub(crate) fn place(
++    received: Received,
++    received_in: &Path,
++    folder: &Path,
++    name_for: &dyn Fn(&Path, &OsStr) -> PathBuf,
++) -> (Vec<PathBuf>, Vec<anyhow::Error>) {
++    let Received { files, mut failed } = received;
++    let mut placed = Vec::with_capacity(files.len());
++    for file in files {
++        match move_into_place(&file, folder, name_for) {
++            Ok(path) => placed.push(path),
++            Err(error) => failed.push(error),
++        }
++    }
++    if let Err(error) = fs::remove_dir(received_in)
++        && error.kind() != io::ErrorKind::NotFound
++    {
++        failed.push(anyhow::Error::new(error).context(format!(
++            "what else the source wrote stays in {}",
++            received_in.display()
++        )));
++    }
++    (placed, failed)
++}
++
++/// How many times `name_for` is asked for a name that something takes before the file
++/// can be moved there.
++const NAMES_ASKED: usize = 8;
++
++fn move_into_place(
++    file: &Path,
++    folder: &Path,
++    name_for: &dyn Fn(&Path, &OsStr) -> PathBuf,
++) -> anyhow::Result<PathBuf> {
++    let name = file
++        .file_name()
++        .with_context(|| format!("{} has no name to be given in its folder", file.display()))?;
++    for _ in 0..NAMES_ASKED {
++        let path = name_for(folder, name);
++        match rename_exclusive(file, &path) {
++            Ok(()) => return Ok(path),
++            // Taken since it was given: another is asked for.
++            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
++            Err(error) => {
++                return Err(anyhow::Error::new(error).context(format!(
++                    "{} stays where it was written, not moved to {}",
++                    file.display(),
++                    path.display()
++                )));
++            }
++        }
++    }
++    Err(anyhow!(
++        "{} stays where it was written: each name given for it in {} was taken",
++        file.display(),
++        folder.display()
++    ))
++}
++
++/// Renames `from` to `to` where nothing is at `to`, failing as `AlreadyExists` where
++/// something is.
++fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
++    #[cfg(target_os = "macos")]
++    match rename_excl(from, to) {
++        // A file system that cannot rename so: the name is taken first.
++        Err(error) if error.raw_os_error() == Some(ENOTSUP) => {}
++        renamed => return renamed,
++    }
++    rename_into_taken(from, to)
++}
++
++/// `ENOTSUP` (`<sys/errno.h>`).
++#[cfg(target_os = "macos")]
++const ENOTSUP: i32 = 45;
++
++#[cfg(target_os = "macos")]
++fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
++    use std::{
++        ffi::{CString, c_char, c_int, c_uint},
++        os::unix::ffi::OsStrExt,
++    };
++
++    unsafe extern "C" {
++        fn renamex_np(from: *const c_char, to: *const c_char, flags: c_uint) -> c_int;
++    }
++    /// `RENAME_EXCL` (`<sys/stdio.h>`): `EEXIST` where `to` exists, never replaced.
++    const RENAME_EXCL: c_uint = 0x0000_0004;
++
++    let from = CString::new(from.as_os_str().as_bytes())?;
++    let to = CString::new(to.as_os_str().as_bytes())?;
++    // SAFETY: both are nul-terminated strings that outlive the call.
++    if unsafe { renamex_np(from.as_ptr(), to.as_ptr(), RENAME_EXCL) } == 0 {
++        Ok(())
++    } else {
++        Err(io::Error::last_os_error())
++    }
++}
++
++/// Takes the name `to` where nothing holds it, with an empty folder or file as `from` is
++/// one, then renames `from` over it: what is replaced is only what was made here a
++/// moment before.
++fn rename_into_taken(from: &Path, to: &Path) -> io::Result<()> {
++    let is_dir = fs::symlink_metadata(from)?.is_dir();
++    if is_dir {
++        fs::create_dir(to)?;
++    } else {
++        fs::OpenOptions::new()
++            .write(true)
++            .create_new(true)
++            .open(to)?;
++    }
++    fs::rename(from, to).inspect_err(|_| {
++        // The name is given back, where it still holds what was made for it.
++        let made = fs::symlink_metadata(to);
++        if is_dir {
++            fs::remove_dir(to).ok();
++        } else if made.is_ok_and(|made| made.is_file() && made.len() == 0) {
++            fs::remove_file(to).ok();
++        }
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use futures::executor::block_on;
++    use std::{
++        sync::{
++            Arc,
++            atomic::{AtomicUsize, Ordering},
++        },
++        thread,
++    };
++
++    fn answers() -> (PromiseAnswers, oneshot::Receiver<Received>) {
++        let (done, answered) = oneshot::channel();
++        (PromiseAnswers::new(done), answered)
++    }
++
++    fn messages(failed: &[anyhow::Error]) -> Vec<String> {
++        failed.iter().map(|error| format!("{error:#}")).collect()
++    }
++
++    #[test]
++    fn answers_before_the_count_is_known() {
++        let (mut answers, answered) = answers();
++        answers.answer(Ok("/r/a".into()));
++        answers.answer(Ok("/r/b".into()));
++        answers.expect(2);
++        let received = block_on(answered).unwrap();
++        assert_eq!(received.files, [PathBuf::from("/r/a"), "/r/b".into()]);
++        assert!(received.failed.is_empty());
++        drop(answers);
++    }
++
++    #[test]
++    fn answers_from_threads_after_the_count() {
++        let (mut answers, answered) = answers();
++        answers.expect(3);
++        let answers = Arc::new(parking_lot::Mutex::new(answers));
++        let threads: Vec<_> = (0..4)
++            .map(|i| {
++                let answers = answers.clone();
++                thread::spawn(move || answers.lock().answer(Ok(format!("/r/{i}").into())))
++            })
++            .collect();
++        for thread in threads {
++            thread.join().unwrap();
++        }
++        // A fourth answer, after the third, is no one's.
++        assert_eq!(block_on(answered).unwrap().files.len(), 3);
++    }
++
++    #[test]
++    fn a_failure_is_kept_beside_what_was_written() {
++        let (mut answers, answered) = answers();
++        answers.expect(2);
++        answers.answer(Ok("/r/a".into()));
++        answers.answer(Err(anyhow!("the operation could not be completed")));
++        let received = block_on(answered).unwrap();
++        assert_eq!(received.files, [PathBuf::from("/r/a")]);
++        assert_eq!(
++            messages(&received.failed),
++            ["the operation could not be completed"]
++        );
++    }
++
++    #[test]
++    fn the_reader_let_go_of_says_what_was_never_answered() {
++        let (mut answers, answered) = answers();
++        answers.expect(3);
++        answers.answer(Ok("/r/a".into()));
++        drop(answers);
++        let received = block_on(answered).unwrap();
++        assert_eq!(received.files, [PathBuf::from("/r/a")]);
++        assert_eq!(
++            messages(&received.failed),
++            ["the source said nothing of 2 of the files it promised"]
++        );
++    }
++
++    /// A folder of its own under the system's temporary folder, removed when dropped.
++    struct Scratch(PathBuf);
++
++    impl Scratch {
++        fn new() -> Self {
++            static COUNT: AtomicUsize = AtomicUsize::new(0);
++            let path = std::env::temp_dir().join(format!(
++                "gpui-promised-files-{}-{}",
++                std::process::id(),
++                COUNT.fetch_add(1, Ordering::Relaxed)
++            ));
++            fs::create_dir_all(path.join("received")).unwrap();
++            fs::create_dir_all(path.join("folder")).unwrap();
++            Self(path)
++        }
++
++        fn received(&self) -> PathBuf {
++            self.0.join("received")
++        }
++
++        fn folder(&self) -> PathBuf {
++            self.0.join("folder")
++        }
++    }
++
++    impl Drop for Scratch {
++        fn drop(&mut self) {
++            fs::remove_dir_all(&self.0).ok();
++        }
++    }
++
++    /// The application's rule for a name taken: "name 2", "name 3"… where nothing is.
++    fn copy_name(folder: &Path, name: &OsStr) -> PathBuf {
++        let path = folder.join(name);
++        if fs::symlink_metadata(&path).is_err() {
++            return path;
++        }
++        (2..100)
++            .map(|n| folder.join(format!("{} {n}", name.to_string_lossy())))
++            .find(|path| fs::symlink_metadata(path).is_err())
++            .unwrap()
++    }
++
++    #[test]
++    fn files_and_folders_are_placed_never_over_what_is_there() {
++        let scratch = Scratch::new();
++        let (received, folder) = (scratch.received(), scratch.folder());
++        fs::write(received.join("letter.eml"), "new").unwrap();
++        fs::create_dir(received.join("album")).unwrap();
++        fs::write(received.join("album/picture.jpg"), "picture").unwrap();
++        fs::write(folder.join("letter.eml"), "kept").unwrap();
++        fs::create_dir(folder.join("album")).unwrap();
++
++        let (placed, failed) = place(
++            Received {
++                files: vec![received.join("letter.eml"), received.join("album")],
++                failed: vec![anyhow!("a third was not written")],
++            },
++            &received,
++            &folder,
++            &copy_name,
++        );
++
++        assert_eq!(
++            placed,
++            [folder.join("letter.eml 2"), folder.join("album 2")]
++        );
++        assert_eq!(messages(&failed), ["a third was not written"]);
++        assert_eq!(
++            fs::read_to_string(folder.join("letter.eml")).unwrap(),
++            "kept"
++        );
++        assert_eq!(
++            fs::read_to_string(folder.join("letter.eml 2")).unwrap(),
++            "new"
++        );
++        assert_eq!(fs::read_dir(folder.join("album")).unwrap().count(), 0);
++        assert_eq!(
++            fs::read_to_string(folder.join("album 2/picture.jpg")).unwrap(),
++            "picture"
++        );
++        assert!(!received.exists(), "the folder received in is removed");
++    }
++
++    #[test]
++    fn a_name_always_taken_leaves_the_file_where_it_was_received() {
++        let scratch = Scratch::new();
++        let (received, folder) = (scratch.received(), scratch.folder());
++        fs::write(received.join("letter.eml"), "new").unwrap();
++        fs::write(folder.join("letter.eml"), "kept").unwrap();
++        let asked = AtomicUsize::new(0);
++        // A rule that gives a name something takes each time.
++        let taken = |folder: &Path, name: &OsStr| {
++            asked.fetch_add(1, Ordering::Relaxed);
++            folder.join(name)
++        };
++
++        let (placed, failed) = place(
++            Received {
++                files: vec![received.join("letter.eml")],
++                failed: Vec::new(),
++            },
++            &received,
++            &folder,
++            &taken,
++        );
++
++        assert_eq!(placed, Vec::<PathBuf>::new());
++        assert_eq!(asked.load(Ordering::Relaxed), NAMES_ASKED);
++        let failed = messages(&failed);
++        assert_eq!(failed.len(), 2);
++        assert!(failed[0].contains(&received.join("letter.eml").display().to_string()));
++        assert!(failed[1].starts_with(&format!(
++            "what else the source wrote stays in {}",
++            received.display()
++        )));
++        assert_eq!(
++            fs::read_to_string(folder.join("letter.eml")).unwrap(),
++            "kept"
++        );
++        assert_eq!(
++            fs::read_to_string(received.join("letter.eml")).unwrap(),
++            "new"
++        );
++    }
++
++    #[test]
++    fn a_move_that_fails_gives_its_name_back() {
++        let scratch = Scratch::new();
++        let (received, folder) = (scratch.received(), scratch.folder());
++        fs::create_dir(received.join("album")).unwrap();
++        fs::write(received.join("album/picture.jpg"), "picture").unwrap();
++        // Into itself: no rename can do that.
++        let inside = received.join("album");
++        let (placed, failed) = place(
++            Received {
++                files: vec![received.join("album")],
++                failed: Vec::new(),
++            },
++            &received,
++            &folder,
++            &|_: &Path, name: &OsStr| inside.join(name),
++        );
++        assert_eq!(placed, Vec::<PathBuf>::new());
++        assert!(messages(&failed)[0].starts_with(&format!(
++            "{} stays where it was written, not moved to {}",
++            received.join("album").display(),
++            received.join("album/album").display()
++        )));
++        assert!(
++            !received.join("album/album").exists(),
++            "the name is given back"
++        );
++        assert!(received.join("album/picture.jpg").exists());
++    }
++}
+diff --git a/crates/gpui_macos/src/window.rs b/crates/gpui_macos/src/window.rs
+index a87a554..31e9509 100644
+--- a/crates/gpui_macos/src/window.rs
++++ b/crates/gpui_macos/src/window.rs
+@@ -1,20 +1,24 @@
+ use crate::{
+     BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
+-    TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
++    TISGetInputSourceProperty, WindowFrameSource,
++    events::platform_input_from_native,
+     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
+-    ns_string, renderer,
++    ns_string,
++    promised_files::{PromiseAnswers, Received, place},
++    renderer,
+ };
+-use anyhow::Result;
++use anyhow::{Context as _, Result, anyhow};
+ use block2::RcBlock;
+ use dispatch2::DispatchQueue;
+ use gpui::{
+     AnyWindowHandle, BackgroundExecutor, Bounds, Capslock, CursorStyle, ExternalDragPayload,
+     ExternalPaths, FileDropEvent, ForegroundExecutor, FrameRequestSource, KeyDownEvent, Keystroke,
+     Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+-    Pixels, PlatformAtlas, PlatformDisplay, PlatformFrameSignal, PlatformInput,
+-    PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel, RequestFrameOptions,
+-    SharedString, Size, SystemWindowTab, WindowAppearance, WindowBackgroundAppearance,
+-    WindowBounds, WindowControlArea, WindowKind, WindowParams, WindowVisibility, point, px, size,
++    NameFor, Pixels, PlatformAtlas, PlatformDisplay, PlatformFrameSignal, PlatformInput,
++    PlatformInputHandler, PlatformPromise, PlatformWindow, Point, PromiseWritten, PromisedFiles,
++    PromptButton, PromptLevel, RequestFrameOptions, SharedString, Size, SystemWindowTab, Task,
++    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowKind,
++    WindowParams, WindowVisibility, point, px, size,
+ };
+ #[cfg(any(test, feature = "test-support"))]
+ use image::RgbaImage;
+@@ -41,16 +45,17 @@ use objc2_app_kit::{
+     NSAlert, NSAlertStyle, NSAppearance, NSAutoresizingMaskOptions, NSBackingStoreType, NSBeep,
+     NSButton, NSColor, NSDragOperation, NSDraggingContext, NSDraggingImageComponent,
+     NSDraggingImageComponentIconKey, NSDraggingItem, NSEventModifierFlags, NSEventType,
+-    NSPasteboardWriting, NSRequestUserAttentionType, NSScreen, NSTrackingArea,
+-    NSTrackingAreaOptions, NSView, NSViewLayerContentsRedrawPolicy, NSVisualEffectBlendingMode,
+-    NSVisualEffectMaterial, NSVisualEffectState, NSWindow, NSWindowAnimationBehavior,
+-    NSWindowButton, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowOrderingMode,
+-    NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
++    NSFilePromiseReceiver, NSPasteboard, NSPasteboardWriting, NSRequestUserAttentionType, NSScreen,
++    NSTrackingArea, NSTrackingAreaOptions, NSView, NSViewLayerContentsRedrawPolicy,
++    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSWindow,
++    NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior, NSWindowOcclusionState,
++    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
+ };
+ use objc2_core_graphics::CGColor;
+ use objc2_foundation::{
+-    NSArray, NSInteger, NSNotFound, NSOperatingSystemVersion, NSPoint, NSProcessInfo, NSRect,
+-    NSSize, NSString, NSUInteger, NSURL,
++    NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound, NSOperatingSystemVersion,
++    NSOperationQueue, NSPoint, NSProcessInfo, NSRect, NSSearchPathDirectory,
++    NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
+ };
+ use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeFolder};
+ use parking_lot::Mutex;
+@@ -62,7 +67,7 @@ use std::{
+     mem,
+     ops::Range,
+     os::unix::ffi::OsStrExt,
+-    path::PathBuf,
++    path::{Path, PathBuf},
+     ptr::{self, NonNull},
+     rc::Rc,
+     sync::{
+@@ -674,6 +679,9 @@ struct MacWindowState {
+     keystroke_for_do_command: Option<Keystroke>,
+     do_command_handled: Option<bool>,
+     external_files_dragged: bool,
++    // SKWIR: the files promised by the drag over the window, called in while its drop is
++    // dispatched.
++    drag_promise: Option<Rc<MacFilePromise>>,
+     // Whether the next left-mouse click is also the focusing click.
+     first_mouse: bool,
+     // When true, the whole content view is reported as app-owned titlebar content via
+@@ -1047,15 +1055,15 @@ impl MacWindow {
+                 screen: target_screen.as_deref()
+             ];
+             assert!(!native_window.is_null());
++            // SKWIR: and the files a drag promises (NSFilePromiseReceiver), which its
++            // source writes where they are dropped.
+             #[expect(
+                 deprecated,
+                 reason = "File-drop decoding expects a property-list array of paths; replacing NSFilenamesPboardType requires migrating both registration and decoding to file URLs"
+             )]
+-            let () = msg_send![
+-                native_window,
+-                registerForDraggedTypes:
+-                    &*NSArray::from_slice(&[NSFilenamesPboardType])
+-            ];
++            let dragged_types = NSFilePromiseReceiver::readableDraggedTypes()
++                .arrayByAddingObject(NSFilenamesPboardType);
++            let () = msg_send![native_window, registerForDraggedTypes: &*dragged_types];
+             let () = msg_send![
+                 native_window,
+                 setReleasedWhenClosed: Bool::NO
+@@ -1106,6 +1114,7 @@ impl MacWindow {
+                 keystroke_for_do_command: None,
+                 do_command_handled: None,
+                 external_files_dragged: false,
++                drag_promise: None,
+                 first_mouse: false,
+                 app_owns_titlebar_drag,
+                 fullscreen_restore_bounds: Bounds::default(),
+@@ -3686,7 +3695,23 @@ extern "C" fn dragging_entered(
+     let window_state = unsafe { get_window_state(this) };
+     let position = drag_event_position(&window_state, dragging_info);
+     let paths = external_paths_from_event(dragging_info);
+-    if let Some(event) = paths.map(|paths| FileDropEvent::Entered { position, paths })
++    // SKWIR: files promised (Mail's attachments, Photos) are taken where the drag
++    // carries no paths: paths win where it carries both.
++    let promise = paths
++        .as_ref()
++        .is_none_or(|paths| paths.paths().is_empty())
++        .then(|| MacFilePromise::from_event(&window_state, dragging_info))
++        .flatten();
++    window_state.lock().drag_promise.clone_from(&promise);
++    let event = match promise {
++        // Their names are said only once they are called in.
++        Some(promise) => Some(FileDropEvent::PromiseEntered {
++            position,
++            promised: PromisedFiles::written_by([], promise),
++        }),
++        None => paths.map(|paths| FileDropEvent::Entered { position, paths }),
++    };
++    if let Some(event) = event
+         && send_file_drop_event(window_state, event)
+     {
+         if is_source_window {
+@@ -3728,7 +3753,23 @@ extern "C" fn perform_drag_operation(
+ ) -> Bool {
+     let window_state = unsafe { get_window_state(this) };
+     let position = drag_event_position(&window_state, dragging_info);
+-    send_file_drop_event(window_state, FileDropEvent::Submit { position }).to_objc()
++    // SKWIR: files promised are taken where the drop's handler calls them in, while
++    // the drop is dispatched; where none did, no element took them, and the source
++    // is told so.
++    let promise = window_state.lock().drag_promise.clone();
++    let Some(promise) = promise else {
++        return send_file_drop_event(window_state, FileDropEvent::Submit { position }).to_objc();
++    };
++    promise.dropping.set(true);
++    send_file_drop_event(window_state.clone(), FileDropEvent::Submit { position });
++    promise.dropping.set(false);
++    if promise.called_in.get() {
++        return Bool::YES;
++    }
++    // AppKit sends no `concludeDragOperation:` after a drop refused: the drag has
++    // left the window all the same.
++    send_file_drop_event(window_state, FileDropEvent::Exited);
++    Bool::NO
+ }
+ 
+ fn external_paths_from_event(dragging_info: *mut AnyObject) -> Option<ExternalPaths> {
+@@ -3754,6 +3795,184 @@ fn external_paths_from_event(dragging_info: *mut AnyObject) -> Option<ExternalPa
+     Some(ExternalPaths(paths))
+ }
+ 
++/// SKWIR: the files a drag promises (an `NSFilePromiseProvider`'s: Mail's attachments,
++/// Photos' pictures; or a legacy promise), which its source writes where they are dropped
++/// once they are called in.
++struct MacFilePromise {
++    receivers: Vec<Retained<NSFilePromiseReceiver>>,
++    executor: ForegroundExecutor,
++    background: BackgroundExecutor,
++    /// While `performDragOperation:` dispatches the drop: the only time they may be
++    /// called in.
++    dropping: Cell<bool>,
++    /// Whether they were, which takes the drop.
++    called_in: Cell<bool>,
++}
++
++impl MacFilePromise {
++    /// The promise of the drag `dragging_info` tells of, where it carries any.
++    fn from_event(
++        window_state: &Mutex<MacWindowState>,
++        dragging_info: *mut AnyObject,
++    ) -> Option<Rc<Self>> {
++        // SAFETY: `dragging_info` is the `NSDraggingInfo` AppKit passes for this call, whose
++        // pasteboard is an `NSPasteboard`; reading it asks for no class but
++        // `NSFilePromiseReceiver`, an `NSPasteboardReading` class.
++        let receivers: Vec<_> = unsafe {
++            let pasteboard: Option<Retained<NSPasteboard>> =
++                msg_send![dragging_info, draggingPasteboard];
++            let classes = NSArray::from_slice(&[class!(NSFilePromiseReceiver)]);
++            pasteboard?
++                .readObjectsForClasses_options(&classes, None)?
++                .iter()
++                .filter_map(|object| object.downcast::<NSFilePromiseReceiver>().ok())
++                .collect()
++        };
++        if receivers.is_empty() {
++            return None;
++        }
++        let (executor, background) = {
++            let lock = window_state.lock();
++            (
++                lock.foreground_executor.clone(),
++                lock.background_executor.clone(),
++            )
++        };
++        Some(Rc::new(Self {
++            receivers,
++            executor,
++            background,
++            dropping: Cell::new(false),
++            called_in: Cell::new(false),
++        }))
++    }
++}
++
++impl PlatformPromise for MacFilePromise {
++    // The source names the files it writes (`filePromiseProvider:fileNameForType:`), and
++    // AppKit says where each is written in the folder it is given: they are written in a
++    // folder of their own on the volume of `folder` (AppKit's for items being replaced),
++    // then each is moved into `folder` at the path `name_for` gives for its name, never
++    // over what is there.
++    fn write_into(&self, folder: PathBuf, name_for: NameFor) -> Task<PromiseWritten> {
++        if !self.dropping.get() {
++            return Task::ready(PromiseWritten::failed(anyhow!(
++                "files promised are called in only while their drop is dispatched"
++            )));
++        }
++        if self.called_in.get() {
++            return Task::ready(PromiseWritten::failed(anyhow!(
++                "files promised are called in once"
++            )));
++        }
++        let received_in = match received_in_beside(&folder) {
++            Ok(received_in) => received_in,
++            Err(error) => return Task::ready(PromiseWritten::failed(error)),
++        };
++        let received_in_path = received_in
++            .path()
++            .map(|path| PathBuf::from(path.to_string()));
++        let Some(received_in_path) = received_in_path else {
++            return Task::ready(PromiseWritten::failed(anyhow!(
++                "the folder to receive files promised in has no path"
++            )));
++        };
++        self.called_in.set(true);
++
++        // The reader is called once a file is written, or failed, on a queue of its own,
++        // off the main thread.
++        let queue = NSOperationQueue::new();
++        let (done, answered) = oneshot::channel();
++        let answers = Arc::new(Mutex::new(PromiseAnswers::new(done)));
++        let reader = RcBlock::new({
++            let answers = answers.clone();
++            move |url: NonNull<NSURL>, error: *mut NSError| {
++                // SAFETY: AppKit passes a valid URL for the call, and a valid error where it
++                // passes one, in which case the URL is to be ignored.
++                let answer = match unsafe { error.as_ref() } {
++                    Some(error) => Err(anyhow!(
++                        "a file promised was not written: {}",
++                        error.localizedDescription()
++                    )),
++                    None => unsafe { url.as_ref() }
++                        .path()
++                        .map(|path| PathBuf::from(path.to_string()))
++                        .ok_or_else(|| anyhow!("a file promised was written at no path")),
++                };
++                answers.lock().answer(answer);
++            }
++        });
++        let options = NSDictionary::new();
++        let mut expected = 0;
++        for receiver in &self.receivers {
++            // SAFETY: AppKit ignores the options, an empty dictionary, and calls the reader
++            // on `queue`, a queue of this promise's own.
++            unsafe {
++                receiver.receivePromisedFilesAtDestination_options_operationQueue_reader(
++                    &received_in,
++                    &options,
++                    &queue,
++                    &reader,
++                );
++            }
++            // The reader is called once for each name the source gave as the files were
++            // called in; a legacy source may give none, and its types are counted instead
++            // (one at least, which may name several files).
++            expected += match receiver.fileNames().count() {
++                0 => receiver.fileTypes().count().max(1),
++                names => names,
++            };
++        }
++        drop(reader);
++        answers.lock().expect(expected);
++        drop(answers);
++
++        let receivers = self.receivers.clone();
++        let background = self.background.clone();
++        self.executor.spawn(async move {
++            let received = answered.await.unwrap_or_else(|_| Received {
++                files: Vec::new(),
++                failed: vec![anyhow!("the source of the files promised said nothing")],
++            });
++            // Kept until every file was answered for.
++            drop((queue, receivers));
++            let (written, failed) = background
++                .spawn(async move { place(received, &received_in_path, &folder, &*name_for) })
++                .await;
++            PromiseWritten { written, failed }
++        })
++    }
++}
++
++/// SKWIR: a new folder on the volume of `folder`, for what is written there before it is
++/// moved into `folder`.
++fn received_in_beside(folder: &Path) -> Result<Retained<NSURL>> {
++    let folder_bytes = CString::new(folder.as_os_str().as_bytes())
++        .with_context(|| format!("{} holds a nul byte", folder.display()))?;
++    // SAFETY: `folder_bytes` is a nul-terminated string that outlives the call.
++    let folder_url = unsafe {
++        NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(
++            NonNull::new_unchecked(folder_bytes.as_ptr().cast_mut()),
++            true,
++            None,
++        )
++    };
++    NSFileManager::defaultManager()
++        .URLForDirectory_inDomain_appropriateForURL_create_error(
++            NSSearchPathDirectory::ItemReplacementDirectory,
++            NSSearchPathDomainMask::UserDomainMask,
++            Some(&folder_url),
++            true,
++        )
++        .map_err(|error| {
++            anyhow!(
++                "no folder to receive files promised in beside {}: {}",
++                folder.display(),
++                error.localizedDescription()
++            )
++        })
++}
++
+ extern "C" fn conclude_drag_operation(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+     let window_state = unsafe { get_window_state(this) };
+     send_file_drop_event(window_state, FileDropEvent::Exited);
+@@ -3846,12 +4065,17 @@ fn send_file_drop_event(
+     file_drop_event: FileDropEvent,
+ ) -> bool {
+     let external_files_dragged = match file_drop_event {
+-        FileDropEvent::Entered { .. } => Some(true),
++        // SKWIR: files promised are dragged as files are.
++        FileDropEvent::Entered { .. } | FileDropEvent::PromiseEntered { .. } => Some(true),
+         FileDropEvent::Exited | FileDropEvent::Ended => Some(false),
+         _ => None,
+     };
+ 
+     let mut lock = window_state.lock();
++    // SKWIR: a drag gone holds no promise left to call in.
++    if external_files_dragged == Some(false) {
++        lock.drag_promise = None;
++    }
+     if let Some(mut callback) = lock.event_callback.take() {
+         drop(lock);
+         callback(PlatformInput::FileDrop(file_drop_event));

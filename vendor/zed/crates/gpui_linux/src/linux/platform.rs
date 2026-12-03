@@ -1369,6 +1369,15 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// SKWIR: what KDE's Ark drags out of an archive carries no files, only
+/// where Ark answers on the session bus and the object there that extracts
+/// (`gpui::PromisedFiles::ark`): Dolphin's drop asks it to extract there.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) const ARK_SERVICE_MIME_TYPE: &str = "application/x-kde-ark-dndextract-service";
+/// SKWIR: see [`ARK_SERVICE_MIME_TYPE`].
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) const ARK_PATH_MIME_TYPE: &str = "application/x-kde-ark-dndextract-path";
+
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) fn read_fd_with_timeout(
     mut fd: filedescriptor::FileDescriptor,

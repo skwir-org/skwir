@@ -1,0 +1,317 @@
+0093 promised-files: files another program writes where they are dropped (PromisedFiles, FileDropEvent::PromiseEntered): KDE's Ark's address, for the application to ask, or the platform's promise (X11's direct save, macOS's file promises, Windows' virtual files), asked for once, from the drop's handler, while it is dispatched; dragged and dropped as ExternalPaths are
+
+diff --git a/crates/gpui/src/interactive.rs b/crates/gpui/src/interactive.rs
+index 396e13d..f2ec036 100644
+--- a/crates/gpui/src/interactive.rs
++++ b/crates/gpui/src/interactive.rs
+@@ -1,9 +1,18 @@
+ use crate::{
+     BackGestureEvent, Bounds, Capslock, Context, Empty, IntoElement, Keystroke, LongPressEvent,
+-    Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
++    Modifiers, Pixels, Point, Render, SharedString, Task, TouchDragEvent, Window, point,
++    seal::Sealed,
+ };
+ use smallvec::SmallVec;
+-use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf, sync::Arc};
++use std::{
++    any::Any,
++    ffi::OsStr,
++    fmt::Debug,
++    ops::Deref,
++    path::{Path, PathBuf},
++    rc::Rc,
++    sync::Arc,
++};
+ 
+ /// An event from a platform input source.
+ pub trait InputEvent: Sealed + 'static {
+@@ -804,6 +813,136 @@ impl Render for ExternalPaths {
+     }
+ }
+ 
++/// SKWIR: files another program offers to write where they are dropped,
++/// which exist nowhere yet: what an archive manager drags out of an
++/// archive (KDE's Ark; a source of X11's direct save protocol, XDS), a
++/// macOS file promise (Mail's attachments, Photos), a Windows virtual file
++/// (an Outlook attachment, a file of a zip folder). An element takes them
++/// as it takes [`ExternalPaths`], by `on_drop`, and asks for them there,
++/// while the drop is dispatched: the source lets go of them once it ends.
++#[derive(Clone)]
++pub struct PromisedFiles {
++    names: SmallVec<[SharedString; 2]>,
++    keeper: PromiseKeeper,
++}
++
++/// Who writes the files of a [`PromisedFiles`].
++#[derive(Clone)]
++pub enum PromiseKeeper {
++    /// KDE's Ark, at this D-Bus name and object path (Linux): the
++    /// application asks it, as Dolphin does, to extract what is selected in
++    /// it into a folder (`org.kde.ark.DndExtract.extractSelectedFilesTo`,
++    /// the folder's path as its one argument), and Ark writes them in its
++    /// own time, saying nothing once done. gpui speaks no D-Bus for it.
++    Ark {
++        /// The bus name of the Ark that offers them.
++        service: SharedString,
++        /// The object there that extracts them.
++        path: SharedString,
++    },
++    /// The platform writes them, as its protocol asks
++    /// ([`PromisedFiles::write_into`]).
++    Platform(Rc<dyn PlatformPromise>),
++}
++
++/// The path a name the source asks for is written at in a folder: one that
++/// nothing holds there, by the application's rule for a name taken (a
++/// copy's). Called on a background thread, as the files are written.
++pub type NameFor = Arc<dyn Fn(&Path, &OsStr) -> PathBuf + Send + Sync>;
++
++/// What a [`PlatformPromise`] wrote where it was dropped.
++#[derive(Debug, Default)]
++pub struct PromiseWritten {
++    /// What was written, in the folder dropped on: each top-level file or
++    /// folder at the path it was written at (a direct save's, the path its
++    /// source was asked to save at, which it may not keep).
++    pub written: Vec<PathBuf>,
++    /// Why what else was promised was not written, each failure its own:
++    /// empty where all of it was.
++    pub failed: Vec<anyhow::Error>,
++}
++
++impl PromiseWritten {
++    /// Nothing written, for `error`.
++    pub fn failed(error: anyhow::Error) -> Self {
++        Self {
++            written: Vec::new(),
++            failed: vec![error],
++        }
++    }
++}
++
++/// A platform's side of [`PromisedFiles`]: the protocol that has the source
++/// write them.
++pub trait PlatformPromise {
++    /// Has the files written into `folder`, each top-level name placed
++    /// where `name_for` says, never over what is there (where the source
++    /// names its own, it writes elsewhere first and is moved into place).
++    /// Called at most once, while the drop is dispatched; the platform
++    /// refuses the drop where it is not. Resolves once every file promised
++    /// is written or has failed: what was written, and why the rest was
++    /// not.
++    fn write_into(&self, folder: PathBuf, name_for: NameFor) -> Task<PromiseWritten>;
++}
++
++impl PromisedFiles {
++    /// Files KDE's Ark will extract where they are dropped
++    /// ([`PromiseKeeper::Ark`]).
++    pub fn ark(service: impl Into<SharedString>, path: impl Into<SharedString>) -> Self {
++        Self {
++            names: SmallVec::new(),
++            keeper: PromiseKeeper::Ark {
++                service: service.into(),
++                path: path.into(),
++            },
++        }
++    }
++
++    /// Files the platform has written by `promise`, named `names` where the
++    /// source says them before the drop (none where it does not).
++    pub fn written_by(
++        names: impl IntoIterator<Item = SharedString>,
++        promise: Rc<dyn PlatformPromise>,
++    ) -> Self {
++        Self {
++            names: names.into_iter().collect(),
++            keeper: PromiseKeeper::Platform(promise),
++        }
++    }
++
++    /// The names the source says of them before the drop, which it may
++    /// still change: empty where it says none.
++    pub fn names(&self) -> &[SharedString] {
++        &self.names
++    }
++
++    /// Who writes them.
++    pub fn keeper(&self) -> &PromiseKeeper {
++        &self.keeper
++    }
++}
++
++impl Debug for PromisedFiles {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        let mut s = f.debug_struct("PromisedFiles");
++        s.field("names", &self.names);
++        match &self.keeper {
++            PromiseKeeper::Ark { service, path } => {
++                s.field("ark_service", service).field("ark_path", path)
++            }
++            PromiseKeeper::Platform(_) => s.field("keeper", &"platform"),
++        };
++        s.finish()
++    }
++}
++
++impl Render for PromisedFiles {
++    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++        // The source draws what it drags.
++        Empty
++    }
++}
++
+ /// A file drop event from the platform, generated when files are dragged and dropped onto the window.
+ #[derive(Debug, Clone)]
+ pub enum FileDropEvent {
+@@ -814,6 +953,14 @@ pub enum FileDropEvent {
+         /// The paths of the files that are being dragged.
+         paths: ExternalPaths,
+     },
++    /// SKWIR: files another program will write where they are dropped have
++    /// entered the window, taken as the files of `Entered` are.
++    PromiseEntered {
++        /// The position of the mouse relative to the window.
++        position: Point<Pixels>,
++        /// What will be written, and by whom.
++        promised: PromisedFiles,
++    },
+     /// The files are being dragged over the window
+     Pending {
+         /// The position of the mouse relative to the window.
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 0c1b9c0..f006b71 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -6218,6 +6218,7 @@ impl Window {
+             // ever land there.
+             PlatformInput::FileDrop(
+                 FileDropEvent::Entered { .. }
++                | FileDropEvent::PromiseEntered { .. }
+                 | FileDropEvent::Pending { .. }
+                 | FileDropEvent::Submit { .. },
+             ) => InputModality::Mouse,
+@@ -6294,6 +6295,29 @@ impl Window {
+                         modifiers: Modifiers::default(),
+                     })
+                 }
++                // SKWIR: files to be written are dragged as files are.
++                FileDropEvent::PromiseEntered { position, promised } => {
++                    self.mouse_position = position;
++                    let source_window = self.handle.window_id();
++                    if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
++                        // Kept on the main thread, as every drag's value is:
++                        // its platform side is the window's.
++                        #[allow(clippy::arc_with_non_send_sync)]
++                        let value = Arc::new(promised.clone());
++                        cx.active_drag = Some(AnyDrag {
++                            value,
++                            view: cx.new(|_| promised).into(),
++                            cursor_offset: position,
++                            cursor_style: None,
++                            external_payload_source: None,
++                        });
++                    }
++                    PlatformInput::MouseMove(MouseMoveEvent {
++                        position,
++                        pressed_button: Some(MouseButton::Left),
++                        modifiers: Modifiers::default(),
++                    })
++                }
+                 FileDropEvent::Pending { position } => {
+                     self.mouse_position = position;
+                     PlatformInput::MouseMove(MouseMoveEvent {
+@@ -9837,6 +9861,95 @@ mod tests {
+         assert_eq!(dropped.get(), 1);
+     }
+ 
++    /// SKWIR: files another program will write are dropped as files are,
++    /// on the element that takes them, never on one that takes paths, and
++    /// asked for there, while the drop is dispatched.
++    #[gpui::test]
++    fn promised_files_drop_where_they_are_taken(cx: &mut TestAppContext) {
++        struct Written(Rc<RefCell<Vec<PathBuf>>>);
++
++        impl crate::PlatformPromise for Written {
++            fn write_into(
++                &self,
++                folder: PathBuf,
++                name_for: crate::NameFor,
++            ) -> crate::Task<crate::PromiseWritten> {
++                let path = name_for(&folder, std::ffi::OsStr::new("entry.txt"));
++                self.0.borrow_mut().push(path.clone());
++                crate::Task::ready(crate::PromiseWritten {
++                    written: vec![path],
++                    failed: Vec::new(),
++                })
++            }
++        }
++
++        struct DropView {
++            paths: Rc<Cell<usize>>,
++            promised: Rc<Cell<usize>>,
++        }
++
++        impl Render for DropView {
++            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++                let paths = self.paths.clone();
++                let promised = self.promised.clone();
++                div()
++                    .size_full()
++                    .child(
++                        div()
++                            .absolute()
++                            .size(px(20.))
++                            .on_drop(move |_: &ExternalPaths, _, _| paths.set(paths.get() + 1)),
++                    )
++                    .on_drop(move |files: &crate::PromisedFiles, _, _| {
++                        promised.set(promised.get() + 1);
++                        let crate::PromiseKeeper::Platform(promise) = files.keeper() else {
++                            panic!("written by the platform");
++                        };
++                        let _ = promise.write_into(
++                            PathBuf::from("/folder"),
++                            Arc::new(|folder, name| folder.join(name)),
++                        );
++                    })
++            }
++        }
++
++        let paths = Rc::new(Cell::new(0));
++        let promised = Rc::new(Cell::new(0));
++        let written = Rc::new(RefCell::new(Vec::new()));
++        let window: AnyWindowHandle = cx
++            .add_window({
++                let paths = paths.clone();
++                let promised = promised.clone();
++                move |_, _| DropView { paths, promised }
++            })
++            .into();
++        let files = crate::PromisedFiles::written_by(
++            [crate::SharedString::from("entry.txt")],
++            Rc::new(Written(written.clone())),
++        );
++        assert_eq!(files.names(), [crate::SharedString::from("entry.txt")]);
++        for at in [point(px(10.), px(10.)), point(px(60.), px(60.))] {
++            cx.update_window(window, |_, window, cx| {
++                window.draw(cx).clear(cx);
++                window.dispatch_event(
++                    FileDropEvent::PromiseEntered {
++                        position: at,
++                        promised: files.clone(),
++                    }
++                    .to_platform_input(),
++                    cx,
++                );
++                assert!(cx.has_active_drag_of::<crate::PromisedFiles>());
++                window.dispatch_event(FileDropEvent::Submit { position: at }.to_platform_input(), cx);
++                window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx);
++            })
++            .unwrap();
++        }
++        assert_eq!(paths.get(), 0, "an element taking paths takes none");
++        assert_eq!(promised.get(), 2, "the folder's background takes both");
++        assert_eq!(*written.borrow(), vec![PathBuf::from("/folder/entry.txt"); 2]);
++    }
++
+     #[gpui::test]
+     fn file_drag_is_promoted_once_and_restored_in_source_window(cx: &mut TestAppContext) {
+         struct Drag {

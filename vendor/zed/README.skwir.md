@@ -29,10 +29,12 @@ same modules:
 - all of gpui_wgpu's library tests (the atlas, the context, the renderer,
   the text system), which need a wgpu adapter (lavapipe will do), and the
   text system's again with font-kit choosing the faces, as Skwir builds it;
-- gpui_linux's clipboard tests.
+- gpui_linux's clipboard tests, and Ark's drag entered as promised files
+  (0094).
 
-`just gpui-check-windows` runs gpui_windows's tests of the mesh pass under
-Wine, built for Windows from the same copy (`tools/gpui/check-windows.sh`).
+`just gpui-check-windows` runs gpui_windows's tests of the mesh pass and
+of virtual files written where dropped (0096) under Wine, built for
+Windows from the same copy (`tools/gpui/check-windows.sh`).
 Wine's Direct3D 11 draws on OpenGL, through Mesa's llvmpipe on an Xvfb of
 its own.
 
@@ -125,6 +127,10 @@ carry: the script takes it from the Inter release Skwir's packages pin
 | `0090-image-pieces` | An image larger than the atlas's largest texture is drawn in pieces (`PlatformAtlas::max_texture_side`), each filtered with the pixels beside it, so no seam shows; only the pieces that show are uploaded | — |
 | `0091-window-being-resized` | `Window::is_being_resized`: whether the user is resizing the window by dragging (Wayland's `resizing` state), so a size given meanwhile is told apart from one the compositor lays the window out at, whatever its tiled states say (Hyprland says every window is tiled); false where the platform does not say | — |
 | `0092-another-programs-drag-ends-ours` | Wayland: a drag handed to the compositor carries the application's own type (the clipboard's), so one entering a window without it is another program's and the one handed over has ended, though its source was never told (Hyprland, after a drop on an XWayland window or when the target dies at the drop): its source and image are let go of and its window told (`FileDropEvent::Ended`) before the other is taken, never taken for it coming back; a source let go of before neither answers nor ends the drag under way, and the type that marks it holds nothing | — |
+| `0093-promised-files` | Files another program writes where they are dropped (`PromisedFiles`, `FileDropEvent::PromiseEntered`): KDE's Ark's bus name and object, for the application to ask, or the platform's promise (`PlatformPromise::write_into`: X11's direct save, macOS's file promises, Windows' virtual files), asked for once by the drop's handler while it is dispatched, never over what is there, saying what was written and each failure apart (`PromiseWritten`); dragged and dropped as `ExternalPaths` are | — |
+| `0094-promised-files-linux` | Wayland and X11: what KDE's Ark drags out of an archive is promised files; X11's direct save (XDS) too, the name the source suggests read from its window, the URI to save at written back, the drop finished once the source answers (five minutes at most), refused where nothing asked for it; a drag naming no file whose source offers a direct save is taken as that | — |
+| `0095-promised-files-macos` | macOS: a drag offering file promises (`NSFilePromiseReceiver`) and no paths is promised files, the drop answered YES only where its handler asked for them; received on an operation queue of their own into a folder of the destination's volume (`NSItemReplacementDirectory`), then each moved into place at the name the application chooses, never replacing (`renamex_np`, `RENAME_EXCL`) | — |
+| `0096-promised-files-windows` | Windows: a drag offering virtual files (`FileGroupDescriptorW`, `FileContents`) and no `CF_HDROP` is promised files; at the drop the data object goes to a thread of its own (an agile reference; the source's asynchronous mode where it has one), which writes each item (a stream, a memory block or a compound file, in chunks), a name taken placed beside by the application's rule, a file failing midway removed, write times kept; a name that would leave the folder is refused and never asked for | — |
 
 The numbers are those of the gpui 0.2.2 series where a patch came from it.
 

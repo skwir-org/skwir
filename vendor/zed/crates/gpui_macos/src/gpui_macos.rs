@@ -24,6 +24,8 @@ pub mod metal_renderer {
 }
 
 mod platform;
+// SKWIR: what is left to do once a drag's file promises are called in.
+mod promised_files;
 mod window;
 mod window_appearance;
 

@@ -1,9 +1,18 @@
 use crate::{
     BackGestureEvent, Bounds, Capslock, Context, Empty, IntoElement, Keystroke, LongPressEvent,
-    Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
+    Modifiers, Pixels, Point, Render, SharedString, Task, TouchDragEvent, Window, point,
+    seal::Sealed,
 };
 use smallvec::SmallVec;
-use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf, sync::Arc};
+use std::{
+    any::Any,
+    ffi::OsStr,
+    fmt::Debug,
+    ops::Deref,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 /// An event from a platform input source.
 pub trait InputEvent: Sealed + 'static {
@@ -804,6 +813,136 @@ impl Render for ExternalPaths {
     }
 }
 
+/// SKWIR: files another program offers to write where they are dropped,
+/// which exist nowhere yet: what an archive manager drags out of an
+/// archive (KDE's Ark; a source of X11's direct save protocol, XDS), a
+/// macOS file promise (Mail's attachments, Photos), a Windows virtual file
+/// (an Outlook attachment, a file of a zip folder). An element takes them
+/// as it takes [`ExternalPaths`], by `on_drop`, and asks for them there,
+/// while the drop is dispatched: the source lets go of them once it ends.
+#[derive(Clone)]
+pub struct PromisedFiles {
+    names: SmallVec<[SharedString; 2]>,
+    keeper: PromiseKeeper,
+}
+
+/// Who writes the files of a [`PromisedFiles`].
+#[derive(Clone)]
+pub enum PromiseKeeper {
+    /// KDE's Ark, at this D-Bus name and object path (Linux): the
+    /// application asks it, as Dolphin does, to extract what is selected in
+    /// it into a folder (`org.kde.ark.DndExtract.extractSelectedFilesTo`,
+    /// the folder's path as its one argument), and Ark writes them in its
+    /// own time, saying nothing once done. gpui speaks no D-Bus for it.
+    Ark {
+        /// The bus name of the Ark that offers them.
+        service: SharedString,
+        /// The object there that extracts them.
+        path: SharedString,
+    },
+    /// The platform writes them, as its protocol asks
+    /// ([`PromisedFiles::write_into`]).
+    Platform(Rc<dyn PlatformPromise>),
+}
+
+/// The path a name the source asks for is written at in a folder: one that
+/// nothing holds there, by the application's rule for a name taken (a
+/// copy's). Called on a background thread, as the files are written.
+pub type NameFor = Arc<dyn Fn(&Path, &OsStr) -> PathBuf + Send + Sync>;
+
+/// What a [`PlatformPromise`] wrote where it was dropped.
+#[derive(Debug, Default)]
+pub struct PromiseWritten {
+    /// What was written, in the folder dropped on: each top-level file or
+    /// folder at the path it was written at (a direct save's, the path its
+    /// source was asked to save at, which it may not keep).
+    pub written: Vec<PathBuf>,
+    /// Why what else was promised was not written, each failure its own:
+    /// empty where all of it was.
+    pub failed: Vec<anyhow::Error>,
+}
+
+impl PromiseWritten {
+    /// Nothing written, for `error`.
+    pub fn failed(error: anyhow::Error) -> Self {
+        Self {
+            written: Vec::new(),
+            failed: vec![error],
+        }
+    }
+}
+
+/// A platform's side of [`PromisedFiles`]: the protocol that has the source
+/// write them.
+pub trait PlatformPromise {
+    /// Has the files written into `folder`, each top-level name placed
+    /// where `name_for` says, never over what is there (where the source
+    /// names its own, it writes elsewhere first and is moved into place).
+    /// Called at most once, while the drop is dispatched; the platform
+    /// refuses the drop where it is not. Resolves once every file promised
+    /// is written or has failed: what was written, and why the rest was
+    /// not.
+    fn write_into(&self, folder: PathBuf, name_for: NameFor) -> Task<PromiseWritten>;
+}
+
+impl PromisedFiles {
+    /// Files KDE's Ark will extract where they are dropped
+    /// ([`PromiseKeeper::Ark`]).
+    pub fn ark(service: impl Into<SharedString>, path: impl Into<SharedString>) -> Self {
+        Self {
+            names: SmallVec::new(),
+            keeper: PromiseKeeper::Ark {
+                service: service.into(),
+                path: path.into(),
+            },
+        }
+    }
+
+    /// Files the platform has written by `promise`, named `names` where the
+    /// source says them before the drop (none where it does not).
+    pub fn written_by(
+        names: impl IntoIterator<Item = SharedString>,
+        promise: Rc<dyn PlatformPromise>,
+    ) -> Self {
+        Self {
+            names: names.into_iter().collect(),
+            keeper: PromiseKeeper::Platform(promise),
+        }
+    }
+
+    /// The names the source says of them before the drop, which it may
+    /// still change: empty where it says none.
+    pub fn names(&self) -> &[SharedString] {
+        &self.names
+    }
+
+    /// Who writes them.
+    pub fn keeper(&self) -> &PromiseKeeper {
+        &self.keeper
+    }
+}
+
+impl Debug for PromisedFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = f.debug_struct("PromisedFiles");
+        s.field("names", &self.names);
+        match &self.keeper {
+            PromiseKeeper::Ark { service, path } => {
+                s.field("ark_service", service).field("ark_path", path)
+            }
+            PromiseKeeper::Platform(_) => s.field("keeper", &"platform"),
+        };
+        s.finish()
+    }
+}
+
+impl Render for PromisedFiles {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // The source draws what it drags.
+        Empty
+    }
+}
+
 /// A file drop event from the platform, generated when files are dragged and dropped onto the window.
 #[derive(Debug, Clone)]
 pub enum FileDropEvent {
@@ -813,6 +952,14 @@ pub enum FileDropEvent {
         position: Point<Pixels>,
         /// The paths of the files that are being dragged.
         paths: ExternalPaths,
+    },
+    /// SKWIR: files another program will write where they are dropped have
+    /// entered the window, taken as the files of `Entered` are.
+    PromiseEntered {
+        /// The position of the mouse relative to the window.
+        position: Point<Pixels>,
+        /// What will be written, and by whom.
+        promised: PromisedFiles,
     },
     /// The files are being dragged over the window
     Pending {

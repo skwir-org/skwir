@@ -90,7 +90,8 @@ use super::{
 };
 
 use crate::linux::{
-    DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
+    ARK_PATH_MIME_TYPE, ARK_SERVICE_MIME_TYPE, DOUBLE_CLICK_INTERVAL, LinuxCommon,
+    LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
     capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
     open_uri_internal, read_fd_with_timeout, reveal_path_internal,
@@ -506,6 +507,25 @@ where
         position: Point<Pixels>,
         paths: gpui::ExternalPaths,
     ) -> Option<(Window, PlatformInput)> {
+        self.complete_read(
+            generation,
+            data_offer,
+            window,
+            position,
+            FileDropEvent::Entered { position, paths },
+        )
+    }
+
+    /// SKWIR: what was read of a drag entering is `entered`, the files it
+    /// names or those it promises, taken if the drag is still the one read.
+    fn complete_read(
+        &mut self,
+        generation: u64,
+        data_offer: DataOffer,
+        window: Window,
+        position: Point<Pixels>,
+        entered: FileDropEvent,
+    ) -> Option<(Window, PlatformInput)> {
         if !self.is_uri_read_current(generation) {
             data_offer.destroy();
             return None;
@@ -514,10 +534,7 @@ where
         self.data_offer = Some(data_offer);
         self.window = Some(window.clone());
         self.position = position;
-        Some((
-            window,
-            PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
-        ))
+        Some((window, PlatformInput::FileDrop(entered)))
     }
 }
 
@@ -3186,6 +3203,80 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     const ACTIONS: DndAction = DndAction::Copy;
                     data_offer.set_actions(ACTIONS, ACTIONS);
 
+                    // SKWIR: KDE's Ark drags no files out of an archive,
+                    // only where it answers on the bus: what the drop's
+                    // handler asks to extract there (PromisedFiles::ark).
+                    let from_ark = state
+                        .data_offers
+                        .iter()
+                        .find(|offer| offer.inner.id() == data_offer.id())
+                        .is_some_and(|offer| {
+                            !offer.has_mime_type(FILE_LIST_MIME_TYPE)
+                                && offer.has_mime_type(ARK_SERVICE_MIME_TYPE)
+                                && offer.has_mime_type(ARK_PATH_MIME_TYPE)
+                        });
+                    if from_ark {
+                        let receive = |mime_type: &str| {
+                            let pipe = Pipe::new().unwrap();
+                            data_offer.receive(mime_type.to_string(), unsafe {
+                                BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
+                            });
+                            pipe.read
+                        };
+                        let service = receive(ARK_SERVICE_MIME_TYPE);
+                        let path = receive(ARK_PATH_MIME_TYPE);
+                        let read_task = state.common.borrow().background_executor.spawn(async {
+                            let read = |fd| -> anyhow::Result<String> {
+                                let text =
+                                    String::from_utf8(read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)?)?;
+                                Ok(text.trim_end_matches('\0').trim().to_owned())
+                            };
+                            anyhow::Ok((read(service)?, read(path)?))
+                        });
+                        let this = this.clone();
+                        state
+                            .common
+                            .borrow()
+                            .foreground_executor
+                            .clone()
+                            .spawn(async move {
+                                let (service, path) = match read_task.await {
+                                    Ok(read) => read,
+                                    Err(err) => {
+                                        log::error!("error reading Ark's drag: {err:?}");
+                                        data_offer.destroy();
+                                        return;
+                                    }
+                                };
+                                let Some(client) = this.0.upgrade() else {
+                                    data_offer.destroy();
+                                    return;
+                                };
+                                if service.is_empty() || path.is_empty() {
+                                    data_offer.destroy();
+                                    return;
+                                }
+                                let position = Point::new(x.into(), y.into());
+                                let mut state = client.borrow_mut();
+                                let input = state.drag.complete_read(
+                                    uri_read_generation,
+                                    data_offer,
+                                    drag_window,
+                                    position,
+                                    FileDropEvent::PromiseEntered {
+                                        position,
+                                        promised: gpui::PromisedFiles::ark(service, path),
+                                    },
+                                );
+                                drop(state);
+                                if let Some((drag_window, input)) = input {
+                                    drag_window.handle_input(input);
+                                }
+                            })
+                            .detach();
+                        return;
+                    }
+
                     let pipe = Pipe::new().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
                         BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
@@ -3301,7 +3392,9 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
 
         if let wl_data_offer::Event::Offer { mime_type } = event {
             // Drag and drop
-            if mime_type == FILE_LIST_MIME_TYPE {
+            // SKWIR: and what Ark drags, which says where to ask for its
+            // files.
+            if mime_type == FILE_LIST_MIME_TYPE || mime_type == ARK_SERVICE_MIME_TYPE {
                 let serial = state.serial_tracker.get(SerialKind::DataDevice);
                 let mime_type = mime_type.clone();
                 data_offer.accept(serial.as_raw(), Some(mime_type));
@@ -3594,6 +3687,51 @@ mod tests {
         if let Some((window, PlatformInput::FileDrop(FileDropEvent::Entered { .. }))) = input {
             entered_windows.push(window);
         }
+    }
+
+    /// SKWIR: what KDE's Ark drags is promised files, entered as files
+    /// are where the drag read is still the current one, its offer
+    /// dropped where a leave came first.
+    #[test]
+    fn ark_s_drag_enters_as_promised_files() {
+        let mut drag = drag_state();
+        let entered = |drag: &mut DragState<FakeDataOffer, &'static str>, generation, offer| {
+            drag.complete_read(
+                generation,
+                offer,
+                "window",
+                Point::default(),
+                FileDropEvent::PromiseEntered {
+                    position: Point::default(),
+                    promised: gpui::PromisedFiles::ark(":1.42", "/DndExtract/0"),
+                },
+            )
+        };
+        let stale = FakeDataOffer::new("stale");
+        let generation = drag.begin_uri_read();
+        drag.handle_leave();
+        assert!(entered(&mut drag, generation, stale.clone()).is_none());
+        assert!(stale.destroyed.get(), "left before it was read");
+
+        let offer = FakeDataOffer::new("ark");
+        let generation = drag.begin_uri_read();
+        let Some((
+            "window",
+            PlatformInput::FileDrop(FileDropEvent::PromiseEntered { promised, .. }),
+        )) = entered(&mut drag, generation, offer.clone())
+        else {
+            panic!("entered as promised files");
+        };
+        let gpui::PromiseKeeper::Ark { service, path } = promised.keeper() else {
+            panic!("Ark's");
+        };
+        assert_eq!((service.as_ref(), path.as_ref()), (":1.42", "/DndExtract/0"));
+        assert!(!offer.destroyed.get());
+        let Some((_, PlatformInput::FileDrop(FileDropEvent::Submit { .. }))) = drag.handle_drop()
+        else {
+            panic!("dropped");
+        };
+        assert!(offer.finished.get(), "the drop finishes the offer");
     }
 
     #[test]

@@ -1,20 +1,24 @@
 use crate::{
     BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
-    TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
+    TISGetInputSourceProperty, WindowFrameSource,
+    events::platform_input_from_native,
     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
-    ns_string, renderer,
+    ns_string,
+    promised_files::{PromiseAnswers, Received, place},
+    renderer,
 };
-use anyhow::Result;
+use anyhow::{Context as _, Result, anyhow};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use gpui::{
     AnyWindowHandle, BackgroundExecutor, Bounds, Capslock, CursorStyle, ExternalDragPayload,
     ExternalPaths, FileDropEvent, ForegroundExecutor, FrameRequestSource, KeyDownEvent, Keystroke,
     Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, PlatformAtlas, PlatformDisplay, PlatformFrameSignal, PlatformInput,
-    PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel, RequestFrameOptions,
-    SharedString, Size, SystemWindowTab, WindowAppearance, WindowBackgroundAppearance,
-    WindowBounds, WindowControlArea, WindowKind, WindowParams, WindowVisibility, point, px, size,
+    NameFor, Pixels, PlatformAtlas, PlatformDisplay, PlatformFrameSignal, PlatformInput,
+    PlatformInputHandler, PlatformPromise, PlatformWindow, Point, PromiseWritten, PromisedFiles,
+    PromptButton, PromptLevel, RequestFrameOptions, SharedString, Size, SystemWindowTab, Task,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowKind,
+    WindowParams, WindowVisibility, point, px, size,
 };
 #[cfg(any(test, feature = "test-support"))]
 use image::RgbaImage;
@@ -41,16 +45,17 @@ use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAppearance, NSAutoresizingMaskOptions, NSBackingStoreType, NSBeep,
     NSButton, NSColor, NSDragOperation, NSDraggingContext, NSDraggingImageComponent,
     NSDraggingImageComponentIconKey, NSDraggingItem, NSEventModifierFlags, NSEventType,
-    NSPasteboardWriting, NSRequestUserAttentionType, NSScreen, NSTrackingArea,
-    NSTrackingAreaOptions, NSView, NSViewLayerContentsRedrawPolicy, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSWindow, NSWindowAnimationBehavior,
-    NSWindowButton, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowOrderingMode,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
+    NSFilePromiseReceiver, NSPasteboard, NSPasteboardWriting, NSRequestUserAttentionType, NSScreen,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSViewLayerContentsRedrawPolicy,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSWindow,
+    NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior, NSWindowOcclusionState,
+    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_core_graphics::CGColor;
 use objc2_foundation::{
-    NSArray, NSInteger, NSNotFound, NSOperatingSystemVersion, NSPoint, NSProcessInfo, NSRect,
-    NSSize, NSString, NSUInteger, NSURL,
+    NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotFound, NSOperatingSystemVersion,
+    NSOperationQueue, NSPoint, NSProcessInfo, NSRect, NSSearchPathDirectory,
+    NSSearchPathDomainMask, NSSize, NSString, NSUInteger, NSURL,
 };
 use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeFolder};
 use parking_lot::Mutex;
@@ -62,7 +67,7 @@ use std::{
     mem,
     ops::Range,
     os::unix::ffi::OsStrExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr::{self, NonNull},
     rc::Rc,
     sync::{
@@ -674,6 +679,9 @@ struct MacWindowState {
     keystroke_for_do_command: Option<Keystroke>,
     do_command_handled: Option<bool>,
     external_files_dragged: bool,
+    // SKWIR: the files promised by the drag over the window, called in while its drop is
+    // dispatched.
+    drag_promise: Option<Rc<MacFilePromise>>,
     // Whether the next left-mouse click is also the focusing click.
     first_mouse: bool,
     // When true, the whole content view is reported as app-owned titlebar content via
@@ -1047,15 +1055,15 @@ impl MacWindow {
                 screen: target_screen.as_deref()
             ];
             assert!(!native_window.is_null());
+            // SKWIR: and the files a drag promises (NSFilePromiseReceiver), which its
+            // source writes where they are dropped.
             #[expect(
                 deprecated,
                 reason = "File-drop decoding expects a property-list array of paths; replacing NSFilenamesPboardType requires migrating both registration and decoding to file URLs"
             )]
-            let () = msg_send![
-                native_window,
-                registerForDraggedTypes:
-                    &*NSArray::from_slice(&[NSFilenamesPboardType])
-            ];
+            let dragged_types = NSFilePromiseReceiver::readableDraggedTypes()
+                .arrayByAddingObject(NSFilenamesPboardType);
+            let () = msg_send![native_window, registerForDraggedTypes: &*dragged_types];
             let () = msg_send![
                 native_window,
                 setReleasedWhenClosed: Bool::NO
@@ -1106,6 +1114,7 @@ impl MacWindow {
                 keystroke_for_do_command: None,
                 do_command_handled: None,
                 external_files_dragged: false,
+                drag_promise: None,
                 first_mouse: false,
                 app_owns_titlebar_drag,
                 fullscreen_restore_bounds: Bounds::default(),
@@ -3686,7 +3695,23 @@ extern "C" fn dragging_entered(
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
     let paths = external_paths_from_event(dragging_info);
-    if let Some(event) = paths.map(|paths| FileDropEvent::Entered { position, paths })
+    // SKWIR: files promised (Mail's attachments, Photos) are taken where the drag
+    // carries no paths: paths win where it carries both.
+    let promise = paths
+        .as_ref()
+        .is_none_or(|paths| paths.paths().is_empty())
+        .then(|| MacFilePromise::from_event(&window_state, dragging_info))
+        .flatten();
+    window_state.lock().drag_promise.clone_from(&promise);
+    let event = match promise {
+        // Their names are said only once they are called in.
+        Some(promise) => Some(FileDropEvent::PromiseEntered {
+            position,
+            promised: PromisedFiles::written_by([], promise),
+        }),
+        None => paths.map(|paths| FileDropEvent::Entered { position, paths }),
+    };
+    if let Some(event) = event
         && send_file_drop_event(window_state, event)
     {
         if is_source_window {
@@ -3728,7 +3753,23 @@ extern "C" fn perform_drag_operation(
 ) -> Bool {
     let window_state = unsafe { get_window_state(this) };
     let position = drag_event_position(&window_state, dragging_info);
-    send_file_drop_event(window_state, FileDropEvent::Submit { position }).to_objc()
+    // SKWIR: files promised are taken where the drop's handler calls them in, while
+    // the drop is dispatched; where none did, no element took them, and the source
+    // is told so.
+    let promise = window_state.lock().drag_promise.clone();
+    let Some(promise) = promise else {
+        return send_file_drop_event(window_state, FileDropEvent::Submit { position }).to_objc();
+    };
+    promise.dropping.set(true);
+    send_file_drop_event(window_state.clone(), FileDropEvent::Submit { position });
+    promise.dropping.set(false);
+    if promise.called_in.get() {
+        return Bool::YES;
+    }
+    // AppKit sends no `concludeDragOperation:` after a drop refused: the drag has
+    // left the window all the same.
+    send_file_drop_event(window_state, FileDropEvent::Exited);
+    Bool::NO
 }
 
 fn external_paths_from_event(dragging_info: *mut AnyObject) -> Option<ExternalPaths> {
@@ -3752,6 +3793,184 @@ fn external_paths_from_event(dragging_info: *mut AnyObject) -> Option<ExternalPa
         paths.push(PathBuf::from(path))
     }
     Some(ExternalPaths(paths))
+}
+
+/// SKWIR: the files a drag promises (an `NSFilePromiseProvider`'s: Mail's attachments,
+/// Photos' pictures; or a legacy promise), which its source writes where they are dropped
+/// once they are called in.
+struct MacFilePromise {
+    receivers: Vec<Retained<NSFilePromiseReceiver>>,
+    executor: ForegroundExecutor,
+    background: BackgroundExecutor,
+    /// While `performDragOperation:` dispatches the drop: the only time they may be
+    /// called in.
+    dropping: Cell<bool>,
+    /// Whether they were, which takes the drop.
+    called_in: Cell<bool>,
+}
+
+impl MacFilePromise {
+    /// The promise of the drag `dragging_info` tells of, where it carries any.
+    fn from_event(
+        window_state: &Mutex<MacWindowState>,
+        dragging_info: *mut AnyObject,
+    ) -> Option<Rc<Self>> {
+        // SAFETY: `dragging_info` is the `NSDraggingInfo` AppKit passes for this call, whose
+        // pasteboard is an `NSPasteboard`; reading it asks for no class but
+        // `NSFilePromiseReceiver`, an `NSPasteboardReading` class.
+        let receivers: Vec<_> = unsafe {
+            let pasteboard: Option<Retained<NSPasteboard>> =
+                msg_send![dragging_info, draggingPasteboard];
+            let classes = NSArray::from_slice(&[class!(NSFilePromiseReceiver)]);
+            pasteboard?
+                .readObjectsForClasses_options(&classes, None)?
+                .iter()
+                .filter_map(|object| object.downcast::<NSFilePromiseReceiver>().ok())
+                .collect()
+        };
+        if receivers.is_empty() {
+            return None;
+        }
+        let (executor, background) = {
+            let lock = window_state.lock();
+            (
+                lock.foreground_executor.clone(),
+                lock.background_executor.clone(),
+            )
+        };
+        Some(Rc::new(Self {
+            receivers,
+            executor,
+            background,
+            dropping: Cell::new(false),
+            called_in: Cell::new(false),
+        }))
+    }
+}
+
+impl PlatformPromise for MacFilePromise {
+    // The source names the files it writes (`filePromiseProvider:fileNameForType:`), and
+    // AppKit says where each is written in the folder it is given: they are written in a
+    // folder of their own on the volume of `folder` (AppKit's for items being replaced),
+    // then each is moved into `folder` at the path `name_for` gives for its name, never
+    // over what is there.
+    fn write_into(&self, folder: PathBuf, name_for: NameFor) -> Task<PromiseWritten> {
+        if !self.dropping.get() {
+            return Task::ready(PromiseWritten::failed(anyhow!(
+                "files promised are called in only while their drop is dispatched"
+            )));
+        }
+        if self.called_in.get() {
+            return Task::ready(PromiseWritten::failed(anyhow!(
+                "files promised are called in once"
+            )));
+        }
+        let received_in = match received_in_beside(&folder) {
+            Ok(received_in) => received_in,
+            Err(error) => return Task::ready(PromiseWritten::failed(error)),
+        };
+        let received_in_path = received_in
+            .path()
+            .map(|path| PathBuf::from(path.to_string()));
+        let Some(received_in_path) = received_in_path else {
+            return Task::ready(PromiseWritten::failed(anyhow!(
+                "the folder to receive files promised in has no path"
+            )));
+        };
+        self.called_in.set(true);
+
+        // The reader is called once a file is written, or failed, on a queue of its own,
+        // off the main thread.
+        let queue = NSOperationQueue::new();
+        let (done, answered) = oneshot::channel();
+        let answers = Arc::new(Mutex::new(PromiseAnswers::new(done)));
+        let reader = RcBlock::new({
+            let answers = answers.clone();
+            move |url: NonNull<NSURL>, error: *mut NSError| {
+                // SAFETY: AppKit passes a valid URL for the call, and a valid error where it
+                // passes one, in which case the URL is to be ignored.
+                let answer = match unsafe { error.as_ref() } {
+                    Some(error) => Err(anyhow!(
+                        "a file promised was not written: {}",
+                        error.localizedDescription()
+                    )),
+                    None => unsafe { url.as_ref() }
+                        .path()
+                        .map(|path| PathBuf::from(path.to_string()))
+                        .ok_or_else(|| anyhow!("a file promised was written at no path")),
+                };
+                answers.lock().answer(answer);
+            }
+        });
+        let options = NSDictionary::new();
+        let mut expected = 0;
+        for receiver in &self.receivers {
+            // SAFETY: AppKit ignores the options, an empty dictionary, and calls the reader
+            // on `queue`, a queue of this promise's own.
+            unsafe {
+                receiver.receivePromisedFilesAtDestination_options_operationQueue_reader(
+                    &received_in,
+                    &options,
+                    &queue,
+                    &reader,
+                );
+            }
+            // The reader is called once for each name the source gave as the files were
+            // called in; a legacy source may give none, and its types are counted instead
+            // (one at least, which may name several files).
+            expected += match receiver.fileNames().count() {
+                0 => receiver.fileTypes().count().max(1),
+                names => names,
+            };
+        }
+        drop(reader);
+        answers.lock().expect(expected);
+        drop(answers);
+
+        let receivers = self.receivers.clone();
+        let background = self.background.clone();
+        self.executor.spawn(async move {
+            let received = answered.await.unwrap_or_else(|_| Received {
+                files: Vec::new(),
+                failed: vec![anyhow!("the source of the files promised said nothing")],
+            });
+            // Kept until every file was answered for.
+            drop((queue, receivers));
+            let (written, failed) = background
+                .spawn(async move { place(received, &received_in_path, &folder, &*name_for) })
+                .await;
+            PromiseWritten { written, failed }
+        })
+    }
+}
+
+/// SKWIR: a new folder on the volume of `folder`, for what is written there before it is
+/// moved into `folder`.
+fn received_in_beside(folder: &Path) -> Result<Retained<NSURL>> {
+    let folder_bytes = CString::new(folder.as_os_str().as_bytes())
+        .with_context(|| format!("{} holds a nul byte", folder.display()))?;
+    // SAFETY: `folder_bytes` is a nul-terminated string that outlives the call.
+    let folder_url = unsafe {
+        NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(
+            NonNull::new_unchecked(folder_bytes.as_ptr().cast_mut()),
+            true,
+            None,
+        )
+    };
+    NSFileManager::defaultManager()
+        .URLForDirectory_inDomain_appropriateForURL_create_error(
+            NSSearchPathDirectory::ItemReplacementDirectory,
+            NSSearchPathDomainMask::UserDomainMask,
+            Some(&folder_url),
+            true,
+        )
+        .map_err(|error| {
+            anyhow!(
+                "no folder to receive files promised in beside {}: {}",
+                folder.display(),
+                error.localizedDescription()
+            )
+        })
 }
 
 extern "C" fn conclude_drag_operation(this: &AnyObject, _: Sel, _: *mut AnyObject) {
@@ -3846,12 +4065,17 @@ fn send_file_drop_event(
     file_drop_event: FileDropEvent,
 ) -> bool {
     let external_files_dragged = match file_drop_event {
-        FileDropEvent::Entered { .. } => Some(true),
+        // SKWIR: files promised are dragged as files are.
+        FileDropEvent::Entered { .. } | FileDropEvent::PromiseEntered { .. } => Some(true),
         FileDropEvent::Exited | FileDropEvent::Ended => Some(false),
         _ => None,
     };
 
     let mut lock = window_state.lock();
+    // SKWIR: a drag gone holds no promise left to call in.
+    if external_files_dragged == Some(false) {
+        lock.drag_promise = None;
+    }
     if let Some(mut callback) = lock.event_callback.take() {
         drop(lock);
         callback(PlatformInput::FileDrop(file_drop_event));

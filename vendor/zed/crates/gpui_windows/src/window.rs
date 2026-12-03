@@ -30,6 +30,7 @@ use windows::{
 };
 
 use crate::direct_manipulation::DirectManipulationHandler;
+use crate::promised_files::{Offer, WindowsPromise};
 use crate::*;
 use gpui::*;
 
@@ -1217,14 +1218,36 @@ impl accesskit::ActionHandler for A11yActionHandler {
     }
 }
 
+// SKWIR: and the files a drag over the window offers to write, while it is
+// over it (0093).
 #[implement(IDropTarget)]
-struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>);
+struct WindowsDragDropHandler(
+    pub Rc<WindowsWindowInner>,
+    RefCell<Option<Rc<WindowsPromise>>>,
+);
 
 impl WindowsDragDropHandler {
     fn handle_drag_drop(&self, input: PlatformInput) {
         if let Some(mut func) = self.0.state.callbacks.input.take() {
             func(input);
             self.0.state.callbacks.input.set(Some(func));
+        }
+    }
+
+    /// SKWIR: where a point on the screen is in the window.
+    fn position_in_window(&self, mut position: POINT) -> Point<Pixels> {
+        unsafe { ScreenToClient(self.0.hwnd, &mut position) }
+            .ok()
+            .log_err();
+        let scale_factor = self.0.state.scale_factor.get();
+        logical_point(position.x as f32, position.y as f32, scale_factor)
+    }
+
+    /// SKWIR: lets go of the files the drag offered, unless they are being
+    /// written.
+    fn end_promise(&self) {
+        if let Some(promise) = self.1.take() {
+            promise.transfer().end();
         }
     }
 }
@@ -1238,6 +1261,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
+        // SKWIR: a drag that entered before and never left.
+        self.end_promise();
         unsafe {
             let idata_obj = pdataobj.ok()?;
             let config = FORMATETC {
@@ -1276,6 +1301,23 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
                         scale_factor,
                     ),
                     paths: ExternalPaths(paths),
+                });
+                self.handle_drag_drop(input);
+            } else if let Some(offer) = Offer::read(idata_obj) {
+                // SKWIR: no paths, but files the source writes where they
+                // are dropped: Windows' virtual files (0093). Paths win
+                // where a drag offers both.
+                *pdweffect = DROPEFFECT_COPY;
+                let promise =
+                    WindowsPromise::new(idata_obj.clone(), offer, self.0.executor.clone());
+                let promised = PromisedFiles::written_by(
+                    promise.transfer().names(),
+                    promise.clone() as Rc<dyn PlatformPromise>,
+                );
+                self.1.replace(Some(promise));
+                let input = PlatformInput::FileDrop(FileDropEvent::PromiseEntered {
+                    position: self.position_in_window(cursor_position),
+                    promised,
                 });
                 self.handle_drag_drop(input);
             } else {
@@ -1320,6 +1362,8 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
+        // SKWIR: the files it offered are not asked for.
+        self.end_promise();
         unsafe {
             self.0.drop_target_helper.DragLeave().log_err();
         }
@@ -1337,6 +1381,31 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         let idata_obj = pdataobj.ok()?;
+        // SKWIR: files the source writes are asked for by the element that
+        // takes them, while the drop is dispatched: the drop is copied where
+        // one did, and refused where none did (0093).
+        if let Some(promise) = self.1.take() {
+            promise.transfer().dropped(idata_obj);
+            let cursor_position = POINT { x: pt.x, y: pt.y };
+            let input = PlatformInput::FileDrop(FileDropEvent::Submit {
+                position: self.position_in_window(cursor_position),
+            });
+            self.handle_drag_drop(input);
+            let effect = if promise.transfer().began() {
+                DROPEFFECT_COPY
+            } else {
+                DROPEFFECT_NONE
+            };
+            promise.transfer().end();
+            unsafe {
+                *pdweffect = effect;
+                self.0
+                    .drop_target_helper
+                    .Drop(idata_obj, &cursor_position, effect)
+                    .log_err();
+            }
+            return Ok(());
+        }
         let mut cursor_position = POINT { x: pt.x, y: pt.y };
         unsafe {
             *pdweffect = DROPEFFECT_COPY;
@@ -1591,7 +1660,7 @@ fn get_module_handle() -> HMODULE {
 
 fn register_drag_drop(window: &Rc<WindowsWindowInner>) -> Result<()> {
     let window_handle = window.hwnd;
-    let handler = WindowsDragDropHandler(window.clone());
+    let handler = WindowsDragDropHandler(window.clone(), RefCell::default());
     // The lifetime of `IDropTarget` is handled by Windows, it won't release until
     // we call `RevokeDragDrop`.
     // So, it's safe to drop it here.

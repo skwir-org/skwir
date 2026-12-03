@@ -14,6 +14,8 @@ mod display;
 mod events;
 mod keyboard;
 mod platform;
+// SKWIR: virtual files dropped on a window (0093).
+mod promised_files;
 mod system_notifications;
 mod system_settings;
 mod util;
