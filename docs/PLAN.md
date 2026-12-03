@@ -2250,10 +2250,24 @@ Mac's job ran, 15 failures of 4,131 (22 in the fourth); Windows 1 of
 - a tag's place test says what the place lists where it is not what was
   counted: the Mac's listed something else, unsaid.
 
+**The eighth run** (2026-12-03, run 47006842790, on those fixes): every
+fix above held on its system (the remote's sources too); Windows, lint,
+the readers, the window and the packages passed. The Mac failed 3 of
+4,132, Linux 1 of 4,783, Usage's order on both. The Mac's other two:
+- Usage watches a folder just before reading it: Linux refuses a watch
+  of a folder it cannot read, a Mac's FSEvents takes one by its path and
+  kept it after the read failed. A folder not read now gives its watch
+  back on every system (`Scanner::read`), and the test also runs with a
+  watcher that takes any path;
+- a tag's place listed the crate's `target/debug/out`, which its count
+  leaves out (it marks a folder beside its tool's file as a cache's);
+  the search did not. No cause read here (Linux marks it): the test now
+  says, where it fails, the tags plugin's log, each count and what it
+  marked.
+
 Left: **Usage's order**, its design proposed (exact shortlists, the rule
 applied to the final counts); on the Mac, a tag's place (its next failure
-says what it lists) and the remote's sources if their setup was not the
-cause.
+says what its count did).
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and

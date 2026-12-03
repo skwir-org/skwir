@@ -440,6 +440,11 @@ fn walk_with(
     index.learn(learned);
     let (found, cleared) = walk.caches.into_inner();
     if !found.is_empty() || !cleared.is_empty() {
+        tracing::debug!(
+            ?found,
+            ?cleared,
+            "tags: folders a count found left out by what they hold or a file beside, or no longer"
+        );
         index.mark_caches(found, &cleared);
     }
     let counted = Counted {

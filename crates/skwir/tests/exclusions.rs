@@ -38,6 +38,45 @@ fn until(app: &App, seconds: u64, what: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
+/// What the tags plugin logged, kept to be said where a test fails for a
+/// cause no assertion shows. Each test runs in a process of its own
+/// (nextest), so the process's subscriber is the test's.
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Log {
+    fn kept() -> Log {
+        let log = Log::default();
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter("skwir_plugin_tags=debug")
+            .with_writer(log.clone())
+            .with_ansi(false)
+            .try_init();
+        log
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl tracing_subscriber::fmt::MakeWriter<'_> for Log {
+    type Writer = Log;
+    fn make_writer(&self) -> Log {
+        self.clone()
+    }
+}
+
 /// The files a search of `root` found, by their paths under it, and how
 /// many folders it said it walked past.
 fn search(app: &App, expr: &str, root: &Path) -> (BTreeSet<String>, usize) {
@@ -69,6 +108,7 @@ fn search(app: &App, expr: &str, root: &Path) -> (BTreeSet<String>, usize) {
 
 #[test]
 fn a_tags_place_and_a_tag_search_agree_on_what_is_hidden_and_left_out() {
+    let log = Log::kept();
     let base = fixture("folder-rules");
     let root = base.join("it's home ü");
     for dir in [
@@ -155,7 +195,7 @@ fn a_tags_place_and_a_tag_search_agree_on_what_is_hidden_and_left_out() {
     .location();
     app.navigate(pane, &place).unwrap();
     assert!(app.pump_until_complete(pane, Duration::from_secs(20)));
-    until(&app, 20, "the tags of the folder counted", || {
+    let counted = || {
         let Outcome::Value(v) = app
             .dispatch(&Invocation::with_args(
                 "tags.counted",
@@ -165,10 +205,15 @@ fn a_tags_place_and_a_tag_search_agree_on_what_is_hidden_and_left_out() {
         else {
             panic!("tags.counted answers a value");
         };
+        v
+    };
+    until(&app, 20, "the tags of the folder counted", || {
+        let v = counted();
         v["counting"] == false && v["counted"].is_u64()
     });
-    // Waited for whole, and said whole where it is not: what a system
-    // lists otherwise shows (a Mac's did not, 2026-12-02).
+    // Waited for whole, and said whole where it is not, with what the
+    // count logged: what a system lists otherwise shows (a Mac's listed
+    // the crate's target, 2026-12-03, for no cause the test could see).
     let listed = || -> BTreeSet<(String, bool)> {
         let ws = app.workspace.read();
         ws.pane(pane)
@@ -193,7 +238,10 @@ fn a_tags_place_and_a_tag_search_agree_on_what_is_hidden_and_left_out() {
     assert_eq!(
         listed(),
         expected,
-        "the place lists what was counted, x.conf hidden as the folder it is in"
+        "the place lists what was counted, x.conf hidden as the folder it is in; \
+         counted: {}; the tags plugin's log:\n{}",
+        counted(),
+        log.text()
     );
     let _ = std::fs::remove_dir_all(&base);
 }

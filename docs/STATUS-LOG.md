@@ -26711,3 +26711,35 @@ alone; lint failed on `cargo deny` alone.
   updates whole (487), core's footprint and executor (66), skwir's
   `exclusions` and `test_folders`; the footprint's new test under Wine
   (its `~`).
+
+## 2026-12-03: the full workflow's eighth run; a watch of a folder not read
+
+Run 47006842790 (on 56eecb83, `check/ci-fixes-6`): the Mac's job failed 3
+of 4,132 (15 in the seventh), Linux's 1 of 4,783, Usage's order on both;
+Windows, lint, the readers, the window, the reveals and the packages
+passed.
+
+- **The seventh run's fixes held** where they failed: Usage's seven,
+  plocate's, skwird's two, the executor's and its footprint's rule on the
+  Mac, the updates plugin's on Windows, `cargo deny`. The remote's two
+  sources tests passed on the Mac, letting their setup's events pass
+  first.
+- **Usage's unreadable folder** (the Mac): Usage watches each folder just
+  before it reads it. inotify refuses a watch of a folder it cannot
+  read; FSEvents watches a path, and the watch stayed after the read
+  failed, so the folder looked covered by a scan that never read it.
+  A folder whose read fails now gives its watch back (`Scanner::read`,
+  `Monitor::forget`, kept where a symlink above a request still needs
+  it); its parent's watch tells when it can be read. The test also runs
+  with a watcher that takes any path: without the fix it failed there as
+  on the Mac, with it it passes, the system's watcher too.
+- **A tag's place** listed `crate/target/debug/out` beside the four
+  expected. The searches before it left that folder out, and taught the
+  index its file; a place leaves out what its count marked as a cache's
+  (a `target` beside a `Cargo.toml` is one), which Linux's count did
+  (both folders, logged). No cause found by reading the count. The count
+  now logs, at debug, the folders it marked or cleared, and its end what
+  it left out and its root; the test keeps the tags plugin's log and says
+  it, with `tags.counted`, where the place lists otherwise.
+- **Checked**: rustfmt; clippy on Usage, tags and skwir; `check-cross`;
+  Usage's and tags' tests whole; skwir's `exclusions`.

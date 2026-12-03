@@ -759,7 +759,9 @@ impl Places {
                             journal = followed.as_ref().is_some_and(|f| f.journal.is_some()),
                             folders = counted.folders,
                             read = counted.read,
+                            left_out = counted.left_out,
                             ruled,
+                            root = %root.display(),
                             "tags: counted for a tag location"
                         );
                         if ruled {
