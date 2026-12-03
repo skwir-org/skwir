@@ -26743,3 +26743,50 @@ passed.
   it, with `tags.counted`, where the place lists otherwise.
 - **Checked**: rustfmt; clippy on Usage, tags and skwir; `check-cross`;
   Usage's and tags' tests whole; skwir's `exclusions`.
+
+## 2026-12-03: the full workflow's ninth run; a folder's names as the system compares them
+
+Run 47015332191 (on 6367807a, `check/ci-fixes-7`): the Mac's job failed 6
+of 4,132, Linux's Usage's order alone (1 of 4,783); Windows, lint, the
+readers, the window, the reveals and the packages passed. Usage's
+unreadable folder passed on the Mac.
+
+- **A tag's place** (the Mac): its count logged `folders=8 read=16
+  left_out=3`, marking `built` alone (this machine's Linux: 6, 14, 4,
+  `built` and `crate/target`). A beside rule keeps the name of the file it asks for
+  as the system compares names (`folded`: lowercased on a Mac and
+  Windows); the tags count and the timeline looked it up among the names
+  their walk read, as the folder lists them, so `cargo.toml` was never
+  among `Cargo.toml`'s folder. Markers the other way: kept as written,
+  looked up as read. A walk now asks a folder's names through
+  `exclusions::Held` (each folded as the rule's are, made from what it
+  read), which `Below::marked_among` and `beside_among` alone take;
+  `NameMatch::exact` is core's, for its lookup on disk. Under Wine (a
+  system that folds) the walks test of the beside rule and a new one of
+  markers failed with names kept as read, as the Mac's count did, and
+  pass.
+- **A first batch after 210 ms** (the Mac, `listing_streams_without_
+  blocking_the_caller`): the bound was the bench's on a shared runner;
+  the test keeps that it streamed (a batch of at most 1,024 of 20,000
+  first) and says the time.
+- **The remote plugin re-enabled** showed a place where it had none
+  before (`plugins_toggle`): a Mac's remote shows only the servers it
+  knows (Nearby is Linux's), which follow the mounts other tests make;
+  where its remotes changed meanwhile, the test takes its places as
+  before, as it takes its remotes.
+- **Renames on a Mac**, not fixed: `a_folder_renamed_keeps_its_place_and_
+  its_selection` (the lens showed nothing for a moment) and
+  `tags_added_reach_a_name_holding_tags_once_it_is_set_to_follow_them`
+  (the selection lost the file a plan renamed); both passed in the
+  eighth run. Probably (not seen in the run's log): FSEvents does not
+  pair a rename's old and new paths
+  (notify 9 reports each as `RenameMode::Any`) and, with no latency,
+  tells the first change of a quiet folder at once; the provider pairs a
+  name gone with a name come by their file within one 50 ms window, so a
+  second half told later is a file removed and another added. A fix
+  holds what went for its partner a moment, to be chosen.
+- **Checked**: rustfmt; clippy on core, tags, timeline and skwir;
+  `check-cross`; core's walks, exclusions and listing tests (75); tags'
+  and timeline's whole (104); skwir's `exclusions`, `plugins_toggle`,
+  `lens_folders`, `notes_stores` (37); core's walks tests under Wine (12),
+  and with names kept as read (2 failing, as above).

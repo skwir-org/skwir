@@ -2265,9 +2265,33 @@ the readers, the window and the packages passed. The Mac failed 3 of
   says, where it fails, the tags plugin's log, each count and what it
   marked.
 
+**The ninth run** (2026-12-03, run 47015332191): Usage's unreadable folder
+held; Windows, lint, the readers, the window and the packages passed;
+Linux failed Usage's order alone. The Mac failed 6 of 4,132:
+- the tag's place: its count's log said it entered the crate's `target`
+  and marked `built` alone. A beside rule keeps its file's name as the
+  system compares names (`Cargo.toml` lowercased on a Mac and Windows);
+  the tags count and the timeline looked that up among the names their
+  walk read, as written. A folder's names read are now asked through
+  core alone (`exclusions::Held`, folded alike; markers too), the
+  lookup on disk the search makes unchanged. Under Wine, core's walks
+  test failed without it as the Mac's count did;
+- a shared runner's load and mounts: a first batch after 210 ms against
+  a bound of 200 (the bench's to measure, `stream_first_batch_us`), and
+  the remote plugin showing a server's place once re-enabled where it
+  had none before (a Mac shows Nearby nowhere: its places follow the
+  mounts, which the test lets change already);
+- **a rename on a Mac seen as a name gone and another come** (two tests:
+  a folder renamed outside left the lens for a moment, a file renamed by
+  a plan left the selection). Probably: FSEvents does not pair a
+  rename's two names (notify says so), and tells the first change at
+  once: its second half can come after the provider's 50 ms window,
+  where the names are paired by their file. Not fixed: how long a name gone is held for its
+  partner is a choice to make.
+
 Left: **Usage's order**, its design proposed (exact shortlists, the rule
-applied to the final counts); on the Mac, a tag's place (its next failure
-says what its count did).
+applied to the final counts); **a rename on a Mac** (above), a design to
+choose.
 
 **Tests under Wine** (2026-11-24, evening; fixed that night). The query
 plugin's 13 failures and the 49 of nine other crates are fixed, and
