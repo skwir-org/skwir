@@ -11,9 +11,10 @@
 //!   library;
 //! - a Mach-O executable (`MH_EXECUTE`), whole or in a universal file.
 //!
-//! What the name says plays no part: a photo marked executable (every file
-//! of a drive made for Windows is) is no program, and a program named
-//! `notes.txt` is one, which only its menu runs: Open goes by its type.
+//! What the name says plays no part here: a photo marked executable (every
+//! file of a drive made for Windows is) is no program. The name is asked
+//! apart, first (`mime::may_be_a_program`, as the menu's Run asks it): a
+//! program named `notes.txt` opens as a text, never runs on a double-click.
 //!
 //! What a program names to start it ([`starter_of`]: a script's
 //! interpreter, an ELF program's loader) is read only once a start failed,

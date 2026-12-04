@@ -197,7 +197,7 @@ open_with_programs_ask = Ask each time
 open_with_programs_description = What a double-click or Enter does with a program you may run: a compiled program, a script, an AppImage.
 
 # What a setting's description says after its first sentence, in its tooltip.
-open_with_programs_description_more = Only a file that is a program by its contents counts: a photo marked as executable never runs. Opened, a script shows in the application that opens its kind of file, and a program that nothing opens offers to run it.
+open_with_programs_description_more = Only a file opened alone counts, which is a program by its name and by its contents: a photo marked as executable, or a program named as a document, never runs. Opened, a script shows in the application that opens its kind of file, and a program that nothing opens offers to run it.
 
 # A choice of the setting Opening a program: as any file of its kind opens (a script in its editor).
 open_with_programs_open = Open it
@@ -221,7 +221,7 @@ open_with_run = Run
 # A button of what is said of a program opened: run it in the background.
 open_with_run_button = Run
 
-open_with_run_description = Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), or the one `path` names (a file the user may run whose name or bytes say it is one), in its folder, in the background: what it writes goes nowhere
+open_with_run_description = Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), or the one `path` names (alike), in its folder, in the background: what it writes goes nowhere
 
 # A program the user ran in the background (Run) ended badly, said with a button that runs it again in a terminal, which shows what it wrote. name: the file's name; why: how it ended (it ended with status 127, it crashed).
 open_with_run_ended = { $name } failed: { $why }

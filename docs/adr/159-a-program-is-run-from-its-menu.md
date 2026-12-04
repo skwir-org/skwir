@@ -9,7 +9,9 @@ program nothing opens says so, with what runs it (6); Skwir's own viewer
 is no fallback for Open (7). Amended 2026-12-04, reported by the user: a
 start refused as not found says what was not (2), and, on the user's
 choice, a program run in the background that fails says so as it ends
-(2).
+(2); and, after the review before 0.9.0, on the user's choice, the
+setting counts one program opened alone whose name may be one too (3),
+and Run by path asks what the menu asks (6).
 
 ## Context
 
@@ -83,6 +85,16 @@ choice, a program run in the background that fails says so as it ends
    mode as stat-ed then: stricter than the menu, which reads no bytes, so
    neither a photo marked executable nor a `README` of an exFAT drive
    ever runs on a double-click.
+
+   Amended 2026-12-04 (the review before 0.9.0, the user's choice): it
+   counts a program only where its **name** says it may be one too, as
+   the menu's Run asks it (`mime::may_be_a_program`): an `invoice.pdf`
+   that is a program by its bytes, extracted with its run bit, opens as a
+   document, never runs nor asks. And it counts only a file **opened
+   alone**: Enter on many files opens each as its type, never starting
+   every program selected nor asking of each, as Run takes one program.
+   What is opened is read only where what is done hangs on it (Ask, Run
+   it, or on Linux nothing that opens it), never for every file opened.
 4. **Two commands of the `open-with` plugin**, `open_with.run` and
    `open_with.run_in_terminal`, which check what they are given as the
    menu does and say why not ("… is no program you may run"). An agent's
@@ -97,9 +109,10 @@ choice, a program run in the background that fails says so as it ends
    no program: KIO's "launching executables is not allowed in this
    context") or show it in a viewer with nothing to show. A notice says
    "… is a program", with Run and Run in Terminal buttons, which run that
-   file (`open_with.run` takes a `path`: one the user may run whose name
-   or bytes say it is a program); one the user may not run is said so,
-   with no button. A Mac's opener runs a Unix program in Terminal, as
+   file (`open_with.run` takes a `path`: one the user may run
+   whose name says it may be a program, as the menu asks, amended
+   2026-12-04; its bytes were enough before); one the user may not run
+   is said so, with no button. A Mac's opener runs a Unix program in Terminal, as
    Finder does, and is left to.
 7. **Skwir's own viewer is no fallback for Open** (amended for #29).
    `skwir view`'s entry (ADR-151) declares `application/octet-stream`,

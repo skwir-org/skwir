@@ -324,7 +324,7 @@ fn open_targets(
                                 .collect(),
                             None => targets,
                         };
-                        launch_defaults(&app, &cache, targets, &cancel);
+                        launch_defaults(&app, &cache, targets, true, &cancel);
                     }
                 },
             );
@@ -333,13 +333,15 @@ fn open_targets(
         _ => {}
     }
     // Typing a file can read its head, and starting a program touches the
-    // disk.
+    // disk. Whether one file is opened is known here, before the files go
+    // to their lanes.
+    let alone = targets.len() == 1;
     let cache = Arc::clone(cache);
     for (lane, targets) in by_lane(targets, Target::lane) {
         let cache = Arc::clone(&cache);
         let cancel = lifetime.clone();
         spawn_in(app, lane, "open-with.open", cancel.clone(), move |app| {
-            launch_defaults(app, &cache, targets, &cancel);
+            launch_defaults(app, &cache, targets, alone, &cancel);
         });
     }
     Ok(Outcome::Done)
@@ -348,9 +350,27 @@ fn open_targets(
 /// Open each target with the application the catalog chooses for its type
 /// (what the menu names), the files of one application in one run, as
 /// its command line takes them; what no application opens, with the
-/// desktop's opener. On a worker: reads the files' heads.
-fn launch_defaults(app: &App, cache: &Cached, targets: Vec<Target>, cancel: &CancelToken) {
+/// desktop's opener. A program opens as the user chose where it is
+/// `alone`, the one file opened (ADR-159, amended 2026-12-04): Enter on
+/// many opens each as its type, never runs them all nor asks of each. On a
+/// worker: reads the files' heads.
+fn launch_defaults(
+    app: &App,
+    cache: &Cached,
+    targets: Vec<Target>,
+    alone: bool,
+    cancel: &CancelToken,
+) {
     let catalog = catalog(cache);
+    #[cfg(unix)]
+    let choice = if alone {
+        program_choice(app)
+    } else {
+        ProgramChoice::Open
+    };
+    // Windows has no Run (ADR-159, 5): its Open runs a program.
+    #[cfg(not(unix))]
+    let _ = alone;
     let mut runs: Vec<(&Application, Vec<PathBuf>)> = Vec::new();
     let mut rest: Vec<PathBuf> = Vec::new();
     for target in targets {
@@ -383,12 +403,16 @@ fn launch_defaults(app: &App, cache: &Cached, targets: Vec<Target>, cancel: &Can
         }
         let lineage = mime::lineage(&target.mime());
         let opener = catalog.default_for_lineage(&lineage);
-        // A program by its bytes, opened as the user chose (ADR-159,
-        // amended: issue #29).
+        // A program by its name and its bytes, opened as the user chose
+        // (ADR-159, amended: issue #29). Its head is read only where what
+        // is done hangs on it.
         #[cfg(unix)]
-        if let Some(may_run) = as_program(&target) {
+        if let Some(may_run) = asks_program(choice, opener.is_none())
+            .then(|| as_program(&target))
+            .flatten()
+        {
             if may_run {
-                match program_choice(app) {
+                match choice {
                     ProgramChoice::Run => {
                         if let Err(e) = start_program(app.weak(), target.path, false) {
                             app.notify(NotifyLevel::Error, Words::of_error(e));
@@ -452,6 +476,15 @@ enum ProgramChoice {
     Run,
 }
 
+/// Whether opening a file under `choice` hangs on its being a program,
+/// which only reading its head tells: where the user chose to be asked or
+/// to run it, or, on Linux, where `nothing_opens` it (it is said a
+/// program, issue #29). Elsewhere it opens as its type, its head unread.
+#[cfg(unix)]
+fn asks_program(choice: ProgramChoice, nothing_opens: bool) -> bool {
+    choice != ProgramChoice::Open || (cfg!(target_os = "linux") && nothing_opens)
+}
+
 #[cfg(unix)]
 fn program_choice(app: &App) -> ProgramChoice {
     match app.settings.get::<String>(PROGRAMS_KEY).as_deref() {
@@ -477,7 +510,7 @@ fn declare_programs(app: &App) {
                     open_with_programs_description = "What a double-click or Enter does with a program you may run: a compiled program, a script, an AppImage."
                 ),
                 words!(
-                    open_with_programs_description_more = "Only a file that is a program by its contents counts: a photo marked as executable never runs. Opened, a script shows in the application that opens its kind of file, and a program that nothing opens offers to run it.",
+                    open_with_programs_description_more = "Only a file opened alone counts, which is a program by its name and by its contents: a photo marked as executable, or a program named as a document, never runs. Opened, a script shows in the application that opens its kind of file, and a program that nothing opens offers to run it.",
                     note = "What a setting's description says after its first sentence, in its tooltip."
                 ),
             ),
@@ -517,14 +550,21 @@ fn declare_programs(app: &App) {
     );
 }
 
-/// Whether `target` is a program by its bytes (`skwir_platform::program`),
-/// and if so whether the user may run it, by its mode as stat-ed now. A
+/// Whether `target` is a program by its name and its bytes, and if so
+/// whether the user may run it, by its mode as stat-ed now. Its name first,
+/// as the menu's Run asks it (`mime::may_be_a_program`): a file whose name
+/// says it is a picture or a document opens as one whatever its bytes
+/// (ADR-159, amended 2026-12-04: an `invoice.pdf` that is a program never
+/// runs on a double-click); then its bytes (`skwir_platform::program`). A
 /// folder, a package or what is no file is none. On a worker: reads its
 /// head.
 #[cfg(unix)]
 fn as_program(target: &Target) -> Option<bool> {
     let entry = target.entry.as_ref()?;
-    if entry.opens() != EntryKind::File || entry.is_package() {
+    if entry.opens() != EntryKind::File
+        || entry.is_package()
+        || !mime::may_be_a_program(mime::of_typed(&entry.typed()).as_ref())
+    {
         return None;
     }
     skwir_platform::program::of_path(target.read_path())?;
@@ -680,13 +720,12 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
         let lane = reach::lane(&path);
         let ran_by = app.weak();
         return start_off_window(app, lane, move || {
-            let entry = skwir_core::fs::stat_path(&path);
-            let may_run = entry.as_ref().is_some_and(skwir_core::Entry::may_run);
-            // What its name says, or, read here, what its bytes say.
-            let a_program = entry.as_ref().is_some_and(|entry| {
-                mime::may_be_a_program(mime::of_typed(&entry.typed()).as_ref())
-            }) || skwir_platform::program::of_path(&path).is_some();
-            if !may_run || !a_program {
+            // As the menu's Run asks it (`runs`): one the user may run whose
+            // name says it may be a program (ADR-159, amended 2026-12-04).
+            let runs = skwir_core::fs::stat_path(&path).is_some_and(|entry| {
+                entry.may_run() && mime::may_be_a_program(mime::of_typed(&entry.typed()).as_ref())
+            });
+            if !runs {
                 anyhow::bail!(no_program_to_run(&path));
             }
             start_program(ran_by, path, terminal)
@@ -2115,7 +2154,7 @@ impl Plugin for OpenWithPlugin {
                         note = "A context menu item and a command: run the program selected (a program, a script, an AppImage), in its folder, in the background."
                     ),
                     words!(
-                        open_with_run_description = "Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), or the one `path` names (a file the user may run whose name or bytes say it is one), in its folder, in the background: what it writes goes nowhere"
+                        open_with_run_description = "Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), or the one `path` names (alike), in its folder, in the background: what it writes goes nowhere"
                     ),
                     |a, app| run(a, false, app),
                 )
@@ -3413,9 +3452,48 @@ mod tests {
         assert!(!tmp.path().join("ran").exists(), "run in its folder");
     }
 
+    /// The setting counts one program opened alone, whose name says it may
+    /// be one (ADR-159, amended 2026-12-04): a script named as a text opens
+    /// in the editor, and Enter on two scripts opens both there, whatever
+    /// the user chose. None runs, nothing is asked.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_one_program_named_as_one_opens_as_chosen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        // A program by its bytes and its mode, a text by its name.
+        let notes = root.join("notes.txt");
+        a_script(&notes);
+        let (first, second) = (root.join("first.sh"), root.join("second.sh"));
+        a_script(&first);
+        a_script(&second);
+        let out = tmp.path().join("out");
+        let (app, pane) = programs_app(tmp.path(), &root, &out);
+        for choice in ["run", "ask"] {
+            app.settings
+                .set(PROGRAMS_KEY, toml::Value::String(choice.into()));
+            select(&app, pane, &["notes.txt"]);
+            app.dispatch(&Invocation::new("open")).unwrap();
+            assert_eq!(recorded(&out), [notes.display().to_string()], "{choice}");
+            std::fs::remove_file(&out).unwrap();
+            select(&app, pane, &["first.sh", "second.sh"]);
+            app.dispatch(&Invocation::new("open")).unwrap();
+            assert_eq!(
+                recorded(&out),
+                [first.display().to_string(), second.display().to_string()],
+                "{choice}"
+            );
+            std::fs::remove_file(&out).unwrap();
+        }
+        assert!(app.take_notifications().is_empty(), "nothing was asked");
+        assert!(!root.join("ran").exists(), "nothing ran");
+    }
+
     /// Run names a program by its path (a notice's button): one the user
-    /// may run whose name or bytes say it is one, never a picture marked
-    /// executable, nor a script they may not run.
+    /// may run whose name says it may be one, as the menu's Run asks it,
+    /// never a picture marked executable, nor a script named as a text,
+    /// nor one they may not run.
     #[cfg(target_os = "linux")]
     #[test]
     fn run_by_path_runs_only_a_program_the_user_may_run() {
@@ -3426,9 +3504,11 @@ mod tests {
         std::fs::write(&photo, b"\x89PNG\r\n\x1a\n").unwrap();
         std::fs::set_permissions(&photo, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        // A script whose name says nothing: its bytes say it.
+        // A script whose name says nothing, and one whose name says text.
         let script = root.join("backup");
         a_script(&script);
+        let notes = root.join("notes.txt");
+        a_script(&notes);
         let out = tmp.path().join("out");
         let (app, _) = programs_app(tmp.path(), &root, &out);
         let run = |path: &std::path::Path| {
@@ -3438,6 +3518,10 @@ mod tests {
         assert_eq!(
             Words::of_error(refused).english(),
             "“photo.png” is no program you may run"
+        );
+        assert_eq!(
+            Words::of_error(run(&notes).unwrap_err()).english(),
+            "“notes.txt” is no program you may run"
         );
         run(&script).unwrap();
         appears(&root.join("ran"));
