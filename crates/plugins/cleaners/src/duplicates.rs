@@ -2,12 +2,15 @@
 //! contents are alike, each group's oldest copy kept and the others put
 //! in the trash (ADR-095, 7).
 //!
-//! Files are grouped by size first, and only where a size holds two files
-//! or more are their contents asked: their hash (`keys::HASH`, BLAKE3),
-//! through the fields (`App::fields`), which keep what was read by the
-//! file's identity, so a file read once (by the index, Properties, an
-//! earlier run) is not read again. A file whose hash no provider answers,
-//! or which could not be read, is left out, and the note says how many.
+//! Files are grouped by size first; where a size holds two files or more,
+//! each larger than both its ends is read there ([`GLANCE`] of each: a
+//! folder of raw pictures of one size is told apart without reading them
+//! whole), and only files alike in their size and both ends are asked
+//! their contents: their hash (`keys::HASH`, BLAKE3), through the fields
+//! (`App::fields`), which keep what was read by the file's identity, so a
+//! file read once (by the index, Properties, an earlier run) is not read
+//! again. A file whose ends or hash could not be read is left out, and
+//! the note says how many. How far the hashing went is Activity's.
 //!
 //! A file with several names (hard links) is one file (`FileId`): never a
 //! duplicate of itself. Where it is a copy of another, every name of it
@@ -21,6 +24,8 @@
 //! run.
 
 use std::collections::HashMap;
+use std::hash::Hasher as _;
+use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -34,8 +39,9 @@ use skwir_core::fields::{self, Fields, Identity};
 use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
 use skwir_core::os_path::PathArg;
 use skwir_core::scheduler;
+use skwir_core::task::Task;
 use skwir_core::words;
-use skwir_core::words::Words;
+use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
 
 use crate::walk::{self, Met, Scope, Stats};
@@ -77,8 +83,11 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 crate::planned(
                     app,
                     &lifetime,
-                    Box::new(move || Ok(root)),
-                    Box::new(move |root, cancel| plan(&fields, &scope, root, cancel)),
+                    crate::Cleaner {
+                        folder: Box::new(move || Ok(root)),
+                        title: working,
+                        make: Box::new(move |root, task| plan(&fields, &scope, root, task)),
+                    },
                 )
             },
         )
@@ -124,6 +133,11 @@ impl Found {
     }
 }
 
+/// What is read at each end of a file before its whole is hashed: files
+/// of one size alike in both ends are hashed, others never. A file no
+/// larger than both its ends is hashed at once, which reads no more.
+pub(crate) const GLANCE: u64 = 64 * 1024;
+
 /// A file with all its names found below the root.
 #[derive(Debug)]
 struct File {
@@ -136,23 +150,28 @@ pub(crate) struct Duplicates {
     /// Each group: the name its kept copy is chosen by, then the names
     /// put in the trash, in the order they are said.
     pub groups: Vec<(usize, Vec<usize>)>,
-    /// Files of one size with others whose hash was not read.
+    /// Files of one size with others whose ends or hash were not read.
     pub unread: usize,
     /// Empty files found (their names).
     pub empty: usize,
 }
 
-/// The groups of copies among `found`, their contents told by `hash` (the
-/// file's hash, `None` where it was not read), asked only of files whose
-/// size another file below the root has. Linear in what was found, but
-/// for the hashes, each asked once a file.
+/// The groups of copies among `found`, their ends told by `ends` (the
+/// same for files alike at both ends, [`GLANCE`] of each; `None` where
+/// they were not read) and their contents by `hash` (the file's hash,
+/// `None` where it was not read), asked only of files whose size another
+/// file below the root has, the hash only of those alike at both ends;
+/// `went` told how far the hashing went. Linear in what was found, but
+/// for the reads, each asked once a file.
 ///
 /// # Errors
 /// When `cancel` stops it.
 pub(crate) fn group(
     found: &[Found],
+    mut ends: impl FnMut(&Found) -> Option<u64>,
     mut hash: impl FnMut(&Found) -> Option<String>,
     cancel: &CancelToken,
+    went: &dyn Fn(f64),
 ) -> anyhow::Result<Duplicates> {
     let mut out = Duplicates::default();
     // Names by size, then by file.
@@ -166,6 +185,8 @@ pub(crate) fn group(
     }
     let mut sizes: Vec<(u64, Vec<usize>)> = by_size.into_iter().collect();
     sizes.sort_unstable_by_key(|(size, _)| *size);
+    // The files alike in their size and both ends, a group each.
+    let mut alike: Vec<Vec<File>> = Vec::new();
     for (_, names) in sizes {
         let mut files: Vec<File> = Vec::new();
         let mut of_file: HashMap<FileId, usize> = HashMap::new();
@@ -179,15 +200,31 @@ pub(crate) fn group(
         if files.len() < 2 {
             continue;
         }
-        let mut by_hash: HashMap<String, Vec<usize>> = HashMap::new();
-        for (at, file) in files.iter_mut().enumerate() {
+        let mut by_ends: HashMap<u64, Vec<File>> = HashMap::new();
+        for mut file in files {
             anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
             file.names
                 .sort_unstable_by(|a, b| found[*a].order().cmp(&found[*b].order()));
+            match ends(&found[file.names[0]]) {
+                Some(key) => by_ends.entry(key).or_default().push(file),
+                None => out.unread += 1,
+            }
+        }
+        alike.extend(by_ends.into_values().filter(|files| files.len() > 1));
+    }
+    let asked = alike.iter().map(Vec::len).sum::<usize>();
+    let mut hashed = 0_usize;
+    for files in alike {
+        let mut by_hash: HashMap<String, Vec<usize>> = HashMap::new();
+        for (at, file) in files.iter().enumerate() {
+            anyhow::ensure!(!cancel.is_cancelled(), walk::cancelled());
             match hash(&found[file.names[0]]) {
                 Some(hash) => by_hash.entry(hash).or_default().push(at),
                 None => out.unread += 1,
             }
+            hashed += 1;
+            #[allow(clippy::cast_precision_loss)] // A fraction shown.
+            went(hashed as f64 / asked as f64);
         }
         for copies in by_hash.into_values().filter(|copies| copies.len() > 1) {
             let kept = copies
@@ -212,8 +249,36 @@ pub(crate) fn group(
     Ok(out)
 }
 
-/// The plan of `root`'s duplicates. In `root`'s lane.
-fn plan(fields: &Fields, scope: &Scope, root: &Path, cancel: &CancelToken) -> anyhow::Result<Plan> {
+/// What tells apart the ends of the file `name`, [`GLANCE`] of each: the
+/// same for files alike there, `0` for a file no larger than both, which
+/// is not read here. Opened as the walk met it, never through a link.
+/// `None` where it could not be read (gone, shorter than it was).
+pub(crate) fn ends_of(name: &Found) -> Option<u64> {
+    if name.size() <= 2 * GLANCE {
+        return Some(0);
+    }
+    let read = || -> std::io::Result<u64> {
+        let mut file = skwir_core::fs::file::open_regular_unfollowed(&name.path)?;
+        let mut chunk = vec![0; usize::try_from(GLANCE).unwrap_or(usize::MAX)];
+        // Within one run alone, where a key is compared: any hasher does,
+        // two ends alike by chance being hashed whole.
+        let mut hasher = std::hash::DefaultHasher::new();
+        file.read_exact(&mut chunk)?;
+        hasher.write(&chunk);
+        file.seek(std::io::SeekFrom::Start(name.size() - GLANCE))?;
+        file.read_exact(&mut chunk)?;
+        hasher.write(&chunk);
+        Ok(hasher.finish())
+    };
+    read()
+        .inspect_err(|error| tracing::debug!(%error, "a file's ends not read"))
+        .ok()
+}
+
+/// The plan of `root`'s duplicates, `task` saying how far the hashing
+/// went. In `root`'s lane.
+fn plan(fields: &Fields, scope: &Scope, root: &Path, task: &Task) -> anyhow::Result<Plan> {
+    let cancel = task.cancel_token();
     let mut found: Vec<Found> = Vec::new();
     let stats = Stats {
         files: true,
@@ -235,6 +300,11 @@ fn plan(fields: &Fields, scope: &Scope, root: &Path, cancel: &CancelToken) -> an
     let duplicates = group(
         &found,
         |name| {
+            let ends = ends_of(name);
+            scheduler::progress();
+            ends
+        },
+        |name| {
             let hash = fields
                 .get_all(&[keys::HASH], &name.path, Some(name.identity), cancel)
                 .pop()
@@ -243,6 +313,7 @@ fn plan(fields: &Fields, scope: &Scope, root: &Path, cancel: &CancelToken) -> an
             hash.and_then(|value| value.as_str().map(str::to_owned))
         },
         cancel,
+        &|fraction| task.went(fraction),
     )?;
     plan_of(root, &found, &duplicates)
 }
@@ -340,5 +411,14 @@ fn title(count: usize) -> Words {
         }",
         count = count,
         note = "An action's title: putting copies of files found elsewhere in the trash. Begins in lower case: said inside other words too (undo move 3 duplicate copies to the trash)."
+    )
+}
+
+/// What Activity says while duplicates are looked for below `root`.
+fn working(root: &Path) -> Words {
+    words!(
+        cleaners_duplicates_working = "Find duplicates in { $folder }",
+        folder = Name::of(root),
+        note = "What the window's Activity panel says while duplicate files are looked for, below a folder: folder is its name."
     )
 }

@@ -42,11 +42,17 @@ cleaners_duplicates_unread = { $count ->
        *[other] { $count } files whose size others have could not be read, and are left out.
     }
 
+# What the window's Activity panel says while duplicate files are looked for, below a folder: folder is its name.
+cleaners_duplicates_working = Find duplicates in { $folder }
+
 # A command's title (the palette, F1's list): look below a folder for folders that hold nothing, and offer to put them in the trash.
 cleaners_empty_folders = Find empty folders to trash
 
 # What the command Find empty folders to trash does, read by agents and in F1's list of actions.
 cleaners_empty_folders_description = Folders below a folder that hold nothing at all, not even a hidden file, or only empty folders, put in the trash, the outermost of each (plan, reviewed). The folder itself, the desktop's own folders and bookmarks are kept
+
+# What the window's Activity panel says while folders that hold nothing are looked for, below a folder: folder is its name.
+cleaners_empty_folders_working = Find empty folders in { $folder }
 
 # An error: a search for empty folders found none. root: the folder looked through.
 cleaners_empty_none = no empty folders below { $root }
@@ -107,6 +113,9 @@ cleaners_stale_downloads = Find old downloads to trash
 
 # What the command Find old downloads to trash does, read by agents and in F1's list of actions.
 cleaners_stale_downloads_description = Files in your Downloads folder, and below it, not modified for 90 days (or the days given, 24 hours each), put in the trash (plan, reviewed). A download still being written is never taken
+
+# What the window's Activity panel says while files not modified for a long while are looked for in the Downloads folder: folder is its name.
+cleaners_stale_downloads_working = Find old downloads in { $folder }
 
 # An error said to an agent or a script that asked for old downloads with an age of 0 days: older_than_days is the argument's name, as written.
 cleaners_stale_no_days = older_than_days is at least 1

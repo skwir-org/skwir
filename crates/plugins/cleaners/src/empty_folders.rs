@@ -26,7 +26,7 @@ use skwir_core::entry::FileId;
 use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
 use skwir_core::os_path::PathArg;
 use skwir_core::words;
-use skwir_core::words::Words;
+use skwir_core::words::{Name, Words};
 use skwir_core::workspace::PaneId;
 
 use crate::walk::{self, Met, Scope, Stats};
@@ -67,8 +67,13 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 crate::planned(
                     app,
                     &lifetime,
-                    Box::new(move || Ok(root)),
-                    Box::new(move |root, cancel| plan(&scope, root, &places(), cancel)),
+                    crate::Cleaner {
+                        folder: Box::new(move || Ok(root)),
+                        title: working,
+                        make: Box::new(move |root, task| {
+                            plan(&scope, root, &places(), task.cancel_token())
+                        }),
+                    },
                 )
             },
         )
@@ -236,5 +241,14 @@ fn title(count: usize) -> Words {
         }",
         count = count,
         note = "An action's title: putting folders that hold nothing in the trash. Begins in lower case: said inside other words too (undo move 3 empty folders to the trash)."
+    )
+}
+
+/// What Activity says while empty folders are looked for below `root`.
+fn working(root: &Path) -> Words {
+    words!(
+        cleaners_empty_folders_working = "Find empty folders in { $folder }",
+        folder = Name::of(root),
+        note = "What the window's Activity panel says while folders that hold nothing are looked for, below a folder: folder is its name."
     )
 }

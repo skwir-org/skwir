@@ -9,9 +9,13 @@
 //! Each command walks below its folder as searches do (`walk`): never
 //! through a link, never into a private folder nor one the exclusions keep
 //! from searches, in its folder's lane where it is a remote's (ADR-077).
+//! A look through may take minutes (every copy's bytes are hashed): it is
+//! a task in Activity, with Cancel, and asked in a window it runs while
+//! the window goes on, its plan proposed for review once it ends
+//! (`planned`).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -23,6 +27,7 @@ use skwir_core::op::Plan;
 use skwir_core::os_path::{self, PathArg};
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::scheduler::{self, Lane, Priority};
+use skwir_core::task::Task;
 use skwir_core::words;
 use skwir_core::words::{Arg, List, Words};
 use skwir_core::workspace::PaneId;
@@ -109,36 +114,49 @@ fn root_of(app: &App, root: Option<PathArg>, pane: Option<PaneId>) -> anyhow::Re
 /// pane's folder, or the Downloads folder, read from the desktop's list).
 type Folder = Box<dyn FnOnce() -> anyhow::Result<PathBuf> + Send>;
 
-/// What a command makes its plan with, below the folder found.
-type Make = Box<dyn FnOnce(&Path, &CancelToken) -> anyhow::Result<Plan> + Send>;
+/// What a command makes its plan with, below the folder found, as the
+/// task Activity shows (`Task`: what stops it, how far it went).
+type Make = Box<dyn FnOnce(&Path, &Task) -> anyhow::Result<Plan> + Send>;
 
-/// The plan `make` makes below the folder `folder` finds. It stops when
-/// the job asking it is let go of (`scheduler::job_token`: the window's
-/// Cancel) or the plugin is turned off (`lifetime`). Never made on the
-/// window's thread, where nothing may wait: asked there, it is made on a
-/// worker and proposed for review, or what went wrong is said.
+/// What a command asks of a cleaner.
+struct Cleaner {
+    /// Where it looks.
+    folder: Folder,
+    /// What Activity says it does there, by the folder found: "Find
+    /// duplicates in “Photos”".
+    title: fn(&Path) -> Words,
+    /// The plan it makes there.
+    make: Make,
+}
+
+/// The plan a cleaner makes, for review. Its look through is a task of
+/// its own in Activity, with Cancel (`App::tasks`), stopped also when the
+/// plugin is turned off (`lifetime`). Asked in a window (on its thread, or
+/// as a plan it makes on a worker: `app::asking_pane`), it runs on a worker
+/// while the window goes on, nothing waiting behind it, and what it found
+/// is proposed for review once it ends, or what went wrong is said. Asked
+/// elsewhere (an agent, a script), it is made where it is asked, the
+/// caller's job stopping it too (`scheduler::job_token`), and answered as
+/// a plan that asks for review.
 ///
 /// # Errors
-/// What `make` answers, or that it was stopped.
-fn planned(
-    app: &App,
-    lifetime: &CancelToken,
-    folder: Folder,
-    make: Make,
-) -> anyhow::Result<Outcome> {
-    if scheduler::on_window_thread() {
+/// Asked elsewhere: what `cleaner` answers, or that it was stopped.
+fn planned(app: &App, lifetime: &CancelToken, cleaner: Cleaner) -> anyhow::Result<Outcome> {
+    if scheduler::on_window_thread() || skwir_core::app::asking_pane().is_some() {
         let cancel = lifetime.child();
         let weak = app.weak();
         let job = cancel.clone();
         app.scheduler
             .spawn(Priority::Normal, "cleaners", cancel, move || {
                 let Some(app) = weak.upgrade() else { return };
-                let answer = made(&app, &job, folder, make);
+                let answer = made(&app, &job, cleaner);
                 if job.is_cancelled() {
                     return;
                 }
                 match answer {
-                    Ok(plan) => app.propose(plan),
+                    // What a cleaner found is the user's to look over
+                    // before anything goes to the trash (ADR-095).
+                    Ok(plan) => app.propose(plan.asking_review()),
                     Err(error) => app.notify(NotifyLevel::Error, Words::of_error(error)),
                 }
             });
@@ -146,22 +164,26 @@ fn planned(
     }
     let cancel =
         scheduler::job_token().map_or_else(|| lifetime.child(), |job| job.linked(lifetime));
-    // What a cleaner found is the user's to look over before anything goes
-    // to the trash, wherever it was asked from (ADR-095).
-    made(app, &cancel, folder, make).map(|plan| Outcome::Plan(plan.asking_review()))
+    made(app, &cancel, cleaner).map(|plan| Outcome::Plan(plan.asking_review()))
 }
 
-/// The plan `make` makes below the folder `folder` finds, in that
-/// folder's lane (its remote's, ADR-077): on this thread where that is the
-/// shared lane or the one it runs in already (a plan the window makes, on
-/// a worker of its pane's lane), else on a worker of that lane, waited
-/// for. A folder whose things cannot be put in the trash is refused before
-/// anything below it is read.
+/// The plan `cleaner` makes below the folder it finds, in that folder's
+/// lane (its remote's, ADR-077): on this thread where that is the shared
+/// lane or the one it runs in already, else on a worker of that lane,
+/// waited for. Shown in Activity from the moment its folder is known to
+/// its end, Cancel there stopping it (`cancel`). A folder whose things
+/// cannot be put in the trash is refused before anything below it is
+/// read.
 ///
 /// # Errors
-/// What `folder` and `make` answer, a folder that keeps no trash, or that
-/// it was stopped.
-fn made(app: &App, cancel: &CancelToken, folder: Folder, make: Make) -> anyhow::Result<Plan> {
+/// What `cleaner` answers, a folder that keeps no trash, or that it was
+/// stopped.
+fn made(app: &App, cancel: &CancelToken, cleaner: Cleaner) -> anyhow::Result<Plan> {
+    let Cleaner {
+        folder,
+        title,
+        make,
+    } = cleaner;
     let folder = folder()?;
     // From the mount table in memory: nothing is read.
     anyhow::ensure!(
@@ -180,19 +202,21 @@ fn made(app: &App, cancel: &CancelToken, folder: Folder, make: Make) -> anyhow::
             note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder inside a trash. folder: its path."
         )
     );
+    // Gone from Activity once the plan is made, or given up.
+    let task = Arc::new(app.tasks.start(title(&folder), cancel.clone()));
     let lane = reach::lane(&folder);
     if lane == Lane::SHARED || scheduler::running_lane() == Some(lane) {
-        return make(&folder, cancel);
+        return make(&folder, &task);
     }
     let (tx, rx) = mpsc::sync_channel(1);
-    let job = cancel.clone();
+    let held = Arc::clone(&task);
     app.scheduler.spawn_in(
         lane,
         Priority::Normal,
         "cleaners",
         cancel.clone(),
         move || {
-            let _ = tx.send(make(&folder, &job));
+            let _ = tx.send(make(&folder, &held));
         },
     );
     loop {

@@ -21,7 +21,7 @@ use skwir_core::command::Topic;
 use skwir_core::entry::{Value, keys};
 use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
 use skwir_core::words;
-use skwir_core::words::Words;
+use skwir_core::words::{Name, Words};
 
 use crate::walk::{self, Met, Scope, Stats};
 
@@ -70,10 +70,19 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 crate::planned(
                     app,
                     &lifetime,
-                    Box::new(downloads),
-                    Box::new(move |downloads, cancel| {
-                        plan(&scope, downloads, days, SystemTime::now(), cancel)
-                    }),
+                    crate::Cleaner {
+                        folder: Box::new(downloads),
+                        title: working,
+                        make: Box::new(move |downloads, task| {
+                            plan(
+                                &scope,
+                                downloads,
+                                days,
+                                SystemTime::now(),
+                                task.cancel_token(),
+                            )
+                        }),
+                    },
                 )
             },
         )
@@ -217,5 +226,14 @@ fn title(count: usize) -> Words {
         }",
         count = count,
         note = "An action's title: putting files of the Downloads folder not modified for a long while in the trash. Begins in lower case: said inside other words too (undo move 3 old downloads to the trash)."
+    )
+}
+
+/// What Activity says while old downloads are looked for in `folder`.
+fn working(folder: &Path) -> Words {
+    words!(
+        cleaners_stale_downloads_working = "Find old downloads in { $folder }",
+        folder = Name::of(folder),
+        note = "What the window's Activity panel says while files not modified for a long while are looked for in the Downloads folder: folder is its name."
     )
 }

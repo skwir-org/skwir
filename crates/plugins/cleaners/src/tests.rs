@@ -535,3 +535,170 @@ fn an_empty_folder_filled_since_is_left_out() {
     assert!(root.join("deep/er/est/new “file”.txt").exists());
     assert!(!root.join("other").exists());
 }
+
+/// A provider of hashes that counts what it reads and, held, waits at
+/// each file until let go: a look through caught under way.
+#[derive(Default)]
+struct Watched {
+    read: parking_lot::Mutex<Vec<PathBuf>>,
+    held: parking_lot::Mutex<bool>,
+    let_go: parking_lot::Condvar,
+}
+
+impl Watched {
+    fn held() -> Self {
+        Watched {
+            held: parking_lot::Mutex::new(true),
+            ..Watched::default()
+        }
+    }
+
+    fn let_go(&self) {
+        *self.held.lock() = false;
+        self.let_go.notify_all();
+    }
+
+    fn names_read(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .read
+            .lock()
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl FieldProvider for Watched {
+    fn id(&self) -> &'static str {
+        "test-watched"
+    }
+
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::HASH]
+    }
+
+    fn accepts(&self, _key: &str, _name: &OsStr) -> bool {
+        true
+    }
+
+    fn read(&self, key: &str, path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
+        self.read.lock().push(path.to_owned());
+        let mut held = self.held.lock();
+        while *held {
+            self.let_go.wait_for(&mut held, Duration::from_secs(10));
+        }
+        drop(held);
+        Blake3.read(key, path, cancel)
+    }
+}
+
+/// What `found` answers, asked again until it does, for ten seconds at
+/// most.
+fn until<T>(mut found: impl FnMut() -> Option<T>) -> T {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(found) = found() {
+            return found;
+        }
+        assert!(std::time::Instant::now() < deadline, "never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Asked in a window, a cleaner answers at once and looks through as a
+/// task of Activity's: Cancel there stops it and nothing is proposed; let
+/// run, what it found is proposed for review once it ends.
+#[test]
+fn asked_in_a_window_a_cleaner_is_a_task_and_proposes_its_plan() {
+    let tmp = base();
+    let root = tmp.path().join("window ‘asked’");
+    file(&root.join("a café.txt"), b"alike", 30);
+    file(&root.join("copy/a café.txt"), b"alike", 10);
+    let watched = Arc::new(Watched::held());
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+    app.fields
+        .register("test", Arc::clone(&watched) as Arc<dyn FieldProvider>);
+    app.plugins.add(Arc::new(CleanersPlugin::default()), &app);
+    let pane = app.workspace.read().active_id();
+    let ask = || {
+        // As the window asks: from a plan it makes, for its pane.
+        let _window = skwir_core::app::asking_in(Some(pane));
+        let args = serde_json::json!({ "root": PathArg::from(root.as_path()) });
+        app.dispatch(&Invocation::with_args("cleaners.duplicates", &args))
+            .unwrap()
+    };
+
+    assert!(matches!(ask(), Outcome::Done), "answered at once");
+    let task = until(|| app.tasks.running().pop());
+    assert_eq!(task.title.english(), "Find duplicates in “window ‘asked’”");
+    until(|| (!watched.read.lock().is_empty()).then_some(()));
+    assert!(app.tasks.cancel(task.id));
+    watched.let_go();
+    assert!(app.scheduler.wait_idle(Duration::from_secs(10)));
+    assert!(app.tasks.running().is_empty(), "gone from Activity");
+    assert_eq!(app.pending_proposals(), 0, "stopped: nothing proposed");
+
+    assert!(matches!(ask(), Outcome::Done));
+    assert!(app.scheduler.wait_idle(Duration::from_secs(10)));
+    let proposed = app.take_proposals();
+    assert_eq!(proposed.len(), 1);
+    assert!(proposed[0].asks_review);
+    assert_eq!(trashed(&proposed[0]), under(&root, &["copy/a café.txt"]));
+    assert!(app.tasks.running().is_empty());
+}
+
+/// Asked by a script or an agent, the plan is the answer, asking review.
+#[test]
+fn asked_elsewhere_the_plan_is_the_answer_and_asks_review() {
+    let tmp = base();
+    let root = tmp.path().join("script ‘asked’");
+    file(&root.join("one.txt"), b"twice", 30);
+    file(&root.join("two.txt"), b"twice", 10);
+    let app = app(tmp.path(), true);
+    let plan = plan(&app, "cleaners.duplicates", &root).unwrap();
+    assert!(plan.asks_review);
+    assert!(app.tasks.running().is_empty(), "gone once made");
+}
+
+/// Files of one size are hashed only where both their ends are alike: one
+/// that differs in its first or its last bytes is never read whole; a
+/// file no larger than both ends is hashed at once.
+#[test]
+fn only_files_alike_at_both_ends_are_hashed() {
+    let tmp = base();
+    let root = tmp.path().join("ends ‘alike’");
+    let size = usize::try_from(3 * crate::duplicates::GLANCE).unwrap();
+    let same = vec![7_u8; size];
+    let with = |at: usize| {
+        let mut bytes = same.clone();
+        bytes[at] = 1;
+        bytes
+    };
+    file(&root.join("same one.bin"), &same, 30);
+    file(&root.join("same two.bin"), &same, 10);
+    file(&root.join("other start.bin"), &with(0), 10);
+    file(&root.join("other end.bin"), &with(size - 1), 10);
+    file(&root.join("other middle.bin"), &with(size / 2), 10);
+    file(&root.join("small a"), b"tiny", 30);
+    file(&root.join("small b"), b"tiny", 10);
+    let watched = Arc::new(Watched::default());
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
+    app.fields
+        .register("test", Arc::clone(&watched) as Arc<dyn FieldProvider>);
+    app.plugins.add(Arc::new(CleanersPlugin::default()), &app);
+
+    let plan = plan(&app, "cleaners.duplicates", &root).unwrap();
+    assert_eq!(trashed(&plan), under(&root, &["same two.bin", "small b"]));
+    assert_eq!(
+        watched.names_read(),
+        [
+            "other middle.bin",
+            "same one.bin",
+            "same two.bin",
+            "small a",
+            "small b"
+        ]
+    );
+}
