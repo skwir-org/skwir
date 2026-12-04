@@ -5,7 +5,8 @@
 //!
 //! A text document (Word, `OpenDocument`, RTF) is shown as pages by
 //! `LibreOffice`, or read as text by skwir or by Pandoc, as the Text
-//! documents setting says and what is installed allows (ADR-030).
+//! documents setting says and what is installed allows (ADR-030). Which
+//! is which is the file's type (`Format::of`), and its first bytes.
 
 mod blocks;
 mod docx;
@@ -25,9 +26,11 @@ use skwir_core::{
     words,
 };
 use skwir_platform::inspection::{self, limits, limits::Bounds};
+use skwir_platform::mime::Types;
 use skwir_platform::preview::DocumentPreviews;
 use skwir_platform::rich_preview;
 use skwir_platform::thumb_providers::{OfficePages, PdfPages};
+use std::path::Path;
 use std::sync::Arc;
 
 const ID: &str = "documents";
@@ -342,6 +345,73 @@ enum Engine {
     Pandoc(Pandoc, &'static str),
 }
 
+/// Word's documents and templates, with macros or without.
+const WORD_TYPES: &[&str] = &[
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    "application/vnd.ms-word.document.macroEnabled.12",
+    "application/vnd.ms-word.template.macroEnabled.12",
+];
+/// `OpenDocument` texts and their templates, packages both: a flat one
+/// (`.fodt`) is shown as pages.
+const OPEN_DOCUMENT_TYPES: &[&str] = &[
+    "application/vnd.oasis.opendocument.text",
+    "application/vnd.oasis.opendocument.text-template",
+];
+const RTF_TYPES: &[&str] = &["application/rtf"];
+static WORD: Types = Types::new(WORD_TYPES);
+static OPEN_DOCUMENT: Types = Types::new(OPEN_DOCUMENT_TYPES);
+static RTF: Types = Types::new(RTF_TYPES);
+
+/// A text document's format, by the type it is asked about with (AGENTS.md,
+/// "Types"), never by its name's extension: what reads it as text. Each is
+/// an office document (`preview::is_office`, the one list of them), which
+/// a test holds to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Format {
+    Word,
+    OpenDocument,
+    Rtf,
+}
+
+impl Format {
+    /// The format of the file asked about at `path`, typed `mime` (a
+    /// preview's request, typed by its bytes where its name says nothing
+    /// or is ambiguous), else by its name (`mime::of_request`).
+    fn of(path: &Path, mime: Option<&str>) -> Option<Format> {
+        let mime = skwir_platform::mime::of_request(path, mime)?;
+        let mime = mime.as_str();
+        if WORD.contains(mime) {
+            Some(Format::Word)
+        } else if OPEN_DOCUMENT.contains(mime) {
+            Some(Format::OpenDocument)
+        } else if RTF.contains(mime) {
+            Some(Format::Rtf)
+        } else {
+            None
+        }
+    }
+
+    /// The format Pandoc reads it as.
+    fn pandoc(self) -> &'static str {
+        match self {
+            Format::Word => "docx",
+            Format::OpenDocument => "odt",
+            Format::Rtf => "rtf",
+        }
+    }
+
+    /// Whether the first bytes of the file `held` are of this format: a
+    /// package's a zip's, an RTF's its opening. A file in name or type
+    /// only (an encrypted Word file is an OLE container) is not read.
+    fn starts(self, held: &Arc<Held>) -> bool {
+        match self {
+            Format::Word | Format::OpenDocument => package::is_zip(held),
+            Format::Rtf => held.head().starts_with(b"{\\rtf"),
+        }
+    }
+}
+
 /// Text documents read as text, before the document reader that shows
 /// them as pages (`DocumentPreviews`): it takes a file only when the
 /// setting and what is installed say so, and decides on the worker.
@@ -351,44 +421,41 @@ struct Reading {
     cache: CacheSlot,
 }
 
-/// skwir's own reader for the file `held`, if it reads its format: by its
-/// name, and its first bytes.
-fn builtin(held: &Arc<Held>) -> Option<Engine> {
-    let engine = match inspection::extension(held.path()).as_str() {
-        "docx" | "docm" | "dotx" | "dotm" => Engine::Word,
-        "odt" | "ott" => Engine::OpenDocument,
-        _ => return None,
+/// skwir's own reader for the file `held`, of format `format`, if it reads
+/// that format and the file's first bytes are of it.
+fn builtin(held: &Arc<Held>, format: Format) -> Option<Engine> {
+    let engine = match format {
+        Format::Word => Engine::Word,
+        Format::OpenDocument => Engine::OpenDocument,
+        Format::Rtf => return None,
     };
-    package::is_zip(held).then_some(engine)
+    format.starts(held).then_some(engine)
 }
 
-/// The Pandoc format of the file `held`: the one its name says, when its
-/// first bytes are of that format.
-fn pandoc_format(held: &Arc<Held>) -> Option<&'static str> {
-    let format = pandoc::format_of(&inspection::extension(held.path()))?;
-    let readable = if format == "rtf" {
-        held.head().starts_with(b"{\\rtf")
-    } else {
-        package::is_zip(held)
-    };
-    readable.then_some(format)
-}
-
-/// Pandoc for the file `held`, if it is installed and reads its format.
-fn by_pandoc(held: &Arc<Held>) -> Option<Engine> {
-    let format = pandoc_format(held)?;
+/// Pandoc for the file `held`, of format `format`, if it is installed and
+/// reads that format, and the file's first bytes are of it.
+fn by_pandoc(held: &Arc<Held>, format: Format) -> Option<Engine> {
+    if !format.starts(held) {
+        return None;
+    }
     let tool = Pandoc::find()?;
+    let format = format.pandoc();
     tool.reads(format).then_some(Engine::Pandoc(tool, format))
 }
 
 impl Reading {
-    /// What reads the file `held`: the choice when what it needs is there,
-    /// else the next that can; `None` leaves it to the pages.
-    fn engine(&self, held: &Arc<Held>) -> Option<Engine> {
+    /// What reads the file a preview asks about, held in `held`: the
+    /// choice when what it needs is there, else the next that can; `None`
+    /// leaves it to the pages, or to another provider.
+    fn engine(&self, req: &PreviewRequest, held: &Arc<Held>) -> Option<Engine> {
+        let (path, mime) = (&req.entry.path, req.mime.as_deref());
+        let format = Format::of(path, mime)?;
         match self.choice {
-            Choice::Pages if skwir_platform::preview::shown_as_pages(held.path(), None) => None,
-            Choice::Pages | Choice::Reading => builtin(held).or_else(|| by_pandoc(held)),
-            Choice::Pandoc => by_pandoc(held).or_else(|| builtin(held)),
+            Choice::Pages if skwir_platform::preview::shown_as_pages(path, mime) => None,
+            Choice::Pages | Choice::Reading => {
+                builtin(held, format).or_else(|| by_pandoc(held, format))
+            }
+            Choice::Pandoc => by_pandoc(held, format).or_else(|| builtin(held, format)),
         }
     }
 
@@ -473,7 +540,9 @@ impl Reading {
             .filter(|b| b.note.is_none())
             .map(|b| b.text.split_whitespace().count())
             .sum();
-        let facts = about(held, cancel);
+        let facts = Format::of(&req.entry.path, req.mime.as_deref())
+            .map(|format| about(held, format, cancel))
+            .unwrap_or_default();
         let notices = [
             Some(words!(
                 documents_read_by_pandoc = "Read by Pandoc · layout, headers and comments are not shown",
@@ -574,8 +643,8 @@ fn converted_from(
 
 /// What a Word or `OpenDocument` file says about itself, for Properties; none
 /// for another format.
-fn about(held: &Arc<Held>, cancel: &CancelToken) -> Vec<(&'static str, String)> {
-    let read = match builtin(held) {
+fn about(held: &Arc<Held>, format: Format, cancel: &CancelToken) -> Vec<(&'static str, String)> {
+    let read = match builtin(held, format) {
         Some(Engine::Word) => docx::about(held, cancel),
         Some(Engine::OpenDocument) => odt::about(held, cancel),
         _ => return Vec::new(),
@@ -707,11 +776,13 @@ impl PreviewProvider for Reading {
     fn priority(&self) -> i32 {
         10
     }
-    /// By its name, then its first bytes: what is held is read only for a
-    /// file named as one it may read.
+    /// By its type, then its first bytes: what is held is read only for a
+    /// file of a type it may read.
     fn accepts(&self, req: &PreviewRequest) -> bool {
-        pandoc::format_of(&inspection::extension(&req.entry.path)).is_some()
-            && req.held().is_ok_and(|held| self.engine(&held).is_some())
+        Format::of(&req.entry.path, req.mime.as_deref()).is_some()
+            && req
+                .held()
+                .is_ok_and(|held| self.engine(req, &held).is_some())
     }
     fn inspect(
         &self,
@@ -724,7 +795,7 @@ impl PreviewProvider for Reading {
         }
         let held = req.held()?;
         let engine = self
-            .engine(&held)
+            .engine(req, &held)
             .ok_or_else(|| anyhow::anyhow!(no_reader()))?;
         Ok(Some(match engine {
             Engine::Word => shown(docx::read(&held, view.offset, cancel)?),
@@ -745,7 +816,7 @@ impl PreviewProvider for Reading {
         cancel: &CancelToken,
     ) -> anyhow::Result<Option<skwir_core::thumbs::Image>> {
         let held = req.held()?;
-        let bytes = match self.engine(&held) {
+        let bytes = match self.engine(req, &held) {
             Some(Engine::Word | Engine::OpenDocument) => {
                 package::Package::open(&held, cancel)?.read(key, package::Part::Picture, cancel)?
             }

@@ -16,16 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
-/// The Pandoc input format for a file of extension `extension`.
-pub(crate) fn format_of(extension: &str) -> Option<&'static str> {
-    match extension {
-        "docx" | "docm" | "dotx" | "dotm" => Some("docx"),
-        "odt" | "ott" => Some("odt"),
-        "rtf" => Some("rtf"),
-        _ => None,
-    }
-}
-
 /// Where a picture Pandoc extracted is, under the folder it wrote in.
 const MEDIA: &str = "media";
 
@@ -287,13 +277,5 @@ mod tests {
         pandoc.run_in(run, "rtf", &CancelToken::new()).unwrap();
         let html = std::fs::read_to_string(work.path().join("document.html")).unwrap();
         assert!(html.contains("<strong>Bold</strong>"), "{html}");
-    }
-
-    #[test]
-    fn formats_by_extension() {
-        assert_eq!(format_of("dotm"), Some("docx"));
-        assert_eq!(format_of("ott"), Some("odt"));
-        assert_eq!(format_of("rtf"), Some("rtf"));
-        assert_eq!(format_of("doc"), None);
     }
 }

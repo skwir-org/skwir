@@ -20,13 +20,19 @@ fn labels(data: &Inspection) -> Vec<String> {
 /// A 2 × 3 picture.
 const PNG: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x03\x08\x06\x00\x00\x00\xb9\xea\xde\x81\x00\x00\x00\x11\x49\x44\x41\x54\x78\x9c\x63\xf8\xcf\xc0\xf0\x1f\x84\x19\x30\x18\x00\xa1\x79\x0b\xf5\x4d\xc4\x9a\x07\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
 
+/// A zip of `entries`, in their order; an `OpenDocument` file's `mimetype`
+/// stored as its format asks, so its type is read from its first bytes.
 fn zip(path: &Path, entries: &[(&str, &[u8])]) {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
     for (name, body) in entries {
+        let method = if *name == "mimetype" {
+            zip::CompressionMethod::Stored
+        } else {
+            zip::CompressionMethod::Deflated
+        };
         zip.start_file(
             *name,
-            zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated),
+            zip::write::SimpleFileOptions::default().compression_method(method),
         )
         .unwrap();
         zip.write_all(body).unwrap();
@@ -506,6 +512,111 @@ fn reading_takes_the_document_from_what_is_held() {
         &locked,
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )));
+}
+
+/// What the reading mode reads is told by type, never by a second list of
+/// office documents: each of its types is one `preview::is_office` names.
+#[test]
+fn every_type_read_as_text_is_an_office_document() {
+    for mime in WORD_TYPES
+        .iter()
+        .chain(OPEN_DOCUMENT_TYPES)
+        .chain(RTF_TYPES)
+    {
+        assert!(
+            skwir_platform::preview::is_office(Path::new("a"), Some(mime)),
+            "{mime}"
+        );
+    }
+    let named = |name: &str| Format::of(Path::new(name), None);
+    assert_eq!(named("a.dotm"), Some(Format::Word));
+    assert_eq!(named("a.DOCX"), Some(Format::Word));
+    assert_eq!(named("a.ott"), Some(Format::OpenDocument));
+    assert_eq!(named("a.rtf"), Some(Format::Rtf));
+    for other in ["a.doc", "a.fodt", "a.xlsx", "a.odp", "a.txt", "a"] {
+        assert_eq!(named(other), None, "{other}");
+    }
+}
+
+/// A document is read as its type says, as the preview types it (its
+/// bytes where its name says nothing), never by its name's extension
+/// (AGENTS.md, "Types"): an `OpenDocument` text named `.bin` is read; a
+/// Word file named `.bin` is read when asked about with its type, and left
+/// to another provider as the zip its bytes say; a text named `.docx` or
+/// `.rtf` is not read, typed by its name or by its bytes.
+#[test]
+fn a_document_is_taken_by_its_type_not_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = reading(Choice::Reading, dir.path());
+    let view = InspectRequest::default();
+    let typed = |path: &Path, mime: Option<&str>| {
+        let mut req = request(path);
+        req.mime = mime.map(str::to_owned);
+        req
+    };
+    // As the preview's worker types a file whose name says nothing.
+    let by_bytes = |path: &Path| {
+        let held = Arc::new(Held::open(path, skwir_core::preview::WHOLE).unwrap());
+        skwir_platform::mime::by_content(&held).map(|mime| mime.0)
+    };
+
+    let odt = dir.path().join("l’été report.bin");
+    open_document(&odt, ODF_BODY);
+    let mime = by_bytes(&odt);
+    assert_eq!(mime.as_deref(), Some(OPEN_DOCUMENT_TYPES[0]));
+    let req = typed(&odt, mime.as_deref());
+    assert!(provider.accepts(&req));
+    let data = provider
+        .inspect(&req, &view, &CancelToken::new())
+        .unwrap()
+        .unwrap();
+    assert_eq!(data.blocks[0].text, "Café report");
+
+    let docx = dir.path().join("report.bin");
+    word(&docx, BODY, &[(1, "The note.")], false);
+    assert!(!provider.accepts(&typed(&docx, Some("application/zip"))));
+    assert!(!provider.accepts(&typed(&docx, None)));
+    let req = typed(&docx, Some(WORD_TYPES[0]));
+    assert!(provider.accepts(&req));
+    let data = provider
+        .inspect(&req, &view, &CancelToken::new())
+        .unwrap()
+        .unwrap();
+    assert_eq!(data.blocks[0].text, "Café report");
+    assert_eq!(labels(&data), ["Title", "Author", "Words"]);
+
+    for name in ["notes.docx", "notes.odt", "notes.rtf"] {
+        let text = dir.path().join(name);
+        std::fs::write(&text, "Plain words, named as a document.\n").unwrap();
+        assert!(!provider.accepts(&typed(&text, None)), "{name}");
+        assert!(
+            !provider.accepts(&typed(&text, Some("text/plain"))),
+            "{name}"
+        );
+        // Pandoc, chosen, is not handed it either.
+        let pandoc = reading(Choice::Pandoc, dir.path());
+        assert!(!pandoc.accepts(&typed(&text, None)), "{name}");
+    }
+}
+
+/// The text field is asked with a file's name alone: it reads what that
+/// name's type says it reads, and a file that is not what its name says
+/// has no text of its own here.
+#[test]
+fn the_text_field_takes_a_document_by_its_name_s_type() {
+    use skwir_core::entry::keys::TEXT;
+    use skwir_core::fields::FieldProvider;
+    let takes = |name: &str| text::Text.accepts(TEXT, std::ffi::OsStr::new(name));
+    for name in ["a.docx", "a.DOCM", "a.dotx", "a.odt", "a.ott", "a.rtf"] {
+        assert!(takes(name), "{name}");
+    }
+    for name in ["a.bin", "a.doc", "a.fodt", "a.txt", "a"] {
+        assert!(!takes(name), "{name}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let text = dir.path().join("notes été.odt");
+    std::fs::write(&text, "Plain words, named as a document.\n").unwrap();
+    assert_eq!(text_field(&text), None);
 }
 
 const ODF_NS: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/""#;

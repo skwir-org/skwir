@@ -14,12 +14,9 @@ use skwir_core::{
     inspection::Picture,
     preview::{self, Held},
 };
-use skwir_platform::{
-    inspection::{self, limits::Bounds},
-    rich_preview,
-};
+use skwir_platform::{inspection::limits::Bounds, rich_preview};
 
-use crate::{Engine, blocks, builtin, docx, odt, pandoc};
+use crate::{Engine, Format, blocks, builtin, docx, odt, pandoc};
 
 /// A Word, `OpenDocument` or RTF document's text.
 pub(crate) struct Text;
@@ -31,11 +28,11 @@ impl FieldProvider for Text {
     fn keys(&self) -> &'static [&'static str] {
         &[keys::TEXT]
     }
-    /// The reading mode's rule (`Reading::accepts`), by the name alone: a
-    /// format Pandoc names a document by. Whether its reader is installed
-    /// is asked when it is read.
+    /// The reading mode's rule (`Reading::accepts`), by the type its name
+    /// says: a format it reads. Whether its reader is installed is asked
+    /// when it is read.
     fn accepts(&self, key: &str, name: &OsStr) -> bool {
-        key == keys::TEXT && pandoc::format_of(&inspection::extension(Path::new(name))).is_some()
+        key == keys::TEXT && Format::of(Path::new(name), None).is_some()
     }
     fn read(&self, key: &str, path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
         if key != keys::TEXT {
@@ -64,17 +61,22 @@ impl FieldProvider for Text {
     }
 }
 
-/// The text of the document `held`: `None` for one that holds none, or is
-/// not the document its name says (a `.docx` that is no zip). An error
-/// where Pandoc, which it needs, is not installed: it may be later.
+/// The text of the document `held`, typed by its name: `None` for one
+/// that holds none, or is not the document its type says (a `.docx` that
+/// is no zip). An error where Pandoc, which it needs, is not installed: it
+/// may be later.
 fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
-    let parts = match builtin(held) {
+    let Some(format) = Format::of(held.path(), None) else {
+        return Ok(None);
+    };
+    let parts = match builtin(held, format) {
         Some(Engine::Word) => docx::text(held, cancel)?,
         Some(Engine::OpenDocument) => odt::text(held, cancel)?,
         Some(Engine::Pandoc(..)) | None => {
-            let Some(format) = crate::pandoc_format(held) else {
+            if !format.starts(held) {
                 return Ok(None);
-            };
+            }
+            let format = format.pandoc();
             let tool = pandoc::Pandoc::find()
                 .filter(|tool| tool.reads(format))
                 .ok_or_else(|| anyhow::anyhow!(crate::no_reader()))?;
