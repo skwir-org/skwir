@@ -1,17 +1,26 @@
 //! `cleaners.stale_downloads {older_than_days?}`: files in the user's
-//! Downloads folder, and below it, not modified for a while (90 days by
+//! Downloads folder, and below it, untouched for a while (90 days by
 //! default), put in the trash (ADR-095, 7).
 //!
-//! A day here is 24 hours: what is asked is how long a file has lain
-//! there, which a calendar's day of 23 or 25 hours (a clock change)
+//! What is asked is how long a file has lain there untouched: from the
+//! later of its modification and its last change (`keys::CHANGED`: its
+//! inode's change time, set as it is made, renamed or moved there, which
+//! no program sets back; where a system keeps none, its creation). A
+//! file's modification time alone may be older than its arrival: an
+//! archive extracted there keeps the archive's dates, `wget` gives what
+//! it downloads the server's, `mv` and `cp -p` keep theirs. A day here is
+//! 24 hours, which a calendar's day of 23 or 25 hours (a clock change)
 //! changes nothing of, so the age is a duration from now, not a count of
-//! the calendar's days (ADR-017 is for dates the user reads). A file being
-//! written (`keys::WRITING`: a download under way) is never taken, nor one
-//! modified in the future (a clock set wrong), which no age measures.
-//! Links and folders stay: only files are taken.
+//! the calendar's days (ADR-017 is for dates the user reads). A download
+//! under way changes as it is written, within `watch::QUIET` of now, and
+//! the least age asked is a day: it is never taken. Nor is a file dated in
+//! the future (a clock set wrong), which no age measures. Links and
+//! folders stay: only files are taken.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
+
+use skwir_core::fs::watch;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -31,10 +40,14 @@ pub const DAYS: u32 = 90;
 /// A day, as an age counts it.
 const DAY: Duration = Duration::from_hours(24);
 
+// What is being written now is younger than the least age asked.
+const _: () = assert!(DAY.as_secs() > watch::QUIET.as_secs());
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct Args {
-    /// How many days (of 24 hours) a file must have gone unmodified to be
-    /// taken, at least 1; 90 when omitted.
+    /// How many days (of 24 hours) a file must have lain untouched (not
+    /// modified, made, renamed nor moved there) to be taken, at least 1;
+    /// 90 when omitted.
     #[serde(default)]
     older_than_days: Option<u32>,
 }
@@ -48,10 +61,10 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
             "cleaners.stale_downloads",
             words!(
                 cleaners_stale_downloads = "Find old downloads to trash",
-                note = "A command's title (the palette, F1's list): look in the Downloads folder for files not modified for a long while, and offer to put them in the trash."
+                note = "A command's title (the palette, F1's list): look in the Downloads folder for files untouched for a long while, and offer to put them in the trash."
             ),
             words!(
-                cleaners_stale_downloads_description = "Files in your Downloads folder, and below it, not modified for 90 days (or the days given, 24 hours each), put in the trash (plan, reviewed). A download still being written is never taken",
+                cleaners_stale_downloads_description = "Files in your Downloads folder, and below it, untouched for 90 days (or the days given, 24 hours each): neither modified nor made, renamed or moved there since, whatever date they carry, put in the trash (plan, reviewed). A download still being written is never taken",
                 note = "What the command Find old downloads to trash does, read by agents and in F1's list of actions."
             ),
             move |args, app| {
@@ -108,24 +121,33 @@ fn downloads() -> anyhow::Result<PathBuf> {
         })
 }
 
-/// What becomes of a file modified at `modified` as of `now`, taken once
-/// it lay there for more than `older`.
+/// What becomes of a file last touched at `touched` as of `now`, taken
+/// once it lay there untouched for more than `older`.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Age {
+enum Age {
     Taken,
     Young,
-    /// Modified after `now`, or being written: never taken.
+    /// Touched after `now`: never taken.
     Unsure,
 }
 
-pub(crate) fn age(modified: SystemTime, writing: bool, now: SystemTime, older: Duration) -> Age {
-    if writing {
-        return Age::Unsure;
-    }
-    match now.duration_since(modified) {
+fn age(touched: SystemTime, now: SystemTime, older: Duration) -> Age {
+    match now.duration_since(touched) {
         Err(_) => Age::Unsure,
         Ok(lain) if lain > older => Age::Taken,
         Ok(_) => Age::Young,
+    }
+}
+
+/// When the file `entry` stat-ed was last touched: the later of its
+/// modification and its last change, its creation where its system keeps
+/// no change time. `None` where it says neither.
+fn touched(entry: &skwir_core::entry::Entry) -> Option<SystemTime> {
+    let time = |key| entry.metadata.value(key).and_then(Value::as_time);
+    let changed = time(keys::CHANGED).or_else(|| time(keys::CREATED));
+    match (time(keys::MODIFIED), changed) {
+        (Some(modified), Some(changed)) => Some(modified.max(changed)),
+        (modified, changed) => modified.or(changed),
     }
 }
 
@@ -154,15 +176,10 @@ pub(crate) fn plan(
         let Met::File { path, entry } = met else {
             return;
         };
-        let Some(modified) = entry
-            .metadata
-            .value(keys::MODIFIED)
-            .and_then(Value::as_time)
-        else {
+        let Some(touched) = touched(&entry) else {
             return;
         };
-        let writing = entry.metadata.value(keys::WRITING) == Some(&Value::Bool(true));
-        match age(modified, writing, now, older) {
+        match age(touched, now, older) {
             Age::Taken => {
                 let Some(look) = Look::of(&entry) else {
                     return;
@@ -190,8 +207,8 @@ pub(crate) fn plan(
     taken.sort_unstable_by(|a, b| a.0.path.cmp(&b.0.path));
     let mut sentences = vec![words!(
         cleaners_stale_note = "{ $days ->
-            [one] Files in { $folder } not modified for more than a day, of 24 hours.
-           *[other] Files in { $folder } not modified for more than { $days } days, of 24 hours each.
+            [one] Files in { $folder } untouched for more than a day, of 24 hours: neither modified nor made, renamed or moved there since, whatever date they carry.
+           *[other] Files in { $folder } untouched for more than { $days } days, of 24 hours each: neither modified nor made, renamed or moved there since, whatever date they carry.
         }",
         days = days,
         folder = folder,
@@ -200,11 +217,11 @@ pub(crate) fn plan(
     if unsure > 0 {
         sentences.push(words!(
             cleaners_stale_unsure = "{ $count ->
-                [one] { $count } file being written, or dated in the future, is left out.
-               *[other] { $count } files being written, or dated in the future, are left out.
+                [one] { $count } file dated in the future is left out.
+               *[other] { $count } files dated in the future are left out.
             }",
             count = unsure,
-            note = "Said in the review of a plan putting old downloads in the trash: files never taken, since a download under way or a clock set wrong says nothing of their age."
+            note = "Said in the review of a plan putting old downloads in the trash: files never taken, since a clock set wrong says nothing of their age."
         ));
     }
     let steps: Vec<Box<dyn Operation>> = taken
@@ -225,7 +242,7 @@ fn title(count: usize) -> Words {
            *[other] move { $count } old downloads to the trash
         }",
         count = count,
-        note = "An action's title: putting files of the Downloads folder not modified for a long while in the trash. Begins in lower case: said inside other words too (undo move 3 old downloads to the trash)."
+        note = "An action's title: putting files of the Downloads folder untouched for a long while in the trash. Begins in lower case: said inside other words too (undo move 3 old downloads to the trash)."
     )
 }
 
@@ -234,6 +251,6 @@ fn working(folder: &Path) -> Words {
     words!(
         cleaners_stale_downloads_working = "Find old downloads in { $folder }",
         folder = Name::of(folder),
-        note = "What the window's Activity panel says while files not modified for a long while are looked for in the Downloads folder: folder is its name."
+        note = "What the window's Activity panel says while files untouched for a long while are looked for in the Downloads folder: folder is its name."
     )
 }

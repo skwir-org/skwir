@@ -18,7 +18,7 @@ use skwir_core::op::{Change, Plan};
 use skwir_core::os_path::PathArg;
 use skwir_core::words::Words;
 
-use crate::stale_downloads::{self, Age};
+use crate::stale_downloads;
 use crate::walk::Scope;
 use crate::{CleanersPlugin, empty_folders};
 
@@ -398,17 +398,18 @@ fn places_stay_however_empty() {
     );
 }
 
-/// Files older than the age asked are taken, below the folder too; a
-/// younger one stays, one dated in the future is left out and said, a
-/// link stays.
+/// Files untouched for longer than the age asked are taken, below the
+/// folder too, whatever their modification time says: a younger one
+/// stays, one dated in the future is left out and said, a link stays.
+/// Files made now are seen from 120 days ahead.
 #[test]
-fn stale_downloads_take_what_lay_there_longer_than_asked() {
+fn stale_downloads_take_what_lay_there_untouched_longer_than_asked() {
     let tmp = base();
     let downloads = tmp.path().join("Downloads ‘x’");
     file(&downloads.join("old ‘report’.pdf"), b"report", 100);
-    file(&downloads.join("fresh café.txt"), b"fresh", 10);
+    file(&downloads.join("fresh café.txt"), b"fresh", -60);
     file(&downloads.join("sub/older “x”.zip"), b"zip", 200);
-    file(&downloads.join("future.txt"), b"later", -30);
+    file(&downloads.join("future.txt"), b"later", -200);
     #[cfg(unix)]
     std::os::unix::fs::symlink(
         downloads.join("old ‘report’.pdf"),
@@ -417,22 +418,19 @@ fn stale_downloads_take_what_lay_there_longer_than_asked() {
     .unwrap();
     let app = app(tmp.path(), false);
     let cancel = CancelToken::new();
-    let now = SystemTime::now();
+    let later = SystemTime::now() + Duration::from_secs(120 * DAY);
 
-    let plan = stale_downloads::plan(&scope(&app), &downloads, 90, now, &cancel).unwrap();
+    let plan = stale_downloads::plan(&scope(&app), &downloads, 90, later, &cancel).unwrap();
     assert_eq!(
         trashed(&plan),
         under(&downloads, &["old ‘report’.pdf", "sub/older “x”.zip"])
     );
     assert_eq!(plan.title.english(), "move 2 old downloads to the trash");
     let note = english(plan.note.as_ref());
-    assert!(note.contains("more than 90 days"), "{note}");
-    assert!(
-        note.contains("1 file being written, or dated in the future"),
-        "{note}"
-    );
+    assert!(note.contains("untouched for more than 90 days"), "{note}");
+    assert!(note.contains("1 file dated in the future"), "{note}");
 
-    let plan = stale_downloads::plan(&scope(&app), &downloads, 5, now, &cancel).unwrap();
+    let plan = stale_downloads::plan(&scope(&app), &downloads, 5, later, &cancel).unwrap();
     assert_eq!(
         trashed(&plan),
         under(
@@ -442,38 +440,38 @@ fn stale_downloads_take_what_lay_there_longer_than_asked() {
     );
 
     let said = Words::of_error(
-        stale_downloads::plan(&scope(&app), &downloads, 365, now, &cancel).unwrap_err(),
+        stale_downloads::plan(&scope(&app), &downloads, 365, later, &cancel).unwrap_err(),
     )
     .english();
     assert!(said.contains("older than 365 days"), "{said}");
 }
 
-/// A file being written or modified after now is never taken; the age is
-/// a duration, taken past it.
+/// What arrived now (an archive's file extracted, a download under way)
+/// is never taken, however old the date it carries; a file is taken once
+/// it lay untouched longer than the age asked, a duration of 24-hour days
+/// from the later of its modification and its last change.
 #[test]
-fn an_age_is_a_duration_and_what_is_written_is_never_taken() {
-    let now = SystemTime::now();
-    let day = Duration::from_secs(DAY);
-    let at = |days: u32| now - day * days;
+fn what_arrived_lately_is_never_taken_whatever_date_it_carries() {
+    let tmp = base();
+    let downloads = tmp.path().join("Downloads ‘now’");
+    let extracted = downloads.join("extracted “2019”.txt");
+    file(&extracted, b"from an old archive", 400);
+    let app = app(tmp.path(), false);
+    let cancel = CancelToken::new();
+    let plan = |days, now| stale_downloads::plan(&scope(&app), &downloads, days, now, &cancel);
+
+    let said = Words::of_error(plan(1, SystemTime::now()).unwrap_err()).english();
+    assert!(said.contains("is older than a day"), "{said}");
+
+    let stated = skwir_core::fs::stat_path(&extracted).unwrap();
+    let time = |key| stated.metadata.value(key).and_then(Value::as_time).unwrap();
+    let touched = time(keys::MODIFIED).max(time(keys::CHANGED));
+    assert!(touched > SystemTime::now() - Duration::from_secs(DAY));
+    let ninety = Duration::from_secs(90 * DAY);
+    assert!(plan(90, touched + ninety).is_err(), "not past the age");
     assert_eq!(
-        stale_downloads::age(at(91), false, now, day * 90),
-        Age::Taken
-    );
-    assert_eq!(
-        stale_downloads::age(at(90), false, now, day * 90),
-        Age::Young
-    );
-    assert_eq!(
-        stale_downloads::age(at(10), false, now, day * 90),
-        Age::Young
-    );
-    assert_eq!(
-        stale_downloads::age(at(400), true, now, day * 90),
-        Age::Unsure
-    );
-    assert_eq!(
-        stale_downloads::age(now + day, false, now, day * 90),
-        Age::Unsure
+        trashed(&plan(90, touched + ninety + Duration::from_secs(1)).unwrap()),
+        std::slice::from_ref(&extracted)
     );
 }
 

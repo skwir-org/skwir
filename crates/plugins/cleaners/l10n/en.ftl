@@ -111,13 +111,13 @@ cleaners_root_not_read = { $folder } could not be read: { $error }
 # An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder the Exclusions page keeps private. root: the folder's path.
 cleaners_root_private = { $root } is private: nothing in it is looked through
 
-# A command's title (the palette, F1's list): look in the Downloads folder for files not modified for a long while, and offer to put them in the trash.
+# A command's title (the palette, F1's list): look in the Downloads folder for files untouched for a long while, and offer to put them in the trash.
 cleaners_stale_downloads = Find old downloads to trash
 
 # What the command Find old downloads to trash does, read by agents and in F1's list of actions.
-cleaners_stale_downloads_description = Files in your Downloads folder, and below it, not modified for 90 days (or the days given, 24 hours each), put in the trash (plan, reviewed). A download still being written is never taken
+cleaners_stale_downloads_description = Files in your Downloads folder, and below it, untouched for 90 days (or the days given, 24 hours each): neither modified nor made, renamed or moved there since, whatever date they carry, put in the trash (plan, reviewed). A download still being written is never taken
 
-# What the window's Activity panel says while files not modified for a long while are looked for in the Downloads folder: folder is its name.
+# What the window's Activity panel says while files untouched for a long while are looked for in the Downloads folder: folder is its name.
 cleaners_stale_downloads_working = Find old downloads in { $folder }
 
 # An error said to an agent or a script that asked for old downloads with an age of 0 days: older_than_days is the argument's name, as written.
@@ -131,18 +131,18 @@ cleaners_stale_none = { $days ->
 
 # Said in the review of a plan putting old downloads in the trash: which files it takes. days: the age asked; folder: the Downloads folder's path.
 cleaners_stale_note = { $days ->
-        [one] Files in { $folder } not modified for more than a day, of 24 hours.
-       *[other] Files in { $folder } not modified for more than { $days } days, of 24 hours each.
+        [one] Files in { $folder } untouched for more than a day, of 24 hours: neither modified nor made, renamed or moved there since, whatever date they carry.
+       *[other] Files in { $folder } untouched for more than { $days } days, of 24 hours each: neither modified nor made, renamed or moved there since, whatever date they carry.
     }
 
-# An action's title: putting files of the Downloads folder not modified for a long while in the trash. Begins in lower case: said inside other words too (undo move 3 old downloads to the trash).
+# An action's title: putting files of the Downloads folder untouched for a long while in the trash. Begins in lower case: said inside other words too (undo move 3 old downloads to the trash).
 cleaners_stale_title = { $count ->
         [one] move { $count } old download to the trash
        *[other] move { $count } old downloads to the trash
     }
 
-# Said in the review of a plan putting old downloads in the trash: files never taken, since a download under way or a clock set wrong says nothing of their age.
+# Said in the review of a plan putting old downloads in the trash: files never taken, since a clock set wrong says nothing of their age.
 cleaners_stale_unsure = { $count ->
-        [one] { $count } file being written, or dated in the future, is left out.
-       *[other] { $count } files being written, or dated in the future, are left out.
+        [one] { $count } file dated in the future is left out.
+       *[other] { $count } files dated in the future are left out.
     }
