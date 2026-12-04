@@ -1985,7 +1985,7 @@ impl Shared {
         // What an index of contents proves for the whole root, where it
         // named what may match: considered instead of a walk, its holes
         // walked (ADR-090, 3).
-        if answered && let Some(coverage) = self.contents_proven(q) {
+        if answered && let Some((coverage, unread)) = self.contents_proven(q) {
             let walked = Self::walk_holes(q, &below, &coverage.holes, &hinted, &batcher, &deferred);
             self.left_out(cancel, walked);
             self.rests_on(
@@ -1996,6 +1996,7 @@ impl Shared {
                         note = "What answered a search by content, said in its footer and its tooltip: the index Skwir keeps of what files hold."
                     ),
                     proof: coverage.names,
+                    unread,
                 }),
             );
             self.walked_without(cancel, None);
@@ -2169,6 +2170,8 @@ impl Shared {
                 rests_on: RestsOn {
                     by: index.by(),
                     proof: answer.coverage.names,
+                    // A names index reads every name it holds.
+                    unread: 0,
                 },
                 holes: answer.coverage.holes,
                 left_out: reach.left_out(),
@@ -2208,13 +2211,17 @@ impl Shared {
     /// its `content:` term (live or checked), where the search asks no
     /// more than the index read: no hidden files, nothing the exclusions
     /// leave out of searches walked (`excluded:yes`).
-    fn contents_proven(&self, q: &Query) -> Option<Coverage> {
+    /// The coverage of an index of contents for the whole root, and the
+    /// files it could not read (`HintProvider::unread`).
+    fn contents_proven(&self, q: &Query) -> Option<(Coverage, u64)> {
         q.required_content()?;
         if q.hidden || q.excluded {
             return None;
         }
         let root = skwir_core::os_path::canonical(&q.root).ok()?;
-        self.ctx.hints.proven(skwir_core::hints::CONTENT, &root)
+        let coverage = self.ctx.hints.proven(skwir_core::hints::CONTENT, &root)?;
+        let unread = self.ctx.hints.unread(skwir_core::hints::CONTENT, &root);
+        Some((coverage, unread))
     }
 
     /// Whether asking if anything is there at all needs no walk: an index

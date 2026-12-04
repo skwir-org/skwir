@@ -205,6 +205,10 @@ pub struct RestsOn {
     /// How far its answer is proven: live, checked or as of a time, never
     /// "not covered" (a walk answers there, and rests on nothing).
     pub proof: crate::coverage::Proof,
+    /// The files it holds it could not read (an index of contents: a file
+    /// too large, a read that failed), which the answer did not look
+    /// into: said where it is shown (`HintProvider::unread`).
+    pub unread: u64,
 }
 
 /// What an open location streams. Every variant is a batch.
@@ -5472,6 +5476,7 @@ mod tests {
             proof: crate::coverage::Proof::AsOf {
                 at: Some(std::time::SystemTime::UNIX_EPOCH),
             },
+            unread: 0,
         };
         let before = listing.version();
         assert!(listing.apply(ListingEvent::RestsOn(Some(as_of.clone()))));

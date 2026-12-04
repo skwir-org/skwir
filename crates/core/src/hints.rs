@@ -46,6 +46,14 @@ pub trait HintProvider: Send + Sync {
     fn coverage(&self, _key: &str, _root: &Path) -> Option<crate::coverage::Coverage> {
         None
     }
+
+    /// How many files of what its coverage of `root` holds it could not
+    /// read the values of `key` of (a file too large, a read that failed):
+    /// a search resting on that coverage does not look into them, and says
+    /// how many. 0 (the default): it read every one.
+    fn unread(&self, _key: &str, _root: &Path) -> u64 {
+        0
+    }
 }
 
 /// The registered hint providers, in registration order.
@@ -92,6 +100,20 @@ impl Hints {
             .filter_map(|p| p.coverage(key, root))
             .filter(|c| c.names.proves())
             .max_by_key(|c| c.names.strength())
+    }
+
+    /// The files the provider whose coverage [`Hints::proven`] gives could
+    /// not read ([`HintProvider::unread`]).
+    pub fn unread(&self, key: &str, root: &Path) -> u64 {
+        self.list
+            .all()
+            .iter()
+            .filter_map(|p| {
+                let coverage = p.coverage(key, root).filter(|c| c.names.proves())?;
+                Some((coverage.names.strength(), p.unread(key, root)))
+            })
+            .max_by_key(|(strength, _)| *strength)
+            .map_or(0, |(_, unread)| unread)
     }
 
     /// Every provider's candidates, once each, only those under `root`;

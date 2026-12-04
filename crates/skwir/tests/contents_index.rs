@@ -42,6 +42,18 @@ fn search(app: &App, expr: &str, root: &Path) -> BTreeSet<PathBuf> {
         .collect()
 }
 
+/// The files the index answering the pane's search could not read.
+fn unread(app: &App) -> u64 {
+    let pane = app.workspace.read().active_id();
+    app.workspace
+        .read()
+        .pane(pane)
+        .unwrap()
+        .listing
+        .rests_on()
+        .map_or(0, |r| r.unread)
+}
+
 /// What the pane's listing says it rests on.
 fn rests_on(app: &App) -> Option<Proof> {
     let pane = app.workspace.read().active_id();
@@ -104,6 +116,8 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     // A folder the harvest leaves out: a hole the search walks.
     write("left out/.noindex", "");
     write("left out/inside.txt", "a cooperative left out of the index");
+    // Larger than the largest file read (a megabyte, below): not read.
+    write("sub/large.txt", &"filler words ".repeat(100_000));
 
     let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
     for plugin in [
@@ -117,12 +131,14 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
         "index.roots",
         toml::Value::Array(vec![toml::Value::String(root.display().to_string())]),
     );
+    app.settings.set("index.max_mb", toml::Value::Integer(1));
 
     // Before any run: walked, resting on nothing. Written otherwise than
     // below (`hidden:no` is what a pane asks anyway): a pane keeps the
     // listing of a search it showed, which the same text shows again.
     let walked = search(&app, "hidden:no content:cooperative", &root);
     assert_eq!(rests_on(&app), None);
+    assert_eq!(unread(&app), 0);
 
     build(&app, &root);
     let found = search(&app, "content:cooperative", &root);
@@ -132,6 +148,8 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
         rests_on(&app)
     );
     assert_eq!(found, walked, "the index answers what the walk found");
+    // The file it could not read, said with its answer.
+    assert_eq!(unread(&app), 1);
     assert_eq!(
         found,
         BTreeSet::from([

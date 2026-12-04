@@ -379,6 +379,21 @@ pub(crate) fn render(
                     window offers Settings."
         )
     });
+    // What an index of contents could not read, which its answer did not
+    // look into (ADR-090): said, as what a search walked past is.
+    let unread = rests_on.as_ref().map_or(0, |r| r.unread);
+    let unread = (unread > 0).then(|| {
+        words!(
+            status_unread = "{ $count ->
+                [one] { $count } file not read
+               *[other] { $count } files not read
+            }",
+            count = unread,
+            note = "In a search's footer, after what answered it: how many files the index of \
+                    contents could not read (too large, a read that failed), whose contents the \
+                    search did not look into."
+        )
+    });
     // An index's answer says how far it is proven (ADR-050, ADR-150): as
     // of when, what was made, renamed or removed since not in it.
     let as_of = rests_on.and_then(|r| rests_on_said(&r, &skwir_core::locale::now()));
@@ -416,6 +431,7 @@ pub(crate) fn render(
         as_of
             .iter()
             .map(|(text, _)| text)
+            .chain(unread.as_ref())
             .chain(no_index.as_ref())
             .chain(left_out.as_ref())
             .chain(folded.as_ref())
@@ -455,6 +471,28 @@ pub(crate) fn render(
                 .id("listing-as-of")
                 .flex_none()
                 .tooltip(move |_, cx| crate::toolbar::tooltip(tip.clone(), cx))
+                .child(text.say()),
+        );
+    }
+    if let Some(text) = unread {
+        bar = bar.child(
+            div()
+                .id("listing-unread")
+                .flex_none()
+                .tooltip(|_, cx| {
+                    crate::toolbar::tooltip(
+                        words!(
+                            status_unread_tip = "Files of the folders indexed that the index of \
+                                                 contents could not read, larger than its \
+                                                 largest file (Settings › Index) or a read that \
+                                                 failed: this search did not look into them",
+                            note = "The tooltip of a search footer's \"files not read\"."
+                        )
+                        .say()
+                        .into(),
+                        cx,
+                    )
+                })
                 .child(text.say()),
         );
     }
@@ -789,6 +827,7 @@ mod tests {
                 &RestsOn {
                     by: Words::as_written(by),
                     proof,
+                    unread: 0,
                 },
                 &now,
             )
@@ -831,6 +870,7 @@ mod tests {
                 &RestsOn {
                     by: Words::as_written("skwird's index"),
                     proof: Proof::NotCovered(skwir_core::coverage::Why::Denied),
+                    unread: 0,
                 },
                 &now,
             )

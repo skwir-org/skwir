@@ -8083,6 +8083,15 @@ status_sweep_selecting_keys = Selecting as the cursor moves · { $keys } to stop
 # In the window's footer: what a plugin counts (Shelf), and how many.
 status_tally = { $what }: { $count }
 
+# In a search's footer, after what answered it: how many files the index of contents could not read (too large, a read that failed), whose contents the search did not look into.
+status_unread = { $count ->
+        [one] { $count } file not read
+       *[other] { $count } files not read
+    }
+
+# The tooltip of a search footer's "files not read".
+status_unread_tip = Files of the folders indexed that the index of contents could not read, larger than its largest file (Settings › Index) or a read that failed: this search did not look into them
+
 # A choice of Fonts from: skwir's own fonts, Inter and JetBrains Mono, rather than the desktop's.
 style_own = Skwir's own
 

@@ -5160,10 +5160,12 @@ fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::locatio
         Proof::NotCovered(_) => return,
     };
     let at = rests_on.proof.at().and_then(seconds);
-    answer.insert(
-        "index".into(),
-        serde_json::json!({ "by": rests_on.by, "proof": proof, "at": at }),
-    );
+    let mut index = serde_json::json!({ "by": rests_on.by, "proof": proof, "at": at });
+    // The files it could not read, which the answer did not look into.
+    if rests_on.unread > 0 {
+        index["unread"] = rests_on.unread.into();
+    }
+    answer.insert("index".into(), index);
     if proof == "as_of" {
         answer.insert(
             "as_of".into(),

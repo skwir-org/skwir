@@ -3424,6 +3424,7 @@ mod tests {
             Some(RestsOn {
                 by: plocate::by(),
                 proof: Proof::AsOf { at: Some(updated) },
+                unread: 0,
             })
         );
         assert_eq!(

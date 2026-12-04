@@ -622,6 +622,18 @@ impl HintProvider for Hints {
         said.then_some(found)
     }
 
+    /// The files of the folder indexed holding `root` the harvest could
+    /// not read (too large, a read that failed), all of that folder's: its
+    /// record counts no finer.
+    fn unread(&self, key: &str, root: &Path) -> u64 {
+        if key != CONTENT {
+            return 0;
+        }
+        self.harvest
+            .covering(root)
+            .map_or(0, |(_, status)| status.unread)
+    }
+
     /// The harvest's proof of the root holding `root`, where its index
     /// holds what the harvest read; its holes below `root`.
     fn coverage(&self, key: &str, root: &Path) -> Option<Coverage> {
