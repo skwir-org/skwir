@@ -20,8 +20,10 @@
 
 use std::collections::HashSet;
 use std::io::Read;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
@@ -29,7 +31,9 @@ use rayon::prelude::*;
 use serde_json::json;
 use skwir_core::CancelToken;
 use skwir_core::location::ListingEvent;
-use skwir_plugin_fulltext::{Candidates, Doc, Index, Pattern, SEGMENT_BYTES, Version};
+use skwir_plugin_fulltext::{
+    Candidates, Doc, Index, MERGE_BYTES, Pattern, SEGMENT_BYTES, Version, merge_apart,
+};
 use skwir_plugin_query::lang::{self, CONTENT_LIMIT, ContentPat, Expr, Term};
 
 use crate::measure::Stat;
@@ -699,6 +703,98 @@ fn cpu_since(before: Option<Duration>) -> Option<f64> {
     Some(ms(cpu()?.checked_sub(before?)?))
 }
 
+/// The index's lock as a merge holds it, timed: the longest it was
+/// held, in microseconds, kept in `longest`.
+struct Held<'a> {
+    guard: std::sync::RwLockWriteGuard<'a, Index>,
+    since: Instant,
+    longest: &'a AtomicU64,
+}
+
+impl Deref for Held<'_> {
+    type Target = Index;
+    fn deref(&self) -> &Index {
+        &self.guard
+    }
+}
+
+impl DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut Index {
+        &mut self.guard
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let us = u64::try_from(self.since.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.longest.fetch_max(us, Ordering::Relaxed);
+    }
+}
+
+/// Merge the index in `at` as the plugin does once a run ended
+/// (`merge_apart`, at most `bytes` of text a merge, until none is due),
+/// a search taking the index's lock every 10 ms meanwhile: how long it
+/// took, the longest the lock was held and a search waited, what it held
+/// at its peak, and the segments before and after.
+fn merge_phase(phase: &str, at: &Path, bytes: u64) -> Result<()> {
+    let mut index = Index::open(at);
+    index.merge_at_most(bytes);
+    let before = index.segments();
+    let lock = std::sync::RwLock::new(index);
+    let longest = AtomicU64::new(0);
+    let done = AtomicBool::new(false);
+    reset_peak();
+    let rss_before = status_kb("VmRSS:");
+    let c = cpu();
+    let t = Instant::now();
+    let (merges, waited, asked) = std::thread::scope(|s| -> Result<(usize, Duration, u64)> {
+        let searcher = s.spawn(|| {
+            let (mut waited, mut asked) = (Duration::ZERO, 0u64);
+            while !done.load(Ordering::Relaxed) {
+                let t = Instant::now();
+                drop(lock.read());
+                waited = waited.max(t.elapsed());
+                asked += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            (waited, asked)
+        });
+        let cancel = CancelToken::new();
+        let mut merges = 0;
+        let ended = loop {
+            let held = || Held {
+                guard: lock
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                since: Instant::now(),
+                longest: &longest,
+            };
+            match merge_apart(held, &cancel) {
+                Ok(0) => break Ok(()),
+                Ok(n) => merges += n,
+                Err(error) => break Err(error),
+            }
+        };
+        done.store(true, Ordering::Relaxed);
+        let (waited, asked) = searcher.join().expect("the searcher");
+        ended.context("merging")?;
+        Ok((merges, waited, asked))
+    })?;
+    let took = t.elapsed();
+    let index = lock
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    emit(&json!({
+        "phase": phase, "merge_bytes": bytes, "ms": ms(took), "cpu_ms": cpu_since(c),
+        "merges": merges, "segments_before": before, "segments_after": index.segments(),
+        "longest_held_ms": longest.load(Ordering::Relaxed) as f64 / 1000.0,
+        "longest_search_wait_ms": ms(waited), "searches": asked,
+        "index_bytes": index.bytes(),
+        "rss_before_kb": rss_before, "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
+    }));
+    Ok(())
+}
+
 fn emit(v: &serde_json::Value) {
     println!("{v}");
 }
@@ -811,8 +907,23 @@ pub fn run(dir: &Path, scratch: &Path, opts: &Options) -> Result<()> {
         "rss_before_kb": rss_before, "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
     }));
     drop(files);
-    // As a search finds it: opened, its posting lists read when needed.
     drop(index);
+
+    // Merged as the plugin merges once a run ended, at most MERGE_BYTES a
+    // merge; then, on a copy, every segment in one merge, as before
+    // 2026-12-04 (which took all but MAX_SEGMENTS - 1 of them).
+    let whole = tempfile::Builder::new()
+        .prefix("trigram-whole-")
+        .tempdir_in(scratch)?;
+    for entry in std::fs::read_dir(at.path())? {
+        let entry = entry?;
+        std::fs::copy(entry.path(), whole.path().join(entry.file_name()))?;
+    }
+    merge_phase("merge", at.path(), MERGE_BYTES)?;
+    merge_phase("merge_whole", whole.path(), u64::MAX)?;
+    drop(whole);
+
+    // As a search finds it: opened, its posting lists read when needed.
     let index = Index::open(at.path());
 
     // What a search would stat to know which files changed since the
