@@ -27693,3 +27693,24 @@ and ends 127). ADR-159 (2) and ADR-152 amended.
 - **Left**: not tried in a window (the notice is the window's usual
   one). Release-check not run; platform's tests do not build for
   Windows and macOS until `archive.rs` is fixed.
+
+## 2026-12-04: the essentials CI's formatting, and platform's tests elsewhere
+
+- **The essentials CI failed** at `cargo fmt --all --check`: patches 0093
+  and 0094 (ADR-161's promised files, `9e07548d`) added lines to
+  `vendor/zed` that rustfmt lays out otherwise (gpui's `window.rs`
+  test, gpui_linux's Wayland and X11 clients). Checks made crate by crate
+  (`cargo fmt -p`) never read the vendored tree. Fixed in the series
+  (`tools/gpui/vendor.py series` at `UPSTREAM-COMMIT`, a sparse shared
+  clone of Zed's checkout; identical to `vendor/zed` first), each of
+  0093 to 0096 formatted as rebased, then `export`: only 0093 and 0094
+  changed (the other patches' `index` lines, which `export` writes with
+  other abbreviations, taken back). The three files differ from before
+  by whitespace and trailing commas alone.
+- **Platform's tests built on Linux alone** since `ca7d4116`:
+  `archive.rs`'s `stand_in_session_at` is Linux's, as its callers are
+  (`f5c404a8`).
+- **Checked**: `just ci-check` whole (release tools' tests, `cargo fmt
+  --all --check`, clippy and the 1,191 tests of core and plugin-api), in
+  a memory-capped scope, passing; gpui and gpui_linux build; platform's
+  clippy, tests included, for Windows and macOS clean.

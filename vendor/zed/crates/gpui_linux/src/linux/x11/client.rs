@@ -1018,7 +1018,10 @@ impl X11Client {
         let (background, foreground) = {
             let state = self.0.borrow();
             let common = state.common.borrow();
-            (common.background_executor.clone(), common.foreground_executor.clone())
+            (
+                common.background_executor.clone(),
+                common.foreground_executor.clone(),
+            )
         };
         let named = background.spawn(async move { name_for(&folder, std::ffi::OsStr::new(&name)) });
         let client = Rc::downgrade(&self.0);
@@ -1033,7 +1036,13 @@ impl X11Client {
                     return;
                 };
                 background.timer(DIRECT_SAVE_PATIENCE).await;
-                if client.0.borrow().direct_saving.as_ref().is_some_and(|s| s.id == id) {
+                if client
+                    .0
+                    .borrow()
+                    .direct_saving
+                    .as_ref()
+                    .is_some_and(|s| s.id == id)
+                {
                     client.answer_direct_save(None);
                 }
             })
@@ -1151,10 +1160,16 @@ impl X11Client {
                     ),
                 )
                 .log_err();
-                Err(anyhow::anyhow!("the program it came from could not save it there"))
+                Err(anyhow::anyhow!(
+                    "the program it came from could not save it there"
+                ))
             }
-            Some(b'E') => Err(anyhow::anyhow!("the program it came from failed to save it")),
-            _ => Err(anyhow::anyhow!("the program it came from did not say it saved it")),
+            Some(b'E') => Err(anyhow::anyhow!(
+                "the program it came from failed to save it"
+            )),
+            _ => Err(anyhow::anyhow!(
+                "the program it came from did not say it saved it"
+            )),
         };
         let written = match result {
             Ok(path) => gpui::PromiseWritten {
@@ -1320,7 +1335,13 @@ impl X11Client {
                     let direct_save = state.xdnd_state.direct_save.take();
                     let source = state.xdnd_state.other_window;
                     if direct_save.is_none() {
-                        xdnd_send_finished(&state.xcb_connection, &state.atoms, event.window, source, true);
+                        xdnd_send_finished(
+                            &state.xcb_connection,
+                            &state.atoms,
+                            event.window,
+                            source,
+                            true,
+                        );
                     }
                     let position = state.xdnd_state.position;
                     drop(state);
@@ -1415,7 +1436,10 @@ impl X11Client {
                     // the source offers a direct save: the drag is that.
                     if paths.is_empty()
                         && state.xdnd_state.drag_type != state.atoms.XdndDirectSave0
-                        && state.xdnd_state.offered.contains(&state.atoms.XdndDirectSave0)
+                        && state
+                            .xdnd_state
+                            .offered
+                            .contains(&state.atoms.XdndDirectSave0)
                     {
                         state.xdnd_state.drag_type = state.atoms.XdndDirectSave0;
                         return Some(());

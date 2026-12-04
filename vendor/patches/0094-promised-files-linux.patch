@@ -21,19 +21,21 @@ index 4e54aaa..b8cecd4 100644
  pub(super) fn read_fd_with_timeout(
      mut fd: filedescriptor::FileDescriptor,
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 77cc387..02b1944 100644
+index 77cc387..0b41490 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
-@@ -90,7 +90,8 @@ use super::{
+@@ -90,8 +90,9 @@ use super::{
  };
  
  use crate::linux::{
 -    DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
+-    capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
 +    ARK_PATH_MIME_TYPE, ARK_SERVICE_MIME_TYPE, DOUBLE_CLICK_INTERVAL, LinuxCommon,
-+    LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
-     capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
++    LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES, capslock_from_xkb,
++    cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
      keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
      open_uri_internal, read_fd_with_timeout, reveal_path_internal,
+     wayland::{
 @@ -505,6 +506,25 @@ where
          window: Window,
          position: Point<Pixels>,
@@ -72,7 +74,7 @@ index 77cc387..02b1944 100644
      }
  }
  
-@@ -3186,6 +3203,80 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+@@ -3186,6 +3203,82 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                      const ACTIONS: DndAction = DndAction::Copy;
                      data_offer.set_actions(ACTIONS, ACTIONS);
  
@@ -100,8 +102,10 @@ index 77cc387..02b1944 100644
 +                        let path = receive(ARK_PATH_MIME_TYPE);
 +                        let read_task = state.common.borrow().background_executor.spawn(async {
 +                            let read = |fd| -> anyhow::Result<String> {
-+                                let text =
-+                                    String::from_utf8(read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)?)?;
++                                let text = String::from_utf8(read_fd_with_timeout(
++                                    fd,
++                                    PIPE_READ_TIMEOUT,
++                                )?)?;
 +                                Ok(text.trim_end_matches('\0').trim().to_owned())
 +                            };
 +                            anyhow::Ok((read(service)?, read(path)?))
@@ -153,7 +157,7 @@ index 77cc387..02b1944 100644
                      let pipe = Pipe::new().unwrap();
                      data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
                          BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
-@@ -3301,7 +3392,9 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
+@@ -3301,7 +3394,9 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
  
          if let wl_data_offer::Event::Offer { mime_type } = event {
              // Drag and drop
@@ -164,7 +168,7 @@ index 77cc387..02b1944 100644
                  let serial = state.serial_tracker.get(SerialKind::DataDevice);
                  let mime_type = mime_type.clone();
                  data_offer.accept(serial.as_raw(), Some(mime_type));
-@@ -3596,6 +3689,51 @@ mod tests {
+@@ -3596,6 +3691,54 @@ mod tests {
          }
      }
  
@@ -204,7 +208,10 @@ index 77cc387..02b1944 100644
 +        let gpui::PromiseKeeper::Ark { service, path } = promised.keeper() else {
 +            panic!("Ark's");
 +        };
-+        assert_eq!((service.as_ref(), path.as_ref()), (":1.42", "/DndExtract/0"));
++        assert_eq!(
++            (service.as_ref(), path.as_ref()),
++            (":1.42", "/DndExtract/0")
++        );
 +        assert!(!offer.destroyed.get());
 +        let Some((_, PlatformInput::FileDrop(FileDropEvent::Submit { .. }))) = drag.handle_drop()
 +        else {
@@ -217,7 +224,7 @@ index 77cc387..02b1944 100644
      fn leave_discards_pending_drag_uri_read() {
          let mut drag = drag_state();
 diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
-index 85e224b..12c57db 100644
+index 85e224b..c8c8ee0 100644
 --- a/crates/gpui_linux/src/linux/x11/client.rs
 +++ b/crates/gpui_linux/src/linux/x11/client.rs
 @@ -157,8 +157,84 @@ pub struct Xdnd {
@@ -325,7 +332,7 @@ index 85e224b..12c57db 100644
              })
          })));
          // From here on, `Drop` removes whatever was registered if a later step fails.
-@@ -916,6 +998,181 @@ impl X11Client {
+@@ -916,6 +998,196 @@ impl X11Client {
          }
      }
  
@@ -349,7 +356,10 @@ index 85e224b..12c57db 100644
 +        let (background, foreground) = {
 +            let state = self.0.borrow();
 +            let common = state.common.borrow();
-+            (common.background_executor.clone(), common.foreground_executor.clone())
++            (
++                common.background_executor.clone(),
++                common.foreground_executor.clone(),
++            )
 +        };
 +        let named = background.spawn(async move { name_for(&folder, std::ffi::OsStr::new(&name)) });
 +        let client = Rc::downgrade(&self.0);
@@ -364,7 +374,13 @@ index 85e224b..12c57db 100644
 +                    return;
 +                };
 +                background.timer(DIRECT_SAVE_PATIENCE).await;
-+                if client.0.borrow().direct_saving.as_ref().is_some_and(|s| s.id == id) {
++                if client
++                    .0
++                    .borrow()
++                    .direct_saving
++                    .as_ref()
++                    .is_some_and(|s| s.id == id)
++                {
 +                    client.answer_direct_save(None);
 +                }
 +            })
@@ -482,10 +498,16 @@ index 85e224b..12c57db 100644
 +                    ),
 +                )
 +                .log_err();
-+                Err(anyhow::anyhow!("the program it came from could not save it there"))
++                Err(anyhow::anyhow!(
++                    "the program it came from could not save it there"
++                ))
 +            }
-+            Some(b'E') => Err(anyhow::anyhow!("the program it came from failed to save it")),
-+            _ => Err(anyhow::anyhow!("the program it came from did not say it saved it")),
++            Some(b'E') => Err(anyhow::anyhow!(
++                "the program it came from failed to save it"
++            )),
++            _ => Err(anyhow::anyhow!(
++                "the program it came from did not say it saved it"
++            )),
 +        };
 +        let written = match result {
 +            Ok(path) => gpui::PromiseWritten {
@@ -507,7 +529,7 @@ index 85e224b..12c57db 100644
      pub(crate) fn get_window(&self, win: xproto::Window) -> Option<X11WindowStatePtr> {
          let state = self.0.borrow();
          state
-@@ -972,20 +1229,21 @@ impl X11Client {
+@@ -972,20 +1244,21 @@ impl X11Client {
  
                  if event.type_ == state.atoms.XdndEnter {
                      state.xdnd_state.other_window = atom;
@@ -538,7 +560,7 @@ index 85e224b..12c57db 100644
                  } else if event.type_ == state.atoms.XdndLeave {
                      let position = state.xdnd_state.position;
                      drop(state);
-@@ -1001,7 +1259,35 @@ impl X11Client {
+@@ -1001,7 +1274,35 @@ impl X11Client {
                          state.xdnd_state.position =
                              Point::new(px(pos.win_x as f32), px(pos.win_y as f32));
                      }
@@ -575,7 +597,7 @@ index 85e224b..12c57db 100644
                          check_reply(
                              || "Failed to convert selection for drag and drop",
                              state.xcb_connection.convert_selection(
-@@ -1023,25 +1309,37 @@ impl X11Client {
+@@ -1023,25 +1324,43 @@ impl X11Client {
                      );
                      let position = state.xdnd_state.position;
                      drop(state);
@@ -596,7 +618,13 @@ index 85e224b..12c57db 100644
 +                    let direct_save = state.xdnd_state.direct_save.take();
 +                    let source = state.xdnd_state.other_window;
 +                    if direct_save.is_none() {
-+                        xdnd_send_finished(&state.xcb_connection, &state.atoms, event.window, source, true);
++                        xdnd_send_finished(
++                            &state.xcb_connection,
++                            &state.atoms,
++                            event.window,
++                            source,
++                            true,
++                        );
 +                    }
                      let position = state.xdnd_state.position;
                      drop(state);
@@ -620,7 +648,7 @@ index 85e224b..12c57db 100644
                  let reply = get_reply(
                      || "Failed to get XDND_DATA",
                      state.xcb_connection.get_property(
-@@ -1057,6 +1355,50 @@ impl X11Client {
+@@ -1057,6 +1376,50 @@ impl X11Client {
                  let Some(reply) = reply else {
                      return Some(());
                  };
@@ -671,7 +699,7 @@ index 85e224b..12c57db 100644
                  if let Ok(file_list) = str::from_utf8(&reply.value) {
                      let paths: SmallVec<[_; 2]> = file_list
                          .lines()
-@@ -1069,6 +1411,15 @@ impl X11Client {
+@@ -1069,6 +1432,18 @@ impl X11Client {
                              }
                          })
                          .collect();
@@ -679,7 +707,10 @@ index 85e224b..12c57db 100644
 +                    // the source offers a direct save: the drag is that.
 +                    if paths.is_empty()
 +                        && state.xdnd_state.drag_type != state.atoms.XdndDirectSave0
-+                        && state.xdnd_state.offered.contains(&state.atoms.XdndDirectSave0)
++                        && state
++                            .xdnd_state
++                            .offered
++                            .contains(&state.atoms.XdndDirectSave0)
 +                    {
 +                        state.xdnd_state.drag_type = state.atoms.XdndDirectSave0;
 +                        return Some(());
@@ -687,7 +718,7 @@ index 85e224b..12c57db 100644
                      let input = PlatformInput::FileDrop(FileDropEvent::Entered {
                          position: state.xdnd_state.position,
                          paths: gpui::ExternalPaths(paths),
-@@ -2497,11 +2848,13 @@ fn xdnd_is_atom_supported(atom: u32, atoms: &XcbAtoms) -> bool {
+@@ -2497,11 +2872,13 @@ fn xdnd_is_atom_supported(atom: u32, atoms: &XcbAtoms) -> bool {
          || atom == atoms.TextUriList
  }
  
@@ -703,7 +734,7 @@ index 85e224b..12c57db 100644
      if let Some(reply) = get_reply(
          || "Failed to get XDnD supported atoms",
          xcb_connection.get_property(
-@@ -2516,13 +2869,47 @@ fn xdnd_get_supported_atom(
+@@ -2516,13 +2893,47 @@ fn xdnd_get_supported_atom(
      .log_with_level(Level::Warn)
          && let Some(atoms) = reply.value32()
      {
@@ -713,8 +744,7 @@ index 85e224b..12c57db 100644
 -            }
 -        }
 +        return atoms.collect();
-     }
--    0
++    }
 +    Vec::new()
 +}
 +
@@ -735,7 +765,8 @@ index 85e224b..12c57db 100644
 +            .copied()
 +            .find(|atom| xdnd_is_atom_supported(*atom, atoms))
 +            .unwrap_or(0)
-+    }
+     }
+-    0
 +}
 +
 +/// SKWIR: the name a direct save's source suggests (`XdndDirectSave0` on
@@ -757,7 +788,7 @@ index 85e224b..12c57db 100644
  }
  
  fn xdnd_send_finished(
-@@ -2530,12 +2917,19 @@ fn xdnd_send_finished(
+@@ -2530,12 +2941,19 @@ fn xdnd_send_finished(
      atoms: &XcbAtoms,
      source: xproto::Window,
      target: xproto::Window,

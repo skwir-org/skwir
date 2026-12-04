@@ -178,7 +178,7 @@ index 396e13d..f2ec036 100644
      Pending {
          /// The position of the mouse relative to the window.
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 0c1b9c0..f006b71 100644
+index 0c1b9c0..15c6a8b 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -6218,6 +6218,7 @@ impl Window {
@@ -219,7 +219,7 @@ index 0c1b9c0..f006b71 100644
                  FileDropEvent::Pending { position } => {
                      self.mouse_position = position;
                      PlatformInput::MouseMove(MouseMoveEvent {
-@@ -9837,6 +9861,95 @@ mod tests {
+@@ -9837,6 +9861,101 @@ mod tests {
          assert_eq!(dropped.get(), 1);
      }
  
@@ -302,14 +302,20 @@ index 0c1b9c0..f006b71 100644
 +                    cx,
 +                );
 +                assert!(cx.has_active_drag_of::<crate::PromisedFiles>());
-+                window.dispatch_event(FileDropEvent::Submit { position: at }.to_platform_input(), cx);
++                window.dispatch_event(
++                    FileDropEvent::Submit { position: at }.to_platform_input(),
++                    cx,
++                );
 +                window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx);
 +            })
 +            .unwrap();
 +        }
 +        assert_eq!(paths.get(), 0, "an element taking paths takes none");
 +        assert_eq!(promised.get(), 2, "the folder's background takes both");
-+        assert_eq!(*written.borrow(), vec![PathBuf::from("/folder/entry.txt"); 2]);
++        assert_eq!(
++            *written.borrow(),
++            vec![PathBuf::from("/folder/entry.txt"); 2]
++        );
 +    }
 +
      #[gpui::test]

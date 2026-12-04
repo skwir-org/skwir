@@ -9940,14 +9940,20 @@ mod tests {
                     cx,
                 );
                 assert!(cx.has_active_drag_of::<crate::PromisedFiles>());
-                window.dispatch_event(FileDropEvent::Submit { position: at }.to_platform_input(), cx);
+                window.dispatch_event(
+                    FileDropEvent::Submit { position: at }.to_platform_input(),
+                    cx,
+                );
                 window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx);
             })
             .unwrap();
         }
         assert_eq!(paths.get(), 0, "an element taking paths takes none");
         assert_eq!(promised.get(), 2, "the folder's background takes both");
-        assert_eq!(*written.borrow(), vec![PathBuf::from("/folder/entry.txt"); 2]);
+        assert_eq!(
+            *written.borrow(),
+            vec![PathBuf::from("/folder/entry.txt"); 2]
+        );
     }
 
     #[gpui::test]

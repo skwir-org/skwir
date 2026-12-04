@@ -91,8 +91,8 @@ use super::{
 
 use crate::linux::{
     ARK_PATH_MIME_TYPE, ARK_SERVICE_MIME_TYPE, DOUBLE_CLICK_INTERVAL, LinuxCommon,
-    LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
-    capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
+    LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES, capslock_from_xkb,
+    cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
     open_uri_internal, read_fd_with_timeout, reveal_path_internal,
     wayland::{
@@ -3227,8 +3227,10 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         let path = receive(ARK_PATH_MIME_TYPE);
                         let read_task = state.common.borrow().background_executor.spawn(async {
                             let read = |fd| -> anyhow::Result<String> {
-                                let text =
-                                    String::from_utf8(read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)?)?;
+                                let text = String::from_utf8(read_fd_with_timeout(
+                                    fd,
+                                    PIPE_READ_TIMEOUT,
+                                )?)?;
                                 Ok(text.trim_end_matches('\0').trim().to_owned())
                             };
                             anyhow::Ok((read(service)?, read(path)?))
@@ -3725,7 +3727,10 @@ mod tests {
         let gpui::PromiseKeeper::Ark { service, path } = promised.keeper() else {
             panic!("Ark's");
         };
-        assert_eq!((service.as_ref(), path.as_ref()), (":1.42", "/DndExtract/0"));
+        assert_eq!(
+            (service.as_ref(), path.as_ref()),
+            (":1.42", "/DndExtract/0")
+        );
         assert!(!offer.destroyed.get());
         let Some((_, PlatformInput::FileDrop(FileDropEvent::Submit { .. }))) = drag.handle_drop()
         else {
