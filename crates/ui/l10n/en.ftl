@@ -8096,7 +8096,7 @@ status_unread = { $count ->
     }
 
 # The tooltip of a search footer's "files not read".
-status_unread_tip = Files of the folders indexed that the index of contents could not read, larger than its largest file (Settings › Index) or a read that failed: this search did not look into them
+status_unread_tip = Files here that the index of contents could not read, larger than its largest file (Settings › Index) or a read that failed: this search did not look into them. Once the index is full, the files it has no room for are not read either.
 
 # A choice of Fonts from: skwir's own fonts, Inter and JetBrains Mono, rather than the desktop's.
 style_own = Skwir's own

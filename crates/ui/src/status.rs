@@ -482,10 +482,11 @@ pub(crate) fn render(
                 .tooltip(|_, cx| {
                     crate::toolbar::tooltip(
                         words!(
-                            status_unread_tip = "Files of the folders indexed that the index of \
-                                                 contents could not read, larger than its \
-                                                 largest file (Settings › Index) or a read that \
-                                                 failed: this search did not look into them",
+                            status_unread_tip = "Files here that the index of contents could not \
+                                                 read, larger than its largest file (Settings › \
+                                                 Index) or a read that failed: this search did \
+                                                 not look into them. Once the index is full, the \
+                                                 files it has no room for are not read either.",
                             note = "The tooltip of a search footer's \"files not read\"."
                         )
                         .say()

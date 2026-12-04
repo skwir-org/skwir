@@ -118,6 +118,7 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     write("left out/inside.txt", "a cooperative left out of the index");
     // Larger than the largest file read (a megabyte, below): not read.
     write("sub/large.txt", &"filler words ".repeat(100_000));
+    write("other/plain.txt", "nothing much");
 
     let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
     for plugin in [
@@ -148,8 +149,15 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
         rests_on(&app)
     );
     assert_eq!(found, walked, "the index answers what the walk found");
-    // The file it could not read, said with its answer.
+    // The file it could not read, said with its answer; none where the
+    // search looks below a folder that holds none.
     assert_eq!(unread(&app), 1);
+    assert_eq!(
+        search(&app, "content:much", &root.join("other")),
+        BTreeSet::from(["plain.txt".into()])
+    );
+    assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
+    assert_eq!(unread(&app), 0);
     assert_eq!(
         found,
         BTreeSet::from([

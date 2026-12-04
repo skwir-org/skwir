@@ -686,16 +686,16 @@ impl HintProvider for Hints {
         said.then_some(found)
     }
 
-    /// The files of the folder indexed holding `root` the harvest could
-    /// not read (too large, a read that failed), all of that folder's: its
-    /// record counts no finer.
+    /// The files under `root` the harvest could not read (too large, a
+    /// read that failed): those of the folder indexed holding it that lie
+    /// below it, never the whole folder's.
     fn unread(&self, key: &str, root: &Path) -> u64 {
         if key != CONTENT {
             return 0;
         }
         self.harvest
             .covering(root)
-            .map_or(0, |(_, status)| status.unread)
+            .map_or(0, |(_, status)| status.unread_below(root))
     }
 
     /// The harvest's proof of the root holding `root`, where its index
@@ -730,13 +730,14 @@ impl HintProvider for Hints {
 }
 
 impl Hints {
-    /// The roots the harvest knows that hold `root` or lie under it.
+    /// The roots the harvest knows that hold `root` or lie under it,
+    /// whether their index is open now or not.
     fn roots_meeting(&self, root: &Path) -> Vec<PathBuf> {
         let mut roots = Vec::new();
         if let Some((holding, _)) = self.harvest.covering(root) {
             roots.push(holding);
         }
-        for (index_root, _) in self.indexes.all() {
+        for index_root in self.harvest.roots() {
             if index_root.starts_with(root) && !roots.contains(&index_root) {
                 roots.push(index_root);
             }
@@ -984,6 +985,29 @@ mod tests {
         assert_eq!(index.version_of(Path::new("e0/f000.txt")), version);
         assert!(index.version_of(Path::new("d0/f000.txt")).is_none());
         assert_eq!(index.len(), 10);
+    }
+
+    /// A search from above an indexed root asks its index whether it is
+    /// open now or not: the roots are the harvest's, not the indexes open.
+    #[test]
+    fn a_search_above_asks_every_root_below() {
+        let (tmp, indexes, root) = indexes();
+        let harvest = Arc::new(Harvest::gated(Arc::new(
+            skwir_core::registry::OwnerGate::default(),
+        )));
+        let cache = skwir_core::cache::Cache::new(tmp.path().join("harvest"));
+        harvest.read_back(std::slice::from_ref(&root), &cache.namespace("harvest"));
+        let hints = Hints {
+            indexes: Arc::clone(&indexes),
+            harvest,
+        };
+        assert!(indexes.all().is_empty());
+        assert_eq!(hints.roots_meeting(tmp.path()), vec![root.clone()]);
+        assert!(
+            hints
+                .roots_meeting(&tmp.path().join("elsewhere"))
+                .is_empty()
+        );
     }
 
     /// The room left counts every root's index on disk, open or not.
