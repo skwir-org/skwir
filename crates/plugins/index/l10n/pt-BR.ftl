@@ -25,16 +25,43 @@ index_build = Indexar agora
 index_build_description = Ler as pastas indexadas agora, ou a nomeada, seja o que a configuração de segundo plano disser; em segundo plano, terminando quando acabar
 
 # draft
-index_folder_as_of = { $folder } · em { $when }: { $read } arquivos lidos, { $unread } não
+index_build_not_indexed = { $folder } não está entre as pastas indexadas
 
 # draft
-index_folder_checked = { $folder } · verificado { $when }: { $read } arquivos lidos, { $unread } não
+index_folder_as_of = { $folder } · em { $when }: { $read ->
+        [one] { $read } arquivo lido
+       *[other] { $read } arquivos lidos
+    }, { $unread } não
 
 # draft
-index_folder_full = { $folder } · não aprende mais, o índice está cheio: { $read } arquivos lidos, { $unread } não
+index_folder_checked = { $folder } · verificada em { $when }: { $read ->
+        [one] { $read } arquivo lido
+       *[other] { $read } arquivos lidos
+    }, { $unread } não
 
 # draft
-index_folder_reading = { $folder } · sendo lida, { $read } arquivos até agora
+index_folder_excluded = { $folder } · não indexada: mantida fora do índice por uma exclusão, ou por um arquivo marcador dentro dela
+
+# draft
+index_folder_full = { $folder } · não aprende mais, o índice está cheio: { $read ->
+        [one] { $read } arquivo lido
+       *[other] { $read } arquivos lidos
+    }, { $unread } não
+
+# draft
+index_folder_gone = { $folder } · não encontrada
+
+# draft
+index_folder_private = { $folder } · não indexada: é privada
+
+# draft
+index_folder_reading = { $folder } · sendo lida, { $read ->
+        [one] { $read } arquivo até agora
+       *[other] { $read } arquivos até agora
+    }
+
+# draft
+index_folder_remote = { $folder } · não indexada: em um servidor, cujos arquivos só são lidos quando pedido
 
 # draft
 index_folder_unread = { $folder } · ainda não lida
@@ -53,6 +80,15 @@ index_folders_add_command = Indexar uma pasta
 
 # draft
 index_folders_add_command_description = Adicionar uma pasta às lidas para pesquisas por conteúdo
+
+# draft
+index_folders_add_home = Sua pasta pessoal em si não é indexada: adicione as pastas dentro dela cujos arquivos você pesquisa pelo conteúdo
+
+# draft
+index_folders_add_not_text = { $folder } não pode ser indexada: as configurações não conseguem guardar o nome dela, que não é texto
+
+# draft
+index_folders_add_within = { $folder } já está indexada, com { $root }
 
 # draft
 index_folders_description_first = Seus arquivos são lidos uma vez, para pesquisas pelo que contêm.
@@ -152,6 +188,9 @@ index_waits_no_idle = o ambiente não diz quando você está ausente
 
 # draft
 index_waits_off = a indexação foi desligada
+
+# draft
+index_waits_user = você pausou a indexação
 
 # draft
 index_while_closed = Também com o Skwir fechado

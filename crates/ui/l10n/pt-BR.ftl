@@ -7166,6 +7166,12 @@ review_agent_hint = Enter permite uma vez, Esc recusa
 review_agent_stopped_waiting = O agente parou de esperar: nada foi executado
 
 # draft
+review_all_left_out = Todas as etapas estão de fora, pois aquilo em que atuam mudou desde que o plano foi feito: descarte o plano
+
+# draft
+review_all_left_out_hint = Todas as etapas estão de fora, pois aquilo em que atuam mudou: Esc descarta
+
+# draft
 review_allow = Permitir
 
 # draft
@@ -8958,7 +8964,7 @@ status_unread = { $count ->
     }
 
 # draft
-status_unread_tip = Arquivos das pastas indexadas que o índice de conteúdos não conseguiu ler, maiores que o maior arquivo lido (Configurações › Índice) ou cuja leitura falhou: esta pesquisa não olhou dentro deles
+status_unread_tip = Arquivos daqui que o índice de conteúdos não conseguiu ler, maiores que o maior arquivo lido (Configurações › Índice) ou cuja leitura falhou: esta pesquisa não olhou dentro deles. Quando o índice está cheio, os arquivos para os quais ele não tem espaço também não são lidos.
 
 # draft
 style_own = Do próprio Skwir

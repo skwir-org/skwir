@@ -6893,6 +6893,12 @@ review_agent_hint = Enter 允许一次，Esc 拒绝
 review_agent_stopped_waiting = 智能体已停止等待：未执行任何操作
 
 # draft
+review_all_left_out = 所有步骤都已略过，因为它们所作用的内容在计划制定后已被更改：请放弃计划
+
+# draft
+review_all_left_out_hint = 所有步骤都已略过，因为它们所作用的内容已被更改：Esc 放弃
+
+# draft
 review_allow = 允许
 
 # draft
@@ -8594,7 +8600,7 @@ status_tally = { $what }：{ $count }
 status_unread = { $count } 个文件未读取
 
 # draft
-status_unread_tip = 已编入索引的文件夹中内容索引未能读取的文件，大小超过读取文件的大小上限（设置 › 索引）或读取失败：此搜索未查看其内容
+status_unread_tip = 此处内容索引未能读取的文件，大小超过读取文件的大小上限（设置 › 索引）或读取失败：此搜索未查看其内容。索引已满后，它没有空间容纳的文件也不会被读取。
 
 # draft
 style_own = Skwir 自带

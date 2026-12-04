@@ -10,16 +10,40 @@ index_background_description_more = Desligado, os ficheiros só são lidos quand
 index_build_description = Ler agora as pastas indexadas, ou a nomeada, diga o que disser a definição de segundo plano; em segundo plano, terminando quando acabar
 
 # draft
-index_folder_as_of = { $folder } · em { $when }: { $read } ficheiros lidos, { $unread } não
+index_folder_as_of = { $folder } · em { $when }: { $read ->
+        [one] { $read } ficheiro lido
+       *[other] { $read } ficheiros lidos
+    }, { $unread } não
 
 # draft
-index_folder_checked = { $folder } · verificada em { $when }: { $read } ficheiros lidos, { $unread } não
+index_folder_checked = { $folder } · verificada em { $when }: { $read ->
+        [one] { $read } ficheiro lido
+       *[other] { $read } ficheiros lidos
+    }, { $unread } não
 
 # draft
-index_folder_full = { $folder } · já não aprende, o índice está cheio: { $read } ficheiros lidos, { $unread } não
+index_folder_excluded = { $folder } · não indexada: mantida fora do índice por uma exclusão, ou por um ficheiro marcador dentro dela
 
 # draft
-index_folder_reading = { $folder } · a ser lida, { $read } ficheiros até agora
+index_folder_full = { $folder } · já não aprende, o índice está cheio: { $read ->
+        [one] { $read } ficheiro lido
+       *[other] { $read } ficheiros lidos
+    }, { $unread } não
+
+# draft
+index_folder_reading = { $folder } · a ser lida, { $read ->
+        [one] { $read } ficheiro até agora
+       *[other] { $read } ficheiros até agora
+    }
+
+# draft
+index_folder_remote = { $folder } · não indexada: num servidor, cujos ficheiros só são lidos quando pedido
+
+# draft
+index_folders_add_home = A sua pasta pessoal em si não é indexada: adicione as pastas dentro dela cujos ficheiros pesquisa pelo conteúdo
+
+# draft
+index_folders_add_not_text = { $folder } não pode ser indexada: as definições não conseguem guardar o nome dela, que não é texto
 
 # draft
 index_folders_description_first = Os seus ficheiros são lidos uma vez, para pesquisas pelo que contêm.
@@ -65,6 +89,9 @@ index_waits_input = está a usar a janela
 
 # draft
 index_waits_no_idle = o ambiente de trabalho não diz quando está ausente
+
+# draft
+index_waits_user = pôs a indexação em pausa
 
 # draft
 index_while_closed_description = Lê as pastas indexadas alguns minutos depois de iniciar sessão, depois a cada hora, enquanto a sua sessão está inativa.

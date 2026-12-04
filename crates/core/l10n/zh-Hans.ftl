@@ -1813,6 +1813,9 @@ op_left_after_removal = { $more ->
     }
 
 # draft
+op_left_by_user = 已在审阅中略过
+
+# draft
 op_left_out = { $count ->
         [1] 已略过一个步骤：{ $reason }
        *[other] 已略过 { $count } 个步骤：它们所作用的内容在计划制定后已被更改
@@ -2027,6 +2030,9 @@ op_renames_duplicate = 会有多个项目被命名为 { $path }
 
 # draft
 op_seen_changed = { $name }在计划制定后已被更改
+
+# draft
+op_seen_unread = 无法读取{ $name }
 
 # draft
 op_socket_not_copied = { $name }是套接字，无法复制

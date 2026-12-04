@@ -25,6 +25,9 @@ index_build = Indexer maintenant
 index_build_description = Lire maintenant les dossiers indexés, ou celui qui est nommé, quel que soit le paramètre d’indexation en arrière-plan ; en arrière-plan, en s’arrêtant une fois terminé
 
 # draft
+index_build_not_indexed = { $folder } ne fait pas partie des dossiers indexés
+
+# draft
 index_folder_as_of = { $folder } · mis à jour le { $when } : { $read ->
         [one] { $read } fichier lu
        *[other] { $read } fichiers lus
@@ -37,16 +40,28 @@ index_folder_checked = { $folder } · vérifié le { $when } : { $read ->
     }, { $unread } non
 
 # draft
+index_folder_excluded = { $folder } · non indexé : tenu hors de l’index par une exclusion, ou par un fichier marqueur qu’il contient
+
+# draft
 index_folder_full = { $folder } · n’apprend plus, l’index est plein : { $read ->
         [one] { $read } fichier lu
        *[other] { $read } fichiers lus
     }, { $unread } non
 
 # draft
+index_folder_gone = { $folder } · introuvable
+
+# draft
+index_folder_private = { $folder } · non indexé : il est privé
+
+# draft
 index_folder_reading = { $folder } · lecture en cours, { $read ->
         [one] { $read } fichier lu
        *[other] { $read } fichiers lus
     } jusqu’ici
+
+# draft
+index_folder_remote = { $folder } · non indexé : sur un serveur, dont les fichiers ne sont lus que sur demande
 
 # draft
 index_folder_unread = { $folder } · pas encore lu
@@ -65,6 +80,15 @@ index_folders_add_command = Indexer un dossier
 
 # draft
 index_folders_add_command_description = Ajouter un dossier à ceux qui sont lus pour les recherches par contenu
+
+# draft
+index_folders_add_home = Votre dossier personnel lui-même n’est pas indexé : ajoutez les dossiers qu’il contient dont vous cherchez les fichiers par leur contenu
+
+# draft
+index_folders_add_not_text = { $folder } ne peut pas être indexé : les paramètres ne peuvent pas garder son nom, qui n’est pas du texte
+
+# draft
+index_folders_add_within = { $folder } est déjà indexé, avec { $root }
 
 # draft
 index_folders_description_first = Leurs fichiers sont lus une fois, pour les recherches par contenu.
@@ -164,6 +188,9 @@ index_waits_no_idle = le bureau n’indique pas quand vous êtes absent
 
 # draft
 index_waits_off = l’indexation a été désactivée
+
+# draft
+index_waits_user = vous avez suspendu l’indexation
 
 # draft
 index_while_closed = Aussi quand Skwir est fermé

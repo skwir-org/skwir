@@ -25,6 +25,9 @@ index_build = Indicizza ora
 index_build_description = Legge ora le cartelle indicizzate, o quella indicata, qualunque cosa dica l’impostazione dell’indicizzazione in background; in background, terminando a lavoro finito
 
 # draft
+index_build_not_indexed = { $folder } non è tra le cartelle indicizzate
+
+# draft
 index_folder_as_of = { $folder } · aggiornata al { $when }: { $read ->
         [one] { $read } file letto
        *[other] { $read } file letti
@@ -43,6 +46,9 @@ index_folder_checked = { $folder } · verificata il { $when }: { $read ->
     }
 
 # draft
+index_folder_excluded = { $folder } · non indicizzata: tenuta fuori dall’indice da un’esclusione, o da un file marcatore al suo interno
+
+# draft
 index_folder_full = { $folder } · non impara più, l’indice è pieno: { $read ->
         [one] { $read } file letto
        *[other] { $read } file letti
@@ -52,10 +58,19 @@ index_folder_full = { $folder } · non impara più, l’indice è pieno: { $read
     }
 
 # draft
+index_folder_gone = { $folder } · non trovata
+
+# draft
+index_folder_private = { $folder } · non indicizzata: è privata
+
+# draft
 index_folder_reading = { $folder } · lettura in corso, { $read ->
         [one] { $read } file letto
        *[other] { $read } file letti
     } finora
+
+# draft
+index_folder_remote = { $folder } · non indicizzata: su un server, i cui file vengono letti solo su richiesta
 
 # draft
 index_folder_unread = { $folder } · non ancora letta
@@ -74,6 +89,15 @@ index_folders_add_command = Indicizza una cartella
 
 # draft
 index_folders_add_command_description = Aggiunge una cartella a quelle lette per le ricerche per contenuto
+
+# draft
+index_folders_add_home = La tua cartella personale in sé non viene indicizzata: aggiungi le cartelle al suo interno i cui file cerchi per contenuto
+
+# draft
+index_folders_add_not_text = { $folder } non può essere indicizzata: le impostazioni non possono conservarne il nome, che non è testo
+
+# draft
+index_folders_add_within = { $folder } è già indicizzata, insieme a { $root }
 
 # draft
 index_folders_description_first = I loro file vengono letti una volta, per le ricerche per contenuto.
@@ -173,6 +197,9 @@ index_waits_no_idle = il desktop non indica quando sei assente
 
 # draft
 index_waits_off = l’indicizzazione è stata disattivata
+
+# draft
+index_waits_user = hai sospeso l’indicizzazione
 
 # draft
 index_while_closed = Anche quando Skwir è chiuso

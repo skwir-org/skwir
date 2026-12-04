@@ -25,16 +25,31 @@ index_build = 立即编制索引
 index_build_description = 立即读取已编入索引的文件夹（或指定的那个），不论后台编制索引的设置如何；在后台进行，完成后结束
 
 # draft
+index_build_not_indexed = { $folder } 不在已编入索引的文件夹中
+
+# draft
 index_folder_as_of = { $folder } · 截至 { $when }：已读取 { $read } 个文件，{ $unread } 个未读取
 
 # draft
 index_folder_checked = { $folder } · 已于 { $when } 核对：已读取 { $read } 个文件，{ $unread } 个未读取
 
 # draft
+index_folder_excluded = { $folder } · 未编入索引：因排除项或其中的标记文件而不纳入索引
+
+# draft
 index_folder_full = { $folder } · 已停止学习，索引已满：已读取 { $read } 个文件，{ $unread } 个未读取
 
 # draft
+index_folder_gone = { $folder } · 未找到
+
+# draft
+index_folder_private = { $folder } · 未编入索引：它是私密文件夹
+
+# draft
 index_folder_reading = { $folder } · 正在读取，目前已读取 { $read } 个文件
+
+# draft
+index_folder_remote = { $folder } · 未编入索引：位于服务器上，其文件仅在请求时读取
 
 # draft
 index_folder_unread = { $folder } · 尚未读取
@@ -53,6 +68,15 @@ index_folders_add_command = 为文件夹编制索引
 
 # draft
 index_folders_add_command_description = 将某个文件夹添加到为按内容搜索而读取的文件夹中
+
+# draft
+index_folders_add_home = 主文件夹本身不会编入索引：请添加其中您要按内容搜索其文件的文件夹
+
+# draft
+index_folders_add_not_text = 无法为 { $folder } 编制索引：设置无法保存其名称，因为该名称不是文本
+
+# draft
+index_folders_add_within = { $folder } 已随 { $root } 一起编入索引
 
 # draft
 index_folders_description_first = 其中的文件只读取一次，供按内容搜索使用。
@@ -152,6 +176,9 @@ index_waits_no_idle = 桌面环境不提供您何时离开的信息
 
 # draft
 index_waits_off = 编制索引已关闭
+
+# draft
+index_waits_user = 您已暂停编制索引
 
 # draft
 index_while_closed = Skwir 关闭时也编制索引

@@ -7151,6 +7151,12 @@ review_agent_hint = Entrée l’autorise une fois, Échap la refuse
 review_agent_stopped_waiting = L’agent a cessé d’attendre : rien n’a été exécuté
 
 # draft
+review_all_left_out = Toutes les étapes sont laissées de côté, car ce sur quoi elles agissent a changé depuis que le plan a été établi : écartez le plan
+
+# draft
+review_all_left_out_hint = Toutes les étapes sont laissées de côté, car ce sur quoi elles agissent a changé : Échap écarte
+
+# draft
 review_allow = Autoriser
 
 # draft
@@ -8948,7 +8954,7 @@ status_unread = { $count ->
     }
 
 # draft
-status_unread_tip = Les fichiers des dossiers indexés que l’index des contenus n’a pas pu lire, plus gros que sa taille maximale (Paramètres › Index) ou dont la lecture a échoué : cette recherche n’a pas regardé dedans
+status_unread_tip = Les fichiers de cet emplacement que l’index des contenus n’a pas pu lire, plus gros que sa taille maximale (Paramètres › Index) ou dont la lecture a échoué : cette recherche n’a pas regardé dedans. Une fois l’index plein, les fichiers pour lesquels il n’a plus de place ne sont pas lus non plus.
 
 # draft
 style_own = Polices de Skwir

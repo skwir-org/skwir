@@ -3426,7 +3426,7 @@ status_unread = { $count ->
     }
 
 # draft
-status_unread_tip = Ficheiros das pastas indexadas que o índice de conteúdos não conseguiu ler, maiores do que o maior ficheiro lido (Definições › Índice) ou cuja leitura falhou: esta pesquisa não olhou dentro deles
+status_unread_tip = Ficheiros daqui que o índice de conteúdos não conseguiu ler, maiores do que o maior ficheiro lido (Definições › Índice) ou cuja leitura falhou: esta pesquisa não olhou dentro deles. Quando o índice está cheio, os ficheiros para os quais não tem espaço também não são lidos.
 
 # draft
 suggestions_switch_tab = Mudar para o separador

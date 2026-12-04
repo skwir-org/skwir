@@ -7161,6 +7161,12 @@ review_agent_hint = Invio lo consente una volta, Esc rifiuta
 review_agent_stopped_waiting = L’agente ha smesso di attendere: non è stato eseguito nulla
 
 # draft
+review_all_left_out = Tutti i passaggi sono tralasciati, perché ciò su cui agiscono è cambiato dopo la creazione del piano: scarta il piano
+
+# draft
+review_all_left_out_hint = Tutti i passaggi sono tralasciati, perché ciò su cui agiscono è cambiato: Esc scarta
+
+# draft
 review_allow = Consenti
 
 # draft
@@ -8957,7 +8963,7 @@ status_unread = { $count ->
     }
 
 # draft
-status_unread_tip = File delle cartelle indicizzate che l’indice dei contenuti non è riuscito a leggere, più grandi della dimensione massima dei file letti (Impostazioni › Indice) o la cui lettura non è riuscita: questa ricerca non vi ha guardato dentro
+status_unread_tip = File di questa posizione che l’indice dei contenuti non è riuscito a leggere, più grandi della dimensione massima dei file letti (Impostazioni › Indice) o la cui lettura non è riuscita: questa ricerca non vi ha guardato dentro. Una volta pieno l’indice, nemmeno i file per cui non ha più spazio vengono letti.
 
 # draft
 style_own = Quelli di Skwir
