@@ -35,12 +35,11 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 ## Current status (2026-12-04)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.9.0, made ready 2026-12-04 after three review rounds (its
-  publishing by the user; STATUS-LOG, 2026-12-04: review before 0.9.0);
-  0.8.0 released 2026-11-30 on GitHub, the AUR, Homebrew's tap
-  and the repositories, the first with the Linux packages split by
-  group (ADR-041 amended), after three review rounds (STATUS-LOG,
-  2026-11-30: 0.8.0 released); 0.7.2 2026-11-27, carrying skwird 0.3.0;
+  version 0.9.0, released 2026-12-04 on GitHub, the AUR, Homebrew's tap
+  and the repositories, after three review rounds, its bench left out of
+  the release's checks at the user's word (STATUS-LOG, 2026-12-04: 0.9.0
+  released); 0.8.0 2026-11-30, the first with the Linux packages split by
+  group (ADR-041 amended); 0.7.2 2026-11-27, carrying skwird 0.3.0;
   0.7.1 2026-11-26, its cask's job the first Mac to
   check the app's seal; 0.7.0
   2026-11-25 with skwird 0.2.0; 0.6.1 2026-11-23 on GitHub, the AUR and the

@@ -27956,3 +27956,67 @@ skwir on the session.
   back; anything on a Mac or Windows machine (the case-only rename's Mac
   test is for the full workflow's macOS job; a drive's root marked
   hidden not tried on Windows); release builds' numbers.
+
+## 2026-12-04: 0.9.0 released
+
+On the user's stop point of the night ("up to the GitHub draft"), then,
+awake, their go to release without the bench and their steps: the draft
+published and the site's 0.9.0 pages pushed by them; the repositories,
+the cask, the AUR, the branches and this record by the agent, on their
+asking.
+
+- **Seven `release-build` runs.** Runs 1 to 4 (08:27–11:35, on 2c020f6c)
+  passed every check but `bench-check`, which stopped each on timing
+  budgets, a different few each time (run 4: `stream_complete` 100.7 ms
+  of 100, `tags_fill` 575 ms of 550), the bench coming right after the
+  hour of all-core tests while a browser took about 180 % CPU all
+  morning. `just bench-check` alone met every budget at 11:03 and missed
+  six at 12:05 (the browser at 185 %); five alternate rounds against
+  57fa880d under the same load showed no regression in those metrics
+  (`tags_fill` +0.3 %, `stream_complete` +4.5 %, the rest within ±5 %).
+  The user asked to release without it: `SKWIR_RELEASE_SKIP=bench-check`
+  (1812a6a6) leaves it alone out, the manifest saying so (`"skipped"`),
+  any other check refused. Run 6 stopped in `release-tools-check`, the
+  variable having reached the release tools' own tests (c6e36578 keeps
+  it from the checks). Run 7 (13:00–18:14, on c6e36578) passed:
+  release-check but the bench (Linux's 4,913 tests; every crate's under
+  Wine, two retried after Wine's known crash at exit), the AppImage and
+  the tarball, every tier and the update from 0.8.0 in Debian's,
+  Ubuntu's, Fedora's (signed) and Arch's roots, Windows' under Wine, the
+  Mac's looked over. `release-verify` agreed (80 files, 1.2 GB, the same
+  set as 0.8.0's).
+- **The full workflow** ran twice on GitHub before the tag: 47280915147
+  on 0736d5f3 (two failures, fixed in 0f6c4b67) and 47289331879 on
+  2c020f6c, whole on every system; what came after it is the release
+  tool alone.
+- **Pushed** main (57fa880d..c6e36578, 73 commits) and the tag over
+  HTTPS with `gh`'s credential. One draft (469475911, 80 assets),
+  published by the user at 17:33:45 UTC.
+- **The site**: its session synced the notes, wrote the guide and the
+  features for 0.9.0 and offered it (6f4ca64..cb4eb4c), pushed by the
+  user. The repositories (`just repositories v0.9.0`, skwir-site
+  618f3f3, pushed): both apt suites list the 17 `.deb`s at 0.9.0-1 with
+  skwird 0.3.0, Fedora's the 14 `.rpm`s, every signature good against
+  `skwir.asc` alone and each `.deb`'s SHA-256 and size the manifest's.
+- **Homebrew's tap**: the 0.9.0 cask on `cask/skwir` (e0af3d4, the zip's
+  SHA-256 the manifest's), its job green on its first attempt
+  (47389194301), the tap's main fast-forwarded to it.
+- **The AUR**: skwir 07642f4, skwir-bin 3bd9908 (its fourteen sums the
+  bundle's Arch packages), skwir-git 9873ace (`0.9.0.r0.gc6e3657`); its
+  git serves 0.9.0's `.SRCINFO`, while its API and pages still said
+  0.8.0 half an hour after the push (still at 18:47; to look at again).
+- **Branches**: `check/ci-fixes-11` deleted on GitHub (main alone left);
+  the tracking refs of the removed `chrizbee` and `github` remotes, the
+  tap's merged `skwird-0.2.0` and its gone `skwird-*` refs deleted here.
+  The site's `hero-looks` (merged, checked out in a worktree of its
+  own), `personas` and `redesign-lab` (drafts) are left to the user.
+- **`collate_prefix`, looked at after the release** (the user's ask):
+  `icu_collator` 2.4.1 (db72f5ce) makes it slower: today's code with
+  2.4.0 pinned against 2.4.1, fifteen alternate rounds, +23.6 % at the
+  least (+12.8 % in the median), the folded +14.4 % (+8.3 %), about 1.1
+  to 1.3 ms of its 2.5 ms budget for 100,000 names. `Prefix::begins`
+  asks only `write_sort_key_utf8_to`, whose source is the same in both;
+  2.4.1 rewrote `compare` in its module (the identical prefix with
+  shifted variables, which Skwir's NonIgnorable collators never are):
+  how it compiles, then. Kept at 2.4.1 for now (the user's call; a
+  report upstream is open to make).
