@@ -21,6 +21,9 @@ index_build = Index Now
 
 index_build_description = Read the indexed folders now, or the one named, whatever the background setting says; in the background, ending when done
 
+# Said to an agent or a script that asked to index one folder now. folder: the folder as it was given.
+index_build_not_indexed = { $folder } is not among the folders indexed
+
 # Under a folder's name in the list of folders indexed, before it is compared again this session: when the index was made; read: files read; unread: files not read.
 index_folder_as_of = { $folder } · as of { $when }: { $read } files read, { $unread } not
 
@@ -47,6 +50,15 @@ index_folders_add = Add Folder…
 index_folders_add_command = Index a Folder
 
 index_folders_add_command_description = Add a folder to those read for searches by content
+
+# Said when the home folder itself is added to the folders indexed for searches by content.
+index_folders_add_home = Your home folder itself is not indexed: add the folders in it whose files you search by what they hold
+
+# Said when a folder whose name holds bytes that are no text is added to the folders indexed. folder: its path, the bytes that are no text replaced.
+index_folders_add_not_text = { $folder } cannot be indexed: the settings cannot keep its name, which is not text
+
+# Said when a folder inside one of the folders indexed is added to them. folder: the folder added; root: the folder indexed that holds it.
+index_folders_add_within = { $folder } is indexed already, with { $root }
 
 index_folders_description_first = Their files are read once, for searches by what they hold.
 
@@ -127,6 +139,9 @@ index_waits_no_idle = the desktop does not say when you are away
 
 # Why a folder's files are not read now, after "waits:".
 index_waits_off = indexing was turned off
+
+# Why a folder's files are not read now, after "waits:": the user chose Pause Indexing, until Resume Indexing.
+index_waits_user = you paused indexing
 
 # A setting's title on the Index page: whether the indexed folders are read when no window of Skwir is open.
 index_while_closed = Also while Skwir is closed

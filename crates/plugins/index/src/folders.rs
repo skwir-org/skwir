@@ -138,6 +138,10 @@ fn why(paused: Paused) -> Words {
             index_waits_off = "indexing was turned off",
             note = "Why a folder's files are not read now, after \"waits:\"."
         ),
+        Paused::User => words!(
+            index_waits_user = "you paused indexing",
+            note = "Why a folder's files are not read now, after \"waits:\": the user chose Pause Indexing, until Resume Indexing."
+        ),
     }
 }
 
@@ -284,9 +288,48 @@ pub(crate) fn register(folders: &Arc<Folders>, app: &App) {
             move |args, app| {
                 let path = args.path.into_inner();
                 skwir_core::os_path::absolute(&path)?;
+                // Kept in the settings as text: a name that is none would
+                // come back as another folder.
+                anyhow::ensure!(
+                    path.to_str().is_some(),
+                    words!(
+                        index_folders_add_not_text = "{ $folder } cannot be indexed: the settings cannot keep its name, which is not text",
+                        folder = path.display().to_string(),
+                        note = "Said when a folder whose name holds bytes that are no text is added to the folders indexed. folder: its path, the bytes that are no text replaced."
+                    )
+                );
+                // Never the home folder itself (ADR-092, 1).
+                anyhow::ensure!(
+                    skwir_core::os_path::home().is_none_or(|home| home != path),
+                    words!(
+                        index_folders_add_home = "Your home folder itself is not indexed: add the folders in it whose files you search by what they hold",
+                        note = "Said when the home folder itself is added to the folders indexed for searches by content."
+                    )
+                );
                 let mut chosen = Folders::chosen(app);
-                if !chosen.contains(&path) {
-                    chosen.push(path);
+                if let Some(root) = chosen.iter().find(|root| path.starts_with(root)) {
+                    anyhow::ensure!(
+                        *root == path,
+                        words!(
+                            index_folders_add_within = "{ $folder } is indexed already, with { $root }",
+                            folder = path.display().to_string(),
+                            root = root.display().to_string(),
+                            note = "Said when a folder inside one of the folders indexed is added to them. folder: the folder added; root: the folder indexed that holds it."
+                        )
+                    );
+                    return Ok(Outcome::Done);
+                }
+                // A folder holding some indexed takes their place: read
+                // once, as its own.
+                let held: Vec<PathBuf> = chosen
+                    .iter()
+                    .filter(|root| root.starts_with(&path))
+                    .cloned()
+                    .collect();
+                chosen.retain(|root| !root.starts_with(&path));
+                chosen.push(path);
+                if !held.is_empty() {
+                    crate::run::forget(app, held, &f);
                 }
                 f.save(app, &chosen);
                 Ok(Outcome::Done)

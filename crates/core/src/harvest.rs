@@ -146,6 +146,8 @@ pub enum Paused {
     NoIdleSignal,
     /// Indexing was turned off, or a window took the harvest over. Final.
     Off,
+    /// The user paused it (`index.pause`) until resumed.
+    User,
 }
 
 impl Paused {
@@ -297,7 +299,16 @@ pub struct Harvest {
     /// run began (from, to, under the root), in order: the record follows
     /// them as the next run begins, so a file moved is not read again.
     moved: Mutex<HashMap<PathBuf, Vec<(PathBuf, PathBuf)>>>,
+    /// How long a run's check proves its root ([`Harvest::proves_for`]).
+    proves_for: Mutex<Duration>,
 }
+
+/// How long a check proves its root until the owner of the runs says
+/// ([`Harvest::proves_for`]).
+const PROVES_FOR: Duration = Duration::from_mins(30);
+
+/// Folders walked between two looks at the [`Pace`].
+const WALK_FOLDERS: usize = 256;
 
 /// Renames and moves kept per root between two runs; past them, the files
 /// moved are read again, as without any.
@@ -311,6 +322,7 @@ impl Harvest {
             asked: RwLock::default(),
             running: Mutex::new(()),
             moved: Mutex::default(),
+            proves_for: Mutex::new(PROVES_FOR),
         }
     }
 
@@ -356,26 +368,52 @@ impl Harvest {
         !self.indexers.all().is_empty()
     }
 
+    /// How long a run's check proves its root: nothing tells the harvest
+    /// of what other programs change between its runs, so past it a root
+    /// is as of its check, which a search walks (ADR-090, 3). The owner of
+    /// the runs says it from their pace (twice their interval).
+    pub fn proves_for(&self, long: Duration) {
+        *self.proves_for.lock() = long;
+    }
+
+    /// `status` as it stands now: a check older than
+    /// [`proves_for`](Self::proves_for) (or of a time the clock is behind)
+    /// proves nothing more, as of then.
+    fn now(&self, mut status: Status) -> Status {
+        if let Proof::Checked { at } = status.proof {
+            let long = *self.proves_for.lock();
+            if at.elapsed().map_or(true, |age| age > long) {
+                status.proof = Proof::AsOf { at: Some(at) };
+            }
+        }
+        status
+    }
+
     /// What is known of `root`: as of its record's time where one was read
     /// back ([`Harvest::read_back`]) and no run of this session ended, not
-    /// covered where none was.
+    /// covered where none was; a check proves for a while
+    /// ([`proves_for`](Self::proves_for)).
     pub fn status(&self, root: &Path) -> Status {
-        self.status
+        let status = self
+            .status
             .read()
             .get(root)
             .cloned()
-            .unwrap_or_else(Status::not_covered)
+            .unwrap_or_else(Status::not_covered);
+        self.now(status)
     }
 
     /// The root of the scope `path` is under, with its status: what a
     /// search below a root asks.
     pub fn covering(&self, path: &Path) -> Option<(PathBuf, Status)> {
-        self.status
+        let covering = self
+            .status
             .read()
             .iter()
             .filter(|(root, _)| path.starts_with(root))
             .max_by_key(|(root, _)| root.as_os_str().len())
-            .map(|(root, status)| (root.clone(), status.clone()))
+            .map(|(root, status)| (root.clone(), status.clone()));
+        covering.map(|(root, status)| (root, self.now(status)))
     }
 
     /// Forget what is known of every root but `roots` (a root taken out of
@@ -479,12 +517,20 @@ impl Harvest {
     /// go of what went. One run at a time: a second waits for the first.
     pub fn run(&self, run: &Run<'_>) -> Summary {
         let _one = self.running.lock();
-        // One run at a time for a user too (ADR-089, 4): a window's and a
-        // windowless one share the records.
-        let _theirs = user_lock(run.slot);
         let mut summary = Summary {
             whole: true,
             ..Summary::default()
+        };
+        // One run at a time for a user too (ADR-089, 4): a window's and a
+        // windowless one share the records. Waited for as the pace says,
+        // so a run without a window that a window's run holds up ends.
+        let _theirs = match wait_for_lock(run) {
+            Ok(lock) => lock,
+            Err(ended) => {
+                summary.whole = false;
+                summary.ended_by = ended;
+                return summary;
+            }
         };
         let indexers = self.indexers.all();
         if indexers.is_empty() {
@@ -506,6 +552,23 @@ impl Harvest {
             summary.whole = false;
         }
         summary
+    }
+
+    /// Let go of the indexers of a run that were withdrawn since it began
+    /// (their plugin turned off), and say in the record that its files went
+    /// to the others alone, so one that comes back is handed every file:
+    /// whether any was.
+    fn withdrawn(&self, indexers: &mut Vec<Arc<dyn Indexer>>, record: &mut Record) -> bool {
+        let now = self.indexers.all();
+        let before = indexers.len();
+        indexers.retain(|i| now.iter().any(|n| Arc::ptr_eq(n, i)));
+        if indexers.len() == before {
+            return false;
+        }
+        let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
+        ids.sort_unstable();
+        record.indexers = ids;
+        true
     }
 
     fn set_status(&self, root: &Path, change: impl FnOnce(&mut Status)) {
@@ -551,17 +614,33 @@ impl Harvest {
             s.running = true;
             s.paused = None;
         });
-        // What is there now.
-        let Some(walked) = walk(run.scope, root, indexers, run.cancel) else {
+        // What is there now: walked as the pace says, as a batch is read.
+        let pace = || {
+            wait_for(run.pace, run.cancel, |p| {
+                self.set_status(root, |s| s.paused = p);
+            })
+        };
+        let walked = match pace() {
+            Ok(()) => walk(run.scope, root, indexers, run.cancel, &pace),
+            Err(why) => Some(Walked {
+                ended: Some(why),
+                ..Walked::default()
+            }),
+        };
+        let Some(walked) = walked else {
             self.set_status(root, |s| {
                 s.running = false;
                 s.proof = Proof::NotCovered(Why::Gone);
             });
             return None;
         };
-        if run.cancel.is_cancelled() {
-            self.set_status(root, |s| s.running = false);
-            return None;
+        if run.cancel.is_cancelled() || walked.ended.is_some() {
+            self.set_status(root, |s| {
+                s.running = false;
+                s.paused = None;
+            });
+            summary.whole = false;
+            return walked.ended.filter(|why| why.ends());
         }
         // What went.
         let gone: Vec<PathBuf> = record
@@ -617,6 +696,9 @@ impl Harvest {
         // Forgotten since it began, here or in another Skwir: nothing it
         // read is kept, its record nor its proof.
         let mut dropped = false;
+        // The indexes handed what is read: one withdrawn meanwhile (its
+        // plugin turned off) is handed nothing more.
+        let mut indexers: Vec<Arc<dyn Indexer>> = indexers.to_vec();
         while at < to_read.len() {
             if run.cancel.is_cancelled() {
                 break;
@@ -626,6 +708,12 @@ impl Harvest {
             }) {
                 ended = Some(paused);
                 break;
+            }
+            if self.withdrawn(&mut indexers, &mut record) {
+                lost = true;
+                if indexers.is_empty() {
+                    break;
+                }
             }
             if indexers.iter().all(|i| i.room_left() == 0) {
                 full = true;
@@ -673,7 +761,7 @@ impl Harvest {
             }
             if !batch.is_empty() {
                 let mut kept = true;
-                for indexer in indexers {
+                for indexer in &indexers {
                     let wanted: Vec<Harvested> = batch
                         .iter()
                         .filter(|h| {
@@ -708,7 +796,7 @@ impl Harvest {
                 s.unread = unread;
             });
             if batches % SAVE_EVERY == 0 {
-                lost |= !checkpoint(indexers, root, &mut record, &mut handed);
+                lost |= !checkpoint(&indexers, root, &mut record, &mut handed);
                 if !save_unless_forgotten(&record, run.slot, root, forgets) {
                     dropped = true;
                     break;
@@ -716,7 +804,7 @@ impl Harvest {
             }
         }
         // The record never says read what an index has not made durable.
-        lost |= !checkpoint(indexers, root, &mut record, &mut handed);
+        lost |= !checkpoint(&indexers, root, &mut record, &mut handed);
         let whole = at >= to_read.len()
             && !run.cancel.is_cancelled()
             && ended.is_none()
@@ -769,7 +857,7 @@ impl Harvest {
             }
             status.clone()
         };
-        for indexer in indexers {
+        for indexer in &indexers {
             indexer.ended(root, &status);
         }
         ended
@@ -907,19 +995,48 @@ pub fn lower_this_thread() {
     }
 }
 
-/// The lock one run at a time for a user holds, waited for: `None` where
-/// it cannot be made (the run goes on alone).
-fn user_lock(slot: &CacheSlot) -> Option<std::fs::File> {
-    let folder = slot.folder("harvest");
-    std::fs::create_dir_all(&folder).ok()?;
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(folder.join("run.lock"))
-        .ok()?;
-    file.lock().ok()?;
-    Some(file)
+/// The lock one run at a time for a user holds (another Skwir's run, a
+/// window's or one without), waited for while the run's pace lets it go
+/// on: `Ok(None)` where it cannot be made (the run goes on alone); `Err`
+/// with the pace's reason where it ends the run, `Err(None)` cancelled.
+fn wait_for_lock(run: &Run<'_>) -> Result<Option<std::fs::File>, Option<Paused>> {
+    let folder = run.slot.folder("harvest");
+    let opened = std::fs::create_dir_all(&folder).and_then(|()| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(folder.join("run.lock"))
+    });
+    let Ok(file) = opened else {
+        return Ok(None);
+    };
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(_)) => return Ok(None),
+        }
+        if let Err(why) = run.pace.may_read()
+            && why.ends()
+        {
+            return Err(Some(why));
+        }
+        if rest(run.cancel) {
+            return Err(None);
+        }
+    }
+}
+
+/// Wait [`PAUSED_FOR`], or less where `cancel` is cancelled meanwhile:
+/// whether it was.
+fn rest(cancel: &CancelToken) -> bool {
+    cancel.is_cancelled()
+        || cancel
+            .subscribe()
+            .receiver()
+            .recv_timeout(PAUSED_FOR)
+            .is_ok()
 }
 
 /// Wait while the pace says to, telling `paused` each time it changes;
@@ -947,10 +1064,9 @@ fn wait_for(
                     paused(Some(why));
                     told = Some(why);
                 }
-                if cancel.is_cancelled() {
+                if rest(cancel) {
                     return Err(Paused::Off);
                 }
-                std::thread::sleep(PAUSED_FOR);
             }
         }
     }
@@ -994,15 +1110,21 @@ struct Walked {
     /// The files some indexer wants, by their path under the root.
     files: BTreeMap<PathBuf, Found>,
     holes: Vec<Hole>,
+    /// Why the pace ended it before its end: then it is no walk of the
+    /// root, and nothing is taken as gone.
+    ended: Option<Paused>,
 }
 
 /// Walk `root`: every folder the scope enters, every file an indexer
-/// wants stat-ed. `None` where the root itself cannot be listed.
+/// wants stat-ed, `pace` asked every [`WALK_FOLDERS`] folders (it waits
+/// as it says, or ends the walk). `None` where the root itself cannot be
+/// listed.
 fn walk(
     scope: &Scope,
     root: &Path,
     indexers: &[Arc<dyn Indexer>],
     cancel: &CancelToken,
+    pace: &dyn Fn() -> Result<(), Paused>,
 ) -> Option<Walked> {
     // A root on a remote is never read unasked (`docs/invariants/remote.md`).
     if crate::fs::reach::of(root).is_some() {
@@ -1029,9 +1151,18 @@ fn walk(
     let mut walked = Walked::default();
     let mut folders = vec![root.to_owned()];
     let mut first = true;
+    let mut listed_since = 0;
     while let Some(folder) = folders.pop() {
         if cancel.is_cancelled() {
             return Some(walked);
+        }
+        listed_since += 1;
+        if listed_since == WALK_FOLDERS {
+            listed_since = 0;
+            if let Err(why) = pace() {
+                walked.ended = Some(why);
+                return Some(walked);
+            }
         }
         let dir = match crate::fs::Dir::open(&folder) {
             Ok(dir) => dir,
@@ -2049,6 +2180,125 @@ mod tests {
         assert_eq!(texts[&renamed], "a summer note");
         assert_eq!(texts[&moved.join("deeper/plan.md")], "the plan");
         assert_eq!(texts.len(), 2);
+    }
+
+    /// Answers `then` once asked `after` times, `first` before.
+    struct Says {
+        first: Result<(), Paused>,
+        then: Result<(), Paused>,
+        after: usize,
+        asked: AtomicUsize,
+    }
+    impl Pace for Says {
+        fn may_read(&self) -> Result<(), Paused> {
+            if self.asked.fetch_add(1, Ordering::SeqCst) < self.after {
+                self.first
+            } else {
+                self.then
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_waits_for_its_pace_before_walking_and_ends_as_it_says_behind_another() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        // The user at work: nothing walked nor read until they leave it.
+        let pace = Says {
+            first: Err(Paused::Input),
+            then: Ok(()),
+            after: 2,
+            asked: AtomicUsize::new(0),
+        };
+        assert!(run(&f, &h, &pace).whole);
+        assert!(pace.asked.load(Ordering::SeqCst) > 2);
+        assert_eq!(kept.texts.lock().len(), 2);
+        // Another Skwir's run holds the user's lock: a run whose pace ends
+        // (a window took over) ends at once, nothing walked.
+        let folder = f.slot.folder("harvest");
+        let theirs = std::fs::File::create(folder.join("run.lock")).unwrap();
+        theirs.lock().unwrap();
+        std::fs::write(f.root.join("new.txt"), "new words").unwrap();
+        let reads = f.reads.load(Ordering::SeqCst);
+        let ends = Says {
+            first: Err(Paused::Off),
+            then: Err(Paused::Off),
+            after: 0,
+            asked: AtomicUsize::new(0),
+        };
+        let summary = run(&f, &h, &ends);
+        assert_eq!(summary.ended_by, Some(Paused::Off));
+        assert!(!summary.whole);
+        assert_eq!(f.reads.load(Ordering::SeqCst), reads);
+        // Let go of: it runs.
+        drop(theirs);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock().len(), 3);
+    }
+
+    /// Takes `harvest`'s indexer `owner` away the `at`th time it is asked.
+    struct Withdraws<'a> {
+        harvest: &'a Harvest,
+        owner: &'static str,
+        at: usize,
+        asked: AtomicUsize,
+    }
+    impl Pace for Withdraws<'_> {
+        fn may_read(&self) -> Result<(), Paused> {
+            if self.asked.fetch_add(1, Ordering::SeqCst) + 1 == self.at {
+                self.harvest.unregister_owner(self.owner);
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn an_index_withdrawn_during_a_run_is_handed_nothing_more_and_everything_when_back() {
+        let f = fixture();
+        for i in 0..(BATCH_FILES + 6) {
+            std::fs::write(f.root.join(format!("n{i:03}.txt")), format!("note {i}")).unwrap();
+        }
+        let first = Arc::new(Index::default());
+        let h = harvest(&first);
+        let second = Arc::new(Losing {
+            index: Arc::new(Index::default()),
+            lost: std::sync::atomic::AtomicBool::new(false),
+        });
+        h.register("second", Arc::clone(&second) as Arc<dyn Indexer>);
+        // Withdrawn after the first batch (asked before the walk, then
+        // before each batch).
+        let pace = Withdraws {
+            harvest: &h,
+            owner: "second",
+            at: 3,
+            asked: AtomicUsize::new(0),
+        };
+        assert!(!run(&f, &h, &pace).whole);
+        let all = BATCH_FILES + 6 + 2;
+        assert_eq!(first.texts.lock().len(), all);
+        let handed = second.index.texts.lock().len();
+        assert!(handed > 0 && handed < all, "{handed}");
+        // Back: handed every file.
+        h.register("second", Arc::clone(&second) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(second.index.texts.lock().len(), all);
+    }
+
+    #[test]
+    fn a_check_proves_its_root_for_a_while_then_is_as_of_then() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        assert!(matches!(h.status(&f.root).proof, Proof::Checked { .. }));
+        let inside = f.root.join("sub");
+        assert!(h.covering(&inside).unwrap().1.proof.proves());
+        // Past its time: as of its check, which a search walks.
+        h.proves_for(Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(10));
+        assert!(matches!(h.status(&f.root).proof, Proof::AsOf { .. }));
+        assert!(!h.covering(&inside).unwrap().1.proof.proves());
     }
 
     #[test]

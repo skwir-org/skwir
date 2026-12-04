@@ -9,7 +9,7 @@
 //! battery (unless Always) and not short of memory. `index.build` reads
 //! now, whatever the setting.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -49,8 +49,11 @@ pub(crate) struct Runner {
     /// Held while a window of Skwir's runs: a run without a window that
     /// finds it held leaves the harvest to the window (ADR-089, 4).
     window: Mutex<Option<std::fs::File>>,
-    /// The background runs' token: cancelled when the setting or the
-    /// plugin turns them off.
+    /// Every run's token (the background's, Index Now's): cancelled when
+    /// the plugin is turned off (`stop`).
+    runs: Mutex<Option<CancelToken>>,
+    /// The background runs' token, a child of `runs`: cancelled when the
+    /// setting changes, or Index Now takes their place.
     background: Mutex<Option<CancelToken>>,
     /// Paused by the user (`index.pause`): no batch is read until resumed.
     paused: Arc<AtomicBool>,
@@ -68,11 +71,13 @@ impl Runner {
         }
         let room = room_bytes(app);
         app.fields.set_room(keys::TEXT, room);
+        // A check proves its root until the next run's ends, give or take.
+        app.harvest.proves_for(EVERY * 2);
         if let Some(before) = self.background.lock().take() {
             before.cancel();
         }
         let mode = background(app);
-        let cancel = app.lifetime().child();
+        let cancel = self.runs(app).child();
         *self.background.lock() = Some(cancel.clone());
         let weak = app.weak();
         let runner = Arc::clone(self);
@@ -118,11 +123,75 @@ impl Runner {
         }
     }
 
+    /// Every run's token: the one runs share until the plugin is turned
+    /// off.
+    fn runs(&self, app: &App) -> CancelToken {
+        self.runs
+            .lock()
+            .get_or_insert_with(|| app.lifetime().child())
+            .clone()
+    }
+
+    /// Stop every run of this program (the background's, Index Now's):
+    /// the plugin is turned off, or `skwir index` runs alone.
     pub(crate) fn stop(&self) {
-        if let Some(before) = self.background.lock().take() {
-            before.cancel();
+        if let Some(runs) = self.runs.lock().take() {
+            runs.cancel();
         }
+        self.background.lock().take();
         self.window.lock().take();
+    }
+
+    /// Read the indexed folders now, or `only` among them, whatever the
+    /// background setting says, on a thread of its own: in place of a
+    /// background run under way, which gives way to it and starts again
+    /// after.
+    ///
+    /// # Errors
+    /// `only` is not among the folders indexed, or no thread could start.
+    fn build_now(self: &Arc<Self>, app: &App, only: Option<&Path>) -> anyhow::Result<()> {
+        let mut scope = scope(app);
+        if let Some(only) = only {
+            anyhow::ensure!(
+                scope.roots.iter().any(|root| root == only),
+                words!(
+                    index_build_not_indexed = "{ $folder } is not among the folders indexed",
+                    folder = only.display().to_string(),
+                    note = "Said to an agent or a script that asked to index one folder now. folder: the folder as it was given."
+                )
+            );
+            scope.roots.retain(|root| root == only);
+        }
+        if let Some(background) = self.background.lock().take() {
+            background.cancel();
+        }
+        let cancel = self.runs(app).child();
+        let weak = app.weak();
+        let runner = Arc::clone(self);
+        std::thread::Builder::new()
+            .name("skwir-index-now".into())
+            .spawn(move || {
+                skwir_core::harvest::lower_this_thread();
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
+                let slot = slot(&app);
+                app.harvest.run(&Run {
+                    scope: &scope,
+                    fields: &app.fields,
+                    slot: &slot,
+                    pace: &Always,
+                    cancel: &cancel,
+                });
+                runner.folders.source.changed();
+                app.wake();
+                // The background runs again as the setting says, unless
+                // the plugin was turned off meanwhile.
+                if !cancel.is_cancelled() {
+                    runner.follow_settings(&app);
+                }
+            })?;
+        Ok(())
     }
 
     /// Run as `skwir index` does, without a window: let go of what says a
@@ -337,7 +406,7 @@ impl Pace for WindowPace {
             return Err(Paused::Off);
         };
         if self.paused.load(Ordering::Relaxed) {
-            return Err(Paused::Input);
+            return Err(Paused::User);
         }
         if app.since_input().is_some_and(|since| since < QUIET) {
             return Err(Paused::Input);
@@ -572,49 +641,20 @@ pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
             },
         )
         .data();
-    let folders = Arc::clone(&runner.folders);
-    app.commands
-        .register::<RootArg, _>(
-            ID,
-            Topic::Find,
-            "index.build",
-            words!(index_build = "Index Now"),
-            words!(
-                index_build_description = "Read the indexed folders now, or the one named, whatever the background setting says; in the background, ending when done"
-            ),
-            move |arg, app| {
-                let weak = app.weak();
-                let cancel = app.lifetime().child();
-                let only = arg.root;
-                let folders = Arc::clone(&folders);
-                std::thread::Builder::new()
-                    .name("skwir-index-now".into())
-                    .spawn(move || {
-                        skwir_core::harvest::lower_this_thread();
-                        let Some(app) = weak.upgrade() else {
-                            return;
-                        };
-                        if let Some(root) = only {
-                            let mut scope = scope(&app);
-                            scope.roots.retain(|r| *r == root);
-                            let slot = slot(&app);
-                            app.harvest.run(&Run {
-                                scope: &scope,
-                                fields: &app.fields,
-                                slot: &slot,
-                                pace: &Always,
-                                cancel: &cancel,
-                            });
-                            app.wake();
-                        } else {
-                            run_now(&app, &Always, &cancel);
-                        }
-                        folders.source.changed();
-                        app.wake();
-                    })?;
-                Ok(Outcome::Done)
-            },
-        );
+    let r = Arc::clone(runner);
+    app.commands.register::<RootArg, _>(
+        ID,
+        Topic::Find,
+        "index.build",
+        words!(index_build = "Index Now"),
+        words!(
+            index_build_description = "Read the indexed folders now, or the one named, whatever the background setting says; in the background, ending when done"
+        ),
+        move |arg, app| {
+            r.build_now(app, arg.root.as_deref())?;
+            Ok(Outcome::Done)
+        },
+    );
     let r = Arc::clone(runner);
     app.commands.register::<NoArgs, _>(
         ID,
