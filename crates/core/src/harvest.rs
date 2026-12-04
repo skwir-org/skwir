@@ -245,7 +245,27 @@ pub struct Status {
     /// Whether its last run stopped learning, every index past its room
     /// (`Indexer::room_left`): what was not read then is counted unread,
     /// and what it proved before is as of then (said on the Index page).
+    /// Kept in the root's record.
     pub full: bool,
+    /// The files below it its runs could not read (too large, a read that
+    /// failed), sorted: what [`Status::unread_below`] counts. The files a
+    /// full index never read are not among them (`full` says it).
+    unread_files: Vec<PathBuf>,
+}
+
+impl Status {
+    /// How many of the root's files at or below `path` could not be read
+    /// (too large, a read that failed): what a search there did not look
+    /// into. Those a full index never read are not counted ([`Status::full`]).
+    pub fn unread_below(&self, path: &Path) -> u64 {
+        let from = self
+            .unread_files
+            .partition_point(|file| file.as_path() < path);
+        self.unread_files[from..]
+            .iter()
+            .take_while(|file| file.starts_with(path))
+            .count() as u64
+    }
 }
 
 impl Status {
@@ -258,6 +278,7 @@ impl Status {
             paused: None,
             running: false,
             full: false,
+            unread_files: Vec::new(),
         }
     }
 }
@@ -305,6 +326,8 @@ pub struct Harvest {
     moved: Mutex<HashMap<PathBuf, Vec<(PathBuf, PathBuf)>>>,
     /// How long a run's check proves its root ([`Harvest::proves_for`]).
     proves_for: Mutex<Duration>,
+    /// The roots of the scope, as last read back or run.
+    roots: RwLock<Vec<PathBuf>>,
 }
 
 /// How long a check proves its root until the owner of the runs says
@@ -327,6 +350,7 @@ impl Harvest {
             running: Mutex::new(()),
             moved: Mutex::default(),
             proves_for: Mutex::new(PROVES_FOR),
+            roots: RwLock::default(),
         }
     }
 
@@ -424,6 +448,7 @@ impl Harvest {
     /// the settings), and read back what the records of `roots` say, as
     /// of when they were made: a start, before any run.
     pub fn read_back(&self, roots: &[PathBuf], slot: &CacheSlot) {
+        roots.clone_into(&mut self.roots.write());
         let mut status = self.status.write();
         status.retain(|root, _| roots.contains(root));
         for root in roots {
@@ -437,8 +462,14 @@ impl Harvest {
                 status.insert(root.clone(), Status::not_covered());
                 continue;
             };
-            status.insert(root.clone(), record.status_as_of());
+            status.insert(root.clone(), record.status_as_of(root));
         }
+    }
+
+    /// The roots of the scope, as last read back ([`Harvest::read_back`])
+    /// or run: those whose indexes are the harvest's.
+    pub fn roots(&self) -> Vec<PathBuf> {
+        self.roots.read().clone()
     }
 
     /// Forget a root: its record and what every index holds of it. A run
@@ -536,6 +567,14 @@ impl Harvest {
                 return summary;
             }
         };
+        {
+            let mut roots = self.roots.write();
+            for root in &run.scope.roots {
+                if !roots.contains(root) {
+                    roots.push(root.clone());
+                }
+            }
+        }
         let indexers = self.indexers.all();
         if indexers.is_empty() {
             return summary;
@@ -613,7 +652,7 @@ impl Harvest {
         }
         self.set_status(root, |s| {
             if anew || !s.proof.answers() {
-                *s = record.status_as_of();
+                *s = record.status_as_of(root);
             }
             s.running = true;
             s.paused = None;
@@ -859,6 +898,7 @@ impl Harvest {
         summary.read += to_read.iter().take(at).count() as u64;
         summary.unread += unread;
         record.holes = walked.holes;
+        record.full = full;
         dropped = dropped || !save_unless_forgotten(&record, run.slot, root, forgets);
         if dropped {
             summary.whole = false;
@@ -878,6 +918,7 @@ impl Harvest {
                 status.unread = unread;
                 status.holes.clone_from(&record.holes);
                 status.full = full;
+                status.unread_files = record.unread_files(root);
                 if whole {
                     status.proof = Proof::Checked { at: began };
                 } else if full {
@@ -1754,11 +1795,15 @@ struct Record {
     /// The scope that run read ([`scope_fingerprint`]): another, and the
     /// journal stands for no walk.
     scope: u64,
+    /// Whether its last run stopped learning, every index full
+    /// ([`Status::full`]).
+    full: bool,
 }
 
-/// The record's layout: read back only when it is this one, or the one
-/// before (no mark), [`MAGIC_BEFORE`].
-const MAGIC: &[u8; 8] = b"SKWHRV03";
+/// The record's layout: read back only when it is this one, or one before
+/// ([`MAGIC_MARKED`]: no `full`; [`MAGIC_BEFORE`]: no mark either).
+const MAGIC: &[u8; 8] = b"SKWHRV04";
+const MAGIC_MARKED: &[u8; 8] = b"SKWHRV03";
 const MAGIC_BEFORE: &[u8; 8] = b"SKWHRV02";
 
 impl Record {
@@ -1773,7 +1818,7 @@ impl Record {
 
     /// What the record says, read back: as of when its last whole run
     /// began, nothing proved since.
-    fn status_as_of(&self) -> Status {
+    fn status_as_of(&self, root: &Path) -> Status {
         let (read, unread) = self.counts();
         Status {
             proof: match self.checked {
@@ -1785,8 +1830,19 @@ impl Record {
             unread,
             paused: None,
             running: false,
-            full: false,
+            full: self.full,
+            unread_files: self.unread_files(root),
         }
+    }
+
+    /// The files below `root` it says were not read (too large, a read
+    /// that failed), sorted.
+    fn unread_files(&self, root: &Path) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter(|(_, kept)| kept.state != State::Read)
+            .map(|(rel, _)| root.join(rel))
+            .collect()
     }
 
     /// Where `root`'s record is kept: named by the root's folder as its
@@ -1851,6 +1907,7 @@ impl Record {
             }
             None => out.push(0),
         }
+        out.push(u8::from(self.full));
         put_len(&mut out, self.files.len());
         for (rel, kept) in &self.files {
             put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
@@ -1862,9 +1919,13 @@ impl Record {
     }
 
     fn decode(bytes: &[u8]) -> Option<Record> {
-        let (bytes, marked) = match bytes.strip_prefix(MAGIC.as_slice()) {
-            Some(rest) => (rest, true),
-            None => (bytes.strip_prefix(MAGIC_BEFORE.as_slice())?, false),
+        // (marked, kept full)
+        let (bytes, marked, keeps_full) = if let Some(rest) = bytes.strip_prefix(MAGIC.as_slice()) {
+            (rest, true, true)
+        } else if let Some(rest) = bytes.strip_prefix(MAGIC_MARKED.as_slice()) {
+            (rest, true, false)
+        } else {
+            (bytes.strip_prefix(MAGIC_BEFORE.as_slice())?, false, false)
         };
         let mut at = Reader { bytes };
         let checked = at.u64()?;
@@ -1899,6 +1960,7 @@ impl Record {
         } else {
             (0, None)
         };
+        let full = keeps_full && at.u8()? == 1;
         let mut files = BTreeMap::new();
         for _ in 0..at.len()? {
             let rel = os_path(at.bytes()?);
@@ -1920,6 +1982,7 @@ impl Record {
             indexers,
             mark,
             scope,
+            full,
         })
     }
 }
@@ -2186,6 +2249,9 @@ mod tests {
         assert!(matches!(status.proof, Proof::Checked { .. }), "{status:?}");
         // Read: the two texts; unread: one too large, one whose read failed.
         assert_eq!((status.read, status.unread), (2, 2));
+        assert_eq!(status.unread_below(&f.root), 2);
+        assert_eq!(status.unread_below(&f.root.join("sub")), 0);
+        assert_eq!(status.unread_below(&f.root.join("broken.txt")), 1);
         let holes: BTreeMap<String, Why> = status
             .holes
             .iter()
@@ -2780,7 +2846,9 @@ mod tests {
         let f = fixture();
         let kept = Arc::new(Index::default());
         let h = harvest(&kept);
+        assert!(h.roots().is_empty());
         run(&f, &h, &Always);
+        assert_eq!(h.roots(), std::slice::from_ref(&f.root));
         assert!(matches!(h.status(&f.root).proof, Proof::Checked { .. }));
         let inside = f.root.join("sub");
         assert!(h.covering(&inside).unwrap().1.proof.proves());
@@ -3030,12 +3098,26 @@ mod tests {
             path: PathBuf::from("/x/denied"),
             why: Why::Failed(13),
         });
+        record.full = true;
+        record.mark = Some(crate::names::Mark {
+            by: "following".into(),
+            token: "t7".into(),
+        });
         let bytes = record.encode();
         let back = Record::decode(&bytes).unwrap();
         assert_eq!(back.checked, record.checked);
         assert_eq!(back.holes, record.holes);
         assert_eq!(back.files.len(), 2);
         assert_eq!(back.files[Path::new("big.bin")].state, State::TooLarge);
+        assert!(back.full);
+        assert_eq!(back.mark, record.mark);
+        // Read back: full, and what was not read counted where it is.
+        let status = back.status_as_of(Path::new("/x"));
+        assert!(status.full);
+        assert_eq!(status.unread_below(Path::new("/x")), 1);
+        assert_eq!(status.unread_below(Path::new("/x/big.bin")), 1);
+        assert_eq!(status.unread_below(Path::new("/x/a")), 0);
+        assert_eq!(status.unread_below(Path::new("/y")), 0);
         assert!(Record::decode(&bytes[..bytes.len() - 1]).is_none());
         let mut other = bytes.clone();
         other[7] = b'9';
