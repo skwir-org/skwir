@@ -158,9 +158,19 @@ in `tools/package/notices` are current, ADR-063), `test-all`,
 `test-windows` (the Windows build's tests under Wine, every crate's,
 one at a time: ADR-053 amended), `smoke`,
 `a11y-check` (what a screen reader hears, ADR-065), `poppler-check`, `mupdf-check`, `djvu-check`, `bench-check` and
-`release-tools-check`. There is no skip
-checks option. These checks are also useful before committing a change;
-`release-check` itself does not require a tag or a clean tree.
+`release-tools-check`. These checks are also useful before committing a
+change; `release-check` itself does not require a tag or a clean tree.
+
+One check alone may be left out, `bench-check`, which measures this
+machine's speed against budgets set on a quiet one: a machine kept busy
+by other programs (a browser playing a video), after the hour of tests
+before it, can miss a budget by a few percent with nothing slower in
+Skwir. Run `just bench-check` alone first, on as quiet a machine as you
+can, then `SKWIR_RELEASE_SKIP=bench-check just release-build v0.1.0`
+(`release-check` takes it too). The bundle's manifest says so
+(`"skipped": ["bench-check"]`, missing from `checks`), `release-verify`
+names it, and any other check named is refused before the checks start
+(2026-12-04, 0.9.0: four builds stopped there under a browser's load).
 
 It then runs the existing packagers with separate fresh output directories:
 

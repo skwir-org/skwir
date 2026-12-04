@@ -26,6 +26,11 @@ CHECKS = ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smok
 # What runs a part of a check, which the gate leaves out of its environment
 # (tools/cross/test-windows-each.sh).
 NARROWING = ("SKWIR_WINE_CRATES",)
+# What a release may leave out of its checks when its maker asks
+# (`SKWIR_RELEASE_SKIP`, names apart by commas), its manifest saying so: a
+# measurement of this machine's speed, which another load on it fails, and
+# never a check of what the program does.
+SKIPPABLE = ("bench-check",)
 PACKAGES = [("appimage", ["package-appimage"]),
             *[(d, ["package-try", d]) for d in ("debian", "ubuntu", "fedora", "arch")],
             # Builds to try, made here as well (ADR-074, ADR-075).
@@ -337,6 +342,15 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def skipped():
+    """The checks `SKWIR_RELEASE_SKIP` asks left out, in the gate's order;
+    any but what `SKIPPABLE` names is refused."""
+    asked = {n.strip() for n in os.environ.get("SKWIR_RELEASE_SKIP", "").split(",") if n.strip()}
+    for name in sorted(asked):
+        require(name in SKIPPABLE, f"{name} is not left out of a release: only {', '.join(SKIPPABLE)} may be")
+    return [c for c in CHECKS if c in asked]
+
+
 def checksums(directory):
     return "".join(f"{digest(p)}  {p.name}\n" for p in sorted(directory.iterdir())
                    if p.name != "SHA256SUMS")
@@ -345,11 +359,18 @@ def checksums(directory):
 def verify(directory, tag, commit, version, notes):
     require(directory.is_dir() and not directory.is_symlink(), "No release bundle; run release-build first")
     manifest = json.loads((directory / "manifest.json").read_text())
+    left_out = manifest.get("skipped", [])
+    require(isinstance(left_out, list) and all(c in SKIPPABLE for c in left_out)
+            and left_out == [c for c in CHECKS if c in left_out],
+            "Bundle names a check left out that no release may leave out")
     require(manifest["schema"] == 1 and manifest["tag"] == tag
             and manifest["version"] == version and manifest["commit"] == commit
             and manifest["date"] == metadata(tag)[1]
-            and manifest["checks"] == CHECKS and manifest["platform"] == "linux-x86_64",
+            and manifest["checks"] == [c for c in CHECKS if c not in left_out]
+            and manifest["platform"] == "linux-x86_64",
             "Bundle identity or required checks disagree with the release")
+    if left_out:
+        print(f"Left out of its checks, as its build was asked: {', '.join(left_out)}")
     expressions = [e for group in patterns(version).values() for e in group]
     expressions += [re.escape(n) for n in ("notes.md", "manifest.json", "SHA256SUMS")]
     files = select(directory, expressions)
@@ -377,6 +398,8 @@ def build(tag, destination, commit, version, date, notes):
     # The key that signs Fedora's packages, proven now too: gpg asks for its
     # passphrase here, and again once they are built unless gpg-agent still
     # holds it.
+    # What is left out of the checks, refused now if it may not be.
+    left_out = skipped()
     key = rpm_key()
     run("just", "release-check")
     require(source(tag) == commit, "Source changed during release checks")
@@ -394,7 +417,9 @@ def build(tag, destination, commit, version, date, notes):
         require(source(tag) == commit, "Source changed during packaging")
         (bundle / "notes.md").write_text(notes)
         manifest = {"schema": 1, "tag": tag, "version": version, "date": date,
-                    "commit": commit, "platform": "linux-x86_64", "checks": CHECKS,
+                    "commit": commit, "platform": "linux-x86_64",
+                    "checks": [c for c in CHECKS if c not in left_out],
+                    **({"skipped": left_out} if left_out else {}),
                     "assets": {p.name: {"sha256": digest(p), "bytes": p.stat().st_size}
                                for p in sorted(bundle.iterdir())}}
         (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -485,7 +510,11 @@ def main():
             # The whole gate, whatever the shell running it narrowed: a
             # SKWIR_WINE_CRATES left there would run only its crates under Wine.
             gate = {k: v for k, v in os.environ.items() if k not in NARROWING}
+            left_out = skipped()
             for recipe in CHECKS:
+                if recipe in left_out:
+                    print(f"Left out, as SKWIR_RELEASE_SKIP asks: {recipe}")
+                    continue
                 run("just", recipe, env=gate)
             return
         require(args.tag, "This command needs a release tag")

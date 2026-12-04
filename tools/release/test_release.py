@@ -581,6 +581,37 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
                           "a11y-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
                           "release-tools-check"]])
 
+    def test_the_gate_leaves_out_the_bench_alone_when_asked(self):
+        (self.root / "target").mkdir()
+        self.cli("check", tag=None, SKWIR_RELEASE_SKIP="bench-check")
+        self.assertEqual(self.calls("just"), [[r] for r in
+                         ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke",
+                          "a11y-check", "poppler-check", "mupdf-check", "djvu-check",
+                          "release-tools-check"]])
+        (self.root / "target/just-calls").unlink()
+        said = self.cli("check", ok=False, tag=None, SKWIR_RELEASE_SKIP="bench-check, test-all")
+        self.assertIn("test-all is not left out of a release", said)
+        self.assertFalse((self.root / "target/just-calls").exists())
+
+    def test_a_bundle_built_without_the_bench_says_so_and_verifies(self):
+        said = self.cli("build", SKWIR_RELEASE_SKIP="bench-check")
+        self.assertIn("Left out of its checks, as its build was asked: bench-check", said)
+        manifest = json.loads((self.bundle / "manifest.json").read_text())
+        self.assertEqual(manifest["skipped"], ["bench-check"])
+        self.assertNotIn("bench-check", manifest["checks"])
+        self.assertIn("Left out of its checks", self.cli("verify"))
+        # A bundle claiming to have left out what no release may is refused.
+        manifest["skipped"] = ["test-all"]
+        manifest["checks"] = [c for c in manifest["checks"] if c != "test-all"] + ["bench-check"]
+        (self.bundle / "manifest.json").write_text(json.dumps(manifest))
+        self.cli("verify", ok=False)
+
+    def test_a_check_no_release_may_leave_out_stops_before_the_checks(self):
+        said = self.cli("build", ok=False, SKWIR_RELEASE_SKIP="lint-all")
+        self.assertIn("lint-all is not left out of a release", said)
+        self.assertEqual(self.calls("just"), [])
+        self.assertFalse(self.bundle.exists())
+
     def test_the_gate_runs_every_crate_under_wine_whatever_the_shell_narrowed(self):
         (self.root / "target").mkdir()
         narrowed = {**self.env, "SKWIR_WINE_CRATES": "skwir-plugin-remote"}
