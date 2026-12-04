@@ -13,6 +13,7 @@ mod docx;
 mod odt;
 mod package;
 mod pandoc;
+mod slides;
 mod stored;
 mod text;
 

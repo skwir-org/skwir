@@ -1021,3 +1021,170 @@ fn an_rtf_file_s_text_is_pandoc_s_reading() {
         Some("Bold and italic\nSecond paragraph")
     );
 }
+
+const P_NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+
+/// A `PowerPoint` presentation: `slides` are (member, `p:spTree`'s
+/// content, shown), listed in the order given, which is not their names'.
+fn powerpoint(path: &Path, slides: &[(&str, &str, bool)]) {
+    let mut listed = String::new();
+    let mut related = String::new();
+    let mut members: Vec<(String, String)> = Vec::new();
+    for (n, (member, tree, shown)) in slides.iter().enumerate() {
+        write!(listed, r#"<p:sldId id="{}" r:id="rId{n}"/>"#, 256 + n).unwrap();
+        write!(
+            related,
+            r#"<Relationship Id="rId{n}" Type="{REL}/slide" Target="slides/{member}"/>"#
+        )
+        .unwrap();
+        let show = if *shown { "" } else { r#" show="0""# };
+        members.push((
+            format!("ppt/slides/{member}"),
+            format!(
+                r#"<?xml version="1.0"?><p:sld {P_NS}{show}><p:cSld><p:spTree>{tree}</p:spTree></p:cSld></p:sld>"#
+            ),
+        ));
+    }
+    let mut entries: Vec<(String, String)> = vec![
+        (
+            "_rels/.rels".into(),
+            format!(
+                r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="ppt/presentation.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "ppt/presentation.xml".into(),
+            format!(
+                r#"<?xml version="1.0"?><p:presentation {P_NS}><p:sldIdLst>{listed}</p:sldIdLst></p:presentation>"#
+            ),
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels".into(),
+            format!(
+                r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{related}</Relationships>"#
+            ),
+        ),
+        (
+            "ppt/notesSlides/notesSlide1.xml".into(),
+            format!(
+                r#"<?xml version="1.0"?><p:notes {P_NS}><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>speaker notes</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#
+            ),
+        ),
+    ];
+    entries.extend(members);
+    let entries: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(name, body)| (name.as_str(), body.as_bytes()))
+        .collect();
+    zip(path, &entries);
+}
+
+/// A presentation's types are office documents' (`preview::is_office`,
+/// the one list), and taken by type for the text field.
+#[test]
+fn a_presentation_is_taken_by_its_type() {
+    use skwir_core::entry::keys::TEXT;
+    use skwir_core::fields::FieldProvider;
+    for mime in slides::POWERPOINT_TYPES.iter().chain(slides::IMPRESS_TYPES) {
+        assert!(
+            skwir_platform::preview::is_office(Path::new("a"), Some(mime)),
+            "{mime}"
+        );
+    }
+    let takes = |name: &str| text::Text.accepts(TEXT, std::ffi::OsStr::new(name));
+    for name in ["a.pptx", "a.PPSX", "a.potm", "a.pptm", "a.odp", "a.otp"] {
+        assert!(takes(name), "{name}");
+    }
+    for name in ["a.ppt", "a.fodp", "a.key", "a.odg"] {
+        assert!(!takes(name), "{name}");
+    }
+    // Its preview is the pages': the reading mode takes none.
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.pptx");
+    powerpoint(&deck, &[("slide1.xml", "", true)]);
+    assert!(!reading(Choice::Reading, dir.path()).accepts(&request(&deck)));
+}
+
+/// A `PowerPoint` presentation's text is its slides' in the order it shows
+/// them, a part each, a paragraph a line: its tables' cells, its fields,
+/// a choice read once; neither a hidden slide nor the speaker's notes.
+#[test]
+fn a_powerpoint_presentation_s_text_is_its_slides() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("l’été deck.pptx");
+    powerpoint(
+        &path,
+        &[
+            (
+                "slide2.xml",
+                r#"<p:sp><p:txBody><a:p><a:r><a:t>Quokka </a:t></a:r><a:r><a:t>café</a:t></a:r></a:p><a:p><a:r><a:t>one</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r></a:p><a:p/></p:txBody></p:sp><p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>Name</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>Value</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame><mc:AlternateContent><mc:Choice Requires="p14"><p:sp><p:txBody><a:p><a:r><a:t>chosen</a:t></a:r></a:p></p:txBody></p:sp></mc:Choice><mc:Fallback><p:sp><p:txBody><a:p><a:r><a:t>fallback</a:t></a:r></a:p></p:txBody></p:sp></mc:Fallback></mc:AlternateContent>"#,
+                true,
+            ),
+            (
+                "slide1.xml",
+                r#"<p:sp><p:txBody><a:p><a:r><a:t>Second slide, page </a:t></a:r><a:fld id="{1}" type="slidenum"><a:t>2</a:t></a:fld></a:p></p:txBody></p:sp>"#,
+                true,
+            ),
+            (
+                "slide3.xml",
+                r"<p:sp><p:txBody><a:p><a:r><a:t>hidden words</a:t></a:r></a:p></p:txBody></p:sp>",
+                false,
+            ),
+        ],
+    );
+    assert_eq!(
+        text_field(&path).as_deref(),
+        Some("Quokka café\none\ntwo\nName\nValue\nchosen\u{c}Second slide, page 2")
+    );
+    let empty = dir.path().join("empty.pptx");
+    powerpoint(&empty, &[("slide1.xml", "", true)]);
+    assert_eq!(text_field(&empty), None);
+    let named = dir.path().join("named.pptx");
+    std::fs::write(&named, "words in a text named as a presentation").unwrap();
+    assert_eq!(text_field(&named), None);
+}
+
+/// An Impress presentation's text is its pages', in order, a paragraph a
+/// line, its spaces, tabs and breaks as written: neither a hidden page,
+/// the speaker's notes nor a comment.
+#[test]
+fn an_impress_presentation_s_text_is_its_slides() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("l’été deck.odp");
+    let ns = format!(
+        r#"{ODF_NS} xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0""#
+    );
+    let content = format!(
+        r#"<?xml version="1.0"?><office:document-content {ns} office:version="1.3"><office:automatic-styles><style:style style:name="dp2" style:family="drawing-page"><style:drawing-page-properties presentation:visibility="hidden"/></style:style></office:automatic-styles><office:body><office:presentation><draw:page draw:name="One"><draw:frame><draw:text-box><text:h>Quokka<text:s text:c="2"/>café</text:h><text:p>tab<text:tab/>here<text:line-break/>next</text:p><text:list><text:list-item><text:p>item</text:p></text:list-item></text:list></draw:text-box></draw:frame><office:annotation><text:p>a comment</text:p></office:annotation><presentation:notes><draw:frame><draw:text-box><text:p>speaker notes</text:p></draw:text-box></draw:frame></presentation:notes></draw:page><draw:page draw:name="Hidden" draw:style-name="dp2"><draw:frame><draw:text-box><text:p>hidden words</text:p></draw:text-box></draw:frame></draw:page><draw:page draw:name="Two"><draw:frame><draw:text-box><text:p>Second <text:span>slide</text:span></text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>"#
+    );
+    zip(
+        &path,
+        &[
+            (
+                "mimetype",
+                b"application/vnd.oasis.opendocument.presentation",
+            ),
+            ("content.xml", content.as_bytes()),
+        ],
+    );
+    assert_eq!(
+        text_field(&path).as_deref(),
+        Some("Quokka  café\ntab\there\nnext\nitem\u{c}Second slide")
+    );
+    let locked = dir.path().join("locked.odp");
+    zip(
+        &locked,
+        &[
+            (
+                "mimetype",
+                b"application/vnd.oasis.opendocument.presentation",
+            ),
+            (
+                "META-INF/manifest.xml",
+                b"<manifest:file-entry><manifest:encryption-data/></manifest:file-entry>",
+            ),
+            ("content.xml", b"\x00\x01 not XML"),
+        ],
+    );
+    assert_eq!(text_field(&locked), None);
+}

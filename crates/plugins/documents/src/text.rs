@@ -4,7 +4,8 @@
 //! reading mode shows, its notes after the last; Pandoc's for RTF, and
 //! for a file skwir does not read, in one part. The Text documents setting
 //! changes how a document is shown, never its words: what skwir and Pandoc
-//! both read is read by skwir, whatever it says.
+//! both read is read by skwir, whatever it says. A presentation, which the
+//! preview shows as pages, has its slides' text read by skwir (`slides`).
 use std::{ffi::OsStr, path::Path, sync::Arc};
 
 use skwir_core::{
@@ -16,9 +17,9 @@ use skwir_core::{
 };
 use skwir_platform::{inspection::limits::Bounds, rich_preview};
 
-use crate::{Engine, Format, blocks, builtin, docx, odt, pandoc};
+use crate::{Engine, Format, blocks, builtin, docx, odt, package, pandoc, slides};
 
-/// A Word, `OpenDocument` or RTF document's text.
+/// A Word, `OpenDocument` or RTF document's text, or a presentation's.
 pub(crate) struct Text;
 
 impl FieldProvider for Text {
@@ -29,10 +30,12 @@ impl FieldProvider for Text {
         &[keys::TEXT]
     }
     /// The reading mode's rule (`Reading::accepts`), by the type its name
-    /// says: a format it reads. Whether its reader is installed is asked
-    /// when it is read.
+    /// says: a format it reads, or a presentation. Whether its reader is
+    /// installed is asked when it is read.
     fn accepts(&self, key: &str, name: &OsStr) -> bool {
-        key == keys::TEXT && Format::of(Path::new(name), None).is_some()
+        let name = Path::new(name);
+        key == keys::TEXT
+            && (Format::of(name, None).is_some() || slides::Deck::of(name, None).is_some())
     }
     fn read(&self, key: &str, path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
         if key != keys::TEXT {
@@ -66,6 +69,12 @@ impl FieldProvider for Text {
 /// is no zip). An error where Pandoc, which it needs, is not installed: it
 /// may be later.
 fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
+    if let Some(deck) = slides::Deck::of(held.path(), None) {
+        if !package::is_zip(held) {
+            return Ok(None);
+        }
+        return Ok(fields::text_of(slides::text(held, deck, cancel)?));
+    }
     let Some(format) = Format::of(held.path(), None) else {
         return Ok(None);
     };

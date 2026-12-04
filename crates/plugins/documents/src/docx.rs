@@ -15,11 +15,11 @@ const W: [&str; 2] = [
     "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
     "http://purl.oclc.org/ooxml/wordprocessingml/main",
 ];
-const R: [&str; 2] = [
+pub(crate) const R: [&str; 2] = [
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     "http://purl.oclc.org/ooxml/officeDocument/relationships",
 ];
-const A: [&str; 2] = [
+pub(crate) const A: [&str; 2] = [
     "http://schemas.openxmlformats.org/drawingml/2006/main",
     "http://purl.oclc.org/ooxml/drawingml/main",
 ];
@@ -32,22 +32,22 @@ const M: [&str; 2] = [
     "http://purl.oclc.org/ooxml/officeDocument/math",
 ];
 const V: [&str; 1] = ["urn:schemas-microsoft-com:vml"];
-const MC: [&str; 1] = ["http://schemas.openxmlformats.org/markup-compatibility/2006"];
+pub(crate) const MC: [&str; 1] = ["http://schemas.openxmlformats.org/markup-compatibility/2006"];
 
 /// Whether `node` is element `local` of namespace `ns`.
-fn is(node: Node<'_, '_>, ns: &[&str], local: &str) -> bool {
+pub(crate) fn is(node: Node<'_, '_>, ns: &[&str], local: &str) -> bool {
     node.is_element()
         && node.tag_name().name() == local
         && node.tag_name().namespace().is_some_and(|n| ns.contains(&n))
 }
 
 /// The first child element `local` of namespace `ns`.
-fn child<'a, 'i>(node: Node<'a, 'i>, ns: &[&str], local: &str) -> Option<Node<'a, 'i>> {
+pub(crate) fn child<'a, 'i>(node: Node<'a, 'i>, ns: &[&str], local: &str) -> Option<Node<'a, 'i>> {
     node.children().find(|c| is(*c, ns, local))
 }
 
 /// Attribute `local` of namespace `ns`.
-fn attr<'a>(node: Node<'a, '_>, ns: &[&str], local: &str) -> Option<&'a str> {
+pub(crate) fn attr<'a>(node: Node<'a, '_>, ns: &[&str], local: &str) -> Option<&'a str> {
     node.attributes()
         .find(|a| a.name() == local && a.namespace().is_some_and(|n| ns.contains(&n)))
         .map(|a| a.value())
@@ -493,10 +493,14 @@ impl Lists {
 }
 
 /// A part's relationships: id → (target, whether it is outside the package).
-type Rels = HashMap<String, (String, bool)>;
+pub(crate) type Rels = HashMap<String, (String, bool)>;
 
 /// The relationships of part `name` (`word/document.xml`).
-fn rels(package: &mut Package, name: &str, cancel: &CancelToken) -> anyhow::Result<Rels> {
+pub(crate) fn rels(
+    package: &mut Package,
+    name: &str,
+    cancel: &CancelToken,
+) -> anyhow::Result<Rels> {
     let (dir, file) = name.rsplit_once('/').unwrap_or(("", name));
     let rels_name = if dir.is_empty() {
         format!("_rels/{file}.rels")
@@ -527,7 +531,12 @@ fn rels(package: &mut Package, name: &str, cancel: &CancelToken) -> anyhow::Resu
 }
 
 /// The target of the relationship of type `kind` (its last segment).
-fn related(package: &mut Package, name: &str, kind: &str, cancel: &CancelToken) -> Option<String> {
+pub(crate) fn related(
+    package: &mut Package,
+    name: &str,
+    kind: &str,
+    cancel: &CancelToken,
+) -> Option<String> {
     let (dir, file) = name.rsplit_once('/').unwrap_or(("", name));
     let rels_name = if dir.is_empty() {
         format!("_rels/{file}.rels")
