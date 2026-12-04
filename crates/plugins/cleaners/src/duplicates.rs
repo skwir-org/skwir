@@ -11,6 +11,8 @@
 //! file read once (by the index, Properties, an earlier run) is not read
 //! again. A file whose ends or hash could not be read is left out, and
 //! the note says how many. How far the hashing went is Activity's.
+//! Where nothing reads a file's hash (the Index plugin off), the command
+//! says so before anything is walked.
 //!
 //! A file with several names (hard links) is one file (`FileId`): never a
 //! duplicate of itself. Where it is a copy of another, every name of it
@@ -74,6 +76,15 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 note = "What the command Find duplicates to trash does, read by agents and in F1's list of actions."
             ),
             move |args, app| {
+                // Copies are told by their hashes, which another plugin
+                // reads: none on, none is a copy, and nothing is walked.
+                anyhow::ensure!(
+                    app.fields.knows(keys::HASH),
+                    words!(
+                        cleaners_duplicates_no_hashes = "Duplicates are told by what files hold, which the Index plugin reads, and it is off: turn it on in Settings, Plugins",
+                        note = "An error: duplicate files were asked for, and no plugin reads what files hold (their hashes): Index, a plugin's name, is off. Settings, Plugins is where it is turned on."
+                    )
+                );
                 let root = crate::root_of(app, args.root, args.pane)?;
                 let scope = Scope {
                     left_out: app.left_out(),

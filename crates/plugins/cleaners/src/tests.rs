@@ -209,8 +209,9 @@ fn duplicates_keep_the_oldest_copy_and_trash_the_others_hard_links_one_file() {
     );
 }
 
-/// Where nothing reads a file's hash, nothing is taken for a copy: the
-/// error says how many files could not be compared.
+/// Where nothing reads a file's hash, nothing is walked: the error says
+/// what is missing. Where a hash cannot be read, the file is no copy, and
+/// the error says how many files could not be compared.
 #[test]
 fn without_hashes_no_file_is_a_duplicate_and_the_error_says_why() {
     let tmp = base();
@@ -218,12 +219,44 @@ fn without_hashes_no_file_is_a_duplicate_and_the_error_says_why() {
     file(&root.join("a.txt"), b"same", 9);
     file(&root.join("b.txt"), b"same", 8);
     let app = app(tmp.path(), false);
-    let error = plan(&app, "cleaners.duplicates", &root).unwrap_err();
-    let said = Words::of_error(error).english();
+    let said = Words::of_error(plan(&app, "cleaners.duplicates", &root).unwrap_err()).english();
+    assert!(
+        said.contains("the Index plugin reads, and it is off"),
+        "{said}"
+    );
+
+    app.fields.register("test", Arc::new(Unreadable));
+    let said = Words::of_error(plan(&app, "cleaners.duplicates", &root).unwrap_err()).english();
     assert!(
         said.contains("2 files whose size others have could not be read"),
         "{said}"
     );
+}
+
+/// A provider of hashes that reads none.
+struct Unreadable;
+
+impl FieldProvider for Unreadable {
+    fn id(&self) -> &'static str {
+        "test-unreadable"
+    }
+
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::HASH]
+    }
+
+    fn accepts(&self, _key: &str, _name: &OsStr) -> bool {
+        true
+    }
+
+    fn read(
+        &self,
+        _key: &str,
+        _path: &Path,
+        _cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Value>> {
+        anyhow::bail!("not read")
+    }
 }
 
 /// Two names of one file are no duplicates.

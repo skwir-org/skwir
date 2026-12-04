@@ -21,6 +21,9 @@ cleaners_duplicates_kept = { $groups ->
        *[other] Of each group of copies, the one modified first is kept: { $kept }.
     }
 
+# An error: duplicate files were asked for, and no plugin reads what files hold (their hashes): Index, a plugin's name, is off. Settings, Plugins is where it is turned on.
+cleaners_duplicates_no_hashes = Duplicates are told by what files hold, which the Index plugin reads, and it is off: turn it on in Settings, Plugins
+
 # An error: a search for duplicate files found none. root: the folder looked through.
 cleaners_duplicates_none = no duplicates below { $root }
 
