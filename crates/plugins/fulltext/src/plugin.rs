@@ -566,6 +566,12 @@ impl Indexer for Contents {
         }
     }
 
+    /// A file moved keeps its document at its new path (`Index::rename`),
+    /// so the harvest's record may follow it too: it is not read again.
+    fn follows_renames(&self) -> bool {
+        true
+    }
+
     fn rename(&self, root: &Path, from: &Path, to: &Path) {
         let Some(index) = self.indexes.existing(root) else {
             return;
@@ -952,6 +958,32 @@ mod tests {
         assert_eq!(indexes.next_unused(), IDLE);
         drop(held);
         assert!(!indexes.let_go_unused(IDLE));
+    }
+
+    /// A plan's rename keeps the document at its new path, so the
+    /// harvest's record may follow it: the file is not read again.
+    #[test]
+    fn a_rename_keeps_its_document_and_is_followed() {
+        let (tmp, indexes, root) = indexes();
+        let cache = skwir_core::cache::Cache::new(tmp.path().join("fields"));
+        let contents = Contents {
+            indexes: Arc::clone(&indexes),
+            fields: Arc::new(Fields::new(cache.namespace("fields"))),
+        };
+        assert!(contents.follows_renames());
+        fill(&indexes.of(&root).unwrap(), 0, 1);
+        let version = indexes
+            .of(&root)
+            .unwrap()
+            .read()
+            .version_of(Path::new("d0/f000.txt"));
+        assert!(version.is_some());
+        contents.rename(&root, &root.join("d0"), &root.join("e0"));
+        let index = indexes.of(&root).unwrap();
+        let index = index.read();
+        assert_eq!(index.version_of(Path::new("e0/f000.txt")), version);
+        assert!(index.version_of(Path::new("d0/f000.txt")).is_none());
+        assert_eq!(index.len(), 10);
     }
 
     /// The room left counts every root's index on disk, open or not.
