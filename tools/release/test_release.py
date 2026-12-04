@@ -237,7 +237,10 @@ name = "skwir-media"
         data = Path(self.temp.name) / "data"
         (data / "skwir-build/macos-sdk").mkdir(parents=True)
         (data / "skwir-build/macos-sdk/env.sh").write_text("# xmac's, in a real SDK\n")
-        self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
+        # What the release run around these tests was asked (a check left
+        # out) is never theirs.
+        outer = {k: v for k, v in os.environ.items() if k != "SKWIR_RELEASE_SKIP"}
+        self.env = {**outer, "PATH": f"{self.bin}:{os.environ['PATH']}",
                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
                     "XDG_DATA_HOME": str(data)}
         self.git("init", "-q")
