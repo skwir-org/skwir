@@ -59,6 +59,8 @@ struct Indexes {
     folder: Mutex<Option<PathBuf>>,
     /// What they may take on disk, all together.
     room: std::sync::atomic::AtomicU64,
+    /// The plugin's while it is on: a merge stops when it is turned off.
+    lifetime: Mutex<CancelToken>,
 }
 
 impl Indexes {
@@ -94,13 +96,18 @@ impl Indexes {
     /// Whether `root`'s index holds what the harvest read: its mark, and
     /// nothing found damaged since.
     fn holds(&self, root: &Path) -> bool {
-        let Some(folder) = self.folder_of(root) else {
-            return false;
-        };
-        folder.join(HOLDS).is_file()
+        self.marked(root)
             && self
                 .existing(root)
                 .is_some_and(|index| index.read().rebuild_because().is_none())
+    }
+
+    /// Whether `root`'s index is marked as holding what the harvest read.
+    /// The mark is written and taken away under the index's lock: asked
+    /// under it, it says what the index holds as it stands.
+    fn marked(&self, root: &Path) -> bool {
+        self.folder_of(root)
+            .is_some_and(|folder| folder.join(HOLDS).is_file())
     }
 
     fn mark(&self, root: &Path, holds: bool) {
@@ -118,6 +125,35 @@ impl Indexes {
         };
         if let Err(error) = done {
             tracing::debug!(%error, "an index's mark not written");
+        }
+    }
+
+    /// A run over `root` ended: its index saved and marked as holding
+    /// what was read, then merged where due, searches reading it
+    /// meanwhile. A merge that fails (a segment found damaged) leaves it
+    /// to be built again: unmarked, then emptied, so that no search rests
+    /// on what it no longer holds and the next run reads every file again.
+    fn ended(&self, root: &Path) {
+        let Some(index) = self.of(root) else {
+            return;
+        };
+        {
+            let mut index = index.write();
+            let saved = index.flush().is_ok() && index.rebuild_because().is_none();
+            self.mark(root, saved);
+            if !saved {
+                return;
+            }
+        }
+        let cancel = self.lifetime.lock().clone();
+        if let Err(error) = crate::merge_apart(|| index.write(), &cancel) {
+            tracing::debug!(%error, "an index of contents not merged: to be built again");
+            let mut index = index.write();
+            self.mark(root, false);
+            index.clear();
+            if let Err(error) = index.flush() {
+                tracing::debug!(%error, "an index of contents not emptied");
+            }
         }
     }
 
@@ -157,6 +193,7 @@ impl Plugin for FulltextPlugin {
 
     fn register(&self, app: &App) {
         *self.indexes.folder.lock() = Some(app.cache.namespace(ID).folder("roots"));
+        *self.indexes.lifetime.lock() = app.lifetime().child();
         app.settings.declare(
             SettingSpec::integer(
                 ROOM_MB,
@@ -201,6 +238,9 @@ impl Plugin for FulltextPlugin {
     }
 
     fn on_disable(&self, _app: &App) {
+        // A merge under way let go of, before the indexes are taken: one
+        // handed back after would be the old index's.
+        self.indexes.lifetime.lock().cancel();
         // Saved as they are, then let go of.
         for (_, index) in self.indexes.all() {
             if let Err(error) = index.write().flush() {
@@ -321,24 +361,9 @@ impl Indexer for Contents {
             .saturating_sub(used)
     }
 
-    /// Saved, merged where due, and marked as holding what was read.
+    /// Saved, marked as holding what was read, and merged where due.
     fn ended(&self, root: &Path, _status: &Status) {
-        let Some(index) = self.indexes.of(root) else {
-            return;
-        };
-        let saved = {
-            let mut index = index.write();
-            let saved = index.flush();
-            if saved.is_ok()
-                && index.merge_due()
-                && let Err(error) = index.merge(&CancelToken::new())
-            {
-                tracing::debug!(%error, "an index of contents not merged");
-                index.clear();
-            }
-            saved.is_ok() && index.rebuild_because().is_none()
-        };
-        self.indexes.mark(root, saved);
+        self.indexes.ended(root);
     }
 
     fn holds(&self, root: &Path) -> bool {
@@ -383,13 +408,18 @@ impl HintProvider for Hints {
         let mut found = Vec::new();
         let mut said = false;
         for index_root in self.roots_meeting(root) {
-            if !self.indexes.holds(&index_root) {
+            // Not opened where it holds nothing yet.
+            if !self.indexes.marked(&index_root) {
                 continue;
             }
             let Some(index) = self.indexes.existing(&index_root) else {
                 continue;
             };
             let index = index.read();
+            // Again under the lock, under which the mark is taken away.
+            if !self.indexes.marked(&index_root) || index.rebuild_because().is_some() {
+                continue;
+            }
             match index.candidates(&pattern, cancel) {
                 Candidates::All => return None,
                 // So many that the walk answers sooner: nothing said.
@@ -457,4 +487,97 @@ impl Hints {
         }
         roots
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The indexes in a folder of the test's own, and a root to index.
+    fn indexes() -> (tempfile::TempDir, Indexes, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir(&root).unwrap();
+        let indexes = Indexes::default();
+        *indexes.folder.lock() = Some(tmp.path().join("cache"));
+        (tmp, indexes, root)
+    }
+
+    /// `segments` segments of ten files each, written.
+    fn fill(index: &RwLock<Index>, from: usize, segments: usize) {
+        let mut index = index.write();
+        for i in from..from + segments * 10 {
+            let path = PathBuf::from(format!("d{}/f{i:03}.txt", i % 7));
+            let text = format!("needle {i} in a synthetic text");
+            index.add(Doc {
+                path: &path,
+                identity: format!("1:{i}").as_bytes(),
+                version: Version {
+                    size: text.len() as u64,
+                    modified: 7,
+                },
+                text: text.as_bytes(),
+            });
+            if i % 10 == 9 {
+                index.flush().unwrap();
+            }
+        }
+    }
+
+    /// A run's end merges what is due; a merge that finds a segment
+    /// damaged leaves the index unmarked and empty, to be read again,
+    /// never marked as holding what it no longer holds.
+    #[test]
+    fn a_merge_that_fails_leaves_the_index_to_be_built_again() {
+        let (_tmp, indexes, root) = indexes();
+        let index = indexes.of(&root).unwrap();
+        fill(&index, 0, MAX_SEGMENTS_PAST);
+        indexes.ended(&root);
+        assert!(indexes.holds(&root));
+        assert_eq!(index.read().segments(), 1);
+
+        fill(&index, 1_000, MAX_SEGMENTS_PAST);
+        let folder = indexes.folder_of(&root).unwrap();
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|x| x == "seg") {
+                // The last byte is in its posting lists, read by a merge.
+                let mut bytes = std::fs::read(&path).unwrap();
+                let last = bytes.len() - 1;
+                bytes[last] ^= 0x01;
+                std::fs::write(&path, bytes).unwrap();
+            }
+        }
+        // Opened again: a segment written keeps its lists in memory, one
+        // opened reads them when first needed.
+        indexes.open.lock().clear();
+        let index = indexes.of(&root).unwrap();
+        indexes.ended(&root);
+        assert!(!indexes.marked(&root));
+        assert!(!indexes.holds(&root));
+        assert!(index.read().is_empty());
+        let segs = std::fs::read_dir(&folder)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "seg"))
+            .count();
+        assert_eq!(segs, 0);
+        assert!(Index::open(&folder).is_empty());
+    }
+
+    /// Turned off, the plugin lets go of a merge under way: the index
+    /// stays as it was, marked.
+    #[test]
+    fn a_merge_stops_when_the_plugin_is_turned_off() {
+        let (_tmp, indexes, root) = indexes();
+        let index = indexes.of(&root).unwrap();
+        fill(&index, 0, MAX_SEGMENTS_PAST);
+        indexes.lifetime.lock().cancel();
+        indexes.ended(&root);
+        assert!(indexes.holds(&root));
+        assert_eq!(index.read().segments(), MAX_SEGMENTS_PAST);
+    }
+
+    /// Segments enough for a merge.
+    const MAX_SEGMENTS_PAST: usize = crate::MAX_SEGMENTS + 4;
 }

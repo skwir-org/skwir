@@ -11,7 +11,9 @@ mod segment;
 #[cfg(test)]
 mod tests;
 
-pub use index::{Candidates, Doc, Index, MAX_SEGMENTS, Merge, Merged, SEGMENT_BYTES};
+pub use index::{
+    Candidates, Doc, Index, MAX_SEGMENTS, MERGE_BYTES, Merge, Merged, SEGMENT_BYTES, merge_apart,
+};
 pub use plan::Pattern;
 pub use plugin::{FulltextPlugin, ID};
 pub use segment::{Version, Why};

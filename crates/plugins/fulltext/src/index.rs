@@ -7,9 +7,10 @@
 //! buffered, or when the caller chooses; a segment is written once and
 //! never again. A document removed, replaced or renamed is told in the
 //! list of segments (tombstones, paths since), and a merge
-//! ([`Index::merge_job`], run without the index) folds segments whose
-//! tombstones pass a quarter of them, or segments past
-//! [`MAX_SEGMENTS`], into new ones in the background. Nothing is
+//! ([`merge_apart`]: written without the index's lock, so that searches
+//! read it meanwhile) folds a segment whose tombstones pass a quarter of
+//! it, or the smallest past [`MAX_SEGMENTS`], at most [`MERGE_BYTES`] of
+//! text at once, into a new one in the background. Nothing is
 //! global: an index is opened when a search or the harvest needs it and
 //! let go of after, its posting lists read when a search first needs
 //! them. One writer at a time: the plugin of one Skwir.
@@ -38,6 +39,13 @@ pub const SEGMENT_BYTES: u64 = 32 << 20;
 const PENDING_TRIGRAMS: usize = 8 << 20;
 /// Segments past which the smallest are merged.
 pub const MAX_SEGMENTS: usize = 16;
+/// The text one merge of the smallest segments holds at most. A merge
+/// holds its sources' posting lists and builds the new ones in memory,
+/// each about a seventh of their text (1.45 GB for 10.6 GB on a home,
+/// 2026-12-01), so this bounds what it holds, and how long it takes. A
+/// root of more text than [`MAX_SEGMENTS`] times this keeps more
+/// segments, each about this size, and a text is merged about once.
+pub const MERGE_BYTES: u64 = 16 * SEGMENT_BYTES;
 /// Merges run in place at most this many times in one call.
 const MERGES_AT_ONCE: usize = 64;
 
@@ -188,6 +196,8 @@ pub struct Index {
     opened: Option<Why>,
     /// A segment's posting lists were found damaged since.
     damaged: AtomicBool,
+    /// [`MERGE_BYTES`], but in a test or a measurement.
+    merge_bytes: u64,
 }
 
 fn bytes_of(path: &Path) -> &[u8] {
@@ -215,7 +225,15 @@ impl Index {
             list_bytes: 0,
             opened: None,
             damaged: AtomicBool::new(false),
+            merge_bytes: MERGE_BYTES,
         }
+    }
+
+    /// Merge at most `bytes` of text at once, in place of
+    /// [`MERGE_BYTES`]: for a test at its scale, or a measurement.
+    #[doc(hidden)]
+    pub fn merge_at_most(&mut self, bytes: u64) {
+        self.merge_bytes = bytes;
     }
 
     /// The index kept in `dir`: empty where there is none, and where it
@@ -655,15 +673,16 @@ impl Index {
     }
 
     /// Whether segments are to be merged: one's tombstones and renames
-    /// pass a quarter of it, or there are more than [`MAX_SEGMENTS`].
+    /// pass a quarter of it, or there are more than [`MAX_SEGMENTS`] and
+    /// two of them hold no more than [`MERGE_BYTES`] together.
     pub fn merge_due(&self) -> bool {
-        self.segments.len() > MAX_SEGMENTS || self.segments.values().any(Live::dirty)
+        self.merge_group().is_some()
     }
 
     /// The segments to merge into one now: past [`MAX_SEGMENTS`], the
-    /// smallest, enough to come back to it and more while they hold less
-    /// than a segment's text together; else one whose tombstones pass a
-    /// quarter of it, written again without them.
+    /// smallest, as many as hold no more than [`MERGE_BYTES`] of text
+    /// together, two at least; else one whose tombstones pass a quarter
+    /// of it, written again without them.
     fn merge_group(&self) -> Option<Vec<u64>> {
         if self.segments.len() > MAX_SEGMENTS {
             let mut by_text: Vec<(u64, u64)> = self
@@ -672,17 +691,18 @@ impl Index {
                 .map(|l| (l.live_text(), l.seg.number))
                 .collect();
             by_text.sort_unstable();
-            let need = self.segments.len() - MAX_SEGMENTS + 1;
             let (mut group, mut text) = (Vec::new(), 0u64);
             for (t, n) in by_text {
-                if group.len() >= need && text + t > SEGMENT_BYTES {
+                if text + t > self.merge_bytes {
                     break;
                 }
                 group.push(n);
                 text += t;
             }
-            group.sort_unstable();
-            return Some(group);
+            if group.len() > 1 {
+                group.sort_unstable();
+                return Some(group);
+            }
         }
         self.segments
             .values()
@@ -775,8 +795,8 @@ impl Index {
     }
 
     /// Merge what is due, in place: for a caller that holds the index
-    /// alone (a test, the bench). Whether a merge was made; stops when
-    /// `cancel` is.
+    /// alone (a test). Whether a merge was made; stops when `cancel` is.
+    /// Where searches read it meanwhile, [`merge_apart`].
     pub fn merge(&mut self, cancel: &CancelToken) -> io::Result<bool> {
         let mut merged = false;
         for _ in 0..MERGES_AT_ONCE {
@@ -791,6 +811,39 @@ impl Index {
         }
         Ok(merged)
     }
+}
+
+/// Merge what is due in the index `lock` gives, its lock let go of
+/// while each merge is written ([`Index::merge_job`] and
+/// [`Index::merged`] under it, [`Merge::run`] without): searches read the
+/// index meanwhile, and wait only while a merge is taken or handed back.
+/// At most `MERGES_AT_ONCE` merges; how many were made. Stops when
+/// `cancel` is, a merge written then let go of.
+///
+/// # Errors
+/// When a segment merged cannot be read (one damaged: the index is to be
+/// built again), or the list is not written.
+pub fn merge_apart<G>(lock: impl Fn() -> G, cancel: &CancelToken) -> io::Result<usize>
+where
+    G: std::ops::DerefMut<Target = Index>,
+{
+    let mut merged = 0;
+    for _ in 0..MERGES_AT_ONCE {
+        let Some(job) = lock().merge_job() else {
+            break;
+        };
+        let Some(done) = job.run(cancel)? else {
+            break;
+        };
+        let mut index = lock();
+        if cancel.is_cancelled() {
+            done.discard();
+            break;
+        }
+        index.merged(done)?;
+        merged += 1;
+    }
+    Ok(merged)
 }
 
 /// A segment as a merge took it.
@@ -818,6 +871,15 @@ pub struct Merged {
     /// Each source's number, and its documents' numbers in the new
     /// segment (`u32::MAX` for those removed).
     sources: Vec<(u64, Vec<u32>)>,
+}
+
+impl Merged {
+    /// Let go of a merge not taken: its segment's file removed.
+    fn discard(self) {
+        if let Some(seg) = self.segment {
+            let _ = std::fs::remove_file(&seg.file);
+        }
+    }
 }
 
 impl Merge {

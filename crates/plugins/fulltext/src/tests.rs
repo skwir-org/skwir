@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use skwir_core::CancelToken;
 
-use crate::{Candidates, Doc, Index, MAX_SEGMENTS, Pattern, Version, Why};
+use crate::{Candidates, Doc, Index, MAX_SEGMENTS, Pattern, Version, Why, merge_apart};
 
 /// A small, seeded generator: the same texts on every run.
 struct Rng(u64);
@@ -652,6 +652,108 @@ fn a_merge_in_the_background_keeps_what_changed_meanwhile() {
     cancelled.cancel();
     assert!(!index.merge(&cancelled).unwrap());
     assert!(index.merge_due());
+}
+
+/// An index of `segments` segments of ten files each, every file's text
+/// the same length: each segment holds as much text as the others. Its
+/// folder, and the text of a segment.
+fn even_segments(segments: usize) -> (tempfile::TempDir, Index, u64) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = Index::open(dir.path());
+    let mut rng = Rng(5);
+    for i in 0..segments * 10 {
+        let mut text = text(&mut rng);
+        text.resize(200, b' ');
+        index.add(doc(&file(i), format!("1:{i}").as_bytes(), &text));
+        if i % 10 == 9 {
+            index.flush().unwrap();
+        }
+    }
+    (dir, index, 10 * 200)
+}
+
+/// Past [`MAX_SEGMENTS`], a merge takes the smallest segments only while
+/// they hold no more than its bytes together: a root of more text keeps
+/// more segments, and nothing is lost.
+#[test]
+fn merges_hold_no_more_than_their_bytes() {
+    let (dir, mut index, segment) = even_segments(MAX_SEGMENTS + 24);
+    // Two segments a merge, never three.
+    index.merge_at_most(segment * 5 / 2);
+    let before = answers(&index);
+    let len = index.len();
+    let mut merges = 0;
+    let cancel = CancelToken::new();
+    while index.merge(&cancel).unwrap() {
+        merges += 1;
+        assert!(merges < 100, "merges end");
+    }
+    // Forty segments of one size, merged by twos into twenty, which no
+    // merge takes together.
+    assert_eq!(index.segments(), 20);
+    assert!(!index.merge_due());
+    assert_eq!(answers(&index), before);
+    assert_eq!(index.len(), len);
+    drop(index);
+    let index = Index::open(dir.path());
+    assert_eq!(index.segments(), 20);
+    assert_eq!(answers(&index), before);
+}
+
+/// A merge is written with the index's lock let go of: taken again only
+/// to hand it back, it finds the lock free. Cancelled meanwhile, what it
+/// wrote is let go of.
+#[test]
+fn a_merge_is_written_without_the_lock() {
+    let (dir, index, _) = even_segments(MAX_SEGMENTS + 4);
+    let before = answers(&index);
+    let lock = std::sync::RwLock::new(index);
+    let cancel = CancelToken::new();
+    let taken = std::sync::atomic::AtomicUsize::new(0);
+    let merged = merge_apart(
+        || {
+            taken.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            lock.try_write().expect("the lock let go of")
+        },
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(merged, 1);
+    // Taken to make the merge, to hand it back, then to find none due.
+    assert_eq!(taken.into_inner(), 3);
+    let mut index = lock.into_inner().unwrap();
+    assert!(index.segments() <= MAX_SEGMENTS);
+    assert_eq!(answers(&index), before);
+
+    // Cancelled while written: nothing taken, nothing left on disk.
+    for i in 0..60 {
+        index.remove(&file(i));
+    }
+    index.flush().unwrap();
+    assert!(index.merge_due());
+    let files = || std::fs::read_dir(dir.path()).unwrap().count();
+    let on_disk = files();
+    let segments = index.segments();
+    let lock = std::sync::RwLock::new(index);
+    let cancel = CancelToken::new();
+    let taken = std::sync::atomic::AtomicUsize::new(0);
+    let merged = merge_apart(
+        || {
+            // The second time, the merge is written: the plugin turned
+            // off meanwhile.
+            if taken.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+                cancel.cancel();
+            }
+            lock.write().unwrap()
+        },
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(merged, 0);
+    let index = lock.into_inner().unwrap();
+    assert_eq!(index.segments(), segments);
+    assert!(index.merge_due());
+    assert_eq!(files(), on_disk);
 }
 
 #[test]
