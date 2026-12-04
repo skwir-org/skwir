@@ -17,9 +17,9 @@ skwird's journal is not read yet; without a window the pace read
 logind's idle hint, which this machine's desktop (Hyprland) never sets,
 so there a run read nothing, until the display's own idle notice
 (2026-12-04, below); macOS and Windows compiled only. The
-switch is not among the essentials as point 3 says: twenty at most, a
-new one taking another's place (`docs/invariants/settings.md`), which is
-the user's to choose; it is folded with the page's other settings.
+switch was folded with the page's other settings, twenty essentials at
+most (`docs/invariants/settings.md`); it is essential as point 3 says
+since 2026-12-04, two others folded for it (below).
 
 ## Context
 
@@ -154,4 +154,15 @@ choice: the compositor's own signal, which needs no window.
   session whose manager holds neither has logind's hint alone. launchd's
   agents and a task with the user's interactive token run in the user's
   session, where the system's idle time is the user's.
+
+### 2026-12-04: the switch is essential
+
+Point 3 made "Also while Skwir is closed" essential, and it was built
+folded: twenty essentials at most, a new one taking another's place,
+which was the user's to choose. The user's choice: "Fill thumbnails"
+(the grid) and "Continuous scrolling" (the reader) are folded, both
+details of the look, each changed where it is used (the grid's View
+menu, the reader's own button); "Also while Skwir is closed", which
+changes what the system runs, is essential. "Reopen folders on other
+drives and servers", also named, was folded already.
 

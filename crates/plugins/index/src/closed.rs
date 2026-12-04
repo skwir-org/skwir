@@ -42,11 +42,10 @@ pub(crate) fn declare(app: &App) {
             ),
             false,
         )
-        // Not among the essentials: twenty at most, and a new one takes
-        // another's place (docs/invariants/settings.md), which is the
-        // user's to choose; ADR-089 asked for it there.
         .page(page::INDEX)
-        .section(section::CONTENTS_INDEX),
+        .section(section::CONTENTS_INDEX)
+        // It changes what the system runs (ADR-089, 3).
+        .essential(),
     );
 }
 

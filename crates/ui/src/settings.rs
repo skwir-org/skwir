@@ -2410,8 +2410,7 @@ pub fn declare(app: &App) {
             false,
         )
         .page(page::VIEWS)
-        .section(section::GRID)
-        .essential(),
+        .section(section::GRID),
     );
     // What the grid's tiles say under their names (`CAPTIONS`), in the
     // order they stand there.
@@ -2442,8 +2441,7 @@ pub fn declare(app: &App) {
             ),
             true,
         )
-        .section(section::PAGES)
-        .essential(),
+        .section(section::PAGES),
     );
     app.settings.declare(
         SettingSpec::toggle(
