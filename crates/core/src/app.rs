@@ -525,8 +525,8 @@ pub struct App {
     /// The indexes of what files hold, fed by the harvest, and what each
     /// root's runs found (ADR-089).
     pub harvest: Arc<crate::harvest::Harvest>,
-    /// When the user last pressed a key, a button or the wheel in a
-    /// window, in milliseconds from the program's start; 0 before any:
+    /// When the user last pressed a key or a button in a window, in
+    /// milliseconds from the program's start; 0 before any:
     /// the harvest's pace reads it (ADR-092, 2).
     last_input: std::sync::atomic::AtomicU64,
     /// Where those milliseconds count from.
@@ -3767,8 +3767,8 @@ impl App {
         self.answers.lock().contains_key(&id)
     }
 
-    /// The user pressed a key, a button or the wheel in a window: one
-    /// store, from the window's handler, nothing else (ADR-092, 2).
+    /// The user pressed a key or a button in a window: one store, from
+    /// the window's handler, nothing else (ADR-092, 2).
     pub fn note_input(&self) {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.last_input

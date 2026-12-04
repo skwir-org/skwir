@@ -105,8 +105,10 @@ text field and its readers, the index and fulltext plugins; not yet
 ## Pace
 
 - The harvest is one lane at `Priority::Background`, one batch in
-  flight, on a thread in the system's idle scheduling class and idle
-  I/O priority; the helper likewise when the harvest calls it.
+  flight, on a thread of its own at the lowest priority the system gives
+  without privileges (`harvest::lower_this_thread`: on Linux niceness 19,
+  which the disk's best-effort class follows; elsewhere nothing yet,
+  `docs/PORTING.md`); the helper likewise when the harvest calls it.
 - Before every batch, `harvest::Pace` holds: no input to Skwir for two
   seconds (`App::last_input`), load below the core count, not on battery
   unless Always, no memory pressure. A batch is at most 64 files or
