@@ -1176,7 +1176,9 @@ impl Shell {
     /// `runs` (ADR-159). Walks the selection: when a menu opens, never per
     /// frame.
     pub fn selection_types(&self) -> skwir_platform::mime::SelectionTypes {
-        let (entries, may_run): (Vec<skwir_core::Typed>, bool) = {
+        // The one the user may run, and a link's own name, which must say
+        // it may be a program too (ADR-159, amended 2026-12-04).
+        let (entries, may_run) = {
             let ws = self.app.workspace.read();
             let Some(pane) = ws.pane(self.pane) else {
                 return skwir_platform::mime::SelectionTypes::default();
@@ -1186,12 +1188,20 @@ impl Shell {
                 .iter()
                 .filter_map(|id| pane.entry(id))
                 .collect();
-            let may_run = matches!(&selected[..], [one] if one.may_run());
-            (
-                selected.into_iter().map(skwir_core::Entry::typed).collect(),
-                may_run,
-            )
+            let may_run = match &selected[..] {
+                [one] if one.may_run() => {
+                    Some((one.kind == skwir_core::EntryKind::Symlink).then(|| one.name.clone()))
+                }
+                _ => None,
+            };
+            let entries: Vec<skwir_core::Typed> =
+                selected.into_iter().map(skwir_core::Entry::typed).collect();
+            (entries, may_run)
         };
+        let may_run = may_run.is_some_and(|link_name| match &entries[..] {
+            [typed] => skwir_platform::mime::named_as_a_program(typed, link_name.as_deref()),
+            _ => false,
+        });
         skwir_platform::mime::SelectionTypes::of(&entries).with_run(may_run)
     }
 

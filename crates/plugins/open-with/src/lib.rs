@@ -572,25 +572,31 @@ fn declare_programs(app: &App) {
     );
 }
 
-/// Whether `target` is a program by its name and its bytes, and if so
-/// whether the user may run it, by its mode as stat-ed now. Its name first,
-/// as the menu's Run asks it (`mime::may_be_a_program`): a file whose name
-/// says it is a picture or a document opens as one whatever its bytes
-/// (ADR-159, amended 2026-12-04: an `invoice.pdf` that is a program never
-/// runs on a double-click); then its bytes (`skwir_platform::program`). A
-/// folder, a package or what is no file is none. On a worker: reads its
-/// head.
+/// Whether `target` is a program by its names and its bytes, and if so
+/// whether the user may run it, by its mode as stat-ed now. Its names
+/// first, as the menu's Run asks them ([`named_as_a_program`]): a file,
+/// or a link, whose name says it is a picture or a document opens as one
+/// whatever its bytes (ADR-159, amended 2026-12-04: an `invoice.pdf` that
+/// is a program, or a link to one, never runs on a double-click); then its
+/// bytes (`skwir_platform::program`). A folder, a package or what is no
+/// file is none. On a worker: reads its head.
 #[cfg(unix)]
 fn as_program(target: &Target) -> Option<bool> {
     let entry = target.entry.as_ref()?;
-    if entry.opens() != EntryKind::File
-        || entry.is_package()
-        || !mime::may_be_a_program(mime::of_typed(&entry.typed()).as_ref())
-    {
+    if entry.opens() != EntryKind::File || entry.is_package() || !named_as_a_program(entry) {
         return None;
     }
     skwir_platform::program::of_path(target.read_path())?;
     Some(skwir_core::fs::stat_path(&target.path).is_some_and(|entry| entry.may_run()))
+}
+
+/// Whether `entry`'s names say it may be a program, as the menu's `runs`
+/// asks them (`mime::named_as_a_program`): its type name, a link's
+/// target's, and a link's own, the name the user sees.
+#[cfg(unix)]
+fn named_as_a_program(entry: &skwir_core::Entry) -> bool {
+    let link_name = (entry.kind == EntryKind::Symlink).then_some(entry.name.as_os_str());
+    mime::named_as_a_program(&entry.typed(), link_name)
 }
 
 /// A button that runs the program at `path`, in the background or in a
@@ -745,10 +751,9 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
         let ran_by = app.weak();
         return start_off_window(app, lane, move || {
             // As the menu's Run asks it (`runs`): one the user may run whose
-            // name says it may be a program (ADR-159, amended 2026-12-04).
-            let runs = skwir_core::fs::stat_path(&path).is_some_and(|entry| {
-                entry.may_run() && mime::may_be_a_program(mime::of_typed(&entry.typed()).as_ref())
-            });
+            // names say it may be a program (ADR-159, amended 2026-12-04).
+            let runs = skwir_core::fs::stat_path(&path)
+                .is_some_and(|entry| entry.may_run() && named_as_a_program(&entry));
             if !runs {
                 anyhow::bail!(no_program_to_run(&path));
             }
@@ -756,7 +761,7 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
         });
     }
     let pane = app.pane_or_active(args.pane);
-    let (path, typed, may_run) = {
+    let (path, typed, link_name, may_run) = {
         let ws = app.workspace.read();
         let p = ws.pane(pane).ok_or_else(no_such_pane)?;
         let mut selected = p.selection.iter();
@@ -767,10 +772,11 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
         let path = p
             .path_of(id)
             .ok_or_else(|| anyhow::anyhow!(no_location()))?;
-        (path, entry.typed(), entry.may_run())
+        let link_name = (entry.kind == EntryKind::Symlink).then(|| entry.name.clone());
+        (path, entry.typed(), link_name, entry.may_run())
     };
     // Typed once the workspace is let go, as the menu types it.
-    if !may_run || !mime::may_be_a_program(mime::of_typed(&typed).as_ref()) {
+    if !may_run || !mime::named_as_a_program(&typed, link_name.as_deref()) {
         anyhow::bail!(no_program_to_run(&path));
     }
     let lane = reach::lane(path.parent().unwrap_or(&path));
@@ -2959,9 +2965,18 @@ mod tests {
                 format!("{word} is not an absolute path")
             );
         }
-        let not_an_application = tmp.path().join("TextEdit.app");
-        std::fs::write(&not_an_application, "").unwrap();
-        assert!(open(&not_an_application).is_err(), "a file is none");
+        // A file named as an application is none: said on a Mac, whose
+        // opener would take it; elsewhere nothing is opened with an
+        // application at all (platform's `is_application_at` test).
+        #[cfg(target_os = "macos")]
+        {
+            let not_an_application = tmp.path().join("TextEdit.app");
+            std::fs::write(&not_an_application, "").unwrap();
+            assert_eq!(
+                Words::of_error(open(&not_an_application).unwrap_err()).english(),
+                "“TextEdit.app” is no application"
+            );
+        }
     }
 
     /// Run by `path` takes a whole path alone (OW-6): a relative one would
@@ -3525,6 +3540,38 @@ mod tests {
         app.dispatch(&asked.actions[0].command).unwrap();
         appears(&root.join("ran"));
         assert!(!tmp.path().join("ran").exists(), "run in its folder");
+    }
+
+    /// A link is a program by its own name too (ADR-159, amended
+    /// 2026-12-04): `notes.txt`, a link to a script, opens as a text under
+    /// Run it, and Run by its path refuses it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_link_named_as_a_document_opens_as_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(root.join(".data")).unwrap();
+        a_script(&root.join(".data").join("notes.sh"));
+        let link = root.join("notes.txt");
+        std::os::unix::fs::symlink(".data/notes.sh", &link).unwrap();
+        let out = tmp.path().join("out");
+        let (app, pane) = programs_app(tmp.path(), &root, &out);
+        app.settings
+            .set(PROGRAMS_KEY, toml::Value::String("run".into()));
+        select(&app, pane, &["notes.txt"]);
+        app.dispatch(&Invocation::new("open")).unwrap();
+        assert_eq!(recorded(&out), [link.display().to_string()]);
+        let refused = app
+            .dispatch(&Invocation::new("open_with.run").with("path", PathArg::from(link.as_path())))
+            .unwrap_err();
+        assert_eq!(
+            Words::of_error(refused).english(),
+            "“notes.txt” is no program you may run"
+        );
+        select(&app, pane, &["notes.txt"]);
+        assert!(app.dispatch(&Invocation::new("open_with.run")).is_err());
+        assert!(!root.join("ran").exists(), "nothing ran");
+        assert!(!root.join(".data").join("ran").exists(), "nothing ran");
     }
 
     /// The setting counts one program opened alone, whose name says it may

@@ -42,6 +42,8 @@ and Run by path asks what the menu asks (6).
      `application/x-executable` (a program, a script, an AppImage), or its
      name says nothing of what it is (no type, `application/octet-stream`).
      A library (`.so`), a picture, a document never, whatever their mode.
+     A link, by its target's name and its own alike (amended 2026-12-04,
+     `mime::named_as_a_program`).
 2. **Two items, Run and Run in Terminal**, in the group that opens it,
    after Open (orders 1 and 2): Skwir cannot tell a program that opens a
    window from one that writes to a terminal, and a script may be either.
@@ -90,7 +92,10 @@ and Run by path asks what the menu asks (6).
    counts a program only where its **name** says it may be one too, as
    the menu's Run asks it (`mime::may_be_a_program`): an `invoice.pdf`
    that is a program by its bytes, extracted with its run bit, opens as a
-   document, never runs nor asks. And it counts only a file **opened
+   document, never runs nor asks. A link is asked by both its names, its
+   target's and its own, which the user sees (`mime::named_as_a_program`,
+   the menu's `runs` and Run alike): a link `invoice.pdf` to a program
+   named `invoice` is a document too. And it counts only a file **opened
    alone**: Enter on many files opens each as its type, never starting
    every program selected nor asking of each, as Run takes one program.
    What is opened is read only where what is done hangs on it (Ask, Run

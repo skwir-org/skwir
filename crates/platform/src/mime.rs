@@ -869,6 +869,16 @@ pub fn may_be_a_program(mime: Option<&Mime>) -> bool {
     mime.is_none_or(|mime| lineage_of_a_program(&lineage(mime)))
 }
 
+/// [`may_be_a_program`] of an entry by every name it goes by: `typed`'s
+/// (`Entry::typed`, a link's target's name) and, for a link, its own
+/// `link_name`, the name the user sees (ADR-159, amended 2026-12-04): a
+/// link `invoice.pdf` to a program is a document, whatever its target is
+/// named. What Run, its menu and a double-click ask alike.
+pub fn named_as_a_program(typed: &Typed, link_name: Option<&OsStr>) -> bool {
+    may_be_a_program(of_typed(typed).as_ref())
+        && link_name.is_none_or(|name| may_be_a_program(by_name(name).as_ref()))
+}
+
 /// [`may_be_a_program`] of a type by its lineage (`lineage`, nearest
 /// first).
 fn lineage_of_a_program(lineage: &[Mime]) -> bool {
@@ -1394,6 +1404,29 @@ fn head<S: FileSource + ?Sized>(file: &S) -> Option<std::borrow::Cow<'_, [u8]>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A link is a program by its own name too (ADR-159, amended
+    /// 2026-12-04): one named as a document is none, whatever its target
+    /// is named.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_link_is_named_as_a_program_by_its_own_name_too() {
+        let named = |name: &str| Typed::Name(name.into());
+        assert!(named_as_a_program(&named("invoice"), None));
+        assert!(named_as_a_program(
+            &named("tool.sh"),
+            Some(OsStr::new("run me"))
+        ));
+        assert!(!named_as_a_program(
+            &named("invoice"),
+            Some(OsStr::new("invoice.pdf"))
+        ));
+        assert!(!named_as_a_program(&named("photo.jpg"), None));
+        assert!(!named_as_a_program(
+            &named("photo.jpg"),
+            Some(OsStr::new("tool"))
+        ));
+    }
 
     /// A name is typed by its last extension, or by the longest compound
     /// suffix the database knows that it ends with: a camera's dated names
