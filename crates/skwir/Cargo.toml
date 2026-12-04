@@ -190,15 +190,15 @@ skwir-minimal is the program alone, skwir-full adds the other PDF \
 engines, plugins from outside run as WebAssembly and GStreamer's bad and \
 ugly plugin sets."""
 depends = [
-    "skwir-minimal (>= 0.8.0-1)", "skwir-minimal (<< 0.8.0-1.~)",
-    "skwir-documents (>= 0.8.0-1)", "skwir-documents (<< 0.8.0-1.~)",
-    "skwir-media (>= 0.8.0-1)", "skwir-media (<< 0.8.0-1.~)",
-    "skwir-maps-models (>= 0.8.0-1)", "skwir-maps-models (<< 0.8.0-1.~)",
-    "skwir-remote (>= 0.8.0-1)", "skwir-remote (<< 0.8.0-1.~)",
-    "skwir-tools (>= 0.8.0-1)", "skwir-tools (<< 0.8.0-1.~)",
-    "skwir-print (>= 0.8.0-1)", "skwir-print (<< 0.8.0-1.~)",
-    "skwir-heif (>= 0.8.0-1)", "skwir-heif (<< 0.8.0-1.~)",
-    "skwir-tree-sitter (>= 0.8.0-1)", "skwir-tree-sitter (<< 0.8.0-1.~)",
+    "skwir-minimal (>= 0.9.0-1)", "skwir-minimal (<< 0.9.0-1.~)",
+    "skwir-documents (>= 0.9.0-1)", "skwir-documents (<< 0.9.0-1.~)",
+    "skwir-media (>= 0.9.0-1)", "skwir-media (<< 0.9.0-1.~)",
+    "skwir-maps-models (>= 0.9.0-1)", "skwir-maps-models (<< 0.9.0-1.~)",
+    "skwir-remote (>= 0.9.0-1)", "skwir-remote (<< 0.9.0-1.~)",
+    "skwir-tools (>= 0.9.0-1)", "skwir-tools (<< 0.9.0-1.~)",
+    "skwir-print (>= 0.9.0-1)", "skwir-print (<< 0.9.0-1.~)",
+    "skwir-heif (>= 0.9.0-1)", "skwir-heif (<< 0.9.0-1.~)",
+    "skwir-tree-sitter (>= 0.9.0-1)", "skwir-tree-sitter (<< 0.9.0-1.~)",
 ]
 # skwird, skwir's index of names (ADR-050), from skwir's own repository,
 # which lists its release's packages (ADR-142); installed, it makes its
@@ -249,7 +249,7 @@ assets = [
 [package.metadata.deb.variants.skwir-documents]
 name = "skwir-documents"
 extended-description = "skwir's documents and reading: PDFs through the PDFium it carries, DjVu through DjVuLibre and djvu-rs, Mermaid diagrams and formulas."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~), skwir-print (>= 0.8.0-1), skwir-print (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~), skwir-print (>= 0.9.0-1), skwir-print (<< 0.9.0-1.~)"
 recommends = ""
 # What previews of documents use where it is installed (docs/previews.md).
 suggests = "poppler-utils, libreoffice-writer, libreoffice-calc, libreoffice-impress, pandoc"
@@ -273,7 +273,7 @@ extended-description = "skwir's audio and video player, through GStreamer."
 # Its probe asks for GStreamer's playback (base); good and libav play
 # most files. The bad and ugly sets, for the rest, are skwir-full's: the
 # player says when a file needs them (ADR-041 amended).
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav"
 recommends = ""
 suggests = "gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly"
 assets = [
@@ -284,7 +284,7 @@ assets = [
 [package.metadata.deb.variants.skwir-maps-models]
 name = "skwir-maps-models"
 extended-description = "skwir's 3D models: meshes, STEP and IGES, DXF drawings and G-code drawn in its previews."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~)"
 recommends = ""
 # Writing and removing pictures' locations, on the map.
 suggests = "libimage-exiftool-perl"
@@ -310,7 +310,7 @@ extended-description = "skwir's remote folders: servers opened by their address 
 # is there anyway, as alternatives, that update goes on without them;
 # `apt install skwir` still takes them, the first, on a desktop without
 # kio-fuse, and who had them keeps them.
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~), fuse3, sshfs, gvfs-fuse, gvfs-backends | kio-fuse | sshfs"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~), fuse3, sshfs, gvfs-fuse, gvfs-backends | kio-fuse | sshfs"
 recommends = ""
 suggests = "rclone, kio-fuse, rsync, avahi-daemon, wsdd"
 breaks = "skwir (<< 0.7.3~)"
@@ -323,7 +323,7 @@ assets = [
 [package.metadata.deb.variants.skwir-tools]
 name = "skwir-tools"
 extended-description = "skwir's tools: Git's state and histories beside the files (ADR-133, ADR-134)."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~), skwir-print (>= 0.8.0-1), skwir-print (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~), skwir-print (>= 0.9.0-1), skwir-print (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 breaks = "skwir (<< 0.7.3~)"
@@ -336,7 +336,7 @@ assets = [
 [package.metadata.deb.variants.skwir-print]
 name = "skwir-print"
 extended-description = "skwir's printing, booklets and Smaller copies."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 breaks = "skwir (<< 0.7.3~)"
@@ -349,7 +349,7 @@ assets = [
 [package.metadata.deb.variants.skwir-heif]
 name = "skwir-heif"
 extended-description = "HEIC and AVIF pictures read by libheif, shown sharp at any size in skwir (ADR-148)."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~)"
 # Debian's and Ubuntu's libheif decode through plugins of their own.
 recommends = "libheif-plugin-libde265, libheif-plugin-dav1d"
 suggests = ""
@@ -361,7 +361,7 @@ assets = [
 [package.metadata.deb.variants.skwir-tree-sitter]
 name = "skwir-tree-sitter"
 extended-description = "Code colored in skwir by the tree-sitter grammars editors installed (ADR-110)."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 breaks = "skwir (<< 0.7.3~)"
@@ -374,7 +374,7 @@ assets = [
 [package.metadata.deb.variants.skwir-wasm]
 name = "skwir-wasm"
 extended-description = "skwir's plugins from outside that run as WebAssembly modules (ADR-046)."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 breaks = "skwir (<< 0.7.3~)"
@@ -387,7 +387,7 @@ assets = [
 [package.metadata.deb.variants.skwir-poppler]
 name = "skwir-poppler"
 extended-description = "skwir's PDF reader through Poppler, beside the PDFium one skwir-documents carries."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 assets = [
@@ -399,7 +399,7 @@ assets = [
 [package.metadata.deb.variants.skwir-mupdf]
 name = "skwir-mupdf"
 extended-description = "skwir's MuPDF engine: PDFs, and books laid out into pages."
-depends = "$auto, skwir-minimal (>= 0.8.0-1), skwir-minimal (<< 0.8.0-1.~)"
+depends = "$auto, skwir-minimal (>= 0.9.0-1), skwir-minimal (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 assets = [
@@ -412,10 +412,10 @@ assets = [
 name = "skwir-full"
 extended-description = "skwir with everything it can use: every feature `skwir` installs, the Poppler and MuPDF PDF engines, plugins from outside run as WebAssembly, and GStreamer's bad and ugly plugin sets for more audio and video formats."
 depends = [
-    "skwir (>= 0.8.0-1)", "skwir (<< 0.8.0-1.~)",
-    "skwir-wasm (>= 0.8.0-1)", "skwir-wasm (<< 0.8.0-1.~)",
-    "skwir-poppler (>= 0.8.0-1)", "skwir-poppler (<< 0.8.0-1.~)",
-    "skwir-mupdf (>= 0.8.0-1)", "skwir-mupdf (<< 0.8.0-1.~)",
+    "skwir (>= 0.9.0-1)", "skwir (<< 0.9.0-1.~)",
+    "skwir-wasm (>= 0.9.0-1)", "skwir-wasm (<< 0.9.0-1.~)",
+    "skwir-poppler (>= 0.9.0-1)", "skwir-poppler (<< 0.9.0-1.~)",
+    "skwir-mupdf (>= 0.9.0-1)", "skwir-mupdf (<< 0.9.0-1.~)",
     "gstreamer1.0-plugins-bad",
     "gstreamer1.0-plugins-ugly",
 ]
@@ -432,7 +432,7 @@ assets = []
 name = "skwir-djvulibre"
 section = "oldlibs"
 extended-description = "A transitional package: skwir-documents holds the DjVuLibre reader now. Once skwir is updated it can be removed."
-depends = "skwir-documents (>= 0.8.0-1), skwir-documents (<< 0.8.0-1.~)"
+depends = "skwir-documents (>= 0.9.0-1), skwir-documents (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 assets = []
@@ -441,7 +441,7 @@ assets = []
 name = "skwir-mermaid"
 section = "oldlibs"
 extended-description = "A transitional package: skwir-documents holds the Mermaid diagrams' helper now. Once skwir is updated it can be removed."
-depends = "skwir-documents (>= 0.8.0-1), skwir-documents (<< 0.8.0-1.~)"
+depends = "skwir-documents (>= 0.9.0-1), skwir-documents (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 assets = []
@@ -450,7 +450,7 @@ assets = []
 name = "skwir-math"
 section = "oldlibs"
 extended-description = "A transitional package: skwir-documents holds the formulas' helper now. Once skwir is updated it can be removed."
-depends = "skwir-documents (>= 0.8.0-1), skwir-documents (<< 0.8.0-1.~)"
+depends = "skwir-documents (>= 0.9.0-1), skwir-documents (<< 0.9.0-1.~)"
 recommends = ""
 suggests = ""
 assets = []
@@ -481,15 +481,15 @@ assets = [
 ]
 
 [package.metadata.generate-rpm.requires]
-skwir-minimal = "= 0.8.0-1"
-skwir-documents = "= 0.8.0-1"
-skwir-media = "= 0.8.0-1"
-skwir-maps-models = "= 0.8.0-1"
-skwir-remote = "= 0.8.0-1"
-skwir-tools = "= 0.8.0-1"
-skwir-print = "= 0.8.0-1"
-skwir-heif = "= 0.8.0-1"
-skwir-tree-sitter = "= 0.8.0-1"
+skwir-minimal = "= 0.9.0-1"
+skwir-documents = "= 0.9.0-1"
+skwir-media = "= 0.9.0-1"
+skwir-maps-models = "= 0.9.0-1"
+skwir-remote = "= 0.9.0-1"
+skwir-tools = "= 0.9.0-1"
+skwir-print = "= 0.9.0-1"
+skwir-heif = "= 0.9.0-1"
+skwir-tree-sitter = "= 0.9.0-1"
 
 # skwird as Debian's recommends say: skwir's Fedora repository lists the
 # release tools/package/skwird.lock pins, its .rpm signed by the
@@ -557,7 +557,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-documents/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-documents/THIRD-PARTY-NOTICES", mode = "644" },
     { source = "../../tools/package/licenses/GPL-3.0", dest = "/usr/share/licenses/skwir-documents/GPL-3.0", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1", skwir-print = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1", skwir-print = "= 0.9.0-1" }
 conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = { poppler-utils = "*", libreoffice-writer = "*", libreoffice-calc = "*", libreoffice-impress = "*", pandoc = "*" }
@@ -572,7 +572,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-media/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-media/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-media/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1", gstreamer1-plugins-base = "*", gstreamer1-plugins-good = "*", gstreamer1-plugin-libav = "*" }
+requires = { skwir-minimal = "= 0.9.0-1", gstreamer1-plugins-base = "*", gstreamer1-plugins-good = "*", gstreamer1-plugin-libav = "*" }
 recommends = {}
 suggests = { gstreamer1-plugins-bad-free = "*", gstreamer1-plugins-ugly-free = "*" }
 
@@ -585,7 +585,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-maps-models/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-maps-models/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-maps-models/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1" }
 conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = { perl-Image-ExifTool = "*" }
@@ -599,7 +599,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-remote/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-remote/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-remote/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1", fuse3 = "*", fuse-sshfs = "*", gvfs-fuse = "*", gvfs-smb = "*" }
+requires = { skwir-minimal = "= 0.9.0-1", fuse3 = "*", fuse-sshfs = "*", gvfs-fuse = "*", gvfs-smb = "*" }
 conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 # Remote folders, as Debian's suggests say.
@@ -614,7 +614,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-tools/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-tools/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tools/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1", skwir-print = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1", skwir-print = "= 0.9.0-1" }
 conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
@@ -628,7 +628,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-print/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-print/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-print/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1" }
 conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
@@ -642,7 +642,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-heif/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-heif/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-heif/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1" }
 recommends = {}
 suggests = {}
 
@@ -655,7 +655,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-tree-sitter/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-tree-sitter/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-tree-sitter/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1" }
 conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
@@ -669,7 +669,7 @@ assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-wasm/LICENSE", mode = "644" },
     { source = "../../tools/package/notices/skwir-wasm/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-wasm/THIRD-PARTY-NOTICES", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1" }
 conflicts = { skwir = "< 0.7.3" }
 recommends = {}
 suggests = {}
@@ -684,7 +684,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-poppler/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-poppler/THIRD-PARTY-NOTICES", mode = "644" },
     { source = "../../tools/package/licenses/GPL-3.0", dest = "/usr/share/licenses/skwir-poppler/GPL-3.0", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1" }
 recommends = {}
 suggests = {}
 
@@ -698,7 +698,7 @@ assets = [
     { source = "../../tools/package/notices/skwir-mupdf/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/skwir-mupdf/THIRD-PARTY-NOTICES", mode = "644" },
     { source = "../../tools/package/licenses/AGPL-3.0", dest = "/usr/share/licenses/skwir-mupdf/AGPL-3.0", mode = "644" },
 ]
-requires = { skwir-minimal = "= 0.8.0-1" }
+requires = { skwir-minimal = "= 0.9.0-1" }
 recommends = {}
 suggests = {}
 
@@ -709,6 +709,6 @@ license = "Apache-2.0"
 assets = [
     { source = "../../LICENSE", dest = "/usr/share/licenses/skwir-full/LICENSE", mode = "644" },
 ]
-requires = { skwir = "= 0.8.0-1", skwir-wasm = "= 0.8.0-1", skwir-poppler = "= 0.8.0-1", skwir-mupdf = "= 0.8.0-1", gstreamer1-plugins-bad-free = "*", gstreamer1-plugins-ugly-free = "*" }
+requires = { skwir = "= 0.9.0-1", skwir-wasm = "= 0.9.0-1", skwir-poppler = "= 0.9.0-1", skwir-mupdf = "= 0.9.0-1", gstreamer1-plugins-bad-free = "*", gstreamer1-plugins-ugly-free = "*" }
 recommends = { skwird = "*" }
 suggests = {}

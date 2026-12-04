@@ -1,5 +1,341 @@
 # Changes
 
+## 0.9.0 (2026-12-04)
+
+Skwir 0.9.0 finds words inside your documents, at once from an index of
+your folders where you keep one; it runs programs from their menu, and
+takes the files Ark and other programs write where you drop them.
+
+[Installation instructions](README.md#installing)
+
+- **Searches inside documents**: `content:` finds words in PDFs (200
+  pages read in half a second), office files, slides, spreadsheets,
+  e-books, email and DjVu.
+- **An index of contents**, off until you turn it on: your folders read
+  while you are away, Skwir open or closed (Hyprland and sway too), so a
+  search by content answers at once and says what it could not read.
+- **Cleaners** find duplicates, empty folders and old downloads. Their
+  plan says why each file goes, with a box to keep it, and leaves alone
+  a file changed since you looked.
+- **Run and Run in Terminal** for a program or a script, and a choice of
+  what a double-click does with one: thanks to @FengZhongShaoNian (#26)
+  and @craciu25yt (#29) for them.
+- **A right-click menu in every text field**, and room beside the list's
+  rows: thanks to @FengZhongShaoNian for them (#26).
+- **Files dragged out of Ark** land where you drop them, as do others a
+  program writes there: thanks to @craciu25yt for it (#28).
+- **The columns view fills the pane**, at one width you drag.
+- **On the Mac, applications and other packages open** rather than
+  showing what they hold: thanks to @yogibaba for it (#25).
+- **Brazilian Portuguese**: thanks to @LeonamMiiller for it (#27);
+  European Portuguese drafted over it.
+- **A preview follows its file renamed**, on the page where it was.
+- **A band with Ctrl toggles what it covers**, as Ctrl+click does.
+
+**Changed from 0.8.0**: on Linux, a double-click on a program no longer
+shows it in Skwir's own viewer: it says the file is a program, with Run
+and Run in Terminal (Settings › General › Opening files). `content:`
+matches what a document says, not its bytes. A band with Ctrl toggles
+what it covers, where it added it; Shift adds. Three plugins are new
+(Index, Index of Contents, Cleaners), on as Turn on what later versions
+add says. Fill thumbnails and Continuous scrolling moved under More
+settings; Also while Skwir is closed is among the essentials. `skwir cmd
+--apply` of a plan that asks review waits for your review. On Debian and
+Ubuntu, `sudo apt upgrade` updates Skwir again.
+
+**Windows and macOS builds to try** come with this release too, made on
+Linux and never run there: please [try them and tell us what
+happens](docs/HELP-WANTED.md). Homebrew installs the Mac's: `brew install
+skwir-org/tap/skwir`.
+
+### All changes
+
+- **Searches inside documents**
+  ([ADR-091](docs/adr/091-derived-facts-are-fields-asked-ahead.md)):
+  `content:` matches what a document says where a plugin of Skwir's
+  reads its kind for the preview: PDFs (their text, through the PDF
+  helper), Word and OpenDocument texts (Skwir's own readers), RTF and
+  the other formats Pandoc reads, PowerPoint and Impress presentations
+  (the slides shown, a slide a part; speaker notes left out),
+  OpenDocument spreadsheets (the visible sheets, read as they stream),
+  Excel workbooks, EPUB, FB2, MOBI and AZW3 (Palm books named `.pdb`,
+  `.prc` or `.pdc` too, a protein's `.pdb` still read as text), email
+  and DjVu; any other file's bytes, as before. A document that cannot
+  be read matches nothing. A PDF's or a DjVu's text is asked of its
+  helper without drawing a page: a 200-page PDF in 0.25 to 0.51 s
+  (PDFium, Poppler and MuPDF, debug builds). The text read is kept in
+  the cache (Room for what is read), never in memory.
+- **An index of contents**
+  ([ADR-089](docs/adr/089-derived-indexes-are-harvested-in-skwir-s-own-run.md),
+  [ADR-090](docs/adr/090-content-is-answered-by-a-trigram-index.md),
+  [ADR-092](docs/adr/092-the-harvest-is-scoped-and-yields.md); the
+  Index and Index of Contents plugins, in Finding and overview):
+  Settings › Index lists the folders indexed (Documents, Pictures,
+  Videos, Music, Desktop and Downloads until you choose others, with Add
+  Folder… and Remove; never the home folder itself, and a folder holding
+  some indexed takes their place), each with its state ("checked … 2
+  files read, 0 not"). Index in the background is off by default: files
+  are read when a search asks, or with Index Now in the palette, which
+  reads at once. While idle reads them, at the lowest priority, while
+  you leave the window alone and the computer is not busy, on battery
+  or short of memory; Always while open reads on battery too. Each file
+  is read once for every index, up to 16 MB (Largest file read); what
+  the exclusions keep from the index, and a private folder, are left
+  out, the Index page saying why a folder is not read (private, kept
+  from the index, on a server, not found). Where skwird keeps a folder,
+  a run reads only what its journal says changed, rather than listing
+  every folder and every file; what Skwir itself renames or moves there
+  is followed, not read again. A search by content in an indexed folder
+  then answers from the index for half an hour after it was checked,
+  its footer saying when and how many files below it could not be read
+  (too large, or unreadable), and walks what the index does not hold;
+  a word in more than a tenth of its files, or a folder not checked
+  lately, is searched by the walk, which finds what other programs saved
+  since. Pictures, sound, video and archives there are no longer
+  searched by their bytes. Also while Skwir is closed, among the
+  essentials, adds an entry to your service manager that runs `skwir
+  index` a few minutes after you log in, then hourly, reading while you
+  are away: by the compositor's own idle notice on Wayland (Hyprland,
+  sway; checked on sway), X11's screen saver, logind's hint where the
+  desktop sets it, and the system's idle time on macOS and Windows
+  (compiled only). A drive you said yes to when plugged in is read for
+  what it holds too, with indexing in the background on. The Index page
+  says when the index of contents is full and learns no more, and the
+  index lets go of its memory three minutes after its last use. Pause
+  Indexing, Resume Indexing, Forget the Index and Index Status are in
+  the palette. Measured on a home of 2.7 million files (10.6 GB of
+  text): an index of 1.5 GB built in five minutes; a rare word found in
+  0.39 s where the walk took 15 s, though the first search after the
+  index is opened takes 2.8 s to read it; searches held back a quarter
+  of a second at most while the index's parts are merged. Built on
+  Linux; macOS and Windows compiled only.
+- **Cleaners**
+  ([ADR-095](docs/adr/095-suggestions-and-organizing-end-in-reviewed-plans.md),
+  the Cleaners plugin, in Power tools): Find duplicates to trash, Find
+  empty folders to trash and Find old downloads to trash, in the
+  palette, look below the folder shown as a task in Activity, with
+  Cancel, and propose a plan you review before anything moves, which
+  Undo takes back whole; asked again for a folder being looked through,
+  one says it is under way. Duplicates have the same contents: files of
+  one size are compared at both ends, then hashed (the Index plugin
+  reads the hashes: where it is off, the cleaner says so); the copy
+  modified first is kept, hard links are one file, and empty files are
+  left out. An empty folder holds nothing, not even a hidden file, or
+  only empty folders; every folder that is a place (the sidebar's, the
+  desktop's own, a bookmark) is kept. Old downloads are files in
+  Downloads untouched for 90 days: neither modified nor made, renamed or
+  moved there since, whatever date they carry, so an archive just
+  extracted there is not old; never one still being written. None looks
+  through a link, what is hidden below the folder, a private folder or
+  one the exclusions keep from searches, and a network folder, which
+  keeps no trash, is refused.
+- **Reviewing a plan**
+  ([ADR-095](docs/adr/095-suggestions-and-organizing-end-in-reviewed-plans.md),
+  amended): where a plan's steps say how sure their maker is, as a
+  cleaner's do, each shows why ("The same as 2025 trip/beach.jpg, which
+  is kept", "Untouched for 120 days") with a bar and a box: Space keeps
+  or leaves out a step, Leave out the unsure (Alt+U) leaves out those
+  under the plan's threshold, and Enter applies what is kept as one
+  action Undo takes back. A step shown left out has no box, and Apply
+  leaves it out. A plan you review, a cleaner's or an agent's,
+  is held to what was seen as it begins: a step whose file is gone,
+  replaced, changed or unreadable since leaves it alone and says so
+  ("Left out: “report.pdf” changed since the plan was made"); a link is
+  held to itself, not to what it leads to. The History and Undo count
+  what applied, and an agent's or a script's answer names each step
+  left out and why. What a cleaner found is reviewed however it was
+  asked: `skwir cmd --apply` of such a plan proposes it in the window
+  and waits for your answer, and is refused with no window open.
+- **Run and Run in Terminal**
+  ([ADR-159](docs/adr/159-a-program-is-run-from-its-menu.md)): a
+  program, a script or an AppImage you may run offers both after Open in
+  its menu. Run starts it in its folder, in the background; Run in
+  Terminal opens your terminal there, which stays open on your shell
+  once it ends. The menu reads no file: it offers them where the file's
+  run bit is yours and its name says it may be a program, never for a
+  picture or a library marked executable. Thanks to @FengZhongShaoNian
+  for it (#26).
+- **What a double-click does with a program** (ADR-159, amended):
+  Settings › General › Opening files › Opening a program: Open it (the
+  default: a script shows in its editor), Ask each time (Run, Run in
+  Terminal, or Open in its application), or Run it. Only one file opened
+  alone counts, that is a program by its contents (a `#!` line, an ELF
+  or Mach-O executable) and whose name says it may be one (a link's own
+  name too): a photo of an exFAT drive marked executable, or an
+  `invoice.pdf` that is a program, never runs, and Enter on several
+  programs opens each as its type. On Linux, a program nothing opens
+  says "… is a program", with Run and Run in Terminal. Skwir's own
+  viewer opens a file only where it was made the default for its type,
+  and no longer shows "No preview" for a program; Open With still lists
+  it. Linux and macOS (the Mac's compiled only); Windows' Open runs a
+  program, as before. Thanks to @craciu25yt for it (#29).
+- **A program that does not start says what is missing** (ADR-159,
+  amended): a script whose `#!` line names an interpreter that is not
+  installed says "its first line names … to run it, which is not there",
+  not that the script is gone; a first line ending as on Windows, and a
+  program built for a system with another loader (NixOS's usual case),
+  say so too. Run, Open With's applications, custom actions and every
+  helper go through it. A program Run started in the background that
+  fails says so as it ends ("“….sh” failed: it ended with status 127"),
+  with Run in Terminal to see what it wrote; one that succeeds, or that
+  you stopped, says nothing, and custom actions run in the background
+  now leave out one you stopped too.
+- **A right-click menu in every text field**: the address, a rename, a
+  dialog's fields, a setting's, the palette: Undo, Redo, Cut, Copy,
+  Paste, Delete and Select all, each where it acts, with its keys beside
+  it; the Menu key and Shift+F10 open it at the caret. A secret is never
+  cut or copied. Thanks to @FengZhongShaoNian for it (#26).
+- **Tab and Shift+Tab move through a menu's rows**, as in GTK's menus,
+  where they left the menu open and moved the keyboard behind it.
+- **Room beside the list's rows**: 12 px at their start, and 12 px and
+  the scroll bar's gutter at their end, where a right-click opens the
+  folder's menu and a band can begin. The columns view's columns keep it
+  too. Thanks to @FengZhongShaoNian for it (#26).
+- **The columns view fills the pane**
+  ([ADR-160](docs/adr/160-the-columns-fill-the-pane-at-one-width.md)):
+  every column is one width (the folder shown's a quarter wider), and as
+  many whole columns stand in the pane as fit, a wider pane showing more
+  of the path, the last taking what is left; with no folder under the
+  cursor, the folder shown's column reaches the pane's edge. A divider,
+  the right edge of a column as in Finder, sets the width when dragged;
+  a double click on one, or Reset column widths in the palette, gives
+  back 240 px. The width is remembered with the window. Lines are drawn
+  between columns only, and a band works in every column: one in a
+  column above selects what is under it, files arriving meanwhile
+  included, and goes to its folder with them selected.
+- **Files another program writes where you drop them**
+  ([ADR-161](docs/adr/161-files-another-program-writes-where-dropped.md)):
+  what Ark drags out of an archive is extracted into the folder you
+  drop it on, or the pane's, on Wayland and X11, as Dolphin asks it;
+  X11's direct save (XDS, Engrampa's) saves there too. A failure is said
+  in Skwir's words, and what was written is selected once listed (Ark's
+  arrives unselected). On Windows, virtual files are written into the
+  folder, a name taken getting " (2)": their writing was tested under
+  Wine, the drop itself compiled only. On the Mac, file promises are
+  received the same way, compiled only. Thanks to @craciu25yt for it
+  (#28).
+- **On the Mac, applications and other packages are files**
+  ([ADR-158](docs/adr/158-a-package-is-a-folder-shown-and-opened-as-one-file.md)):
+  a folder macOS shows as one file (`Mail.app`, an `.rtfd`) is shown and
+  opened as one: Open hands it to the system, Show Package Contents
+  looks inside, and files dropped on an application open with it (an
+  agent or a script names the application by its whole path, and an
+  opener that fails says so). Its type is the system's ("Application"),
+  for `type:` and `kind:` too; a search, the index, the cleaners and the
+  timeline never enter one, and Usage draws it as one block. Copies,
+  moves, the trash and sizes take it whole, as before. Its tests pass on
+  GitHub's macOS runners. Thanks to @yogibaba for it (#25).
+- **A preview follows its file renamed**
+  ([ADR-162](docs/adr/162-a-preview-follows-its-file-renamed.md)): F2,
+  Undo or another program renaming the file shown no longer reads it
+  again: a PDF stays on its page with the same reader, a long log at its
+  row, a picture at its zoom; only a new type (`.log` to `.txt`) is read
+  again. A tag or a mode changed on a document shown no longer makes its
+  next page fail ("document changed; reopen the preview").
+- **A Word, OpenDocument or RTF file is read by its type**, not its
+  name, as the other previews are: one saved under another name (an
+  OpenDocument text named `.bin`) is still shown as a document.
+- **A band with Ctrl toggles what it covers**, as Ctrl+click toggles one
+  entry (Cmd on a Mac, with Shift too or not): what was selected is
+  taken out while covered and comes back once the band leaves it. Shift
+  alone adds, as before. The keys count as the band is pressed, and the
+  cursor ends on the last entry covered.
+- **Deleting for good without the question**
+  ([ADR-034](docs/adr/034-the-sidebar-is-the-users-and-the-trash-a-place.md),
+  amended): Settings › General › Deleting › Ask before deleting
+  permanently, on by default. Off, Delete Permanently (Shift+Delete),
+  Delete in the trash and Empty Trash apply at once. Move to Trash in a
+  network folder, which has no trash and so deletes for good, still
+  asks.
+- **The essentials**: Also while Skwir is closed is among them, as it
+  changes what your system runs; Fill thumbnails and Continuous
+  scrolling moved under More settings, and stay in the grid's View menu
+  and the reader's own button.
+- **Brazilian Portuguese**, a draft of every message, with a glossary
+  for its reviewers and the desktop entries' words: Automatic speaks it
+  on a Brazilian system. Thanks to @LeonamMiiller for it (#27).
+- **European Portuguese**, a draft over Brazilian
+  ([ADR-139](docs/adr/139-words-are-data-said-in-the-reader-s-language.md),
+  amended): a region's catalog keeps only what it says otherwise
+  (ficheiro, guardar, ecrã…: about a third of the messages), the rest in
+  Brazil's words with Portugal's plurals and quotes. A reader's catalogs
+  follow CLDR's parent locales, so Angola, Mozambique and Cape Verde
+  read Portugal's before Brazil's. French, Italian and Simplified
+  Chinese drafts cover every new message.
+- **The pill of a file being written reads over any picture**: at a
+  tile's corner it stands on a ground the look works out to read over
+  black and white alike; the board's cards and the columns draw it too.
+- **A viewer's window** (`skwir view`) has the main window's buttons
+  alone: its card's own × is gone, and Escape, Ctrl+W and Ctrl+Q close
+  it.
+- **Ctrl+G in an Open or Save dialog** puts the dialog in your window's
+  folder, so it follows you by itself again after, and says why where it
+  cannot go.
+- **A folder that is a place** (a drive's root, a bookmark) is drawn as
+  its place before its own `.directory` icon, in every view and dialog,
+  as the sidebar draws it.
+- **The icon grid's filter keeps the keyboard**, so an input method's
+  text reaches it and a screen reader hears what is typed; the arrows
+  move the grid's highlight from there.
+- **Another file manager's action on the folder's background** reads
+  "Run “Open Terminal” in the folder shown (PCManFM-Qt, Caja)" in the
+  palette, apart from the one for what is chosen.
+- **A film GStreamer cannot play** names its bad and ugly sets only
+  where one of them is missing, and otherwise only what is missing.
+- **`skwir cmd`, `skwir view` and `skwir index` without the window**
+  hold off what a later version adds, as the window would, writing
+  nothing.
+- **On the Mac**, fixes the full checks found on GitHub's runners: a
+  program Skwir runs and waits for was taken for ended as soon as it
+  started, and stopped; a copy of a read-only file with attributes (a
+  tag, a download's mark) failed; a rename FSEvents tells in two halves
+  lost its row and its selection (the name gone is now looked for by
+  its file's number, or its other half waited for 250 ms where the
+  volume cannot say); Usage counted a folder it could not read as
+  watched; the exclusions' rules naming a file beside a folder (a
+  `target` beside a `Cargo.toml`) missed it in another case, in tag
+  counts and the timeline, as on Windows. Renaming a file by the case of
+  its name alone no longer shows it twice, on Windows too.
+- **On Windows**: undoing a replace, or a trashing, restores the very
+  Recycle Bin item it made, where it restored what was trashed last from
+  that path (an undone replace brought back the copy, the original left
+  in the bin); a message naming a public path is no longer withheld from
+  agents for a name Windows refuses within it.
+- **A tag's place** is complete only once the places its count found
+  are in it: a listing could end before them.
+- **Usage** shows a folder the same whatever order its subfolders finish
+  counting in: what it keeps (the 64 heaviest entries, then up to 16
+  folders holding the most files) is decided once every file is
+  counted, where the other items changed with that order.
+- **`skw -`** never removes a file made since under the name of what it
+  read from its input (ext4 gives a freed number again at once).
+- **The Linux packages**
+  ([ADR-041](docs/adr/041-pdfium-carried-and-what-each-system-brings.md),
+  amended): each relation between Skwir's own packages names the
+  release's version, so an update never mixes two releases' packages.
+  On Debian 13, a plain `sudo apt upgrade` updates Skwir from 0.7.2 or
+  0.8.0 where GVfs's backends are not installed, nothing removed or kept
+  back (`skwir-remote` depends on `gvfs-backends`, `kio-fuse` or
+  `sshfs`). The README says how yay and paru update `skwir-bin` from
+  0.7.2. Checked in Debian 13's, Ubuntu 24.04's, Fedora 44's and Arch's
+  roots at a test version: each tier installed, and 0.8.0's and 0.7.2's
+  packages updated.
+- **The full checks on every system**: every test passed on GitHub's
+  Linux, macOS and Windows runners on 2026-12-03 (4,785, 4,137 and
+  3,739), with the window's checks, the readers', the Mac's reveals and
+  the Linux packages; the tests have a type database wherever they run,
+  and a shared runner reports the bench's budgets rather than failing
+  them.
+- **The notices**
+  ([ADR-063](docs/adr/063-the-notices-are-kept-with-the-source.md),
+  amended) carry each crate's own licence files, and, after the
+  licences, what linked crates carry of others' code, each text once.
+- **Dependencies** updated within their ranges (jiff 1.1, zbus 6.6,
+  rustls 0.23.48 among them); calamine 0.39 for RUSTSEC-2026-0628
+  (crafted `.xls`, `.xlsb` and `.ods` files made 0.38 panic or allocate
+  without bound); sha2 0.11.3 and pin-project-lite 0.2.19 in place of
+  yanked releases; the packages' notices made again.
+
 ## 0.8.0 (2026-11-30)
 
 Skwir 0.8.0 runs your own programs from its menus, unfolds a folder
