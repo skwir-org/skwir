@@ -189,14 +189,49 @@ pub struct Drag {
     pub elsewhere: Option<Elsewhere>,
 }
 
-/// A band over another folder than the pane's: the folder, its entries in
-/// the order its column shows them, and those the band covers now. Let go,
-/// the pane goes there with them selected (`Shell::marquee_end`).
+/// A band over another folder than the pane's: the folder, and what the
+/// band covers there now, in the order its column shows them, named in the
+/// frame it was drawn over (`entries_at`); `chosen` holds them for the
+/// column's rows, shared by every frame that draws them. Let go, the pane
+/// goes there with them selected (`Shell::marquee_end`).
 #[derive(Clone, Debug)]
 pub struct Elsewhere {
     pub at: Location,
-    pub ids: Arc<[EntryId]>,
-    pub chosen: HashSet<EntryId>,
+    pub covered: Vec<EntryId>,
+    pub chosen: Arc<HashSet<EntryId>>,
+}
+
+impl Elsewhere {
+    /// A band pressed over the folder `at`, covering nothing yet.
+    pub fn over(at: Location) -> Self {
+        Elsewhere {
+            at,
+            covered: Vec::new(),
+            chosen: Arc::default(),
+        }
+    }
+
+    /// The band covers `covered` now, in the order shown; the same as
+    /// before, `chosen` is kept as it was.
+    pub fn cover(&mut self, covered: Vec<EntryId>) {
+        if self.covered != covered {
+            self.chosen = Arc::new(covered.iter().copied().collect());
+            self.covered = covered;
+        }
+    }
+}
+
+/// What a band covers over a column of another folder: its entries `ids`,
+/// in the order shown in the frame the band is drawn over, at the rows
+/// `covered` names. Never the entries the folder held when it was pressed:
+/// one arriving or going meanwhile moves the rows, which the band covers
+/// as they are drawn.
+pub(crate) fn entries_at(covered: &[usize], ids: &[EntryId]) -> Vec<EntryId> {
+    covered
+        .iter()
+        .filter_map(|ix| ids.get(*ix))
+        .copied()
+        .collect()
 }
 
 /// What a band does with the selection it was pressed on, by the keys
@@ -458,7 +493,7 @@ impl Element for Marquee {
         let shell = self.shell.clone();
         let hitbox = hitbox.clone();
         let pressed = geometry.clone();
-        let elsewhere = self.elsewhere.clone();
+        let elsewhere = self.elsewhere.as_ref().map(|(at, _)| at.clone());
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if !phase.bubble() || event.button != MouseButton::Left || !hitbox.is_hovered(window) {
                 return;
@@ -472,9 +507,9 @@ impl Element for Marquee {
                 .update(cx, |shell, cx| match &elsewhere {
                     // Another folder's: what is selected in the pane's is
                     // not kept, whatever the keys held.
-                    Some((at, ids)) => shell.marquee_begin_elsewhere(
+                    Some(at) => shell.marquee_begin_elsewhere(
                         pane,
-                        (at.clone(), Arc::clone(ids)),
+                        at.clone(),
                         (x, y),
                         event.position,
                         window,
@@ -504,6 +539,9 @@ impl Element for Marquee {
             return;
         };
         let shell = self.shell.clone();
+        // Over another folder's column, its entries as this frame shows
+        // them, which the rows covered name (`entries_at`).
+        let shown = self.elsewhere.as_ref().map(|(_, ids)| Arc::clone(ids));
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if !phase.bubble() {
                 return;
@@ -517,8 +555,9 @@ impl Element for Marquee {
             }
             let covered = geometry.covered(start, to_content(event.position), count);
             shell
-                .update(cx, |shell, cx| {
-                    shell.marquee_move(event.position, covered, window, cx);
+                .update(cx, |shell, cx| match &shown {
+                    Some(ids) => shell.marquee_over(event.position, entries_at(&covered, ids), cx),
+                    None => shell.marquee_move(event.position, covered, window, cx),
                 })
                 .ok();
         });
@@ -531,7 +570,7 @@ mod tests {
 
     use skwir_core::{EntryId, FileId};
 
-    use super::{BandMode, Geometry, Slots, band_change, band_settled};
+    use super::{BandMode, Elsewhere, Geometry, Slots, band_change, band_settled, entries_at};
     use crate::elements::uniform_grid::math::Columns;
     use crate::views::groups::RowMap;
 
@@ -749,5 +788,41 @@ mod tests {
             covered,
             "nothing kept: what it covers"
         );
+    }
+
+    /// A band over another folder's column covers the entries its frame
+    /// shows at the rows under it, whatever the folder held when it was
+    /// pressed: an entry arriving above them or among them while it is
+    /// drawn moves the rows, never the band onto other entries than those
+    /// it is over (review UI-1), though the rows it covers are the same.
+    #[test]
+    fn a_band_over_another_folder_covers_what_its_frame_shows() {
+        let id = |n| EntryId {
+            file: FileId::new(1, n),
+            at: n,
+        };
+        let (arrived, b, c, x, d) = (id(1), id(2), id(3), id(4), id(5));
+        let rows = |count| Geometry::Rows {
+            height: 26.,
+            rows: RowMap::flat(count),
+            across: ACROSS,
+        };
+        // Over the second and third rows.
+        let over = |count| rows(count).covered((20., 30.), (300., 26. * 3. - 1.), count);
+        let mut band = Elsewhere::over(skwir_core::Location::from_path("/files/l'été (2)"));
+        band.cover(entries_at(&over(3), &[b, c, d]));
+        assert_eq!(band.covered, [c, d]);
+        assert_eq!(*band.chosen, HashSet::from([c, d]));
+        let chosen = std::sync::Arc::clone(&band.chosen);
+        band.cover(entries_at(&over(3), &[b, c, d]));
+        assert!(std::sync::Arc::ptr_eq(&chosen, &band.chosen), "the same");
+        // One arrived first: the rows under the band are b and c now.
+        assert_eq!(over(4), over(3), "the same rows");
+        band.cover(entries_at(&over(4), &[arrived, b, c, d]));
+        assert_eq!(band.covered, [b, c]);
+        // One arrived among them: under the band, in the order shown.
+        band.cover(entries_at(&over(4), &[b, c, x, d]));
+        assert_eq!(band.covered, [c, x]);
+        assert_eq!(*band.chosen, HashSet::from([c, x]));
     }
 }

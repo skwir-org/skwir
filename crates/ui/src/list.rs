@@ -2336,15 +2336,14 @@ impl Shell {
     }
 
     /// A press on the empty part of a column beside the folder shown (the
-    /// columns view): a band over that folder, `at`, whose entries are
-    /// `ids` in the order shown. It selects nothing while drawn; let go
-    /// over entries, the pane goes there with them selected
-    /// (`marquee_end`). The pane's selection stays until then: a press
-    /// alone changes nothing.
+    /// columns view): a band over that folder, `at`. It selects nothing
+    /// while drawn (`marquee_over`); let go over entries, the pane goes
+    /// there with them selected (`marquee_end`). The pane's selection stays
+    /// until then: a press alone changes nothing.
     pub fn marquee_begin_elsewhere(
         &mut self,
         pane: PaneId,
-        (at, ids): (skwir_core::Location, std::sync::Arc<[skwir_core::EntryId]>),
+        at: skwir_core::Location,
         start: (f32, f32),
         position: gpui::Point<gpui::Pixels>,
         window: &mut Window,
@@ -2361,12 +2360,27 @@ impl Shell {
             kept: Vec::new(),
             keeps: HashSet::new(),
             sent: None,
-            elsewhere: Some(crate::elements::marquee::Elsewhere {
-                at,
-                ids,
-                chosen: HashSet::new(),
-            }),
+            elsewhere: Some(crate::elements::marquee::Elsewhere::over(at)),
         });
+        cx.notify();
+    }
+
+    /// A band over another folder than the pane's moved: it covers
+    /// `covered` there, named by the frame it was drawn over
+    /// (`marquee::entries_at`), shown, not selected.
+    pub fn marquee_over(
+        &mut self,
+        position: gpui::Point<gpui::Pixels>,
+        covered: Vec<EntryId>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(drag) = self.marquee.as_mut() else {
+            return;
+        };
+        drag.current = position;
+        if let Some(elsewhere) = drag.elsewhere.as_mut() {
+            elsewhere.cover(covered);
+        }
         cx.notify();
     }
 
@@ -2381,19 +2395,6 @@ impl Shell {
             return;
         };
         drag.current = position;
-        // Over another folder: what it covers there, shown, not selected.
-        if let Some(elsewhere) = drag.elsewhere.as_mut() {
-            if drag.covered != covered {
-                elsewhere.chosen = covered
-                    .iter()
-                    .filter_map(|ix| elsewhere.ids.get(*ix))
-                    .copied()
-                    .collect();
-                drag.covered = covered;
-            }
-            cx.notify();
-            return;
-        }
         if drag.covered != covered {
             drag.covered.clone_from(&covered);
             // In the pane the band began in, whichever is active now (a
@@ -2485,12 +2486,7 @@ impl Shell {
         // folder's listing adopted as it stands, and selects them, in the
         // order shown, as a band drawn there would have.
         if let Some(elsewhere) = drag.elsewhere {
-            let ids: Vec<EntryId> = drag
-                .covered
-                .iter()
-                .filter_map(|ix| elsewhere.ids.get(*ix))
-                .copied()
-                .collect();
+            let ids = elsewhere.covered;
             if !ids.is_empty() {
                 let pane = drag.pane;
                 self.run(

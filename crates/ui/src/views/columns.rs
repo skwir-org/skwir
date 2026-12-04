@@ -662,14 +662,15 @@ fn side_column(
             // Their tags come with their metadata, asked for what is drawn.
             this.request_hydrate_kept(&at, rows.iter().flatten().map(|row| row.id));
             // While a band is drawn over it, what it covers is what is
-            // chosen here, not the folder on the way down.
-            let banded: Option<std::collections::HashSet<EntryId>> = this
+            // chosen here, not the folder on the way down: shared with the
+            // band, never copied a frame.
+            let banded: Option<Arc<std::collections::HashSet<EntryId>>> = this
                 .marquee
                 .as_ref()
                 .filter(|drag| drag.pane == pane)
                 .and_then(|drag| drag.elsewhere.as_ref())
                 .filter(|band| band.at == at)
-                .map(|band| band.chosen.clone());
+                .map(|band| Arc::clone(&band.chosen));
             let a11y = this.a11y;
             let mut out = Vec::with_capacity(rows.len());
             let mut entries = held.zip(rows);
