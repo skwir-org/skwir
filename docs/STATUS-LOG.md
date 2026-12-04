@@ -27714,3 +27714,245 @@ and ends 127). ADR-159 (2) and ADR-152 amended.
   --all --check`, clippy and the 1,191 tests of core and plugin-api), in
   a memory-capped scope, passing; gpui and gpui_linux build; platform's
   clippy, tests included, for Windows and macOS clean.
+
+## 2026-12-04: review before 0.9.0, and Phase 7's left points
+
+On the user's asking, the night before 0.9.0: the usual review of
+everything since 0.8.0 (481936ec..57fa880d), each area's findings fixed
+by its fixer, with Phase 7's points left from 2026-12-01 built beside
+them; the design calls taken by recommendation, as the user asked for
+the night, and listed for the morning. The integrator committed each
+step (92db76e8..9c66e764, the code frozen at 9c66e764); no track ran a
+skwir on the session.
+
+- **The review**: five readers made 42 findings (cleaners 7, the harvest
+  and index 15, the Mac's fixes 7, open-with and drops 8, views 5), six
+  high, all in the harvest and the index of contents (IX-1 to IX-6: a
+  private or left-out root read; the record ahead of the index; Forget
+  racing a run; two Skwirs writing one index from stale memory; `skwir
+  index` writing its own service entry again; every text read kept in
+  memory). Three readers of the fixes made 27 more (R2A 10, R2B 9, R2C
+  8), two high: hidden folders taken under every root of an NTFS drive,
+  whose root is marked hidden (R2A-1); a forget replayed over another
+  Skwir's index emptying it while its proof said checked (R2B-1). Two
+  readers of those made 5 more (R3A 4, R3B 1), one high: a file trashed
+  or moved out by a plan, then put back by Undo, the same size and time,
+  was read again by neither the walk nor the journal, `content:` never
+  finding it while its root said checked (R3A-1, older than the night's
+  fixes). All three rounds' findings are fixed but what PLAN's "What is
+  left" names. Taken by recommendation (the morning's list): the
+  cleaners as background tasks, an old download aged by its last arrival
+  and graded by its age alone, hidden files and folders below the root
+  left out, a script's `--apply` of a plan asking review proposed; Run
+  it and Ask each time for one file alone whose name may be a program; a
+  check proving for half an hour; `.pdb` books through a reader that
+  declines what is not its kind; the columns view's reads of its strip
+  named in AGENTS.md; three promised-drop deviations recorded (ADR-161,
+  8); ring kept as rustls's provider.
+- **Plans reviewed** (ADR-095, 3, and its amendment): `StepMark` and
+  `Marked`, `Plan::threshold`, `keeping`, `leaving_out`; the review's
+  checkboxes, bars, reasons and counts ("4 of 5 steps kept"), Space,
+  Leave out the unsure (Alt+U), the steps a group of check boxes for a
+  screen reader (34647981); every reviewed plan held at its first run to
+  what was seen (`op::seen`: `Look`, `Seen`, `AsSeen`; a step whose file
+  is gone, replaced, changed or unreadable left out and said,
+  `StepStatus::LeftOut`; a link held to itself; a retry not held:
+  62178283, e97ee10d); what was left out named in the verdict and the
+  title counting what applied (`Plan::titled_by`, `Verdict::Applied`'s
+  `left_out`: 2fcfce2c); a step the review showed left out given no box
+  and left out by Apply whatever it reads then, the review's counts kept
+  rather than worked out each frame (R2A-2, R2A-9: b7bca1d7); a script's
+  `--apply` of a plan asking review proposed and waited for, refused
+  with no window (aca33167).
+- **The cleaners**: each step held to what the walk saw (d2d070e9); a
+  task in Activity with Cancel, on a thread of its own, one scan of a
+  folder at once (c695ca1c, c8c4d681); files of one size compared at
+  both ends (64 KiB) before their hash, the Index plugin named where it
+  is off (a9305dec); an old download untouched since it last arrived,
+  graded by that age (f5fe3b19, 7111e0b8); what is hidden below the
+  folder left out, no volume's root counted hidden (fafb3cc7, 441c309b);
+  every folder that is one of Skwir's places kept (7e9dbdbf); each step
+  marked with why and how sure (cf55d85d); a plan titled for the steps
+  it keeps (2d72b753).
+- **The harvest and the index plugin**: a private or left-out root one
+  hole, nothing of it read; a file named as a package counted only where
+  it is a folder on disk (8fb48e53); the record saved after every
+  indexer's `checkpoint` (8e82b0fd); a batch refused or an index full
+  never proving the root, the Index page saying it is full (b2ed1d8d); a
+  forget counted beside the record (`.forgets`), read by every run of
+  every Skwir of the user, and renames kept for the record (99190d12); a
+  document's text answered from the disk cache alone, never kept in
+  memory, a text file's not kept at all (1b42a57f); the pace asked
+  before each root's walk and every 256 folders, the user's lock waited
+  for under it, one token for every run, Index Now in place of the
+  background run, an indexer withdrawn handed nothing more, a check
+  proving for twice the runs' interval, Index a Folder refusing the home
+  folder and a folder within one indexed (a5c3fb0e); without a window,
+  the sign of the user from the display (`skwir_platform::idle`:
+  `ext-idle-notify-v1`, X11's screen saver, logind's hint only where the
+  desktop set it, macOS's and Windows' idle time; d592fb4f); "Also while
+  Skwir is closed" essential, Fill thumbnails and Continuous scrolling
+  folded under More settings (b598ebcb); the entry left alone where it
+  holds, applied at a window's first look (5c8990c2). Then: where a
+  names index follows a root, a run reads its journal from the mark its
+  last whole run took, kept in the record (layout SKWHRV03) with the
+  scope's fingerprint, in place of a walk, and walks where the journal
+  is not every change, tells more than 20,000, or the root, the scope or
+  the indexes changed (01a1bd7b); `Status::unread_below`, `full` kept in
+  the record (SKWHRV04), `Harvest::roots` (974a07cb); a forgotten root's
+  run telling its indexes nothing, a forget changing only a root the
+  harvest knows, a root wholly left out not covered and why, a
+  checkpoint asked for forgets too (9ab7b1cc); only a window looked at
+  holding the window's lock (R2B-2: 0736d5f3); the Index page's rows
+  saying why a root is not read and counting files with plurals,
+  `index.status` saying `full` (30be9044); the invariant's priority and
+  `last_input`'s doc as built (cc3dd55b); what a plan let go of kept per
+  root and forgotten by the next run's record, the journal asked after
+  its barrier (`Session::sync`), each folder it reads asked whether it
+  is hidden (R3A-1, R3A-2, R3A-4: 9c66e764).
+- **The index of contents**: merges written with the lock let go of, at
+  most 512 MiB of text a merge, a failed merge no longer marked as
+  holding what was read (767f7e81), the bench timing them (1c60edc7);
+  `checkpoint`, an index opened again where another Skwir wrote since,
+  let go of three minutes after its last use, the room counting every
+  root's folder, nothing opened once turned off (7714c72a); what an
+  index is told outside a run done again only on the same documents, a
+  forgotten root let go of unwritten and its folder removed (de8bf5d3);
+  the footer's "N files not read" (`HintProvider::unread`,
+  `RestsOn::unread`; 544a55d9), counted below the search's folder, the
+  hints asking the harvest's roots, not the indexes open (R2B-5, R2B-7:
+  e061d9ec); a plan's renames followed (`follows_renames`: 1861de56); a
+  run's clear written at once and never done again (R3A-3: 9eea6c2a).
+- **Documents' text** (ADR-091): Word, OpenDocument and RTF taken by
+  type (43fafd56); PowerPoint's and Impress's slides (ae728899,
+  016ff403); Palm books named `.prc` or `.pdc` (89a93e30), and `.pdb`
+  through `fields::NotMine` (16a69f96); OpenDocument spreadsheets,
+  streamed with quick-xml, never through calamine (c54f3a2b); a PDF's
+  and a DjVu's text asked of the five helpers without drawing
+  (`WorkerRequest::Text`, 17a5ce40), then in runs of at most 32 pages
+  and 10 s, the pages read before a failure kept, an older helper drawn
+  for its text, an answer read a page at a time (f0fd0bc9); one blocks
+  to text helper, no notes kept past the bound (09aaeb76); `content:`
+  grepping the bytes of a file its reader declines, as far as before,
+  whatever plugins are on (`Fields::get_read`, R3B-1: e5ddd49c).
+- **Opening and drops**: Run it and Ask each time for one file opened
+  alone whose name, or a link's own, may be a program; the head read
+  only where an answer needs it (a484c7e4, efd1d1f2); Run's `path` and
+  `open`'s `with` whole paths, `with` an application on disk, a Mac's
+  opener that fails said (2a7fa06a); ADR-161's three known deviations
+  (f928683d, 5c0c2afd); a catalog's reader kept on each thread
+  (92db76e8).
+- **Views, shell, the Mac and Windows**: a band in another column names
+  what it covers by its own frame's entries, its rows sharing one set
+  (1c56e07d); Tab and Shift+Tab walk a menu's rows (41356952); the
+  columns' widest through `strip::math::widest`, AGENTS.md naming the
+  columns view's reads (d644e800); a rename of a name's case alone
+  paired on a Mac (`ATTR_CMN_NAME`) and Windows (`FindFirstFileW`), a
+  Mac's lookup of where a renamed file went reading each name once and
+  asking the volume once a folder (34fdbae3); `types.sh` leaving no
+  nested database when runs start at once (5fb7fe83); ring kept through
+  one helper with a narrow allowance (d2bab86e); tonight's 32 new
+  messages and 7 reworded drafted in fr, it, zh-Hans and pt-BR, pt-PT
+  where Portugal says otherwise (b8c476ad), then the night's last 13 to
+  14 and five reworded (ece269ba: 7,677 messages); the nested
+  interpreter's check of a program that does not start kept to Linux, a
+  Mac's kernel running no script as another's interpreter, and `http.rs`
+  formatted (0f6c4b67).
+- **Measured**:
+  - A PDF's text, a synthetic 200-page PDF (45 lines of words a page,
+    about 790,000 characters), each helper a debug build run directly,
+    best of three, two rounds alternated, the text identical both ways:
+    200 pages drawn at 64 px as before, then `Text` in runs of 32:
+    PDFium 5.77 → 0.43 s, Poppler 5.12 → 0.25 s, MuPDF 6.00 → 0.51 s;
+    sent by the helper 60.4 to 73.6 MB → 0.79 to 0.81 MB; the helper's
+    peak RSS 26.4 → 22.9, 34.7 → 26.4 and 26.2 → 23.0 MB. Not measured
+    again after f0fd0bc9's loop; DjVu and release builds not measured.
+  - The index of contents on the user's home (release `skwir-bench
+    trigram ~ --warm-only --no-scan`, load 6 to 7 from other builds,
+    counts and times only): 2,653,891 files walked, 1,506,170 with text,
+    10.6 GB of text; an index of 1.51 GB in 311 segments, built in 303 s
+    (115 s reading, 184 s indexing). Merged as now: 21 merges, 311 → 21
+    segments in 25.3 s (23.8 s of CPU), the lock held 255 ms at most, a
+    reader every 10 ms waiting 248 ms at most, RSS 1.09 GB → 1.34 GB at
+    its peak. Every segment in one merge, as before: 22.2 s, a peak of
+    4.74 GB, and 1.76 s holding the lock to hand it back. The first
+    query on the merged index opened afresh: 2.8 s, 2.6 of them reading
+    every segment's posting lists whole (1.3 GB, the page cache warm).
+  - The harvest in a window (debug build, headless sway, lavapipe, 3,000
+    synthetic text files in 30 folders, 117 MiB, background Always): PSS
+    406 MB before the run (409 at most), 409 to 456 during it (435 on
+    average; +47 to +50 MB as each segment of about 32 MiB of text was
+    built), 404 after (389 to 414); 117 MiB read in 39 s, five segments,
+    12.4 MB.
+  - `skwir index` without a window (debug build, a synthetic tree of 200
+    text files, 254 KiB, its own XDG folders and bus): on headless sway
+    1.12, inputs until 94.8 s, nothing read until the run ended between
+    154.9 and 155.4 s, 200 files read (sway's idle notice 60 s after the
+    last input; a second run ended 61 s after its last input); on an
+    Xvfb of its own, inputs until 60.1 s, ended at 120.1 s, 200 read;
+    with no display and the system bus unreachable, ended within a
+    second, `ended_by: noidlesignal`; about 128 MB PSS while it waits.
+  - A catalog's reader for pt-PT reading pt-BR's catalog (debug build,
+    200,000 messages): 13,968 ns worked out each time, 164 ns kept; a
+    whole `say_in` 1,762 ns, about 15.6 µs before.
+- **Checked**, by each track on its own crates with the step alone in
+  the tree or on a copy of HEAD with it, as other tracks' work in
+  progress kept the tree from building at times: clippy `-D warnings`
+  with tests, and nextest: core's seen, marks, proposals, retry and
+  clashes; the UI's review, toast, commands, keymap and marquee (927);
+  the cleaners at each step of their chain (13 to 20); control (19);
+  core's harvest and fields with the index plugin (40), the binary's
+  `contents_index` and `plugins_toggle` (12) and `settings` (6); the
+  index of contents (30); query and fulltext (201); documents, books,
+  email, tables (41) and djvu; open-with (31) and platform's `open::`
+  and `mime::` (70); core's words and locale (63); core's path provider,
+  stat, dir and watch (42). `just poppler-check`, `just mupdf-check`,
+  `just djvu-check` and `tools/pdf/check.py` with PDFium, the text
+  through the shared loop. Under Wine, the path provider's tests (17),
+  the case-only rename failing with Windows' stored name taken away.
+  Clippy for Windows and macOS (cargo-zigbuild, the macOS SDK) on core,
+  the platform, open-with and the index plugin. `extract.py --release`:
+  the five languages 100 % of 7,664 messages, then of 7,677. After round
+  two and three: core's harvest and fields with the index plugin (42,
+  then 27 with the journal's barrier and Undo's restore), the index
+  plugin (10), the index of contents (34), the UI's review tests (50
+  run), the cleaners (20), core's fields (17), query and books (235);
+  the binary's `contents_index`, `skwird_search` and `plugins_toggle`
+  (15, at 06:58).
+- **The whole tree**: `just remote-check` passed every part (07:23 to
+  07:38, on 0736d5f3). The full workflow on `check/ci-fixes-10` (run
+  47280915147, on 0736d5f3): the readers, the window, Windows, Linux's
+  tests, the Debian package and the Mac's reveals passed; the Mac's
+  tests failed one, `a_script_whose_interpreter_is_not_there_says_so` (a
+  script whose interpreter is itself a script, which a Mac's kernel does
+  not refuse: the spawn hands it to `/bin/sh`), and lint found `http.rs`
+  unformatted: both fixed in 0f6c4b67, not run again on GitHub. `just
+  release-check` runs next, with the release build.
+- **In windows** (debug builds, headless sway with pixman and lavapipe,
+  their own XDG folders, HOME and bus, keys through wayvnc and
+  vncdotool, every process stopped by its pid): a duplicates plan
+  proposed with its marks ("5 of 5 steps kept", a bar, "100%", "The same
+  as 2025 trip/beach.jpg, which is kept"), one step left out with Space
+  and Enter applying four ("Moved 4 items to Trash"), Ctrl+Z bringing
+  them back; empty folders' reasons ("It holds only 2 empty folders");
+  Alt+U where every step is sure ("No step kept is unsure"); a copy
+  edited after the plan was proposed left out ("Left out: “report
+  été.pdf” changed since the plan was made"), and a folder given a file
+  deep inside; light and dark, screenshots kept with the night's notes.
+  A band in a parent column with a file arriving while drawn, lighting
+  the rows under it and going there with them selected; Tab and
+  Shift+Tab in a rename field's menu and a file's menu (the harness's
+  Shift+Tab sent as `ISO_Left_Tab` with Shift held).
+- **Not checked**: a cleaner's task in Activity with Cancel, an unsure
+  step's bar and the review after round two's changes, in a window; a
+  screen reader's view of the marked steps (`just a11y-check` by the
+  tracks); the Index page's new rows (paused, full, not read and why)
+  and Index a Folder's refusals; a window and `skwir index` side by
+  side; the journal against a running skwird (a stand-in index's in the
+  tests), and Windows' hidden attribute there; logind's hint on GNOME,
+  KDE's idle notice, a real systemd timer; real PowerPoint and Impress
+  files (the tests' are written by hand); the text's 10 s budget firing
+  on a slow document, and a helper older than the `Text` request falling
+  back; anything on a Mac or Windows machine (the case-only rename's Mac
+  test is for the full workflow's macOS job; a drive's root marked
+  hidden not tried on Windows); release builds' numbers.

@@ -131,22 +131,44 @@ text field and its readers, the index and fulltext plugins; not yet
 
 ## Freshness
 
-- Where skwird covers a root live, the harvest consumes its journal
+- Where a names index follows a root (skwird keeping it live,
+  `NameIndexes::follow`, nothing started), a run reads its journal
   (`changes {root, since}`, through the names seam: `Session::changes`,
-  a `names::Mark` kept, as the tags index does since ADR-150, 15) from
-  the token it kept, where the journal says it is every change
-  (`Journal::complete`); "too old" or a coverage drop falls back to the
-  check.
-- The check: folders whose change time moved are listed again (the time
-  read before the entries, a second change within a tick read again
-  next time, device and inode compared); then every file in scope is
-  stat-ed and re-read where its version moved. Where change times do
-  not tell (`filesystem::change_times_tell`), every folder is listed.
-  As built, every folder is listed at each run (no table of folders is
-  kept), and skwird's journal is not read yet.
+  as the tags index does since ADR-150, 15) from the mark the root's
+  last whole run took before it read anything, kept in the root's
+  record with the scope's fingerprint (the index exclusions' and
+  privacy's rules, hidden entries, the largest file, the field
+  providers), in place of a walk: the folder holding each change is
+  listed, a folder made, moved in, entered anew or not covered is
+  walked whole, what the record holds below a folder gone or left out
+  is let go of, and the files the last runs could not read are looked
+  at again. It asks the index's barrier first (`Session::sync`), so
+  what the index heard and has not applied is in the journal, and asks
+  each folder it reads whether it, or one between it and the root, is
+  hidden (`fs::hidden::within`), as a walk's listing tells. It walks
+  instead where the barrier fails, the journal is not every change
+  (`Journal::complete`) or tells more than 20,000, the root itself (or
+  a folder above it) came, went or is not covered, the scope's
+  fingerprint changed, the last run was not whole, or the indexes are
+  not those it fed (01a1bd7b, 9c66e764). The proof is the same:
+  checked when the run began, the journal's mark taken after.
+- The check, where no journal serves: every folder in scope is listed
+  and every file stat-ed, and re-read where its version moved. No table
+  of folders is kept (ADR-089, 5, not built on purpose): a folder's
+  change time tells what was named, removed or renamed in it, never a
+  file written in place, so every file must be stat-ed anyway; the
+  table would spare only the listing of folders that did not change,
+  and the journal spares both where skwird keeps the root.
 - Skwir's own plans tell the indexers what they changed
-  (`Executor::observe`): renames and moves re-key, trashing forgets,
-  writes re-read.
+  (`Executor::observe`): renames and moves re-key where every indexer
+  says it follows renames (the index of contents does), trashing
+  forgets, writes re-read. What the plans let go of (trashed, deleted,
+  moved out) is kept per root, 4096 paths at most (past them every file
+  of the root is read again), and the next run's record forgets it, so
+  a file put back by Undo, the same size and time, is read again. These
+  are kept in the process that ran the plan: a `skwir index` run does
+  not see what a window's plans let go of, which the window's next run
+  reads.
 - A loaded index is "as of" until the session's first reconcile ends.
 
 ## Formats

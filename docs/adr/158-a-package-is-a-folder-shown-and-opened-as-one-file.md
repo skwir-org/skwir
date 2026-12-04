@@ -3,7 +3,8 @@
 Status: accepted 2026-12-01, from skwir-org/skwir#25 (a Mac's
 applications opened as folders). Built on Linux, its tests with a test
 standing for macOS's; the macOS code is compiled only (ADR-035), its
-tests run in the full checks' macOS job.
+tests run in the full checks' macOS job. Amended 2026-12-04: `with`
+is checked as an application on disk (below).
 
 ## Context
 
@@ -196,3 +197,14 @@ as shown; nothing goes into either. Elsewhere `with` says opening with a
 package is not available on that system: none is a package there.
 Checked on Linux: the opener's arguments, which names are applications
 (none there); `/usr/bin/open -a` compiled only.
+
+**2026-12-04: `with` is an application on disk** (the review before
+0.9.0, MC-3; 2a7fa06a). `open` with `with` takes the application's
+whole path, never a word the Mac's opener would look up by name, and
+the worker that opens checks it is an application there (a folder on
+disk the system types as an application package, `mime::is_application`,
+`open::is_application_at`), else says "… is no application". The opener
+is watched, and one that ends badly is said, as Run says a program that
+failed; an agent's or a script's call waits where it is and is answered
+why. Checked on Linux by tests (a bare word, a relative path, a missing
+one, a file named `.app` refused); the Mac's branch compiled only.

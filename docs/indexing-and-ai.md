@@ -220,11 +220,20 @@ service and timer, a launch agent, a Task Scheduler task, each running
 Turned off, the entry is stopped, removed and its manager told; a
 manager that fails turns the switch back off with the reason on its row;
 turning the plugin off removes it. Without a window the pace's sign of
-the user is the session's idle signal (logind's idle hint, the system's
-idle time on macOS and Windows); a desktop that gives none leaves the
-run reading nothing, said beside the switch. One harvest runs at a time
-for a user (a lock in `index/`); a windowless run ends after its batch
-when a window opens, and the window's own setting decides what follows.
+the user is the display's own idle signal (`skwir_platform::idle`,
+since 2026-12-04, d592fb4f), the first that answers of: Wayland's
+`ext-idle-notify-v1` (an idle inhibitor holds it off; Hyprland, sway
+and other compositors that offer it), X11's screen saver extension
+(never under Wayland), logind's idle hint of the user's display session
+only where the desktop set it, and the system's idle time on macOS and
+Windows (compiled only); away a minute counts as idle, each source kept
+open for the run. A desktop that gives none leaves the run reading
+nothing, said beside the switch, and a signal that goes ends the run.
+The switch is among the essentials, and a window applies it at its
+first look, leaving the entry alone where it holds. One harvest runs at
+a time for a user (a lock in `index/`); a windowless run ends after its
+batch when a window opens, and the window's own setting decides what
+follows.
 
 What happens to a file, in order: the scope says whether its folder is
 entered; a listing (skwird's, or `fs::Dir`) gives the entry; indexers
@@ -682,9 +691,23 @@ Ollama manages its own models; the system's bring theirs.
   compared with what the fields keep: a moved version is re-read. The
   result is `Proof::Checked { at }`. On a filesystem whose change times
   do not tell (`filesystem::change_times_tell`), every folder is listed.
+- **As built** (2026-12-04, 01a1bd7b and 9c66e764): where a names
+  index follows a root, a run asks its barrier (`Session::sync`), then
+  the journal since the mark the root's last whole run took before
+  reading, kept in its record with the scope's fingerprint, and reads
+  what it names in place of a walk; it walks where the barrier fails,
+  the journal is not every change or tells more than 20,000, the root
+  came, went or is not covered, the scope changed or the last run was
+  not whole. The proof stays `Checked` at the run's start, the journal's
+  mark taken after. Without a journal every folder is listed and every
+  file stat-ed: the folder table is not kept, as a folder's change time
+  tells no file written in place (`docs/invariants/indexes.md`,
+  "Freshness").
 - **Between runs,** `Executor::observe` tells the indexers what Skwir's
   own plans renamed, moved, trashed or wrote, as it tells the tags
-  index: a file edited in Skwir is current at once.
+  index: a file edited in Skwir is current at once. What the plans let
+  go of is kept per root for the next run's record to forget, so a file
+  put back by Undo is read again.
 - **A loaded index** is `Proof::AsOf { at }` until the first reconcile of
   the session finishes; a search then says so.
 
