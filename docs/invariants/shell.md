@@ -2114,9 +2114,12 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   that button, Discard and Apply. Above the list, how many are kept of
   how many. A conflict holds Apply back only while its step is kept;
   nothing kept, Apply says so. What applies is the plan proposed, its
-  kept steps (`Plan::keeping`), one undo entry. A step whose files changed
-  since the plan was made says "left out" in place, muted, and does not
-  hold Apply back (`op::seen`).
+  kept steps (`Plan::leaving_out`), one undo entry. A step whose files
+  changed since the plan was made (or cannot be read) says "left out" in
+  place, muted, has no box, is not counted, does not hold Apply back, and
+  Apply leaves it out whatever it reads then (`op::seen`). The counts are
+  kept as steps are kept or left out, never counted as the list is
+  drawn.
 
 ## Keys
 

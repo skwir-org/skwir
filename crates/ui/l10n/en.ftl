@@ -6406,6 +6406,12 @@ review_agent_hint = Enter allows it once, Escape refuses
 
 review_agent_stopped_waiting = The agent stopped waiting: nothing was run
 
+# Said when Apply is pressed in a plan's review where every step is left out, as the files they act on changed (or cannot be read) since the plan was made.
+review_all_left_out = Every step is left out, as what it acts on changed since the plan was made: discard the plan
+
+# Where the keys of a proposed plan are said, when every step is left out as the files they act on changed (or cannot be read) since the plan was made.
+review_all_left_out_hint = Every step is left out, as what it acts on changed: Escape discards
+
 # A button: let an agent run what it asks, this once.
 review_allow = Allow
 

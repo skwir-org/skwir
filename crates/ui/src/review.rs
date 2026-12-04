@@ -6,6 +6,7 @@
 
 use crate::sizes::TextSizes;
 use crate::sizes::sized;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -155,13 +156,20 @@ pub struct Checked {
     /// The folder its steps' paths share (`shared_folder`), and how the
     /// line above the steps writes it (`~/…`).
     folder: Option<(PathBuf, skwir_core::os_path::SaidPath)>,
-    /// The lines that cannot be done as they are: the plan applies once
-    /// none of their steps is kept.
-    conflicts: Vec<usize>,
     /// The names it finds taken that the user is asked about as it is
     /// applied (ADR-054): its lines show them settled as the defaults
     /// would.
     asked: usize,
+    /// The steps asked it shows left out (`StepStatus::LeftOut`: what they
+    /// act on changed since the plan was made, or cannot be read), with
+    /// why: Apply leaves them out whatever it reads then.
+    left: HashMap<usize, Words>,
+    /// The steps asked a line of which cannot be done as it is.
+    conflicting: HashSet<usize>,
+    /// How many steps asked Apply applies, and how many of those conflict:
+    /// kept as each is kept or left out, never counted as it is drawn.
+    applies: usize,
+    conflicts_applied: usize,
     /// Where its steps carry marks (ADR-095, 3): how sure their maker is,
     /// which the user keeps, and the line the keys are on.
     marks: Option<Marks>,
@@ -179,6 +187,10 @@ pub(crate) struct Marks {
     /// The line the keys are on (`ui.list_move`), whose step Space keeps or
     /// leaves out.
     cursor: usize,
+    /// How many marked steps it has a box for (none shown left out), and
+    /// how many of them are kept: kept as each is kept or left out.
+    marked: usize,
+    kept_count: usize,
 }
 
 impl Marks {
@@ -190,6 +202,8 @@ impl Marks {
             kept: vec![true; plan.steps.len()],
             threshold: plan.unsure_below(),
             cursor: 0,
+            marked: 0,
+            kept_count: 0,
         })
     }
 }
@@ -208,28 +222,52 @@ impl Checked {
         })
     }
 
-    fn of(reviewed: Reviewed, marks: Option<Marks>) -> Self {
+    /// The dry run of a plan of `asked` steps, as `reviewed` says it, their
+    /// marks `marks`. Counts what Apply applies once, here, on the review's
+    /// worker.
+    fn of(reviewed: Reviewed, marks: Option<Marks>, asked: usize) -> Self {
         let Reviewed {
             diff,
-            asked,
+            asked: names_asked,
             origins,
         } = reviewed;
-        let home = skwir_core::os_path::home();
-        Checked {
-            conflicts: diff
-                .steps
+        let origin = |line: usize| origins.get(line).copied().unwrap_or(line);
+        let mut left = HashMap::new();
+        let mut conflicting = HashSet::new();
+        for (line, (_, status)) in diff.steps.iter().enumerate() {
+            match status {
+                StepStatus::LeftOut { reason } => {
+                    left.insert(origin(line), reason.clone());
+                }
+                StepStatus::Conflict { .. } => {
+                    conflicting.insert(origin(line));
+                }
+                StepStatus::Pending { .. } | StepStatus::AlreadyDone => {}
+            }
+        }
+        let marks = marks.map(|mut marks| {
+            marks.marked = marks
+                .each
                 .iter()
                 .enumerate()
-                .filter(|(_, (_, status))| matches!(status, StepStatus::Conflict { .. }))
-                .map(|(line, _)| line)
-                .collect(),
+                .filter(|(step, mark)| mark.is_some() && !left.contains_key(step))
+                .count();
+            marks.kept_count = marks.marked;
+            marks
+        });
+        let home = skwir_core::os_path::home();
+        Checked {
             folder: shared_folder(&diff.steps).map(|folder| {
                 let said = skwir_core::os_path::from_home_given(&folder, home.as_deref());
                 (folder, said)
             }),
             steps: diff.steps,
+            asked: names_asked,
+            applies: asked.saturating_sub(left.len()),
+            conflicts_applied: conflicting.len(),
             origins,
-            asked,
+            left,
+            conflicting,
             marks,
         }
     }
@@ -239,11 +277,19 @@ impl Checked {
         self.origins.get(line).copied().unwrap_or(line)
     }
 
-    /// Whether the step asked `step` is kept: one not marked always is.
+    /// Whether the step asked `step` is shown left out.
+    fn is_left(&self, step: usize) -> bool {
+        self.left.contains_key(&step)
+    }
+
+    /// Whether Apply applies the step asked `step`: not shown left out, and
+    /// kept where it is marked.
     fn kept(&self, step: usize) -> bool {
-        self.marks
-            .as_ref()
-            .is_none_or(|marks| marks.kept.get(step).copied().unwrap_or(true))
+        !self.is_left(step)
+            && self
+                .marks
+                .as_ref()
+                .is_none_or(|marks| marks.kept.get(step).copied().unwrap_or(true))
     }
 
     /// The mark of the step line `line` comes from, if it has one.
@@ -252,85 +298,107 @@ impl Checked {
         self.marks.as_ref()?.each.get(step)?.as_ref()
     }
 
-    /// Whether it keeps a step to apply: a step not marked, or one marked
-    /// the user kept.
+    /// Whether line `line` has a box: its step is marked and not shown
+    /// left out.
+    fn boxed(&self, line: usize) -> bool {
+        self.mark(line).is_some() && !self.is_left(self.origin(line))
+    }
+
+    /// Whether it keeps a step to apply.
     fn keeps_any(&self) -> bool {
-        self.marks.as_ref().is_none_or(|marks| {
-            marks
-                .each
-                .iter()
-                .zip(&marks.kept)
-                .any(|(mark, kept)| mark.is_none() || *kept)
-        })
+        self.applies > 0
     }
 
     /// Whether Apply applies it: something kept, and no step kept that
     /// cannot be done as it is.
     fn applicable(&self) -> bool {
-        self.keeps_any()
-            && self
-                .conflicts
-                .iter()
-                .all(|&line| !self.kept(self.origin(line)))
+        self.keeps_any() && self.conflicts_applied == 0
     }
 
-    /// Which steps asked Apply applies, where the user left some out; `None`
-    /// where it applies them all.
-    fn kept_steps(&self) -> Option<Vec<bool>> {
+    /// Whether Apply leaves a step out: shown left out, or unchecked.
+    fn leaves_any(&self) -> bool {
+        !self.left.is_empty()
+            || self
+                .marks
+                .as_ref()
+                .is_some_and(|marks| marks.kept_count < marks.marked)
+    }
+
+    /// Why Apply leaves out the step asked `step`, and whether the user
+    /// did (`Plan::leaving_out`); `None` for one it applies.
+    fn left_out(&self, step: usize) -> Option<(Words, bool)> {
+        if let Some(why) = self.left.get(&step) {
+            return Some((why.clone(), false));
+        }
+        (!self.kept(step)).then(|| (skwir_core::op::left_by_user(), true))
+    }
+
+    /// How many marked steps are kept, of how many have a box.
+    fn marked_kept(&self) -> Option<(usize, usize)> {
         self.marks
             .as_ref()
-            .filter(|marks| marks.kept.iter().any(|kept| !kept))
-            .map(|marks| marks.kept.clone())
+            .map(|marks| (marks.kept_count, marks.marked))
     }
 
-    /// How many marked steps are kept, of how many.
-    fn marked_kept(&self) -> Option<(usize, usize)> {
-        let marks = self.marks.as_ref()?;
-        let marked = marks.each.iter().filter(|mark| mark.is_some()).count();
-        let kept = marks
-            .each
-            .iter()
-            .zip(&marks.kept)
-            .filter(|(mark, kept)| mark.is_some() && **kept)
-            .count();
-        Some((kept, marked))
-    }
-
-    /// Keep or leave out the step line `line` comes from, where it is
-    /// marked; whether it was.
-    fn toggle(&mut self, line: usize) -> bool {
-        let step = self.origin(line);
-        let marked = self.mark(line).is_some();
-        match self
-            .marks
-            .as_mut()
-            .and_then(|marks| marks.kept.get_mut(step))
-        {
-            Some(kept) if marked => {
-                *kept = !*kept;
-                true
-            }
-            _ => false,
+    /// The step asked `step` kept or left out by the user: counted.
+    fn set_kept(&mut self, step: usize, kept: bool) {
+        let conflicts = self.conflicting.contains(&step);
+        let Some(marks) = self.marks.as_mut() else {
+            return;
+        };
+        let Some(was) = marks.kept.get_mut(step) else {
+            return;
+        };
+        if *was == kept {
+            return;
         }
+        *was = kept;
+        if kept {
+            marks.kept_count += 1;
+            self.applies += 1;
+            self.conflicts_applied += usize::from(conflicts);
+        } else {
+            marks.kept_count -= 1;
+            self.applies -= 1;
+            self.conflicts_applied -= usize::from(conflicts);
+        }
+    }
+
+    /// Keep or leave out the step line `line` comes from, where it has a
+    /// box; whether it had.
+    fn toggle(&mut self, line: usize) -> bool {
+        if !self.boxed(line) {
+            return false;
+        }
+        let step = self.origin(line);
+        self.set_kept(step, !self.kept(step));
+        true
     }
 
     /// Leave out every marked step under the plan's threshold: "Leave out
     /// the unsure". How many it left out.
     fn leave_out_unsure(&mut self) -> usize {
-        let Some(marks) = self.marks.as_mut() else {
+        let Some(marks) = &self.marks else {
             return 0;
         };
-        let mut left = 0;
-        for (mark, kept) in marks.each.iter().zip(marks.kept.iter_mut()) {
-            if let Some(mark) = mark
-                && mark.is_unsure(marks.threshold)
-                && *kept
-            {
-                *kept = false;
-                left += 1;
-            }
+        let unsure: Vec<usize> = marks
+            .each
+            .iter()
+            .zip(&marks.kept)
+            .enumerate()
+            .filter(|(step, (mark, kept))| {
+                **kept
+                    && !self.left.contains_key(step)
+                    && mark
+                        .as_ref()
+                        .is_some_and(|mark| mark.is_unsure(marks.threshold))
+            })
+            .map(|(step, _)| step)
+            .collect();
+        for &step in &unsure {
+            self.set_kept(step, false);
         }
-        left
+        unsure.len()
     }
 }
 
@@ -410,7 +478,7 @@ impl Shell {
                 "review-diff",
                 move || {
                     let marks = Marks::of(&dry);
-                    Checked::of(dry.reviewed(&companions), marks)
+                    Checked::of(dry.reviewed(&companions), marks, dry.steps.len())
                 },
                 move |this, done, _, cx| {
                     let waiting = this.reviews.iter_mut().find_map(|r| match r {
@@ -601,11 +669,12 @@ impl Shell {
         match self.reviews.front().map(Review::applicable) {
             Some(Some(true)) => match self.take_review() {
                 // Checked again when its turn comes: all or nothing. The
-                // steps the user left out are not in it (ADR-095, 3): what
+                // steps the user left out are not in it (ADR-095, 3), nor
+                // those it showed left out, whatever they read now: what
                 // is kept applies as one plan, one undo entry.
                 Some(Review::Plan { plan, diff }) => {
-                    let plan = match diff.as_deref().and_then(Checked::kept_steps) {
-                        Some(kept) => plan.keeping(&kept),
+                    let plan = match diff.as_deref().filter(|checked| checked.leaves_any()) {
+                        Some(checked) => plan.leaving_out(|step| checked.left_out(step)),
                         None => plan,
                     };
                     // Asked here: what it does goes to this window.
@@ -651,16 +720,29 @@ impl Shell {
                 Some(Review::Question(_) | Review::Clashes(_)) | None => {}
             },
             Some(Some(false)) => {
-                let nothing = matches!(
-                    self.reviews.front(),
-                    Some(Review::Plan { diff: Some(checked), .. }) if !checked.keeps_any()
-                );
-                let said = if nothing {
+                let nothing = match self.reviews.front() {
+                    Some(Review::Plan {
+                        diff: Some(checked),
+                        ..
+                    }) if !checked.keeps_any() => {
+                        Some(checked.marked_kept().is_some_and(|(_, boxes)| boxes > 0))
+                    }
+                    _ => None,
+                };
+                let said = if nothing == Some(true) {
                     words!(
                         review_nothing_kept =
                             "Every step is left out: check one to apply, or discard the plan",
                         note = "Said when Apply is pressed in a plan's review where the user \
                                 left out (unchecked) every step."
+                    )
+                } else if nothing == Some(false) {
+                    words!(
+                        review_all_left_out = "Every step is left out, as what it acts on \
+                                               changed since the plan was made: discard the plan",
+                        note = "Said when Apply is pressed in a plan's review where every step \
+                                is left out, as the files they act on changed (or cannot be read) \
+                                since the plan was made."
                     )
                 } else {
                     words!(
@@ -758,6 +840,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             // Marked (ADR-095, 3): how many of its marked steps are kept.
             let kept = diff.as_deref().and_then(Checked::marked_kept);
             let nothing_kept = diff.as_ref().is_some_and(|d| !d.keeps_any());
+            let marked = kept.is_some_and(|(_, boxes)| boxes > 0);
             // The names taken, asked about as it is applied: its lines say
             // what the defaults would do.
             let asked = diff.as_ref().map_or(0, |d| d.asked);
@@ -864,11 +947,18 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                         review_apply_hint = "Enter applies (undoable), Escape discards",
                         note = "The keys of a plan proposed for review."
                     ),
-                    Some(false) if nothing_kept => words!(
+                    Some(false) if nothing_kept && marked => words!(
                         review_nothing_kept_hint = "Nothing is kept to apply: Space keeps a step, \
                                                     Escape discards",
                         note = "Where the keys of a proposed plan are said, when the user left \
                                 out (unchecked) every step."
+                    ),
+                    Some(false) if nothing_kept => words!(
+                        review_all_left_out_hint = "Every step is left out, as what it acts on \
+                                                    changed: Escape discards",
+                        note = "Where the keys of a proposed plan are said, when every step is \
+                                left out as the files they act on changed (or cannot be read) \
+                                since the plan was made."
                     ),
                     Some(false) => words!(
                         review_cannot_apply = "Cannot apply: fix the conflicts first",
@@ -1237,6 +1327,8 @@ fn marked_rows(
             let (text, status, kind) = line(change, status, folder);
             let mark = checked.mark(i);
             let kept = checked.kept(checked.origin(i));
+            // A step shown left out has no box: Apply leaves it out.
+            let boxed = checked.boxed(i);
             let cursor = marks.cursor == i;
             let unsure = mark.is_some_and(|mark| mark.is_unsure(marks.threshold));
             let color = match kind {
@@ -1279,12 +1371,12 @@ fn marked_rows(
             let (text, status) = (text.say(), status.say());
             let row = div()
                 .id(("step-row", i))
-                .role(if mark.is_some() {
+                .role(if boxed {
                     gpui::Role::CheckBox
                 } else {
                     gpui::Role::ListItem
                 })
-                .when(mark.is_some(), |d| {
+                .when(boxed, |d| {
                     d.aria_toggled(if kept {
                         gpui::Toggled::True
                     } else {
@@ -1310,16 +1402,17 @@ fn marked_rows(
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .when(focused && cursor, |d| d.border_color(theme.accent))
-                .when(mark.is_some(), |d| {
+                .when(boxed, |d| {
                     d.cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.review_press(i, window, cx);
                         }))
                 })
-                .child(match mark {
-                    Some(_) => controls::check_box(kept, &theme),
+                .child(if boxed {
+                    controls::check_box(kept, &theme)
+                } else {
                     // As wide as a check box: the lines stand in one column.
-                    None => div().flex_none().size(gpui::px(16.)),
+                    div().flex_none().size(gpui::px(16.))
                 });
             let words = div()
                 .flex_1()
@@ -1456,21 +1549,79 @@ mod tests {
             kept: vec![true; 4],
             threshold: 0.5,
             cursor: 0,
+            marked: 0,
+            kept_count: 0,
         };
-        let mut checked = Checked::of(reviewed(steps), Some(marks));
+        let mut checked = Checked::of(reviewed(steps), Some(marks), 4);
+        let left = |checked: &Checked| -> Vec<Option<bool>> {
+            (0..4)
+                .map(|step| checked.left_out(step).map(|(_, by_user)| by_user))
+                .collect()
+        };
         assert!(!checked.applicable(), "a conflict kept holds Apply back");
         assert_eq!(checked.marked_kept(), Some((3, 3)));
-        assert_eq!(checked.kept_steps(), None, "all kept: the plan as it is");
+        assert!(!checked.leaves_any(), "all kept: the plan as it is");
         assert_eq!(checked.leave_out_unsure(), 2);
         assert_eq!(checked.leave_out_unsure(), 0, "none left to leave out");
         assert!(checked.applicable(), "its conflict left out");
-        assert_eq!(checked.kept_steps(), Some(vec![true, false, true, false]));
+        assert_eq!(left(&checked), [None, Some(true), None, Some(true)]);
         assert!(!checked.toggle(2), "a step not marked is always kept");
         assert!(checked.toggle(0));
         assert_eq!(checked.marked_kept(), Some((0, 3)));
         assert!(checked.keeps_any(), "the step not marked");
         assert!(checked.toggle(3));
-        assert_eq!(checked.kept_steps(), Some(vec![false, false, true, true]));
+        assert_eq!(left(&checked), [Some(true), Some(true), None, None]);
+        assert!(checked.toggle(1));
+        assert!(!checked.applicable(), "its conflict kept again");
+    }
+
+    /// A step the review shows left out (what it acts on changed since the
+    /// plan was made) has no box, is not counted, and Apply leaves it out
+    /// whatever it reads then (review R2A-2); with every step so, nothing
+    /// is applied.
+    #[test]
+    fn a_step_shown_left_out_is_left_out_by_apply() {
+        let pending = StepStatus::Pending { reversible: true };
+        let at = |name: &str| PathBuf::from(format!("/data/“{name}”"));
+        let changed = Words::as_written("“b” changed since the plan was made");
+        let steps = vec![
+            (Change::Trash { path: at("a") }, pending.clone()),
+            (
+                Change::Trash { path: at("b") },
+                StepStatus::LeftOut {
+                    reason: changed.clone(),
+                },
+            ),
+            (Change::Trash { path: at("c") }, pending),
+        ];
+        let why = || Words::as_written("why");
+        let marks = Marks {
+            each: vec![Some(StepMark::new(0.9, why())); 3],
+            kept: vec![true; 3],
+            threshold: 0.5,
+            cursor: 0,
+            marked: 0,
+            kept_count: 0,
+        };
+        let mut checked = Checked::of(reviewed(steps.clone()), Some(marks), 3);
+        assert_eq!(checked.marked_kept(), Some((2, 2)), "no box for it");
+        assert!(!checked.boxed(1));
+        assert!(!checked.toggle(1), "it cannot be checked again");
+        assert!(checked.leaves_any());
+        assert_eq!(checked.left_out(1), Some((changed.clone(), false)));
+        assert_eq!(checked.left_out(0), None);
+        assert!(checked.applicable());
+        // A plan without marks leaves it out too.
+        let checked = Checked::of(reviewed(steps), None, 3);
+        assert!(checked.leaves_any() && checked.applicable());
+        assert_eq!(checked.left_out(1), Some((changed.clone(), false)));
+        // Every step so: nothing to apply.
+        let all = vec![(
+            Change::Trash { path: at("b") },
+            StepStatus::LeftOut { reason: changed },
+        )];
+        let checked = Checked::of(reviewed(all), None, 1);
+        assert!(!checked.keeps_any() && !checked.applicable());
     }
 
     /// The lines leave out the folder the steps share, which is said once;
@@ -1530,7 +1681,8 @@ mod tests {
         assert_eq!(shared_folder(&apart), None);
         assert_eq!(shared_folder(&[]), None);
         // The dry run says it as the address writes it.
-        let checked = Checked::of(reviewed(steps), None);
+        let count = steps.len();
+        let checked = Checked::of(reviewed(steps), None, count);
         let (folder, said) = checked.folder.clone().unwrap();
         assert_eq!(folder, at(""));
         assert_eq!(said, skwir_core::os_path::from_home(&at("")));
@@ -1551,7 +1703,8 @@ mod tests {
             (Change::Delete { path: at("/x.txt") }, pending.clone()),
             (Change::Delete { path: at("/y.txt") }, pending),
         ];
-        let checked = Checked::of(reviewed(steps), None);
+        let count = steps.len();
+        let checked = Checked::of(reviewed(steps), None, count);
         let within = checked.within().expect("a folder shared");
         for said in [within.say_plain(), within.english(), within.say()] {
             assert!(said.contains("a⟨RLO⟩gpj.exe"), "{said:?}");
