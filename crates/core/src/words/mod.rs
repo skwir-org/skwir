@@ -959,12 +959,47 @@ impl Words {
 /// `pt-BR`, ADR-139, 13) takes the reader's plurals (Portugal's 0 is
 /// plural), quotes and casing, only its text the other catalog's; and a
 /// reader of `fr-CA` reads `fr`'s words as Canada's French.
+///
+/// Asked of every message said, many a frame, and each answer reads two
+/// tags as CLDR does (`same_writing`): kept on each thread for a catalog
+/// and the languages asked, while what is said stays as it was
+/// (`revision`, which a change of the reader's languages moves). A window
+/// reads a few catalogs in one list of languages: looked through rather
+/// than hashed, and a list grown past a few forgotten.
 fn reader_of(found: String, languages: &[String]) -> String {
+    /// More than a window asks: what another list of languages asked
+    /// (a test's, an agent's English) is forgotten past it.
+    const MOST: usize = 32;
+    type Kept = (u64, Vec<(String, Vec<String>, String)>);
+    thread_local! {
+        static READERS: std::cell::RefCell<Kept> =
+            const { std::cell::RefCell::new((u64::MAX, Vec::new())) };
+    }
+    let now = revision();
+    READERS.with_borrow_mut(|(at, kept)| {
+        if *at != now || kept.len() >= MOST {
+            kept.clear();
+            *at = now;
+        }
+        if let Some((_, _, reader)) = kept
+            .iter()
+            .find(|(tag, asked, _)| *tag == found && asked.as_slice() == languages)
+        {
+            return reader.clone();
+        }
+        let reader = reader_among(&found, languages).unwrap_or_else(|| found.clone());
+        kept.push((found, languages.to_vec(), reader.clone()));
+        reader
+    })
+}
+
+/// [`reader_of`], worked out: the first of `languages` written as `found`
+/// is.
+fn reader_among(found: &str, languages: &[String]) -> Option<String> {
     languages
         .iter()
-        .find(|reader| crate::locale::same_writing(reader, &found))
+        .find(|reader| crate::locale::same_writing(reader, found))
         .cloned()
-        .unwrap_or(found)
 }
 
 /// The languages and the formats words are said in for the window (no name

@@ -220,6 +220,25 @@ fn a_name_is_quoted_as_its_language_quotes_and_its_controls_shown() {
     assert_eq!(quoted("zh-Hant"), "“a.txt”");
 }
 
+/// The language a catalog's message is said in is kept for the languages
+/// asked: another list of languages asks again, never reads what the
+/// first was answered.
+#[test]
+fn the_reader_of_a_catalog_is_kept_by_the_languages_asked() {
+    let reader =
+        |found: &str, languages: &[&str]| super::reader_of(found.into(), &langs(languages));
+    assert_eq!(reader("pt-BR", &["pt-PT", "en"]), "pt-PT");
+    assert_eq!(reader("pt-BR", &["pt-PT", "en"]), "pt-PT", "kept");
+    assert_eq!(reader("pt-BR", &["de", "pt-BR"]), "pt-BR");
+    assert_eq!(
+        reader("pt-BR", &["de"]),
+        "pt-BR",
+        "none written so: its own"
+    );
+    assert_eq!(reader("fr", &["fr-CA", "en"]), "fr-CA");
+    assert_eq!(reader("pt-BR", &["pt-PT", "en"]), "pt-PT");
+}
+
 /// A message a regional catalog leaves to another of its language
 /// (`pt-PT` over `pt-BR`, ADR-139, 13) is said in the reader's language:
 /// its plurals and its names' quotes are Portugal's, only its words
