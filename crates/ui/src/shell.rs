@@ -4601,6 +4601,8 @@ impl Shell {
                 self.clashes_choose(delta, cx);
             }
             "review_cancel" => self.review_cancel(cx),
+            "review_toggle" => self.review_toggle(cx),
+            "review_unsure" => self.review_unsure(cx),
             "usage_refresh" => self.refresh_usage(cx),
             "usage_mode" => {
                 if let Some(mode) = args

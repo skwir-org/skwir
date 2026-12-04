@@ -1913,6 +1913,16 @@ commands_review_choose = Next choice
 
 commands_review_choose_description = In the names a copy, a move or a link found taken: the next choice of the row the keyboard is on, or the previous with a negative delta
 
+# A window command's title: in a plan's review whose steps say how sure their maker is, check or uncheck the step the keyboard is on.
+commands_review_toggle = Keep or leave out the step
+
+commands_review_toggle_description = In a plan's review whose steps carry marks: keep or leave out the step the keyboard is on; Apply applies the steps kept
+
+# A window command's title: in a plan's review whose steps say how sure their maker is, uncheck every step under the plan's threshold.
+commands_review_unsure = Leave out the unsure
+
+commands_review_unsure_description = In a plan's review whose steps carry marks: leave out every step its maker is less sure of than the plan's threshold
+
 commands_search = Search…
 
 # A window command's title: a pill is a term of a search, drawn in the address field.
@@ -6458,14 +6468,44 @@ review_discarded = Discarded proposal: { $title }
 
 review_has_conflicts = This proposal has conflicts; discard it or fix them
 
+# Beside the title of a proposed plan whose steps the user may leave out (each has a checkbox): how many are kept (checked) of how many.
+review_kept = { $count ->
+        [one] { $kept } of { $count } step kept
+       *[other] { $kept } of { $count } steps kept
+    }
+
+# Beside the title of a proposed plan whose steps the user may leave out (each has a checkbox): how many are kept (checked) of how many, then how many other proposals and questions wait after it.
+review_kept_and_waiting = { $count ->
+        [one] { $kept } of { $count } step kept
+       *[other] { $kept } of { $count } steps kept
+    } · { $waiting } more waiting
+
+# A button of a plan's review whose steps say how sure their maker is: uncheck every step under the plan's threshold of confidence.
+review_leave_out_unsure = Leave out the unsure
+
+# Beside a bar under a proposed plan's step: how sure its maker is of it, in percent (80%).
+review_mark_percent = { $percent }%
+
+# The keys of a plan proposed for review whose steps the user may leave out (each has a checkbox).
+review_marked_hint = Space keeps or leaves out a step, Enter applies what is kept (undoable), Escape discards
+
 # Under a plan proposed for review: names it finds taken where it puts items, which the user is asked about as it is applied; its steps are listed as if both were kept.
 review_names_taken = { $count ->
         [one] { $count } name already taken: you choose what becomes of it as it is applied (shown here as both kept, folders merged).
        *[other] { $count } names already taken: you choose what becomes of them as it is applied (shown here as both kept, folders merged).
     }
 
+# Said when Leave out the unsure is pressed in a plan's review and every step it would leave out is left out already, or none is unsure.
+review_none_unsure = No step kept is unsure
+
 # A proposed plan's own note (what it leaves out), then that names are taken where it puts items.
 review_note_then_names_taken = { $said } { $asked }
+
+# Said when Apply is pressed in a plan's review where the user left out (unchecked) every step.
+review_nothing_kept = Every step is left out: check one to apply, or discard the plan
+
+# Where the keys of a proposed plan are said, when the user left out (unchecked) every step.
+review_nothing_kept_hint = Nothing is kept to apply: Space keeps a step, Escape discards
 
 # The title of a plan proposed for review; title: the plan's title (rename 3 items).
 review_proposed = Proposed: { $title }
@@ -6503,6 +6543,9 @@ review_step_left_out = left out
 # A step of a plan under review that will be left out as it applies, since what it acts on changed since the plan was made: the step (trash a.txt), then why (“a.txt” changed since the plan was made).
 review_step_left_out_line = { $change } — { $reason }
 
+# What a screen reader says after a proposed plan's step whose maker says how sure it is: why (a whole sentence of its own), then how sure, in percent (80% sure).
+review_step_mark_said = { $reason } ({ $percent }% sure)
+
 # Beside a step of a plan under review: it is still to be done, and can be undone.
 review_step_pending = pending
 
@@ -6523,6 +6566,12 @@ review_steps_and_waiting = { $count ->
         [one] { $count } step
        *[other] { $count } steps
     } · { $waiting } more waiting
+
+# What a screen reader calls the list of a plan's steps the user may leave out (each a checkbox): how many are kept of how many.
+review_steps_group = { $count ->
+        [one] Steps, { $kept } of { $count } kept
+       *[other] Steps, { $kept } of { $count } kept
+    }
 
 # Beside a question's title: how many other proposals and questions wait after it.
 review_waiting = { $waiting } more waiting

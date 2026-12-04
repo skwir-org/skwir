@@ -128,7 +128,7 @@ impl Shell {
         {
             walks.push(Walk {
                 home: Some(review.focus.clone()),
-                stops: vec![review.cancel.clone(), review.apply.clone()],
+                stops: self.review_stops(),
             });
         }
         if let Some(confirm) = &self.confirm {

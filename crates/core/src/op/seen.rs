@@ -159,6 +159,12 @@ impl AsSeen {
     pub fn step(&self) -> &dyn Operation {
         self.step.as_ref()
     }
+
+    /// The same, marked `mark` (ADR-095, 3): how sure its maker is of it,
+    /// and why.
+    pub fn marked(self, mark: super::StepMark) -> super::Marked {
+        super::Marked::boxed(Box::new(self), mark)
+    }
 }
 
 impl Operation for AsSeen {
@@ -221,6 +227,9 @@ impl Operation for AsSeen {
     }
     fn seen(&self) -> Option<&Seen> {
         Some(&self.seen)
+    }
+    fn mark(&self) -> Option<&super::StepMark> {
+        self.step.mark()
     }
 }
 

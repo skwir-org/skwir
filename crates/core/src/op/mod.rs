@@ -15,6 +15,7 @@ mod entry_ref;
 mod executor;
 mod listed;
 pub mod made;
+mod mark;
 mod order;
 mod pace;
 #[cfg(target_os = "linux")]
@@ -63,6 +64,7 @@ pub use executor::{
     Waiting, WaitsFor, counts_as_action,
 };
 pub use made::{MadeItem, MadeTree, Placing};
+pub use mark::{Marked, StepMark};
 pub use order::{RenameOrderError, RenameRequest, order_renames};
 pub use seen::{AsSeen, Look, Seen};
 pub use staging::Staging;
@@ -1002,6 +1004,12 @@ pub trait Operation: Send + Sync + fmt::Debug {
     fn seen(&self) -> Option<&Seen> {
         None
     }
+    /// How sure its maker is of it, and why ([`StepMark`], ADR-095, 3):
+    /// the review shows it with a bar and a checkbox. `None` for a step
+    /// that is no guess.
+    fn mark(&self) -> Option<&StepMark> {
+        None
+    }
 }
 
 /// `steps` as each says it is once what it reads is read
@@ -1335,7 +1343,15 @@ pub struct Plan {
     /// trash (a network folder's) is not one: it asks whatever the
     /// setting, since its user asked for the trash.
     pub asked_for_good: bool,
+    /// The confidence under which a marked step is unsure ([`StepMark`]):
+    /// what the review's "Leave out the unsure" unchecks. `None` for
+    /// [`UNSURE_BELOW`].
+    pub threshold: Option<f32>,
 }
+
+/// The confidence under which a marked step is unsure, unless its plan
+/// says otherwise (`Plan::threshold`).
+pub const UNSURE_BELOW: f32 = 0.5;
 
 /// A folder as a title names it (ADR-135): by its name, "/" by itself.
 /// Its whole path is said where its action is pointed at
@@ -1540,7 +1556,45 @@ impl Plan {
             undoes: None,
             asks_review: false,
             asked_for_good: false,
+            threshold: None,
         }
+    }
+
+    /// The same plan, its marked steps under `threshold` unsure
+    /// ([`Plan::threshold`]).
+    #[must_use]
+    pub fn with_threshold(mut self, threshold: f32) -> Self {
+        self.threshold = Some(threshold);
+        self
+    }
+
+    /// The confidence under which its marked steps are unsure.
+    pub fn unsure_below(&self) -> f32 {
+        self.threshold.unwrap_or(UNSURE_BELOW)
+    }
+
+    /// Whether a step of it carries a mark: its review shows checkboxes.
+    pub fn is_marked(&self) -> bool {
+        self.steps.iter().any(|step| step.mark().is_some())
+    }
+
+    /// The same plan, its steps those `kept` says (by their index; a step
+    /// past its end is kept): what the review applies once the user left
+    /// some out (ADR-095, 3), one plan, one undo entry, its id the one
+    /// proposed (`Executor::observe_plans`). What its items said of the
+    /// steps left out is let go of: each step is its own.
+    #[must_use]
+    pub fn keeping(mut self, kept: &[bool]) -> Self {
+        let mut at = 0;
+        let before = self.steps.len();
+        self.steps.retain(|_| {
+            at += 1;
+            kept.get(at - 1).copied().unwrap_or(true)
+        });
+        if self.steps.len() != before {
+            self.items = None;
+        }
+        self
     }
 
     /// The same plan, shown for review before it applies wherever it was
@@ -1597,6 +1651,13 @@ impl Plan {
     /// applies, left out where they changed since (`op::seen`).
     pub fn push_seen(&mut self, op: impl Operation + 'static, seen: Seen) -> &mut Self {
         self.steps.push(Box::new(AsSeen::new(op, seen)));
+        self
+    }
+
+    /// Add `op`, marked `mark` ([`Marked`], ADR-095, 3): its review shows
+    /// how sure its maker is and why, and lets it be left out.
+    pub fn push_marked(&mut self, op: impl Operation + 'static, mark: StepMark) -> &mut Self {
+        self.steps.push(Box::new(Marked::new(op, mark)));
         self
     }
 

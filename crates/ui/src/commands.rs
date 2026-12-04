@@ -2632,6 +2632,28 @@ pub fn declare_all(app: &App) {
         words!(commands_review_cancel = "Discard the plan"),
         words!(commands_review_cancel_description = "Discard the plan being reviewed"),
     );
+    none(
+        Topic::Window,
+        "ui.review_toggle",
+        words!(
+            commands_review_toggle = "Keep or leave out the step",
+            note = "A window command's title: in a plan's review whose steps say how sure their maker is, check or uncheck the step the keyboard is on."
+        ),
+        words!(
+            commands_review_toggle_description = "In a plan's review whose steps carry marks: keep or leave out the step the keyboard is on; Apply applies the steps kept"
+        ),
+    );
+    none(
+        Topic::Window,
+        "ui.review_unsure",
+        words!(
+            commands_review_unsure = "Leave out the unsure",
+            note = "A window command's title: in a plan's review whose steps say how sure their maker is, uncheck every step under the plan's threshold."
+        ),
+        words!(
+            commands_review_unsure_description = "In a plan's review whose steps carry marks: leave out every step its maker is less sure of than the plan's threshold"
+        ),
+    );
     declare::<Delta>(
         app,
         Topic::Window,

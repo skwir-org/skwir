@@ -29,6 +29,14 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   applied as asked, keeps nothing. A wrapper (`AsSeen`) is the step in
   every other way (its kind, its data, `as_any`): what reads a step by
   its type reads the one it holds.
+- **A step may carry a mark** (ADR-095, 3; `op::StepMark`, `op::Marked`,
+  `Plan::push_marked`): how sure its maker is (0 to 1) and why, in words.
+  Its review lets the user leave a marked step out ("Leave out the
+  unsure": under `Plan::threshold`), and Apply applies the steps kept
+  (`Plan::keeping`): the plan proposed, its id, one undo entry. A step
+  left out so is no failure: it is not applied, and not in the undo. A
+  wrapper forwards what another holds (`seen`, `mark`), so a step may be
+  both.
 - **A step is data.** One that reaches the app beyond what its data says
   (the previews a PDF is made with, the readers a copy is checked with)
   holds its plugin's `plugin::AppRef`, a field no part of its data

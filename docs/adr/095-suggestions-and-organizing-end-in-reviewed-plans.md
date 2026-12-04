@@ -8,9 +8,9 @@ date 2026-12-01: `suggest`, `organize` and `agent` are in the AI group
 (ADR-093 as amended), the cleaners in Power tools; the hashes are
 ADR-091's as amended; Narrow by is Quick filters (ADR-107). Point 7
 built on Linux the same night (the cleaners: duplicates, empty folders, stale
-downloads, plans that ask to be reviewed, `Plan::asks_review`); not
-built: `StepMark` and the review's checkboxes (point 3), similar
-pictures (no perceptual hash yet), points 1, 2, 4 to 6.
+downloads, plans that ask to be reviewed, `Plan::asks_review`). Point 3
+(`StepMark`, the review's checkboxes) built 2026-12-04 (Amendments). Not
+built: similar pictures (no perceptual hash yet), points 1, 2, 4 to 6.
 
 ## Context
 
@@ -122,3 +122,19 @@ seen of its files, not only the cleaners':
   no failure: the rest applies as one plan, one undo entry. The review
   shows such a step left out already (`StepStatus::LeftOut`).
 - A user's single action, applied as it is asked, keeps nothing.
+
+### 2026-12-04: marks built (point 3)
+
+`op::StepMark { confidence, reason }`, carried by a step through
+`op::Marked` (`Plan::push_marked`; `Operation::mark`), the reason a whole
+sentence of its maker's in `Words`. A plan says where unsure begins
+(`Plan::threshold`, `op::UNSURE_BELOW` = 0.5 unless it says). The review
+(`crates/ui/src/review.rs`) shows a marked plan's steps each with a check
+box, its line, and under it a bar, how many in a hundred and the reason;
+a step not marked has no box and is always kept. The arrows walk the
+steps, Space keeps or leaves one out, "Leave out the unsure" (Alt+U)
+unchecks those under the threshold, a conflict holds Apply back only while
+its step is kept, and Apply applies `Plan::keeping`: the plan proposed,
+its id, its kept steps, one undo entry. A step left out so is no failure,
+and nothing of it is undone. Each line of the review knows the step it
+comes from through unfolding and settling (`Plan::reviewed`'s `origins`).

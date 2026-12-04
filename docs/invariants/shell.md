@@ -2102,6 +2102,21 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   (a step on a folder is said from the one above), none at a drive's
   root. A `Change` said alone (`Display`, what agents read) keeps every
   path whole.
+- **A proposal whose steps carry marks** (ADR-095, 3; `review.rs`'s
+  `marked_rows`) shows each marked step with a check box, its line, and
+  under it how sure its maker is (a bar, the unsure in the warning's
+  color, how many in a hundred) and why, in Small; a step not marked has
+  no box, its line in the same column, and is always kept. The arrows
+  move the keys among the steps (the row in an accent's frame, kept in
+  sight), Space keeps or leaves out the one they are on, a press on a row
+  does the same, and "Leave out the unsure" (Alt+U, a button before
+  Discard) unchecks those under the plan's threshold; Tab walks the list,
+  that button, Discard and Apply. Above the list, how many are kept of
+  how many. A conflict holds Apply back only while its step is kept;
+  nothing kept, Apply says so. What applies is the plan proposed, its
+  kept steps (`Plan::keeping`), one undo entry. A step whose files changed
+  since the plan was made says "left out" in place, muted, and does not
+  hold Apply back (`op::seen`).
 
 ## Keys
 
