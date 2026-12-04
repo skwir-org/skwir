@@ -326,6 +326,12 @@ pub struct Harvest {
     /// run began (from, to, under the root), in order: the record follows
     /// them as the next run begins, so a file moved is not read again.
     moved: Mutex<HashMap<PathBuf, Vec<(PathBuf, PathBuf)>>>,
+    /// What Skwir's plans let go of from each root since its last run began
+    /// (trashed, deleted, moved out; under the root), which the indexes
+    /// forgot: the record no longer says it read them as the next run
+    /// begins, so what comes back the same (an Undo) is read again. Past
+    /// [`MOVES_KEPT`], `None`: every file of the root is read again.
+    forgot: Mutex<HashMap<PathBuf, Option<Vec<PathBuf>>>>,
     /// How long a run's check proves its root ([`Harvest::proves_for`]).
     proves_for: Mutex<Duration>,
     /// The roots of the scope, as last read back or run.
@@ -351,6 +357,7 @@ impl Harvest {
             asked: RwLock::default(),
             running: Mutex::new(()),
             moved: Mutex::default(),
+            forgot: Mutex::default(),
             proves_for: Mutex::new(PROVES_FOR),
             roots: RwLock::default(),
         }
@@ -482,6 +489,7 @@ impl Harvest {
         note_forgotten(slot, root);
         Record::remove(slot, root);
         self.moved.lock().remove(root);
+        self.forgot.lock().remove(root);
         for indexer in self.indexers.all() {
             indexer.forget(root, &[root.to_owned()]);
         }
@@ -535,6 +543,7 @@ impl Harvest {
                             for indexer in &indexers {
                                 indexer.forget(&a, std::slice::from_ref(from));
                             }
+                            self.forgotten_by_plan(&a, from);
                         }
                         _ => {}
                     }
@@ -544,6 +553,7 @@ impl Harvest {
                         for indexer in &indexers {
                             indexer.forget(&root, std::slice::from_ref(path));
                         }
+                        self.forgotten_by_plan(&root, path);
                     }
                 }
                 _ => {}
@@ -618,6 +628,22 @@ impl Harvest {
         true
     }
 
+    /// Note that the indexes forgot `path` under `root` for one of Skwir's
+    /// plans ([`Harvest::forgot`]).
+    fn forgotten_by_plan(&self, root: &Path, path: &Path) {
+        let Ok(rel) = path.strip_prefix(root) else {
+            return;
+        };
+        let mut forgot = self.forgot.lock();
+        let paths = forgot
+            .entry(root.to_owned())
+            .or_insert_with(|| Some(Vec::new()));
+        match paths {
+            Some(list) if list.len() < MOVES_KEPT => list.push(rel.to_owned()),
+            _ => *paths = None,
+        }
+    }
+
     fn set_status(&self, root: &Path, change: impl FnOnce(&mut Status)) {
         let mut status = self.status.write();
         let status = status
@@ -638,11 +664,23 @@ impl Harvest {
         // Asked before the record is read: a forget from now on is seen.
         let forgets = forgotten(run.slot, root);
         let moves = self.moved.lock().remove(root).unwrap_or_default();
+        let forgot = self.forgot.lock().remove(root);
         let mut record = Record::load(run.slot, root).unwrap_or_default();
         // Renamed by Skwir's plans since: what was read of each is its
         // still, where every index kept it.
         if indexers.iter().all(|i| i.follows_renames()) {
             follow_moves(&mut record, &moves);
+        }
+        // What the indexes forgot for a plan is not said read: what is
+        // there again (an Undo, the same file) is read again.
+        match forgot {
+            Some(Some(paths)) => forget_in_record(&mut record, &paths),
+            Some(None) => {
+                // Past what is kept: every file read again, walked.
+                record.files.clear();
+                record.mark = None;
+            }
+            None => {}
         }
         // Every file read again for every index where the indexes are not
         // those it was read for, or one no longer holds what it was handed.
@@ -1078,6 +1116,23 @@ fn follow_moves(record: &mut Record, moves: &[(PathBuf, PathBuf)]) {
     }
 }
 
+/// Take out of the record what it says of each of `paths` (under the
+/// root), a file or a folder and what was below it.
+fn forget_in_record(record: &mut Record, paths: &[PathBuf]) {
+    use std::ops::Bound;
+    for path in paths {
+        let under: Vec<PathBuf> = record
+            .files
+            .range::<Path, _>((Bound::Included(path.as_path()), Bound::Unbounded))
+            .take_while(|(rel, _)| rel.starts_with(path))
+            .map(|(rel, _)| rel.clone())
+            .collect();
+        for rel in under {
+            record.files.remove(&rel);
+        }
+    }
+}
+
 /// What names `root` in the cache, for its record and its indexes: its
 /// folder as its file is kept (`FileId::kept_as`), so a root moved keeps
 /// them (`docs/invariants/indexes.md`, "Formats"). `None` where it cannot
@@ -1419,7 +1474,12 @@ fn follow(
     use crate::names::Since;
     let (index, opened) = names.follow(root, kept.map(|m| m.by.as_str()), cancel)?;
     let mut session = opened.session;
+    // A barrier first: what the index heard and has not applied yet is in
+    // the journal asked after it. One that fails, and the root is walked.
     if let Some(mark) = kept.filter(|m| m.by == index.id())
+        && session
+            .sync()
+            .is_some_and(|coverage| coverage.names.proves())
         && let Some(Since::Journal(journal)) = session.changes(Some(mark))
     {
         let next = journal.mark.clone();
@@ -1534,6 +1594,9 @@ fn walk_journal(
     let rel_of = |path: &Path| path.strip_prefix(root).ok().map(Path::to_path_buf);
     let mut walked = Walked::default();
     let mut holes: Vec<Hole> = record.holes.clone();
+    // The folders asked whether they are hidden, each once (a dot, or on
+    // Windows the mark a listing tells).
+    let mut marked = HashMap::new();
     let mut gone: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
     // What the record holds at or below `folder`, let go of, and the holes
     // there: what it holds is read anew, or nothing of it.
@@ -1562,7 +1625,7 @@ fn walk_journal(
             return Some(walked);
         }
         if !folder.starts_with(root)
-            || (!scope.hidden && hidden_below(root, &folder))
+            || (!scope.hidden && crate::fs::hidden::within(&folder, root, &mut marked))
             || below.package_above(&folder).is_some()
             || (folder != root && below.is_package(&folder))
             || holes
@@ -1745,15 +1808,6 @@ fn walk_journal(
     walked.gone = Some(gone.into_iter().collect());
     walked.holes = holes;
     Some(walked)
-}
-
-/// Whether `path`, below `root`, is in or is a hidden folder: a name
-/// beginning with a dot on the way.
-fn hidden_below(root: &Path, path: &Path) -> bool {
-    path.strip_prefix(root).is_ok_and(|rest| {
-        rest.components()
-            .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
-    })
 }
 
 /// Why a folder could not be listed.
@@ -2734,6 +2788,40 @@ mod tests {
     }
 
     #[test]
+    fn a_file_trashed_then_put_back_the_same_is_read_again() {
+        use crate::op::Change;
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        let notes = f.root.join(NOTES);
+        let away = f.root.parent().unwrap().join("trash-stand-in");
+        std::fs::create_dir(&away).unwrap();
+        // Trashed (a rename keeps its time), then put back by Undo.
+        std::fs::rename(&notes, away.join("notes")).unwrap();
+        h.observe(&[Change::Trash {
+            path: notes.clone(),
+        }]);
+        assert!(!kept.texts.lock().contains_key(&notes));
+        std::fs::rename(away.join("notes"), &notes).unwrap();
+        h.observe(&[Change::Restore {
+            path: notes.clone(),
+        }]);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock()[&notes], "a summer note");
+        // A folder moved out and back alike.
+        let sub = f.root.join("sub");
+        std::fs::rename(&sub, away.join("sub")).unwrap();
+        h.observe(&[Change::Move {
+            from: sub.clone(),
+            to: away.join("sub"),
+        }]);
+        std::fs::rename(away.join("sub"), &sub).unwrap();
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock()[&sub.join("deeper/plan.md")], "the plan");
+    }
+
+    #[test]
     fn a_file_or_folder_renamed_by_a_plan_is_not_read_again() {
         use crate::op::Change;
         let f = fixture();
@@ -2892,14 +2980,26 @@ mod tests {
     struct Following {
         answers: Arc<Mutex<Vec<crate::names::Since>>>,
         asked: Arc<Mutex<Vec<Option<String>>>>,
+        /// Whether its barrier holds (`Session::sync`).
+        syncs: Arc<std::sync::atomic::AtomicBool>,
     }
     struct Session(
         Arc<Mutex<Vec<crate::names::Since>>>,
         Arc<Mutex<Vec<Option<String>>>>,
+        Arc<std::sync::atomic::AtomicBool>,
     );
     impl crate::names::Session for Session {
         fn sync(&mut self) -> Option<crate::coverage::Coverage> {
-            None
+            let live = Proof::Live {
+                since: SystemTime::now(),
+            };
+            self.2
+                .load(Ordering::SeqCst)
+                .then(|| crate::coverage::Coverage {
+                    names: live,
+                    attrs: live,
+                    holes: Vec::new(),
+                })
         }
         fn query(
             &mut self,
@@ -2930,7 +3030,11 @@ mod tests {
         fn follow(&self, _: &Path, _: &CancelToken) -> Option<crate::names::Opened> {
             Some(crate::names::Opened {
                 coverage: crate::coverage::Coverage::as_of(None),
-                session: Box::new(Session(Arc::clone(&self.answers), Arc::clone(&self.asked))),
+                session: Box::new(Session(
+                    Arc::clone(&self.answers),
+                    Arc::clone(&self.asked),
+                    Arc::clone(&self.syncs),
+                )),
             })
         }
     }
@@ -2942,12 +3046,14 @@ mod tests {
         let real = crate::os_path::canonical(&f.root).unwrap();
         let answers = Arc::new(Mutex::new(Vec::new()));
         let asked = Arc::new(Mutex::new(Vec::new()));
+        let syncs = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let names = crate::names::NameIndexes::gated(Arc::default());
         names.register(
             "test",
             Arc::new(Following {
                 answers: Arc::clone(&answers),
                 asked: Arc::clone(&asked),
+                syncs: Arc::clone(&syncs),
             }),
         );
         let journal = |token: &str, complete: bool, changes: Vec<Change>| {
@@ -3043,6 +3149,19 @@ mod tests {
         ));
         assert!(go(&h).whole);
         assert_eq!(kept.texts.lock()[&f.root.join("sub/new.txt")], "new words");
+        // Its barrier failing: walked, what it did not tell read; no mark
+        // asked from.
+        syncs.store(false, Ordering::SeqCst);
+        std::fs::write(f.root.join("quiet/unsynced.txt"), "unsynced").unwrap();
+        answers.lock().push(journal("t3b", true, Vec::new()));
+        assert!(go(&h).whole);
+        assert!(
+            kept.texts
+                .lock()
+                .contains_key(&f.root.join("quiet/unsynced.txt"))
+        );
+        assert_eq!(asked.lock().last(), Some(&None));
+        syncs.store(true, Ordering::SeqCst);
         // A journal that is not every change: walked, what it did not tell
         // read at last; the next asks from the mark taken then.
         answers.lock().push(journal("t4", false, Vec::new()));
