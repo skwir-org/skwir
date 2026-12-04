@@ -216,7 +216,7 @@ open_with_programs_ask = 每次询问
 open_with_programs_description = 双击或按 Enter 对你可以运行的程序（编译好的程序、脚本、AppImage）所做的事。
 
 # draft
-open_with_programs_description_more = 只有按内容确实是程序的文件才算：标记为可执行的照片永远不会运行。打开时，脚本会显示在打开该类文件的应用程序中，而没有应用程序能打开的程序会提供运行它的选项。
+open_with_programs_description_more = 只有单独打开、且按名称和内容都确实是程序的文件才算：标记为可执行的照片，或以文档命名的程序，永远不会运行。打开时，脚本会显示在打开该类文件的应用程序中，而没有应用程序能打开的程序会提供运行它的选项。
 
 # draft
 open_with_programs_open = 打开它
@@ -243,7 +243,7 @@ open_with_run = 运行
 open_with_run_button = 运行
 
 # draft
-open_with_run_description = 在其所在文件夹中于后台运行所选的唯一程序（用户可以运行、且名称表明它是程序、脚本或 AppImage，或名称未说明类型的文件），或 `path` 指定的程序（用户可以运行、且名称或内容表明它是程序的文件）：它输出的内容不会保留
+open_with_run_description = 在其所在文件夹中于后台运行所选的唯一程序（用户可以运行、且名称表明它是程序、脚本或 AppImage，或名称未说明类型的文件），或 `path` 指定的程序（同上）：它输出的内容不会保留
 
 # draft
 open_with_run_ended = { $name } 运行失败：{ $why }

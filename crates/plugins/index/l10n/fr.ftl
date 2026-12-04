@@ -37,6 +37,12 @@ index_folder_checked = { $folder } · vérifié le { $when } : { $read ->
     }, { $unread } non
 
 # draft
+index_folder_full = { $folder } · n’apprend plus, l’index est plein : { $read ->
+        [one] { $read } fichier lu
+       *[other] { $read } fichiers lus
+    }, { $unread } non
+
+# draft
 index_folder_reading = { $folder } · lecture en cours, { $read ->
         [one] { $read } fichier lu
        *[other] { $read } fichiers lus

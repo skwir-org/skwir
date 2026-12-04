@@ -217,7 +217,7 @@ open_with_programs_ask = Demander à chaque fois
 open_with_programs_description = Ce que fait un double-clic ou Entrée sur un programme que vous pouvez exécuter : un programme compilé, un script, une AppImage.
 
 # draft
-open_with_programs_description_more = Seul compte un fichier qui est un programme par son contenu : une photo marquée comme exécutable ne s’exécute jamais. Ouvert, un script s’affiche dans l’application qui ouvre son type de fichier, et un programme que rien n’ouvre propose de l’exécuter.
+open_with_programs_description_more = Seul compte un fichier ouvert seul, qui est un programme par son nom et par son contenu : une photo marquée comme exécutable, ou un programme nommé comme un document, ne s’exécute jamais. Ouvert, un script s’affiche dans l’application qui ouvre son type de fichier, et un programme que rien n’ouvre propose de l’exécuter.
 
 # draft
 open_with_programs_open = L’ouvrir
@@ -244,7 +244,7 @@ open_with_run = Exécuter
 open_with_run_button = Exécuter
 
 # draft
-open_with_run_description = Exécuter le seul programme sélectionné (un fichier que l’utilisateur peut exécuter et dont le nom dit qu’il est un programme, un script, une AppImage, ou ne dit rien de lui), ou celui que nomme `path` (un fichier que l’utilisateur peut exécuter et dont le nom ou les octets disent qu’il en est un), dans son dossier, en arrière-plan : ce qu’il écrit ne va nulle part
+open_with_run_description = Exécuter le seul programme sélectionné (un fichier que l’utilisateur peut exécuter et dont le nom dit qu’il est un programme, un script, une AppImage, ou ne dit rien de lui), ou celui que nomme `path` (de même), dans son dossier, en arrière-plan : ce qu’il écrit ne va nulle part
 
 # draft
 open_with_run_ended = { $name } a échoué : { $why }

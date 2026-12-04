@@ -2329,6 +2329,18 @@ commands_review_choose = Choix suivant
 commands_review_choose_description = Parmi les noms qu’une copie, un déplacement ou un lien a trouvés déjà pris : le choix suivant de la ligne qui a le focus clavier, ou le précédent avec un delta négatif
 
 # draft
+commands_review_toggle = Garder ou laisser de côté l’étape
+
+# draft
+commands_review_toggle_description = Dans la revue d’un plan dont les étapes portent des marques : garder ou laisser de côté l’étape qui a le focus clavier ; Appliquer applique les étapes gardées
+
+# draft
+commands_review_unsure = Laisser de côté les étapes incertaines
+
+# draft
+commands_review_unsure_description = Dans la revue d’un plan dont les étapes portent des marques : laisser de côté chaque étape dont l’auteur est moins sûr que le seuil du plan
+
+# draft
 commands_search = Rechercher…
 
 # draft
@@ -7202,13 +7214,43 @@ review_discarded = Proposition écartée : { $title }
 review_has_conflicts = Cette proposition comporte des conflits ; écartez-la ou résolvez-les
 
 # draft
+review_kept = { $kept ->
+        [one] { $kept } étape gardée
+       *[other] { $kept } étapes gardées
+    } sur { $count }
+
+# draft
+review_kept_and_waiting = { $kept ->
+        [one] { $kept } étape gardée
+       *[other] { $kept } étapes gardées
+    } sur { $count } · encore { $waiting } en attente
+
+# draft
+review_leave_out_unsure = Laisser de côté les incertaines
+
+# draft
+review_mark_percent = { $percent } %
+
+# draft
+review_marked_hint = Espace garde ou laisse de côté une étape, Entrée applique ce qui est gardé (annulable), Échap écarte
+
+# draft
 review_names_taken = { $count ->
         [one] { $count } nom est déjà pris : vous choisirez ce qu’il devient pendant que le plan s’applique (montré ici comme si les deux étaient gardés, les dossiers fusionnés).
        *[other] { $count } noms sont déjà pris : vous choisirez ce qu’ils deviennent pendant que le plan s’applique (montrés ici comme si les deux étaient gardés, les dossiers fusionnés).
     }
 
 # draft
+review_none_unsure = Aucune étape gardée n’est incertaine
+
+# draft
 review_note_then_names_taken = { $said } { $asked }
+
+# draft
+review_nothing_kept = Toutes les étapes sont laissées de côté : cochez-en une pour appliquer, ou écartez le plan
+
+# draft
+review_nothing_kept_hint = Rien n’est gardé à appliquer : Espace garde une étape, Échap écarte
 
 # draft
 review_proposed = Proposition : { $title }
@@ -7241,6 +7283,15 @@ review_step_conflict = { $change } — { $reason }
 review_step_conflicts = conflit
 
 # draft
+review_step_left_out = laissée de côté
+
+# draft
+review_step_left_out_line = { $change } — { $reason }
+
+# draft
+review_step_mark_said = { $reason } (certitude : { $percent } %)
+
+# draft
 review_step_pending = à faire
 
 # draft
@@ -7260,6 +7311,12 @@ review_steps_and_waiting = { $count ->
         [one] { $count } étape
        *[other] { $count } étapes
     } · encore { $waiting } en attente
+
+# draft
+review_steps_group = Étapes, { $kept ->
+        [one] { $kept } gardée
+       *[other] { $kept } gardées
+    } sur { $count }
 
 # draft
 review_waiting = Encore { $waiting } en attente
@@ -8883,6 +8940,15 @@ status_sweep_selecting_keys = Sélection au passage du curseur · { $keys } pour
 
 # draft
 status_tally = { $what } : { $count }
+
+# draft
+status_unread = { $count ->
+        [one] { $count } fichier non lu
+       *[other] { $count } fichiers non lus
+    }
+
+# draft
+status_unread_tip = Les fichiers des dossiers indexés que l’index des contenus n’a pas pu lire, plus gros que sa taille maximale (Paramètres › Index) ou dont la lecture a échoué : cette recherche n’a pas regardé dedans
 
 # draft
 style_own = Polices de Skwir

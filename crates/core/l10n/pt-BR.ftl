@@ -1843,6 +1843,13 @@ op_left_after_removal = { $more ->
     }
 
 # draft
+op_left_out = { $count ->
+        [1] Etapa deixada de fora: { $reason }
+        [one] { $count } etapa deixada de fora: aquilo em que ela atua mudou desde que o plano foi feito
+       *[other] { $count } etapas deixadas de fora: aquilo em que elas atuam mudou desde que o plano foi feito
+    }
+
+# draft
 op_left_parked = { $name } ficou chamado { $parked }
 
 # draft
@@ -2051,6 +2058,9 @@ op_rename_taken = { $name } já está lá
 
 # draft
 op_renames_duplicate = vários itens passariam a se chamar { $path }
+
+# draft
+op_seen_changed = { $name } mudou desde que o plano foi feito
 
 # draft
 op_socket_not_copied = { $name } é um socket, que não pode ser copiado

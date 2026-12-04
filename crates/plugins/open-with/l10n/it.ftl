@@ -216,7 +216,7 @@ open_with_programs_ask = Chiedi ogni volta
 open_with_programs_description = Cosa fa un doppio clic o Invio su un programma che puoi eseguire: un programma compilato, uno script, una AppImage.
 
 # draft
-open_with_programs_description_more = Conta solo un file che è un programma per il suo contenuto: una foto contrassegnata come eseguibile non viene mai eseguita. Aperto, uno script si mostra nell’applicazione che apre il suo tipo di file, e un programma che nulla apre propone di eseguirlo.
+open_with_programs_description_more = Conta solo un file aperto da solo, che è un programma per nome e per contenuto: una foto contrassegnata come eseguibile, o un programma con il nome di un documento, non viene mai eseguito. Aperto, uno script si mostra nell’applicazione che apre il suo tipo di file, e un programma che nulla apre propone di eseguirlo.
 
 # draft
 open_with_programs_open = Aprilo
@@ -243,7 +243,7 @@ open_with_run = Esegui
 open_with_run_button = Esegui
 
 # draft
-open_with_run_description = Esegue l’unico programma selezionato (un file che l’utente può eseguire e il cui nome dice che è un programma, uno script, una AppImage, o non dice nulla), o quello che `path` nomina (un file che l’utente può eseguire e il cui nome o i cui byte dicono che è un programma), nella sua cartella, in background: ciò che scrive non va da nessuna parte
+open_with_run_description = Esegue l’unico programma selezionato (un file che l’utente può eseguire e il cui nome dice che è un programma, uno script, una AppImage, o non dice nulla), o quello che `path` nomina (allo stesso modo), nella sua cartella, in background: ciò che scrive non va da nessuna parte
 
 # draft
 open_with_run_ended = { $name } non è riuscito: { $why }

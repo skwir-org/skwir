@@ -1858,6 +1858,13 @@ op_left_after_removal = { $more ->
     }
 
 # draft
+op_left_out = { $count ->
+        [1] Étape laissée de côté : { $reason }
+        [one] { $count } étape laissée de côté : ce sur quoi elle agit a changé depuis que le plan a été établi
+       *[other] { $count } étapes laissées de côté : ce sur quoi elles agissent a changé depuis que le plan a été établi
+    }
+
+# draft
 op_left_parked = { $name } est resté sous le nom { $parked }
 
 # draft
@@ -2068,6 +2075,9 @@ op_rename_taken = { $name } est déjà là
 
 # draft
 op_renames_duplicate = plusieurs éléments seraient nommés { $path }
+
+# draft
+op_seen_changed = { $name } a changé depuis que le plan a été établi
 
 # draft
 op_socket_not_copied = { $name } est une socket, qui ne peut pas être copiée

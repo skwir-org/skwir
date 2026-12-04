@@ -592,6 +592,9 @@ open_terminal_never_ran = o terminal não rodou o comando
 open_with_package_failed = abrir com { $app }: { $error }
 
 # draft
+open_with_package_not_an_application = { $app } não é um aplicativo
+
+# draft
 open_with_package_not_yet = Abrir arquivos com um pacote de aplicativo ainda não está disponível em { $system }
 
 # draft

@@ -590,6 +590,9 @@ open_path_failed = ouvrir { $path } : { $error }
 open_with_package_failed = ouvrir avec { $app } : { $error }
 
 # draft
+open_with_package_not_an_application = { $app } n’est pas une application
+
+# draft
 open_with_package_not_yet = Ouvrir des fichiers avec un paquet d’application n’est pas encore disponible sous { $system }
 
 # draft

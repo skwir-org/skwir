@@ -43,6 +43,9 @@ control_reads_elsewhere = procurar um caminho que esta chamada lê faria o siste
 control_reads_private = um caminho que esta chamada lê é privado: o Skwir mantém-no longe dos agentes (Definições, Privacidade)
 
 # draft
+control_review_without_window = { $plan } é revisto na janela do Skwir antes de ser aplicado, e nenhuma janela está aberta: abra o skwir e peça de novo
+
+# draft
 control_tool_asks = { $description } (pergunta primeiro ao utilizador na janela do Skwir)
 
 # draft

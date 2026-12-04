@@ -226,6 +226,9 @@ open_not_web_or_mail = só as ligações da web e de e-mail se abrem daqui
 open_terminal_never_ran = o terminal não executou o comando
 
 # draft
+open_with_package_not_an_application = { $app } não é uma aplicação
+
+# draft
 open_with_package_not_yet = Abrir ficheiros com um pacote de aplicação ainda não está disponível em { $system }
 
 # draft

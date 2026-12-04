@@ -4,6 +4,9 @@
 cleaners_cancelled = 在完成前已停止
 
 # draft
+cleaners_duplicate_mark = 与 { $kept } 相同，保留的是后者
+
+# draft
 cleaners_duplicates = 查找要移到回收站的重复文件
 
 # draft
@@ -14,6 +17,9 @@ cleaners_duplicates_empty = 已略过 { $count } 个空文件：所有空文件�
 
 # draft
 cleaners_duplicates_kept = 每组副本中保留最先修改的那一份：{ $kept }。
+
+# draft
+cleaners_duplicates_no_hashes = 重复文件依据文件内容识别，而读取内容的“索引”插件已停用：请在“设置 › 插件”中启用它
 
 # draft
 cleaners_duplicates_none = { $root } 下没有重复文件
@@ -28,16 +34,28 @@ cleaners_duplicates_title = 将 { $count } 个重复副本移到回收站
 cleaners_duplicates_unread = 有 { $count } 个与其他文件大小相同的文件无法读取，已略过。
 
 # draft
+cleaners_duplicates_working = 在{ $folder }中查找重复文件
+
+# draft
 cleaners_empty_folders = 查找要移到回收站的空文件夹
 
 # draft
-cleaners_empty_folders_description = 将某个文件夹下完全为空（连隐藏文件都没有）或只包含空文件夹的文件夹移到回收站，每组只移最外层的那个（计划，需审阅）。该文件夹本身、桌面环境的标准文件夹和书签会保留
+cleaners_empty_folders_description = 将某个文件夹下完全为空（连隐藏文件都没有）或只包含空文件夹的文件夹移到回收站，每组只移最外层的那个（计划，需审阅）。该文件夹本身、其中隐藏的内容，以及每个作为位置的文件夹（侧边栏中的、桌面环境自带的、书签）都会保留
+
+# draft
+cleaners_empty_folders_working = 在{ $folder }中查找空文件夹
+
+# draft
+cleaners_empty_mark = { $inside ->
+        [0] 其中没有任何内容
+       *[other] 其中只有 { $inside } 个空文件夹
+    }
 
 # draft
 cleaners_empty_none = { $root } 下没有空文件夹
 
 # draft
-cleaners_empty_places = 即使为空，也会保留 { $count } 个桌面环境的标准文件夹或已加入书签的文件夹。
+cleaners_empty_places = 即使为空，也会保留 { $count } 个作为位置的文件夹（侧边栏中的、您的桌面环境自带的、书签）。
 
 # draft
 cleaners_empty_title = 将 { $count } 个空文件夹移到回收站
@@ -79,7 +97,13 @@ cleaners_root_private = { $root } 为私密文件夹：不会查看其中的任�
 cleaners_stale_downloads = 查找要移到回收站的旧下载文件
 
 # draft
-cleaners_stale_downloads_description = 将“下载”文件夹及其子文件夹中 90 天（或给定的天数，每天 24 小时）未修改的文件移到回收站（计划，需审阅）。仍在写入的下载文件绝不会被选中
+cleaners_stale_downloads_description = 将“下载”文件夹及其子文件夹中 90 天（或给定的天数，每天 24 小时）未动过的文件移到回收站：此后既未修改，也未在那里创建、重命名或移入，无论它们带有什么日期（计划，需审阅）。仍在写入的下载文件绝不会被选中
+
+# draft
+cleaners_stale_downloads_working = 在{ $folder }中查找旧下载文件
+
+# draft
+cleaners_stale_mark = { $days } 天未动过
 
 # draft
 cleaners_stale_no_days = older_than_days 至少为 1
@@ -88,10 +112,13 @@ cleaners_stale_no_days = older_than_days 至少为 1
 cleaners_stale_none = { $folder } 中没有超过 { $days } 天未修改的文件
 
 # draft
-cleaners_stale_note = { $folder } 中超过 { $days } 天（每天 24 小时）未修改的文件。
+cleaners_stale_note = { $folder } 中超过 { $days } 天（每天 24 小时）未动过的文件：此后既未修改，也未在那里创建、重命名或移入，无论它们带有什么日期。
 
 # draft
 cleaners_stale_title = 将 { $count } 个旧下载文件移到回收站
 
 # draft
-cleaners_stale_unsure = 已略过 { $count } 个正在写入或日期在未来的文件。
+cleaners_stale_unsure = 已略过 { $count } 个日期在未来的文件。
+
+# draft
+cleaners_under_way = { $task }已在进行中：结束后，找到的内容将提交给您审阅

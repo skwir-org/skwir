@@ -31,6 +31,9 @@ index_folder_as_of = { $folder } · 截至 { $when }：已读取 { $read } 个�
 index_folder_checked = { $folder } · 已于 { $when } 核对：已读取 { $read } 个文件，{ $unread } 个未读取
 
 # draft
+index_folder_full = { $folder } · 已停止学习，索引已满：已读取 { $read } 个文件，{ $unread } 个未读取
+
+# draft
 index_folder_reading = { $folder } · 正在读取，目前已读取 { $read } 个文件
 
 # draft

@@ -77,6 +77,12 @@ control_reads_elsewhere = consulter un chemin que lit cet appel amènerait le sy
 control_reads_private = un chemin que lit cet appel est privé : Skwir le tient à l’écart des agents (Paramètres, Confidentialité)
 
 # draft
+control_review_without_window = { $plan } s’examine dans la fenêtre de Skwir avant de s’appliquer, et aucune fenêtre n’est ouverte : ouvrez skwir, puis redemandez
+
+# draft
+control_script_proposer = Un script
+
+# draft
 control_status = Agents et scripts
 
 # draft

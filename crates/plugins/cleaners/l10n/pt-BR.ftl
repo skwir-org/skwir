@@ -4,6 +4,9 @@
 cleaners_cancelled = parou antes do fim
 
 # draft
+cleaners_duplicate_mark = Igual a { $kept }, a cópia mantida
+
+# draft
 cleaners_duplicates = Encontrar duplicatas para a lixeira
 
 # draft
@@ -20,6 +23,9 @@ cleaners_duplicates_kept = { $groups ->
         [one] A cópia modificada primeiro é mantida: { $kept }.
        *[other] De cada grupo de cópias, a modificada primeiro é mantida: { $kept }.
     }
+
+# draft
+cleaners_duplicates_no_hashes = Duplicatas são reconhecidas pelo que os arquivos contêm, que o plugin Índice lê, e ele está desligado: ative-o em Configurações, Plugins
 
 # draft
 cleaners_duplicates_none = nenhuma duplicata abaixo de { $root }
@@ -43,18 +49,31 @@ cleaners_duplicates_unread = { $count ->
     }
 
 # draft
+cleaners_duplicates_working = Procura de duplicatas em { $folder }
+
+# draft
 cleaners_empty_folders = Encontrar pastas vazias para a lixeira
 
 # draft
-cleaners_empty_folders_description = Pastas abaixo de uma pasta que não contêm nada, nem um arquivo oculto, ou só pastas vazias, colocadas na lixeira, a mais externa de cada (plano, revisado). A própria pasta, as pastas do seu ambiente e os favoritos são mantidos
+cleaners_empty_folders_description = Pastas abaixo de uma pasta que não contêm nada, nem um arquivo oculto, ou só pastas vazias, colocadas na lixeira, a mais externa de cada (plano, revisado). A própria pasta, o que está oculto nela e toda pasta que é um local (da barra lateral, própria do seu ambiente, um marcador) são mantidos
+
+# draft
+cleaners_empty_folders_working = Procura de pastas vazias em { $folder }
+
+# draft
+cleaners_empty_mark = { $inside ->
+        [0] Não contém nada
+        [one] Contém só { $inside } pasta vazia
+       *[other] Contém só { $inside } pastas vazias
+    }
 
 # draft
 cleaners_empty_none = nenhuma pasta vazia abaixo de { $root }
 
 # draft
 cleaners_empty_places = { $count ->
-        [one] { $count } pasta do seu ambiente ou favorita é mantida, por mais vazia que esteja.
-       *[other] { $count } pastas do seu ambiente ou favoritas são mantidas, por mais vazias que estejam.
+        [one] { $count } pasta que é um local (da barra lateral, própria do seu ambiente, um marcador) é mantida, por mais vazia que esteja.
+       *[other] { $count } pastas que são locais (da barra lateral, próprias do seu ambiente, marcadores) são mantidas, por mais vazias que estejam.
     }
 
 # draft
@@ -106,7 +125,16 @@ cleaners_root_private = { $root } é privada: nada nela é olhado
 cleaners_stale_downloads = Encontrar downloads antigos para a lixeira
 
 # draft
-cleaners_stale_downloads_description = Arquivos na sua pasta Downloads, e abaixo dela, não modificados há 90 dias (ou os dias dados, 24 horas cada), colocados na lixeira (plano, revisado). Um download ainda sendo gravado nunca é levado
+cleaners_stale_downloads_description = Arquivos na sua pasta Downloads, e abaixo dela, intocados há 90 dias (ou os dias dados, 24 horas cada): nem modificados nem criados, renomeados ou movidos para lá desde então, seja qual for a data que tragam, colocados na lixeira (plano, revisado). Um download ainda sendo gravado nunca é levado
+
+# draft
+cleaners_stale_downloads_working = Procura de downloads antigos em { $folder }
+
+# draft
+cleaners_stale_mark = { $days ->
+        [one] Intocado há { $days } dia
+       *[other] Intocado há { $days } dias
+    }
 
 # draft
 cleaners_stale_no_days = older_than_days é pelo menos 1
@@ -119,8 +147,8 @@ cleaners_stale_none = { $days ->
 
 # draft
 cleaners_stale_note = { $days ->
-        [one] Arquivos em { $folder } não modificados há mais de um dia, de 24 horas.
-       *[other] Arquivos em { $folder } não modificados há mais de { $days } dias, de 24 horas cada.
+        [one] Arquivos em { $folder } intocados há mais de um dia, de 24 horas: nem modificados nem criados, renomeados ou movidos para lá desde então, seja qual for a data que tragam.
+       *[other] Arquivos em { $folder } intocados há mais de { $days } dias, de 24 horas cada: nem modificados nem criados, renomeados ou movidos para lá desde então, seja qual for a data que tragam.
     }
 
 # draft
@@ -131,6 +159,9 @@ cleaners_stale_title = { $count ->
 
 # draft
 cleaners_stale_unsure = { $count ->
-        [one] { $count } arquivo sendo gravado, ou datado no futuro, fica de fora.
-       *[other] { $count } arquivos sendo gravados, ou datados no futuro, ficam de fora.
+        [one] { $count } arquivo datado no futuro fica de fora.
+       *[other] { $count } arquivos datados no futuro ficam de fora.
     }
+
+# draft
+cleaners_under_way = { $task } já está em andamento: o que for encontrado será proposto para revisão quando terminar

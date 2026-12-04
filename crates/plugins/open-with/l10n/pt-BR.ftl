@@ -216,7 +216,7 @@ open_with_programs_ask = Perguntar sempre
 open_with_programs_description = O que um clique duplo ou Enter faz com um programa que você pode executar: um programa compilado, um script, uma AppImage.
 
 # draft
-open_with_programs_description_more = Só conta um arquivo que é um programa pelo conteúdo: uma foto marcada como executável nunca é executada. Aberto, um script aparece no aplicativo que abre esse tipo de arquivo, e um programa que nada abre oferece executá-lo.
+open_with_programs_description_more = Só conta um arquivo aberto sozinho, que é um programa pelo nome e pelo conteúdo: uma foto marcada como executável, ou um programa com nome de documento, nunca é executado. Aberto, um script aparece no aplicativo que abre esse tipo de arquivo, e um programa que nada abre oferece executá-lo.
 
 # draft
 open_with_programs_open = Abrir
@@ -243,7 +243,7 @@ open_with_run = Executar
 open_with_run_button = Executar
 
 # draft
-open_with_run_description = Executar o único programa selecionado (um arquivo que o usuário pode executar e cujo nome diz que é um programa, um script, uma AppImage, ou não diz nada), ou aquele que `path` nomeia (um arquivo que o usuário pode executar e cujo nome ou bytes dizem que é um programa), na pasta dele, em segundo plano: o que ele escreve não vai para lugar nenhum
+open_with_run_description = Executar o único programa selecionado (um arquivo que o usuário pode executar e cujo nome diz que é um programa, um script, uma AppImage, ou não diz nada), ou aquele que `path` nomeia (da mesma forma), na pasta dele, em segundo plano: o que ele escreve não vai para lugar nenhum
 
 # draft
 open_with_run_ended = { $name } falhou: { $why }

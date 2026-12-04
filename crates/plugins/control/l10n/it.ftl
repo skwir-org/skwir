@@ -77,6 +77,12 @@ control_reads_elsewhere = cercare un percorso che questa chiamata legge farebbe 
 control_reads_private = un percorso che questa chiamata legge è privato: Skwir lo tiene lontano dagli agenti (Impostazioni, Privacy)
 
 # draft
+control_review_without_window = { $plan } va esaminato nella finestra di Skwir prima di essere applicato, e nessuna finestra è aperta: apri skwir, poi chiedi di nuovo
+
+# draft
+control_script_proposer = Uno script
+
+# draft
 control_status = Agenti e script
 
 # draft

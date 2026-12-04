@@ -2343,6 +2343,18 @@ commands_review_choose = Scelta successiva
 commands_review_choose_description = Tra i nomi già in uso trovati da una copia, uno spostamento o un collegamento: la scelta successiva della riga su cui si trova la tastiera, o la precedente con un delta negativo
 
 # draft
+commands_review_toggle = Mantieni o tralascia il passaggio
+
+# draft
+commands_review_toggle_description = Nella revisione di un piano i cui passaggi hanno dei contrassegni: mantiene o tralascia il passaggio su cui si trova la tastiera; Applica applica i passaggi mantenuti
+
+# draft
+commands_review_unsure = Tralascia i passaggi incerti
+
+# draft
+commands_review_unsure_description = Nella revisione di un piano i cui passaggi hanno dei contrassegni: tralascia ogni passaggio di cui l’autore è meno sicuro della soglia del piano
+
+# draft
 commands_search = Cerca…
 
 # draft
@@ -7212,13 +7224,43 @@ review_discarded = Proposta scartata: { $title }
 review_has_conflicts = Questa proposta ha conflitti; scartala o risolvili
 
 # draft
+review_kept = { $kept ->
+        [one] { $kept } passaggio mantenuto
+       *[other] { $kept } passaggi mantenuti
+    } su { $count }
+
+# draft
+review_kept_and_waiting = { $kept ->
+        [one] { $kept } passaggio mantenuto
+       *[other] { $kept } passaggi mantenuti
+    } su { $count } · in attesa: { $waiting }
+
+# draft
+review_leave_out_unsure = Tralascia gli incerti
+
+# draft
+review_mark_percent = { $percent }%
+
+# draft
+review_marked_hint = Spazio mantiene o tralascia un passaggio, Invio applica ciò che è mantenuto (annullabile), Esc scarta
+
+# draft
 review_names_taken = { $count ->
         [one] { $count } nome già in uso: sceglierai cosa farne quando verrà applicato (mostrato qui come entrambi mantenuti, cartelle unite).
        *[other] { $count } nomi già in uso: sceglierai cosa farne quando verranno applicati (mostrato qui come entrambi mantenuti, cartelle unite).
     }
 
 # draft
+review_none_unsure = Nessun passaggio mantenuto è incerto
+
+# draft
 review_note_then_names_taken = { $said } { $asked }
+
+# draft
+review_nothing_kept = Tutti i passaggi sono tralasciati: spuntane uno per applicare, o scarta il piano
+
+# draft
+review_nothing_kept_hint = Nessun passaggio mantenuto da applicare: Spazio ne mantiene uno, Esc scarta
 
 # draft
 review_proposed = Proposta: { $title }
@@ -7251,6 +7293,15 @@ review_step_conflict = { $change } — { $reason }
 review_step_conflicts = conflitto
 
 # draft
+review_step_left_out = tralasciato
+
+# draft
+review_step_left_out_line = { $change } — { $reason }
+
+# draft
+review_step_mark_said = { $reason } (certezza: { $percent }%)
+
+# draft
 review_step_pending = in sospeso
 
 # draft
@@ -7270,6 +7321,12 @@ review_steps_and_waiting = { $count ->
         [one] { $count } passaggio
        *[other] { $count } passaggi
     } · in attesa: { $waiting }
+
+# draft
+review_steps_group = Passaggi, { $kept ->
+        [one] { $kept } mantenuto
+       *[other] { $kept } mantenuti
+    } su { $count }
 
 # draft
 review_waiting = In attesa: { $waiting }
@@ -8892,6 +8949,15 @@ status_sweep_selecting_keys = Selezione al passaggio del cursore · { $keys } pe
 
 # draft
 status_tally = { $what }: { $count }
+
+# draft
+status_unread = { $count ->
+        [one] { $count } file non letto
+       *[other] { $count } file non letti
+    }
+
+# draft
+status_unread_tip = File delle cartelle indicizzate che l’indice dei contenuti non è riuscito a leggere, più grandi della dimensione massima dei file letti (Impostazioni › Indice) o la cui lettura non è riuscita: questa ricerca non vi ha guardato dentro
 
 # draft
 style_own = Quelli di Skwir

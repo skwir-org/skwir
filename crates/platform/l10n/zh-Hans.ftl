@@ -583,6 +583,9 @@ open_path_failed = 无法打开 { $path }：{ $error }
 open_with_package_failed = 无法用 { $app } 打开：{ $error }
 
 # draft
+open_with_package_not_an_application = { $app }不是应用程序
+
+# draft
 open_with_package_not_yet = { $system } 暂不支持用应用程序包打开文件
 
 # draft

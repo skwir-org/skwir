@@ -2569,6 +2569,12 @@ review_connection_hint = Enter liga, Esc cancela
 review_connection_stopped_waiting = Parou de esperar: nenhuma ligação foi feita
 
 # draft
+review_kept_and_waiting = { $count ->
+        [one] { $kept } de { $count } etapa mantida
+       *[other] { $kept } de { $count } etapas mantidas
+    } · { $waiting } mais em espera
+
+# draft
 review_names_taken = { $count ->
         [one] { $count } nome já ocupado: escolhe o que acontece com ele à medida que é aplicado (aqui mostrados como ambos mantidos, pastas juntas).
        *[other] { $count } nomes já ocupados: escolhe o que acontece com eles à medida que é aplicado (aqui mostrados como ambos mantidos, pastas juntas).
@@ -3412,6 +3418,15 @@ status_sweep_selecting = A selecionar à medida que o cursor se move
 
 # draft
 status_sweep_selecting_keys = A selecionar à medida que o cursor se move · { $keys } para parar
+
+# draft
+status_unread = { $count ->
+        [one] { $count } ficheiro não lido
+       *[other] { $count } ficheiros não lidos
+    }
+
+# draft
+status_unread_tip = Ficheiros das pastas indexadas que o índice de conteúdos não conseguiu ler, maiores do que o maior ficheiro lido (Definições › Índice) ou cuja leitura falhou: esta pesquisa não olhou dentro deles
 
 # draft
 suggestions_switch_tab = Mudar para o separador

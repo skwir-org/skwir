@@ -13,6 +13,9 @@ cleaners_duplicates_empty = { $count ->
     }
 
 # draft
+cleaners_duplicates_no_hashes = Os duplicados são reconhecidos pelo que os ficheiros contêm, que o plugin Índice lê, e está desligado: ative-o em Definições, Plugins
+
+# draft
 cleaners_duplicates_none = nenhum duplicado abaixo de { $root }
 
 # draft
@@ -34,15 +37,18 @@ cleaners_duplicates_unread = { $count ->
     }
 
 # draft
+cleaners_duplicates_working = Procura de duplicados em { $folder }
+
+# draft
 cleaners_empty_folders = Encontrar pastas vazias para o Lixo
 
 # draft
-cleaners_empty_folders_description = Pastas abaixo de uma pasta que não contêm nada, nem sequer um ficheiro oculto, ou só pastas vazias, colocadas no Lixo, a mais exterior de cada (plano, revisto). A própria pasta, as pastas próprias do ambiente de trabalho e as dos marcadores são mantidas
+cleaners_empty_folders_description = Pastas abaixo de uma pasta que não contêm nada, nem sequer um ficheiro oculto, ou só pastas vazias, colocadas no Lixo, a mais exterior de cada (plano, revisto). A própria pasta, o que nela está oculto e todas as pastas que são um local (da barra lateral, próprias do ambiente de trabalho, um marcador) são mantidos
 
 # draft
 cleaners_empty_places = { $count ->
-        [one] { $count } pasta própria do seu ambiente de trabalho ou marcada é mantida, por mais vazia que esteja.
-       *[other] { $count } pastas próprias do seu ambiente de trabalho ou marcadas são mantidas, por mais vazias que estejam.
+        [one] { $count } pasta que é um local (da barra lateral, própria do seu ambiente de trabalho, um marcador) é mantida, por mais vazia que esteja.
+       *[other] { $count } pastas que são locais (da barra lateral, próprias do seu ambiente de trabalho, marcadores) são mantidas, por mais vazias que estejam.
     }
 
 # draft
@@ -73,12 +79,15 @@ cleaners_plugin_description = Encontra ficheiros duplicados, pastas vazias e tra
 cleaners_stale_downloads = Encontrar transferências antigas para o Lixo
 
 # draft
-cleaners_stale_downloads_description = Ficheiros na sua pasta Transferências, e abaixo dela, não modificados há 90 dias (ou os dias indicados, de 24 horas cada), colocados no Lixo (plano, revisto). Uma transferência ainda a ser escrita nunca é levada
+cleaners_stale_downloads_description = Ficheiros na sua pasta Transferências, e abaixo dela, intocados há 90 dias (ou os dias indicados, de 24 horas cada): nem modificados nem criados, com o nome mudado ou movidos para lá desde então, seja qual for a data que tragam, colocados no Lixo (plano, revisto). Uma transferência ainda a ser escrita nunca é levada
+
+# draft
+cleaners_stale_downloads_working = Procura de transferências antigas em { $folder }
 
 # draft
 cleaners_stale_note = { $days ->
-        [one] Ficheiros em { $folder } não modificados há mais de um dia, de 24 horas.
-       *[other] Ficheiros em { $folder } não modificados há mais de { $days } dias, de 24 horas cada.
+        [one] Ficheiros em { $folder } intocados há mais de um dia, de 24 horas: nem modificados nem criados, com o nome mudado ou movidos para lá desde então, seja qual for a data que tragam.
+       *[other] Ficheiros em { $folder } intocados há mais de { $days } dias, de 24 horas cada: nem modificados nem criados, com o nome mudado ou movidos para lá desde então, seja qual for a data que tragam.
     }
 
 # draft
@@ -89,6 +98,9 @@ cleaners_stale_title = { $count ->
 
 # draft
 cleaners_stale_unsure = { $count ->
-        [one] { $count } ficheiro a ser escrito, ou datado no futuro, fica de fora.
-       *[other] { $count } ficheiros a ser escritos, ou datados no futuro, ficam de fora.
+        [one] { $count } ficheiro datado no futuro fica de fora.
+       *[other] { $count } ficheiros datados no futuro ficam de fora.
     }
+
+# draft
+cleaners_under_way = { $task } já está em curso: o que for encontrado será proposto para revisão quando terminar

@@ -16,6 +16,9 @@ index_folder_as_of = { $folder } · em { $when }: { $read } ficheiros lidos, { $
 index_folder_checked = { $folder } · verificada em { $when }: { $read } ficheiros lidos, { $unread } não
 
 # draft
+index_folder_full = { $folder } · já não aprende, o índice está cheio: { $read } ficheiros lidos, { $unread } não
+
+# draft
 index_folder_reading = { $folder } · a ser lida, { $read } ficheiros até agora
 
 # draft

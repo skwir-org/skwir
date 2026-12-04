@@ -2352,6 +2352,18 @@ commands_review_choose = Próxima escolha
 commands_review_choose_description = Nos nomes que uma cópia, uma movimentação ou um link encontrou ocupados: a próxima escolha da linha em que o teclado está, ou a anterior com um delta negativo
 
 # draft
+commands_review_toggle = Manter ou deixar de fora a etapa
+
+# draft
+commands_review_toggle_description = Na revisão de um plano cujas etapas têm marcas: manter ou deixar de fora a etapa em que o teclado está; Aplicar aplica as etapas mantidas
+
+# draft
+commands_review_unsure = Deixar de fora as etapas incertas
+
+# draft
+commands_review_unsure_description = Na revisão de um plano cujas etapas têm marcas: deixar de fora cada etapa de que o autor dela tem menos certeza que o limite do plano
+
+# draft
 commands_search = Pesquisar…
 
 # draft
@@ -7217,13 +7229,43 @@ review_discarded = Proposta descartada: { $title }
 review_has_conflicts = Esta proposta tem conflitos; descarte-a ou corrija-os
 
 # draft
+review_kept = { $count ->
+        [one] { $kept } de { $count } etapa mantida
+       *[other] { $kept } de { $count } etapas mantidas
+    }
+
+# draft
+review_kept_and_waiting = { $count ->
+        [one] { $kept } de { $count } etapa mantida
+       *[other] { $kept } de { $count } etapas mantidas
+    } · { $waiting } mais esperando
+
+# draft
+review_leave_out_unsure = Deixar de fora as incertas
+
+# draft
+review_mark_percent = { $percent }%
+
+# draft
+review_marked_hint = Espaço mantém ou deixa de fora uma etapa, Enter aplica o que está mantido (desfazível), Esc descarta
+
+# draft
 review_names_taken = { $count ->
         [one] { $count } nome já ocupado: você escolhe o que acontece com ele conforme é aplicado (aqui mostrados como ambos mantidos, pastas mescladas).
        *[other] { $count } nomes já ocupados: você escolhe o que acontece com eles conforme é aplicado (aqui mostrados como ambos mantidos, pastas mescladas).
     }
 
 # draft
+review_none_unsure = Nenhuma etapa mantida é incerta
+
+# draft
 review_note_then_names_taken = { $said } { $asked }
+
+# draft
+review_nothing_kept = Todas as etapas estão de fora: marque uma para aplicar, ou descarte o plano
+
+# draft
+review_nothing_kept_hint = Nada mantido para aplicar: Espaço mantém uma etapa, Esc descarta
 
 # draft
 review_proposed = Proposta: { $title }
@@ -7256,6 +7298,15 @@ review_step_conflict = { $change } — { $reason }
 review_step_conflicts = conflito
 
 # draft
+review_step_left_out = deixada de fora
+
+# draft
+review_step_left_out_line = { $change } — { $reason }
+
+# draft
+review_step_mark_said = { $reason } ({ $percent }% de certeza)
+
+# draft
 review_step_pending = pendente
 
 # draft
@@ -7275,6 +7326,12 @@ review_steps_and_waiting = { $count ->
         [one] { $count } etapa
        *[other] { $count } etapas
     } · { $waiting } mais esperando
+
+# draft
+review_steps_group = { $count ->
+        [one] Etapas, { $kept } de { $count } mantida
+       *[other] Etapas, { $kept } de { $count } mantidas
+    }
 
 # draft
 review_waiting = { $waiting } mais esperando
@@ -8893,6 +8950,15 @@ status_sweep_selecting_keys = Selecionando conforme o cursor se move · { $keys 
 
 # draft
 status_tally = { $what }: { $count }
+
+# draft
+status_unread = { $count ->
+        [one] { $count } arquivo não lido
+       *[other] { $count } arquivos não lidos
+    }
+
+# draft
+status_unread_tip = Arquivos das pastas indexadas que o índice de conteúdos não conseguiu ler, maiores que o maior arquivo lido (Configurações › Índice) ou cuja leitura falhou: esta pesquisa não olhou dentro deles
 
 # draft
 style_own = Do próprio Skwir

@@ -77,6 +77,12 @@ control_reads_elsewhere = 查找此调用读取的路径会使系统访问另一
 control_reads_private = 此调用读取的路径是私密的：Skwir 不让智能体访问它（设置 › 隐私）
 
 # draft
+control_review_without_window = { $plan }须先在 Skwir 窗口中审阅才能应用，而当前没有打开的窗口：请打开 skwir，然后再次请求
+
+# draft
+control_script_proposer = 一个脚本
+
+# draft
 control_status = 智能体与脚本
 
 # draft

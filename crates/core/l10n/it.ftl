@@ -1843,6 +1843,12 @@ op_left_after_removal = { $more ->
     }
 
 # draft
+op_left_out = { $count ->
+        [1] Passaggio tralasciato: { $reason }
+       *[other] { $count } passaggi tralasciati: ciò su cui agiscono è cambiato dopo la creazione del piano
+    }
+
+# draft
 op_left_parked = { $name } rimane con il nome { $parked }
 
 # draft
@@ -2051,6 +2057,9 @@ op_rename_taken = { $name } esiste già
 
 # draft
 op_renames_duplicate = più elementi avrebbero il nome { $path }
+
+# draft
+op_seen_changed = { $name } è cambiato dopo la creazione del piano
 
 # draft
 op_socket_not_copied = { $name } è un socket e non può essere copiato

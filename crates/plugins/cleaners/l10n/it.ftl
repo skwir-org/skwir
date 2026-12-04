@@ -4,6 +4,9 @@
 cleaners_cancelled = interrotto prima della fine
 
 # draft
+cleaners_duplicate_mark = Identico a { $kept }, la copia conservata
+
+# draft
 cleaners_duplicates = Trova i duplicati da spostare nel cestino
 
 # draft
@@ -20,6 +23,9 @@ cleaners_duplicates_kept = { $groups ->
         [one] Viene conservata la copia modificata per prima: { $kept }.
        *[other] Di ogni gruppo di copie viene conservata quella modificata per prima: { $kept }.
     }
+
+# draft
+cleaners_duplicates_no_hashes = I duplicati si riconoscono da ciò che contengono i file, che legge il plugin Indice, ed è disattivato: attivalo in Impostazioni, Plugin
 
 # draft
 cleaners_duplicates_none = nessun duplicato sotto { $root }
@@ -43,18 +49,31 @@ cleaners_duplicates_unread = { $count ->
     }
 
 # draft
+cleaners_duplicates_working = Ricerca di duplicati in { $folder }
+
+# draft
 cleaners_empty_folders = Trova le cartelle vuote da spostare nel cestino
 
 # draft
-cleaners_empty_folders_description = Le cartelle sotto una cartella che non contengono nulla, nemmeno un file nascosto, o solo cartelle vuote, spostate nel cestino, la più esterna di ciascun gruppo (piano, da esaminare). La cartella stessa, le cartelle standard del desktop e i segnalibri vengono conservati
+cleaners_empty_folders_description = Le cartelle sotto una cartella che non contengono nulla, nemmeno un file nascosto, o solo cartelle vuote, spostate nel cestino, la più esterna di ciascun gruppo (piano, da esaminare). La cartella stessa, ciò che vi è nascosto e ogni cartella che è una posizione (della barra laterale, propria del desktop, un segnalibro) vengono conservati
+
+# draft
+cleaners_empty_folders_working = Ricerca di cartelle vuote in { $folder }
+
+# draft
+cleaners_empty_mark = { $inside ->
+        [0] Non contiene nulla
+        [one] Contiene solo { $inside } cartella vuota
+       *[other] Contiene solo { $inside } cartelle vuote
+    }
 
 # draft
 cleaners_empty_none = nessuna cartella vuota sotto { $root }
 
 # draft
 cleaners_empty_places = { $count ->
-        [one] { $count } cartella standard del desktop o tra i segnalibri viene conservata, per quanto vuota.
-       *[other] { $count } cartelle standard del desktop o tra i segnalibri vengono conservate, per quanto vuote.
+        [one] { $count } cartella che è una posizione (della barra laterale, propria del tuo desktop, un segnalibro) viene conservata, per quanto vuota.
+       *[other] { $count } cartelle che sono posizioni (della barra laterale, proprie del tuo desktop, segnalibri) vengono conservate, per quanto vuote.
     }
 
 # draft
@@ -106,7 +125,16 @@ cleaners_root_private = { $root } è privata: niente al suo interno viene esamin
 cleaners_stale_downloads = Trova i vecchi download da spostare nel cestino
 
 # draft
-cleaners_stale_downloads_description = I file nella tua cartella Scaricati, e nelle sue sottocartelle, non modificati da 90 giorni (o dai giorni indicati, di 24 ore ciascuno), spostati nel cestino (piano, da esaminare). Un download ancora in scrittura non viene mai preso
+cleaners_stale_downloads_description = I file nella tua cartella Scaricati, e nelle sue sottocartelle, non toccati da 90 giorni (o dai giorni indicati, di 24 ore ciascuno): né modificati, né creati, rinominati o spostati lì da allora, qualunque data riportino, spostati nel cestino (piano, da esaminare). Un download ancora in scrittura non viene mai preso
+
+# draft
+cleaners_stale_downloads_working = Ricerca di vecchi download in { $folder }
+
+# draft
+cleaners_stale_mark = { $days ->
+        [one] Non toccato da { $days } giorno
+       *[other] Non toccato da { $days } giorni
+    }
 
 # draft
 cleaners_stale_no_days = older_than_days deve essere almeno 1
@@ -119,8 +147,8 @@ cleaners_stale_none = { $days ->
 
 # draft
 cleaners_stale_note = { $days ->
-        [one] I file in { $folder } non modificati da più di un giorno di 24 ore.
-       *[other] I file in { $folder } non modificati da più di { $days } giorni di 24 ore.
+        [one] I file in { $folder } non toccati da più di un giorno di 24 ore: né modificati, né creati, rinominati o spostati lì da allora, qualunque data riportino.
+       *[other] I file in { $folder } non toccati da più di { $days } giorni di 24 ore ciascuno: né modificati, né creati, rinominati o spostati lì da allora, qualunque data riportino.
     }
 
 # draft
@@ -131,6 +159,9 @@ cleaners_stale_title = { $count ->
 
 # draft
 cleaners_stale_unsure = { $count ->
-        [one] { $count } file in scrittura, o con una data nel futuro, viene tralasciato.
-       *[other] { $count } file in scrittura, o con una data nel futuro, vengono tralasciati.
+        [one] { $count } file con una data nel futuro viene tralasciato.
+       *[other] { $count } file con una data nel futuro vengono tralasciati.
     }
+
+# draft
+cleaners_under_way = { $task } è già in corso: ciò che trova sarà proposto per la revisione al termine

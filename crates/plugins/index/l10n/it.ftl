@@ -43,6 +43,15 @@ index_folder_checked = { $folder } · verificata il { $when }: { $read ->
     }
 
 # draft
+index_folder_full = { $folder } · non impara più, l’indice è pieno: { $read ->
+        [one] { $read } file letto
+       *[other] { $read } file letti
+    }, { $unread ->
+        [one] { $unread } non letto
+       *[other] { $unread } non letti
+    }
+
+# draft
 index_folder_reading = { $folder } · lettura in corso, { $read ->
         [one] { $read } file letto
        *[other] { $read } file letti

@@ -4,6 +4,9 @@
 cleaners_cancelled = arrêté avant la fin
 
 # draft
+cleaners_duplicate_mark = Identique à { $kept }, la copie gardée
+
+# draft
 cleaners_duplicates = Trouver les doublons à mettre à la corbeille
 
 # draft
@@ -20,6 +23,9 @@ cleaners_duplicates_kept = { $groups ->
         [one] La copie modifiée en premier est gardée : { $kept }.
        *[other] De chaque groupe de copies, celle modifiée en premier est gardée : { $kept }.
     }
+
+# draft
+cleaners_duplicates_no_hashes = Les doublons se reconnaissent à ce que contiennent les fichiers, que lit le module Index, et il est désactivé : activez-le dans Paramètres, Modules
 
 # draft
 cleaners_duplicates_none = aucun doublon sous { $root }
@@ -43,18 +49,31 @@ cleaners_duplicates_unread = { $count ->
     }
 
 # draft
+cleaners_duplicates_working = Recherche de doublons dans { $folder }
+
+# draft
 cleaners_empty_folders = Trouver les dossiers vides à mettre à la corbeille
 
 # draft
-cleaners_empty_folders_description = Les dossiers sous un dossier qui ne contiennent rien du tout, pas même un fichier caché, ou seulement des dossiers vides, mis à la corbeille, le plus extérieur de chaque ensemble (plan, à examiner). Le dossier lui-même, les dossiers standard du bureau et les signets sont gardés
+cleaners_empty_folders_description = Les dossiers sous un dossier qui ne contiennent rien du tout, pas même un fichier caché, ou seulement des dossiers vides, mis à la corbeille, le plus extérieur de chaque ensemble (plan, à examiner). Le dossier lui-même, ce qui y est caché et tout dossier qui est un emplacement (de la barre latérale, propre au bureau, en signet) sont gardés
+
+# draft
+cleaners_empty_folders_working = Recherche de dossiers vides dans { $folder }
+
+# draft
+cleaners_empty_mark = { $inside ->
+        [0] Il ne contient rien
+        [one] Il ne contient que { $inside } dossier vide
+       *[other] Il ne contient que { $inside } dossiers vides
+    }
 
 # draft
 cleaners_empty_none = aucun dossier vide sous { $root }
 
 # draft
 cleaners_empty_places = { $count ->
-        [one] { $count } dossier standard de votre bureau ou en signet est gardé, aussi vide soit-il.
-       *[other] { $count } dossiers standard de votre bureau ou en signet sont gardés, aussi vides soient-ils.
+        [one] { $count } dossier qui est un emplacement (de la barre latérale, propre à votre bureau, en signet) est gardé, aussi vide soit-il.
+       *[other] { $count } dossiers qui sont des emplacements (de la barre latérale, propres à votre bureau, en signet) sont gardés, aussi vides soient-ils.
     }
 
 # draft
@@ -106,7 +125,16 @@ cleaners_root_private = { $root } est privé : rien n’y est parcouru
 cleaners_stale_downloads = Trouver les vieux téléchargements à mettre à la corbeille
 
 # draft
-cleaners_stale_downloads_description = Les fichiers de votre dossier Téléchargements, et de ses sous-dossiers, non modifiés depuis 90 jours (ou le nombre de jours donné, de 24 heures chacun), mis à la corbeille (plan, à examiner). Un téléchargement encore en cours d’écriture n’est jamais pris
+cleaners_stale_downloads_description = Les fichiers de votre dossier Téléchargements, et de ses sous-dossiers, laissés intacts depuis 90 jours (ou le nombre de jours donné, de 24 heures chacun) : ni modifiés, ni créés, renommés ou déplacés là depuis, quelle que soit la date qu’ils portent, mis à la corbeille (plan, à examiner). Un téléchargement encore en cours d’écriture n’est jamais pris
+
+# draft
+cleaners_stale_downloads_working = Recherche de vieux téléchargements dans { $folder }
+
+# draft
+cleaners_stale_mark = { $days ->
+        [one] Intact depuis { $days } jour
+       *[other] Intact depuis { $days } jours
+    }
 
 # draft
 cleaners_stale_no_days = older_than_days vaut au moins 1
@@ -119,8 +147,8 @@ cleaners_stale_none = { $days ->
 
 # draft
 cleaners_stale_note = { $days ->
-        [one] Les fichiers de { $folder } non modifiés depuis plus d’un jour de 24 heures.
-       *[other] Les fichiers de { $folder } non modifiés depuis plus de { $days } jours de 24 heures.
+        [one] Les fichiers de { $folder } laissés intacts depuis plus d’un jour de 24 heures : ni modifiés, ni créés, renommés ou déplacés là depuis, quelle que soit la date qu’ils portent.
+       *[other] Les fichiers de { $folder } laissés intacts depuis plus de { $days } jours de 24 heures chacun : ni modifiés, ni créés, renommés ou déplacés là depuis, quelle que soit la date qu’ils portent.
     }
 
 # draft
@@ -131,6 +159,9 @@ cleaners_stale_title = { $count ->
 
 # draft
 cleaners_stale_unsure = { $count ->
-        [one] { $count } fichier en cours d’écriture, ou daté dans le futur, est laissé de côté.
-       *[other] { $count } fichiers en cours d’écriture, ou datés dans le futur, sont laissés de côté.
+        [one] { $count } fichier daté dans le futur est laissé de côté.
+       *[other] { $count } fichiers datés dans le futur sont laissés de côté.
     }
+
+# draft
+cleaners_under_way = { $task } est déjà en cours : ce qui sera trouvé vous sera proposé pour examen une fois la tâche terminée

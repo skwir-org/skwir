@@ -2276,6 +2276,18 @@ commands_review_choose = 下一个选项
 commands_review_choose_description = 在复制、移动或链接时发现已被占用的名称中：键盘所在行的下一个选项，delta 为负时为上一个
 
 # draft
+commands_review_toggle = 保留或略过此步骤
+
+# draft
+commands_review_toggle_description = 在步骤带有标记的计划审阅中：保留或略过键盘所在的步骤；“应用”会应用保留的步骤
+
+# draft
+commands_review_unsure = 略过不确定的步骤
+
+# draft
+commands_review_unsure_description = 在步骤带有标记的计划审阅中：略过其制定者把握低于计划阈值的每个步骤
+
+# draft
 commands_search = 搜索…
 
 # draft
@@ -6944,10 +6956,34 @@ review_discarded = 已放弃提议：{ $title }
 review_has_conflicts = 此提议存在冲突；请放弃它或解决冲突
 
 # draft
+review_kept = 已保留 { $kept } 个步骤（共 { $count } 个）
+
+# draft
+review_kept_and_waiting = 已保留 { $kept } 个步骤（共 { $count } 个） · 另有 { $waiting } 项在等待
+
+# draft
+review_leave_out_unsure = 略过不确定的步骤
+
+# draft
+review_mark_percent = { $percent }%
+
+# draft
+review_marked_hint = 空格键保留或略过步骤，Enter 应用保留的步骤（可撤销），Esc 放弃
+
+# draft
 review_names_taken = { $count } 个名称已被占用：应用时由您决定如何处理（此处显示为保留两者、合并文件夹）。
 
 # draft
+review_none_unsure = 保留的步骤中没有不确定的
+
+# draft
 review_note_then_names_taken = { $said }{ $asked }
+
+# draft
+review_nothing_kept = 所有步骤都已略过：勾选一个以应用，或放弃计划
+
+# draft
+review_nothing_kept_hint = 没有保留要应用的步骤：空格键保留步骤，Esc 放弃
 
 # draft
 review_proposed = 提议：{ $title }
@@ -6980,6 +7016,15 @@ review_step_conflict = { $change }——{ $reason }
 review_step_conflicts = 冲突
 
 # draft
+review_step_left_out = 已略过
+
+# draft
+review_step_left_out_line = { $change }——{ $reason }
+
+# draft
+review_step_mark_said = { $reason }（把握度 { $percent }%）
+
+# draft
 review_step_pending = 待执行
 
 # draft
@@ -6993,6 +7038,9 @@ review_steps = { $count } 个步骤
 
 # draft
 review_steps_and_waiting = { $count } 个步骤 · 另有 { $waiting } 项在等待
+
+# draft
+review_steps_group = 步骤，已保留 { $kept } 个（共 { $count } 个）
 
 # draft
 review_waiting = 另有 { $waiting } 项在等待
@@ -8541,6 +8589,12 @@ status_sweep_selecting_keys = 随光标移动选择 · 按 { $keys } 停止
 
 # draft
 status_tally = { $what }：{ $count }
+
+# draft
+status_unread = { $count } 个文件未读取
+
+# draft
+status_unread_tip = 已编入索引的文件夹中内容索引未能读取的文件，大小超过读取文件的大小上限（设置 › 索引）或读取失败：此搜索未查看其内容
 
 # draft
 style_own = Skwir 自带
