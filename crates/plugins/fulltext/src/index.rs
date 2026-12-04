@@ -169,14 +169,43 @@ struct PendingDoc {
     dead: bool,
 }
 
+/// A document as an op found it. Done again on what another Skwir wrote
+/// since, an op touches only that same document (its file, at its
+/// version), never one written at its path since.
+#[derive(Clone, Debug)]
+struct Seen {
+    path: Arc<[u8]>,
+    identity: Arc<[u8]>,
+    version: Version,
+}
+
 /// What was done to the index since its list was last written, done
-/// again on it as another Skwir wrote it ([`Index::reopen_if_changed`]).
-#[derive(Debug)]
+/// again on it as another Skwir wrote it ([`Index::reopen_if_changed`]),
+/// or as it is opened again after it was let go of ([`Unwritten`]).
+#[derive(Clone, Debug)]
 enum Op {
-    Remove(PathBuf),
-    Forget(Vec<Arc<[u8]>>),
-    Rename(PathBuf, PathBuf),
+    /// Documents removed.
+    Kill(Vec<Seen>),
+    /// Documents moved, each to its path now.
+    Move(Vec<(Seen, Arc<[u8]>)>),
     Clear,
+}
+
+/// What an index was told since its list was last written, taken out of
+/// it to be kept while it is let go of, then given to it opened again
+/// ([`Index::take_unwritten`], [`Index::replay`]): small, a few paths.
+#[derive(Debug, Default)]
+pub struct Unwritten(Vec<Op>);
+
+impl Unwritten {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `later`'s after these.
+    pub fn extend(&mut self, later: Unwritten) {
+        self.0.extend(later.0);
+    }
 }
 
 /// Documents added since the last segment was written.
@@ -395,24 +424,98 @@ impl Index {
         }
         let mut fresh = Index::open(&self.dir);
         fresh.merge_bytes = self.merge_bytes;
-        for op in std::mem::take(&mut self.since_saved) {
-            match op {
-                Op::Remove(path) => {
-                    fresh.remove(&path);
-                }
-                Op::Forget(identities) => {
-                    let identities: Vec<&[u8]> = identities.iter().map(|i| &**i).collect();
-                    fresh.forget(&identities);
-                }
-                Op::Rename(from, to) => {
-                    fresh.rename(&from, &to);
-                }
-                Op::Clear => fresh.clear(),
-            }
-        }
+        fresh.replay_ops(std::mem::take(&mut self.since_saved));
         fresh.adopt(std::mem::take(&mut self.pending));
         *self = fresh;
         true
+    }
+
+    /// What it was told since its list was last written, taken out: kept
+    /// while it is let go of, given back with [`Index::replay`].
+    pub fn take_unwritten(&mut self) -> Unwritten {
+        Unwritten(std::mem::take(&mut self.since_saved))
+    }
+
+    /// Do again what an earlier opening of it was told and did not write:
+    /// on the same documents only (their files, at the versions seen), so
+    /// that what another Skwir wrote at their paths since stands.
+    pub fn replay(&mut self, unwritten: Unwritten) {
+        self.replay_ops(unwritten.0);
+    }
+
+    fn replay_ops(&mut self, ops: Vec<Op>) {
+        for op in ops {
+            match op {
+                Op::Kill(seen) => {
+                    let mut done = Vec::new();
+                    for s in seen {
+                        if let Some(slot) = self.matching(&s) {
+                            self.paths.remove(&*s.path);
+                            self.kill(slot);
+                            done.push(s);
+                        }
+                    }
+                    if !done.is_empty() {
+                        self.since_saved.push(Op::Kill(done));
+                    }
+                }
+                Op::Move(moves) => {
+                    let mut done = Vec::new();
+                    for (s, to) in moves {
+                        // Another document at its new path now: left as it
+                        // is, the next run reads the file where it is.
+                        let Some(slot) = self.matching(&s) else {
+                            continue;
+                        };
+                        if self.paths.contains_key(&*to) {
+                            continue;
+                        }
+                        self.paths.remove(&*s.path);
+                        self.place(slot, to.clone());
+                        done.push((s, to));
+                    }
+                    if !done.is_empty() {
+                        self.since_saved.push(Op::Move(done));
+                    }
+                }
+                Op::Clear => self.clear(),
+            }
+        }
+    }
+
+    /// The document at `seen`'s path where it is the one `seen` saw.
+    fn matching(&self, seen: &Seen) -> Option<Slot> {
+        let slot = *self.paths.get(&*seen.path)?;
+        let entry = self.entry_of(slot);
+        (entry.identity == seen.identity && entry.version == seen.version).then_some(slot)
+    }
+
+    /// The document in `slot` as it is at `path`.
+    fn seen(&self, path: &Arc<[u8]>, slot: Slot) -> Seen {
+        let entry = self.entry_of(slot);
+        Seen {
+            path: path.clone(),
+            identity: entry.identity.clone(),
+            version: entry.version,
+        }
+    }
+
+    /// Put the document in `slot`, its path taken out, at `to`.
+    fn place(&mut self, slot: Slot, to: Arc<[u8]>) {
+        match slot {
+            Slot::Stored { seg, doc } => {
+                if let Some(live) = self.segments.get_mut(&seg) {
+                    if live.seg.docs[doc as usize].path == to {
+                        live.renamed.remove(&doc);
+                    } else {
+                        live.renamed.insert(doc, to.clone());
+                    }
+                    self.changed = true;
+                }
+            }
+            Slot::Pending(i) => self.pending.docs[i as usize].entry.path = to.clone(),
+        }
+        self.paths.insert(to, slot);
     }
 
     /// Take the documents `pending` buffered, in place of what is indexed
@@ -444,11 +547,11 @@ impl Index {
         }
     }
 
-    /// Whether it holds what its files on disk do not yet: documents
-    /// buffered, or removed, forgotten or renamed since its list was
-    /// written.
-    pub fn is_dirty(&self) -> bool {
-        self.changed || self.pending.docs.iter().any(|p| !p.dead)
+    /// Whether it buffers documents not written yet: only within a run,
+    /// which writes them. What it was told since its list was written is
+    /// [`Index::take_unwritten`]'s.
+    pub fn has_buffered(&self) -> bool {
+        self.pending.docs.iter().any(|p| !p.dead)
     }
 
     /// Index `doc`, replacing what was indexed at its path. Buffered:
@@ -457,6 +560,9 @@ impl Index {
     pub fn add(&mut self, doc: Doc<'_>) {
         let path: Arc<[u8]> = bytes_of(doc.path).into();
         if let Some(slot) = self.paths.remove(&*path) {
+            // Done again where the document added is let go of unwritten.
+            let seen = self.seen(&path, slot);
+            self.since_saved.push(Op::Kill(vec![seen]));
             self.kill(slot);
         }
         let seen = self
@@ -549,13 +655,15 @@ impl Index {
     /// number of files removed.
     pub fn remove(&mut self, path: &Path) -> usize {
         let gone = self.at_or_below(path);
-        if !gone.is_empty() {
-            self.since_saved.push(Op::Remove(path.to_owned()));
-        }
+        let mut seen = Vec::with_capacity(gone.len());
         for key in &gone {
             if let Some(slot) = self.paths.remove(&**key) {
+                seen.push(self.seen(key, slot));
                 self.kill(slot);
             }
+        }
+        if !seen.is_empty() {
+            self.since_saved.push(Op::Kill(seen));
         }
         gone.len()
     }
@@ -563,20 +671,21 @@ impl Index {
     /// Remove what is indexed of the files of these identities, wherever
     /// they are: the number of files removed.
     pub fn forget(&mut self, identities: &[&[u8]]) -> usize {
-        self.since_saved.push(Op::Forget(
-            identities.iter().map(|&i| Arc::<[u8]>::from(i)).collect(),
-        ));
-        let mut gone = 0;
+        let mut seen = Vec::new();
         for identity in identities {
             let Some(slots) = self.identities.remove(*identity) else {
                 continue;
             };
             for slot in slots {
                 let path = self.path_of_slot(slot).clone();
+                seen.push(self.seen(&path, slot));
                 self.paths.remove(&path);
                 self.kill(slot);
-                gone += 1;
             }
+        }
+        let gone = seen.len();
+        if !seen.is_empty() {
+            self.since_saved.push(Op::Kill(seen));
         }
         gone
     }
@@ -586,35 +695,28 @@ impl Index {
     /// before is removed. The number of files moved.
     pub fn rename(&mut self, from: &Path, to: &Path) -> usize {
         let keys = self.at_or_below(from);
-        if !keys.is_empty() {
-            self.since_saved
-                .push(Op::Rename(from.to_owned(), to.to_owned()));
-        }
         let (from, to) = (bytes_of(from), bytes_of(to));
         // Every moved path out first: a new path may be an old one's.
         let moved: Vec<(Arc<[u8]>, Slot)> = keys
             .into_iter()
             .filter_map(|k| self.paths.remove(&*k).map(|slot| (k, slot)))
             .collect();
+        let (mut killed, mut done) = (Vec::new(), Vec::with_capacity(moved.len()));
         for (old, slot) in &moved {
             let new: Arc<[u8]> = [to, &old[from.len()..]].concat().into();
             if let Some(other) = self.paths.remove(&*new) {
+                killed.push(self.seen(&new, other));
                 self.kill(other);
             }
-            match *slot {
-                Slot::Stored { seg, doc } => {
-                    if let Some(live) = self.segments.get_mut(&seg) {
-                        if live.seg.docs[doc as usize].path == new {
-                            live.renamed.remove(&doc);
-                        } else {
-                            live.renamed.insert(doc, new.clone());
-                        }
-                        self.changed = true;
-                    }
-                }
-                Slot::Pending(i) => self.pending.docs[i as usize].entry.path = new.clone(),
-            }
-            self.paths.insert(new, *slot);
+            done.push((self.seen(old, *slot), new.clone()));
+            self.place(*slot, new);
+        }
+        // What it replaced first, so that done again its new path is free.
+        if !killed.is_empty() {
+            self.since_saved.push(Op::Kill(killed));
+        }
+        if !done.is_empty() {
+            self.since_saved.push(Op::Move(done));
         }
         moved.len()
     }

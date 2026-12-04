@@ -12,7 +12,8 @@ mod segment;
 mod tests;
 
 pub use index::{
-    Candidates, Doc, Index, MAX_SEGMENTS, MERGE_BYTES, Merge, Merged, SEGMENT_BYTES, merge_apart,
+    Candidates, Doc, Index, MAX_SEGMENTS, MERGE_BYTES, Merge, Merged, SEGMENT_BYTES, Unwritten,
+    merge_apart,
 };
 pub use plan::Pattern;
 pub use plugin::{FulltextPlugin, ID};

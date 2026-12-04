@@ -821,6 +821,88 @@ fn two_writers_in_turn_keep_what_each_wrote() {
     }
 }
 
+/// A file removed here, then made anew at its path and indexed by
+/// another Skwir: the removal, done again as this one opens the index
+/// again, takes only the document it removed, never the newer one.
+#[test]
+fn a_removal_done_again_spares_what_another_wrote_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = CancelToken::new();
+    let mut a = Index::open(dir.path());
+    a.add(doc(Path::new("a.txt"), b"1:1", b"first draft"));
+    a.add(doc(Path::new("b.txt"), b"1:2", b"other words"));
+    a.flush().unwrap();
+    let mut b = Index::open(dir.path());
+    // Here: a.txt trashed, b.txt renamed (a plan's, outside a run).
+    a.remove(Path::new("a.txt"));
+    a.rename(Path::new("b.txt"), Path::new("c.txt"));
+    // There: a new a.txt (another file), indexed and written.
+    b.add(Doc {
+        version: Version {
+            size: 12,
+            modified: 9,
+        },
+        ..doc(Path::new("a.txt"), b"1:3", b"second draft")
+    });
+    b.flush().unwrap();
+    assert!(a.reopen_if_changed());
+    a.flush().unwrap();
+    for index in [&a, &Index::open(dir.path())] {
+        let named = |word: &str| names(&index.candidates(&Pattern::new(word, true), &cancel));
+        assert_eq!(named("second"), HashSet::from([PathBuf::from("a.txt")]));
+        assert!(named("first").is_empty());
+        assert_eq!(named("other"), HashSet::from([PathBuf::from("c.txt")]));
+        assert_eq!(index.len(), 2);
+    }
+}
+
+/// What an index was told and did not write, taken out as it is let go
+/// of, is given back to it opened again; on what another Skwir wrote
+/// since, only to the same documents.
+#[test]
+fn what_was_told_is_given_back_when_opened_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = CancelToken::new();
+    let mut index = Index::open(dir.path());
+    for i in 0..4 {
+        index.add(doc(
+            &file(i),
+            format!("1:{i}").as_bytes(),
+            format!("word{i}").as_bytes(),
+        ));
+    }
+    index.flush().unwrap();
+    index.rename(&file(0), Path::new("moved.txt"));
+    index.remove(&file(1));
+    assert!(!index.has_buffered());
+    let unwritten = index.take_unwritten();
+    assert!(!unwritten.is_empty());
+    drop(index);
+    // Another wrote file 2 anew meanwhile; this one had not touched it.
+    let mut other = Index::open(dir.path());
+    other.add(doc(&file(2), b"1:9", b"word2 again"));
+    other.flush().unwrap();
+    let mut index = Index::open(dir.path());
+    index.replay(unwritten);
+    let named =
+        |index: &Index, word: &str| names(&index.candidates(&Pattern::new(word, true), &cancel));
+    assert_eq!(
+        named(&index, "word0"),
+        HashSet::from([PathBuf::from("moved.txt")])
+    );
+    assert!(named(&index, "word1").is_empty());
+    assert_eq!(named(&index, "again"), HashSet::from([file(2)]));
+    assert_eq!(index.len(), 3);
+    // Written by the next run, and so on disk.
+    index.flush().unwrap();
+    let index = Index::open(dir.path());
+    assert_eq!(
+        named(&index, "word0"),
+        HashSet::from([PathBuf::from("moved.txt")])
+    );
+    assert_eq!(index.len(), 3);
+}
+
 #[test]
 fn a_cancelled_search_names_every_file() {
     let (dir, _) = written();

@@ -81,6 +81,10 @@ struct Indexes {
     room: std::sync::atomic::AtomicU64,
     /// The plugin's while it is on: a merge stops when it is turned off.
     lifetime: Mutex<CancelToken>,
+    /// What the indexes let go of were told outside a run and did not
+    /// write (a plan's renames and removals), by root: given back to each
+    /// opened again, written by the next run.
+    kept: Mutex<HashMap<PathBuf, crate::index::Unwritten>>,
 }
 
 impl Indexes {
@@ -112,20 +116,47 @@ impl Indexes {
             return Some(index);
         }
         let folder = self.folder_of(root)?;
-        let index = Arc::new(RwLock::new(Index::open(&folder)));
-        let index = Arc::clone(
-            &self
-                .open
-                .lock()
-                .entry(root.to_owned())
-                .or_insert(Open {
-                    index,
-                    used: Instant::now(),
-                })
-                .index,
-        );
+        let mut fresh = Index::open(&folder);
+        let index = {
+            let mut open = self.open.lock();
+            match open.entry(root.to_owned()) {
+                std::collections::hash_map::Entry::Occupied(open) => Arc::clone(&open.get().index),
+                std::collections::hash_map::Entry::Vacant(vacant) => {
+                    // What it was told before it was let go of, under the
+                    // lock it was kept under.
+                    if let Some(unwritten) = self.kept.lock().remove(root) {
+                        fresh.replay(unwritten);
+                    }
+                    let index = Arc::new(RwLock::new(fresh));
+                    vacant.insert(Open {
+                        index: Arc::clone(&index),
+                        used: Instant::now(),
+                    });
+                    index
+                }
+            }
+        };
         self.let_go_later();
         Some(index)
+    }
+
+    /// `root` no longer indexed, or its index forgotten: let go of
+    /// unwritten with what it was told, its mark taken away under its lock
+    /// (no search rests on it after), and its folder removed. The next run
+    /// over it, under the user's lock, finds it holding nothing and reads
+    /// every file again; nothing of it is done again on what another Skwir
+    /// writes there since.
+    fn forget_root(&self, root: &Path) {
+        let open = self.open.lock().remove(root);
+        self.kept.lock().remove(root);
+        let _held = open.as_ref().map(|open| open.index.write());
+        self.mark(root, false);
+        if let Some(folder) = self.folder_of(root)
+            && let Err(error) = std::fs::remove_dir_all(&folder)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(%error, "an index of contents not removed");
+        }
     }
 
     /// The index of `root` where one is open or on disk, unopened else.
@@ -176,28 +207,48 @@ impl Indexes {
         }
     }
 
-    /// How long until the first index open goes unused for [`IDLE`].
+    /// How long until an index open may be let go of: until the first
+    /// goes unused for [`IDLE`]; one unused already but held (a run, a
+    /// search) is asked again [`IDLE`] later.
     fn next_unused(&self) -> Duration {
         let now = Instant::now();
         self.open
             .lock()
             .values()
-            .map(|open| (open.used + IDLE).saturating_duration_since(now))
+            .map(|open| {
+                let left = (open.used + IDLE).saturating_duration_since(now);
+                if left.is_zero() { IDLE } else { left }
+            })
             .min()
             .unwrap_or(IDLE)
-            .max(Duration::from_secs(1))
     }
 
     /// Let go of the indexes unused for `idle` that no one holds and that
-    /// hold nothing unwritten: what plans changed outside a run is written
-    /// by the next run, under the user's lock. Whether some are still open.
+    /// buffer no document (a run's, which writes them): what they were
+    /// told outside a run and did not write is kept apart, given back as
+    /// each is opened again. Whether some are still open.
     fn let_go_unused(&self, idle: Duration) -> bool {
         let mut open = self.open.lock();
         let before = open.len();
-        open.retain(|_, open| {
-            open.used.elapsed() < idle
-                || Arc::strong_count(&open.index) > 1
-                || open.index.try_read().is_none_or(|index| index.is_dirty())
+        open.retain(|root, open| {
+            if open.used.elapsed() < idle || Arc::strong_count(&open.index) > 1 {
+                return true;
+            }
+            let Some(mut index) = open.index.try_write() else {
+                return true;
+            };
+            if index.has_buffered() {
+                return true;
+            }
+            let unwritten = index.take_unwritten();
+            if !unwritten.is_empty() {
+                self.kept
+                    .lock()
+                    .entry(root.clone())
+                    .or_default()
+                    .extend(unwritten);
+            }
+            false
         });
         let (let_go, still) = (open.len() < before, !open.is_empty());
         drop(open);
@@ -495,7 +546,14 @@ impl Indexer for Contents {
         Ok(())
     }
 
+    /// The whole root forgotten (`Harvest::forget_root`): its index let go
+    /// of unwritten, unmarked and removed, never a removal kept to be done
+    /// again on what another Skwir reads there since.
     fn forget(&self, root: &Path, paths: &[PathBuf]) {
+        if paths.iter().any(|path| root.starts_with(path)) {
+            self.indexes.forget_root(root);
+            return;
+        }
         let Some(index) = self.indexes.existing(root) else {
             return;
         };
@@ -820,6 +878,80 @@ mod tests {
         assert!(indexes.all().is_empty());
         // Opened again, it holds what was written.
         assert_eq!(indexes.of(&root).unwrap().read().len(), 10);
+    }
+
+    /// Two Skwirs over one cache: what each opens of a root.
+    fn second(tmp: &Path) -> Arc<Indexes> {
+        let indexes = Arc::new(Indexes::default());
+        *indexes.folder.lock() = Some(tmp.join("cache"));
+        indexes.on.store(true, Ordering::Release);
+        indexes
+    }
+
+    /// A root forgotten here while another Skwir reads it again: nothing of
+    /// the forget is done again on what the other wrote, which this one
+    /// then holds whole, and writes so.
+    #[test]
+    fn a_root_forgotten_never_empties_what_another_read_since() {
+        let (tmp, a, root) = indexes();
+        let b = second(tmp.path());
+        fill(&b.of(&root).unwrap(), 0, 2);
+        b.ended(&root);
+        assert!(a.holds(&root));
+        assert_eq!(a.of(&root).unwrap().read().len(), 20);
+        // Here: Forget the Index.
+        a.forget_root(&root);
+        assert!(!a.marked(&root));
+        assert!(a.all().is_empty());
+        assert!(!a.folder_of(&root).unwrap().exists());
+        // There, its next run: holding nothing, read again, written.
+        let index = b.of(&root).unwrap();
+        index.write().reopen_if_changed();
+        assert!(!b.holds(&root));
+        index.write().clear();
+        drop(index);
+        fill(&b.of(&root).unwrap(), 0, 2);
+        b.ended(&root);
+        // Here again: a search, then a run's end.
+        assert!(a.holds(&root));
+        assert_eq!(a.of(&root).unwrap().read().len(), 20);
+        a.ended(&root);
+        assert!(a.holds(&root));
+        assert_eq!(Index::open(&a.folder_of(&root).unwrap()).len(), 20);
+    }
+
+    /// An index told of a plan's rename outside a run is let go of all the
+    /// same, and told again as it is opened again.
+    #[test]
+    fn an_index_told_outside_a_run_is_let_go_of_and_told_again() {
+        let (_tmp, indexes, root) = indexes();
+        fill(&indexes.of(&root).unwrap(), 0, 1);
+        indexes
+            .of(&root)
+            .unwrap()
+            .write()
+            .rename(Path::new("d0/f000.txt"), Path::new("moved.txt"));
+        assert!(!indexes.let_go_unused(Duration::ZERO));
+        assert!(indexes.all().is_empty());
+        let index = indexes.of(&root).unwrap();
+        let index = index.read();
+        assert!(index.version_of(Path::new("moved.txt")).is_some());
+        assert!(index.version_of(Path::new("d0/f000.txt")).is_none());
+        assert_eq!(index.len(), 10);
+    }
+
+    /// One unused but held (a run, a search) is asked again an idle
+    /// period later, never every second.
+    #[test]
+    fn one_held_is_asked_again_an_idle_period_later() {
+        let (_tmp, indexes, root) = indexes();
+        let held = indexes.of(&root).unwrap();
+        indexes.open.lock().get_mut(&root).unwrap().used =
+            Instant::now().checked_sub(2 * IDLE).unwrap();
+        assert!(indexes.let_go_unused(IDLE));
+        assert_eq!(indexes.next_unused(), IDLE);
+        drop(held);
+        assert!(!indexes.let_go_unused(IDLE));
     }
 
     /// The room left counts every root's index on disk, open or not.
