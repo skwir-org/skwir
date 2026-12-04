@@ -201,6 +201,22 @@ impl Scope {
         }
         None
     }
+
+    /// Why `root` itself is not read, as a folder below it would not be:
+    /// private (it or a folder above it), named by what the exclusions keep
+    /// from the index, a cache, or holding a marker. `None` where it is.
+    fn leaves_out_root(&self, root: &Path) -> Option<Why> {
+        if self.privacy.holds(root) {
+            return Some(Why::Private);
+        }
+        if self.left_out.names(root)
+            || crate::exclusions::is_cache(root)
+            || MARKERS.iter().any(|marker| root.join(marker).exists())
+        {
+            return Some(Why::Excluded);
+        }
+        None
+    }
 }
 
 /// A root's state: what its last runs read, and how far it can be
@@ -389,11 +405,13 @@ impl Harvest {
         for change in changes {
             match change {
                 Change::Rename { from, to } | Change::Move { from, to } => {
-                    // Into a package, or made one by its new name, which no
-                    // run enters (ADR-158): let go of.
+                    // Into a package, or a folder made one by its new name,
+                    // which no run enters (ADR-158): let go of. A file keeps
+                    // its name's meaning: a package is a folder.
                     let into_package = |root: &PathBuf| {
                         crate::package::above(root, to).is_some()
-                            || to.file_name().is_some_and(crate::package::named)
+                            || (to.file_name().is_some_and(crate::package::named)
+                                && std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir()))
                     };
                     let to_root = under(to).filter(|root| !into_package(root));
                     match (under(from), to_root) {
@@ -829,6 +847,17 @@ fn walk(
             holes: vec![Hole {
                 path: root.to_owned(),
                 why: Why::NetworkMount,
+            }],
+            ..Walked::default()
+        });
+    }
+    // The root is asked as every folder below it is: one left out is one
+    // hole, nothing of it read (`docs/invariants/indexes.md`, "Scope").
+    if let Some(why) = scope.leaves_out_root(root) {
+        return Some(Walked {
+            holes: vec![Hole {
+                path: root.to_owned(),
+                why,
             }],
             ..Walked::default()
         });
@@ -1486,6 +1515,13 @@ mod tests {
         );
         let plan = f.root.join("sub/deeper/plan.md");
         let deeper = f.root.join("sub/deeper");
+        // As a plan leaves them: the moves made, then told.
+        std::fs::rename(&plan, package.join("plan.md")).unwrap();
+        std::fs::rename(&deeper, f.root.join("sub/Tool.app")).unwrap();
+        // A file whose new name is a package's is no package: kept.
+        let notes = f.root.join(NOTES);
+        let renamed = f.root.join("notes.rtfd");
+        std::fs::rename(&notes, &renamed).unwrap();
         h.observe(&[
             Change::Move {
                 from: plan.clone(),
@@ -1495,9 +1531,59 @@ mod tests {
                 from: deeper.clone(),
                 to: f.root.join("sub/Tool.app"),
             },
+            Change::Rename {
+                from: notes.clone(),
+                to: renamed.clone(),
+            },
         ]);
-        assert!(kept.renamed.lock().is_empty());
+        assert_eq!(*kept.renamed.lock(), [(notes, renamed)]);
         assert_eq!(*kept.forgot.lock(), [plan, deeper]);
+    }
+
+    #[test]
+    fn a_root_private_or_left_out_is_one_hole_and_nothing_of_it_is_read() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        assert_eq!(kept.texts.lock().len(), 2);
+        // The root made private: nothing in it read, what was let go of.
+        let private = Scope {
+            privacy: Privacy::folders([f.root.clone()]),
+            roots: f.scope.roots.clone(),
+            left_out: Arc::clone(&f.scope.left_out),
+            ..f.scope
+        };
+        let reads = f.reads.load(Ordering::SeqCst);
+        let summary = h.run(&Run {
+            scope: &private,
+            fields: &f.fields,
+            slot: &f.slot,
+            pace: &Always,
+            cancel: &CancelToken::new(),
+        });
+        assert!(summary.whole);
+        assert_eq!(f.reads.load(Ordering::SeqCst), reads, "nothing read");
+        assert!(kept.texts.lock().is_empty(), "what it held let go of");
+        let status = h.status(&f.root);
+        assert_eq!(
+            status.holes,
+            [Hole {
+                path: f.root.clone(),
+                why: Why::Private
+            }]
+        );
+        // A marker on the root: left out alike.
+        std::fs::write(f.root.join(".nomedia"), "").unwrap();
+        run(&f, &h, &Always);
+        assert_eq!(f.reads.load(Ordering::SeqCst), reads, "nothing read");
+        assert_eq!(
+            h.status(&f.root).holes,
+            [Hole {
+                path: f.root.clone(),
+                why: Why::Excluded
+            }]
+        );
     }
 
     /// Holds what it is handed until told it lost it.
