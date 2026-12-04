@@ -49,7 +49,9 @@ pub struct Changes {
     /// of a rename alone (a Mac's watcher, Windows'): what went, or what
     /// came. Its old name and its new one may be told in two windows (a
     /// Mac's), so the folder's provider asks where a file gone so is now
-    /// (`Dir::path_of`) to pair them.
+    /// (`Dir::path_of`) to pair them; and an old name the volume still
+    /// finds the file by (a rename of its case alone, a Mac's and
+    /// Windows') is no name of it there (`stat::stored_in`).
     pub renamed: HashSet<OsString>,
 }
 

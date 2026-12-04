@@ -1728,48 +1728,6 @@ impl Shared {
         );
     }
 
-    /// The names in this folder that files listed under a name in
-    /// `renamed`, and gone from it, have now: asked of the volume by each
-    /// file's number (`Dir::path_of`), and kept where the name here is
-    /// that file (the volume spells its paths its own way) and is not
-    /// listed already. None where the volume cannot say.
-    #[cfg(target_os = "macos")]
-    fn renamed_here(
-        &self,
-        folder: &Dir,
-        renamed: &std::collections::HashSet<OsString>,
-    ) -> Vec<OsString> {
-        let listed: Vec<(OsString, FileId)> = {
-            let names = self.names.lock();
-            renamed
-                .iter()
-                .filter_map(|name| names.by_name.get(name).map(|id| (name.clone(), id.file)))
-                .collect()
-        };
-        let mut here = Vec::new();
-        for (name, file) in listed {
-            let mut gone = Entry::new(EntryId::UNKNOWN, name, EntryKind::Unknown);
-            if stat_entry_as(folder, &mut gone) != Stated::Gone {
-                continue;
-            }
-            let Some(now) = folder
-                .path_of(file.ino)
-                .ok()
-                .and_then(|now| now.file_name().map(OsStr::to_os_string))
-            else {
-                continue;
-            };
-            let mut came = Entry::new(EntryId::UNKNOWN, now.clone(), EntryKind::Unknown);
-            if stat_entry_as(folder, &mut came) == Stated::Found
-                && came.file() == file
-                && !self.names.lock().by_name.contains_key(&now)
-            {
-                here.push(now);
-            }
-        }
-        here
-    }
-
     fn apply_changes(self: &Arc<Self>, c: watch::Changes) {
         if self.is_lost() {
             return;
@@ -1846,36 +1804,47 @@ impl Shared {
                 }
             }
         }
-        let mut names = c.names;
-        let owners: Vec<std::ffi::OsString> = names
+        let mut told = c.names;
+        let owners: Vec<std::ffi::OsString> = told
             .iter()
             .filter_map(|n| self.ctx.companions.owner(n))
             .collect();
-        names.extend(owners);
-        // A Mac tells a rename's two names alone, the second maybe in a
-        // later window: a file gone under a name told renamed is looked
-        // for where it is now, and its new name here read with the
-        // others, so that the two pair (`pair_changes`).
-        #[cfg(target_os = "macos")]
-        names.extend(self.renamed_here(&folder, &c.renamed));
+        told.extend(owners);
+        let renamed = &c.renamed;
         // Dropped last, after what this read sends.
         let _reading = self.reading();
         // Each entry's stat's ticket (`send_stated`): taken after what is
         // written was noted above, as a hydration's after it reads it.
         let mut tickets = hashing::Map::default();
-        for name in names {
+        // Reads `name`; where it was told renamed, what it leads to is
+        // read after (`leads`), and a listed file gone under it is looked
+        // for (`gone`). False once cancelled.
+        let mut read = |name: &OsString, leads: &mut Vec<OsString>, gone: &mut Vec<FileId>| {
             if self.ctx.cancel.is_cancelled() {
-                return;
+                return false;
             }
             let mut e = Entry::new(EntryId::UNKNOWN, name.clone(), EntryKind::Unknown);
             let ticket = self.ticket();
-            let stated = stat_entry_as(&folder, &mut e);
+            let mut stated = stat_entry_as(&folder, &mut e);
             if stated == Stated::Unread {
                 // There, unread: what is listed of it stays.
-                continue;
+                return true;
+            }
+            let told_renamed = renamed.contains(name);
+            // A volume that takes a name for another (its case, on a Mac
+            // and Windows) finds a file renamed by its old name: told so,
+            // that name is gone, and the one the file is stored under is
+            // read after, so that the two pair (`pair_changes`).
+            if stated == Stated::Found
+                && told_renamed
+                && let Some(stored) = super::stat::stored_in(&folder, name)
+                && stored != *name
+            {
+                stated = Stated::Gone;
+                leads.push(stored);
             }
             // Another program writes it still (ADR-135).
-            if writing.contains(&name) && !e.is_folder_on_disk() {
+            if writing.contains(name) && !e.is_folder_on_disk() {
                 e.metadata.set(
                     crate::entry::keys::WRITING,
                     crate::entry::Value::Bool(true),
@@ -1885,19 +1854,59 @@ impl Shared {
             let mut names = self.names.lock();
             // A stat of it begun later applied already (a hydration's that
             // found it gone, or another file there): it stands.
-            if !names.newest.applies(&name, ticket) {
-                continue;
+            if !names.newest.applies(name, ticket) {
+                return true;
             }
             if stated == Stated::Found {
                 // A rename onto this name leaves the id it replaced stale.
-                if let Some(stale) = names.insert(e.id, name) {
+                if let Some(stale) = names.insert(e.id, name.clone()) {
                     removed.push(stale);
                     replaced.push((stale, e.id));
                 }
                 tickets.insert(e.id, ticket);
                 added.push(e);
-            } else if let Some(id) = names.remove_name(&name) {
+            } else if let Some(id) = names.remove_name(name) {
                 removed.push(id);
+                if told_renamed && cfg!(target_os = "macos") {
+                    gone.push(id.file);
+                }
+            }
+            true
+        };
+        let (mut leads, mut gone) = (Vec::new(), Vec::new());
+        for name in &told {
+            if !read(name, &mut leads, &mut gone) {
+                return;
+            }
+        }
+        // A Mac tells a rename's two names alone, the second maybe in a
+        // later window: a file gone under a name told renamed is looked
+        // for where it is now (`Dir::path_of`), and its new name here read
+        // too, so that the two pair. Not where its program makes inode
+        // numbers up, which the volume never gave.
+        #[cfg(target_os = "macos")]
+        if !gone.is_empty() && folder.mount().is_ok_and(|mount| mount == 0) {
+            leads.extend(gone.iter().filter_map(|file| {
+                let now = folder.path_of(file.ino).ok()?;
+                now.file_name().map(OsStr::to_os_string)
+            }));
+        }
+        // Each once, neither told (read already) nor listed: what a name
+        // told led to, which did not change itself.
+        if !leads.is_empty() {
+            let mut once = std::collections::HashSet::new();
+            {
+                let names = self.names.lock();
+                leads.retain(|name| {
+                    !told.contains(name)
+                        && !names.by_name.contains_key(name)
+                        && once.insert(name.clone())
+                });
+            }
+            for name in &leads {
+                if !read(name, &mut Vec::new(), &mut Vec::new()) {
+                    return;
+                }
             }
         }
         let (removed, mut renamed, mut added) = pair_changes(removed, added, replaced);
@@ -2260,11 +2269,6 @@ mod tests {
         let shared = open.shared.lock().clone().expect("listed");
         std::fs::rename(dir.join("old's.txt"), dir.join("new's.txt")).unwrap();
         let renamed = std::collections::HashSet::from([OsString::from("old's.txt")]);
-        let folder = Dir::open(&dir).unwrap();
-        assert_eq!(
-            shared.renamed_here(&folder, &renamed),
-            [OsString::from("new's.txt")]
-        );
         shared.apply_changes(watch::Changes {
             names: renamed.clone(),
             renamed,
@@ -2281,6 +2285,90 @@ mod tests {
             ),
             "{told:?}"
         );
+        open.close();
+    }
+
+    /// A rename that changes only a name's case is a rename, where the
+    /// volume takes one case for another (a Mac's, Windows'), whose old
+    /// name still finds the file: one row, renamed, and the old name told
+    /// again brings back no row of its own. Told its old name alone (a
+    /// Mac tells each name of a rename alone), it is a rename there too.
+    /// Everywhere: where names are taken as they are (Linux), the old name
+    /// is gone and the two pair by their file.
+    #[test]
+    fn a_rename_of_its_case_alone_is_one_row_renamed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("it's cased");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("It's.TXT"), "a").unwrap();
+        let app = crate::App::new(crate::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let open = opened_here(&app, &dir, Needs::Nothing);
+        events_until(&open.rx, |e| matches!(e, ListingEvent::Complete));
+        let shared = open.shared.lock().clone().expect("listed");
+        let listed = |shared: &Shared| -> Vec<OsString> {
+            let mut names: Vec<OsString> = shared.names.lock().by_name.keys().cloned().collect();
+            names.sort();
+            names
+        };
+        let was = shared.names.lock().by_name[OsStr::new("It's.TXT")];
+        let told = |names: &[&str]| -> std::collections::HashSet<OsString> {
+            names.iter().map(OsString::from).collect()
+        };
+        let renamed_to = |shared: &Arc<Shared>, names: &[&str], to: &str| {
+            shared.apply_changes(watch::Changes {
+                names: told(names),
+                renamed: told(names),
+                ..watch::Changes::default()
+            });
+            let sent = events_until(&open.rx, |e| {
+                matches!(
+                    e,
+                    ListingEvent::Renamed(_) | ListingEvent::Removed(_) | ListingEvent::Added(_)
+                )
+            });
+            match sent.last() {
+                Some(ListingEvent::Renamed(pairs)) if pairs.len() == 1 => {
+                    assert_eq!(pairs[0].1.name, OsStr::new(to), "{sent:?}");
+                    pairs[0].clone()
+                }
+                _ => panic!("{to}: {sent:?}"),
+            }
+        };
+
+        // A name given another case. Wine renames none so (its files are
+        // Linux's, whose name in another case is the same to it): through
+        // a name of its own, to the same end.
+        let recase = |from: &str, to: &str| {
+            if crate::system::under_wine("a rename of a name's case alone") {
+                std::fs::rename(dir.join(from), dir.join("recased")).unwrap();
+                std::fs::rename(dir.join("recased"), dir.join(to)).unwrap();
+            } else {
+                std::fs::rename(dir.join(from), dir.join(to)).unwrap();
+            }
+        };
+
+        // Both names told at once, as Windows and Linux tell them.
+        recase("It's.TXT", "it's.txt");
+        let (old, now) = renamed_to(&shared, &["It's.TXT", "it's.txt"], "it's.txt");
+        assert_eq!(old, was);
+        assert_eq!(now.file(), was.file, "the same file");
+        assert_eq!(listed(&shared), [OsString::from("it's.txt")]);
+        // Its old name told again: no row comes back under it.
+        shared.apply_changes(watch::Changes {
+            names: told(&["It's.TXT"]),
+            renamed: told(&["It's.TXT"]),
+            ..watch::Changes::default()
+        });
+        assert_eq!(listed(&shared), [OsString::from("it's.txt")]);
+
+        // Told its old name alone, as a Mac tells it first: where the old
+        // name still finds the file, what it is stored under is read too.
+        if cfg!(any(target_os = "macos", windows)) {
+            recase("it's.txt", "IT'S.txt");
+            let (old, _) = renamed_to(&shared, &["it's.txt"], "IT'S.txt");
+            assert_eq!(old.file, was.file);
+            assert_eq!(listed(&shared), [OsString::from("IT'S.txt")]);
+        }
         open.close();
     }
 

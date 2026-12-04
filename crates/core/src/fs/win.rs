@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED,
+    ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem as fs;
 use windows_sys::Win32::System::SystemServices::{
@@ -440,6 +440,27 @@ pub fn hide(path: &Path) -> io::Result<()> {
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+/// The name its folder stores for what `path`'s last name finds, as its
+/// listing says it (`FindFirstFileW`): its case as written, its long name
+/// where `path` names it by its short one. `None` where nothing is there.
+pub fn stored_name(path: &Path) -> Option<std::ffi::OsString> {
+    use std::os::windows::ffi::OsStringExt;
+
+    let wide = wide(path);
+    let mut found = fs::WIN32_FIND_DATAW::default();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the
+    // call, and `found` is the record the call fills.
+    let search = unsafe { fs::FindFirstFileW(wide.as_ptr(), &raw mut found) };
+    if search == INVALID_HANDLE_VALUE || search.is_null() {
+        return None;
+    }
+    // SAFETY: the search FindFirstFileW opened, closed once.
+    unsafe { fs::FindClose(search) };
+    let name = &found.cFileName;
+    let length = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    Some(std::ffi::OsString::from_wide(&name[..length])).filter(|name| !name.is_empty())
 }
 
 /// Rename `from` to `to`, refusing to replace what is there

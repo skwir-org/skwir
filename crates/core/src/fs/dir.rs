@@ -94,9 +94,21 @@ mod unix {
         }
     }
 
-    /// A folder held open by its descriptor, and its own identity once
-    /// asked.
-    pub struct Dir(OwnedFd, std::sync::OnceLock<(FileId, u64)>);
+    /// A folder held open by its descriptor, its own identity once asked,
+    /// and on a Mac its volume's once asked (`path_of`).
+    pub struct Dir(
+        OwnedFd,
+        std::sync::OnceLock<(FileId, u64)>,
+        #[cfg_attr(not(target_os = "macos"), allow(dead_code))] std::sync::OnceLock<Volume>,
+    );
+
+    /// The volume a folder is on, as a Mac asks it of its files by their
+    /// numbers (`fsgetpath`): its identity (`statfs`'s `f_fsid`).
+    #[cfg(target_os = "macos")]
+    type Volume = libc::fsid_t;
+    /// Asked on a Mac alone.
+    #[cfg(not(target_os = "macos"))]
+    type Volume = ();
 
     impl Dir {
         /// Open the folder at `path`. I/O: a sleeping disk can hold it.
@@ -109,7 +121,11 @@ mod unix {
                 OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
                 Mode::empty(),
             )?;
-            Ok(Self(fd, std::sync::OnceLock::new()))
+            Ok(Self(
+                fd,
+                std::sync::OnceLock::new(),
+                std::sync::OnceLock::new(),
+            ))
         }
 
         /// The folder `name` in this one, opened never through a link: a
@@ -126,7 +142,11 @@ mod unix {
                 OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                 Mode::empty(),
             )?;
-            Ok(Self(fd, std::sync::OnceLock::new()))
+            Ok(Self(
+                fd,
+                std::sync::OnceLock::new(),
+                std::sync::OnceLock::new(),
+            ))
         }
 
         pub(crate) fn fd(&self) -> BorrowedFd<'_> {
@@ -156,7 +176,8 @@ mod unix {
         /// asked of the volume by its number (`fsgetpath`): what a file
         /// renamed is called now, where a Mac's watcher tells its old name and
         /// its new one apart. A path the volume spells its way (a firmlink,
-        /// `/private`): what it names is to be checked by its identity.
+        /// `/private`): what it names is to be checked by its identity. The
+        /// volume is asked once a folder, each number with one call.
         ///
         /// # Errors
         /// Where the file is no more, where the volume keeps no map of its
@@ -164,7 +185,6 @@ mod unix {
         /// gave.
         #[cfg(target_os = "macos")]
         pub fn path_of(&self, ino: u64) -> io::Result<PathBuf> {
-            use std::os::fd::AsRawFd;
             use std::os::unix::ffi::OsStrExt;
 
             // libSystem's since macOS 10.13 (`sys/fsgetpath.h`), which the
@@ -178,31 +198,13 @@ mod unix {
                     obj_id: u64,
                 ) -> libc::ssize_t;
             }
-            let mut volume = std::mem::MaybeUninit::<libc::statfs>::zeroed();
-            // SAFETY: the descriptor is open while `self` holds it, and
-            // `volume` is writable for a whole `statfs`, which the call
-            // fills when it answers 0.
+            let mut volume = self.volume()?;
+            let mut path = [0_u8; libc::PATH_MAX as usize];
+            // SAFETY: `path` is writable for the length given, and `volume`
+            // is the identity `fstatfs` filled.
             #[allow(unsafe_code)]
-            let stated = unsafe { libc::fstatfs(self.0.as_raw_fd(), volume.as_mut_ptr()) };
-            if stated != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: filled by the call above, which answered 0; zeroed
-            // before.
-            #[allow(unsafe_code)]
-            let mut volume = unsafe { volume.assume_init() };
-            let mut path = vec![0_u8; libc::PATH_MAX as usize];
-            // SAFETY: `path` is writable for the length given, and the
-            // volume's identity is the one `fstatfs` filled.
-            #[allow(unsafe_code)]
-            let length = unsafe {
-                fsgetpath(
-                    path.as_mut_ptr().cast(),
-                    path.len(),
-                    &raw mut volume.f_fsid,
-                    ino,
-                )
-            };
+            let length =
+                unsafe { fsgetpath(path.as_mut_ptr().cast(), path.len(), &raw mut volume, ino) };
             let Ok(length) = usize::try_from(length) else {
                 return Err(io::Error::last_os_error());
             };
@@ -215,6 +217,30 @@ mod unix {
             } else {
                 Err(io::ErrorKind::InvalidData.into())
             }
+        }
+
+        /// The folder's volume (`fstatfs`'s `f_fsid`), asked once.
+        #[cfg(target_os = "macos")]
+        fn volume(&self) -> io::Result<Volume> {
+            use std::os::fd::AsRawFd;
+
+            if let Some(volume) = self.2.get() {
+                return Ok(*volume);
+            }
+            let mut volume = std::mem::MaybeUninit::<libc::statfs>::zeroed();
+            // SAFETY: the descriptor is open while `self` holds it, and
+            // `volume` is writable for a whole `statfs`, which the call
+            // fills when it answers 0.
+            #[allow(unsafe_code)]
+            let stated = unsafe { libc::fstatfs(self.0.as_raw_fd(), volume.as_mut_ptr()) };
+            if stated != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: filled by the call above, which answered 0; zeroed
+            // before.
+            #[allow(unsafe_code)]
+            let volume = unsafe { volume.assume_init() };
+            Ok(*self.2.get_or_init(|| volume.f_fsid))
         }
 
         /// The number of the mount the folder is on, where its program

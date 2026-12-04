@@ -696,6 +696,34 @@ pub fn stat_entry_as(dir: &Dir, entry: &mut Entry) -> Stated {
     Stated::Found
 }
 
+/// The name `dir` stores for what its name `name` finds, where the
+/// volume takes one name for another and finds an entry by a name it no
+/// longer has: a Mac's and Windows' volumes, regardless of case (and on a
+/// Mac of Unicode form, on Windows by a short name). A rename that
+/// changed only a name's case is told by its old name, which still finds
+/// the file, though it is no name the folder lists. `None` where it
+/// cannot be told, and where every name is taken as it is (Linux).
+/// Blocking: a call or two.
+pub(crate) fn stored_in(dir: &Dir, name: &OsStr) -> Option<std::ffi::OsString> {
+    #[cfg(target_os = "macos")]
+    {
+        // As the disk spells it (`ATTR_CMN_NAME`), for the very name asked
+        // where the file has several.
+        stored_name(&dir.path_to(name)?)
+    }
+    #[cfg(windows)]
+    {
+        // As the folder's listing says it: its case as written, its long
+        // name.
+        crate::fs::win::stored_name(&dir.path_to(name)?)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (dir, name);
+        None
+    }
+}
+
 /// Stat a full path into a fresh entry (used by the watcher and by operations).
 pub fn stat_path(path: &Path) -> Option<Entry> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
