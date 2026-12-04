@@ -1250,8 +1250,8 @@ impl PaneView for ColumnsView {
         // placing those inside it. They stop where a column still stands on
         // each side of the folder shown's (`math::widest`, as the strip was
         // last drawn, never under the width the view ships with).
-        let widest = (scale.at_100(self.strip.view()) / (crate::elements::strip::math::PANE + 2.))
-            .max(COLUMN_W);
+        let widest =
+            crate::elements::strip::math::widest(scale.at_100(self.strip.view())).max(COLUMN_W);
         let above = self.ancestors.len();
         let dividers = (0..columns.len())
             .map(|i| {

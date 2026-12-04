@@ -273,9 +273,11 @@ impl BandMode {
 /// before it began: what it newly covers is added, or taken out when it
 /// was kept and the band `toggles`; what it no longer covers goes back to
 /// what it was before the band. `sent` becomes what it covers now. What
-/// is added comes in the order shown, what it newly covers first. Nothing
-/// moves the cursor: the caller puts it on the last entry covered, which
-/// may be one taken out (`SelectArgs::cursor`).
+/// it newly covers comes first, in the order shown; what it no longer
+/// covers comes back in no order (a kept entry, toggling), until the
+/// release settles the selection in order (`band_settled`). Nothing moves
+/// the cursor: the caller puts it on the last entry covered, which may be
+/// one taken out (`SelectArgs::cursor`).
 pub(crate) fn band_change(
     keeps: &HashSet<EntryId>,
     toggles: bool,

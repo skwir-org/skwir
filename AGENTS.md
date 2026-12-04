@@ -79,9 +79,12 @@ working in an area, also read that area's rules (see
 - **UI layout.** Never derive layout from a measured size in `render`.
   Size-dependent layout lives in an element's `prepaint`, where bounds are
   real (`crates/ui/src/elements/`). The only later reads of prepaint
-  values allowed are for keyboard paging. When prepaint changes something
-  that shows only in the next frame (a scroll offset), ask for that frame
-  once with `window.on_next_frame`: a `refresh` asked while drawing is
+  values allowed are for keyboard paging and, in the columns view, how
+  many folders it lists and how far its divider drags
+  (`strip::StripState`): what is listed is data, and prepaint opens no
+  listing. When prepaint changes something that shows only in the next
+  frame (a scroll offset), ask for that frame once with
+  `window.on_next_frame`: a `refresh` asked while drawing is
   dropped. A text narrows to its widest word where its row is short, and
   wraps (vendored gpui 0061, as CSS has it): what must stay on one line
   (a control's label, a name cut with an ellipsis) says so,
