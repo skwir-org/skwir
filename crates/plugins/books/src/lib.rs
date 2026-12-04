@@ -163,6 +163,12 @@ static PALM: Types = Types::new(&[
     "application/x-ms-pdb",
     "chemical/x-pdb",
 ]);
+/// Of them, those a name types a Palm database as when no other kind of
+/// file shares the name (`.prc`, `.pdc`): the text field, which is asked
+/// by name alone, takes these, and reads their bytes for whether they are
+/// books. A `.pdb` is typed as the protein's or Windows' first, whose
+/// text is another reader's.
+static PALM_NAMED: Types = Types::new(&["application/vnd.palm", "application/x-aportisdoc"]);
 
 /// The format of a book, by its type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,8 +262,9 @@ impl ThumbnailProvider for Cover {
 
 /// A book's text (`keys::TEXT`, ADR-091): its chapters as the built-in
 /// engine reads them, a part each, whichever engine shows the book (the
-/// text `MuPDF` lays out is the same). A Palm database (`.pdb`) is a book
-/// only once its bytes say so, which its name cannot: its text is not
+/// text `MuPDF` lays out is the same). A Palm database named as one alone
+/// (`PALM_NAMED`: `.prc`, `.pdc`) is read for whether its bytes say it is
+/// a book; a `.pdb`, whose name a protein's structure shares, is not
 /// answered here.
 struct Text;
 impl skwir_core::fields::FieldProvider for Text {
@@ -268,7 +275,10 @@ impl skwir_core::fields::FieldProvider for Text {
         &[skwir_core::entry::keys::TEXT]
     }
     fn accepts(&self, key: &str, name: &std::ffi::OsStr) -> bool {
-        key == skwir_core::entry::keys::TEXT && Format::named(Path::new(name), None).is_some()
+        key == skwir_core::entry::keys::TEXT
+            && (Format::named(Path::new(name), None).is_some()
+                || skwir_platform::mime::by_name(name)
+                    .is_some_and(|mime| PALM_NAMED.contains(mime.as_str())))
     }
     fn read(
         &self,
@@ -740,7 +750,22 @@ mod tests {
         let cyrillic = text_field(&fixture("synthetic-1251.fb2")).unwrap();
         assert!(cyrillic.contains("Глава первая"), "{cyrillic}");
 
+        // A Palm database named as one is a book by its bytes: a
+        // Mobipocket book as `.prc`, a PalmDOC text as `.pdc`; what else
+        // it holds has no text here.
         let tmp = tempfile::tempdir().unwrap();
+        let prc = tmp.path().join("l’été book.prc");
+        std::fs::copy(fixture("synthetic.mobi"), &prc).unwrap();
+        assert!(text_field(&prc).unwrap().contains("The needle is here"));
+        let pdc = tmp.path().join("l’été text.pdc");
+        std::fs::copy(fixture("synthetic.pdb"), &pdc).unwrap();
+        assert!(text_field(&pdc).unwrap().contains("plain PalmDOC text"));
+        let application = tmp.path().join("Synthetic application.prc");
+        let mut bytes = std::fs::read(&pdc).unwrap();
+        bytes[60..68].copy_from_slice(b"applSKWR");
+        std::fs::write(&application, &bytes).unwrap();
+        assert_eq!(text_field(&application), None);
+
         let empty = tmp.path().join("Synthetic “empty” book.fb2");
         std::fs::write(
             &empty,
@@ -763,7 +788,15 @@ mod tests {
         ))
         .unwrap();
         app.plugins.add(Arc::new(PreviewPlugin), &app);
-        for name in ["a.epub", "a.fb2", "a.fb2.zip", "a.mobi", "a.azw3"] {
+        for name in [
+            "a.epub",
+            "a.fb2",
+            "a.fb2.zip",
+            "a.mobi",
+            "a.azw3",
+            "a.prc",
+            "a.pdc",
+        ] {
             assert!(app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
         }
         for name in ["a.pdb", "a.txt", "a.zip"] {
