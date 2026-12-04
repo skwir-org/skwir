@@ -284,6 +284,10 @@ pub struct Run<'a> {
     pub slot: &'a CacheSlot,
     pub pace: &'a dyn Pace,
     pub cancel: &'a CancelToken,
+    /// The names indexes whose journal of a root, where one follows it,
+    /// stands for a walk of it (`docs/invariants/indexes.md`,
+    /// "Freshness"); `None`, every root is walked.
+    pub names: Option<&'a crate::names::NameIndexes>,
 }
 
 /// The indexers, and what each root's runs found.
@@ -620,14 +624,43 @@ impl Harvest {
                 self.set_status(root, |s| s.paused = p);
             })
         };
-        let walked = match pace() {
-            Ok(()) => walk(run.scope, root, indexers, run.cancel, &pace),
-            Err(why) => Some(Walked {
-                ended: Some(why),
-                ..Walked::default()
-            }),
-        };
-        let Some(walked) = walked else {
+        // The root's journal, where a names index follows it: what changed
+        // since the last whole run, read in place of a walk where it is
+        // every change and the scope is the one that run read; and the mark
+        // the next run asks from, taken before anything is read.
+        let fingerprint = scope_fingerprint(run.scope, run.fields);
+        let kept = record
+            .mark
+            .take()
+            .filter(|_| !anew && record.scope == fingerprint);
+        let real_root = crate::os_path::canonical(root).ok();
+        let (next_mark, journal) = run
+            .names
+            .filter(|_| real_root.is_some())
+            .and_then(|names| follow(names, root, kept.as_ref(), run.cancel))
+            .map_or((None, None), |(mark, journal)| (Some(mark), journal));
+        let walked =
+            match pace() {
+                Ok(()) => {
+                    let followed = journal.as_ref().zip(real_root.as_deref()).and_then(
+                        |(journal, real_root)| {
+                            walk_journal(
+                                run.scope, root, real_root, indexers, journal, &record, run.cancel,
+                                &pace,
+                            )
+                        },
+                    );
+                    match followed {
+                        Some(walked) => Some(walked),
+                        None => walk(run.scope, root, indexers, run.cancel, &pace),
+                    }
+                }
+                Err(why) => Some(Walked {
+                    ended: Some(why),
+                    ..Walked::default()
+                }),
+            };
+        let Some(mut walked) = walked else {
             self.set_status(root, |s| {
                 s.running = false;
                 s.proof = Proof::NotCovered(Why::Gone);
@@ -642,13 +675,16 @@ impl Harvest {
             summary.whole = false;
             return walked.ended.filter(|why| why.ends());
         }
-        // What went.
-        let gone: Vec<PathBuf> = record
-            .files
-            .keys()
-            .filter(|rel| !walked.files.contains_key(*rel))
-            .cloned()
-            .collect();
+        // What went: what the journal says, or what the walk did not find.
+        let gone: Vec<PathBuf> = match walked.gone.take() {
+            Some(gone) => gone,
+            None => record
+                .files
+                .keys()
+                .filter(|rel| !walked.files.contains_key(*rel))
+                .cloned()
+                .collect(),
+        };
         if !gone.is_empty() {
             let paths: Vec<PathBuf> = gone.iter().map(|rel| root.join(rel)).collect();
             for indexer in indexers {
@@ -812,6 +848,10 @@ impl Harvest {
             && !dropped;
         if whole {
             record.checked = Some(began);
+            // The next run asks the journal from here; a run not whole
+            // leaves files unread the journal will not name: walked again.
+            record.mark = next_mark;
+            record.scope = fingerprint;
         } else {
             summary.whole = false;
         }
@@ -1107,12 +1147,17 @@ impl Found {
 /// What a walk of a root found.
 #[derive(Default)]
 struct Walked {
-    /// The files some indexer wants, by their path under the root.
+    /// The files some indexer wants, by their path under the root: every
+    /// one of the root after a walk, those to consider after a journal.
     files: BTreeMap<PathBuf, Found>,
     holes: Vec<Hole>,
     /// Why the pace ended it before its end: then it is no walk of the
     /// root, and nothing is taken as gone.
     ended: Option<Paused>,
+    /// Where the root's journal stood for a walk ([`walk_journal`]): the
+    /// files of the record that went, which a walk tells by its files
+    /// alone (`None`).
+    gone: Option<Vec<PathBuf>>,
 }
 
 /// Walk `root`: every folder the scope enters, every file an indexer
@@ -1126,118 +1171,526 @@ fn walk(
     cancel: &CancelToken,
     pace: &dyn Fn() -> Result<(), Paused>,
 ) -> Option<Walked> {
-    // A root on a remote is never read unasked (`docs/invariants/remote.md`).
-    if crate::fs::reach::of(root).is_some() {
+    if let Some(hole) = root_hole(scope, root) {
         return Some(Walked {
-            holes: vec![Hole {
-                path: root.to_owned(),
-                why: Why::NetworkMount,
-            }],
-            ..Walked::default()
-        });
-    }
-    // The root is asked as every folder below it is: one left out is one
-    // hole, nothing of it read (`docs/invariants/indexes.md`, "Scope").
-    if let Some(why) = scope.leaves_out_root(root) {
-        return Some(Walked {
-            holes: vec![Hole {
-                path: root.to_owned(),
-                why,
-            }],
+            holes: vec![hole],
             ..Walked::default()
         });
     }
     let below = scope.left_out.below(root, true);
     let mut walked = Walked::default();
-    let mut folders = vec![root.to_owned()];
-    let mut first = true;
+    let folders = match list_folder(scope, &below, root, root, indexers, &mut walked) {
+        Ok(folders) => folders,
+        Err(error) => {
+            tracing::debug!(%error, "a root not listed");
+            return None;
+        }
+    };
+    walk_from(
+        scope,
+        &below,
+        root,
+        folders,
+        indexers,
+        cancel,
+        pace,
+        &mut walked,
+    );
+    Some(walked)
+}
+
+/// What leaves all of `root` out, as one hole: a remote, never read
+/// unasked (`docs/invariants/remote.md`); a root asked as every folder
+/// below it is (`docs/invariants/indexes.md`, "Scope").
+fn root_hole(scope: &Scope, root: &Path) -> Option<Hole> {
+    if crate::fs::reach::of(root).is_some() {
+        return Some(Hole {
+            path: root.to_owned(),
+            why: Why::NetworkMount,
+        });
+    }
+    scope.leaves_out_root(root).map(|why| Hole {
+        path: root.to_owned(),
+        why,
+    })
+}
+
+/// Walk `folders` (below `root`, each entered) and what they hold, into
+/// `walked`: a folder that cannot be listed is a hole. Whether it went to
+/// its end (not cancelled, nor ended by the pace, which `walked` says).
+#[allow(clippy::too_many_arguments)] // one walk's state, passed down
+fn walk_from(
+    scope: &Scope,
+    below: &crate::walks::Below,
+    root: &Path,
+    mut folders: Vec<PathBuf>,
+    indexers: &[Arc<dyn Indexer>],
+    cancel: &CancelToken,
+    pace: &dyn Fn() -> Result<(), Paused>,
+    walked: &mut Walked,
+) -> bool {
     let mut listed_since = 0;
     while let Some(folder) = folders.pop() {
         if cancel.is_cancelled() {
-            return Some(walked);
+            return false;
         }
         listed_since += 1;
         if listed_since == WALK_FOLDERS {
             listed_since = 0;
             if let Err(why) = pace() {
                 walked.ended = Some(why);
+                return false;
+            }
+        }
+        match list_folder(scope, below, root, &folder, indexers, walked) {
+            Ok(inside) => folders.extend(inside),
+            Err(error) => walked.holes.push(Hole {
+                path: folder,
+                why: why_of(&error),
+            }),
+        }
+    }
+    true
+}
+
+/// List `folder` (below `root`, or the root): each file an indexer wants,
+/// stat-ed, into `walked`; each folder the scope leaves out, a hole there;
+/// the folders to enter, returned (a package is none, nor a hole).
+fn list_folder(
+    scope: &Scope,
+    below: &crate::walks::Below,
+    root: &Path,
+    folder: &Path,
+    indexers: &[Arc<dyn Indexer>],
+    walked: &mut Walked,
+) -> std::io::Result<Vec<PathBuf>> {
+    let dir = crate::fs::Dir::open(folder)?;
+    let names = dir.read()?;
+    let mut inside = Vec::new();
+    for listed in names {
+        let Ok(listed) = listed else {
+            continue;
+        };
+        let hidden = listed.hidden || listed.name.as_encoded_bytes().starts_with(b".");
+        if hidden && !scope.hidden {
+            continue;
+        }
+        let path = folder.join(&listed.name);
+        match listed.kind {
+            EntryKind::Directory => {
+                if let Some(why) = scope.leaves_out(below, &path) {
+                    walked.holes.push(Hole { path, why });
+                } else if !below.is_package(&path) {
+                    // A package is a file as shown, with nothing to read
+                    // as one (ADR-158): never entered, no hole.
+                    inside.push(path);
+                }
+            }
+            EntryKind::File => {
+                if below.leaves_out_file(&path) {
+                    continue;
+                }
+                let mut entry =
+                    crate::Entry::new(EntryId::UNKNOWN, listed.name.clone(), EntryKind::File);
+                if !crate::fs::stat::stat_entry(&dir, &mut entry) || entry.kind != EntryKind::File {
+                    continue;
+                }
+                let Some(identity) = crate::fields::identity_of_entry(&entry) else {
+                    continue;
+                };
+                let size = identity.1;
+                if !indexers.iter().any(|i| i.wants(&listed.name, size)) {
+                    continue;
+                }
+                if let Ok(rel) = path.strip_prefix(root) {
+                    walked
+                        .files
+                        .insert(rel.to_owned(), Found { identity, size });
+                }
+            }
+            // A link's own entry is not read, nor a special file.
+            _ => {}
+        }
+    }
+    Ok(inside)
+}
+
+/// What a scope reads, as a number: a run whose scope says otherwise than
+/// the last whole run's (the exclusions kept from the index, privacy,
+/// hidden entries, the largest file, the providers that answer what is
+/// read) walks, its journal standing for none.
+fn scope_fingerprint(scope: &Scope, fields: &Fields) -> u64 {
+    let mut ids = fields.ids();
+    ids.sort_unstable();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&scope.left_out.fingerprint().to_le_bytes());
+    hasher.update(&scope.privacy.rule().fingerprint().to_le_bytes());
+    hasher.update(&[u8::from(scope.hidden)]);
+    hasher.update(&scope.max_bytes.to_le_bytes());
+    for id in ids {
+        hasher.update(id.as_bytes());
+        hasher.update(&[0]);
+    }
+    let hash = hasher.finalize();
+    let mut first = [0; 8];
+    first.copy_from_slice(&hash.as_bytes()[..8]);
+    u64::from_le_bytes(first)
+}
+
+/// Changes a journal may tell for a run to read them in place of a walk:
+/// past them the walk answers sooner.
+const JOURNAL_MAX: usize = 20_000;
+
+/// A names index's journal of `root` (`names::Session::changes`), followed
+/// on what already runs (`NameIndexes::follow`, nothing started): the mark
+/// the next run asks from, taken before anything is read, and, where
+/// `kept` (the last whole run's mark) is that index's and its journal says
+/// every change since, the journal. `None` where no index follows the
+/// root.
+fn follow(
+    names: &crate::names::NameIndexes,
+    root: &Path,
+    kept: Option<&crate::names::Mark>,
+    cancel: &CancelToken,
+) -> Option<(crate::names::Mark, Option<crate::names::Journal>)> {
+    use crate::names::Since;
+    let (index, opened) = names.follow(root, kept.map(|m| m.by.as_str()), cancel)?;
+    let mut session = opened.session;
+    if let Some(mark) = kept.filter(|m| m.by == index.id())
+        && let Some(Since::Journal(journal)) = session.changes(Some(mark))
+    {
+        let next = journal.mark.clone();
+        return Some((next, journal.complete().then_some(journal)));
+    }
+    // None kept, too old, or failed: a mark from now, before the walk.
+    match session.changes(None)? {
+        Since::Journal(journal) => Some((journal.mark, None)),
+        Since::TooOld => None,
+    }
+}
+
+/// What a run of `root` read where its journal is followed, as the walk
+/// would read it ([`walk`]): the folders the journal names, each listed
+/// (the folder holding what changed alone: its files stat-ed, its
+/// subfolders asked whether they are left out), those made, moved in,
+/// not covered by the journal, or left out until now, walked whole; and
+/// the record's files the last runs could not read, stat-ed again. What
+/// the record holds below a folder gone, left out or walked anew is let go
+/// of. `None` where the journal cannot stand for a walk: the root itself
+/// (or a folder above it) came, went or is covered no more, or it tells
+/// more than [`JOURNAL_MAX`] changes.
+///
+/// `real_root` is the root's real path, which the journal names.
+#[allow(clippy::too_many_arguments)] // one walk's state, passed down
+fn walk_journal(
+    scope: &Scope,
+    root: &Path,
+    real_root: &Path,
+    indexers: &[Arc<dyn Indexer>],
+    journal: &crate::names::Journal,
+    record: &Record,
+    cancel: &CancelToken,
+    pace: &dyn Fn() -> Result<(), Paused>,
+) -> Option<Walked> {
+    use crate::names::Change;
+    if journal.changes.len() > JOURNAL_MAX || root_hole(scope, root).is_some() {
+        return None;
+    }
+    // A real path as the root names it.
+    let under = |real: &Path| {
+        real.strip_prefix(real_root).ok().map(|rest| {
+            if rest.as_os_str().is_empty() {
+                root.to_owned()
+            } else {
+                root.join(rest)
+            }
+        })
+    };
+    // The folders to read: (folder, whole).
+    let mut seeds: Vec<(PathBuf, bool)> = Vec::new();
+    for change in &journal.changes {
+        let (noted, whole) = match change {
+            Change::NotCovered(hole) => (&hole.path, true),
+            Change::Added(n) => (&n.path, n.kind == EntryKind::Directory),
+            Change::Removed(n) | Change::Changed(n) => (&n.path, false),
+        };
+        if real_root.starts_with(noted) {
+            // The root itself changed alone (an entry made in it): it is
+            // listed. Came, went or not covered: walked.
+            if matches!(change, Change::Changed(_)) && noted == real_root {
+                seeds.push((root.to_owned(), false));
+                continue;
+            }
+            return None;
+        }
+        let Some(path) = under(noted) else {
+            continue;
+        };
+        if whole {
+            seeds.push((path.clone(), true));
+        } else if let Change::Changed(n) = change
+            && n.kind == EntryKind::Directory
+        {
+            // Its own state may leave it out, or let it in.
+            seeds.push((path.clone(), false));
+        }
+        // The folder holding it lists what came, went or changed.
+        if let Some(parent) = path.parent() {
+            seeds.push((parent.to_owned(), false));
+        }
+    }
+    // What the journal does not cover is walked whole each time.
+    for hole in &journal.holes {
+        if real_root.starts_with(&hole.path) {
+            return None;
+        }
+        if let Some(path) = under(&hole.path) {
+            seeds.push((path, true));
+        }
+    }
+    // Each folder once, whole where any asks it, those below one walked
+    // whole read with it; in order, so a folder left out now is seen
+    // before what is below it.
+    seeds.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    seeds.dedup_by(|later, kept| later.0 == kept.0);
+    let mut whole_above: Option<PathBuf> = None;
+    seeds.retain(|(path, whole)| {
+        if whole_above
+            .as_ref()
+            .is_some_and(|above| path.starts_with(above))
+        {
+            return false;
+        }
+        if *whole {
+            whole_above = Some(path.clone());
+        }
+        true
+    });
+
+    let below = scope.left_out.below(root, true);
+    let rel_of = |path: &Path| path.strip_prefix(root).ok().map(Path::to_path_buf);
+    let mut walked = Walked::default();
+    let mut holes: Vec<Hole> = record.holes.clone();
+    let mut gone: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
+    // What the record holds at or below `folder`, let go of, and the holes
+    // there: what it holds is read anew, or nothing of it.
+    let let_go = |folder: &Path,
+                  gone: &mut std::collections::BTreeSet<PathBuf>,
+                  holes: &mut Vec<Hole>,
+                  walked: &mut Walked| {
+        holes.retain(|hole| !hole.path.starts_with(folder));
+        let Some(rel) = rel_of(folder) else {
+            return;
+        };
+        walked.files.retain(|file, _| !file.starts_with(&rel));
+        gone.extend(
+            record
+                .files
+                .range::<Path, _>((
+                    std::ops::Bound::Included(rel.as_path()),
+                    std::ops::Bound::Unbounded,
+                ))
+                .take_while(|(file, _)| file.starts_with(&rel))
+                .map(|(file, _)| file.clone()),
+        );
+    };
+    for (folder, whole) in seeds {
+        if cancel.is_cancelled() {
+            return Some(walked);
+        }
+        if !folder.starts_with(root)
+            || (!scope.hidden && hidden_below(root, &folder))
+            || below.package_above(&folder).is_some()
+            || (folder != root && below.is_package(&folder))
+            || holes
+                .iter()
+                .any(|hole| folder != hole.path && folder.starts_with(&hole.path))
+        {
+            // Below a folder that stays left out, in a package, hidden:
+            // nothing of it is read.
+            continue;
+        }
+        let was_hole = holes.iter().any(|hole| hole.path == folder);
+        let left = if folder == root {
+            None
+        } else {
+            scope.leaves_out(&below, &folder)
+        };
+        if let Some(why) = left {
+            let_go(&folder, &mut gone, &mut holes, &mut walked);
+            holes.push(Hole { path: folder, why });
+            continue;
+        }
+        match std::fs::symlink_metadata(&folder) {
+            Ok(meta) if meta.is_dir() => {}
+            // Gone, or no folder now: nothing of it is read.
+            Ok(_) => {
+                let_go(&folder, &mut gone, &mut holes, &mut walked);
+                continue;
+            }
+            Err(error) => {
+                let_go(&folder, &mut gone, &mut holes, &mut walked);
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    holes.push(Hole {
+                        path: folder,
+                        why: why_of(&error),
+                    });
+                }
+                continue;
+            }
+        }
+        if whole || was_hole {
+            let_go(&folder, &mut gone, &mut holes, &mut walked);
+            let went = walk_from(
+                scope,
+                &below,
+                root,
+                vec![folder],
+                indexers,
+                cancel,
+                pace,
+                &mut walked,
+            );
+            holes.append(&mut walked.holes);
+            if !went {
+                return Some(walked);
+            }
+            continue;
+        }
+        // The folder alone: its files, and whether each folder in it is
+        // left out now, or entered where it was not.
+        let mut listing = Walked::default();
+        let inside = match list_folder(scope, &below, root, &folder, indexers, &mut listing) {
+            Ok(inside) => inside,
+            Err(error) => {
+                let_go(&folder, &mut gone, &mut holes, &mut walked);
+                holes.push(Hole {
+                    path: folder,
+                    why: why_of(&error),
+                });
+                continue;
+            }
+        };
+        let Some(rel) = rel_of(&folder) else {
+            continue;
+        };
+        let entered: std::collections::HashSet<&OsStr> =
+            inside.iter().filter_map(|path| path.file_name()).collect();
+        // The holes in it as it says now: one of its own folders left out
+        // is as listed, one below a folder still entered stays, one below a
+        // folder gone goes with it.
+        holes.retain(|hole| {
+            let Ok(rest) = hole.path.strip_prefix(&folder) else {
+                return true;
+            };
+            let mut parts = rest.components();
+            match (parts.next(), parts.next()) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(first), Some(_)) => entered.contains(first.as_os_str()),
+            }
+        });
+        for hole in &listing.holes {
+            let_go(&hole.path, &mut gone, &mut holes, &mut walked);
+        }
+        holes.append(&mut listing.holes);
+        // What the record holds in it that it no longer does: a file not
+        // listed, what was in a folder gone (or a package, a file now).
+        for (file, _) in record
+            .files
+            .range::<Path, _>((
+                std::ops::Bound::Included(rel.as_path()),
+                std::ops::Bound::Unbounded,
+            ))
+            .take_while(|(file, _)| file.starts_with(&rel))
+        {
+            let Ok(rest) = file.strip_prefix(&rel) else {
+                continue;
+            };
+            let mut parts = rest.components();
+            let (Some(first), more) = (parts.next(), parts.next().is_some()) else {
+                continue;
+            };
+            let lost = if more {
+                !entered.contains(first.as_os_str())
+            } else {
+                !listing.files.contains_key(file)
+            };
+            if lost {
+                gone.insert(file.clone());
+            }
+        }
+        walked.files.append(&mut listing.files);
+        // A folder left out until now, and entered: walked whole.
+        let opened: Vec<PathBuf> = inside
+            .into_iter()
+            .filter(|path| record.holes.iter().any(|hole| hole.path == *path))
+            .collect();
+        if !opened.is_empty() {
+            for path in &opened {
+                let_go(path, &mut gone, &mut holes, &mut walked);
+            }
+            let went = walk_from(
+                scope,
+                &below,
+                root,
+                opened,
+                indexers,
+                cancel,
+                pace,
+                &mut walked,
+            );
+            holes.append(&mut walked.holes);
+            if !went {
                 return Some(walked);
             }
         }
-        let dir = match crate::fs::Dir::open(&folder) {
-            Ok(dir) => dir,
-            Err(error) if first => {
-                tracing::debug!(%error, "a root not listed");
-                return None;
+    }
+    // What the last runs could not read (too large, a read that failed):
+    // looked at again, as a walk would.
+    for (file, kept) in &record.files {
+        if kept.state == State::Read || gone.contains(file) || walked.files.contains_key(file) {
+            continue;
+        }
+        let path = root.join(file);
+        let held = holes.iter().any(|hole| path.starts_with(&hole.path));
+        let found = (!held)
+            .then(|| std::fs::symlink_metadata(&path).ok())
+            .flatten()
+            .filter(std::fs::Metadata::is_file)
+            .and_then(|_| crate::fields::identity_of(&path))
+            .filter(|identity| {
+                path.file_name()
+                    .is_some_and(|name| indexers.iter().any(|i| i.wants(name, identity.1)))
+            });
+        match found {
+            Some(identity) => {
+                walked.files.insert(
+                    file.clone(),
+                    Found {
+                        identity,
+                        size: identity.1,
+                    },
+                );
             }
-            Err(error) => {
-                walked.holes.push(Hole {
-                    path: folder,
-                    why: why_of(&error),
-                });
-                continue;
-            }
-        };
-        first = false;
-        let names = match dir.read() {
-            Ok(names) => names,
-            Err(error) => {
-                walked.holes.push(Hole {
-                    path: folder,
-                    why: why_of(&error),
-                });
-                continue;
-            }
-        };
-        for listed in names {
-            let Ok(listed) = listed else {
-                continue;
-            };
-            let hidden = listed.hidden || listed.name.as_encoded_bytes().starts_with(b".");
-            if hidden && !scope.hidden {
-                continue;
-            }
-            let path = folder.join(&listed.name);
-            match listed.kind {
-                EntryKind::Directory => {
-                    if let Some(why) = scope.leaves_out(&below, &path) {
-                        walked.holes.push(Hole { path, why });
-                    } else if !below.is_package(&path) {
-                        // A package is a file as shown, with nothing to
-                        // read as one (ADR-158): never entered, no hole.
-                        folders.push(path);
-                    }
-                }
-                EntryKind::File => {
-                    if below.leaves_out_file(&path) {
-                        continue;
-                    }
-                    let mut entry =
-                        crate::Entry::new(EntryId::UNKNOWN, listed.name.clone(), EntryKind::File);
-                    if !crate::fs::stat::stat_entry(&dir, &mut entry)
-                        || entry.kind != EntryKind::File
-                    {
-                        continue;
-                    }
-                    let Some(identity) = crate::fields::identity_of_entry(&entry) else {
-                        continue;
-                    };
-                    let size = identity.1;
-                    if !indexers.iter().any(|i| i.wants(&listed.name, size)) {
-                        continue;
-                    }
-                    if let Ok(rel) = path.strip_prefix(root) {
-                        walked
-                            .files
-                            .insert(rel.to_owned(), Found { identity, size });
-                    }
-                }
-                // A link's own entry is not read, nor a special file.
-                _ => {}
+            None => {
+                gone.insert(file.clone());
             }
         }
     }
+    gone.retain(|file| !walked.files.contains_key(file));
+    walked.gone = Some(gone.into_iter().collect());
+    walked.holes = holes;
     Some(walked)
+}
+
+/// Whether `path`, below `root`, is in or is a hidden folder: a name
+/// beginning with a dot on the way.
+fn hidden_below(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).is_ok_and(|rest| {
+        rest.components()
+            .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
 }
 
 /// Why a folder could not be listed.
@@ -1295,10 +1748,18 @@ struct Record {
     /// The indexes its files were handed to: another set reads them all
     /// again, so an index that came since is handed every file.
     indexers: Vec<String>,
+    /// Where the root's journal stood when its last whole run began, which
+    /// the next run asks from (`names::Mark`): kept only by a whole run.
+    mark: Option<crate::names::Mark>,
+    /// The scope that run read ([`scope_fingerprint`]): another, and the
+    /// journal stands for no walk.
+    scope: u64,
 }
 
-/// The record's layout: read back only when it is this one.
-const MAGIC: &[u8; 8] = b"SKWHRV02";
+/// The record's layout: read back only when it is this one, or the one
+/// before (no mark), [`MAGIC_BEFORE`].
+const MAGIC: &[u8; 8] = b"SKWHRV03";
+const MAGIC_BEFORE: &[u8; 8] = b"SKWHRV02";
 
 impl Record {
     fn counts(&self) -> (u64, u64) {
@@ -1381,6 +1842,15 @@ impl Record {
         for id in &self.indexers {
             put_bytes(&mut out, id.as_bytes());
         }
+        out.extend_from_slice(&self.scope.to_le_bytes());
+        match &self.mark {
+            Some(mark) => {
+                out.push(1);
+                put_bytes(&mut out, mark.by.as_bytes());
+                put_bytes(&mut out, mark.token.as_bytes());
+            }
+            None => out.push(0),
+        }
         put_len(&mut out, self.files.len());
         for (rel, kept) in &self.files {
             put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
@@ -1392,9 +1862,11 @@ impl Record {
     }
 
     fn decode(bytes: &[u8]) -> Option<Record> {
-        let mut at = Reader {
-            bytes: bytes.strip_prefix(MAGIC.as_slice())?,
+        let (bytes, marked) = match bytes.strip_prefix(MAGIC.as_slice()) {
+            Some(rest) => (rest, true),
+            None => (bytes.strip_prefix(MAGIC_BEFORE.as_slice())?, false),
         };
+        let mut at = Reader { bytes };
         let checked = at.u64()?;
         let checked = (checked != 0)
             .then(|| SystemTime::UNIX_EPOCH.checked_add(Duration::from_nanos(checked)))
@@ -1413,6 +1885,20 @@ impl Record {
         for _ in 0..at.len()? {
             indexers.push(String::from_utf8(at.bytes()?.to_vec()).ok()?);
         }
+        let (scope, mark) = if marked {
+            let scope = at.u64()?;
+            let mark = match at.u8()? {
+                0 => None,
+                1 => Some(crate::names::Mark {
+                    by: String::from_utf8(at.bytes()?.to_vec()).ok()?,
+                    token: String::from_utf8(at.bytes()?.to_vec()).ok()?,
+                }),
+                _ => return None,
+            };
+            (scope, mark)
+        } else {
+            (0, None)
+        };
         let mut files = BTreeMap::new();
         for _ in 0..at.len()? {
             let rel = os_path(at.bytes()?);
@@ -1432,6 +1918,8 @@ impl Record {
             checked,
             holes,
             indexers,
+            mark,
+            scope,
         })
     }
 }
@@ -1674,6 +2162,7 @@ mod tests {
             slot: &f.slot,
             pace,
             cancel: &CancelToken::new(),
+            names: None,
         })
     }
 
@@ -1870,6 +2359,7 @@ mod tests {
             slot: &f.slot,
             pace: &Always,
             cancel: &CancelToken::new(),
+            names: None,
         });
         assert!(summary.whole);
         assert_eq!(f.reads.load(Ordering::SeqCst), reads, "nothing read");
@@ -2299,6 +2789,199 @@ mod tests {
         std::thread::sleep(Duration::from_millis(10));
         assert!(matches!(h.status(&f.root).proof, Proof::AsOf { .. }));
         assert!(!h.covering(&inside).unwrap().1.proof.proves());
+    }
+
+    /// A names index following every root, its journal answering what it
+    /// is given in turn, saying which mark it was asked from.
+    struct Following {
+        answers: Arc<Mutex<Vec<crate::names::Since>>>,
+        asked: Arc<Mutex<Vec<Option<String>>>>,
+    }
+    struct Session(
+        Arc<Mutex<Vec<crate::names::Since>>>,
+        Arc<Mutex<Vec<Option<String>>>>,
+    );
+    impl crate::names::Session for Session {
+        fn sync(&mut self) -> Option<crate::coverage::Coverage> {
+            None
+        }
+        fn query(
+            &mut self,
+            _: &crate::names::Query,
+            _: &mut dyn FnMut(Vec<PathBuf>) -> bool,
+        ) -> Option<crate::names::Answer> {
+            None
+        }
+        fn changes(&mut self, since: Option<&crate::names::Mark>) -> Option<crate::names::Since> {
+            self.1.lock().push(since.map(|m| m.token.clone()));
+            let mut answers = self.0.lock();
+            (!answers.is_empty()).then(|| answers.remove(0))
+        }
+    }
+    impl crate::names::NameIndex for Following {
+        fn id(&self) -> &'static str {
+            "following"
+        }
+        fn by(&self) -> crate::words::Words {
+            crate::words::Words::as_written("following")
+        }
+        fn syncs(&self) -> bool {
+            true
+        }
+        fn open(&self, _: &Path, _: &CancelToken) -> Option<crate::names::Opened> {
+            None
+        }
+        fn follow(&self, _: &Path, _: &CancelToken) -> Option<crate::names::Opened> {
+            Some(crate::names::Opened {
+                coverage: crate::coverage::Coverage::as_of(None),
+                session: Box::new(Session(Arc::clone(&self.answers), Arc::clone(&self.asked))),
+            })
+        }
+    }
+
+    #[test]
+    fn a_root_whose_journal_tells_every_change_is_read_from_it_not_walked() {
+        use crate::names::{Change, Journal, Mark, Noted, Since};
+        let f = fixture();
+        let real = crate::os_path::canonical(&f.root).unwrap();
+        let answers = Arc::new(Mutex::new(Vec::new()));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let names = crate::names::NameIndexes::gated(Arc::default());
+        names.register(
+            "test",
+            Arc::new(Following {
+                answers: Arc::clone(&answers),
+                asked: Arc::clone(&asked),
+            }),
+        );
+        let journal = |token: &str, complete: bool, changes: Vec<Change>| {
+            Since::Journal(Journal {
+                changes,
+                mark: Mark {
+                    by: "following".into(),
+                    token: token.into(),
+                },
+                names: complete,
+                attrs: complete,
+                holes: Vec::new(),
+            })
+        };
+        let noted = |rel: &str, kind: EntryKind| Noted {
+            path: real.join(rel),
+            kind,
+            id: None,
+        };
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        let go = |h: &Harvest| {
+            h.run(&Run {
+                scope: &f.scope,
+                fields: &f.fields,
+                slot: &f.slot,
+                pace: &Always,
+                cancel: &CancelToken::new(),
+                names: Some(&names),
+            })
+        };
+        // A folder the journal will say nothing of.
+        std::fs::create_dir(f.root.join("quiet")).unwrap();
+        std::fs::write(f.root.join("quiet/kept.txt"), "kept").unwrap();
+        // The first run walks, from a mark taken before.
+        answers.lock().push(journal("t0", true, Vec::new()));
+        assert!(go(&h).whole);
+        assert_eq!(kept.texts.lock().len(), 3);
+        // Changes the journal tells, and one it does not (it would, were it
+        // a journal: the run reading it shows it walked nothing else).
+        std::fs::write(f.root.join(NOTES), "a winter note").unwrap();
+        std::fs::write(f.root.join("sub/new.txt"), "new words").unwrap();
+        std::fs::remove_file(f.root.join("sub/deeper/plan.md")).unwrap();
+        std::fs::create_dir(f.root.join("fresh")).unwrap();
+        std::fs::write(f.root.join("fresh/inside.txt"), "made since").unwrap();
+        std::fs::write(f.root.join("quiet/untold.txt"), "never told").unwrap();
+        answers.lock().push(journal(
+            "t1",
+            true,
+            vec![
+                Change::Changed(noted(NOTES, EntryKind::File)),
+                Change::Added(noted("sub/new.txt", EntryKind::File)),
+                Change::Removed(noted("sub/deeper/plan.md", EntryKind::File)),
+                Change::Added(noted("fresh", EntryKind::Directory)),
+            ],
+        ));
+        let reads = f.reads.load(Ordering::SeqCst);
+        assert!(go(&h).whole);
+        let texts = kept.texts.lock().clone();
+        assert_eq!(texts[&f.root.join(NOTES)], "a winter note");
+        assert_eq!(texts[&f.root.join("sub/new.txt")], "new words");
+        assert_eq!(texts[&f.root.join("fresh/inside.txt")], "made since");
+        assert!(!texts.contains_key(&f.root.join("sub/deeper/plan.md")));
+        assert!(
+            !texts.contains_key(&f.root.join("quiet/untold.txt")),
+            "not walked"
+        );
+        // Three read, and the one that fails at each run.
+        assert_eq!(f.reads.load(Ordering::SeqCst), reads + 4);
+        assert!(matches!(h.status(&f.root).proof, Proof::Checked { .. }));
+        assert_eq!(*asked.lock(), [None, Some("t0".to_owned())]);
+        // A marker made in a folder: left out, what it held let go of.
+        std::fs::write(f.root.join("sub/.nomedia"), "").unwrap();
+        answers.lock().push(journal(
+            "t2",
+            true,
+            vec![Change::Added(noted("sub/.nomedia", EntryKind::File))],
+        ));
+        assert!(go(&h).whole);
+        assert!(!kept.texts.lock().contains_key(&f.root.join("sub/new.txt")));
+        assert!(
+            h.status(&f.root)
+                .holes
+                .iter()
+                .any(|hole| hole.path == f.root.join("sub") && hole.why == Why::Excluded)
+        );
+        // Gone again: walked whole, as it was left out.
+        std::fs::remove_file(f.root.join("sub/.nomedia")).unwrap();
+        answers.lock().push(journal(
+            "t3",
+            true,
+            vec![Change::Removed(noted("sub/.nomedia", EntryKind::File))],
+        ));
+        assert!(go(&h).whole);
+        assert_eq!(kept.texts.lock()[&f.root.join("sub/new.txt")], "new words");
+        // A journal that is not every change: walked, what it did not tell
+        // read at last; the next asks from the mark taken then.
+        answers.lock().push(journal("t4", false, Vec::new()));
+        assert!(go(&h).whole);
+        assert!(
+            kept.texts
+                .lock()
+                .contains_key(&f.root.join("quiet/untold.txt"))
+        );
+        // The scope changed since: walked, the mark not asked from.
+        answers.lock().push(journal("t5", true, Vec::new()));
+        let hidden = Scope {
+            hidden: true,
+            roots: f.scope.roots.clone(),
+            left_out: Arc::clone(&f.scope.left_out),
+            privacy: Privacy::folders([f.root.join("private")]),
+            ..f.scope
+        };
+        assert!(
+            h.run(&Run {
+                scope: &hidden,
+                fields: &f.fields,
+                slot: &f.slot,
+                pace: &Always,
+                cancel: &CancelToken::new(),
+                names: Some(&names),
+            })
+            .whole
+        );
+        assert!(
+            kept.texts
+                .lock()
+                .contains_key(&f.root.join(".hidden/secret.txt"))
+        );
+        assert_eq!(asked.lock().last(), Some(&None));
     }
 
     #[test]

@@ -182,6 +182,7 @@ impl Runner {
                     slot: &slot,
                     pace: &Always,
                     cancel: &cancel,
+                    names: Some(&app.names),
                 });
                 runner.folders.source.changed();
                 app.wake();
@@ -315,6 +316,7 @@ pub(crate) fn run_now(app: &App, pace: &dyn Pace, cancel: &CancelToken) -> Summa
         slot: &slot,
         pace,
         cancel,
+        names: Some(&app.names),
     });
     app.wake();
     summary
