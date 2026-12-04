@@ -40,7 +40,6 @@ use skwir_core::entry::{FileId, keys};
 use skwir_core::fields::{self, Fields, Identity};
 use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, StepMark, Trash};
 use skwir_core::os_path::PathArg;
-use skwir_core::scheduler;
 use skwir_core::task::Task;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
@@ -60,13 +59,16 @@ pub(crate) struct Args {
     pane: Option<PaneId>,
 }
 
-pub(crate) fn register(app: &App, lifetime: &CancelToken) {
-    let lifetime = lifetime.clone();
+/// The command's name.
+const NAME: &str = "cleaners.duplicates";
+
+pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) {
+    let (lifetime, scans) = (lifetime.clone(), scans.clone());
     app.commands
         .register::<Args, _>(
             crate::ID,
             Topic::Files,
-            "cleaners.duplicates",
+            NAME,
             words!(
                 cleaners_duplicates = "Find duplicates to trash",
                 note = "A command's title (the palette, F1's list): look below a folder for files whose contents are alike, and offer to put all but one copy of each in the trash."
@@ -94,7 +96,9 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 crate::planned(
                     app,
                     &lifetime,
+                    &scans,
                     crate::Cleaner {
+                        command: NAME,
                         folder: Box::new(move || Ok(root)),
                         title: working,
                         make: Box::new(move |root, task| plan(&fields, &scope, root, task)),
@@ -312,7 +316,7 @@ fn plan(fields: &Fields, scope: &Scope, root: &Path, task: &Task) -> anyhow::Res
         &found,
         |name| {
             let ends = ends_of(name);
-            scheduler::progress();
+            walk::read_on();
             ends
         },
         |name| {
@@ -320,7 +324,7 @@ fn plan(fields: &Fields, scope: &Scope, root: &Path, task: &Task) -> anyhow::Res
                 .get_all(&[keys::HASH], &name.path, Some(name.identity), cancel)
                 .pop()
                 .flatten();
-            scheduler::progress();
+            walk::read_on();
             hash.and_then(|value| value.as_str().map(str::to_owned))
         },
         cancel,

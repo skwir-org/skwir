@@ -52,13 +52,16 @@ pub(crate) struct Args {
     older_than_days: Option<u32>,
 }
 
-pub(crate) fn register(app: &App, lifetime: &CancelToken) {
-    let lifetime = lifetime.clone();
+/// The command's name.
+const NAME: &str = "cleaners.stale_downloads";
+
+pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) {
+    let (lifetime, scans) = (lifetime.clone(), scans.clone());
     app.commands
         .register::<Args, _>(
             crate::ID,
             Topic::Files,
-            "cleaners.stale_downloads",
+            NAME,
             words!(
                 cleaners_stale_downloads = "Find old downloads to trash",
                 note = "A command's title (the palette, F1's list): look in the Downloads folder for files untouched for a long while, and offer to put them in the trash."
@@ -83,7 +86,9 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 crate::planned(
                     app,
                     &lifetime,
+                    &scans,
                     crate::Cleaner {
+                        command: NAME,
                         folder: Box::new(downloads),
                         title: working,
                         make: Box::new(move |downloads, task| {

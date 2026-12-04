@@ -776,36 +776,93 @@ fn asked_in_a_window_a_cleaner_is_a_task_and_proposes_its_plan() {
     file(&root.join("a café.txt"), b"alike", 30);
     file(&root.join("copy/a café.txt"), b"alike", 10);
     let watched = Arc::new(Watched::held());
-    let app = App::new(AppConfig::ephemeral(tmp.path().join("app"))).unwrap();
-    app.fields
-        .register("test", Arc::clone(&watched) as Arc<dyn FieldProvider>);
-    app.plugins.add(Arc::new(CleanersPlugin::default()), &app);
+    let (app, cleaners) = watched_app(tmp.path(), &watched);
     let pane = app.workspace.read().active_id();
-    let ask = || {
-        // As the window asks: from a plan it makes, for its pane.
-        let _window = skwir_core::app::asking_in(Some(pane));
-        let args = serde_json::json!({ "root": PathArg::from(root.as_path()) });
-        app.dispatch(&Invocation::with_args("cleaners.duplicates", &args))
-            .unwrap()
-    };
+    let ask = || in_window(&app, pane, "cleaners.duplicates", &root);
 
     assert!(matches!(ask(), Outcome::Done), "answered at once");
     let task = until(|| app.tasks.running().pop());
     assert_eq!(task.title.english(), "Find duplicates in “window ‘asked’”");
     until(|| (!watched.read.lock().is_empty()).then_some(()));
+    // Asked again meanwhile, by a script: under way, said.
+    let said = Words::of_error(plan(&app, "cleaners.duplicates", &root).unwrap_err()).english();
+    assert_eq!(
+        said,
+        "Find duplicates in “window ‘asked’” is under way already: what it finds is proposed for review once it ends"
+    );
     assert!(app.tasks.cancel(task.id));
     watched.let_go();
-    assert!(app.scheduler.wait_idle(Duration::from_secs(10)));
+    until(|| (cleaners.scanning() == 0).then_some(()));
     assert!(app.tasks.running().is_empty(), "gone from Activity");
     assert_eq!(app.pending_proposals(), 0, "stopped: nothing proposed");
 
     assert!(matches!(ask(), Outcome::Done));
-    assert!(app.scheduler.wait_idle(Duration::from_secs(10)));
+    until(|| (app.pending_proposals() > 0).then_some(()));
     let proposed = app.take_proposals();
     assert_eq!(proposed.len(), 1);
     assert!(proposed[0].asks_review);
     assert_eq!(trashed(&proposed[0]), under(&root, &["copy/a café.txt"]));
     assert!(app.tasks.running().is_empty());
+}
+
+/// An app of the test's own with the plugin on, `watched` reading hashes;
+/// the plugin, for its scans.
+fn watched_app(dir: &Path, watched: &Arc<Watched>) -> (Arc<App>, Arc<CleanersPlugin>) {
+    let app = App::new(AppConfig::ephemeral(dir.join("app"))).unwrap();
+    app.fields
+        .register("test", Arc::clone(watched) as Arc<dyn FieldProvider>);
+    let cleaners = Arc::new(CleanersPlugin::default());
+    app.plugins.add(Arc::clone(&cleaners) as _, &app);
+    (app, cleaners)
+}
+
+/// `command` asked of `root` as the window asks: from a plan it makes, for
+/// `pane`.
+fn in_window(
+    app: &App,
+    pane: skwir_core::workspace::PaneId,
+    command: &str,
+    root: &Path,
+) -> Outcome {
+    let _window = skwir_core::app::asking_in(Some(pane));
+    let args = serde_json::json!({ "root": PathArg::from(root) });
+    app.dispatch(&Invocation::with_args(command, &args))
+        .unwrap()
+}
+
+/// Turned off while a scan reads, the plugin stops it: nothing is
+/// proposed, its task leaves Activity, its commands go; turned on again,
+/// a scan runs to its proposal.
+#[test]
+fn turned_off_mid_scan_nothing_is_proposed_and_on_again_it_runs() {
+    let tmp = base();
+    let root = tmp.path().join("off ‘mid scan’");
+    file(&root.join("a.txt"), b"alike", 30);
+    file(&root.join("b.txt"), b"alike", 10);
+    let watched = Arc::new(Watched::held());
+    let (app, cleaners) = watched_app(tmp.path(), &watched);
+    let pane = app.workspace.read().active_id();
+
+    assert!(matches!(
+        in_window(&app, pane, "cleaners.duplicates", &root),
+        Outcome::Done
+    ));
+    until(|| (!watched.read.lock().is_empty()).then_some(()));
+    assert!(app.plugins.set_enabled(crate::ID, false, &app));
+    watched.let_go();
+    until(|| (cleaners.scanning() == 0).then_some(()));
+    assert!(app.scheduler.wait_idle(Duration::from_secs(10)));
+    assert_eq!(app.pending_proposals(), 0, "stopped: nothing proposed");
+    assert!(app.tasks.running().is_empty(), "gone from Activity");
+    assert!(app.commands.get("cleaners.duplicates").is_none());
+
+    assert!(app.plugins.set_enabled(crate::ID, true, &app));
+    assert!(matches!(
+        in_window(&app, pane, "cleaners.duplicates", &root),
+        Outcome::Done
+    ));
+    until(|| (app.pending_proposals() > 0).then_some(()));
+    assert_eq!(trashed(&app.take_proposals()[0]), under(&root, &["b.txt"]));
 }
 
 /// A volume's root is no hidden folder, though NTFS marks every drive's

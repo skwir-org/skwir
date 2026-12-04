@@ -22,7 +22,7 @@ use skwir_core::fs::dir::Listed;
 use skwir_core::fs::{Dir, reach, stat_entry, stat_path};
 use skwir_core::op::Look;
 use skwir_core::permissions::Privacy;
-use skwir_core::scheduler;
+use skwir_core::scheduler::{self, Lane};
 use skwir_core::walks::LeftOut;
 use skwir_core::words;
 
@@ -67,8 +67,8 @@ pub(crate) enum Met<'a> {
 
 /// Walk `root` depth first, telling `visit` what it meets; files and
 /// folders are stat-ed as `stats` says. Runs where it is called: in `root`'s
-/// lane (`fs::reach::lane`, ADR-077), whose job it says goes on
-/// (`scheduler::progress`) at each folder. On a remote, no folder rule's
+/// lane (`fs::reach::lane`, ADR-077), a remote's job saying at each folder
+/// that its server answers ([`read_on`]). On a remote, no folder rule's
 /// marker or sibling is looked up (`docs/invariants/remote.md`).
 ///
 /// # Errors
@@ -102,7 +102,7 @@ pub(crate) fn walk(
     let mut entered = 0;
     while let Some((folder, parent, opened, look)) = folders.pop() {
         anyhow::ensure!(!cancel.is_cancelled(), cancelled());
-        scheduler::progress();
+        read_on();
         let read = opened
             .map_or_else(|| Dir::open(&folder), Ok)
             .and_then(|dir| Ok((dir.read()?, dir)));
@@ -239,6 +239,18 @@ pub(crate) fn hidden_below_volumes(up: &[Option<Up>]) -> bool {
         [Some(folder), Some(holder)] => folder.hidden && folder.volume == holder.volume,
         _ => false,
     })
+}
+
+/// A read below the root came back. In a remote's lane, its job says so
+/// (`scheduler::progress`): a long scan whose reads come back is no server
+/// that stopped answering (`Scheduler::stalled`). Nowhere else: a scan
+/// is no job serving requests in turn, and the pool stands in for a worker
+/// one holds long (`scheduler::STUCK`); a scan asked in a window runs on
+/// a thread of its own, outside any job.
+pub(crate) fn read_on() {
+    if scheduler::running_lane().is_some_and(|lane| lane != Lane::SHARED) {
+        scheduler::progress();
+    }
 }
 
 /// The error of a folder that could not be listed.

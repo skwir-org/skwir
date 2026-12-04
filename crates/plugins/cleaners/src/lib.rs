@@ -14,6 +14,7 @@
 //! the window goes on, its plan proposed for review once it ends
 //! (`planned`).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -43,11 +44,49 @@ mod tests;
 /// The plugin's id: the owner of its commands, its settings' namespace.
 pub const ID: &str = "cleaners";
 
-/// The plugin. It keeps only its lifetime: what a command asked of it
-/// still makes stops once it is turned off.
+/// The plugin. It keeps its lifetime, what a command asked of it still
+/// makes stopping once it is turned off, and the scans under way.
 #[derive(Default)]
 pub struct CleanersPlugin {
     lifetime: Mutex<Option<CancelToken>>,
+    scans: Scans,
+}
+
+impl CleanersPlugin {
+    /// How many scans are under way: what a test waits to see end.
+    #[cfg(test)]
+    pub(crate) fn scanning(&self) -> usize {
+        self.scans.0.lock().len()
+    }
+}
+
+/// The scans under way, each by its command and folder: one asked again
+/// of a folder it looks through already is refused (`Scans::begin`).
+#[derive(Clone, Default)]
+struct Scans(Arc<Mutex<HashSet<(&'static str, PathBuf)>>>);
+
+impl Scans {
+    /// A scan by `command` of `folder` begins, ended as what it answers
+    /// goes; `None` where one looks through it already.
+    fn begin(&self, command: &'static str, folder: &Path) -> Option<Scanning> {
+        let key = (command, folder.to_owned());
+        self.0.lock().insert(key.clone()).then(|| Scanning {
+            scans: self.clone(),
+            key,
+        })
+    }
+}
+
+/// A scan under way, ended when dropped.
+struct Scanning {
+    scans: Scans,
+    key: (&'static str, PathBuf),
+}
+
+impl Drop for Scanning {
+    fn drop(&mut self) {
+        self.scans.0.lock().remove(&self.key);
+    }
 }
 
 impl Plugin for CleanersPlugin {
@@ -85,9 +124,9 @@ impl Plugin for CleanersPlugin {
         if let Some(before) = self.lifetime.lock().replace(lifetime.clone()) {
             before.cancel();
         }
-        duplicates::register(app, &lifetime);
-        empty_folders::register(app, &lifetime);
-        stale_downloads::register(app, &lifetime);
+        duplicates::register(app, &lifetime, &self.scans);
+        empty_folders::register(app, &lifetime, &self.scans);
+        stale_downloads::register(app, &lifetime, &self.scans);
     }
 
     fn on_disable(&self, _app: &App) {
@@ -120,6 +159,8 @@ type Make = Box<dyn FnOnce(&Path, &Task) -> anyhow::Result<Plan> + Send>;
 
 /// What a command asks of a cleaner.
 struct Cleaner {
+    /// The command's name: one scan of a folder by each at a time.
+    command: &'static str,
     /// Where it looks.
     folder: Folder,
     /// What Activity says it does there, by the folder found: "Find
@@ -129,84 +170,120 @@ struct Cleaner {
     make: Make,
 }
 
+/// Why a cleaner made no plan.
+enum Stop {
+    /// It looks through that folder already: said, as no error.
+    UnderWay(Words),
+    Failed(anyhow::Error),
+}
+
+impl From<anyhow::Error> for Stop {
+    fn from(error: anyhow::Error) -> Self {
+        Stop::Failed(error)
+    }
+}
+
+impl From<Stop> for anyhow::Error {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::UnderWay(said) => said.into(),
+            Stop::Failed(error) => error,
+        }
+    }
+}
+
 /// The plan a cleaner makes, for review. Its look through is a task of
 /// its own in Activity, with Cancel (`App::tasks`), stopped also when the
-/// plugin is turned off (`lifetime`). Asked in a window (on its thread, or
-/// as a plan it makes on a worker: `app::asking_pane`), it runs on a worker
-/// while the window goes on, nothing waiting behind it, and what it found
-/// is proposed for review once it ends, or what went wrong is said. Asked
-/// elsewhere (an agent, a script), it is made where it is asked, the
-/// caller's job stopping it too (`scheduler::job_token`), and answered as
-/// a plan that asks for review.
+/// plugin is turned off (`lifetime`); one asked again of a folder its
+/// command looks through already is refused, saying so (`scans`). Asked
+/// in a window (on its thread, or as a plan it makes on a worker:
+/// `app::asking_pane`), it runs on a thread of its own while the window
+/// goes on, nothing waiting behind it, and what it found is proposed for
+/// review once it ends, or what stopped it is said. Not on the scheduler's
+/// pool: a scan may read for minutes, which a worker held would take from
+/// every folder and preview. Asked elsewhere (an agent, a script), it is
+/// made where it is asked, the caller's job stopping it too
+/// (`scheduler::job_token`), and answered as a plan that asks for review.
 ///
 /// # Errors
-/// Asked elsewhere: what `cleaner` answers, or that it was stopped.
-fn planned(app: &App, lifetime: &CancelToken, cleaner: Cleaner) -> anyhow::Result<Outcome> {
+/// Asked elsewhere: what `cleaner` answers, that it is under way already,
+/// or that it was stopped; in a window, a thread that could not start.
+fn planned(
+    app: &App,
+    lifetime: &CancelToken,
+    scans: &Scans,
+    cleaner: Cleaner,
+) -> anyhow::Result<Outcome> {
     if scheduler::on_window_thread() || skwir_core::app::asking_pane().is_some() {
         let cancel = lifetime.child();
         let weak = app.weak();
-        let job = cancel.clone();
-        app.scheduler
-            .spawn(Priority::Normal, "cleaners", cancel, move || {
+        let scans = scans.clone();
+        std::thread::Builder::new()
+            .name("cleaners".into())
+            .spawn(move || {
                 let Some(app) = weak.upgrade() else { return };
-                let answer = made(&app, &job, cleaner);
-                if job.is_cancelled() {
+                let answer = made(&app, &cancel, &scans, cleaner);
+                if cancel.is_cancelled() {
                     return;
                 }
                 match answer {
                     // What a cleaner found is the user's to look over
-                    // before anything goes to the trash (ADR-095).
-                    Ok(plan) => app.propose(plan.asking_review()),
-                    Err(error) => app.notify(NotifyLevel::Error, Words::of_error(error)),
+                    // before anything goes to the trash (ADR-095); the scan
+                    // ends once it is proposed.
+                    Ok((plan, _scanning)) => app.propose(plan.asking_review()),
+                    Err(Stop::UnderWay(said)) => app.notify(NotifyLevel::Info, said),
+                    Err(Stop::Failed(error)) => {
+                        app.notify(NotifyLevel::Error, Words::of_error(error));
+                    }
                 }
-            });
+            })?;
         return Ok(Outcome::Done);
     }
     let cancel =
         scheduler::job_token().map_or_else(|| lifetime.child(), |job| job.linked(lifetime));
-    made(app, &cancel, cleaner).map(|plan| Outcome::Plan(plan.asking_review()))
+    let (plan, _scanning) = made(app, &cancel, scans, cleaner)?;
+    Ok(Outcome::Plan(plan.asking_review()))
 }
 
-/// The plan `cleaner` makes below the folder it finds, in that folder's
-/// lane (its remote's, ADR-077): on this thread where that is the shared
-/// lane or the one it runs in already, else on a worker of that lane,
-/// waited for. Shown in Activity from the moment its folder is known to
-/// its end, Cancel there stopping it (`cancel`). A folder whose things
-/// cannot be put in the trash is refused before anything below it is
-/// read.
+/// The plan `cleaner` makes below the folder it finds, with the scan it
+/// is (`Scanning`, under way until let go of), in that folder's lane (its
+/// remote's, ADR-077): on this thread where that is the shared lane or
+/// the one it runs in already, else on a worker of that lane, waited for.
+/// Shown in Activity from the moment its folder is known to its end,
+/// Cancel there stopping it (`cancel`). A folder whose things cannot be
+/// put in the trash, or one its command looks through already, is refused
+/// before anything below it is read.
 ///
 /// # Errors
-/// What `cleaner` answers, a folder that keeps no trash, or that it was
-/// stopped.
-fn made(app: &App, cancel: &CancelToken, cleaner: Cleaner) -> anyhow::Result<Plan> {
+/// What `cleaner` answers, a folder that keeps no trash, a scan of it
+/// under way, or that it was stopped.
+fn made(
+    app: &App,
+    cancel: &CancelToken,
+    scans: &Scans,
+    cleaner: Cleaner,
+) -> Result<(Plan, Scanning), Stop> {
     let Cleaner {
+        command,
         folder,
         title,
         make,
     } = cleaner;
     let folder = folder()?;
-    // From the mount table in memory: nothing is read.
-    anyhow::ensure!(
-        !skwir_core::op::keeps_no_trash(&folder),
-        words!(
-            cleaners_no_trash_there = "{ $folder } is in a network folder a program mounts, which keeps no trash: what a cleaner finds goes to the trash",
-            folder = folder.as_path(),
-            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a server's folder mounted by a program (sshfs, rclone, GVfs), where nothing can be put in a trash. folder: its path."
-        )
-    );
-    anyhow::ensure!(
-        skwir_core::op::in_trash(&folder).is_none(),
-        words!(
-            cleaners_in_trash = "{ $folder } is in the trash",
-            folder = folder.as_path(),
-            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder inside a trash. folder: its path."
-        )
-    );
+    trashable(&folder)?;
+    let Some(scanning) = scans.begin(command, &folder) else {
+        return Err(Stop::UnderWay(words!(
+            cleaners_under_way =
+                "{ $task } is under way already: what it finds is proposed for review once it ends",
+            task = title(&folder),
+            note = "Said where a cleaner (duplicates, empty folders, old downloads) is asked again of a folder it looks through already. task: what it does, as Activity names it (Find duplicates in “Photos”)."
+        )));
+    };
     // Gone from Activity once the plan is made, or given up.
     let task = Arc::new(app.tasks.start(title(&folder), cancel.clone()));
     let lane = reach::lane(&folder);
     if lane == Lane::SHARED || scheduler::running_lane() == Some(lane) {
-        return make(&folder, &task);
+        return Ok((make(&folder, &task)?, scanning));
     }
     let (tx, rx) = mpsc::sync_channel(1);
     let held = Arc::clone(&task);
@@ -221,12 +298,37 @@ fn made(app: &App, cancel: &CancelToken, cleaner: Cleaner) -> anyhow::Result<Pla
     );
     loop {
         match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(answer) => return answer,
+            Ok(answer) => return Ok((answer?, scanning)),
             Err(mpsc::RecvTimeoutError::Timeout) if !cancel.is_cancelled() => {}
             // Cancelled, or skipped by the scheduler once cancelled.
-            Err(_) => anyhow::bail!(walk::cancelled()),
+            Err(_) => return Err(Stop::Failed(walk::cancelled().into())),
         }
     }
+}
+
+/// Refuse `folder` where what a cleaner finds cannot go to the trash:
+/// asked of the mount table in memory, nothing read.
+///
+/// # Errors
+/// A folder that keeps no trash, or one inside a trash.
+fn trashable(folder: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !skwir_core::op::keeps_no_trash(folder),
+        words!(
+            cleaners_no_trash_there = "{ $folder } is in a network folder a program mounts, which keeps no trash: what a cleaner finds goes to the trash",
+            folder = folder,
+            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a server's folder mounted by a program (sshfs, rclone, GVfs), where nothing can be put in a trash. folder: its path."
+        )
+    );
+    anyhow::ensure!(
+        skwir_core::op::in_trash(folder).is_none(),
+        words!(
+            cleaners_in_trash = "{ $folder } is in the trash",
+            folder = folder,
+            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder inside a trash. folder: its path."
+        )
+    );
+    Ok(())
 }
 
 /// How many things a note names before it counts the rest.

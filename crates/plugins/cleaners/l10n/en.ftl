@@ -171,3 +171,6 @@ cleaners_stale_unsure = { $count ->
         [one] { $count } file dated in the future is left out.
        *[other] { $count } files dated in the future are left out.
     }
+
+# Said where a cleaner (duplicates, empty folders, old downloads) is asked again of a folder it looks through already. task: what it does, as Activity names it (Find duplicates in “Photos”).
+cleaners_under_way = { $task } is under way already: what it finds is proposed for review once it ends

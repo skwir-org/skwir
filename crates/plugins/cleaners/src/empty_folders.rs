@@ -47,13 +47,16 @@ pub(crate) struct Args {
     pane: Option<PaneId>,
 }
 
-pub(crate) fn register(app: &App, lifetime: &CancelToken) {
-    let lifetime = lifetime.clone();
+/// The command's name.
+const NAME: &str = "cleaners.empty_folders";
+
+pub(crate) fn register(app: &App, lifetime: &CancelToken, scans: &crate::Scans) {
+    let (lifetime, scans) = (lifetime.clone(), scans.clone());
     app.commands
         .register::<Args, _>(
             crate::ID,
             Topic::Files,
-            "cleaners.empty_folders",
+            NAME,
             words!(
                 cleaners_empty_folders = "Find empty folders to trash",
                 note = "A command's title (the palette, F1's list): look below a folder for folders that hold nothing, and offer to put them in the trash."
@@ -77,7 +80,9 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 crate::planned(
                     app,
                     &lifetime,
+                    &scans,
                     crate::Cleaner {
+                        command: NAME,
                         folder: Box::new(move || Ok(root)),
                         title: working,
                         make: Box::new(move |root, task| {
