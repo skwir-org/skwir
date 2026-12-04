@@ -286,7 +286,7 @@ pub(crate) fn text<B: Book>(book: &mut B, cancel: &CancelToken) -> anyhow::Resul
         let part = match page {
             Ok(page) => {
                 read = true;
-                plain(&page.blocks)
+                skwir_core::inspection::plain_text(&page.blocks)
             }
             Err(error) => {
                 inspection::check(cancel)?;
@@ -301,18 +301,6 @@ pub(crate) fn text<B: Book>(book: &mut B, cancel: &CancelToken) -> anyhow::Resul
         Some(error) if !read => Err(error),
         _ => Ok(fields::text_of(parts)),
     }
-}
-
-/// The text of `blocks`, a line each.
-fn plain(blocks: &[skwir_core::inspection::Block]) -> String {
-    let mut text = String::new();
-    for block in blocks.iter().filter(|block| !block.text.is_empty()) {
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str(&block.text);
-    }
-    text
 }
 
 /// A chapter's folder in the book, which its links start from.

@@ -903,6 +903,22 @@ pub fn notices_said(notices: &[Words]) -> Option<Words> {
     })
 }
 
+/// The text of `blocks`, a line each, those of no text left out: what a
+/// document's text field keeps of what a reader read (`keys::TEXT`,
+/// ADR-091), the one way every reader writes it (a table row's cells as
+/// its text holds them, parted by tabs; a picture by what it says where
+/// it is not shown).
+pub fn plain_text(blocks: &[Block]) -> String {
+    let mut text = String::new();
+    for block in blocks.iter().filter(|block| !block.text.is_empty()) {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&block.text);
+    }
+    text
+}
+
 /// Longest logical line (in bytes) a block may hold; longer text is split
 /// so a single huge line cannot stall layout. Platform's `limits` re-exports it.
 pub const LINE_BYTES: usize = 4096;

@@ -383,13 +383,7 @@ fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<skwir_c
     lines.retain(|line| !line.trim().is_empty());
     let pictures = rich_preview::named(|_: &str| None::<skwir_core::inspection::Picture>);
     let body = body(&message, Bounds::QUICK, cancel, pictures)?;
-    let mut said = String::new();
-    for block in body.blocks.iter().filter(|block| !block.text.is_empty()) {
-        if !said.is_empty() {
-            said.push('\n');
-        }
-        said.push_str(&block.text);
-    }
+    let said = skwir_core::inspection::plain_text(&body.blocks);
     Ok(skwir_core::fields::text_of([lines.join("\n"), said]))
 }
 

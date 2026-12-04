@@ -17,7 +17,7 @@ use skwir_core::{
 };
 use skwir_platform::{inspection::limits::Bounds, rich_preview};
 
-use crate::{Engine, Format, blocks, builtin, docx, odt, package, pandoc, slides};
+use crate::{Engine, Format, builtin, docx, odt, package, pandoc, slides};
 
 /// A Word, `OpenDocument` or RTF document's text, or a presentation's.
 pub(crate) struct Text;
@@ -113,5 +113,5 @@ fn by_pandoc(
         cancel,
         rich_preview::named(|_: &str| None::<Picture>),
     )?;
-    Ok(blocks::plain(&page.blocks))
+    Ok(skwir_core::inspection::plain_text(&page.blocks))
 }

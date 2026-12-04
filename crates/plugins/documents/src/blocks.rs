@@ -386,16 +386,16 @@ impl Builder {
         let notes = std::mem::take(&mut self.notes);
         self.words += words(&blocks);
         if let Some(whole) = &mut self.whole {
-            let text = if whole.held < skwir_core::fields::TEXT_MAX {
-                plain(&blocks)
-            } else {
-                String::new()
-            };
-            whole.held += text.len();
-            whole.texts.push(text);
-            for note in notes {
-                if whole.named.insert(note.clone()) {
-                    whole.notes.push(note);
+            // Past the field's bound, neither a part's text nor the notes
+            // it refers to are kept: they would be read to be let go of.
+            if whole.held < skwir_core::fields::TEXT_MAX {
+                let text = skwir_core::inspection::plain_text(&blocks);
+                whole.held += text.len();
+                whole.texts.push(text);
+                for note in notes {
+                    if whole.named.insert(note.clone()) {
+                        whole.notes.push(note);
+                    }
                 }
             }
         } else if self.part == self.wanted {
@@ -484,7 +484,7 @@ impl Builder {
         let Some(mut whole) = self.whole.take() else {
             return Vec::new();
         };
-        let notes = plain(&self.blocks);
+        let notes = skwir_core::inspection::plain_text(&self.blocks);
         if !notes.is_empty() && whole.held < skwir_core::fields::TEXT_MAX {
             match whole.texts.last_mut() {
                 Some(last) if !last.is_empty() => {
@@ -497,19 +497,6 @@ impl Builder {
         }
         whole.texts
     }
-}
-
-/// The text of `blocks`, a line each: a table row's cells parted by tabs,
-/// a picture by what it says where it is not shown.
-pub(crate) fn plain(blocks: &[Block]) -> String {
-    let mut text = String::new();
-    for block in blocks.iter().filter(|block| !block.text.is_empty()) {
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str(&block.text);
-    }
-    text
 }
 
 /// A document read: the part asked for, and what the document says about
@@ -613,6 +600,37 @@ mod tests {
             assert_eq!(blocks[0].text, format!("p{first} word"), "part {wanted}");
             assert_eq!(kept, wanted.min(2));
         }
+    }
+
+    /// Read whole for its text, a document keeps its parts and the notes
+    /// they refer to until the text field's bound: a part past it, and
+    /// its notes, are neither kept nor read.
+    #[test]
+    fn past_the_text_s_bound_no_part_nor_note_is_kept() {
+        let mut builder = Builder::whole();
+        let long = "word ".repeat(skwir_core::fields::TEXT_MAX / 5 / PART_BLOCKS + 1);
+        for i in 0..PART_BLOCKS {
+            builder.paragraph(Shape::default());
+            builder.text(&long, &Look::default(), None);
+            if i == 0 {
+                builder.reference("1", "kept-note");
+            }
+            builder.end_paragraph();
+            builder.boundary();
+        }
+        for i in 0..PART_BLOCKS * 2 {
+            builder.paragraph(Shape::default());
+            builder.text("past the bound", &Look::default(), None);
+            builder.reference("2", &format!("late-note-{i}"));
+            builder.end_paragraph();
+            builder.boundary();
+        }
+        let (notes, parts) = builder.body_end();
+        assert_eq!(parts, 3);
+        assert_eq!(notes, ["kept-note"]);
+        let texts = builder.into_texts();
+        assert_eq!(texts.len(), 1, "the parts past the bound are not kept");
+        assert!(texts[0].len() >= skwir_core::fields::TEXT_MAX);
     }
 
     #[test]
