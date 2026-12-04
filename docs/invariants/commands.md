@@ -220,7 +220,10 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   tool with nothing more.
 - An agent's plan is proposed, and its tool answers with the verdict
   (`App::propose_awaiting`). `skwir cmd` prints a plan, or applies it with
-  `--apply` as the user's own action. A verdict carries what the steps
+  `--apply` as the user's own action; one that asks for review
+  (`Plan::asks_review`: what a cleaner found) is proposed and answered
+  with its verdict, as an agent's, and refused with no window to show
+  it. A verdict carries what the steps
   said beside what they did (`said`: how to fold a booklet, why a copy
   was not made), as the window's toast says it. `running` answers what
   runs as the cards show it: each action's title, steps, bytes done and

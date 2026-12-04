@@ -1323,9 +1323,10 @@ pub struct Plan {
     /// run's own `title`, never by taking that apart (ADR-139, 8).
     pub undoes: Option<Words>,
     /// Shown for review before it applies, even where the user asked for
-    /// it in the window: what a plugin found to do over many files (the
-    /// duplicates a cleaner found, ADR-095) is the user's to look over,
-    /// where a gesture's own plan applies at once.
+    /// it in the window, or a script asked to apply it (`skwir cmd
+    /// --apply`, which waits for the verdict): what a plugin found to do
+    /// over many files (the duplicates a cleaner found, ADR-095) is the
+    /// user's to look over, where a gesture's own plan applies at once.
     pub asks_review: bool,
     /// Asked as a deletion for good (Delete Permanently, Delete in the
     /// trash, Empty Trash): the window's question before it, which every

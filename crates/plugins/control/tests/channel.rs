@@ -692,3 +692,79 @@ fn what_an_agent_counts_leaves_private_files_out() {
         Some(3)
     );
 }
+
+/// A plan that asks for review (what a cleaner found) is proposed though
+/// a script asks to apply it, and its answer waits for the user's verdict;
+/// with no window to show it, it is refused, and nothing applies.
+#[test]
+fn a_scripts_apply_of_a_plan_asking_review_waits_for_the_user() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(tmp.path());
+    let folders = tmp.path().to_owned();
+    app.commands
+        .register::<Make, _>(
+            "test",
+            Topic::Files,
+            "test.found",
+            Words::as_written("Make what was found"),
+            Words::as_written("Makes a folder, after review"),
+            move |args, _| {
+                let mut plan = Plan::new(Words::as_written("make a folder found"));
+                plan.push(Mkdir {
+                    path: folders.join(args.name),
+                });
+                Ok(Outcome::Plan(plan.asking_review()))
+            },
+        )
+        .plans();
+    let (_server, address) = listening(&app, tmp.path());
+    let refused = client::call(
+        &address,
+        "test.found",
+        arguments(json!({ "name": "No window" })),
+        PlanMode::Apply,
+    )
+    .unwrap();
+    assert!(refused.failed, "{refused:?}");
+    assert_eq!(refused.value["verdict"], json!("unanswered"));
+    assert!(
+        refused.value["error"]
+            .to_string()
+            .contains("no window is open"),
+        "{refused:?}"
+    );
+    assert!(!tmp.path().join("No window").exists());
+    assert!(app.take_proposals().is_empty());
+
+    app.set_window_shown();
+    let call = {
+        let address = address.clone();
+        std::thread::spawn(move || {
+            client::call(
+                &address,
+                "test.found",
+                arguments(json!({ "name": "Reviewed" })),
+                PlanMode::Apply,
+            )
+        })
+    };
+    let mut proposed = Vec::new();
+    wait_until("a proposal", || {
+        proposed.extend(app.take_proposals());
+        !proposed.is_empty()
+    });
+    let plan = proposed.remove(0);
+    assert!(
+        !tmp.path().join("Reviewed").exists(),
+        "not applied unreviewed"
+    );
+    assert_eq!(
+        plan.by.as_ref().map(Words::english).as_deref(),
+        Some("A script")
+    );
+    app.apply_whole(plan);
+    let answer = call.join().unwrap().unwrap();
+    assert!(!answer.failed, "{answer:?}");
+    assert_eq!(answer.value["verdict"], json!("applied"));
+    assert!(tmp.path().join("Reviewed").is_dir());
+}

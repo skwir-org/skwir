@@ -74,6 +74,12 @@ control_reads_elsewhere = looking up a path this call reads would make the syste
 # Read by agents: why their command is refused, a path being found from what they gave (a name in the folder shown, a location), which is not said. Settings, Privacy is where the user keeps folders from agents.
 control_reads_private = a path this call reads is private: Skwir keeps it from agents (Settings, Privacy)
 
+# Read by scripts (skwir cmd --apply): a plan that asks to be looked over first (what a cleaner found to put in the trash) cannot be applied with no window to show it. plan: its title, which begins in lower case (move 3 duplicate copies to the trash).
+control_review_without_window = { $plan } is reviewed in Skwir's window before it applies, and no window is open: open skwir, then ask again
+
+# Who proposes a plan, in its review: a script that asked to apply it (skwir cmd --apply), where the plan asks to be looked over first (what a cleaner found to put in the trash).
+control_script_proposer = A script
+
 # A command's title: whether this window listens for AI agents and scripts.
 control_status = Agents and scripts
 

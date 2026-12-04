@@ -28,7 +28,7 @@ use skwir_core::op::Verdict;
 use skwir_core::permissions::{self, AgentGate};
 use skwir_core::plugin::Plugin;
 use skwir_core::words;
-use skwir_core::words::Words;
+use skwir_core::words::{Named, Words};
 use skwir_core::{App, Plan};
 
 pub const ID: &str = "control";
@@ -58,7 +58,9 @@ pub enum PlanMode {
     Propose,
     /// Described, never applied: what each step would change.
     Print,
-    /// Applied whole, as the user's own action.
+    /// Applied whole, as the user's own action; one that asks for review
+    /// (`Plan::asks_review`) is proposed as [`PlanMode::Propose`] does,
+    /// refused where no window can show it.
     Apply,
 }
 
@@ -757,6 +759,30 @@ fn planned(app: &App, plan: Plan, mode: PlanMode, cancelled: &dyn Fn() -> bool) 
                 value: serde_json::to_value(plan.diff(&app.companions)).unwrap_or(Value::Null),
                 failed: false,
             };
+        }
+        // What a plugin found to do over many files (a cleaner's) is the
+        // user's to look over wherever it was asked (`Plan::asks_review`):
+        // a script's `--apply` proposes it and waits for the verdict, as an
+        // agent's call does, where a window can show it.
+        PlanMode::Apply if plan.asks_review => {
+            if !app.can_ask() {
+                return Answer {
+                    value: json!({
+                        "verdict": "unanswered",
+                        "plan": title,
+                        "error": words!(
+                            control_review_without_window = "{ $plan } is reviewed in Skwir's window before it applies, and no window is open: open skwir, then ask again",
+                            plan = Named(plan.title.clone()),
+                            note = "Read by scripts (skwir cmd --apply): a plan that asks to be looked over first (what a cleaner found to put in the trash) cannot be applied with no window to show it. plan: its title, which begins in lower case (move 3 duplicate copies to the trash)."
+                        ),
+                    }),
+                    failed: true,
+                };
+            }
+            app.propose_awaiting(plan.proposed_by(words!(
+                control_script_proposer = "A script",
+                note = "Who proposes a plan, in its review: a script that asked to apply it (skwir cmd --apply), where the plan asks to be looked over first (what a cleaner found to put in the trash)."
+            )))
         }
         PlanMode::Apply => {
             let (reply, verdict) = crossbeam_channel::bounded(1);
