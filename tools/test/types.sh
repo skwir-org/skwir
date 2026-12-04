@@ -29,15 +29,18 @@ version=$(cat "$tree/vendor/shared-mime-info/VERSION" 2>/dev/null || true)
 [ -n "$version" ] || exit 0
 types="$root/types-$version-whole"
 if [ ! -f "$types/mime/globs2" ] && command -v update-mime-database >/dev/null 2>&1; then
-    # Made aside and moved in whole: runs at once make it once.
+    # Made aside and moved in whole. Runs at once may each make one: the
+    # first moved in stays. `mv` puts a later one inside it, which is
+    # removed, as is one not moved.
     made="$types.$$"
     mkdir -p "$made/mime/packages"
     cp "$tree/vendor/shared-mime-info/freedesktop.org.xml.in" "$made/mime/packages/freedesktop.org.xml"
     if XDG_DATA_DIRS="$made" update-mime-database "$made/mime" >/dev/null 2>&1; then
-        mv "$made" "$types" 2>/dev/null || rm -rf "$made"
-    else
-        rm -rf "$made"
+        mv "$made" "$types" 2>/dev/null || true
+        inside="$types/${made##*/}"
+        [ ! -e "$inside" ] || rm -rf "$inside"
     fi
+    [ ! -e "$made" ] || rm -rf "$made"
 fi
 if [ -f "$types/mime/globs2" ]; then
     echo "$types"
