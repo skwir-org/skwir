@@ -119,7 +119,9 @@ pub trait Indexer: Send + Sync {
         Ok(())
     }
     /// A run over `root` ended, whole or not: what its record says now.
-    /// An index writes out what it holds here.
+    /// An index writes out what it holds here. Not told of a run whose root
+    /// was forgotten meanwhile (here or by another Skwir), whose record is
+    /// not saved: what it holds of the root is let go of unwritten.
     fn ended(&self, _root: &Path, _status: &Status) {}
     /// Whether it still holds what it was handed under `root`: an index
     /// found damaged, or deleted with the cache, says no, and the next run
@@ -483,11 +485,13 @@ impl Harvest {
         for indexer in self.indexers.all() {
             indexer.forget(root, &[root.to_owned()]);
         }
-        self.set_status(root, |s| {
+        // A root it knows (one taken out of the scope since is not put
+        // back).
+        if let Some(s) = self.status.write().get_mut(root) {
             let running = s.running;
             *s = Status::not_covered();
             s.running = running;
-        });
+        }
     }
 
     /// What Skwir's own plans changed under a root (`Executor::observe`):
@@ -734,6 +738,9 @@ impl Harvest {
             }
             summary.forgotten += gone.len() as u64;
         }
+        // Forgets handed to the indexes: made durable before a record that
+        // no longer names those files is saved.
+        let mut forgot = !gone.is_empty();
         // What is to read: new, changed, or not read before.
         let mut to_read: Vec<(&PathBuf, &Found)> = walked
             .files
@@ -871,7 +878,7 @@ impl Harvest {
                 s.unread = unread;
             });
             if batches % SAVE_EVERY == 0 {
-                lost |= !checkpoint(&indexers, root, &mut record, &mut handed);
+                lost |= !checkpoint(&indexers, root, &mut record, &mut handed, &mut forgot);
                 if !save_unless_forgotten(&record, run.slot, root, forgets) {
                     dropped = true;
                     break;
@@ -879,7 +886,7 @@ impl Harvest {
             }
         }
         // The record never says read what an index has not made durable.
-        lost |= !checkpoint(&indexers, root, &mut record, &mut handed);
+        lost |= !checkpoint(&indexers, root, &mut record, &mut handed, &mut forgot);
         let whole = at >= to_read.len()
             && !run.cancel.is_cancelled()
             && ended.is_none()
@@ -920,7 +927,7 @@ impl Harvest {
                 status.full = full;
                 status.unread_files = record.unread_files(root);
                 if whole {
-                    status.proof = Proof::Checked { at: began };
+                    status.proof = proved(root, &record.holes, began);
                 } else if full {
                     // What it did not read since stays out of every index: what
                     // the root's last whole run proved is as of then
@@ -938,8 +945,12 @@ impl Harvest {
             }
             status.clone()
         };
-        for indexer in &indexers {
-            indexer.ended(root, &status);
+        // A run whose root was forgotten saves nothing: the indexes are
+        // not told to write what they hold of it.
+        if !dropped {
+            for indexer in &indexers {
+                indexer.ended(root, &status);
+            }
         }
         ended
     }
@@ -955,10 +966,12 @@ fn checkpoint(
     root: &Path,
     record: &mut Record,
     handed: &mut Vec<PathBuf>,
+    forgot: &mut bool,
 ) -> bool {
-    if handed.is_empty() {
+    if handed.is_empty() && !*forgot {
         return true;
     }
+    *forgot = false;
     let mut kept = true;
     for indexer in indexers {
         if let Err(error) = indexer.checkpoint(root) {
@@ -973,6 +986,15 @@ fn checkpoint(
     }
     handed.clear();
     kept
+}
+
+/// What a whole run that began `at` proves of `root`: checked then, or
+/// nothing where all of it is left out (one hole at the root), and why.
+fn proved(root: &Path, holes: &[Hole], at: SystemTime) -> Proof {
+    holes
+        .iter()
+        .find(|hole| hole.path == root)
+        .map_or(Proof::Checked { at }, |hole| Proof::NotCovered(hole.why))
 }
 
 /// Where how many times `root` was forgotten is kept, beside its record:
@@ -1821,8 +1843,9 @@ impl Record {
     fn status_as_of(&self, root: &Path) -> Status {
         let (read, unread) = self.counts();
         Status {
-            proof: match self.checked {
-                Some(at) => Proof::AsOf { at: Some(at) },
+            proof: match self.checked.map(|at| proved(root, &self.holes, at)) {
+                Some(Proof::Checked { at }) => Proof::AsOf { at: Some(at) },
+                Some(other) => other,
                 None => Proof::NotCovered(Why::Unread),
             },
             holes: self.holes.clone(),
@@ -2430,6 +2453,8 @@ mod tests {
         assert!(summary.whole);
         assert_eq!(f.reads.load(Ordering::SeqCst), reads, "nothing read");
         assert!(kept.texts.lock().is_empty(), "what it held let go of");
+        // Not covered, and why: all of it left out.
+        assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Private));
         let status = h.status(&f.root);
         assert_eq!(
             status.holes,
@@ -2686,6 +2711,7 @@ mod tests {
         assert!(!summary.whole);
         assert!(Record::load(&f.slot, &f.root).is_none(), "no record");
         assert!(kept.texts.lock().is_empty(), "what it was handed forgotten");
+        assert!(kept.ended.lock().is_empty(), "the index not told to write");
         assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Unread));
         // Read again whole at the next run.
         assert!(run(&f, &h, &Always).whole);
@@ -2703,6 +2729,8 @@ mod tests {
         assert!(!run(&f, &h, &pace).whole);
         assert!(Record::load(&f.slot, &f.root).is_none());
         assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Unread));
+        // A root it did not know is not made one of its own by a forget.
+        assert!(other.covering(&f.root).is_none());
     }
 
     #[test]
