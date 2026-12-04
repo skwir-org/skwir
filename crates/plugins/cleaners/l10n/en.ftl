@@ -52,7 +52,7 @@ cleaners_duplicates_working = Find duplicates in { $folder }
 cleaners_empty_folders = Find empty folders to trash
 
 # What the command Find empty folders to trash does, read by agents and in F1's list of actions.
-cleaners_empty_folders_description = Folders below a folder that hold nothing at all, not even a hidden file, or only empty folders, put in the trash, the outermost of each (plan, reviewed). The folder itself, the desktop's own folders and bookmarks are kept
+cleaners_empty_folders_description = Folders below a folder that hold nothing at all, not even a hidden file, or only empty folders, put in the trash, the outermost of each (plan, reviewed). The folder itself, what is hidden in it and every folder that is a place (the sidebar's, the desktop's own, a bookmark) are kept
 
 # What the window's Activity panel says while folders that hold nothing are looked for, below a folder: folder is its name.
 cleaners_empty_folders_working = Find empty folders in { $folder }
@@ -60,10 +60,10 @@ cleaners_empty_folders_working = Find empty folders in { $folder }
 # An error: a search for empty folders found none. root: the folder looked through.
 cleaners_empty_none = no empty folders below { $root }
 
-# Said in the review of a plan putting empty folders in the trash: the desktop's folders (Music, Templates, Public…) and bookmarked folders are never taken.
+# Said in the review of a plan putting empty folders in the trash: folders that are places are never taken: those of the sidebar's (a drive's, a server's, a saved place's), the desktop's own (Music, Templates, Public…) and bookmarked folders.
 cleaners_empty_places = { $count ->
-        [one] { $count } folder of your desktop's own or bookmarked is kept, however empty.
-       *[other] { $count } folders of your desktop's own or bookmarked are kept, however empty.
+        [one] { $count } folder that is a place (the sidebar's, your desktop's own, a bookmark) is kept, however empty.
+       *[other] { $count } folders that are places (the sidebar's, your desktop's own, a bookmark) are kept, however empty.
     }
 
 # An action's title: putting folders that hold nothing in the trash. Begins in lower case: said inside other words too (undo move 3 empty folders to the trash).

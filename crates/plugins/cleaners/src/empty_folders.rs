@@ -12,8 +12,11 @@
 //! trash holds the rest), never the root itself, never a folder on another
 //! volume than the root's (one mounted below it, whose mount point
 //! `builtin::mounted_there` would refuse to trash, and what is on it),
-//! never one of the user's own folders (the desktop's Music, Templates…,
-//! which are empty often and are places) nor a bookmark.
+//! never a folder that is a place: one of Skwir's (`App::places_offered`:
+//! the sidebar's, whatever plugin gives it, a saved place's folder too),
+//! the user's own (the desktop's Music, Templates…, which are empty often)
+//! or a bookmark, read from the desktop where the plugin that shows them
+//! is off.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -56,7 +59,7 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                 note = "A command's title (the palette, F1's list): look below a folder for folders that hold nothing, and offer to put them in the trash."
             ),
             words!(
-                cleaners_empty_folders_description = "Folders below a folder that hold nothing at all, not even a hidden file, or only empty folders, put in the trash, the outermost of each (plan, reviewed). The folder itself, the desktop's own folders and bookmarks are kept",
+                cleaners_empty_folders_description = "Folders below a folder that hold nothing at all, not even a hidden file, or only empty folders, put in the trash, the outermost of each (plan, reviewed). The folder itself, what is hidden in it and every folder that is a place (the sidebar's, the desktop's own, a bookmark) are kept",
                 note = "What the command Find empty folders to trash does, read by agents and in F1's list of actions."
             ),
             move |args, app| {
@@ -65,6 +68,12 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                     left_out: app.left_out(),
                     privacy: app.privacy(),
                 };
+                // Skwir's places as they are now, from memory.
+                let shown: Vec<PathBuf> = app
+                    .places_offered(false)
+                    .into_iter()
+                    .filter_map(|place| place.location.path())
+                    .collect();
                 crate::planned(
                     app,
                     &lifetime,
@@ -72,7 +81,7 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
                         folder: Box::new(move || Ok(root)),
                         title: working,
                         make: Box::new(move |root, task| {
-                            plan(&scope, root, &places(), task.cancel_token())
+                            plan(&scope, root, &places(shown), task.cancel_token())
                         }),
                     },
                 )
@@ -81,13 +90,19 @@ pub(crate) fn register(app: &App, lifetime: &CancelToken) {
         .plans();
 }
 
-/// The folders a person goes to by name, which stay however empty: the
-/// desktop's own (`places::user_dirs`: Music, Templates, Public…) and the
-/// bookmarks. Reads their lists (on a worker).
-fn places() -> HashSet<PathBuf> {
-    skwir_platform::places::user_dirs()
+/// The folders a person goes to by name, which stay however empty:
+/// Skwir's places' (`shown`: every place's folder, a saved place's too),
+/// and the desktop's own (`places::user_dirs`: Music, Templates, Public…)
+/// and the bookmarks, read from their lists where the plugin that makes
+/// them places is off. Reads those lists (on a worker).
+fn places(shown: Vec<PathBuf>) -> HashSet<PathBuf> {
+    shown
         .into_iter()
-        .map(|dir| dir.path)
+        .chain(
+            skwir_platform::places::user_dirs()
+                .into_iter()
+                .map(|dir| dir.path),
+        )
         .chain(
             skwir_platform::places::bookmarks()
                 .into_iter()
@@ -211,11 +226,11 @@ pub(crate) fn plan(
     if kept_places > 0 {
         sentences.push(words!(
             cleaners_empty_places = "{ $count ->
-                [one] { $count } folder of your desktop's own or bookmarked is kept, however empty.
-               *[other] { $count } folders of your desktop's own or bookmarked are kept, however empty.
+                [one] { $count } folder that is a place (the sidebar's, your desktop's own, a bookmark) is kept, however empty.
+               *[other] { $count } folders that are places (the sidebar's, your desktop's own, a bookmark) are kept, however empty.
             }",
             count = kept_places,
-            note = "Said in the review of a plan putting empty folders in the trash: the desktop's folders (Music, Templates, Public…) and bookmarked folders are never taken."
+            note = "Said in the review of a plan putting empty folders in the trash: folders that are places are never taken: those of the sidebar's (a drive's, a server's, a saved place's), the desktop's own (Music, Templates, Public…) and bookmarked folders."
         ));
     }
     let steps: Vec<Box<dyn Operation>> = taken

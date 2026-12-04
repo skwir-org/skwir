@@ -407,10 +407,35 @@ fn places_stay_however_empty() {
     let plan = empty_folders::plan(&scope(&app), &root, &kept, &CancelToken::new()).unwrap();
     assert_eq!(trashed(&plan), under(&root, &["Old stuff"]));
     let note = english(plan.note.as_ref());
-    assert!(
-        note.contains("2 folders of your desktop's own or bookmarked are kept"),
-        "{note}"
-    );
+    assert!(note.contains("2 folders that are places"), "{note}");
+}
+
+/// A folder that is one of Skwir's places (a place a plugin gives, a
+/// saved place's folder) stays however empty, read from the registry as
+/// the command is asked.
+#[test]
+fn skwir_s_places_stay_however_empty() {
+    use skwir_core::Location;
+    use skwir_core::registry::Place;
+    let tmp = base();
+    let app = app(tmp.path(), false);
+    let root = tmp.path().join("places ‘of skwir’");
+    folder(&root.join("a mount point"));
+    folder(&root.join("deep/saved"));
+    folder(&root.join("old"));
+    for (key, path) in [("mounted", "a mount point"), ("saved", "deep/saved")] {
+        let place = Place::new(
+            "devices",
+            Words::as_written(key),
+            "folder",
+            Location::from_path(root.join(path)),
+        );
+        assert!(app.registry.places.add("test", place));
+    }
+    let plan = plan(&app, "cleaners.empty_folders", &root).unwrap();
+    assert_eq!(trashed(&plan), under(&root, &["old"]));
+    let note = english(plan.note.as_ref());
+    assert!(note.contains("2 folders that are places"), "{note}");
 }
 
 /// Files untouched for longer than the age asked are taken, below the
