@@ -3,16 +3,17 @@
 //! in the trash (ADR-095, 7).
 //!
 //! A folder holding anything else is kept, and every folder above it: a
-//! file, a link, a pipe, a hidden file, a name the exclusions or the
-//! privacy keep a walk from (what it holds is not known), a folder that
-//! could not be listed. A hidden folder is a folder: empty, it is taken
-//! like any other. What is taken is the outermost empty folder of each
-//! branch (`a` for an empty `a/b/c`, one step whose trash holds the rest),
-//! never the root itself, never a folder on another volume than the root's
-//! (one mounted below it, whose mount point `builtin::mounted_there` would
-//! refuse to trash, and what is on it), never one of the user's own folders
-//! (the desktop's Music, Templates…, which are empty often and are places)
-//! nor a bookmark.
+//! file, a link, a pipe, a hidden file or folder, a name the exclusions
+//! or the privacy keep a walk from (what it holds is not known), a folder
+//! that could not be listed. What is hidden below the folder looked
+//! through is never taken, however empty (`walk`): an application's
+//! folders, which it may expect there. What is taken is the outermost
+//! empty folder of each branch (`a` for an empty `a/b/c`, one step whose
+//! trash holds the rest), never the root itself, never a folder on another
+//! volume than the root's (one mounted below it, whose mount point
+//! `builtin::mounted_there` would refuse to trash, and what is on it),
+//! never one of the user's own folders (the desktop's Music, Templates…,
+//! which are empty often and are places) nor a bookmark.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

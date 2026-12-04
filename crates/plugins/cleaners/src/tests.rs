@@ -30,6 +30,20 @@ fn base() -> tempfile::TempDir {
     tempfile::tempdir_in(base).unwrap()
 }
 
+/// A folder no hidden folder holds, for what a walk makes of what is
+/// hidden below its root: the tests' own (`base`) is in `~/.cache`, where a
+/// cleaner looks through what is hidden. Nothing is put in the trash from
+/// there. Linux's: elsewhere a temporary folder is inside a hidden one
+/// (Windows' `AppData`, a Mac's `/private`).
+#[cfg(target_os = "linux")]
+fn unhidden() -> tempfile::TempDir {
+    // Named without the dot `tempfile` names its folders with.
+    tempfile::Builder::new()
+        .prefix("skwir-cleaners-")
+        .tempdir()
+        .unwrap()
+}
+
 /// A file's BLAKE3, as the index answers it: what the tests' app hashes
 /// with, the index being no dependency of a plugin's.
 struct Blake3;
@@ -325,13 +339,14 @@ fn duplicates_trashed_come_back_with_undo() {
     );
 }
 
-/// The outermost folder of each empty branch is taken, hidden folders
-/// alike; a folder holding a hidden file, a link, a file or a folder a
-/// walk does not enter is kept, with every folder above it.
-#[cfg(unix)]
+/// The outermost folder of each empty branch is taken; a folder holding a
+/// hidden file or folder, a link, a file or a folder a walk does not enter
+/// is kept, with every folder above it, and what is hidden is never
+/// taken.
+#[cfg(target_os = "linux")]
 #[test]
 fn empty_folders_take_the_outermost_and_keep_what_holds_anything() {
-    let tmp = base();
+    let tmp = unhidden();
     let root = tmp.path().join("empties ‘root’");
     folder(&root.join("a/b/c"));
     file(&root.join("keep/.hidden"), b"", 1);
@@ -349,12 +364,12 @@ fn empty_folders_take_the_outermost_and_keep_what_holds_anything() {
     let plan = plan(&app, "cleaners.empty_folders", &root).unwrap();
     assert_eq!(
         trashed(&plan),
-        under(&root, &["a", "it's “empty” café", "keep2/sub", "nested"])
+        under(&root, &["a", "it's “empty” café", "keep2/sub", "nested/y"])
     );
     assert_eq!(plan.title.english(), "move 4 empty folders to the trash");
     let note = english(plan.note.as_ref());
     assert!(
-        note.contains("4 empty folders within them go with them"),
+        note.contains("2 empty folders within them go with them"),
         "{note}"
     );
 }
@@ -732,4 +747,35 @@ fn only_files_alike_at_both_ends_are_hashed() {
             "small b"
         ]
     );
+}
+
+/// What is hidden below the root is never looked in nor taken: a copy in
+/// an application's hidden folder stays, though modified after the one
+/// kept, and so does a hidden file; asked of a hidden folder, what is
+/// hidden in it is looked through.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_is_hidden_below_the_root_is_never_taken() {
+    let tmp = unhidden();
+    let home = tmp.path().join("home ‘like’");
+    let font = b"the bytes of a font, downloaded then installed";
+    file(&home.join("Downloads/a font.ttf"), font, 30);
+    file(&home.join(".local/share/fonts/a font.ttf"), font, 1);
+    file(&home.join("profile copy"), b"settings", 30);
+    file(&home.join(".profile"), b"settings", 1);
+    folder(&home.join(".config/empty"));
+    folder(&home.join("Old empty"));
+    let app = app(tmp.path(), true);
+
+    let said = Words::of_error(plan(&app, "cleaners.duplicates", &home).unwrap_err()).english();
+    assert!(said.contains("no duplicates below"), "{said}");
+    let empty = plan(&app, "cleaners.empty_folders", &home).unwrap();
+    assert_eq!(trashed(&empty), under(&home, &["Old empty"]));
+
+    let fonts = home.join(".local/share");
+    file(&fonts.join(".kept/a font.ttf"), font, 2);
+    let copies = plan(&app, "cleaners.duplicates", &fonts).unwrap();
+    assert_eq!(trashed(&copies), under(&fonts, &["fonts/a font.ttf"]));
+    let empty = plan(&app, "cleaners.empty_folders", &home.join(".config")).unwrap();
+    assert_eq!(trashed(&empty), under(&home, &[".config/empty"]));
 }

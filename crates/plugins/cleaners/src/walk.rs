@@ -2,7 +2,13 @@
 //! once, through core's folder seam (`fs::Dir`), never through a link,
 //! never into a private folder (`App::privacy`, ADR-044), nor into one the
 //! exclusions keep from searches (`App::left_out`, ADR-125: what is always
-//! left out too, a trash and a network mount below the root). A walk keeps
+//! left out too, a trash and a network mount below the root). What is
+//! hidden below the root (`Entry::is_hidden`: a dot names it, Windows
+//! marks it, a Mac flags it) is met, never looked in nor taken: an
+//! application's folders (`~/.local/share/fonts`, `~/.config`), whose
+//! files a cleaner would take for copies or empty, and Windows'
+//! `desktop.ini`, alike in many folders. A root inside a hidden folder
+//! (asked of `~/.cache` itself) is looked through whole. A walk keeps
 //! nothing of the folders it found beyond what its caller keeps of what it
 //! met: linear in what is below the root.
 
@@ -11,7 +17,8 @@ use std::sync::Arc;
 
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{Entry, EntryId, EntryKind};
-use skwir_core::fs::{Dir, reach, stat_entry};
+use skwir_core::fs::dir::Listed;
+use skwir_core::fs::{Dir, reach, stat_entry, stat_path};
 use skwir_core::op::Look;
 use skwir_core::permissions::Privacy;
 use skwir_core::scheduler;
@@ -52,8 +59,8 @@ pub(crate) enum Met<'a> {
     /// stats files).
     File { path: PathBuf, entry: Box<Entry> },
     /// Anything else the folder `parent` holds: a link, a special file, a
-    /// file not stat-ed or left out, a folder not entered (left out,
-    /// private, or one that could not be listed).
+    /// file not stat-ed, left out or hidden, a folder not entered (left
+    /// out, private, hidden, or one that could not be listed).
     Other { parent: usize },
 }
 
@@ -82,6 +89,9 @@ pub(crate) fn walk(
         )
     );
     let below = scope.left_out.below(root, reach::of(root).is_none());
+    // Asked of a hidden folder, or one inside one, what is hidden in it
+    // is what was asked.
+    let hidden_too = within_hidden(root);
     let files_named = scope.privacy.rule().names_files();
     let root_dir = Dir::open(root).map_err(|error| not_read(root, &error))?;
     // A folder to enter, the index of the one holding it, the root opened
@@ -124,7 +134,11 @@ pub(crate) fn walk(
                 EntryKind::Directory => {
                     // A package is a file as shown (ADR-158): met, never
                     // entered.
-                    if below.leaves_out(&path) || below.is_package(&path) || privacy.holds(&path) {
+                    if below.leaves_out(&path)
+                        || below.is_package(&path)
+                        || privacy.holds(&path)
+                        || (!hidden_too && is_hidden(&dir, &listed))
+                    {
                         visit(Met::Other { parent: index });
                     } else if !stats.folders {
                         folders.push((path, Some(index), None, None));
@@ -152,7 +166,13 @@ pub(crate) fn walk(
                         continue;
                     }
                     let mut entry = Entry::new(EntryId::UNKNOWN, listed.name, EntryKind::File);
-                    if stat_entry(&dir, &mut entry) && entry.kind == EntryKind::File {
+                    // Windows' mark, as its listing says; a Mac's, as the
+                    // stat does.
+                    entry.hidden = listed.hidden;
+                    if stat_entry(&dir, &mut entry)
+                        && entry.kind == EntryKind::File
+                        && (hidden_too || !entry.is_hidden())
+                    {
                         visit(Met::File {
                             path,
                             entry: Box::new(entry),
@@ -168,6 +188,25 @@ pub(crate) fn walk(
         }
     }
     Ok(())
+}
+
+/// Whether the folder `listed` in `dir` is hidden, as core says of an
+/// entry (`Entry::is_hidden`): a dot names it, Windows marks it (its
+/// listing says so), a Mac flags it (a stat says so, there alone).
+fn is_hidden(dir: &Dir, listed: &Listed) -> bool {
+    let mut entry = Entry::new(EntryId::UNKNOWN, listed.name.clone(), listed.kind);
+    entry.hidden = listed.hidden;
+    if cfg!(target_os = "macos") && !entry.is_hidden() {
+        stat_entry(dir, &mut entry);
+    }
+    entry.is_hidden()
+}
+
+/// Whether `root` or a folder holding it is hidden (`Entry::is_hidden`),
+/// a stat each: from the root up, a few.
+fn within_hidden(root: &Path) -> bool {
+    root.ancestors()
+        .any(|folder| stat_path(folder).is_some_and(|entry| entry.is_hidden()))
 }
 
 /// The error of a folder that could not be listed.
