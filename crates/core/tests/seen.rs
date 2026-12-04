@@ -211,3 +211,113 @@ fn a_plan_applied_as_asked_is_not_held() {
     assert_eq!((done.applied, done.left_out), (1, 0));
     assert!(renamed(&path).exists());
 }
+
+/// A step that fails the first time it applies and does nothing after: what
+/// stops a run for Retry (a server not answering).
+#[derive(Clone, Debug)]
+struct FailsOnce {
+    at: PathBuf,
+    failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl skwir_core::op::Operation for FailsOnce {
+    fn kind(&self) -> &'static str {
+        "test_fails_once"
+    }
+    fn args(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+    fn describe(&self) -> skwir_core::op::Change {
+        // Made, it acts on nothing there yet: nothing of it is seen.
+        skwir_core::op::Change::Create {
+            path: self.at.clone(),
+            directory: false,
+            words: None,
+        }
+    }
+    fn check(&self, _: &skwir_core::op::StepContext) -> StepStatus {
+        StepStatus::Pending { reversible: true }
+    }
+    fn apply(
+        &self,
+        _: &skwir_core::op::StepContext,
+    ) -> anyhow::Result<Option<Box<dyn skwir_core::op::Operation>>> {
+        if self.failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            Ok(None)
+        } else {
+            anyhow::bail!("the server did not answer")
+        }
+    }
+    fn clone_box(&self) -> Box<dyn skwir_core::op::Operation> {
+        Box::new(self.clone())
+    }
+}
+
+/// A retry continues the action applied (ADR-080, 9): it is not held to
+/// what was seen again, which the stopped run's own first steps changed (a
+/// file moved into the folder a later step renames).
+#[test]
+fn a_retry_is_not_held_to_what_was_seen() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let root = tmp.path().join("retried ‘plan’");
+    let folder = root.join("Archive");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = root.join("a.txt");
+    std::fs::write(&file, b"a").unwrap();
+    let mut plan = Plan::new(Words::as_written("move, then rename"));
+    plan.push(skwir_core::op::Move::new(
+        EntryRef::from_path(&file).unwrap(),
+        folder.clone(),
+    ));
+    plan.push(FailsOnce {
+        at: root.join("never made"),
+        failed: std::sync::Arc::default(),
+    });
+    plan.push(Rename {
+        entry: EntryRef::from_path(&folder).unwrap(),
+        new_name: "Archive 2025".into(),
+    });
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed");
+    assert!(plan.steps[2].seen().is_some(), "the folder was seen");
+    let id = plan.id;
+    let first = app.executor.execute_blocking(&plan, app.lifetime());
+    assert!(first.error.is_some(), "stopped by its second step");
+    assert_eq!((first.applied, first.left_out), (1, 0));
+    assert!(folder.join("a.txt").exists());
+    drop(verdict);
+    let retried = app
+        .executor
+        .retry_blocking(id, app.lifetime())
+        .expect("kept for Retry");
+    assert_eq!(retried.error, None);
+    assert_eq!((retried.applied, retried.left_out), (2, 0));
+    assert!(root.join("Archive 2025/a.txt").exists());
+}
+
+/// A link is its own file alone: what it leads to growing since leaves its
+/// step as it was.
+#[cfg(unix)]
+#[test]
+fn a_link_is_held_to_itself_not_to_what_it_leads_to() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("linked");
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("growing.log");
+    std::fs::write(&log, b"one line\n").unwrap();
+    let link = dir.join("to the log");
+    std::os::unix::fs::symlink(&log, &link).unwrap();
+    let verdict = app.propose_awaiting(renames(std::slice::from_ref(&link)));
+    let plan = app.take_proposals().pop().expect("proposed");
+    std::fs::write(&log, b"one line\nand another, later\n").unwrap();
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        matches!(verdict, Verdict::Applied { applied: 1, .. }),
+        "{verdict:?}"
+    );
+    assert!(said(&verdict).is_empty(), "{:?}", said(&verdict));
+    assert!(renamed(&link).is_symlink());
+}

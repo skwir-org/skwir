@@ -110,7 +110,11 @@ seen of its files, not only the cleaners':
 - Each step keeps what was seen of each file it acts on and of each it
   relies on (`op::Look`: its `FileId`, size and time modified, as a stat
   gives them): the copy a duplicate's trash keeps, every empty folder
-  inside the one an empty folders' step trashes. The plan's maker records
+  inside the one an empty folders' step trashes. What it covers: a
+  folder is its own entry, whose time moves as its own names change (a
+  file saved deeper in it since is not seen: the empty folders' steps see
+  each folder inside for that); a link is its own file alone, never what
+  it leads to. The plan's maker records
   it where it read the files (the cleaners' walks, `op::AsSeen`); any
   other plan is seen as it is proposed (`App::propose`, `op::seen::see`:
   a stat a file, in the plan's lane, never on the window's thread).
@@ -120,7 +124,9 @@ seen of its files, not only the cleaners':
   nothing of it done nor journaled, and the run says so after what it did
   ("Left out: “a.txt” changed since the plan was made"). Being left out is
   no failure: the rest applies as one plan, one undo entry. The review
-  shows such a step left out already (`StepStatus::LeftOut`).
+  shows such a step left out already (`StepStatus::LeftOut`). Only the
+  plan's first run is held so: a retry continues the action applied
+  (ADR-080, 9), whose own first steps changed what later steps saw.
 - A user's single action, applied as it is asked, keeps nothing.
 
 ### 2026-12-04: marks built (point 3)

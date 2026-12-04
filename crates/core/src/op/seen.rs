@@ -38,11 +38,21 @@ pub struct Look {
 
 impl Look {
     /// What `entry`, stat-ed (`fs::stat_entry`, a walk's), says: its file,
-    /// and the size and time its stat filled in (a link's own file, and
-    /// the size and time of what it leads to, as a listing has them).
-    /// `None` before a stat.
+    /// and the size and time its stat filled in. A link is its own file
+    /// alone: what a stat says of its size and time is what it leads to's
+    /// (as a listing has them), which a step on the link never touches; a
+    /// link made again or led elsewhere is another file. A folder is its
+    /// own entry: its time moves as its own names come, go or are renamed,
+    /// not as what is deeper changes. `None` before a stat.
     pub fn of(entry: &Entry) -> Option<Look> {
         let size = entry.metadata.value(keys::SIZE).and_then(Value::as_u64)?;
+        if entry.kind == crate::entry::EntryKind::Symlink {
+            return Some(Look {
+                file: entry.file(),
+                size: 0,
+                modified: None,
+            });
+        }
         Some(Look {
             file: entry.file(),
             size,

@@ -4242,8 +4242,15 @@ impl Executor {
         // A plan reviewed before it applies is held to what was seen of its
         // files when it was made: a step whose files changed since is left
         // out, before anything of it is unfolded, settled or checked, and
-        // said so as the run ends (`op::seen`).
-        let (plan, left_out) = super::seen::hold(plan, cancel);
+        // said so as the run ends (`op::seen`). Its first run alone: a
+        // retry, or what goes on by itself, continues the action the user
+        // applied (ADR-080, 9), whose own first steps changed what the
+        // steps after them saw.
+        let (plan, left_out) = if first.is_none() {
+            super::seen::hold(plan, cancel)
+        } else {
+            (plan, super::seen::LeftOut::default())
+        };
         // Each step as it will be done, before anything is settled or
         // checked.
         let plan = if cancel.is_cancelled() {

@@ -15,7 +15,10 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   2026-12-04; `op::seen`): each step keeps what was seen of each file it
   acts on and each it relies on (`op::Look`: its `FileId`, size and time
   modified, as a stat gives them; the copy a duplicate's trash keeps,
-  every folder inside an empty folder trashed), recorded by the plan's
+  every folder inside an empty folder trashed). A folder is its own entry
+  (its time moves as its own names come, go or are renamed: a file saved
+  deeper in it since is not seen), a link its own file alone (not what it
+  leads to). Recorded by the plan's
   maker where it read them (a cleaner's walk, `op::AsSeen`), else taken
   as it is proposed (`App::propose`, `seen::see`: a stat a file, in the
   plan's lane, never on the window's thread). As its run begins, before
@@ -24,7 +27,9 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   changed is left out, nothing of it done nor journaled, and the run says
   so after what its steps said ("Left out: “a.txt” changed since the plan
   was made"; `ExecResult::left_out`). Left out is no failure: the rest
-  applies, one plan, one undo entry. Its review shows it so already
+  applies, one plan, one undo entry. Its first run alone: a retry, or
+  what goes on by itself (ADR-080, 9), continues the action applied, whose
+  own first steps changed what the steps after them saw. Its review shows it so already
   (`StepStatus::LeftOut`, `Plan::reviewed`). A user's single action,
   applied as asked, keeps nothing. A wrapper (`AsSeen`) is the step in
   every other way (its kind, its data, `as_any`): what reads a step by
