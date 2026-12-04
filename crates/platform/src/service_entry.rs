@@ -941,6 +941,44 @@ impl Manager {
         }
     }
 
+    /// Whether `entry` is set up as [`Manager::install`] would set it up
+    /// now, so that writing it again would change nothing: on Linux its
+    /// files hold what would be written and it is enabled; on macOS its
+    /// launch agent's file does (launchd loads it at each login); on
+    /// Windows its task is registered (asked of `schtasks`: briefly
+    /// blocks), what it holds not compared. Read from its files alone,
+    /// nothing asked of systemd or launchd: what an owner applying a
+    /// switch it holds on asks first, so that a start of Skwir neither
+    /// writes nor restarts what runs (a run of the entry's own among it).
+    pub fn holds(&self, entry: &Entry) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let holds = |name: String, text: String| {
+                std::fs::read_to_string(self.folder.join(name)).is_ok_and(|held| held == text)
+            };
+            holds(unit_name(entry.kind, &entry.id), systemd_unit(entry))
+                && systemd_timer(entry)
+                    .is_none_or(|timer| holds(timer_name(entry.kind, &entry.id), timer))
+                && self.installed(entry.kind, &entry.id)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let file = self
+                .folder
+                .join(format!("{}.plist", agent_label(entry.kind, &entry.id)));
+            std::fs::read_to_string(file).is_ok_and(|held| held == launch_agent(entry))
+        }
+        #[cfg(windows)]
+        {
+            self.installed(entry.kind, &entry.id)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        {
+            let _ = entry;
+            false
+        }
+    }
+
     /// Run its program with `args`, its words when it fails.
     fn ask(&self, args: Vec<OsString>, cancel: &CancelToken) -> anyhow::Result<()> {
         let mut command = crate::process::command(&self.program);
@@ -1969,6 +2007,40 @@ mod tests {
             ]
         );
         assert!(!manager.installed("remote", "x/y"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// An entry set up as it would be written holds; one whose program
+    /// moved, whose file was edited or that is no longer enabled does not.
+    /// Asking it asks nothing of the manager.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_entry_holds_only_as_it_would_be_written_and_enabled() {
+        let base = fixture("holds");
+        let manager = stand_in(&base);
+        let entry = periodic(PathBuf::from("/opt/skwir/skwir"));
+        let cancel = CancelToken::new();
+        assert!(!manager.holds(&entry));
+        manager.install(&entry, true, &cancel).unwrap();
+        asked(&base);
+        assert!(manager.holds(&entry));
+        let moved = periodic(PathBuf::from("/opt/skwir 0.9/skwir"));
+        assert!(!manager.holds(&moved), "its program moved");
+        let timer = manager.folder.join(timer_name("index", ""));
+        let written = std::fs::read_to_string(&timer).unwrap();
+        std::fs::write(&timer, written.replace("3600s", "60s")).unwrap();
+        assert!(!manager.holds(&entry), "its timer edited");
+        std::fs::write(&timer, written).unwrap();
+        assert!(manager.holds(&entry));
+        std::fs::remove_file(
+            manager
+                .folder
+                .join("timers.target.wants")
+                .join(timer_name("index", "")),
+        )
+        .unwrap();
+        assert!(!manager.holds(&entry), "no longer enabled");
+        assert!(asked(&base).is_empty(), "nothing asked of the manager");
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

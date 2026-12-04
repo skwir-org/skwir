@@ -115,7 +115,13 @@ fn set_with(
     cancel: &CancelToken,
 ) -> anyhow::Result<()> {
     if on {
-        manager.install(&entry(program), true, cancel)
+        let entry = entry(program);
+        // Set up as it would be written: nothing written, nothing asked
+        // of the manager, nothing that runs restarted.
+        if manager.holds(&entry) {
+            return Ok(());
+        }
+        manager.install(&entry, true, cancel)
     } else if manager.installed(KIND, "") {
         manager.uninstall(KIND, "", true, cancel)
     } else {
@@ -223,6 +229,35 @@ mod tests {
         let before = std::fs::read_to_string(&log).unwrap();
         set_with(&manager, false, PathBuf::new(), &cancel).unwrap();
         assert_eq!(std::fs::read_to_string(&log).unwrap(), before);
+    }
+
+    /// The switch applied again (a window's start, IX-5) writes nothing
+    /// and asks nothing of the manager while its entry is as it would be
+    /// written; a program that moved is written again.
+    #[test]
+    fn the_switch_applied_again_changes_nothing_that_holds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (manager, log) = stand_in(tmp.path(), false);
+        let skwir = tmp.path().join("bin").join("skwir");
+        let cancel = CancelToken::new();
+        set_with(&manager, true, skwir.clone(), &cancel).unwrap();
+        let asked = std::fs::read_to_string(&log).unwrap();
+        let service = manager.folder.join("skwir-index.service");
+        let written = std::fs::metadata(&service).unwrap().modified().unwrap();
+        set_with(&manager, true, skwir, &cancel).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), asked);
+        assert_eq!(
+            std::fs::metadata(&service).unwrap().modified().unwrap(),
+            written
+        );
+        let moved = tmp.path().join("bin 0.9").join("skwir");
+        set_with(&manager, true, moved, &cancel).unwrap();
+        assert!(std::fs::read_to_string(&log).unwrap().len() > asked.len());
+        assert!(
+            std::fs::read_to_string(&service)
+                .unwrap()
+                .contains("bin 0.9")
+        );
     }
 
     #[test]

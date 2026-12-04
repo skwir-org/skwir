@@ -18,6 +18,7 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
@@ -39,6 +40,11 @@ pub const ID: &str = "index";
 #[derive(Default)]
 pub struct IndexPlugin {
     runner: Arc<run::Runner>,
+    /// Whether a window of this program was looked at: the switch's entry
+    /// is made sure of then, never by a program without a window.
+    looked: AtomicBool,
+    /// Whether it is to be made sure of at the next look.
+    to_check: AtomicBool,
 }
 
 impl Plugin for IndexPlugin {
@@ -78,11 +84,32 @@ impl Plugin for IndexPlugin {
         app.executor
             .observe(ID, Arc::new(move |changes| harvest.observe(changes)));
         self.runner.follow_settings(app);
-        // Turned on again with the switch on: its entry written again.
+        // With the switch on, its entry is made sure of where a window
+        // looks (ADR-089, 3): at once where one did (turned on again),
+        // else at the first look. Never by a program without a window:
+        // `skwir index` is what the entry runs, and a manager failing
+        // there (at logout) would take the entry away, stopping that very
+        // run, and turn the user's switch off.
         if app
             .settings
             .get::<bool>(closed::WHILE_CLOSED)
             .unwrap_or(false)
+        {
+            if self.looked.load(Ordering::Acquire) {
+                closed::follow(app);
+            } else {
+                self.to_check.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    fn on_looked_at(&self, app: &App) {
+        self.looked.store(true, Ordering::Release);
+        if self.to_check.swap(false, Ordering::AcqRel)
+            && app
+                .settings
+                .get::<bool>(closed::WHILE_CLOSED)
+                .unwrap_or(false)
         {
             closed::follow(app);
         }
@@ -102,6 +129,7 @@ impl Plugin for IndexPlugin {
 
     fn on_disable(&self, app: &App) {
         self.runner.stop();
+        self.to_check.store(false, Ordering::Release);
         // Its entry goes with it (ADR-089, 3).
         if app
             .settings
