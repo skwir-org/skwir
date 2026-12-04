@@ -27,6 +27,9 @@ index_folder_as_of = { $folder } · as of { $when }: { $read } files read, { $un
 # Under a folder's name in the list of folders indexed: when its files were last all compared with the index; read: files read; unread: files not read (too large, or a read that failed).
 index_folder_checked = { $folder } · checked { $when }: { $read } files read, { $unread } not
 
+# Under a folder's name in the list of folders indexed, when the index of contents reached its room (a setting on the same page) and reads no more files; read: files read; unread: files not read.
+index_folder_full = { $folder } · stopped learning, the index is full: { $read } files read, { $unread } not
+
 # Under a folder's name in the list of folders indexed, while its files are read. read: how many were read.
 index_folder_reading = { $folder } · being read, { $read } files so far
 

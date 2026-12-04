@@ -233,6 +233,10 @@ pub struct Status {
     pub paused: Option<Paused>,
     /// Whether a run reads it now.
     pub running: bool,
+    /// Whether its last run stopped learning, every index past its room
+    /// (`Indexer::room_left`): what was not read then is counted unread,
+    /// and what it proved before is as of then (said on the Index page).
+    pub full: bool,
 }
 
 impl Status {
@@ -244,6 +248,7 @@ impl Status {
             unread: 0,
             paused: None,
             running: false,
+            full: false,
         }
     }
 }
@@ -570,6 +575,8 @@ impl Harvest {
         let mut handed: Vec<PathBuf> = Vec::new();
         // An index could not keep what it was handed: the run is not whole.
         let mut lost = false;
+        // Every index past its room: nothing more is read.
+        let mut full = false;
         while at < to_read.len() {
             if run.cancel.is_cancelled() {
                 break;
@@ -581,6 +588,7 @@ impl Harvest {
                 break;
             }
             if indexers.iter().all(|i| i.room_left() == 0) {
+                full = true;
                 break;
             }
             // A batch: files up to its count or its bytes.
@@ -640,7 +648,8 @@ impl Harvest {
                     }
                 }
                 if !kept {
-                    // Read again at the next run.
+                    // Read again at the next run; not proved meanwhile.
+                    lost = true;
                     for h in &batch {
                         if let Ok(rel) = h.path.strip_prefix(root) {
                             record.files.remove(rel);
@@ -682,8 +691,22 @@ impl Harvest {
             status.read = read;
             status.unread = unread;
             status.holes.clone_from(&record.holes);
+            status.full = full;
             if whole {
                 status.proof = Proof::Checked { at: began };
+            } else if full {
+                // What it did not read since stays out of every index: what
+                // the root's last whole run proved is as of then
+                // (`docs/invariants/indexes.md`: a root over its room
+                // lowers the proof at once), and the files it never read
+                // are unread.
+                status.unread += to_read[at..]
+                    .iter()
+                    .filter(|(rel, _)| !record.files.contains_key(*rel))
+                    .count() as u64;
+                if let Proof::Checked { at: checked } = status.proof {
+                    status.proof = Proof::AsOf { at: Some(checked) };
+                }
             }
             status.clone()
         };
@@ -1030,6 +1053,7 @@ impl Record {
             unread,
             paused: None,
             running: false,
+            full: false,
         }
     }
 
@@ -1705,6 +1729,83 @@ mod tests {
         let asked = unsaved.asked.load(Ordering::SeqCst);
         run(&f, &h, &Always);
         assert_eq!(unsaved.asked.load(Ordering::SeqCst), asked);
+    }
+
+    /// Refuses the batches it is handed while `refuses`; has no room left
+    /// while `full`.
+    struct Picky {
+        index: Arc<Index>,
+        refuses: std::sync::atomic::AtomicBool,
+        full: std::sync::atomic::AtomicBool,
+    }
+    impl Indexer for Picky {
+        fn id(&self) -> &'static str {
+            "picky"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, size: u64) -> bool {
+            self.index.wants(name, size)
+        }
+        fn index(
+            &self,
+            root: &Path,
+            batch: &[Harvested],
+            cancel: &CancelToken,
+        ) -> anyhow::Result<()> {
+            anyhow::ensure!(!self.refuses.load(Ordering::SeqCst), "no room on the disk");
+            self.index.index(root, batch, cancel)
+        }
+        fn forget(&self, root: &Path, paths: &[PathBuf]) {
+            self.index.forget(root, paths);
+        }
+        fn room_left(&self) -> u64 {
+            if self.full.load(Ordering::SeqCst) {
+                0
+            } else {
+                u64::MAX
+            }
+        }
+    }
+
+    #[test]
+    fn a_batch_refused_or_an_index_full_never_proves_the_root() {
+        use std::sync::atomic::AtomicBool;
+        let f = fixture();
+        let picky = Arc::new(Picky {
+            index: Arc::new(Index::default()),
+            refuses: AtomicBool::new(true),
+            full: AtomicBool::new(false),
+        });
+        let h = Harvest::gated(Arc::default());
+        h.register("test", Arc::clone(&picky) as Arc<dyn Indexer>);
+        // Refused: not proved, read again at the next run.
+        let summary = run(&f, &h, &Always);
+        assert!(!summary.whole);
+        assert!(!h.status(&f.root).proof.proves());
+        picky.refuses.store(false, Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(picky.index.texts.lock().len(), 2);
+        let status = h.status(&f.root);
+        assert!(matches!(status.proof, Proof::Checked { .. }) && !status.full);
+        // Full: a new file is not read, counted unread, and the root proved
+        // only as of its last whole run.
+        std::fs::write(f.root.join("new.txt"), "new words").unwrap();
+        picky.full.store(true, Ordering::SeqCst);
+        assert!(!run(&f, &h, &Always).whole);
+        let status = h.status(&f.root);
+        assert!(status.full);
+        assert!(matches!(status.proof, Proof::AsOf { .. }), "{status:?}");
+        // The two before (too large, a read that failed), and the new one.
+        assert_eq!((status.read, status.unread), (2, 3));
+        assert_eq!(picky.index.texts.lock().len(), 2);
+        // Room again: read, proved.
+        picky.full.store(false, Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
+        let status = h.status(&f.root);
+        assert!(!status.full && matches!(status.proof, Proof::Checked { .. }));
+        assert_eq!(picky.index.texts.lock().len(), 3);
     }
 
     #[test]

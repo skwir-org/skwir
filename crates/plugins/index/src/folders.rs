@@ -75,6 +75,15 @@ fn state(path: &Path, status: &Status) -> Words {
             note = "Under a folder's name in the list of folders indexed, while its files are read. read: how many were read."
         );
     }
+    if status.full {
+        return words!(
+            index_folder_full = "{ $folder } · stopped learning, the index is full: { $read } files read, { $unread } not",
+            folder = folder,
+            read = status.read,
+            unread = status.unread,
+            note = "Under a folder's name in the list of folders indexed, when the index of contents reached its room (a setting on the same page) and reads no more files; read: files read; unread: files not read."
+        );
+    }
     match status.proof {
         Proof::Checked { at } | Proof::Live { since: at } => words!(
             index_folder_checked =
