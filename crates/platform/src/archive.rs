@@ -1443,6 +1443,7 @@ mod tests {
     /// A session of a stand-in helper over the archive `at`, which writes
     /// its process id, its folder and the archive it was handed beside the
     /// archive, in `dir`.
+    #[cfg(target_os = "linux")]
     fn stand_in_session_at(dir: &Path, at: &Whereabouts, lifetime: &CancelToken) -> Session {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(at.now(), b"synthetic").unwrap();
