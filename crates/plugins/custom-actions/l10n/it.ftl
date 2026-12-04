@@ -43,12 +43,6 @@ custom_actions_describe = Descrivi cosa esegue il comando di un’azione persona
 custom_actions_describe_description = Ciò che esegue la riga di comando `text` di un’azione i cui altri campi contengono `values` (`applies`, `runs`), come `says`, o perché non può essere eseguita: ciò che il suo modulo dice sotto il campo mentre lo si scrive
 
 # draft
-custom_actions_ended = il programma è terminato con il codice di uscita { $status }
-
-# draft
-custom_actions_ended_saying = il programma è terminato con il codice di uscita { $status }: { $errors }
-
-# draft
 custom_actions_ends_close = Chiudi il terminale
 
 # draft

@@ -777,6 +777,18 @@ print_refused = la stampante l’ha rifiutato: { $error }
 print_settings_short = le impostazioni della stampante non sono complete
 
 # draft
+process_crashed = il programma è andato in crash ({ $signal })
+
+# draft
+process_ended_by_signal = il programma è stato fermato dal segnale { $signal }
+
+# draft
+process_ended_saying = { $ending }: { $errors }
+
+# draft
+process_ended_status = il programma è terminato con il codice di uscita { $status }
+
+# draft
 process_failed = { $program } non è riuscito ({ $status }): { $said }
 
 # draft

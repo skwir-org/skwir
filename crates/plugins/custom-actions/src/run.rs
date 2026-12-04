@@ -663,12 +663,12 @@ impl Start {
         let Some(app) = self.app.upgrade() else {
             return;
         };
-        if let Some(status) = status
-            && !status.success()
-        {
+        // Failed, said; stopped by someone (closed from a task manager),
+        // known to them already.
+        if let Some(why) = status.and_then(process::ended_in_background) {
             app.notify(
                 NotifyLevel::Error,
-                failed(&self.action, ended_with(status, "")),
+                failed(&self.action, anyhow::anyhow!(why)),
             );
         }
         let more = {
@@ -689,26 +689,11 @@ impl Start {
     }
 }
 
-/// A run that ended badly: its status, and what it wrote to its errors.
+/// A run that ended badly, waited for: how, and what it wrote to its
+/// errors (`process::ended_said`, the words every program Skwir started
+/// ends with).
 fn ended_with(status: std::process::ExitStatus, errors: &str) -> anyhow::Error {
-    let status = status
-        .code()
-        .map_or_else(|| status.to_string(), |code| code.to_string());
-    let errors = errors.trim();
-    if errors.is_empty() {
-        anyhow::anyhow!(words!(
-            custom_actions_ended = "it ended with status { $status }",
-            status = status,
-            note = "Why a custom action failed: the program it ran ended badly. status: its exit status, a number."
-        ))
-    } else {
-        anyhow::anyhow!(words!(
-            custom_actions_ended_saying = "it ended with status { $status }: { $errors }",
-            status = status,
-            errors = Words::as_written(errors.to_owned()),
-            note = "Why a custom action failed: the program it ran ended badly. status: its exit status, a number; errors: what the program wrote, in its own words."
-        ))
-    }
+    anyhow::anyhow!(process::ended_said(status, errors))
 }
 
 /// Run each to its end in turn, within [`OUTPUT_SIZE`] in all, as long as

@@ -1655,6 +1655,137 @@ fn missing_starter(_: &Path, _: Option<&Path>, _: usize) -> Option<skwir_core::w
     None
 }
 
+/// How a program that did not succeed ended, said, with what it wrote to
+/// its errors where it wrote any (the end kept: `run_until_end`'s): its
+/// exit status, else the signal that ended it, a crash said so (one whose
+/// default is to leave a core). Said of a program waited for, whatever
+/// ended it: one stopped did not do its work. One started in the
+/// background is said through [`ended_in_background`].
+#[must_use]
+pub fn ended_said(status: ExitStatus, errors: &str) -> skwir_core::words::Words {
+    use skwir_core::words;
+    use skwir_core::words::Words;
+    let ending = match ended_by(status) {
+        Ending::Status(code) => words!(
+            process_ended_status = "it ended with status { $status }",
+            status = code.to_string(),
+            note = "How a program Skwir started (a custom action, Run) ended badly. status: its exit status, a number."
+        ),
+        Ending::Crashed(signal) => words!(
+            process_crashed = "it crashed ({ $signal })",
+            signal = signal,
+            note = "How a program Skwir started (a custom action, Run) ended badly: it crashed. signal: the signal that ended it, as the system names it (SIGSEGV)."
+        ),
+        Ending::Signal(signal) => words!(
+            process_ended_by_signal = "it was stopped by signal { $signal }",
+            signal = signal,
+            note = "How a program Skwir started (a custom action, Run) ended badly: a signal ended it. signal: the signal, as the system names it (SIGUSR1), or its number."
+        ),
+    };
+    let errors = errors.trim();
+    if errors.is_empty() {
+        return ending;
+    }
+    words!(
+        process_ended_saying = "{ $ending }: { $errors }",
+        ending = ending,
+        errors = Words::as_written(errors.to_owned()),
+        note = "How a program Skwir started ended badly, then what it wrote of why. ending: how it ended (it ended with status 3); errors: what the program wrote, in its own words."
+    )
+}
+
+/// What to say of a program started in the background, which no one waits
+/// for (a program with a window, [`spawn_watched`]), once it ended: how,
+/// where it failed ([`ended_said`]: what it wrote went nowhere). Nothing
+/// where it succeeded, or where someone stopped it, which they know (a
+/// task manager's End or Kill, Ctrl+C, the session ending: `SIGTERM`,
+/// `SIGKILL`, `SIGINT`, `SIGHUP`).
+#[must_use]
+pub fn ended_in_background(status: ExitStatus) -> Option<skwir_core::words::Words> {
+    if status.success() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use rustix::process::Signal;
+        use std::os::unix::process::ExitStatusExt;
+        let stopped = [Signal::TERM, Signal::KILL, Signal::INT, Signal::HUP];
+        if status
+            .signal()
+            .and_then(Signal::from_named_raw)
+            .is_some_and(|signal| stopped.contains(&signal))
+        {
+            return None;
+        }
+    }
+    Some(ended_said(status, ""))
+}
+
+/// How a program ended badly.
+// Elsewhere than on Unix a program ends with a status alone.
+#[cfg_attr(not(unix), allow(dead_code))]
+enum Ending {
+    /// Its exit status.
+    Status(i32),
+    /// A signal whose default is to leave a core: a crash, by its name.
+    Crashed(&'static str),
+    /// Another signal, by its name, or its number where it has none.
+    Signal(String),
+}
+
+/// How `status` says its program ended, which is no success.
+fn ended_by(status: ExitStatus) -> Ending {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(raw) = status.signal() {
+            let name = signal_name(raw);
+            return match name {
+                Some((name, true)) => Ending::Crashed(name),
+                Some((name, false)) if status.core_dumped() => Ending::Crashed(name),
+                Some((name, false)) => Ending::Signal(name.to_owned()),
+                None => Ending::Signal(raw.to_string()),
+            };
+        }
+    }
+    // Elsewhere a status is all a program ends with.
+    Ending::Status(status.code().unwrap_or(-1))
+}
+
+/// The system's name of the signal `raw`, and whether its default is to
+/// leave a core (POSIX's: a crash, or `SIGQUIT`); `None` for one without
+/// a name of its own (Linux's real-time signals).
+#[cfg(unix)]
+fn signal_name(raw: i32) -> Option<(&'static str, bool)> {
+    use rustix::process::Signal;
+    let signal = Signal::from_named_raw(raw)?;
+    let crash = |name| Some((name, true));
+    let other = |name| Some((name, false));
+    match signal {
+        Signal::ABORT => crash("SIGABRT"),
+        Signal::BUS => crash("SIGBUS"),
+        Signal::FPE => crash("SIGFPE"),
+        Signal::ILL => crash("SIGILL"),
+        Signal::QUIT => crash("SIGQUIT"),
+        Signal::SEGV => crash("SIGSEGV"),
+        Signal::SYS => crash("SIGSYS"),
+        Signal::TRAP => crash("SIGTRAP"),
+        Signal::XCPU => crash("SIGXCPU"),
+        Signal::XFSZ => crash("SIGXFSZ"),
+        Signal::HUP => other("SIGHUP"),
+        Signal::INT => other("SIGINT"),
+        Signal::KILL => other("SIGKILL"),
+        Signal::TERM => other("SIGTERM"),
+        Signal::PIPE => other("SIGPIPE"),
+        Signal::ALARM => other("SIGALRM"),
+        Signal::USR1 => other("SIGUSR1"),
+        Signal::USR2 => other("SIGUSR2"),
+        Signal::VTALARM => other("SIGVTALRM"),
+        Signal::PROF => other("SIGPROF"),
+        _ => None,
+    }
+}
+
 /// The context of a program that could not start.
 fn started(program: &str) -> skwir_core::words::Words {
     skwir_core::words!(
@@ -2421,6 +2552,55 @@ mod tests {
         in_nowhere.current_dir("/skwir-no-such-folder-here");
         let said = spawn_detached(&mut in_nowhere).unwrap_err().to_string();
         assert!(!said.contains("not installed"), "{said}");
+    }
+
+    /// How a program ended badly is said by its status, a crash by its
+    /// signal's name, another signal by its name or its number; what it
+    /// wrote follows. In the background, a success or a program someone
+    /// stopped says nothing.
+    #[cfg(unix)]
+    #[test]
+    fn how_a_program_ended_badly_is_said() {
+        use rustix::process::Signal;
+        use std::os::unix::process::ExitStatusExt;
+        // As `wait` gives them: a status in the second byte, a signal in
+        // the first, 0x80 where a core was left.
+        let exited = |code: i32| ExitStatus::from_raw(code << 8);
+        let signalled = |signal: rustix::process::Signal| ExitStatus::from_raw(signal.as_raw());
+        let said = |status: ExitStatus, errors: &str| ended_said(status, errors).english();
+        assert_eq!(said(exited(127), ""), "it ended with status 127");
+        assert_eq!(said(exited(3), "  nope\n"), "it ended with status 3: nope");
+        assert_eq!(said(signalled(Signal::SEGV), ""), "it crashed (SIGSEGV)");
+        assert_eq!(
+            said(signalled(Signal::ABORT), "oops"),
+            "it crashed (SIGABRT): oops"
+        );
+        assert_eq!(
+            said(signalled(Signal::USR1), ""),
+            "it was stopped by signal SIGUSR1"
+        );
+        // A core left by another (a program that asked for one).
+        let cored = ExitStatus::from_raw(Signal::USR1.as_raw() | 0x80);
+        assert_eq!(said(cored, ""), "it crashed (SIGUSR1)");
+        // Waited for, a program stopped did not do its work.
+        assert_eq!(
+            said(signalled(Signal::TERM), ""),
+            "it was stopped by signal SIGTERM"
+        );
+
+        let background = |status| ended_in_background(status).map(|words| words.english());
+        assert_eq!(background(exited(0)), None);
+        for stopped in [Signal::TERM, Signal::KILL, Signal::INT, Signal::HUP] {
+            assert_eq!(background(signalled(stopped)), None, "{stopped:?}");
+        }
+        assert_eq!(
+            background(exited(1)).as_deref(),
+            Some("it ended with status 1")
+        );
+        assert_eq!(
+            background(signalled(Signal::SEGV)).as_deref(),
+            Some("it crashed (SIGSEGV)")
+        );
     }
 
     /// A folder for programs a test writes: one whose files may be run

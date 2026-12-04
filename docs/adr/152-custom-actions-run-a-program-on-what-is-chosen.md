@@ -356,3 +356,17 @@ folder shown (PCManFM-Qt, Caja)" in the palette and F1's list, "Open
 Terminal (in the folder shown)" in Settings' list (Nemo's too, whose
 `Selection=none` is the same place). The menus say it as written, each
 in its own menu.
+
+### 2026-12-04: a run in the background says how it failed as Run does
+
+With Run's failure notice (ADR-159, amended), the words for how a
+program ended badly are one, `process::ended_said` (platform): "it ended
+with status 3", "it crashed (SIGSEGV)", "it was stopped by signal
+SIGUSR1", what it wrote after them where it was waited for; an
+operation's run and an output copied say so. A run in the background
+that someone stopped (`SIGTERM`, `SIGKILL`, `SIGINT`, `SIGHUP`: a task
+manager's End or Kill, the session ending) says nothing any more
+(`process::ended_in_background`): they know, and a program with a window
+closed so was no failure of the action's. One waited for (an operation,
+an output copied) still fails, however it was stopped: its work was not
+done.

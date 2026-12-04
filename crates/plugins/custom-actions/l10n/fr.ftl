@@ -43,12 +43,6 @@ custom_actions_describe = Dire ce qu’exécute la commande d’une action perso
 custom_actions_describe_description = Ce qu’exécute la ligne de commande `text` d’une action dont les autres champs contiennent `values` (`applies`, `runs`), sous la forme `says`, ou pourquoi elle ne peut pas s’exécuter : ce que dit son formulaire sous le champ pendant la saisie
 
 # draft
-custom_actions_ended = le programme s’est terminé avec le code de sortie { $status }
-
-# draft
-custom_actions_ended_saying = le programme s’est terminé avec le code de sortie { $status } : { $errors }
-
-# draft
 custom_actions_ends_close = Fermer le terminal
 
 # draft

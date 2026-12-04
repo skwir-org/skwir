@@ -766,6 +766,18 @@ print_refused = 打印机拒绝了该任务：{ $error }
 print_settings_short = 打印机的设置不完整
 
 # draft
+process_crashed = 程序崩溃了（{ $signal }）
+
+# draft
+process_ended_by_signal = 程序被信号 { $signal } 终止
+
+# draft
+process_ended_saying = { $ending }：{ $errors }
+
+# draft
+process_ended_status = 程序已结束，退出状态码为 { $status }
+
+# draft
 process_failed = { $program } 失败（{ $status }）：{ $said }
 
 # draft

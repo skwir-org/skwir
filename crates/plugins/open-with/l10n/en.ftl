@@ -223,6 +223,9 @@ open_with_run_button = Run
 
 open_with_run_description = Run the one program selected (a file the user may run whose name says it is a program, a script, an AppImage, or says nothing of it), or the one `path` names (a file the user may run whose name or bytes say it is one), in its folder, in the background: what it writes goes nowhere
 
+# A program the user ran in the background (Run) ended badly, said with a button that runs it again in a terminal, which shows what it wrote. name: the file's name; why: how it ended (it ended with status 127, it crashed).
+open_with_run_ended = { $name } failed: { $why }
+
 # A program the user ran from its menu did not start. name: the file's name; error: why (not a program the system can start, no permission).
 open_with_run_failed = run { $name }: { $error }
 

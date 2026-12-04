@@ -27646,3 +27646,50 @@ every "not found" as a file gone (`op::io_words`). ADR-159 amended (2).
   `python3` is missing: `env` starts, says why on its error output and
   ends 127) still says nothing under Run, whose output goes nowhere.
   Release-check and check-cross not run.
+
+## 2026-12-04: a program run in the background that fails says so
+
+The user's choice, after the fix above: Run in the background said
+nothing of a program that started and then failed (`#!/usr/bin/env
+python3` without `python3`: `env` starts, says why where no one reads
+and ends 127). ADR-159 (2) and ADR-152 amended.
+
+- **One wording for a bad ending** (`process::ended_said`, platform),
+  which custom actions said alone before: "it ended with status 3", "it
+  crashed (SIGSEGV)" for a signal whose default leaves a core, "it was
+  stopped by signal SIGUSR1" for another (its number where it has no
+  name), what it wrote after them where it was waited for. Custom
+  actions' two messages moved there, their translations with them.
+- **In the background** (`process::ended_in_background`): nothing where
+  it succeeded or someone stopped it (`SIGTERM`, `SIGKILL`, `SIGINT`,
+  `SIGHUP`), else how it ended. Run starts its program watched
+  (`spawn_watched`, as custom actions do) and, once it failed, says
+  "“….sh” failed: it ended with status 127" with Run in Terminal, which
+  shows what it wrote; the double-click's Run it alike. Custom actions'
+  runs in the background now leave out a program someone stopped; one
+  waited for (an operation, an output copied) still fails however it
+  was stopped.
+- What a program in the background writes still goes nowhere: piped to
+  Skwir, one that outlives it would die at its next write once Skwir
+  quits (`SIGPIPE`), and a pipe must be read as long as it runs.
+- The five new messages drafted in French, Italian, Brazilian and
+  European Portuguese and Simplified Chinese (each `# draft`).
+- **Checked**: new tests `how_a_program_ended_badly_is_said` (platform:
+  statuses as `wait` gives them, a status, crashes, another signal, one
+  that left a core, what it wrote; in the background, a success and the
+  four stops say nothing) and
+  `a_program_run_in_the_background_that_fails_says_so` (open-with,
+  through `open_with.run` with a path: a script that writes and ends 3
+  says "“it's failing.sh” failed: it ended with status 3" with Run in
+  Terminal naming it; on Linux, one that stopped itself with `SIGTERM`
+  before it said nothing; with the stops let through, the test fails
+  there); custom actions' tests unchanged and passing.
+  `tools/words/extract.py --check`, rustfmt, clippy (`-D warnings`) on
+  platform, open-with and custom-actions, their whole tests (749) and
+  core's catalog tests, all passing; the same three crates' clippy for
+  Windows and macOS (`cargo-zigbuild`, `--keep-going`) clean but for
+  platform's test target, which `ca7d4116` broke there
+  (`archive.rs`'s `stand_in_session_at`, Unix's alone, unguarded).
+- **Left**: not tried in a window (the notice is the window's usual
+  one). Release-check not run; platform's tests do not build for
+  Windows and macOS until `archive.rs` is fixed.

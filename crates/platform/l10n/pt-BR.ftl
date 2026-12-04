@@ -776,6 +776,18 @@ print_refused = a impressora o recusou: { $error }
 print_settings_short = as configurações da impressora não estão inteiras
 
 # draft
+process_crashed = travou ({ $signal })
+
+# draft
+process_ended_by_signal = foi interrompido pelo sinal { $signal }
+
+# draft
+process_ended_saying = { $ending }: { $errors }
+
+# draft
+process_ended_status = terminou com status { $status }
+
+# draft
 process_failed = { $program } falhou ({ $status }): { $said }
 
 # draft

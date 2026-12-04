@@ -32,12 +32,6 @@ custom_actions_describe = Say what a custom action's command runs
 
 custom_actions_describe_description = What the command line `text` of an action whose other fields hold `values` (`applies`, `runs`) runs, as `says`, or why it cannot run: what its form says under the field as it is typed
 
-# Why a custom action failed: the program it ran ended badly. status: its exit status, a number.
-custom_actions_ended = it ended with status { $status }
-
-# Why a custom action failed: the program it ran ended badly. status: its exit status, a number; errors: what the program wrote, in its own words.
-custom_actions_ended_saying = it ended with status { $status }: { $errors }
-
 # A custom action's terminal closes once its program ends.
 custom_actions_ends_close = Close the terminal
 

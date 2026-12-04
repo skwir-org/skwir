@@ -246,6 +246,9 @@ open_with_run_button = 运行
 open_with_run_description = 在其所在文件夹中于后台运行所选的唯一程序（用户可以运行、且名称表明它是程序、脚本或 AppImage，或名称未说明类型的文件），或 `path` 指定的程序（用户可以运行、且名称或内容表明它是程序的文件）：它输出的内容不会保留
 
 # draft
+open_with_run_ended = { $name } 运行失败：{ $why }
+
+# draft
 open_with_run_failed = 无法运行 { $name }：{ $error }
 
 # draft

@@ -298,6 +298,12 @@ print_refused = a impressora recusou-o: { $error }
 print_settings_short = as definições da impressora não estão completas
 
 # draft
+process_crashed = foi abaixo ({ $signal })
+
+# draft
+process_ended_status = terminou com o estado { $status }
+
+# draft
 process_interpreter_cannot_start = a sua primeira linha indica { $interpreter } para o executar, que não consegue arrancar: { $why }
 
 # draft

@@ -390,7 +390,7 @@ fn launch_defaults(app: &App, cache: &Cached, targets: Vec<Target>, cancel: &Can
             if may_run {
                 match program_choice(app) {
                     ProgramChoice::Run => {
-                        if let Err(e) = start_program(target.path, false) {
+                        if let Err(e) = start_program(app.weak(), target.path, false) {
                             app.notify(NotifyLevel::Error, Words::of_error(e));
                         }
                         continue;
@@ -678,6 +678,7 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
     if let Some(path) = args.path {
         let path: PathBuf = path.into();
         let lane = reach::lane(&path);
+        let ran_by = app.weak();
         return start_off_window(app, lane, move || {
             let entry = skwir_core::fs::stat_path(&path);
             let may_run = entry.as_ref().is_some_and(skwir_core::Entry::may_run);
@@ -688,7 +689,7 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
             if !may_run || !a_program {
                 anyhow::bail!(no_program_to_run(&path));
             }
-            start_program(path, terminal)
+            start_program(ran_by, path, terminal)
         });
     }
     let pane = app.pane_or_active(args.pane);
@@ -710,7 +711,8 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
         anyhow::bail!(no_program_to_run(&path));
     }
     let lane = reach::lane(path.parent().unwrap_or(&path));
-    start_off_window(app, lane, move || start_program(path, terminal))
+    let ran_by = app.weak();
+    start_off_window(app, lane, move || start_program(ran_by, path, terminal))
 }
 
 /// Why Run did nothing with the file named: the user may not run it (its
@@ -751,11 +753,12 @@ fn start_off_window(
 }
 
 /// Start the program at `path` alone, in its folder: in the background,
-/// what it writes going nowhere, or in the user's terminal, kept open on
+/// what it writes going nowhere, a failure said once it ends (with Run in
+/// Terminal, which shows why), or in the user's terminal, kept open on
 /// their shell once it ends, for what it wrote (ADR-159). Touches the
 /// disk: call from a worker in its lane.
 #[cfg(unix)]
-fn start_program(path: PathBuf, terminal: bool) -> anyhow::Result<()> {
+fn start_program(app: std::sync::Weak<App>, path: PathBuf, terminal: bool) -> anyhow::Result<()> {
     let dir = path
         .parent()
         .map(std::path::Path::to_path_buf)
@@ -770,7 +773,29 @@ fn start_program(path: PathBuf, terminal: bool) -> anyhow::Result<()> {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        skwir_platform::process::spawn_detached(&mut command).map_err(|error| {
+        let ran = path.clone();
+        let ended = move |status: std::io::Result<std::process::ExitStatus>| {
+            // Told on the thread that waits for every program skwir
+            // started: a notice queued, nothing waited for.
+            if let Some(why) = status
+                .ok()
+                .and_then(skwir_platform::process::ended_in_background)
+                && let Some(app) = app.upgrade()
+            {
+                app.notify_from(
+                    ID,
+                    NotifyLevel::Error,
+                    words!(
+                        open_with_run_ended = "{ $name } failed: { $why }",
+                        name = Name::of(&ran),
+                        why = why,
+                        note = "A program the user ran in the background (Run) ended badly, said with a button that runs it again in a terminal, which shows what it wrote. name: the file's name; why: how it ended (it ended with status 127, it crashed)."
+                    ),
+                    vec![run_button(&ran, true)],
+                );
+            }
+        };
+        skwir_platform::process::spawn_watched(&mut command, ended).map_err(|error| {
             words!(
                 open_with_run_failed = "run { $name }: { $error }",
                 name = Name::of(&path),
@@ -2607,6 +2632,81 @@ mod tests {
         assert_eq!(
             Words::of_error(error).english(),
             "run “broken.sh”: its first line names /skwir-no-such-folder/zsh to run it, which is not there"
+        );
+    }
+
+    /// A program Run started in the background that fails says so once it
+    /// ends, with Run in Terminal to see why; one someone stopped says
+    /// nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_run_in_the_background_that_fails_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Instant;
+        // A folder whose files may be run: `/tmp` may not let them.
+        let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("run-ends-")
+            .tempdir_in(&base)
+            .unwrap();
+        let write = |name: &str, text: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        // Stopped as a task manager's End does, its pid left behind.
+        let stopped = write(
+            "stopped.sh",
+            "#!/bin/sh\necho $$ > stopped.pid\nkill -TERM $$\n",
+        );
+        let failing = write("it's failing.sh", "#!/bin/sh\necho nope >&2\nexit 3\n");
+        let (app, _pane) = window_app(tmp.path());
+        let run = |path: &std::path::Path| {
+            app.dispatch(&Invocation::new("open_with.run").with("path", PathArg::from(path)))
+                .unwrap();
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        run(&stopped);
+        // Gone, not only ended: on Linux the one thread that waits for
+        // every program has told its end before it tells the next one's.
+        let pid = tmp.path().join("stopped.pid");
+        loop {
+            let gone = std::fs::read_to_string(&pid)
+                .is_ok_and(|pid| !std::path::Path::new("/proc").join(pid.trim()).exists());
+            if gone || !cfg!(target_os = "linux") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the stopped script never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        run(&failing);
+        let notices = loop {
+            let notices = app.take_notifications();
+            if !notices.is_empty() {
+                break notices;
+            }
+            assert!(Instant::now() < deadline, "the failure was never said");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        if cfg!(target_os = "linux") {
+            assert_eq!(notices.len(), 1, "the stopped one says nothing");
+        }
+        let failed = notices.last().unwrap();
+        assert_eq!(failed.level, NotifyLevel::Error);
+        assert_eq!(
+            failed.text.english(),
+            "“it's failing.sh” failed: it ended with status 3"
+        );
+        let [again] = failed.actions.as_slice() else {
+            panic!("one button: {:?}", failed.actions);
+        };
+        assert_eq!(again.label.english(), "Run in Terminal");
+        assert_eq!(
+            again.command,
+            Invocation::new("open_with.run_in_terminal")
+                .with("path", PathArg::from(failing.as_path()))
         );
     }
 

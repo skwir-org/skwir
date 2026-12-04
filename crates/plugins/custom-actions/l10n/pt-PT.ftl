@@ -13,12 +13,6 @@ custom_actions_applies_files = Ficheiros
 custom_actions_describe_description = O que a linha de comando `text` de uma ação cujos outros campos contêm `values` (`applies`, `runs`) executa, como `says`, ou porque não pode ser executada: o que o formulário dela diz sob o campo enquanto se escreve
 
 # draft
-custom_actions_ended = terminou com o estado { $status }
-
-# draft
-custom_actions_ended_saying = terminou com o estado { $status }: { $errors }
-
-# draft
 custom_actions_field_group_description = A parte do menu em que fica, entre os itens nomeados.
 
 # draft

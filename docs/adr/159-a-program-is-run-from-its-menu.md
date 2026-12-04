@@ -7,7 +7,9 @@ same day on the user's choices for skwir-org/skwir#29 (double-clicking a
 program): opening a program is a setting, Open it by default (3); a
 program nothing opens says so, with what runs it (6); Skwir's own viewer
 is no fallback for Open (7). Amended 2026-12-04, reported by the user: a
-start refused as not found says what was not (2).
+start refused as not found says what was not (2), and, on the user's
+choice, a program run in the background that fails says so as it ends
+(2).
 
 ## Context
 
@@ -50,7 +52,17 @@ start refused as not found says what was not (2).
    was not is said (amended 2026-12-04): the interpreter its `#!` line
    names, that line ending as on Windows, or the loader of a program built
    for another system (`program::starter_of`, read in `process::spawn`
-   once the start failed), never as if the program had gone.
+   once the start failed), never as if the program had gone. One run in
+   the background that fails once started (amended 2026-12-04, the user's
+   choice) says so as it ends, with Run in Terminal, which shows what it
+   wrote: "“….sh” failed: it ended with status 127", "… it crashed
+   (SIGSEGV)", in the words custom actions say it with
+   (`process::ended_said`). One that succeeds, or that someone stopped
+   (`SIGTERM`, `SIGKILL`, `SIGINT`, `SIGHUP`: a task manager's End or
+   Kill), says nothing: no file manager tells how a program it started
+   ended, and a program with a window closing is no news. What it wrote
+   is not kept: piped to Skwir, a program that outlives it would be killed
+   by its next write once Skwir quits (`SIGPIPE`).
 3. **Double-click and Enter open a program as the user chose**
    (amended for #29), the setting `open-with.programs` in Settings ›
    General › Opening files, where Run is (5):

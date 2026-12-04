@@ -772,6 +772,18 @@ print_refused = the printer refused it: { $error }
 # Windows' print dialog answered settings shorter than they are.
 print_settings_short = the printer's settings are not whole
 
+# How a program Skwir started (a custom action, Run) ended badly: it crashed. signal: the signal that ended it, as the system names it (SIGSEGV).
+process_crashed = it crashed ({ $signal })
+
+# How a program Skwir started (a custom action, Run) ended badly: a signal ended it. signal: the signal, as the system names it (SIGUSR1), or its number.
+process_ended_by_signal = it was stopped by signal { $signal }
+
+# How a program Skwir started ended badly, then what it wrote of why. ending: how it ended (it ended with status 3); errors: what the program wrote, in its own words.
+process_ended_saying = { $ending }: { $errors }
+
+# How a program Skwir started (a custom action, Run) ended badly. status: its exit status, a number.
+process_ended_status = it ended with status { $status }
+
 # A program Skwir ran ended with an error. program: its name; status: how it ended, as the system says it (exit status: 1); said: what it wrote of why.
 process_failed = { $program } failed ({ $status }): { $said }
 

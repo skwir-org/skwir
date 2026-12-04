@@ -246,6 +246,9 @@ open_with_run_button = Esegui
 open_with_run_description = Esegue l’unico programma selezionato (un file che l’utente può eseguire e il cui nome dice che è un programma, uno script, una AppImage, o non dice nulla), o quello che `path` nomina (un file che l’utente può eseguire e il cui nome o i cui byte dicono che è un programma), nella sua cartella, in background: ciò che scrive non va da nessuna parte
 
 # draft
+open_with_run_ended = { $name } non è riuscito: { $why }
+
+# draft
 open_with_run_failed = esecuzione di { $name }: { $error }
 
 # draft

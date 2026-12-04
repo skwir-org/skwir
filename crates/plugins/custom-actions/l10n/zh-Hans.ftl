@@ -43,12 +43,6 @@ custom_actions_describe = 说明自定义动作的命令将运行什么
 custom_actions_describe_description = 其他字段为 `values`（`applies`、`runs`）的动作，其命令行 `text` 将运行什么，以 `says` 给出，或无法运行的原因：即其表单在输入时于该字段下方显示的内容
 
 # draft
-custom_actions_ended = 程序已结束，退出状态码为 { $status }
-
-# draft
-custom_actions_ended_saying = 程序已结束，退出状态码为 { $status }：{ $errors }
-
-# draft
 custom_actions_ends_close = 关闭终端
 
 # draft
