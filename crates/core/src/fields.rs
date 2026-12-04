@@ -89,6 +89,15 @@ impl std::fmt::Display for NotMine {
 
 impl std::error::Error for NotMine {}
 
+/// What [`Fields::get_read`] found of a file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Read {
+    /// What its provider says of it, `None` for nothing.
+    Answered(Option<Value>),
+    /// The reader of its name read it and found it not of its kind.
+    Declined,
+}
+
 /// Answers remembered in memory; beyond, the cache on disk answers.
 const REMEMBERED: usize = 100_000;
 /// What the answers kept on disk may take.
@@ -426,6 +435,23 @@ impl Fields {
         self.get_all(&[key], path, None, cancel).pop().flatten()
     }
 
+    /// [`Fields::get`] for a caller that reads the file itself where the
+    /// reader of its name declines it ([`NotMine`]): [`Read::Declined`]
+    /// then, never the fallback's answer, so a search greps a protein's
+    /// `.pdb` as it greps any file whatever plugins are on, and as far.
+    pub fn get_read(&self, key: &str, path: &Path, cancel: &CancelToken) -> Read {
+        let mut declined = Vec::new();
+        let answer = self
+            .answer(&[key], path, None, None, Some(&mut declined), cancel)
+            .pop()
+            .flatten();
+        if declined.is_empty() {
+            Read::Answered(answer.flatten())
+        } else {
+            Read::Declined
+        }
+    }
+
     /// The values of `keys` for the file at `path`, in their order, as
     /// [`Fields::get`] says each, on a worker in `path`'s lane: those one
     /// provider answers are read together ([`FieldProvider::read_keys`]),
@@ -460,7 +486,7 @@ impl Fields {
         known: Option<Identity>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
-        self.answer(keys, path, known, None, cancel)
+        self.answer(keys, path, known, None, None, cancel)
     }
 
     /// [`Fields::get_all`] for a file read once into `held`, whose
@@ -496,6 +522,7 @@ impl Fields {
             &held.whereabouts().now(),
             Some(identity),
             Some(held),
+            None,
             cancel,
         )
     }
@@ -551,12 +578,15 @@ impl Fields {
     // An answer told from none, as `answer_all` says them (public, where
     // the lint keeps to what would break callers).
     #[allow(clippy::option_option)]
+    // `declining`: where a caller takes a declined file back itself
+    // (`get_read`), the keys whose reader declined it, no fallback asked.
     fn answer(
         &self,
         keys: &[&str],
         path: &Path,
         known: Option<Identity>,
         held: Option<&Arc<Held>>,
+        declining: Option<&mut Vec<usize>>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
         let mut answers = vec![None; keys.len()];
@@ -641,6 +671,10 @@ impl Fields {
                 self.keep(stamp, key, identity, &content, value.clone());
                 answers[i] = Some(value);
             }
+        }
+        if let Some(declining) = declining {
+            declining.extend(declined);
+            return answers;
         }
         // Each answered by its fallback, as where no reader takes the file;
         // where there is none, the file says nothing of it.
@@ -1500,6 +1534,12 @@ mod tests {
         assert_eq!(
             fields.answer_all(&[TEXT], &protein, None, &cancel),
             [Some(None)]
+        );
+        // Asked by one that reads it itself where declined: declined.
+        assert_eq!(fields.get_read(TEXT, &protein, &cancel), Read::Declined);
+        assert_eq!(
+            fields.get_read(TEXT, &book, &cancel),
+            Read::Answered(Some(Value::Text("a Palm book".into())))
         );
     }
 

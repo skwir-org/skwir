@@ -1976,19 +1976,23 @@ impl<'a> Candidate<'a> {
     /// Whether what the file reads as text matches `p` (ADR-090): a
     /// document's text as the plugin that previews it reads it
     /// (`keys::TEXT`, read on the search's worker), any other file's bytes
-    /// as they are. A document whose reader fails to read it matches
-    /// nothing, as a file that cannot be opened does.
+    /// as they are, and so a file the reader of its name declines (a
+    /// protein's `.pdb`, `fields::NotMine`). A document whose reader fails
+    /// to read it matches nothing, as a file that cannot be opened does.
     fn content_matches(&self, p: &ContentPat) -> bool {
         if let Some(late) = self.late
             && let Some((_, name)) = self.opens
             && late.fields.read_by_reader(keys::TEXT, name)
         {
-            return late
-                .fields
-                .get(keys::TEXT, self.path, late.cancel)
-                .as_ref()
-                .and_then(Value::as_str)
-                .is_some_and(|text| text_matches(text, p));
+            match late.fields.get_read(keys::TEXT, self.path, late.cancel) {
+                skwir_core::fields::Read::Answered(text) => {
+                    return text
+                        .as_ref()
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| text_matches(text, p));
+                }
+                skwir_core::fields::Read::Declined => {}
+            }
         }
         content_matches(self.path, p)
     }
@@ -2377,7 +2381,7 @@ mod tests {
 
     /// Answers a document's text for names ending `.doc`: what its file
     /// holds, read backwards, as a reader would give what is no bytes of
-    /// the file's.
+    /// the file's; one holding `PROTEIN` it declines, as no document.
     struct Backwards;
     impl skwir_core::fields::FieldProvider for Backwards {
         fn id(&self) -> &'static str {
@@ -2395,7 +2399,9 @@ mod tests {
             path: &Path,
             _: &skwir_core::CancelToken,
         ) -> anyhow::Result<Option<Value>> {
-            let text: String = std::fs::read_to_string(path)?.chars().rev().collect();
+            let raw = std::fs::read_to_string(path)?;
+            anyhow::ensure!(!raw.contains("PROTEIN"), skwir_core::fields::NotMine);
+            let text: String = raw.chars().rev().collect();
             anyhow::ensure!(!text.contains("liaf"), "a read that fails");
             Ok(skwir_core::fields::text_of([text]))
         }
@@ -2426,6 +2432,7 @@ mod tests {
         );
         let plain = file("notes.txt", "xuaedrob");
         let failing = file("broken.doc", "fail bordeaux");
+        let protein = file("synthetic protein.doc", "HEADER PROTEIN\nHETATM");
         let decide = |query: &str, path: &Path, late: Option<Late<'_>>| {
             let mut c = Candidate::new(path.file_name().unwrap(), EntryKind::File, path, None);
             if let Some(late) = late {
@@ -2447,6 +2454,13 @@ mod tests {
         // A read that fails matches nothing, bytes included.
         assert_eq!(
             decide("content:bordeaux", &failing, Some(late)),
+            Verdict::No
+        );
+        // A file its name's reader declines is matched on its bytes, with
+        // no fallback provider of the text (the index plugin off).
+        assert_eq!(decide("content:HETATM", &protein, Some(late)), Verdict::Yes);
+        assert_eq!(
+            decide("content:bordeaux", &protein, Some(late)),
             Verdict::No
         );
         // Without the fields (a caller that reads none), the bytes.
