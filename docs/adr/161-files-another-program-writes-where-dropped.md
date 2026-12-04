@@ -7,7 +7,7 @@ Ark's alone. Built on Linux and checked there in windows: Ark on Wayland
 Windows: its writing tested under Wine against a source of the tests',
 its drop target compiled only (Wine draws no gpui window). macOS:
 compiled and linted only (7). Amended 2026-12-04, after the review
-before 0.9.0: two known deviations, left for a machine of each system
+before 0.9.0: three known deviations, left for a machine of each system
 (8).
 
 ## Context
