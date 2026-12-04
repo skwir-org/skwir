@@ -228,6 +228,35 @@ fn term_size(size: WindowSize) -> TermSize {
     TermSize::new(usize::from(size.num_cols), usize::from(size.num_lines))
 }
 
+/// What starts the shell: `set`, the setting's, else the crate's own
+/// choice (the user's shell). It gets the environment skwir was started
+/// with, as every program skwir starts does (`process::command`): what
+/// skwir set for itself alone (`process::own_variables`: ADR-002's driver
+/// filter, on Linux alone) is left out. The crate starts the shell itself
+/// and only adds variables, so `env -u` starts it without them: `known`,
+/// the setting's or `$SHELL`, else `sh`.
+#[cfg(unix)]
+fn shell_command(set: Option<&str>, known: Option<&str>) -> Option<tty::Shell> {
+    let own = skwir_platform::process::own_variables();
+    if own.is_empty() {
+        return set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()));
+    }
+    let mut args = Vec::with_capacity(own.len() * 2 + 1);
+    for name in own {
+        args.extend(["-u".to_owned(), name.to_owned()]);
+    }
+    args.push(known.unwrap_or("/bin/sh").to_owned());
+    Some(tty::Shell::new("env".to_owned(), args))
+}
+
+/// What starts the shell: `set`, the setting's, else the crate's own
+/// choice. Skwir sets no variable for itself here (ADR-002's filter reads
+/// Linux's sysfs), so none is left out.
+#[cfg(not(unix))]
+fn shell_command(set: Option<&str>, _known: Option<&str>) -> Option<tty::Shell> {
+    set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()))
+}
+
 /// Start a shell in `spawn.dir`. Returns the UI's handle and what the
 /// plugin keeps to stop it.
 pub(crate) fn open(
@@ -262,12 +291,13 @@ pub(crate) fn open(
         ("COLORTERM".to_owned(), "truecolor".to_owned()),
         ("TERM_PROGRAM".to_owned(), "skwir".to_owned()),
     ]);
+    let program = options
+        .program
+        .clone()
+        .or_else(|| std::env::var("SHELL").ok());
     let pty = tty::new(
         &tty::Options {
-            shell: options
-                .program
-                .clone()
-                .map(|program| tty::Shell::new(program, Vec::new())),
+            shell: shell_command(options.program.as_deref(), program.as_deref()),
             working_directory: Some(spawn.dir.clone()),
             drain_on_exit: true,
             env,
@@ -287,10 +317,6 @@ pub(crate) fn open(
             .pid()
             .map_or(0, std::num::NonZeroU32::get),
     );
-    let program = options
-        .program
-        .clone()
-        .or_else(|| std::env::var("SHELL").ok());
     let family = program.as_deref().and_then(follow::family);
     let shell = program
         .as_deref()

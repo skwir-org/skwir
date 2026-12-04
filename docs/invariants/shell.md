@@ -2797,6 +2797,11 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
 - The session's threads parse, build screens (at most one per 8 ms) and
   wake the app; the UI thread only compares a revision. The shell starts
   on a worker.
+- The shell gets the environment Skwir was started with, as every
+  program Skwir starts does: what Skwir set for itself alone
+  (`process::own_variables`, ADR-002's driver filter) is left out.
+  `alacritty_terminal` starts the shell and only adds variables, so the
+  shell starts through `env -u` (`session::shell_command`).
 - A shell in a folder of a volume about to be let go of goes home, its
   prompt shown, following the pane or not (`Input::Leave`, ADR-149
   amended): its folder would keep the volume busy. Typed as the

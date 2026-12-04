@@ -28020,3 +28020,46 @@ asking.
   shifted variables, which Skwir's NonIgnorable collators never are):
   how it compiles, then. Kept at 2.4.1 for now (the user's call; a
   report upstream is open to make).
+
+## 2026-12-04: Skwir's driver filter stays its own
+
+Found while looking into issue #30 (Steam held on its loading screen;
+not its cause, as far as measured): `VK_LOADER_DRIVERS_DISABLE`, which
+Skwir sets for itself at start (ADR-002), reached every program it
+started, and what those started in turn. With a hardware GPU present
+the filter takes away the software driver, and the driver of a card
+whose vendor Skwir did not see in sysfs. The review of 2026-10-23 had
+left it open for want of one place that starts programs, which
+`process::command` has been since 2026-11-17 (40503e72, ADR-074).
+ADR-002 amended (2).
+
+- **A variable for Skwir alone** is set by `process::set_own_variable`
+  (unsafe, as `std::env::set_var`: before any thread exists), which
+  records its name; `process::command` leaves the recorded names out of
+  every program it makes, and `process::own_variables` names them to
+  what starts a program another way. `gpu.rs` sets the filter through it.
+- **The terminal panel's shell**, which `alacritty_terminal` starts and
+  can only add variables to, starts through `env -u` when Skwir set one
+  (`session::shell_command`): the setting's shell, else `$SHELL`, else
+  `/bin/sh` (the crate's own fallback, the user's entry, is not read).
+  `env` execs the shell, so its process is still the one the pane and
+  the shell follow by.
+- **How much it weighed**, in the Mint VM of the issue (virtio card, so
+  the filter left the virtio driver alone): Steam started with the
+  variable reached its sign-in window in 21.3, 20.7, 24.9 and 27.8 s,
+  without it in 14.5 and 12.7 s (a first run at 50 s, after hours idle,
+  set aside). Slower, never held.
+- **Checked**: new tests
+  `a_program_gets_the_environment_skwir_was_started_with` (platform: the
+  variable gone from a program started, `PATH` kept, Skwir's own still
+  set) and `the_shell_gets_the_environment_skwir_was_started_with`
+  (terminal: a real shell on a pty, then the pane's folder followed and
+  a `cd` of the user's seen through `env`); the platform's process tests
+  and the terminal's session tests (32), `gpu.rs`'s, all passing;
+  rustfmt (`--all --check`) and clippy (`-D warnings`) on the platform,
+  terminal and binary crates. Neither test was run against the code
+  before the fix.
+- **Left**: not tried in a window: on Xvfb the filter is never set
+  (lavapipe is named by `VK_ICD_FILENAMES`, which Skwir leaves to the
+  user). gpui's own starts (`open_url`'s `xdg-open`) would still pass
+  it, and Skwir calls none. Release-check and check-cross not run.

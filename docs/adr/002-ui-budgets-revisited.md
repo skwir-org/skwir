@@ -37,7 +37,12 @@ render take about 40 ms.
 2. **Vulkan drivers load only for present vendors.** Before any GPU work,
    `skwir` sets `VK_LOADER_DRIVERS_DISABLE` for ICDs whose hardware is absent
    (PCI vendor in sysfs). It never overrides a value the user set, and never
-   disables a present vendor's driver or virtio in a VM.
+   disables a present vendor's driver or virtio in a VM. The filter is
+   Skwir's alone (amended 2026-12-04): a program it starts, the terminal
+   panel's shell included, gets the environment Skwir was started with
+   (`process::set_own_variable`). Inherited, it left a game started from
+   Skwir no software driver to fall back to, and no driver for a card
+   Skwir did not see.
 3. **The first frame is split.** Total on the reference machine: 150 ms until
    the toolkit loads fonts lazily (tracked upstream), then 100 ms again. Our
    share, from the GPUI callback to the first painted frame: under 50 ms.

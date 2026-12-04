@@ -171,6 +171,40 @@ fn what_is_typed_runs_and_the_shell_and_the_pane_follow_each_other() {
     drop(app);
 }
 
+/// The shell gets the environment skwir was started with, as every program
+/// skwir starts does: what skwir set for itself alone (ADR-002's driver
+/// filter) is not the shell's, though the crate starts it. Started through
+/// `env`, it is still the shell the pane and the shell follow.
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "nextest runs each test in a process of its own, and this one sets its variable before the app starts a thread"
+)]
+fn the_shell_gets_the_environment_skwir_was_started_with() {
+    // SAFETY: see the allowance: nothing else reads the environment yet.
+    unsafe { skwir_platform::process::set_own_variable("SKWIR_TEST_OWN", "skwir's alone") };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let other = root.join("it's elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    let (app, _plugin) = app(&root);
+    let shell = Shell::open(&app, &root);
+    shell.type_line("echo \"own=${SKWIR_TEST_OWN-unset} path=${PATH:+kept}\"");
+    shell.until("the shell's environment told", |s| {
+        text(s).lines().any(|line| line == "own=unset path=kept")
+    });
+    shell.session.send(Input::Follow(other.clone()));
+    shell.until("the shell following the pane", |s| {
+        s.cwd.as_deref() == Some(other.as_path())
+    });
+    shell.type_line("cd ..");
+    let screen = shell.until("the user's cd seen", |s| {
+        s.cwd.as_deref() == Some(root.as_path())
+    });
+    assert_eq!(screen.moved, 1);
+    drop(app);
+}
+
 /// A shell in a folder of a volume about to be let go of leaves it for the
 /// folder given, following or not, and the pane is not told it moved
 /// (ADR-149, amended); one elsewhere stays.

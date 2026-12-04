@@ -31,6 +31,8 @@ use skwir_core::os_path::find_program;
 /// beyond `PATH` (a Mac's Homebrew, which an application started from the
 /// Finder lacks) starts at the path it was found at
 /// (`os_path::found_beyond_path`): what is found installed is what starts.
+/// It gets the environment skwir was started with: what skwir set for
+/// itself alone ([`set_own_variable`]) is left out.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let program = program.as_ref();
     let found = skwir_core::os_path::found_beyond_path(program);
@@ -38,7 +40,48 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(clippy::disallowed_methods)]
     let mut command = Command::new(found.as_deref().map_or(program, Path::as_os_str));
     without_console(&mut command);
+    for name in own_variables() {
+        command.env_remove(name);
+    }
     command
+}
+
+/// The variables skwir set for itself alone, which no program it starts
+/// is given.
+static OWN: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
+
+/// Set `name` to `value` for skwir alone: a program it starts gets the
+/// environment skwir was started with. ADR-002's driver filter is one: a
+/// game started from skwir's terminal, or opened with a file, would find
+/// its graphics drivers filtered as skwir's are (no software driver to
+/// fall back to, a card skwir did not see left without its driver).
+/// [`command`] leaves these out; what starts a program another way (the
+/// terminal panel's shell, which its crate starts) asks
+/// [`own_variables`].
+///
+/// # Safety
+///
+/// As `std::env::set_var`: no other thread may read or write the
+/// environment meanwhile. Call it first thing in `main`, before any thread
+/// exists.
+#[allow(
+    unsafe_code,
+    reason = "sets the process's environment, sound only before other threads exist, which the caller promises"
+)]
+pub unsafe fn set_own_variable(name: &'static str, value: impl AsRef<std::ffi::OsStr>) {
+    // SAFETY: the caller's promise, above.
+    unsafe { std::env::set_var(name, value) };
+    OWN.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(name);
+}
+
+/// What skwir set for itself alone ([`set_own_variable`]): none unless
+/// it did.
+pub fn own_variables() -> Vec<&'static str> {
+    OWN.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Keep skwir's own standard handles (input, output, error) from what
@@ -2524,6 +2567,30 @@ impl<Reply: serde::de::DeserializeOwned + Send + 'static> Helper<Reply> {
 #[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod tests {
     use super::*;
+
+    /// What skwir set for itself alone is no program's; what it was
+    /// started with is.
+    #[cfg(unix)]
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "nextest runs each test in a process of its own, and this one sets its variable before it starts a program"
+    )]
+    fn a_program_gets_the_environment_skwir_was_started_with() {
+        // SAFETY: see the allowance: nothing else reads the environment.
+        unsafe { set_own_variable("SKWIR_TEST_OWN", "skwir's alone") };
+        assert_eq!(own_variables(), ["SKWIR_TEST_OWN"]);
+        let out = command("sh")
+            .args(["-c", "echo \"${SKWIR_TEST_OWN-unset} ${PATH:+kept}\""])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "unset kept");
+        assert_eq!(
+            std::env::var("SKWIR_TEST_OWN").as_deref(),
+            Ok("skwir's alone"),
+            "skwir keeps it"
+        );
+    }
 
     #[cfg(unix)]
     #[test]

@@ -3704,9 +3704,6 @@ above; each with the design its fixer proposed):
   entry's folder, its readers pass the row's (ops-basic, the views).
 - `hydrate_paths` keeps a path's old identity when another file took
   it: re-keying needs every location of many folders to follow.
-- Programs Skwir starts inherit `VK_LOADER_DRIVERS_DISABLE`: no one
-  place starts them; a platform constructor would drop what Skwir set
-  for itself.
 - Extract Here of files dropped from another application types them
   on the window's thread.
 - A network plugin's sandbox shares the host's abstract sockets: a

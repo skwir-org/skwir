@@ -1,7 +1,8 @@
 //! Keep the Vulkan loader from loading drivers for hardware that is not
 //! here. GPUI enumerates devices at startup, and the loader then maps every
 //! installed ICD (about 40 MB of resident code on a typical Mesa install).
-//! See ADR-002.
+//! The filter is skwir's alone: a program it starts gets the environment
+//! skwir was started with (`process::set_own_variable`). See ADR-002.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -87,7 +88,7 @@ pub fn restrict_vulkan_drivers() -> Option<String> {
     let vendors = present_vendors(Path::new("/sys/class/drm"));
     let value = drivers_to_disable(&vendors)?.join(",");
     // SAFETY: called from `main` before any thread is spawned.
-    unsafe { std::env::set_var("VK_LOADER_DRIVERS_DISABLE", &value) };
+    unsafe { skwir_platform::process::set_own_variable("VK_LOADER_DRIVERS_DISABLE", &value) };
     Some(value)
 }
 

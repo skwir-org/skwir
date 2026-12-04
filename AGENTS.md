@@ -226,7 +226,10 @@ working in an area, also read that area's rules (see
   - A program is made by `process::command` (`skwir_platform`), never
     `std::process::Command::new`, which clippy refuses (`clippy.toml`):
     on Windows a console program started otherwise opens a console
-    window (ADR-074). Tests, build scripts and a helper starting a
+    window (ADR-074). It gets the environment skwir was started with: a
+    variable skwir sets for itself is set by `process::set_own_variable`,
+    which `command` leaves out (ADR-002's driver filter); a program a
+    crate starts (the terminal's shell) asks `process::own_variables`. Tests, build scripts and a helper starting a
     program of its own may make one directly, an `#[allow]` saying why.
   - Tests: `#[cfg(unix)]` for links, modes, scripts standing in for
     programs; `#[cfg(target_os = "linux")]` for `mknodat` pipes, the
