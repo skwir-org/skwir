@@ -775,6 +775,18 @@ print_settings_short = the printer's settings are not whole
 # A program Skwir ran ended with an error. program: its name; status: how it ended, as the system says it (exit status: 1); said: what it wrote of why.
 process_failed = { $program } failed ({ $status }): { $said }
 
+# Why a script did not start: the interpreter its first line (#!) names is there, but cannot start itself. interpreter: its path; why: why it cannot (its own interpreter is not there).
+process_interpreter_cannot_start = its first line names { $interpreter } to run it, which cannot start: { $why }
+
+# Why a script did not start: the interpreter its first line (#!) names is not on this system. interpreter: its path, as the line writes it.
+process_interpreter_missing = its first line names { $interpreter } to run it, which is not there
+
+# Why a script did not start: its first line (#!/bin/sh) ends in a carriage return, as lines written on Windows do, which the system takes as part of the interpreter's name. interpreter: the interpreter's path, without the carriage return.
+process_interpreter_windows_lines = its lines end as on Windows, so the system looks for { $interpreter } with a carriage return after it
+
+# Why a program did not start: it names a loader (the C library's dynamic linker) that this system has not, as a program built for another Linux distribution may. loader: its path.
+process_loader_missing = it was built for a system that has { $loader }, which this one does not
+
 # program: the name of a program Skwir runs (libreoffice, bwrap), or its path, as written.
 process_not_installed = { $program } is not installed
 

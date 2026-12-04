@@ -1515,14 +1515,13 @@ fn stalled(program: &str, time: Duration) -> skwir_core::words::Words {
     }
 }
 
-/// Start `command`. A start refused as not found where nothing of its
-/// program's name is found either (`find_program`) says the program is not
-/// installed, rather than the system's "not found", which Skwir says of a
-/// file that went away; a working folder gone keeps the system's words.
+/// Start `command`. A start refused as not found says what was not
+/// found ([`not_found`]), rather than the system's "not found", which
+/// Skwir says of a file that went away.
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
     command
         .spawn()
-        .map_err(|error| not_installed(command, &error).unwrap_or(error))
+        .map_err(|error| not_found(command, &error).map_or(error, |missing| missing.error))
 }
 
 /// [`spawn`] for a run whose error says what was not done (`start ffmpeg:
@@ -1530,22 +1529,130 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
 fn start(command: &mut Command, program: &str) -> anyhow::Result<Child> {
     command
         .spawn()
-        .map_err(|error| match not_installed(command, &error) {
-            Some(missing) => anyhow::Error::from(missing),
+        .map_err(|error| match not_found(command, &error) {
+            Some(missing) if missing.not_installed => anyhow::Error::from(missing.error),
+            Some(missing) => anyhow::Error::from(missing.error).context(started(program)),
             None => anyhow::Error::from(error).context(started(program)),
         })
 }
 
-/// That `command`'s program is not installed, where `error` is a start
-/// refused as not found and nothing of its name is found.
-fn not_installed(command: &Command, error: &io::Error) -> Option<io::Error> {
-    if error.kind() != io::ErrorKind::NotFound || find_program(command.get_program()).is_some() {
+/// What was not found, said, where `error` is a start of `command`
+/// refused as not found: the system says no more than that, whichever
+/// file it looked for.
+/// - Nothing of the program's name is found (`find_program`): it is not
+///   installed.
+/// - The program is there, and so is the folder it was to run in: what
+///   it names to start it is not ([`missing_starter`]: the interpreter a
+///   script's first line names, the loader of a program built for
+///   another system).
+///
+/// `None` where neither is so (the folder it was to run in is gone): the
+/// system's words stand.
+fn not_found(command: &Command, error: &io::Error) -> Option<NotFound> {
+    if error.kind() != io::ErrorKind::NotFound {
         return None;
     }
-    Some(io::Error::new(
-        io::ErrorKind::NotFound,
-        not_installed_said(&command.get_program().to_string_lossy()),
-    ))
+    let Some(program) = find_program(command.get_program()) else {
+        return Some(NotFound {
+            error: io::Error::new(
+                io::ErrorKind::NotFound,
+                not_installed_said(&command.get_program().to_string_lossy()),
+            ),
+            not_installed: true,
+        });
+    };
+    let dir = command.get_current_dir();
+    if dir.is_some_and(|dir| !dir.is_dir()) {
+        return None;
+    }
+    let why = missing_starter(&program, dir, STARTERS)?;
+    Some(NotFound {
+        error: io::Error::new(io::ErrorKind::NotFound, why),
+        not_installed: false,
+    })
+}
+
+/// A start refused as not found, said ([`not_found`]).
+struct NotFound {
+    /// What was not found, in words.
+    error: io::Error,
+    /// Whether it is the program itself, which says all: no "start …"
+    /// before it.
+    not_installed: bool,
+}
+
+/// How many starters deep the system follows a program's (Linux's
+/// `BINPRM_MAX_RECURSION`): a script run by a script, run by a program.
+const STARTERS: usize = 4;
+
+/// What `program`, which is there, names to start it and is not there,
+/// said, looked for as the system looks for it: an interpreter named by a
+/// relative path from `dir`, the folder it starts in. An interpreter that
+/// is there may itself name what is not, `depth` deep. `None` where all it
+/// names is there, or it names nothing: what was not found is not known.
+/// Reads the head of each, as the start just did: call where it was.
+#[cfg(unix)]
+fn missing_starter(
+    program: &Path,
+    dir: Option<&Path>,
+    depth: usize,
+) -> Option<skwir_core::words::Words> {
+    use crate::program::Starter;
+    use skwir_core::words;
+    let starter = crate::program::starter_of(program)?;
+    let (Starter::Interpreter(named) | Starter::Loader(named)) = &starter;
+    let at = dir.map_or_else(|| named.clone(), |dir| dir.join(named));
+    let there = match std::fs::metadata(&at) {
+        Ok(_) => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        // Not known: the system's words stand.
+        Err(_) => return None,
+    };
+    match starter {
+        Starter::Interpreter(_) if there => {
+            let why = missing_starter(&at, dir, depth.checked_sub(1)?)?;
+            Some(words!(
+                process_interpreter_cannot_start =
+                    "its first line names { $interpreter } to run it, which cannot start: { $why }",
+                interpreter = named.as_path(),
+                why = why,
+                note = "Why a script did not start: the interpreter its first line (#!) names is there, but cannot start itself. interpreter: its path; why: why it cannot (its own interpreter is not there)."
+            ))
+        }
+        Starter::Interpreter(_) => {
+            // A carriage return the system took as part of the name: the
+            // script's lines end as Windows ends them.
+            let bytes = named.as_os_str().as_encoded_bytes();
+            if let Some(name) = bytes.strip_suffix(b"\r") {
+                let name = PathBuf::from(skwir_core::os_path::from_bytes(name.to_vec()));
+                return Some(words!(
+                    process_interpreter_windows_lines = "its lines end as on Windows, so the system looks for { $interpreter } with a carriage return after it",
+                    interpreter = name.as_path(),
+                    note = "Why a script did not start: its first line (#!/bin/sh) ends in a carriage return, as lines written on Windows do, which the system takes as part of the interpreter's name. interpreter: the interpreter's path, without the carriage return."
+                ));
+            }
+            Some(words!(
+                process_interpreter_missing =
+                    "its first line names { $interpreter } to run it, which is not there",
+                interpreter = named.as_path(),
+                note = "Why a script did not start: the interpreter its first line (#!) names is not on this system. interpreter: its path, as the line writes it."
+            ))
+        }
+        Starter::Loader(_) if there => None,
+        Starter::Loader(_) => Some(words!(
+            process_loader_missing =
+                "it was built for a system that has { $loader }, which this one does not",
+            loader = named.as_path(),
+            note = "Why a program did not start: it names a loader (the C library's dynamic linker) that this system has not, as a program built for another Linux distribution may. loader: its path."
+        )),
+    }
+}
+
+/// Elsewhere nothing a program names starts it: a start not found is the
+/// program's.
+#[cfg(not(unix))]
+fn missing_starter(_: &Path, _: Option<&Path>, _: usize) -> Option<skwir_core::words::Words> {
+    None
 }
 
 /// The context of a program that could not start.
@@ -2314,6 +2421,119 @@ mod tests {
         in_nowhere.current_dir("/skwir-no-such-folder-here");
         let said = spawn_detached(&mut in_nowhere).unwrap_err().to_string();
         assert!(!said.contains("not installed"), "{said}");
+    }
+
+    /// A folder for programs a test writes: one whose files may be run
+    /// (`/tmp` may not let them).
+    #[cfg(unix)]
+    fn programs_folder() -> tempfile::TempDir {
+        let base = dirs::home_dir().unwrap().join(".cache").join("skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        tempfile::Builder::new()
+            .prefix("programs-")
+            .tempdir_in(&base)
+            .unwrap()
+    }
+
+    /// Write a program the user may run at `dir`/`name`.
+    #[cfg(unix)]
+    fn write_program(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// A script whose interpreter is not there is said so, by the
+    /// interpreter's name, never as if the script had gone: its first line
+    /// as written, its lines ended as on Windows, or its interpreter a
+    /// script whose own is not there. One whose interpreter is there
+    /// starts.
+    #[cfg(unix)]
+    #[test]
+    fn a_script_whose_interpreter_is_not_there_says_so() {
+        let dir = programs_folder();
+        let missing = "/skwir-no-such-folder/zsh";
+        let said = |program: &Path| {
+            let mut command = command(program);
+            command.current_dir(dir.path());
+            spawn_detached(&mut command).unwrap_err().to_string()
+        };
+        let script = write_program(
+            dir.path(),
+            "it's a script.sh",
+            format!("#!{missing} -e\necho hi\n").as_bytes(),
+        );
+        assert_eq!(
+            said(&script),
+            format!("its first line names {missing} to run it, which is not there")
+        );
+        let windows = write_program(dir.path(), "windows.sh", b"#!/bin/sh\r\necho hi\r\n");
+        assert_eq!(
+            said(&windows),
+            "its lines end as on Windows, so the system looks for /bin/sh with a carriage return after it"
+        );
+        // An interpreter named from the folder the script starts in.
+        write_program(dir.path(), "runner", format!("#!{missing}\n").as_bytes());
+        let nested = write_program(dir.path(), "nested", b"#!runner\n");
+        assert_eq!(
+            said(&nested),
+            format!(
+                "its first line names runner to run it, which cannot start: its first line names {missing} to run it, which is not there"
+            )
+        );
+        // Through a helper's start, after what was not done.
+        let error = run_to_exit(
+            &mut command(&script),
+            None,
+            &CancelToken::new(),
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
+        let said = format!("{error:#}");
+        assert!(
+            said.starts_with("start ") && said.ends_with("which is not there"),
+            "{said}"
+        );
+        // What is there starts.
+        let fine = write_program(dir.path(), "fine.sh", b"#!/bin/sh\nexit 0\n");
+        spawn_detached(&mut command(&fine)).unwrap();
+    }
+
+    /// A program whose loader this system has not (built for another
+    /// distribution) is said so: a copy of an installed one, its loader's
+    /// name changed for one nowhere.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_built_for_another_system_says_so() {
+        let Some(program) = find_program("true") else {
+            eprintln!("no true here: nothing to copy");
+            return;
+        };
+        let Some(crate::program::Starter::Loader(loader)) = crate::program::starter_of(&program)
+        else {
+            eprintln!("{} names no loader: nothing to change", program.display());
+            return;
+        };
+        let mut bytes = std::fs::read(&program).unwrap();
+        let named = loader.as_os_str().as_encoded_bytes();
+        let at = bytes
+            .windows(named.len())
+            .position(|window| window == named)
+            .unwrap();
+        // A name nowhere, no longer than the one it replaces, ended by NULs.
+        let nowhere = b"/skwir-no/ld.so";
+        assert!(nowhere.len() < named.len());
+        bytes[at..at + named.len()].fill(0);
+        bytes[at..at + nowhere.len()].copy_from_slice(nowhere);
+        let dir = programs_folder();
+        let copy = write_program(dir.path(), "built-elsewhere", &bytes);
+        let said = spawn_detached(&mut command(&copy)).unwrap_err().to_string();
+        assert_eq!(
+            said,
+            "it was built for a system that has /skwir-no/ld.so, which this one does not"
+        );
     }
 
     /// A program run until its end however much it writes to its errors

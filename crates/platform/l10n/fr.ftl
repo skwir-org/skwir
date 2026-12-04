@@ -780,6 +780,18 @@ print_settings_short = les paramètres de l’imprimante sont incomplets
 process_failed = { $program } a échoué ({ $status }) : { $said }
 
 # draft
+process_interpreter_cannot_start = sa première ligne désigne { $interpreter } pour l’exécuter, qui ne peut pas démarrer : { $why }
+
+# draft
+process_interpreter_missing = sa première ligne désigne { $interpreter } pour l’exécuter, qui est introuvable
+
+# draft
+process_interpreter_windows_lines = ses lignes se terminent comme sous Windows, si bien que le système cherche { $interpreter } suivi d’un retour chariot
+
+# draft
+process_loader_missing = il a été compilé pour un système qui a { $loader }, ce que celui-ci n’a pas
+
+# draft
 process_not_installed = { $program } n’est pas installé
 
 # draft

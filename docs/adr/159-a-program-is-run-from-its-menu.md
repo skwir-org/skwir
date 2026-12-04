@@ -6,7 +6,8 @@ window on Xvfb; macOS compiled only; Windows has no Run (5). Amended the
 same day on the user's choices for skwir-org/skwir#29 (double-clicking a
 program): opening a program is a setting, Open it by default (3); a
 program nothing opens says so, with what runs it (6); Skwir's own viewer
-is no fallback for Open (7).
+is no fallback for Open (7). Amended 2026-12-04, reported by the user: a
+start refused as not found says what was not (2).
 
 ## Context
 
@@ -45,7 +46,11 @@ is no fallback for Open (7).
    Run in Terminal opens the user's terminal there, kept open on their
    shell once it ends (`open::then_your_shell`), for what it wrote. A
    program that does not start (no permission on its drive, no `#!` line)
-   is said.
+   is said. Where the system says only that something was not found, what
+   was not is said (amended 2026-12-04): the interpreter its `#!` line
+   names, that line ending as on Windows, or the loader of a program built
+   for another system (`program::starter_of`, read in `process::spawn`
+   once the start failed), never as if the program had gone.
 3. **Double-click and Enter open a program as the user chose**
    (amended for #29), the setting `open-with.programs` in Settings ›
    General › Opening files, where Run is (5):

@@ -769,6 +769,18 @@ print_settings_short = 打印机的设置不完整
 process_failed = { $program } 失败（{ $status }）：{ $said }
 
 # draft
+process_interpreter_cannot_start = 其首行指定用 { $interpreter } 运行它，但 { $interpreter } 无法启动：{ $why }
+
+# draft
+process_interpreter_missing = 其首行指定用 { $interpreter } 运行它，但找不到 { $interpreter }
+
+# draft
+process_interpreter_windows_lines = 其行尾为 Windows 格式，因此系统查找的是后面带回车符的 { $interpreter }
+
+# draft
+process_loader_missing = 它是为带有 { $loader } 的系统构建的，而本系统没有
+
+# draft
 process_not_installed = 未安装 { $program }
 
 # draft

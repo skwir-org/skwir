@@ -298,6 +298,15 @@ print_refused = a impressora recusou-o: { $error }
 print_settings_short = as definições da impressora não estão completas
 
 # draft
+process_interpreter_cannot_start = a sua primeira linha indica { $interpreter } para o executar, que não consegue arrancar: { $why }
+
+# draft
+process_interpreter_missing = a sua primeira linha indica { $interpreter } para o executar, que não foi encontrado
+
+# draft
+process_interpreter_windows_lines = as suas linhas terminam como no Windows, por isso o sistema procura { $interpreter } seguido de um retorno de carro
+
+# draft
 process_stalled_minutes = { $program } parou: não disse nada do seu progresso durante { $count ->
         [one] { $count } minuto
        *[other] { $count } minutos

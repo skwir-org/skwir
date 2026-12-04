@@ -780,6 +780,18 @@ print_settings_short = le impostazioni della stampante non sono complete
 process_failed = { $program } non è riuscito ({ $status }): { $said }
 
 # draft
+process_interpreter_cannot_start = la sua prima riga indica { $interpreter } per eseguirlo, che non riesce ad avviarsi: { $why }
+
+# draft
+process_interpreter_missing = la sua prima riga indica { $interpreter } per eseguirlo, che non si trova
+
+# draft
+process_interpreter_windows_lines = le sue righe terminano come su Windows, quindi il sistema cerca { $interpreter } seguito da un ritorno a capo
+
+# draft
+process_loader_missing = è stato compilato per un sistema che ha { $loader }, che questo non ha
+
+# draft
 process_not_installed = { $program } non è installato
 
 # draft

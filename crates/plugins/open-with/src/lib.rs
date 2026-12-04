@@ -2591,6 +2591,23 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!tmp.path().join("plain.txt").exists());
+        // A script whose interpreter is not there says that, never that
+        // the script went away.
+        write(
+            "broken.sh",
+            "#!/skwir-no-such-folder/zsh\necho ran\n",
+            0o755,
+        );
+        let error = app
+            .dispatch(&Invocation::new("open_with.run").with(
+                "path",
+                PathArg::from(tmp.path().join("broken.sh").as_path()),
+            ))
+            .unwrap_err();
+        assert_eq!(
+            Words::of_error(error).english(),
+            "run “broken.sh”: its first line names /skwir-no-such-folder/zsh to run it, which is not there"
+        );
     }
 
     /// A socket (as a pipe or a device) is what it is whatever its name

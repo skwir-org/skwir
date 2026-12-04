@@ -14,9 +14,14 @@
 //! What the name says plays no part: a photo marked executable (every file
 //! of a drive made for Windows is) is no program, and a program named
 //! `notes.txt` is one, which only its menu runs: Open goes by its type.
+//!
+//! What a program names to start it ([`starter_of`]: a script's
+//! interpreter, an ELF program's loader) is read only once a start failed,
+//! to say why where the system says only that something was not found
+//! (`process::spawn`).
 
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a program is, by its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +58,112 @@ pub fn of_reader<R: Read + Seek>(reader: &mut R) -> io::Result<Option<Program>> 
     Ok(macho_runs(reader, head)?.then_some(Program::Binary))
 }
 
+/// What a program names for the system to start it with: the system
+/// starts that, which runs the program, and a start refused as "not
+/// found" may mean it is that which is not there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Starter {
+    /// The interpreter a script's first line names (`#!/bin/sh`), as the
+    /// system reads it: up to a space, a tab or the line's end, a carriage
+    /// return left on the line (by an editor on Windows) included.
+    Interpreter(PathBuf),
+    /// The loader an ELF program names (`PT_INTERP`, the C library's
+    /// dynamic linker): a program built for another system may name one
+    /// this system has not (a usual one on NixOS, glibc's on a musl one).
+    Loader(PathBuf),
+}
+
+/// What the program at `path` names to start it, if it is a script or an
+/// ELF program that names one. A link is followed; what is no regular
+/// file is never opened. Reads at most a few kilobytes: call from a
+/// worker, in the file's lane.
+#[must_use]
+pub fn starter_of(path: &Path) -> Option<Starter> {
+    let mut file = crate::file::open_regular(path).ok()?;
+    starter_of_reader(&mut file).ok().flatten()
+}
+
+/// How much of a script's first line the system reads for its interpreter
+/// (Linux's `BINPRM_BUF_SIZE`): a name cut there is no name it starts.
+const FIRST_LINE: usize = 256;
+/// The longest path a loader is named by (`PATH_MAX`).
+const LONGEST_LOADER: u64 = 4096;
+
+/// [`starter_of`] of what `reader` holds, from its start.
+///
+/// # Errors
+/// A read that fails other than at the end.
+pub fn starter_of_reader<R: Read + Seek>(reader: &mut R) -> io::Result<Option<Starter>> {
+    let mut head = [0u8; FIRST_LINE];
+    let read = read_up_to(reader, &mut head)?;
+    let head = &head[..read];
+    if let Some(line) = head.strip_prefix(b"#!") {
+        return Ok(interpreter_of(line).map(Starter::Interpreter));
+    }
+    if !head.starts_with(b"\x7fELF") {
+        return Ok(None);
+    }
+    let Some(elf) = Elf::of(head) else {
+        return Ok(None);
+    };
+    if !matches!(elf.u16(head, 16), Some(ET_EXEC | ET_DYN)) {
+        return Ok(None);
+    }
+    let Some((headers, entry)) = elf_headers(reader, elf, head)? else {
+        return Ok(None);
+    };
+    for header in headers.chunks_exact(entry) {
+        if elf.u32(header, 0) != Some(PT_INTERP) {
+            continue;
+        }
+        // p_offset and p_filesz.
+        let (offset, size) = if elf.wide {
+            (elf.u64(header, 8), elf.u64(header, 32))
+        } else {
+            (
+                elf.u32(header, 4).map(u64::from),
+                elf.u32(header, 16).map(u64::from),
+            )
+        };
+        let (Some(offset), Some(size)) = (offset, size) else {
+            return Ok(None);
+        };
+        let Ok(size) = usize::try_from(size.min(LONGEST_LOADER)) else {
+            return Ok(None);
+        };
+        let Some(named) = read_at(reader, offset, size)? else {
+            return Ok(None);
+        };
+        // Ended by a NUL, which the size counts.
+        let named = named.split(|&b| b == 0).next().unwrap_or_default();
+        return Ok((!named.is_empty())
+            .then(|| Starter::Loader(skwir_core::os_path::from_bytes(named.to_vec()).into())));
+    }
+    Ok(None)
+}
+
+/// The interpreter a script's first `line` names, after its `#!`, as
+/// Linux's `binfmt_script` reads it: spaces and tabs before it passed by,
+/// then up to a space, a tab, a NUL or the line's end. `None` where none is
+/// named, or where the line runs past what the system reads, which it
+/// refuses.
+fn interpreter_of(line: &[u8]) -> Option<PathBuf> {
+    let line = match line.iter().position(|&b| b == b'\n') {
+        Some(end) => &line[..end],
+        // No end within what the system reads: a name it may have cut.
+        None if line.len() + 2 >= FIRST_LINE => return None,
+        None => line,
+    };
+    let start = line.iter().position(|&b| b != b' ' && b != b'\t')?;
+    let name = &line[start..];
+    let end = name
+        .iter()
+        .position(|&b| matches!(b, b' ' | b'\t' | 0))
+        .unwrap_or(name.len());
+    let name = &name[..end];
+    (!name.is_empty()).then(|| skwir_core::os_path::from_bytes(name.to_vec()).into())
+}
+
 /// Read into `buf` until it is full or the reader ends; how much was read.
 fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> io::Result<usize> {
     let mut filled = 0;
@@ -84,6 +195,19 @@ struct Elf {
 }
 
 impl Elf {
+    /// How the ELF file whose `head` this is says its numbers, `None` for
+    /// a class or an order no ELF file has.
+    fn of(head: &[u8]) -> Option<Elf> {
+        let (wide, big) = match (head.get(4), head.get(5)) {
+            (Some(1), Some(1)) => (false, false),
+            (Some(1), Some(2)) => (false, true),
+            (Some(2), Some(1)) => (true, false),
+            (Some(2), Some(2)) => (true, true),
+            _ => return None,
+        };
+        Some(Elf { wide, big })
+    }
+
     fn u16(self, b: &[u8], at: usize) -> Option<u16> {
         let bytes: [u8; 2] = b.get(at..at + 2)?.try_into().ok()?;
         Some(if self.big {
@@ -138,49 +262,15 @@ const MOST_DYNAMIC: u64 = 64 * 1024;
 /// executable, or a shared object that is one (an interpreter named, or
 /// marked a position-independent executable).
 fn elf_runs<R: Read + Seek>(reader: &mut R, head: &[u8]) -> io::Result<bool> {
-    let elf = match (head.get(4), head.get(5)) {
-        (Some(1), Some(1)) => Elf {
-            wide: false,
-            big: false,
-        },
-        (Some(1), Some(2)) => Elf {
-            wide: false,
-            big: true,
-        },
-        (Some(2), Some(1)) => Elf {
-            wide: true,
-            big: false,
-        },
-        (Some(2), Some(2)) => Elf {
-            wide: true,
-            big: true,
-        },
-        _ => return Ok(false),
+    let Some(elf) = Elf::of(head) else {
+        return Ok(false);
     };
     match elf.u16(head, 16) {
         Some(ET_EXEC) => return Ok(true),
         Some(ET_DYN) => {}
         _ => return Ok(false),
     }
-    // Where the program headers are, and how many.
-    let (phoff, phentsize, phnum) = if elf.wide {
-        (elf.u64(head, 32), elf.u16(head, 54), elf.u16(head, 56))
-    } else {
-        (
-            elf.u32(head, 28).map(u64::from),
-            elf.u16(head, 42),
-            elf.u16(head, 44),
-        )
-    };
-    let (Some(phoff), Some(phentsize), Some(phnum)) = (phoff, phentsize, phnum) else {
-        return Ok(false);
-    };
-    let (entry, count) = (usize::from(phentsize), usize::from(phnum));
-    let least = if elf.wide { 56 } else { 32 };
-    if entry < least || count == 0 || count > MOST_HEADERS {
-        return Ok(false);
-    }
-    let Some(headers) = read_at(reader, phoff, entry * count)? else {
+    let Some((headers, entry)) = elf_headers(reader, elf, head)? else {
         return Ok(false);
     };
     let mut dynamic = None;
@@ -225,6 +315,35 @@ fn elf_runs<R: Read + Seek>(reader: &mut R, head: &[u8]) -> io::Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// An ELF file's program headers (its `head` read from its start), and
+/// the size of each; `None` where it says none, or more than it holds or
+/// any program has.
+fn elf_headers<R: Read + Seek>(
+    reader: &mut R,
+    elf: Elf,
+    head: &[u8],
+) -> io::Result<Option<(Vec<u8>, usize)>> {
+    // Where the program headers are, and how many.
+    let (phoff, phentsize, phnum) = if elf.wide {
+        (elf.u64(head, 32), elf.u16(head, 54), elf.u16(head, 56))
+    } else {
+        (
+            elf.u32(head, 28).map(u64::from),
+            elf.u16(head, 42),
+            elf.u16(head, 44),
+        )
+    };
+    let (Some(phoff), Some(phentsize), Some(phnum)) = (phoff, phentsize, phnum) else {
+        return Ok(None);
+    };
+    let (entry, count) = (usize::from(phentsize), usize::from(phnum));
+    let least = if elf.wide { 56 } else { 32 };
+    if entry < least || count == 0 || count > MOST_HEADERS {
+        return Ok(None);
+    }
+    Ok(read_at(reader, phoff, entry * count)?.map(|headers| (headers, entry)))
 }
 
 const MH_EXECUTE: u32 = 2;
@@ -428,6 +547,81 @@ mod tests {
         assert_eq!(of(b"\x89PNG\r\n\x1a\n"), None);
     }
 
+    fn starter(bytes: &[u8]) -> Option<Starter> {
+        starter_of_reader(&mut Cursor::new(bytes)).unwrap()
+    }
+
+    fn interpreter(name: &str) -> Starter {
+        Starter::Interpreter(PathBuf::from(name))
+    }
+
+    /// The interpreter is read as Linux reads it: spaces before it passed
+    /// by, ended by a space, a tab or the line's end, a carriage return
+    /// kept.
+    #[test]
+    fn a_script_s_interpreter_is_read_as_the_system_reads_it() {
+        assert_eq!(
+            starter(b"#!/bin/sh\necho hi\n"),
+            Some(interpreter("/bin/sh"))
+        );
+        assert_eq!(
+            starter(b"#! \t/usr/bin/env python3\n"),
+            Some(interpreter("/usr/bin/env"))
+        );
+        assert_eq!(
+            starter(b"#!/bin/bash\t-e\n"),
+            Some(interpreter("/bin/bash"))
+        );
+        assert_eq!(
+            starter(b"#!/bin/sh"),
+            Some(interpreter("/bin/sh")),
+            "a line with no end"
+        );
+        assert_eq!(
+            starter(b"#!/bin/sh\r\necho hi\r\n"),
+            Some(interpreter("/bin/sh\r"))
+        );
+        assert_eq!(starter(b"#!  \n/bin/sh\n"), None, "nothing named");
+        assert_eq!(starter(b"#!"), None);
+        let mut long = b"#!/".to_vec();
+        long.resize(FIRST_LINE + 10, b'a');
+        assert_eq!(starter(&long), None, "a name past what the system reads");
+        assert_eq!(starter(b"echo hi\n"), None);
+    }
+
+    #[test]
+    fn an_elf_program_s_loader_is_read() {
+        let loader = b"/lib64/ld-linux-x86-64.so.2\0";
+        let size = u64::try_from(loader.len()).unwrap();
+        for kind in [ET_EXEC, ET_DYN] {
+            assert_eq!(
+                starter(&elf64(kind, &[(1, 0, 0), (PT_INTERP, 0x200, size)], loader)),
+                Some(Starter::Loader(PathBuf::from(
+                    "/lib64/ld-linux-x86-64.so.2"
+                )))
+            );
+        }
+        // A static program names none, nor does a library or an object.
+        assert_eq!(starter(&elf64(ET_EXEC, &[], &[])), None);
+        assert_eq!(
+            starter(&elf64(ET_DYN, &[(PT_DYNAMIC, 0x200, 0)], &[])),
+            None
+        );
+        assert_eq!(
+            starter(&elf64(1, &[(PT_INTERP, 0x200, size)], loader)),
+            None
+        );
+        // One past the file's end, or empty.
+        assert_eq!(
+            starter(&elf64(ET_EXEC, &[(PT_INTERP, 1 << 40, size)], &[])),
+            None
+        );
+        assert_eq!(
+            starter(&elf64(ET_EXEC, &[(PT_INTERP, 0x200, 1)], b"\0")),
+            None
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_file_on_disk_is_read_and_a_folder_is_not() {
@@ -435,7 +629,9 @@ mod tests {
         let script = dir.path().join("go");
         std::fs::write(&script, "#!/bin/sh\n").unwrap();
         assert_eq!(of_path(&script), Some(Program::Script));
+        assert_eq!(starter_of(&script), Some(interpreter("/bin/sh")));
         assert_eq!(of_path(dir.path()), None);
+        assert_eq!(starter_of(dir.path()), None);
         assert_eq!(of_path(&dir.path().join("missing")), None);
     }
 }

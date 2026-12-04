@@ -27600,3 +27600,49 @@ ADR-034 amended.
 - **Left**: not tried in a window: a network folder's Delete with the
   switch off (covered by the core test only), Empty Trash and Delete in
   the trash. Release-check and check-cross not run.
+
+## 2026-12-04: a program that does not start says what was not found
+
+Reported by the user: Run on a script whose `#!` line names an
+interpreter that is not installed said "run “….sh”: it is not there any
+more", while the script was there. The system refuses such a start as
+"not found" (`ENOENT`) whichever file it looked for, and Skwir words
+every "not found" as a file gone (`op::io_words`). ADR-159 amended (2).
+
+- **The one seam for every start** (`process::spawn` and helpers'
+  `start`): a start refused as not found was already said "… is not
+  installed" where nothing of the program's name is found. Now, where the
+  program is there and so is the folder it starts in, what it names to
+  start it is looked for as the system looks for it
+  (`program::starter_of`, read only after the failure): the interpreter
+  a script's first line names (Linux's `binfmt_script` reading, a
+  relative name from the folder it starts in), or the loader an ELF
+  program names (`PT_INTERP`). Followed four deep (`BINPRM_MAX_RECURSION`).
+  Said: "its first line names … to run it, which is not there"; a first
+  line ending in a carriage return, "its lines end as on Windows, …"; an
+  interpreter there that cannot start itself, "…, which cannot start:
+  …"; a loader this system has not (a program built for another
+  distribution, NixOS's usual case), "it was built for a system that has
+  …, which this one does not". Run, Open With's applications, custom
+  actions and every helper go through it. Where nothing named is found
+  missing, the system's words stand, as for a folder gone.
+- The four messages drafted in French, Italian, Brazilian and European
+  Portuguese and Simplified Chinese (each `# draft`).
+- **Checked**: new tests `a_script_s_interpreter_is_read_as_the_system_reads_it`,
+  `an_elf_program_s_loader_is_read` (program),
+  `a_script_whose_interpreter_is_not_there_says_so` (real starts: a name
+  with an apostrophe, a first line with an argument, Windows line ends,
+  an interpreter by a relative name that is itself a script, a helper's
+  `start …` before it, a script that starts),
+  `a_program_built_for_another_system_says_so` (a copy of the installed
+  `true` whose loader's name was changed); `open_with.run` with a path,
+  through the command, says "run “broken.sh”: its first line names
+  /skwir-no-such-folder/zsh to run it, which is not there".
+  `tools/words/extract.py --check`, rustfmt, clippy (`-D warnings`) on
+  the platform and open-with crates, their whole tests (713 and 29) and
+  core's catalog tests, all passing.
+- **Left**: not tried in a window (the notice shows the same words).
+  A program that starts and then fails (`#!/usr/bin/env python3` where
+  `python3` is missing: `env` starts, says why on its error output and
+  ends 127) still says nothing under Run, whose output goes nowhere.
+  Release-check and check-cross not run.
