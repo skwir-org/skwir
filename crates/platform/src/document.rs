@@ -47,6 +47,8 @@ enum Response {
     Page(DocumentPage),
     Matches(Vec<SearchHit>),
     Located(Option<u32>),
+    /// Pages' text, a string each (`WorkerRequest::Text`).
+    Text(Vec<String>),
     /// A document composed, in the scratch folder, of this many pages.
     Composed(PathBuf, u32),
     /// Pages sent to a printer.
@@ -600,6 +602,7 @@ impl DocumentSession for WorkerSession {
             }
             Response::Matches(_)
             | Response::Located(_)
+            | Response::Text(_)
             | Response::Composed(..)
             | Response::Printed(_) => {
                 anyhow::bail!("unexpected document search result")
@@ -631,6 +634,7 @@ impl DocumentSession for WorkerSession {
             }
             Response::Matches(_)
             | Response::Located(_)
+            | Response::Text(_)
             | Response::Composed(..)
             | Response::Printed(_) => {
                 anyhow::bail!("unexpected document search result")
@@ -654,6 +658,7 @@ impl DocumentSession for WorkerSession {
             Response::Matches(hits) => Ok(hits),
             Response::Page(_)
             | Response::Located(_)
+            | Response::Text(_)
             | Response::Composed(..)
             | Response::Printed(_) => {
                 anyhow::bail!("unexpected document reply")
@@ -678,6 +683,32 @@ impl DocumentSession for WorkerSession {
             Response::Located(page) => Ok(page.filter(|page| (1..=self.info.pages).contains(page))),
             Response::Page(_)
             | Response::Matches(_)
+            | Response::Text(_)
+            | Response::Composed(..)
+            | Response::Printed(_) => {
+                anyhow::bail!("unexpected document reply")
+            }
+        }
+    }
+    /// Read by the helper without drawing the pages: a page each from the
+    /// first asked, as many as its answer carries.
+    fn text(
+        &self,
+        pages: std::ops::RangeInclusive<u32>,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Vec<String>> {
+        let (first, last) = (*pages.start(), (*pages.end()).min(self.info.pages));
+        if first == 0 || first > last {
+            return Ok(Vec::new());
+        }
+        match self.request(WorkerRequest::Text { first, last }, cancel)? {
+            Response::Text(mut text) => {
+                text.truncate((last - first + 1) as usize);
+                Ok(text)
+            }
+            Response::Page(_)
+            | Response::Matches(_)
+            | Response::Located(_)
             | Response::Composed(..)
             | Response::Printed(_) => {
                 anyhow::bail!("unexpected document reply")
@@ -842,6 +873,7 @@ impl Manager {
             }
             WorkerReply::Matches(hits) => Ok(Response::Matches(hits)),
             WorkerReply::Located(page) => Ok(Response::Located(page)),
+            WorkerReply::Text(pages) => Ok(Response::Text(pages)),
             WorkerReply::Printed { pages } => Ok(Response::Printed(pages)),
             WorkerReply::Composed { pages } => Ok(Response::Composed(
                 self.launch

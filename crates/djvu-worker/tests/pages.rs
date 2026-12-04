@@ -246,6 +246,17 @@ fn a_document_is_drawn_read_and_searched_through_the_protocol() {
         panic!("no matches");
     };
     assert_eq!(hits.iter().map(|hit| hit.page).collect::<Vec<_>>(), [1]);
+    // Its pages' text, as drawn pages carry it, read without drawing them;
+    // none past the last page.
+    std::fs::remove_file(scratch.join(PIXELS_FILE)).unwrap();
+    let mut text = |first, last| match worker.ask(&WorkerRequest::Text { first, last }) {
+        WorkerReply::Text(pages) => pages,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(text(1, 2), ["Alpha Beta", ""]);
+    assert_eq!(text(2, 99), [""]);
+    assert!(text(3, 9).is_empty() && text(2, 1).is_empty());
+    assert!(!scratch.join(PIXELS_FILE).exists(), "no page drawn");
     // A page past the last is the last.
     let WorkerReply::Page { content, .. } = worker.ask(&WorkerRequest::Render {
         page: 99,

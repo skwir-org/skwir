@@ -362,6 +362,77 @@ pub trait DocumentSession: Send + Sync {
     fn draws_parts(&self) -> bool {
         false
     }
+    /// The text of pages `pages` (from 1), a string each in their order,
+    /// each as its characters read when selected (`PageContent::chars`)
+    /// within `MAX_PAGE_CHARS`: what the text field keeps of a document
+    /// (ADR-091). An engine that can reads it without drawing the pages
+    /// (`WorkerRequest::Text`), and may answer fewer pages than asked, as
+    /// many as one answer carries, never none of a range that holds a
+    /// page. By default each page is drawn at `TEXT_SIDE`, one at a time,
+    /// for the characters that come with it.
+    fn text(
+        &self,
+        pages: std::ops::RangeInclusive<u32>,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Vec<String>> {
+        let first = *pages.start();
+        if pages.is_empty() || first == 0 || first > self.info().pages {
+            return Ok(Vec::new());
+        }
+        let drawn = self.render(first, TEXT_SIDE, cancel)?;
+        Ok(vec![page_text(&drawn.content.chars)])
+    }
+}
+
+/// The side a page is drawn at for its text alone, by an engine that gives
+/// its text only with its pixels (`DocumentSession::text`): the least one
+/// draws (`held_side`).
+pub const TEXT_SIDE: u32 = 64;
+
+/// A page's text, as its characters read when selected in order, within
+/// `MAX_PAGE_CHARS`.
+pub fn page_text(chars: &[TextChar]) -> String {
+    chars
+        .iter()
+        .take(MAX_PAGE_CHARS)
+        .map(|c| c.text.as_str())
+        .collect()
+}
+
+/// Every page's text of the document `session` reads, from its first, a
+/// string each, until `most` bytes are read (the text field's bound) or
+/// its pages end, `MAX_PAGES` at most: asked of the engine a run of pages
+/// at a time (`DocumentSession::text`), so one that reads text without
+/// drawing never draws a page for it.
+pub fn text_of(
+    session: &dyn DocumentSession,
+    most: usize,
+    cancel: &CancelToken,
+) -> anyhow::Result<Vec<String>> {
+    /// Pages asked at once: a worker answers fewer where they hold more
+    /// than one answer carries (`MAX_TEXT_REPLY`).
+    const RUN: u32 = 32;
+    let last = session.info().pages.min(MAX_PAGES);
+    let mut parts = Vec::new();
+    let mut read = 0;
+    let mut next = 1;
+    while next <= last && read < most {
+        anyhow::ensure!(!cancel.is_cancelled(), "document text cancelled");
+        let end = last.min(next.saturating_add(RUN - 1));
+        let pages = session.text(next..=end, cancel)?;
+        // Never none of a range that holds a page: one that answers none
+        // would be asked forever.
+        anyhow::ensure!(
+            !pages.is_empty(),
+            "the document's engine read no page's text"
+        );
+        for page in pages.into_iter().take((end - next + 1) as usize) {
+            read += page.len();
+            parts.push(page);
+            next += 1;
+        }
+    }
+    Ok(parts)
 }
 
 /// Internal protocol: JSON lines for small requests/metadata, a private RGBA
@@ -408,6 +479,17 @@ pub enum WorkerRequest {
         printer: String,
         devmode: Vec<u8>,
         title: String,
+    },
+    /// The text of pages `first` to `last` (from 1), each as its
+    /// characters read when selected, within `MAX_PAGE_CHARS`, without
+    /// drawing them (`DocumentSession::text`). Answered `Text`, a page
+    /// each from `first` in order: fewer than asked once they hold
+    /// `MAX_TEXT_REPLY` bytes together (never none of a range that holds a
+    /// page), none past the document's end. Stops, like a search, when a
+    /// newer request waits.
+    Text {
+        first: u32,
+        last: u32,
     },
     /// Stop what runs now: a search notices at its next page. Answered,
     /// like any request, by an `Error`.
@@ -470,6 +552,9 @@ pub enum WorkerReply {
     },
     Matches(Vec<SearchHit>),
     Located(Option<u32>),
+    /// The pages' text a `Text` request asked, a string each from its
+    /// first.
+    Text(Vec<String>),
     /// `Compose` written, of this many pages.
     Composed {
         pages: u32,
@@ -504,8 +589,12 @@ pub const MAX_REPLY: usize = 32 * 1024 * 1024;
 pub const MAX_REQUEST: usize = 1024 * 1024;
 pub const MAX_HITS: usize = 500;
 /// Characters of selectable text on one page. A page with more is shown
-/// without selectable text; its pixels are not lost for it.
+/// without selectable text; its pixels are not lost for it. Its text
+/// (`WorkerRequest::Text`) is cut there.
 pub const MAX_PAGE_CHARS: usize = 200_000;
+/// Bytes of pages' text one `Text` answer carries, past which the pages
+/// left are asked again: escaped, within `MAX_REPLY`.
+pub const MAX_TEXT_REPLY: usize = 4 * 1024 * 1024;
 pub const PIXELS_FILE: &str = "page.rgba";
 /// The argument that starts a worker for its first page alone (a
 /// thumbnail): it reads how many pages there are, never the outline nor
@@ -619,6 +708,7 @@ pub mod worker {
                     }
                     WorkerRequest::Search { .. } => Ok(WorkerReply::Matches(Vec::new())),
                     WorkerRequest::Locate { .. } => Ok(WorkerReply::Located(None)),
+                    WorkerRequest::Text { .. } => Ok(WorkerReply::Text(Vec::new())),
                     WorkerRequest::Render { page, .. } => anyhow::bail!("page {page} is broken"),
                     WorkerRequest::Compose(_) | WorkerRequest::Print { .. } => {
                         anyhow::bail!("writes no PDF")
@@ -922,5 +1012,142 @@ mod turn_tests {
         };
         assert!(near(corner.turned(3), three), "{:?}", corner.turned(3));
         assert!(near(corner.turned(4), corner));
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::{
+        DocumentInfo, DocumentPage, DocumentSession, PageContent, PixelOrder, Rect, SearchHit,
+        TEXT_SIDE, TextChar, text_of,
+    };
+    use crate::CancelToken;
+
+    /// A document of `pages` pages, page `n` saying `page n`, whose engine
+    /// answers `most` pages at a time, or draws them where `None`.
+    struct Pages {
+        info: DocumentInfo,
+        most: Option<usize>,
+        asked: Mutex<Vec<String>>,
+    }
+
+    fn pages(pages: u32, most: Option<usize>) -> Pages {
+        Pages {
+            info: DocumentInfo {
+                pages,
+                outlines: Vec::new(),
+                reflowable: false,
+                labels: Vec::new(),
+                direction: None,
+            },
+            most,
+            asked: Mutex::default(),
+        }
+    }
+
+    impl DocumentSession for Pages {
+        fn info(&self) -> &DocumentInfo {
+            &self.info
+        }
+        fn render(&self, page: u32, side: u32, _: &CancelToken) -> anyhow::Result<DocumentPage> {
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("render {page} at {side}"));
+            let chars = format!("page {page}")
+                .chars()
+                .map(|c| TextChar {
+                    text: c.to_string(),
+                    bounds: Rect::default(),
+                })
+                .collect();
+            Ok(DocumentPage {
+                width: 1,
+                height: 1,
+                pixels: vec![0; 4],
+                order: PixelOrder::Rgba,
+                content: Arc::new(PageContent {
+                    page,
+                    width: 1.,
+                    height: 1.,
+                    chars,
+                    links: Vec::new(),
+                }),
+                part: None,
+            })
+        }
+        fn search(&self, _: &str, _: &CancelToken) -> anyhow::Result<Vec<SearchHit>> {
+            Ok(Vec::new())
+        }
+        fn text(
+            &self,
+            pages: std::ops::RangeInclusive<u32>,
+            cancel: &CancelToken,
+        ) -> anyhow::Result<Vec<String>> {
+            let Some(most) = self.most else {
+                // As every session does by default: drawn.
+                return Ok(vec![super::page_text(
+                    &self
+                        .render(*pages.start(), TEXT_SIDE, cancel)?
+                        .content
+                        .chars,
+                )]);
+            };
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("text {}..={}", pages.start(), pages.end()));
+            Ok(pages
+                .take(most)
+                .map(|page| format!("page {page}"))
+                .collect())
+        }
+    }
+
+    /// Every page's text in order, asked a run at a time and on from where
+    /// an answer stopped, until the bound; a session that reads no text
+    /// alone draws each page small.
+    #[test]
+    fn a_document_s_text_is_asked_a_run_of_pages_at_a_time() {
+        let cancel = CancelToken::new();
+        let document = pages(70, Some(20));
+        let text = text_of(&document, usize::MAX, &cancel).unwrap();
+        assert_eq!(text.len(), 70);
+        assert_eq!((text[0].as_str(), text[69].as_str()), ("page 1", "page 70"));
+        assert_eq!(
+            *document.asked.lock().unwrap(),
+            [
+                "text 1..=32",
+                "text 21..=52",
+                "text 41..=70",
+                "text 61..=70"
+            ]
+        );
+
+        // Read no further than the bound: a page past it is not asked.
+        let document = pages(70, Some(20));
+        let text = text_of(&document, 10, &cancel).unwrap();
+        assert_eq!(text.len(), 20);
+        assert_eq!(document.asked.lock().unwrap().len(), 1);
+
+        let drawn = pages(3, None);
+        let text = text_of(&drawn, usize::MAX, &cancel).unwrap();
+        assert_eq!(text, ["page 1", "page 2", "page 3"]);
+        assert_eq!(
+            *drawn.asked.lock().unwrap(),
+            [
+                format!("render 1 at {TEXT_SIDE}"),
+                format!("render 2 at {TEXT_SIDE}"),
+                format!("render 3 at {TEXT_SIDE}")
+            ]
+        );
+
+        // An engine that answers no page is an error, not a loop.
+        assert!(text_of(&pages(3, Some(0)), usize::MAX, &cancel).is_err());
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+        assert!(text_of(&pages(3, Some(3)), usize::MAX, &cancelled).is_err());
     }
 }

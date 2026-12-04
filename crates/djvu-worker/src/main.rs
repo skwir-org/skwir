@@ -14,8 +14,8 @@ use djvu_rs::resource_limits::{ParseOptions, ResourceLimits};
 use djvu_rs::text::{TextZone, TextZoneKind};
 use skwir_core::document::{
     Destination, DocumentInfo, FIRST_PAGE, Link, MAX_HITS, MAX_PAGE_SIZE, MAX_PART_SIDE, MAX_SIDE,
-    Outline, PIXELS_FILE, PageContent, Part, PixelOrder, Rect, SearchHit, WorkerReply,
-    WorkerRequest, held_side, words, worker,
+    MAX_TEXT_REPLY, Outline, PIXELS_FILE, PageContent, Part, PixelOrder, Rect, SearchHit,
+    WorkerReply, WorkerRequest, held_side, page_text, words, worker,
 };
 
 /// The largest document read: djvu-rs holds the file in memory.
@@ -91,6 +91,7 @@ fn run() -> anyhow::Result<()> {
             .map(WorkerReply::Matches),
         // A DjVu page never moves.
         WorkerRequest::Locate { .. } => Ok(WorkerReply::Located(None)),
+        WorkerRequest::Text { first, last } => document.text(first, last, superseded),
         // Printing composes with PDFium (ADR-111).
         WorkerRequest::Compose(_) | WorkerRequest::Print { .. } => {
             anyhow::bail!("djvu-rs writes no PDF here")
@@ -367,6 +368,33 @@ impl<'a> Document<'a> {
                 })
             })
             .collect()
+    }
+
+    /// The text of pages `first` to `last`, as their characters read when
+    /// selected (`render`'s); no page drawn. Stops once the pages hold
+    /// `MAX_TEXT_REPLY` bytes, and, with an error nobody reads, as soon as
+    /// a newer request waits.
+    fn text(
+        &self,
+        first: u32,
+        last: u32,
+        superseded: &dyn Fn() -> bool,
+    ) -> anyhow::Result<WorkerReply> {
+        let mut pages = Vec::new();
+        let mut bytes = 0;
+        for number in first.max(1)..=last.min(self.pages) {
+            anyhow::ensure!(!superseded(), "text superseded");
+            let page = self.page(number)?;
+            let text = page_text(&words::chars(&runs(page, &Geometry::of(page))));
+            self.inner
+                .enforce_cache_budget(KEPT_BYTES, &[number as usize - 1]);
+            bytes += text.len();
+            pages.push(text);
+            if bytes >= MAX_TEXT_REPLY {
+                break;
+            }
+        }
+        Ok(WorkerReply::Text(pages))
     }
 
     /// Every page's words searched, whatever the case; stops as soon as a

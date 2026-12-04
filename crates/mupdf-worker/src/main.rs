@@ -20,8 +20,8 @@ use mupdf::{Colorspace, Device, Document, Matrix, Page, Pixmap, Quad, TextPageFl
 use skwir_core::direction::Direction;
 use skwir_core::document::{
     CSS_PER_POINT, Destination, DocumentInfo, FIRST_PAGE, Link, MAX_HITS, MAX_PAGE_CHARS,
-    MAX_PART_SIDE, Outline, PIXELS_FILE, PageContent, Part, PixelOrder, Rect, SearchHit, TextChar,
-    WorkerReply, WorkerRequest, held_side, page_labels, worker,
+    MAX_PART_SIDE, MAX_TEXT_REPLY, Outline, PIXELS_FILE, PageContent, Part, PixelOrder, Rect,
+    SearchHit, TextChar, WorkerReply, WorkerRequest, held_side, page_labels, worker,
 };
 
 mod fonts;
@@ -132,6 +132,7 @@ fn run() -> anyhow::Result<()> {
         WorkerRequest::Locate { text, near } => {
             locate(document, pages, &text, near, superseded).map(WorkerReply::Located)
         }
+        WorkerRequest::Text { first, last } => text(document, pages, first, last, superseded),
         // Printing composes with PDFium (ADR-111).
         WorkerRequest::Compose(_) | WorkerRequest::Print { .. } => {
             anyhow::bail!("MuPDF writes no PDF here")
@@ -356,6 +357,63 @@ fn chars(page: &Page, space: [f32; 4]) -> Vec<TextChar> {
         }
     }
     chars
+}
+
+/// The text of pages `first` to `last` (of `pages`), each as `chars`
+/// reads it, a line break after each line, within `MAX_PAGE_CHARS`; no
+/// page drawn. Stops once the pages hold `MAX_TEXT_REPLY` bytes, and, with
+/// an error nobody reads, as soon as a newer request waits.
+fn text(
+    document: &Document,
+    pages: u32,
+    first: u32,
+    last: u32,
+    superseded: &dyn Fn() -> bool,
+) -> anyhow::Result<WorkerReply> {
+    let mut texts = Vec::new();
+    let mut bytes = 0;
+    for number in first.max(1)..=last.min(pages) {
+        anyhow::ensure!(!superseded(), "text superseded");
+        let page = document.load_page(i32::try_from(number - 1)?)?;
+        let text = page_text(&page);
+        bytes += text.len();
+        texts.push(text);
+        if bytes >= MAX_TEXT_REPLY {
+            break;
+        }
+    }
+    Ok(WorkerReply::Text(texts))
+}
+
+/// A page's text as `chars` reads it, a line break after each line, cut
+/// at `MAX_PAGE_CHARS` characters; none where it cannot be read.
+fn page_text(page: &Page) -> String {
+    let Ok(text) = page.to_text_page(TextPageFlags::empty()) else {
+        return String::new();
+    };
+    let mut read = String::new();
+    let mut count = 0;
+    for block in text.blocks() {
+        for line in block.lines() {
+            let mut any = false;
+            for c in line.chars().filter_map(|ch| ch.char()) {
+                if count >= MAX_PAGE_CHARS {
+                    return read;
+                }
+                read.push(c);
+                count += 1;
+                any = true;
+            }
+            if any {
+                if count >= MAX_PAGE_CHARS {
+                    return read;
+                }
+                read.push('\n');
+                count += 1;
+            }
+        }
+    }
+    read
 }
 
 /// Page links and web links. The binding resolves each link's destination

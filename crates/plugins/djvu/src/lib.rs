@@ -261,15 +261,11 @@ impl DocumentSession for Holding {
 }
 
 /// A `DjVu` document's text (`keys::TEXT`, ADR-091): each page's hidden
-/// text, a part each, as the reader selects and searches it. A helper
-/// gives a page's text only with the page drawn: each is drawn at the
-/// least side it draws (`document::held_side`), its pixels let go of. Read
-/// by an engine in Automatic's order, whatever the reader's, as a first
-/// page is for the grid.
+/// text, a part each, as the reader selects and searches it, read by the
+/// helper without drawing the page (`DocumentSession::text`). Read by an
+/// engine in Automatic's order, whatever the reader's, as a first page is
+/// for the grid.
 struct Text;
-
-/// The least side a helper draws a page at (`document::held_side`).
-const LEAST_SIDE: u32 = 64;
 
 impl skwir_core::fields::FieldProvider for Text {
     fn id(&self) -> &'static str {
@@ -331,22 +327,7 @@ fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<skwir_c
             None => Ok(None),
         };
     };
-    let mut parts = Vec::new();
-    let mut kept = 0;
-    for page in 1..=session.info().pages {
-        if kept >= skwir_core::fields::TEXT_MAX {
-            break;
-        }
-        let drawn = session.render(page, LEAST_SIDE, cancel)?;
-        let text: String = drawn
-            .content
-            .chars
-            .iter()
-            .map(|c| c.text.as_str())
-            .collect();
-        kept += text.len();
-        parts.push(text);
-    }
+    let parts = skwir_core::document::text_of(&*session, skwir_core::fields::TEXT_MAX, cancel)?;
     drop(session);
     lifetime.cancel();
     Ok(skwir_core::fields::text_of(parts))

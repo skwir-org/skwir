@@ -259,10 +259,6 @@ fn hash_of(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<Valu
 /// The PDFs the platform's reader helpers read.
 static PDF: skwir_platform::mime::Types = skwir_platform::mime::Types::new(&["application/pdf"]);
 
-/// The side a page is drawn at for its text alone: the smallest a helper
-/// draws, since what is wanted is the text it gives with the pixels.
-const TEXT_SIDE: u32 = 16;
-
 /// A PDF's text layer, page by page.
 struct Pages;
 
@@ -304,7 +300,8 @@ impl FieldProvider for Pages {
 }
 
 /// The text of the PDF at `path`, a page a part, as the reader's helper
-/// gives it with each page; bounded by what `keys::TEXT` keeps.
+/// reads it without drawing the pages (`document::text_of`); bounded by
+/// what `keys::TEXT` keeps.
 fn pdf_text(path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
     // The helper ends with the token: once read, or when the asker gives up.
     let lifetime = cancel.child();
@@ -313,24 +310,7 @@ fn pdf_text(path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> 
         lifetime.cancel();
         anyhow::bail!("no helper reads PDFs here");
     };
-    let pages = session.info().pages.min(skwir_core::document::MAX_PAGES);
-    let mut parts = Vec::new();
-    let mut read = 0;
-    for page in 1..=pages {
-        anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
-        let drawn = session.render(page, TEXT_SIDE, cancel)?;
-        let text: String = drawn
-            .content
-            .chars
-            .iter()
-            .map(|c| c.text.as_str())
-            .collect();
-        read += text.len();
-        parts.push(text);
-        if read >= skwir_core::fields::TEXT_MAX {
-            break;
-        }
-    }
+    let parts = skwir_core::document::text_of(&*session, skwir_core::fields::TEXT_MAX, cancel)?;
     drop(session);
     lifetime.cancel();
     Ok(text_of(parts))

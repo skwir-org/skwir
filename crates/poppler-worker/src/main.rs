@@ -6,8 +6,9 @@ use anyhow::Context;
 use cairo::{Context as CairoContext, Format, ImageSurface};
 use poppler::{Document, Page};
 use skwir_core::document::{
-    CSS_PER_POINT, DocumentInfo, FIRST_PAGE, MAX_HITS, MAX_PART_SIDE, PIXELS_FILE, PageContent,
-    Part, PixelOrder, Rect, SearchHit, WorkerReply, WorkerRequest, held_side, page_labels, worker,
+    CSS_PER_POINT, DocumentInfo, FIRST_PAGE, MAX_HITS, MAX_PAGE_CHARS, MAX_PART_SIDE,
+    MAX_TEXT_REPLY, PIXELS_FILE, PageContent, Part, PixelOrder, Rect, SearchHit, WorkerReply,
+    WorkerRequest, held_side, page_labels, worker,
 };
 
 mod navigation;
@@ -84,6 +85,7 @@ fn run() -> anyhow::Result<()> {
         }
         // A PDF's pages never move.
         WorkerRequest::Locate { .. } => Ok(WorkerReply::Located(None)),
+        WorkerRequest::Text { first, last } => text(&document, first, last, superseded),
         // Printing composes with PDFium (ADR-111).
         WorkerRequest::Compose(_) | WorkerRequest::Print { .. } => {
             anyhow::bail!("Poppler writes no PDF here")
@@ -195,6 +197,37 @@ fn render(
         order: PixelOrder::Bgra,
         part: part.map(|_| Part::of_pixels([left, top, w, h], whole_width, whole_height)),
     })
+}
+
+/// The text of pages `first` to `last`, as Poppler gives it for selection
+/// (`navigation::chars`), within `MAX_PAGE_CHARS`; no page drawn. Stops
+/// once the pages hold `MAX_TEXT_REPLY` bytes, and, with an error nobody
+/// reads, as soon as a newer request waits.
+fn text(
+    document: &Document,
+    first: u32,
+    last: u32,
+    superseded: &dyn Fn() -> bool,
+) -> anyhow::Result<WorkerReply> {
+    let last = last.min(u32::try_from(document.n_pages())?);
+    let mut pages = Vec::new();
+    let mut bytes = 0;
+    for number in first.max(1)..=last {
+        anyhow::ensure!(!superseded(), "text superseded");
+        let page = document
+            .page(i32::try_from(number - 1)?)
+            .context("missing page")?;
+        let text: String = page
+            .text()
+            .map(|text| text.chars().take(MAX_PAGE_CHARS).collect())
+            .unwrap_or_default();
+        bytes += text.len();
+        pages.push(text);
+        if bytes >= MAX_TEXT_REPLY {
+            break;
+        }
+    }
+    Ok(WorkerReply::Text(pages))
 }
 
 /// Stops, with an error nobody reads, as soon as a newer request waits.

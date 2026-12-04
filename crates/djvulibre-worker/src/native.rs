@@ -52,6 +52,18 @@ struct RenderRect {
     h: c_uint,
 }
 
+/// `ddjvu_pageinfo_t`: a page as its `INFO` chunk says, its sides as it
+/// is shown (turned), as a decoded page's are.
+#[repr(C)]
+#[derive(Default)]
+struct PageInfo {
+    width: c_int,
+    height: c_int,
+    dpi: c_int,
+    rotation: c_int,
+    version: c_int,
+}
+
 #[repr(C)]
 struct FileInfo {
     /// A C `char`, read as the byte it is: `P` for a page.
@@ -84,6 +96,12 @@ unsafe extern "C" {
         document: *mut c_void,
         fileno: c_int,
         info: *mut FileInfo,
+        infosz: c_uint,
+    ) -> c_int;
+    fn ddjvu_document_get_pageinfo_imp(
+        document: *mut c_void,
+        pageno: c_int,
+        info: *mut PageInfo,
         infosz: c_uint,
     ) -> c_int;
     fn ddjvu_page_create_by_pageno(document: *mut c_void, pageno: c_int) -> *mut c_void;
@@ -454,6 +472,43 @@ impl<'a> Document<'a> {
             height: u32::try_from(height)?.max(1),
             dpi: u32::try_from(dpi).unwrap_or(0),
             quarters: u8::try_from(rotation.rem_euclid(4))?,
+        })
+    }
+
+    /// How page `number` is shown, as its file says of itself (`INFO`),
+    /// nothing of it decoded: what its text alone needs. The same as
+    /// `shown` says once the page is decoded.
+    pub fn info(&self, number: u32) -> anyhow::Result<Shown> {
+        let pageno = c_int::try_from(number.saturating_sub(1))?;
+        let mut info = PageInfo::default();
+        loop {
+            // SAFETY: the document is alive; the library writes no more
+            // than the size it is told.
+            let status = unsafe {
+                ddjvu_document_get_pageinfo_imp(
+                    self.raw,
+                    pageno,
+                    &raw mut info,
+                    c_uint::try_from(size_of::<PageInfo>())?,
+                )
+            };
+            if status == JOB_OK {
+                break;
+            }
+            if status > JOB_OK {
+                let said = self.context.errors.borrow_mut().drain(..).next_back();
+                anyhow::bail!(
+                    "page {number}{}",
+                    said.map(|s| format!(": {s}")).unwrap_or_default()
+                );
+            }
+            self.context.messages(true);
+        }
+        Ok(Shown {
+            width: u32::try_from(info.width)?.max(1),
+            height: u32::try_from(info.height)?.max(1),
+            dpi: u32::try_from(info.dpi).unwrap_or(0),
+            quarters: u8::try_from(info.rotation.rem_euclid(4))?,
         })
     }
 

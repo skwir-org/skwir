@@ -239,6 +239,17 @@ def main():
                         assert has_ink(pixels, width, height, link["bounds"]), "link misses text"
                 check_part(process, root, 1)
                 check_part(process, root, 2)
+                # Each page's text, read without drawing it, is the text it
+                # is drawn with; none past the last page.
+                drawn = ["".join(char["text"] for char in send(
+                    process, {"Render": {"page": n, "side": 64}})["Page"]["content"]["chars"])
+                    for n in (1, 2, 3)]
+                assert all("needle alpha beta" in text for text in drawn), drawn
+                (root / "page.rgba").unlink()
+                assert send(process, {"Text": {"first": 1, "last": 3}}) == {"Text": drawn}
+                assert send(process, {"Text": {"first": 2, "last": 99}}) == {"Text": drawn[1:]}
+                assert send(process, {"Text": {"first": 4, "last": 9}}) == {"Text": []}
+                assert not (root / "page.rgba").exists(), "a page drawn for its text"
                 assert "Error" in send(process, {"Search": {"query": "x" * 5000}})
                 assert send(process, "Cancel") == {"Error": "cancelled"}
                 assert send(process, {"Search": {"query": "absent"}}) == {"Matches": []}
@@ -263,6 +274,7 @@ def main():
                 # 600 x 800 points is 800 x 1066.7 CSS pixels, whatever the side.
                 assert abs(page["content"]["width"] - 800) < 1 and abs(page["content"]["height"] - 1066.67) < 1
             assert send(process, {"Search": {"query": "needle"}}) == {"Matches": []}
+            assert send(process, {"Text": {"first": 1, "last": 1}}) == {"Text": [""]}
             process.stdin.close()
             assert process.wait(timeout=5) == 0
         if args.engine == "pdfium":
@@ -274,7 +286,7 @@ def main():
         pdf.write_bytes(b"not a PDF")
         assert "Error" in json.loads(subprocess.check_output(command, env=environment, text=True))["body"]
     extra = ", book layout and locate, FB2, MOBI and PalmDOC" if args.engine == "mupdf" else ""
-    print(f"PASS ({args.engine}): pages, first page alone, rotation/crop, text geometry, links, outlines, search, limits, corrupt PDF{extra}")
+    print(f"PASS ({args.engine}): pages, first page alone, rotation/crop, text geometry, text alone, links, outlines, search, limits, corrupt PDF{extra}")
 
 
 if __name__ == "__main__":

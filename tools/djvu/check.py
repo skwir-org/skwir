@@ -262,6 +262,13 @@ def main():
             assert send(process, {"Search": {"query": "  "}}) == {"Matches": []}
             assert send(process, {"Search": {"query": "absent"}}) == {"Matches": []}
             assert "Error" in send(process, {"Search": {"query": "x" * 5000}})
+            # Each page's text read without drawing it, the turned one's
+            # too; none past the last page.
+            assert send(process, {"Text": {"first": 1, "last": 3}}) == {
+                "Text": [expected_text(1), expected_text(2), expected_text(3)]}
+            assert send(process, {"Text": {"first": 3, "last": 99}}) == {"Text": [expected_text(3)]}
+            assert send(process, {"Text": {"first": 4, "last": 9}}) == {"Text": []}
+            assert not (scratch / "page.rgba").exists(), "a page drawn for its text"
             for number in (1, 2, 3, 1):
                 for side in (300, 600, 1500):
                     rendered = send(process, {"Render": {"page": number, "side": side}})["Page"]
@@ -353,7 +360,7 @@ def main():
                     assert "Error" in greeting, greeting
                 process.stdin.close()
                 process.wait(timeout=5)
-    print(f"PASS ({args.engine}): pages, colour, rotation, text geometry, links, outline, "
+    print(f"PASS ({args.engine}): pages, colour, rotation, text geometry, text alone, links, outline, "
           f"labels, search, limits, first page alone, indirect and corrupt documents; "
           f"ink at most {worst * 100:.2f}% of the page from where it is")
 
