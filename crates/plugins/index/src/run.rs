@@ -596,6 +596,9 @@ struct RootStatus {
     running: bool,
     /// Why it waits, while it does.
     paused: Option<String>,
+    /// Whether the index stopped learning, full: what it did not read then
+    /// is counted in `unread`.
+    full: bool,
 }
 
 fn said(root: PathBuf, status: &Status) -> RootStatus {
@@ -616,6 +619,7 @@ fn said(root: PathBuf, status: &Status) -> RootStatus {
         left_out: status.holes.len(),
         running: status.running,
         paused: status.paused.map(|p| format!("{p:?}").to_lowercase()),
+        full: status.full,
     }
 }
 

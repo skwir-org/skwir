@@ -25,16 +25,40 @@ index_build_description = Read the indexed folders now, or the one named, whatev
 index_build_not_indexed = { $folder } is not among the folders indexed
 
 # Under a folder's name in the list of folders indexed, before it is compared again this session: when the index was made; read: files read; unread: files not read.
-index_folder_as_of = { $folder } · as of { $when }: { $read } files read, { $unread } not
+index_folder_as_of = { $folder } · as of { $when }: { $read ->
+        [one] { $read } file read
+       *[other] { $read } files read
+    }, { $unread } not
 
 # Under a folder's name in the list of folders indexed: when its files were last all compared with the index; read: files read; unread: files not read (too large, or a read that failed).
-index_folder_checked = { $folder } · checked { $when }: { $read } files read, { $unread } not
+index_folder_checked = { $folder } · checked { $when }: { $read ->
+        [one] { $read } file read
+       *[other] { $read } files read
+    }, { $unread } not
+
+# Under a folder's name in the list of folders indexed, when the folder itself is kept from the index (the Exclusions page, or a file such as .noindex in it): none of its files is read.
+index_folder_excluded = { $folder } · not indexed: kept from the index by an exclusion, or a marker in it
 
 # Under a folder's name in the list of folders indexed, when the index of contents reached its room (a setting on the same page) and reads no more files; read: files read; unread: files not read.
-index_folder_full = { $folder } · stopped learning, the index is full: { $read } files read, { $unread } not
+index_folder_full = { $folder } · stopped learning, the index is full: { $read ->
+        [one] { $read } file read
+       *[other] { $read } files read
+    }, { $unread } not
+
+# Under a folder's name in the list of folders indexed, when the folder cannot be listed (gone, or a drive not plugged in).
+index_folder_gone = { $folder } · not found
+
+# Under a folder's name in the list of folders indexed, when the folder itself is private (Settings, Privacy): none of its files is read.
+index_folder_private = { $folder } · not indexed: it is private
 
 # Under a folder's name in the list of folders indexed, while its files are read. read: how many were read.
-index_folder_reading = { $folder } · being read, { $read } files so far
+index_folder_reading = { $folder } · being read, { $read ->
+        [one] { $read } file so far
+       *[other] { $read } files so far
+    }
+
+# Under a folder's name in the list of folders indexed, when the folder is on a network mount: its files are never read unasked.
+index_folder_remote = { $folder } · not indexed: on a server, whose files are read only when asked
 
 # Under a folder's name in the list of folders indexed, before its files were ever read.
 index_folder_unread = { $folder } · not read yet
