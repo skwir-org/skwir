@@ -455,3 +455,83 @@ fn an_age_of_no_days_is_refused() {
         .unwrap_err();
     assert!(Words::of_error(error).english().contains("at least 1"));
 }
+
+/// What a cleaner saw as it walked is what its plan is held to as it
+/// applies (`op::seen`): a copy edited since, or the copy it was kept
+/// against gone, and its step is left out and said so; the others go.
+/// Proposed, it is not seen again: its walk saw it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_duplicate_edited_or_whose_kept_copy_went_is_left_out() {
+    use skwir_core::op::Verdict;
+    let tmp = base();
+    let root = tmp.path().join("held ‘to’ it");
+    file(&root.join("a café.txt"), b"alike", 30);
+    file(&root.join("copies/a café.txt"), b"alike", 10);
+    file(&root.join("b.txt"), b"other alike", 30);
+    file(&root.join("copies/b.txt"), b"other alike", 10);
+    file(&root.join("c.txt"), b"the third", 30);
+    file(&root.join("copies/c.txt"), b"the third", 10);
+    let app = app(tmp.path(), true);
+    let plan = plan(&app, "cleaners.duplicates", &root).unwrap();
+    assert_eq!(
+        trashed(&plan),
+        under(
+            &root,
+            &["copies/a café.txt", "copies/b.txt", "copies/c.txt"]
+        )
+    );
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed at once");
+    // The copy kept goes; a copy is edited.
+    std::fs::remove_file(root.join("a café.txt")).unwrap();
+    std::fs::write(root.join("copies/b.txt"), b"other alike, edited").unwrap();
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    let Verdict::Applied {
+        applied,
+        error,
+        said,
+        ..
+    } = verdict
+    else {
+        panic!("dismissed");
+    };
+    assert_eq!((applied, error), (1, None));
+    assert_eq!(
+        said.iter().map(Words::english).collect::<Vec<_>>(),
+        ["2 steps left out: what they act on changed since the plan was made"]
+    );
+    assert_eq!(
+        std::fs::read(root.join("copies/a café.txt")).unwrap(),
+        b"alike"
+    );
+    assert_eq!(
+        std::fs::read(root.join("copies/b.txt")).unwrap(),
+        b"other alike, edited"
+    );
+    assert!(!root.join("copies/c.txt").exists());
+    assert!(root.join("c.txt").exists());
+}
+
+/// An empty folder that holds something since its plan was made, deep in
+/// it, is left out: its trash relied on every folder in it staying empty.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_empty_folder_filled_since_is_left_out() {
+    let tmp = base();
+    let root = tmp.path().join("filled ‘since’");
+    folder(&root.join("deep/er/est"));
+    folder(&root.join("other"));
+    folder(&root.join("kept"));
+    file(&root.join("kept/a file"), b"x", 1);
+    let app = app(tmp.path(), false);
+    let plan = plan(&app, "cleaners.empty_folders", &root).unwrap();
+    assert_eq!(trashed(&plan), under(&root, &["deep", "other"]));
+    file(&root.join("deep/er/est/new “file”.txt"), b"arrived", 0);
+    let cancel = CancelToken::new();
+    let done = app.executor.execute_blocking(&plan, &cancel);
+    assert_eq!((done.applied, done.left_out), (1, 1), "{:?}", done.error);
+    assert!(root.join("deep/er/est/new “file”.txt").exists());
+    assert!(!root.join("other").exists());
+}

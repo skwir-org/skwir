@@ -12,6 +12,7 @@ use std::sync::Arc;
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{Entry, EntryId, EntryKind};
 use skwir_core::fs::{Dir, reach, stat_entry};
+use skwir_core::op::Look;
 use skwir_core::permissions::Privacy;
 use skwir_core::scheduler;
 use skwir_core::walks::LeftOut;
@@ -24,6 +25,16 @@ pub(crate) struct Scope {
     pub privacy: Privacy,
 }
 
+/// What a walk stats besides the folders it lists.
+#[derive(Clone, Copy)]
+pub(crate) struct Stats {
+    /// Each regular file (`Met::File`).
+    pub files: bool,
+    /// Each folder below the root, before it is listed (`Met::Folder`'s
+    /// `look`): what a plan made of it is held to (`op::seen`).
+    pub folders: bool,
+}
+
 /// What a walk meets, a folder before what it holds.
 pub(crate) enum Met<'a> {
     /// A folder entered and listed, the root first (no `parent`). Folders
@@ -33,6 +44,9 @@ pub(crate) enum Met<'a> {
         parent: Option<usize>,
         path: &'a Path,
         dir: &'a Dir,
+        /// What a stat of it by the folder holding it saw before it was
+        /// listed, where the walk stats folders (never the root's).
+        look: Option<Look>,
     },
     /// A regular file of the folder `parent`, stat-ed (only where the walk
     /// stats files).
@@ -43,8 +57,8 @@ pub(crate) enum Met<'a> {
     Other { parent: usize },
 }
 
-/// Walk `root` depth first, telling `visit` what it meets; files are
-/// stat-ed only where `stat_files`. Runs where it is called: in `root`'s
+/// Walk `root` depth first, telling `visit` what it meets; files and
+/// folders are stat-ed as `stats` says. Runs where it is called: in `root`'s
 /// lane (`fs::reach::lane`, ADR-077), whose job it says goes on
 /// (`scheduler::progress`) at each folder. On a remote, no folder rule's
 /// marker or sibling is looked up (`docs/invariants/remote.md`).
@@ -54,7 +68,7 @@ pub(crate) enum Met<'a> {
 pub(crate) fn walk(
     scope: &Scope,
     root: &Path,
-    stat_files: bool,
+    stats: Stats,
     cancel: &CancelToken,
     visit: &mut dyn FnMut(Met<'_>),
 ) -> anyhow::Result<()> {
@@ -70,12 +84,12 @@ pub(crate) fn walk(
     let below = scope.left_out.below(root, reach::of(root).is_none());
     let files_named = scope.privacy.rule().names_files();
     let root_dir = Dir::open(root).map_err(|error| not_read(root, &error))?;
-    // A folder to enter, the index of the one holding it, and the root
-    // opened already.
-    let mut folders: Vec<(PathBuf, Option<usize>, Option<Dir>)> =
-        vec![(root.to_owned(), None, Some(root_dir))];
+    // A folder to enter, the index of the one holding it, the root opened
+    // already, and what its stat saw.
+    let mut folders: Vec<(PathBuf, Option<usize>, Option<Dir>, Option<Look>)> =
+        vec![(root.to_owned(), None, Some(root_dir), None)];
     let mut entered = 0;
-    while let Some((folder, parent, opened)) = folders.pop() {
+    while let Some((folder, parent, opened, look)) = folders.pop() {
         anyhow::ensure!(!cancel.is_cancelled(), cancelled());
         scheduler::progress();
         let read = opened
@@ -98,6 +112,7 @@ pub(crate) fn walk(
             parent,
             path: &folder,
             dir: &dir,
+            look,
         });
         for listed in names {
             let Ok(listed) = listed else {
@@ -111,11 +126,25 @@ pub(crate) fn walk(
                     // entered.
                     if below.leaves_out(&path) || below.is_package(&path) || privacy.holds(&path) {
                         visit(Met::Other { parent: index });
+                    } else if !stats.folders {
+                        folders.push((path, Some(index), None, None));
                     } else {
-                        folders.push((path, Some(index), None));
+                        // Seen before it is listed: what changes in it
+                        // after its listing changes its time.
+                        let mut entry =
+                            Entry::new(EntryId::UNKNOWN, listed.name, EntryKind::Directory);
+                        match stat_entry(&dir, &mut entry)
+                            .then(|| Look::of(&entry))
+                            .flatten()
+                            .filter(|_| entry.kind == EntryKind::Directory)
+                        {
+                            Some(look) => folders.push((path, Some(index), None, Some(look))),
+                            // Not seen, nothing of it is vouched for.
+                            None => visit(Met::Other { parent: index }),
+                        }
                     }
                 }
-                EntryKind::File if stat_files => {
+                EntryKind::File if stats.files => {
                     if below.leaves_out_file(&path)
                         || (files_named && scope.privacy.rule().names_file(&path))
                     {

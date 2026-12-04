@@ -31,14 +31,14 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::command::Topic;
 use skwir_core::entry::{FileId, keys};
 use skwir_core::fields::{self, Fields, Identity};
-use skwir_core::op::{EntryRef, Operation, Plan, Trash};
+use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
 use skwir_core::os_path::PathArg;
 use skwir_core::scheduler;
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
 
-use crate::walk::{self, Met, Scope};
+use crate::walk::{self, Met, Scope, Stats};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct Args {
@@ -93,6 +93,9 @@ pub(crate) struct Found {
     pub identity: Identity,
     /// Whether the file had no other name when it was stat-ed.
     pub only_name: bool,
+    /// What its stat saw: what its plan's step is held to, and the steps
+    /// that keep it (`op::seen`).
+    pub look: Look,
 }
 
 impl Found {
@@ -212,14 +215,20 @@ pub(crate) fn group(
 /// The plan of `root`'s duplicates. In `root`'s lane.
 fn plan(fields: &Fields, scope: &Scope, root: &Path, cancel: &CancelToken) -> anyhow::Result<Plan> {
     let mut found: Vec<Found> = Vec::new();
-    walk::walk(scope, root, true, cancel, &mut |met| {
+    let stats = Stats {
+        files: true,
+        folders: false,
+    };
+    walk::walk(scope, root, stats, cancel, &mut |met| {
         if let Met::File { path, entry } = met
             && let Some(identity) = fields::identity_of_entry(&entry)
+            && let Some(look) = Look::of(&entry)
         {
             found.push(Found {
                 path,
                 identity,
                 only_name: entry.is_only_name(),
+                look,
             });
         }
     })?;
@@ -247,15 +256,21 @@ pub(crate) fn plan_of(
     found: &[Found],
     duplicates: &Duplicates,
 ) -> anyhow::Result<Plan> {
+    // Each copy trashed as it was found, the copy kept too: one edited
+    // since, or the one kept gone, and its step is left out (`op::seen`).
     let steps: Vec<Box<dyn Operation>> = duplicates
         .groups
         .iter()
-        .flat_map(|(_, trashed)| trashed.iter())
-        .map(|&index| {
-            let name = &found[index];
-            Box::new(Trash {
+        .flat_map(|(kept, trashed)| trashed.iter().map(move |trashed| (*kept, *trashed)))
+        .map(|(kept, index)| {
+            let (name, kept) = (&found[index], &found[kept]);
+            let trash = Trash {
                 entry: EntryRef::new(name.file(), name.path.clone()).with_only_name(name.only_name),
-            }) as Box<dyn Operation>
+            };
+            let seen = Seen::new()
+                .with(name.path.clone(), name.look)
+                .with(kept.path.clone(), kept.look);
+            Box::new(AsSeen::new(trash, seen)) as Box<dyn Operation>
         })
         .collect();
     if steps.is_empty() {

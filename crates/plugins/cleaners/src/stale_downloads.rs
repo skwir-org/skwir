@@ -19,11 +19,11 @@ use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::Topic;
 use skwir_core::entry::{Value, keys};
-use skwir_core::op::{EntryRef, Operation, Plan, Trash};
+use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
 use skwir_core::words;
 use skwir_core::words::Words;
 
-use crate::walk::{self, Met, Scope};
+use crate::walk::{self, Met, Scope, Stats};
 
 /// Days a download lies untouched before it is taken, unless asked.
 pub const DAYS: u32 = 90;
@@ -133,9 +133,15 @@ pub(crate) fn plan(
     cancel: &CancelToken,
 ) -> anyhow::Result<Plan> {
     let older = DAY * days;
-    let mut taken: Vec<EntryRef> = Vec::new();
+    // Each taken as it was seen: one written to since (a download
+    // resumed) is left out as the plan applies (`op::seen`).
+    let mut taken: Vec<(EntryRef, Seen)> = Vec::new();
     let mut unsure = 0;
-    walk::walk(scope, folder, true, cancel, &mut |met| {
+    let stats = Stats {
+        files: true,
+        folders: false,
+    };
+    walk::walk(scope, folder, stats, cancel, &mut |met| {
         let Met::File { path, entry } = met else {
             return;
         };
@@ -149,7 +155,12 @@ pub(crate) fn plan(
         let writing = entry.metadata.value(keys::WRITING) == Some(&Value::Bool(true));
         match age(modified, writing, now, older) {
             Age::Taken => {
-                taken.push(EntryRef::new(entry.file(), path).with_only_name(entry.is_only_name()));
+                let Some(look) = Look::of(&entry) else {
+                    return;
+                };
+                let seen = Seen::new().with(path.clone(), look);
+                let entry = EntryRef::new(entry.file(), path).with_only_name(entry.is_only_name());
+                taken.push((entry, seen));
             }
             Age::Unsure => unsure += 1,
             Age::Young => {}
@@ -167,7 +178,7 @@ pub(crate) fn plan(
             note = "An error: a search for old downloads found none. days: the age asked, in days of 24 hours; folder: the Downloads folder's path."
         )
     );
-    taken.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    taken.sort_unstable_by(|a, b| a.0.path.cmp(&b.0.path));
     let mut sentences = vec![words!(
         cleaners_stale_note = "{ $days ->
             [one] Files in { $folder } not modified for more than a day, of 24 hours.
@@ -189,7 +200,7 @@ pub(crate) fn plan(
     }
     let steps: Vec<Box<dyn Operation>> = taken
         .into_iter()
-        .map(|entry| Box::new(Trash { entry }) as Box<dyn Operation>)
+        .map(|(entry, seen)| Box::new(AsSeen::new(Trash { entry }, seen)) as Box<dyn Operation>)
         .collect();
     let plan = Plan::with_steps(title(steps.len()), steps);
     Ok(match crate::note_of(sentences) {

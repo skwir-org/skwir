@@ -23,13 +23,13 @@ use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::Topic;
 use skwir_core::entry::FileId;
-use skwir_core::op::{EntryRef, Operation, Plan, Trash};
+use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
 use skwir_core::os_path::PathArg;
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_core::workspace::PaneId;
 
-use crate::walk::{self, Met, Scope};
+use crate::walk::{self, Met, Scope, Stats};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct Args {
@@ -95,6 +95,8 @@ struct Folder {
     path: PathBuf,
     parent: Option<usize>,
     file: Option<FileId>,
+    /// What a stat of it saw before it was listed (none for the root).
+    look: Option<Look>,
     /// Whether it holds anything but empty folders, or must stay.
     holds: bool,
 }
@@ -113,8 +115,17 @@ pub(crate) fn plan(
     let mut folders: Vec<Folder> = Vec::new();
     let mut device = None;
     let mut kept_places = 0;
-    walk::walk(scope, root, false, cancel, &mut |met| match met {
-        Met::Folder { parent, path, dir } => {
+    let stats = Stats {
+        files: false,
+        folders: true,
+    };
+    walk::walk(scope, root, stats, cancel, &mut |met| match met {
+        Met::Folder {
+            parent,
+            path,
+            dir,
+            look,
+        } => {
             let here = dir.device().ok();
             let root_device = *device.get_or_insert(here);
             // Another volume mounted here: never trashed whole.
@@ -125,6 +136,7 @@ pub(crate) fn plan(
                 path: path.to_owned(),
                 parent,
                 file: dir.identity().ok(),
+                look,
                 holds: mounted || place,
             });
         }
@@ -141,23 +153,35 @@ pub(crate) fn plan(
         }
     }
     // The outermost empty folders: each one the root holds, or one held
-    // by a folder that holds something. The others empty go with them.
-    let mut taken: Vec<(&Path, FileId)> = Vec::new();
+    // by a folder that holds something. The others empty go with them,
+    // each seen as it was listed: the trash of the outermost relies on
+    // them all staying empty (`op::seen`). A folder is entered after the
+    // one holding it: what takes it is known when it is met.
+    let mut taken: Vec<(&Path, FileId, Seen)> = Vec::new();
+    let mut taken_by: Vec<Option<usize>> = vec![None; folders.len()];
     let mut within = 0;
-    for folder in &folders {
-        let Some(parent) = folder.parent.map(|parent| &folders[parent]) else {
+    for (index, folder) in folders.iter().enumerate() {
+        let Some(parent) = folder.parent else {
             continue;
         };
         if folder.holds {
             continue;
         }
-        if parent.parent.is_some() && !parent.holds {
+        let seen = |seen: Seen| match folder.look {
+            Some(look) => seen.with(folder.path.clone(), look),
+            None => seen,
+        };
+        if let Some(outermost) = taken_by[parent] {
             within += 1;
+            taken_by[index] = Some(outermost);
+            let (_, _, kept) = &mut taken[outermost];
+            *kept = seen(std::mem::take(kept));
         } else if let Some(file) = folder.file {
-            taken.push((folder.path.as_path(), file));
+            taken_by[index] = Some(taken.len());
+            taken.push((folder.path.as_path(), file, seen(Seen::new())));
         }
     }
-    taken.sort_unstable_by_key(|(path, _)| *path);
+    taken.sort_unstable_by(|a, b| a.0.cmp(b.0));
     anyhow::ensure!(
         !taken.is_empty(),
         words!(
@@ -189,11 +213,12 @@ pub(crate) fn plan(
         ));
     }
     let steps: Vec<Box<dyn Operation>> = taken
-        .iter()
-        .map(|(path, file)| {
-            Box::new(Trash {
-                entry: EntryRef::new(*file, path.to_path_buf()).with_only_name(true),
-            }) as Box<dyn Operation>
+        .into_iter()
+        .map(|(path, file, seen)| {
+            let trash = Trash {
+                entry: EntryRef::new(file, path.to_path_buf()).with_only_name(true),
+            };
+            Box::new(AsSeen::new(trash, seen)) as Box<dyn Operation>
         })
         .collect();
     let plan = Plan::with_steps(title(steps.len()), steps);
