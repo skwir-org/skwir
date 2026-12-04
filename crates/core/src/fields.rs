@@ -73,6 +73,22 @@ pub fn text_of<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> Option<Valu
     .then(|| Value::Text(text.into()))
 }
 
+/// What a reader answers, as its error, for a file it read and found not
+/// of its kind (a `.pdb` that is a protein's structure, not a Palm book):
+/// the key's fallback provider answers instead ([`FieldProvider::fallback`],
+/// a text file's bytes), as if the reader had not taken the file. Never
+/// kept as the reader's answer.
+#[derive(Debug)]
+pub struct NotMine;
+
+impl std::fmt::Display for NotMine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not a file of this reader's kind")
+    }
+}
+
+impl std::error::Error for NotMine {}
+
 /// Answers remembered in memory; beyond, the cache on disk answers.
 const REMEMBERED: usize = 100_000;
 /// What the answers kept on disk may take.
@@ -597,6 +613,8 @@ impl Fields {
                 None => asked.push((stamp, provider, vec![i])),
             }
         }
+        // Keys whose reader found the file not of its kind (`NotMine`).
+        let mut declined = Vec::new();
         for (stamp, provider, at) in asked {
             let read: Vec<&str> = at.iter().map(|&i| keys[i]).collect();
             let values = match held {
@@ -611,6 +629,10 @@ impl Fields {
                 let key = keys[i];
                 let value = match value {
                     Ok(value) => value,
+                    Err(error) if error.is::<NotMine>() => {
+                        declined.push(i);
+                        continue;
+                    }
                     Err(error) => {
                         tracing::debug!(%error, key, "field not read");
                         continue;
@@ -618,6 +640,38 @@ impl Fields {
                 };
                 self.keep(stamp, key, identity, &content, value.clone());
                 answers[i] = Some(value);
+            }
+        }
+        // Each answered by its fallback, as where no reader takes the file;
+        // where there is none, the file says nothing of it.
+        for i in declined {
+            let key = keys[i];
+            let fallback = self
+                .providers
+                .read()
+                .iter()
+                .find(|(_, p)| p.keys().contains(&key) && p.fallback(key) && p.accepts(key, name))
+                .map(|(_, p)| (self.revision(), Arc::clone(p)));
+            let Some((generation, provider)) = fallback else {
+                answers[i] = Some(None);
+                continue;
+            };
+            let stamp = (generation, provider.id(), provider.version());
+            let value = match held {
+                Some(held) => provider.read_held(&[key], held, cancel),
+                None => provider.read_keys(&[key], path, cancel),
+            }
+            .pop()
+            .unwrap_or(Ok(None));
+            if cancel.is_cancelled() {
+                return answers;
+            }
+            match value {
+                Ok(value) => {
+                    self.keep(stamp, key, identity, &content, value.clone());
+                    answers[i] = Some(value);
+                }
+                Err(error) => tracing::debug!(%error, key, "field not read"),
             }
         }
         answers
@@ -1385,6 +1439,68 @@ mod tests {
             Some(Value::Text("bytes: bytes".into()))
         );
         assert!(!fields.read_by_reader(TEXT, doc.file_name().unwrap()));
+    }
+
+    /// A reader of `.pdb` names that reads only what starts `PALM`, and
+    /// declines anything else (`NotMine`).
+    struct Palm;
+
+    impl FieldProvider for Palm {
+        fn id(&self) -> &'static str {
+            "palm"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[crate::entry::keys::TEXT]
+        }
+        fn accepts(&self, _: &str, name: &OsStr) -> bool {
+            name.to_string_lossy().ends_with(".pdb")
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            let bytes = std::fs::read(path)?;
+            anyhow::ensure!(bytes.starts_with(b"PALM"), NotMine);
+            Ok(text_of(["a Palm book"]))
+        }
+    }
+
+    /// A reader that finds a file is not of its kind leaves it to the
+    /// fallback, read from the path or from what was held: a protein's
+    /// `.pdb` is still its bytes' text beside a Palm book's.
+    #[test]
+    fn a_file_a_reader_declines_is_the_fallback_s() {
+        use crate::entry::keys::TEXT;
+        let tmp = tempfile::tempdir().unwrap();
+        let protein = tmp.path().join("l'été protein.pdb");
+        std::fs::write(&protein, "HEADER    SYNTHETIC PROTEIN").unwrap();
+        let book = tmp.path().join("book.pdb");
+        std::fs::write(&book, "PALM book").unwrap();
+        let fields = Fields::default();
+        let cancel = CancelToken::new();
+        let (fallback, _, from_held) = text("bytes", "", true);
+        fields.register("index", fallback);
+        fields.register("books", Arc::new(Palm));
+        assert_eq!(
+            fields.get(TEXT, &book, &cancel),
+            Some(Value::Text("a Palm book".into()))
+        );
+        assert_eq!(
+            fields.get(TEXT, &protein, &cancel),
+            Some(Value::Text("bytes: HEADER    SYNTHETIC PROTEIN".into()))
+        );
+        let held = Arc::new(Held::open(&protein, crate::preview::WHOLE).unwrap());
+        let identity = identity_of(&protein).unwrap();
+        assert_eq!(
+            fields.answer_all_held(&[TEXT], &held, identity, &cancel),
+            [Some(Some(Value::Text(
+                "bytes: HEADER    SYNTHETIC PROTEIN".into()
+            )))]
+        );
+        assert!(from_held.load(Ordering::SeqCst) <= 1);
+        // No fallback: the file declined says nothing.
+        fields.unregister_owner("index");
+        assert_eq!(
+            fields.answer_all(&[TEXT], &protein, None, &cancel),
+            [Some(None)]
+        );
     }
 
     #[test]

@@ -163,12 +163,6 @@ static PALM: Types = Types::new(&[
     "application/x-ms-pdb",
     "chemical/x-pdb",
 ]);
-/// Of them, those a name types a Palm database as when no other kind of
-/// file shares the name (`.prc`, `.pdc`): the text field, which is asked
-/// by name alone, takes these, and reads their bytes for whether they are
-/// books. A `.pdb` is typed as the protein's or Windows' first, whose
-/// text is another reader's.
-static PALM_NAMED: Types = Types::new(&["application/vnd.palm", "application/x-aportisdoc"]);
 
 /// The format of a book, by its type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,10 +256,10 @@ impl ThumbnailProvider for Cover {
 
 /// A book's text (`keys::TEXT`, ADR-091): its chapters as the built-in
 /// engine reads them, a part each, whichever engine shows the book (the
-/// text `MuPDF` lays out is the same). A Palm database named as one alone
-/// (`PALM_NAMED`: `.prc`, `.pdc`) is read for whether its bytes say it is
-/// a book; a `.pdb`, whose name a protein's structure shares, is not
-/// answered here.
+/// text `MuPDF` lays out is the same). A file named as a Palm database may
+/// be (`PALM`: `.pdb`, `.prc`, `.pdc`) is read for whether its bytes say
+/// it is a book, and declined where they do not (`fields::NotMine`): a
+/// protein's `.pdb`, which is text, is then read as its bytes are.
 struct Text;
 impl skwir_core::fields::FieldProvider for Text {
     fn id(&self) -> &'static str {
@@ -278,7 +272,7 @@ impl skwir_core::fields::FieldProvider for Text {
         key == skwir_core::entry::keys::TEXT
             && (Format::named(Path::new(name), None).is_some()
                 || skwir_platform::mime::by_name(name)
-                    .is_some_and(|mime| PALM_NAMED.contains(mime.as_str())))
+                    .is_some_and(|mime| PALM.contains(mime.as_str())))
     }
     fn read(
         &self,
@@ -317,6 +311,14 @@ impl skwir_core::fields::FieldProvider for Text {
 /// The text of the book `held`: `None` for a file that is no book.
 fn text(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<skwir_core::Value>> {
     let Some(format) = Format::of(held.path(), None, || Some(Arc::clone(held))) else {
+        // Named as a Palm database and none of its books: another
+        // reader's (a protein's structure, a program database).
+        let palm = held
+            .path()
+            .file_name()
+            .and_then(skwir_platform::mime::by_name)
+            .is_some_and(|mime| PALM.contains(mime.as_str()));
+        anyhow::ensure!(!palm, skwir_core::fields::NotMine);
         return Ok(None);
     };
     match format {
@@ -760,11 +762,25 @@ mod tests {
         let pdc = tmp.path().join("l’été text.pdc");
         std::fs::copy(fixture("synthetic.pdb"), &pdc).unwrap();
         assert!(text_field(&pdc).unwrap().contains("plain PalmDOC text"));
+        let pdb = tmp.path().join("l’été text.pdb");
+        std::fs::copy(fixture("synthetic.pdb"), &pdb).unwrap();
+        assert!(text_field(&pdb).unwrap().contains("plain PalmDOC text"));
+        // Named as one, a Palm database that is no book, or a protein's
+        // structure, is declined: another reader's.
         let application = tmp.path().join("Synthetic application.prc");
         let mut bytes = std::fs::read(&pdc).unwrap();
         bytes[60..68].copy_from_slice(b"applSKWR");
         std::fs::write(&application, &bytes).unwrap();
-        assert_eq!(text_field(&application), None);
+        let protein = tmp.path().join("Synthetic protein.pdb");
+        std::fs::write(&protein, "HEADER    SYNTHETIC PROTEIN\nATOM      1  N\n").unwrap();
+        for other in [&application, &protein] {
+            use skwir_core::{entry::keys::TEXT, fields::FieldProvider};
+            let error = Text.read(TEXT, other, &CancelToken::new()).unwrap_err();
+            assert!(
+                error.is::<skwir_core::fields::NotMine>(),
+                "{other:?}: {error}"
+            );
+        }
 
         let empty = tmp.path().join("Synthetic “empty” book.fb2");
         std::fs::write(
@@ -775,9 +791,36 @@ mod tests {
         assert_eq!(text_field(&empty), None);
     }
 
+    /// A text file's bytes, the fallback of the text field (the index
+    /// plugin's, which a plugin's test cannot depend on).
+    struct Bytes;
+    impl skwir_core::fields::FieldProvider for Bytes {
+        fn id(&self) -> &'static str {
+            "bytes"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[skwir_core::entry::keys::TEXT]
+        }
+        fn accepts(&self, _: &str, _: &std::ffi::OsStr) -> bool {
+            true
+        }
+        fn fallback(&self, _: &str) -> bool {
+            true
+        }
+        fn read(
+            &self,
+            _: &str,
+            path: &Path,
+            _: &CancelToken,
+        ) -> anyhow::Result<Option<skwir_core::Value>> {
+            let text = std::fs::read_to_string(path)?;
+            Ok(skwir_core::fields::text_of([format!("bytes: {text}")]))
+        }
+    }
+
     /// The plugin answers the text field for books, by their type, and
-    /// withdraws it when turned off; a Palm database, a book only by its
-    /// bytes, is left to others.
+    /// withdraws it when turned off; a file named as a Palm database is a
+    /// book by its bytes, else left to the bytes' reader.
     #[test]
     fn the_text_field_is_the_plugin_s_while_it_is_on() {
         use skwir_core::entry::keys::TEXT;
@@ -796,10 +839,11 @@ mod tests {
             "a.azw3",
             "a.prc",
             "a.pdc",
+            "a.pdb",
         ] {
             assert!(app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
         }
-        for name in ["a.pdb", "a.txt", "a.zip"] {
+        for name in ["a.txt", "a.zip"] {
             assert!(!app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
         }
         let text = app
@@ -807,6 +851,24 @@ mod tests {
             .get(TEXT, &fixture("synthetic.fb2"), &CancelToken::new())
             .unwrap();
         assert!(text.as_str().unwrap().contains("The needle is here"));
+        // A `.pdb` that is a Palm book is this plugin's text; one that is a
+        // protein's structure is declined, and the bytes' reader answers.
+        app.fields.register("test", Arc::new(Bytes));
+        let book = tmp.path().join("Synthetic book.pdb");
+        std::fs::copy(fixture("synthetic.pdb"), &book).unwrap();
+        let protein = tmp.path().join("Synthetic protein.pdb");
+        std::fs::write(&protein, "HEADER    SYNTHETIC PROTEIN").unwrap();
+        let cancel = CancelToken::new();
+        let read = |path: &Path| {
+            app.fields
+                .get(TEXT, path, &cancel)
+                .map(|text| text.as_str().unwrap().to_owned())
+        };
+        assert!(read(&book).unwrap().contains("plain PalmDOC text"));
+        assert_eq!(
+            read(&protein).as_deref(),
+            Some("bytes: HEADER    SYNTHETIC PROTEIN")
+        );
         app.unregister_owner(ID);
         assert!(!app.fields.ids().contains(&"books-text"));
         assert!(!app.fields.read_by_reader(TEXT, OsStr::new("a.epub")));
