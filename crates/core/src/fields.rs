@@ -122,6 +122,13 @@ pub trait FieldProvider: Send + Sync {
     fn fallback(&self, _key: &str) -> bool {
         false
     }
+    /// Whether its answers of `key` are kept once read (in memory, and in
+    /// the cache on disk): an answer read again as cheaply as from the
+    /// cache (a text file's text, its own bytes) is not, so it never takes
+    /// the room of one that is costly to read (a document's text).
+    fn keeps(&self, _key: &str) -> bool {
+        true
+    }
     /// What the file at `path` says of `key`, read now, on a worker.
     /// `Ok(None)` when it says nothing. An error is retryable, never kept
     /// as evidence that the file has no value (a disabled helper may fail).
@@ -504,6 +511,10 @@ impl Fields {
         content: &Path,
         value: Option<Value>,
     ) {
+        // Read again as cheaply as kept: nothing kept.
+        if !self.keeps(stamp.1, key) {
+            return;
+        }
         // A removed provider's completion is only for its original
         // caller. Never start persisting it after its withdrawal.
         if stamp.0 == self.revision()
@@ -612,7 +623,24 @@ impl Fields {
         answers
     }
 
+    /// Whether the provider `id` keeps its answers of `key`
+    /// ([`FieldProvider::keeps`]).
+    fn keeps(&self, id: &str, key: &str) -> bool {
+        self.providers
+            .read()
+            .iter()
+            .find(|(_, p)| p.id() == id)
+            .is_none_or(|(_, p)| p.keeps(key))
+    }
+
+    /// Remember an answer in memory, where the disk does not keep it apart:
+    /// a key with a room of its own (a document's text, up to
+    /// [`TEXT_MAX`] each) is answered from the cache on disk alone, so what
+    /// a harvest or a search read never stays in the program's memory.
     fn remember(&self, key: MemoryKey, value: Option<Value>) {
+        if self.cache.is_some() && self.rooms.read().contains_key(&key.1) {
+            return;
+        }
         let mut remembered = self.remembered.lock();
         if key.0.0 != self.revision() {
             return;
@@ -1257,6 +1285,7 @@ mod tests {
         id: &'static str,
         takes: &'static str,
         fallback: bool,
+        keeps: bool,
         from_path: Arc<AtomicUsize>,
         from_held: Arc<AtomicUsize>,
     }
@@ -1273,6 +1302,9 @@ mod tests {
         }
         fn fallback(&self, _: &str) -> bool {
             self.fallback
+        }
+        fn keeps(&self, _: &str) -> bool {
+            self.keeps
         }
         fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
             self.from_path.fetch_add(1, Ordering::SeqCst);
@@ -1314,6 +1346,7 @@ mod tests {
             id,
             takes,
             fallback,
+            keeps: true,
             from_path: Arc::clone(&from_path),
             from_held: Arc::clone(&from_held),
         });
@@ -1378,6 +1411,8 @@ mod tests {
         );
         assert_eq!(from_held.load(Ordering::SeqCst), 1);
         assert_eq!(from_path.load(Ordering::SeqCst), 0);
+        // A text is kept on disk alone, never in memory.
+        assert!(fields.remembered.lock().is_empty());
         // Asked again by path, it is the answer kept: nothing is read.
         assert_eq!(
             fields.get(TEXT, &doc, &cancel),
@@ -1393,6 +1428,40 @@ mod tests {
         );
         assert_eq!(from_path.load(Ordering::SeqCst), 0);
         assert!(cache.namespace("fields").folder("room-text").is_dir());
+    }
+
+    #[test]
+    fn an_answer_read_as_cheaply_as_kept_is_never_kept() {
+        use crate::entry::keys::TEXT;
+        let tmp = tempfile::tempdir().unwrap();
+        let plain = tmp.path().join("l'été, notes.txt");
+        std::fs::write(&plain, "words").unwrap();
+        let cache = crate::cache::Cache::new(tmp.path().join("cache"));
+        let fields = Fields::new(cache.namespace("fields"));
+        let from_path = Arc::new(AtomicUsize::new(0));
+        fields.register(
+            "index",
+            Arc::new(Text {
+                id: "bytes",
+                takes: "",
+                fallback: true,
+                keeps: false,
+                from_path: Arc::clone(&from_path),
+                from_held: Arc::default(),
+            }),
+        );
+        let cancel = CancelToken::new();
+        for _ in 0..2 {
+            assert_eq!(
+                fields.get(TEXT, &plain, &cancel),
+                Some(Value::Text("bytes: words".into()))
+            );
+        }
+        // Read each time, kept neither in memory nor on disk.
+        assert_eq!(from_path.load(Ordering::SeqCst), 2);
+        assert!(fields.remembered.lock().is_empty());
+        let room = cache.namespace("fields").folder("room-text");
+        assert!(std::fs::read_dir(&room).map_or(true, |mut d| d.next().is_none()));
     }
 
     #[test]

@@ -148,6 +148,13 @@ impl FieldProvider for Bytes {
         key == keys::TEXT
     }
 
+    /// A text file's text is its own bytes, read again as cheaply as from
+    /// the cache: never kept there, where a document's text, costly to
+    /// read, has the room. Its hash is.
+    fn keeps(&self, key: &str) -> bool {
+        key != keys::TEXT
+    }
+
     fn read(&self, key: &str, path: &Path, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
         self.read_keys(&[key], path, cancel)
             .pop()
