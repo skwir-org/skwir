@@ -220,6 +220,9 @@ fn duplicates_keep_the_oldest_copy_and_trash_the_others_hard_links_one_file() {
     expected.sort();
     assert_eq!(got, expected);
     assert_eq!(plan.title.english(), "move 5 duplicate copies to the trash");
+    // Some left out in the review: titled for what is kept.
+    let kept = plan.clone().keeping(&[true, false, true, false, false]);
+    assert_eq!(kept.title.english(), "move 2 duplicate copies to the trash");
     // Each says, sure, which copy it is the same as.
     let said = marks(&plan);
     assert!(
@@ -405,6 +408,8 @@ fn empty_folders_take_the_outermost_and_keep_what_holds_anything() {
         under(&root, &["a", "it's “empty” café", "keep2/sub", "nested/y"])
     );
     assert_eq!(plan.title.english(), "move 4 empty folders to the trash");
+    let kept = plan.clone().keeping(&[true, false, false, false]);
+    assert_eq!(kept.title.english(), "move 1 empty folder to the trash");
     assert_eq!(
         marks(&plan)
             .into_iter()
@@ -539,6 +544,8 @@ fn stale_downloads_take_what_lay_there_untouched_longer_than_asked() {
         )
     );
     assert_eq!(plan.title.english(), "move 3 old downloads to the trash");
+    let kept = plan.clone().keeping(&[false, true, true]);
+    assert_eq!(kept.title.english(), "move 2 old downloads to the trash");
     // Untouched 120 days of the 180 that make it sure, opened or not.
     for (reason, sure) in marks(&plan) {
         assert_eq!(reason, "Untouched for 120 days");

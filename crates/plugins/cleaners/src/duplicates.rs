@@ -421,7 +421,8 @@ pub(crate) fn plan_of(
             note = "Said in the review of a plan putting duplicate files in the trash: files of no size are never taken as copies of one another."
         ));
     }
-    let plan = Plan::with_steps(title(steps.len()), steps);
+    // Titled again for the steps left out: the History counts what applied.
+    let plan = Plan::with_steps(title(steps.len()), steps).titled_by(title);
     Ok(match crate::note_of(sentences) {
         Some(note) => plan.with_note(note),
         None => plan,
