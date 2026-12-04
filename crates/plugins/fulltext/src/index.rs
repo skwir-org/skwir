@@ -188,7 +188,6 @@ enum Op {
     Kill(Vec<Seen>),
     /// Documents moved, each to its path now.
     Move(Vec<(Seen, Arc<[u8]>)>),
-    Clear,
 }
 
 /// What an index was told since its list was last written, taken out of
@@ -391,7 +390,9 @@ impl Index {
     }
 
     /// Forget every document; the next [`Index::flush`] writes an empty
-    /// list and removes every segment: to build it again.
+    /// list and removes every segment: to build it again. Never kept to
+    /// be done again ([`Index::reopen_if_changed`], [`Index::take_unwritten`]):
+    /// what its caller does not write at once, opening it again undoes.
     pub fn clear(&mut self) {
         self.dropped
             .extend(self.segments.values().map(|l| l.seg.file.clone()));
@@ -402,8 +403,9 @@ impl Index {
         self.changed = true;
         self.opened = None;
         self.damaged.store(false, Ordering::Relaxed);
+        // Never done again on what another Skwir wrote since: a clear is
+        // written at once by its caller, or not at all.
         self.since_saved.clear();
-        self.since_saved.push(Op::Clear);
     }
 
     /// Whether the list on disk is not the one it last read or wrote:
@@ -478,7 +480,6 @@ impl Index {
                         self.since_saved.push(Op::Move(done));
                     }
                 }
-                Op::Clear => self.clear(),
             }
         }
     }

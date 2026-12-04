@@ -903,6 +903,24 @@ fn what_was_told_is_given_back_when_opened_again() {
     assert_eq!(index.len(), 3);
 }
 
+/// A clear not written is never done again on what another Skwir wrote
+/// since: opened again, the index holds what the other wrote.
+#[test]
+fn a_clear_is_never_done_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Index::open(dir.path());
+    a.add(doc(&file(1), b"1:1", b"alpha"));
+    a.flush().unwrap();
+    let mut b = Index::open(dir.path());
+    a.clear();
+    b.add(doc(&file(2), b"1:2", b"beta"));
+    b.flush().unwrap();
+    assert!(a.reopen_if_changed());
+    assert_eq!(a.len(), 2);
+    a.clear();
+    assert!(a.take_unwritten().is_empty());
+}
+
 #[test]
 fn a_cancelled_search_names_every_file() {
     let (dir, _) = written();

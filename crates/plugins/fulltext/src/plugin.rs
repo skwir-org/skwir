@@ -608,8 +608,16 @@ impl Indexer for Contents {
         }
         let holds = self.indexes.holds(root);
         if !holds && let Some(index) = self.indexes.existing(root) {
-            // Read again from nothing: what it has is let go of.
-            index.write().clear();
+            // Read again from nothing, and written so at once, under the
+            // user's lock the run holds: an index emptied in memory alone
+            // (a run cancelled before its first checkpoint) would be
+            // emptied again on what another Skwir wrote since.
+            let mut index = index.write();
+            self.indexes.mark(root, false);
+            index.clear();
+            if let Err(error) = index.flush() {
+                tracing::debug!(%error, "an index of contents not emptied");
+            }
         }
         holds
     }
@@ -1008,6 +1016,36 @@ mod tests {
                 .roots_meeting(&tmp.path().join("elsewhere"))
                 .is_empty()
         );
+    }
+
+    /// A run that finds the index not holding what it read empties it,
+    /// written at once; cancelled before its first checkpoint, then run
+    /// again after another Skwir built the index whole, it keeps what the
+    /// other built.
+    #[test]
+    fn a_run_cancelled_after_emptying_keeps_what_another_built() {
+        let (tmp, a, root) = indexes();
+        let b = second(tmp.path());
+        let contents = |indexes: &Arc<Indexes>| Contents {
+            indexes: Arc::clone(indexes),
+            fields: Arc::new(Fields::new(
+                skwir_core::cache::Cache::new(tmp.path().join("fields")).namespace("fields"),
+            )),
+        };
+        // Here: a run finds it unmarked, empties it, is cancelled.
+        fill(&a.of(&root).unwrap(), 0, 1);
+        assert!(!contents(&a).holds(&root));
+        assert_eq!(a.of(&root).unwrap().read().len(), 0);
+        // There: built whole, marked.
+        assert!(!contents(&b).holds(&root));
+        fill(&b.of(&root).unwrap(), 0, 2);
+        b.ended(&root);
+        // Here again: its next run holds what the other built.
+        assert!(contents(&a).holds(&root));
+        assert_eq!(a.of(&root).unwrap().read().len(), 20);
+        a.ended(&root);
+        assert!(a.holds(&root));
+        assert_eq!(Index::open(&a.folder_of(&root).unwrap()).len(), 20);
     }
 
     /// The room left counts every root's index on disk, open or not.
