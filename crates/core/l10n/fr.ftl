@@ -2535,6 +2535,15 @@ settings_close_split_other = Autre
 settings_close_split_right = Droit
 
 # draft
+settings_delete_asks = Demander avant de supprimer définitivement
+
+# draft
+settings_delete_asks_description = Supprimer définitivement, Suppr dans la Corbeille et Vider la corbeille demandent d’abord, en listant ce qu’ils suppriment.
+
+# draft
+settings_delete_asks_description_more = Désactivez cette option pour supprimer aussitôt : ce qui est supprimé définitivement ne peut pas être annulé. Suppr dans un dossier réseau, qui ne garde pas de corbeille, demande dans tous les cas.
+
+# draft
 settings_drop_asks = Demander que faire des fichiers déposés
 
 # draft
@@ -2778,6 +2787,9 @@ settings_section_commands = Commandes
 
 # draft
 settings_section_contents_index = Index des contenus
+
+# draft
+settings_section_deleting = Suppression
 
 # draft
 settings_section_documents = Documents

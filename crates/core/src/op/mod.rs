@@ -1314,6 +1314,13 @@ pub struct Plan {
     /// duplicates a cleaner found, ADR-095) is the user's to look over,
     /// where a gesture's own plan applies at once.
     pub asks_review: bool,
+    /// Asked as a deletion for good (Delete Permanently, Delete in the
+    /// trash, Empty Trash): the window's question before it, which every
+    /// plan Undo cannot take back asks, may be turned off
+    /// (`core.delete_asks`). A plan that deletes for good in place of the
+    /// trash (a network folder's) is not one: it asks whatever the
+    /// setting, since its user asked for the trash.
+    pub asked_for_good: bool,
 }
 
 /// A folder as a title names it (ADR-135): by its name, "/" by itself.
@@ -1504,6 +1511,7 @@ impl Plan {
             items: None,
             undoes: None,
             asks_review: false,
+            asked_for_good: false,
         }
     }
 
@@ -1512,6 +1520,14 @@ impl Plan {
     #[must_use]
     pub fn asking_review(mut self) -> Self {
         self.asks_review = true;
+        self
+    }
+
+    /// The same plan, asked as a deletion for good
+    /// ([`Plan::asked_for_good`]).
+    #[must_use]
+    pub fn for_good(mut self) -> Self {
+        self.asked_for_good = true;
         self
     }
 

@@ -7935,7 +7935,7 @@ settings_intro_exclusions = Les fichiers et dossiers que Skwir laisse de côté�
 settings_intro_exclusions_no_index = Les fichiers et dossiers que Skwir laisse de côté : dans les recherches, le décompte des étiquettes et la chronologie, sous le dossier où ils cherchent, et dans ce que voient les agents, les modules externes à Skwir et les modèles d’IA. Les exclusions de Skwir sont rangées par catégories, chacune avec son interrupteur ; cochez ou décochez chacune, ou ajoutez les vôtres.
 
 # draft
-settings_intro_general = La langue que parle Skwir, ce qu’il fait au démarrage et des dossiers qu’ouvrent d’autres programmes, des onglets, de la vue divisée et de l’adresse, de ce que vous glissez-déposez, et pendant qu’une opération s’exécute. Les modifications s’appliquent dès que vous les faites.
+settings_intro_general = La langue que parle Skwir, ce qu’il fait au démarrage et des dossiers qu’ouvrent d’autres programmes, des onglets, de la vue divisée et de l’adresse, de ce que vous glissez-déposez ou supprimez, et pendant qu’une opération s’exécute. Les modifications s’appliquent dès que vous les faites.
 
 # draft
 settings_intro_index_contents = Ce qui rend les recherches rapides : un index des noms, qui indique quels fichiers portent un nom donné, et un index des contenus, qui indique quels fichiers contiennent un mot, chacun là où il prouve qu’il est à jour. Là où aucun index ne répond, une recherche parcourt chaque dossier.

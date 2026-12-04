@@ -27560,3 +27560,43 @@ reopened it. Since the reader was built (2026-09-22).
   skwir-platform and the djvu, books and print plugins (1949 passed, 22
   skipped), in a memory-capped scope. Not tried in a window;
   release-check and check-cross not run.
+
+## 2026-12-04: the question before deleting for good may be turned off
+
+Asked by the user: a switch to delete permanently without the question.
+ADR-034 amended.
+
+- **`core.delete_asks`** ("Ask before deleting permanently", on by
+  default, folded under General's new Deleting section). Off, a plan
+  asked as a deletion for good applies at once: Delete Permanently
+  (Shift+Delete), Delete in the trash, Empty Trash.
+- **Only what was asked for good** (`Plan::asked_for_good`, set by
+  `Plan::for_good` in core's `delete` and the trash's `trash.empty`;
+  `shell::asks_first`). Move to Trash in a network folder, which core's
+  `trash` makes a deletion for good (no trash there, ADR-077), is not
+  marked and asks whatever the setting.
+- General's intro names deleting; the four new messages and the intro
+  drafted in French, Italian, Brazilian and European Portuguese and
+  Simplified Chinese (each `# draft`), so every language stays at 100 %.
+- **Checked**: new tests `only_a_deletion_asked_so_is_for_good` (core:
+  in a pretended sshfs mount, `trash` deletes for good unmarked, `delete`
+  marked), `deleting_for_good_asks_first_unless_turned_off` (ui, through
+  the `delete` and `trash` commands, a name with an apostrophe and
+  accents), the trash plugin's Empty Trash test asserts the mark;
+  `a_page_shows_its_settings_by_subject_as_declared` lists the new
+  section. `tools/words/extract.py --check`, rustfmt, clippy
+  (`-D warnings`) on core, ui, the trash and ops-basic plugins and the
+  binary, and the tests of what changed (core's words, ui's settings,
+  settings view and deleting, the trash plugin, the binary's settings
+  and plans as asked: 96 run, the section list failing until it named
+  Deleting, then ui's 34 run again, all passing), in a memory-capped
+  scope. A debug
+  build's window on Xvfb, in French: with the switch off, Shift+Delete
+  deleted a file at once (the toast said it, without Undo); with the
+  file's setting turned on while the window ran, the question showed
+  and Escape kept the file; the search found the switch under Général ›
+  Suppression, and turned off there it wrote `delete_asks = false` and
+  the next Shift+Delete asked nothing.
+- **Left**: not tried in a window: a network folder's Delete with the
+  switch off (covered by the core test only), Empty Trash and Delete in
+  the trash. Release-check and check-cross not run.

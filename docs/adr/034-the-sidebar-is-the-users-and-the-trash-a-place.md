@@ -1,7 +1,7 @@
 # ADR-034: The sidebar's places are the user's to arrange, and the trash is one
 
 Status: accepted, 2026-10-04. Built. Amends ADR-032 (verbs) for the
-trash. Amended 2026-10-04 and 2026-10-05 (see Amendments).
+trash. Amended 2026-10-04, 2026-10-05 and 2026-12-04 (see Amendments).
 
 ## Context
 
@@ -81,7 +81,8 @@ takes the keyboard from the files.
 - Deleting for good is the one step Undo cannot reverse
   (`Operation::undoable`); a plan with one asks first, whatever the
   gesture (`Shell::apply_user_plan`: Shift+Delete, Delete in the trash,
-  Empty Trash).
+  Empty Trash). *Amended 2026-12-04:* unless the user turns the question
+  off for what was asked for good (see Amendments).
 
 ## Consequences
 
@@ -177,3 +178,26 @@ sort.
 (`Registry::set_place_titles`): the query plugin names a search's folder
 as the sidebar does (`place_name`), in its pill ("In Papers") and title
 ("report in Papers").
+
+### 2026-12-04: the question before deleting for good may be turned off
+
+Asked by the user. Other file managers let the question be turned off
+(Dolphin's Confirmations page; Windows' Recycle Bin, for what goes to
+it), while GNOME's Files took its switch away in 2021, holding that
+what cannot be undone always asks.
+
+- **A switch, on by default** (`core.delete_asks`, "Ask before deleting
+  permanently", General › Deleting, folded). Off, a deletion the user
+  asked for good applies at once: Delete Permanently (Shift+Delete),
+  Delete in the trash, Empty Trash. It stays in the History, whose Undo
+  says it cannot be undone, as before.
+- **Only what was asked for good** (`Plan::asked_for_good`, set by
+  `Plan::for_good` in core's `delete` and the trash's `trash.empty`). A
+  plan that deletes for good in place of what was asked (core's `trash`
+  in a network folder, which keeps no trash, ADR-077) never says so and
+  asks whatever the setting: turning the question off never turns
+  Delete into a loss unasked (a 2023 report to KDE: with Dolphin's
+  question off, a file its trash could not take was deleted silently).
+- **The window's question alone** (`shell::asks_first`): what agents
+  propose and what plugins find over many files is reviewed as before
+  (ADR-000, 6), and `skwir cmd --apply` applies as it did.

@@ -1112,7 +1112,10 @@ fn register_commands(app: &App, trashes: &Trashes) {
                         note = "An action's title: deleting for good what the trash holds. Begins in lower case: said inside other words too."
                     ),
                     steps,
-                );
+                )
+                // Asked for good: its question may be turned off
+                // (`core.delete_asks`).
+                .for_good();
                 // What stays on the disk (names of its files elsewhere),
                 // said where the items are read whole: while a listing of
                 // the trash shows them, as when its button is pressed.

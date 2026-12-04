@@ -2064,7 +2064,9 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   shown) that the asker left out, as they are when it opens: Rename
   renames the file it was opened for, whatever is selected by the
   answer.
-- **A question before deleting lists what goes** (`deleting.rs`): each
+- **A question before deleting lists what goes** (`deleting.rs`), unless
+  the user turned it off for what was asked for good (`core.delete_asks`,
+  `shell::asks_first`; [operations.md](operations.md)): each
   item as the user knows it (an item of a trash by its own name, from
   where it came, read from its record), what it is, what it weighs or a
   folder holds, and whether companion files go with it: a mark after its

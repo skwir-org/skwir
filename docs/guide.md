@@ -474,7 +474,9 @@ configuration names is run, and nothing is written to it.
   kind, day, size or tags.
 - **Delete** moves to the Trash. `Shift+Delete` deletes for good after
   asking, since it cannot be undone (and says what stays on disk when a
-  file has other names).
+  file has other names). Settings › General › Deleting turns the question
+  off, for `Shift+Delete`, `Delete` in the Trash and Empty Trash; `Delete`
+  in a network folder, which keeps no trash, still asks.
 - **Undo and Redo:** `Ctrl+Z`, `Ctrl+Shift+Z` (or `Ctrl+Y`), for every
   change Skwir made, in order. The history lasts while Skwir runs.
   The arrow beside Undo in the footer (or a right click on Undo,

@@ -47,7 +47,7 @@ them by topic.
 | [031](031-pictures-by-imagemagick-thumbnailers-isolated.md) | ImageMagick pictures; thumbnailers isolated | built |
 | [032](032-a-tag-is-a-place.md) | A tag is a place | built |
 | [033](033-idle-memory-own-share.md) | The idle budget counts Skwir's own share | built (`just idle-pss`) |
-| [034](034-the-sidebar-is-the-users-and-the-trash-a-place.md) | The sidebar is the user's; the trash is a place | built |
+| [034](034-the-sidebar-is-the-users-and-the-trash-a-place.md) | The sidebar is the user's; the trash is a place; amended 2026-12-04: the question before deleting for good may be turned off | built |
 | [035](035-phase-5-built-on-linux.md) | Phase 5 built on Linux, run on its systems later | in force |
 | [036](036-identity-on-windows.md) | A file's identity on Windows | under Wine only; point 1 revised by 049 |
 | [037](037-the-type-database-off-linux.md) | Each system's types first, shared-mime-info behind | Linux and Wine; macOS compiled only |

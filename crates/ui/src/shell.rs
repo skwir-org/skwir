@@ -3889,7 +3889,8 @@ impl Shell {
     /// whole: the executor checks every step first, on its lane, and a
     /// conflict applies nothing and comes back as the toast's error. One
     /// that Undo could not take back (deleting permanently, from anywhere:
-    /// Shift+Delete, the trash's Delete, Empty Trash) asks first.
+    /// Shift+Delete, the trash's Delete, Empty Trash) asks first
+    /// ([`asks_first`]).
     pub fn apply_user_plan(&mut self, plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
         // What a plugin found to do over many files is looked over first.
         if plan.asks_review && !plan.is_empty() {
@@ -3897,7 +3898,12 @@ impl Shell {
             cx.notify();
             return;
         }
-        if !plan.undoable() && !plan.is_empty() {
+        let asks = self
+            .app
+            .settings
+            .get(skwir_core::settings::DELETE_ASKS)
+            .unwrap_or(true);
+        if asks_first(&plan, asks) {
             // What it deletes is listed under the question (`deleting.rs`).
             self.confirm_deleting(plan, window, cx);
             return;
@@ -5881,6 +5887,16 @@ pub fn lane_of<P: AsRef<std::path::Path>>(paths: impl IntoIterator<Item = P>) ->
     })
 }
 
+/// Whether the user's `plan` asks before it applies: one Undo cannot take
+/// back does, unless it was asked for good (Delete Permanently, Delete in
+/// the trash, Empty Trash) and the user turned the question off (`asks`,
+/// `core.delete_asks`). One that deletes for good in place of the trash
+/// (a network folder's Delete) asks whatever the setting: its user asked
+/// for the trash.
+pub(crate) fn asks_first(plan: &Plan, asks: bool) -> bool {
+    !plan.undoable() && !plan.is_empty() && (asks || !plan.asked_for_good)
+}
+
 /// How a window starts (`finishing::open_window`): the shape it takes, if
 /// any (its own, the window it was made from, the one used last), whether
 /// it is split as that was, and what its first frame is timed from.
@@ -6766,6 +6782,40 @@ fn renamed_said(unhid: Option<String>, left_out: &[String], filtered: bool) -> O
 #[cfg(test)]
 mod tests {
     use skwir_core::words::Words;
+
+    /// Deleting for good asks first unless the user asked for it so and
+    /// turned the question off (`core.delete_asks`). What deletes for good
+    /// in place of the trash (a network folder's Delete, whose plan core's
+    /// `trash` makes so) asks either way, and what Undo takes back never.
+    #[test]
+    fn deleting_for_good_asks_first_unless_turned_off() {
+        use super::asks_first;
+        use skwir_core::command::{Invocation, Outcome};
+        use skwir_core::op::{Delete, EntryRef, Operation};
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("it's été.txt");
+        std::fs::write(&file, "x").unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let plan = |name: &str| {
+            let args = serde_json::json!({ "entries": [file.to_string_lossy()] });
+            match app.dispatch(&Invocation::with_args(name, &args)) {
+                Ok(Outcome::Plan(plan)) => plan,
+                other => panic!("{name}: expected a plan, got {other:?}"),
+            }
+        };
+        let deleted = plan("delete");
+        assert!(asks_first(&deleted, true));
+        assert!(!asks_first(&deleted, false), "asked for good, not asked");
+        let trashed = plan("trash");
+        assert!(!asks_first(&trashed, true), "Undo takes it back");
+        let instead = skwir_core::Plan::with_steps(
+            Words::as_written("delete"),
+            vec![Box::new(Delete {
+                entry: EntryRef::from_path(&file).unwrap(),
+            }) as Box<dyn Operation>],
+        );
+        assert!(asks_first(&instead, false), "asked for the trash");
+    }
 
     /// What is asked from the Folders pane is carried out where it means
     /// something (ADR-154, 2 and 7): Open in New Tab and in New Window on

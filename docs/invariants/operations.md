@@ -139,8 +139,16 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`Plan::items`), which the toast counts.
 - A step Undo cannot reverse (`Operation::undoable`: deleting for good)
   makes its plan ask before any gesture applies it
-  (`Shell::apply_user_plan`), listing what it deletes
-  ([shell.md](shell.md), "Asking the user").
+  (`Shell::apply_user_plan`, `shell::asks_first`), listing what it
+  deletes ([shell.md](shell.md), "Asking the user"). The user may turn
+  the question off (`core.delete_asks`) for what was asked as a deletion
+  for good alone (`Plan::asked_for_good`, `Plan::for_good`: Delete
+  Permanently, the trash's Delete, Empty Trash). A plan that deletes for
+  good in place of what was asked (core's `trash` in a network folder,
+  which keeps no trash) never says so, and asks whatever the setting:
+  turning the question off never makes Delete lose a file for good
+  unasked. It is the window's question alone: what agents propose and
+  what plugins find over many files is reviewed whatever it says.
 - **Room.** A plan the user asked for as one action
   (`Executor::execute_whole`) compares what it will write
   (`Operation::writes`: copies, cross-filesystem moves, a multi-name file

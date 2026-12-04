@@ -6892,8 +6892,14 @@ mod builtin {
                     |_| delete_title(),
                     |e| Box::new(op::Delete { entry: e }),
                 )?;
+                // Asked for good: its question may be turned off
+                // (`core.delete_asks`), where `trash`'s deletions in a
+                // network folder always ask.
                 Ok(match (plan, kept.and_then(|k| k.words())) {
-                    (Outcome::Plan(plan), Some(note)) => Outcome::Plan(plan.with_note(note)),
+                    (Outcome::Plan(plan), Some(note)) => {
+                        Outcome::Plan(plan.with_note(note).for_good())
+                    }
+                    (Outcome::Plan(plan), None) => Outcome::Plan(plan.for_good()),
                     (plan, _) => plan,
                 })
             },
@@ -7601,6 +7607,36 @@ mod tests {
         let p = ws.pane(pane).unwrap();
         assert_eq!(p.location(), Some(&b));
         assert_eq!(p.filter(), Some("dunes été"));
+    }
+
+    /// Delete Permanently is asked for good, so its question may be turned
+    /// off (`core.delete_asks`); Move to Trash in a network folder, which
+    /// deletes for good since no trash is kept there (ADR-077), is not,
+    /// so it asks whatever the setting.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_deletion_asked_so_is_for_good() {
+        use crate::command::{Invocation, Outcome};
+        let tmp = tempfile::tempdir().unwrap();
+        let point = tmp.path().join("mount");
+        let far = point.join("l'été far.txt");
+        std::fs::create_dir_all(&point).unwrap();
+        std::fs::write(&far, "x").unwrap();
+        crate::fs::reach::pretend_remote(&point);
+        let app = super::App::new(super::AppConfig::ephemeral(tmp.path())).unwrap();
+        let plan = |name: &str| {
+            let args = serde_json::json!({ "entries": [far.to_string_lossy()] });
+            match app.dispatch(&Invocation::with_args(name, &args)) {
+                Ok(Outcome::Plan(plan)) => plan,
+                other => panic!("{name}: expected a plan, got {other:?}"),
+            }
+        };
+        let trashed = plan("trash");
+        assert!(!trashed.undoable(), "deleted for good: no trash there");
+        assert!(!trashed.asked_for_good, "asked for the trash");
+        let deleted = plan("delete");
+        assert!(!deleted.undoable());
+        assert!(deleted.asked_for_good);
     }
 
     /// A remote folder is kept by its address (ADR-077): what the sidebar

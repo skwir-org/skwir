@@ -7135,7 +7135,7 @@ settings_intro_exclusions = The files and folders Skwir leaves out: of searches,
 settings_intro_exclusions_no_index = The files and folders Skwir leaves out: of searches, tag counts and the timeline below the folder they look in, and of what agents, plugins from outside Skwir and models see. Skwir's own come in categories, each with its switch; tick or untick each, or add yours.
 
 # What a page of the settings window says under its title.
-settings_intro_general = The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop, and while an operation runs. Changes apply as you make them.
+settings_intro_general = The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop or delete, and while an operation runs. Changes apply as you make them.
 
 # What a page of the settings window says under its title: the Index page, with skwird's index of names and Skwir's index of what files hold.
 settings_intro_index_contents = What makes searches fast: an index of names, which answers which files have a name, and an index of contents, which answers which files hold a word, each where it proves it is current. Where no index answers, a search looks through every folder.

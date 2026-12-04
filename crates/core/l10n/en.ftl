@@ -2346,6 +2346,14 @@ settings_close_split_other = Other
 # Which pane closes: the right one.
 settings_close_split_right = Right
 
+settings_delete_asks = Ask before deleting permanently
+
+# Delete Permanently and Empty Trash are named as the menus name them; Delete in the Trash is the Delete key there.
+settings_delete_asks_description = Delete Permanently, Delete in the Trash and Empty Trash ask first, listing what they delete.
+
+# What a setting's description says after its first sentence, in its tooltip.
+settings_delete_asks_description_more = Turn this off to delete at once: what is deleted permanently cannot be undone. Delete in a network folder, which keeps no trash, asks either way.
+
 settings_drop_asks = Ask what dropped files do
 
 # Shift, Ctrl and Ctrl+Shift are keys, as the keyboard names them.
@@ -2568,6 +2576,9 @@ settings_section_commands = Commands
 
 # A heading of a section of the settings: the index of what files hold, which searches by content ask (ADR-089).
 settings_section_contents_index = Index of contents
+
+# A heading of a section of the settings.
+settings_section_deleting = Deleting
 
 # A heading of a section of the settings.
 settings_section_documents = Documents

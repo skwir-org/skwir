@@ -2482,6 +2482,15 @@ settings_close_split_other = 另一个
 settings_close_split_right = 右侧
 
 # draft
+settings_delete_asks = 永久删除前询问
+
+# draft
+settings_delete_asks_description = 永久删除、在回收站中按 Delete 以及清空回收站都会先询问，并列出要删除的内容。
+
+# draft
+settings_delete_asks_description_more = 关闭此项后将立即删除：永久删除的内容无法撤销。在网络文件夹中按 Delete 时，由于网络文件夹没有回收站，无论如何都会询问。
+
+# draft
 settings_drop_asks = 询问如何处理拖放的文件
 
 # draft
@@ -2725,6 +2734,9 @@ settings_section_commands = 命令
 
 # draft
 settings_section_contents_index = 内容索引
+
+# draft
+settings_section_deleting = 删除
 
 # draft
 settings_section_documents = 文档

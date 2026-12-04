@@ -23,6 +23,8 @@ use std::io::Write;
 pub const PRESERVE_ATTRIBUTES_ON_COPY: &str = "core.preserve_attributes_on_copy";
 /// Whether files dropped without a key held ask what to do.
 pub const DROP_ASKS: &str = "core.drop_asks";
+/// Whether a deletion asked for good asks first (`Plan::asked_for_good`).
+pub const DELETE_ASKS: &str = "core.delete_asks";
 /// Which pane closing the split takes away: `other`, `active` or `right`.
 pub const CLOSE_SPLIT: &str = "core.close_split";
 /// `last` or `folder`.
@@ -40,7 +42,7 @@ const FILE_LIMIT: u64 = 16 << 20;
 /// key. The dialog draws each, and orders its sections.
 pub mod page {
     /// What skwir does at startup, with tabs, the split, the address, and
-    /// what is dragged and dropped.
+    /// what is dragged and dropped or deleted.
     pub const GENERAL: &str = "general";
     pub const APPEARANCE: &str = "appearance";
     /// How folders show their files: the Narrow by bar, the grid, the
@@ -138,6 +140,12 @@ pub mod section {
     pub const DRAG_AND_DROP: Section = Section::new("drag_and_drop", || {
         crate::words!(
             settings_section_drag_and_drop = "Drag and drop",
+            note = "A heading of a section of the settings."
+        )
+    });
+    pub const DELETING: Section = Section::new("deleting", || {
+        crate::words!(
+            settings_section_deleting = "Deleting",
             note = "A heading of a section of the settings."
         )
     });
@@ -2432,6 +2440,25 @@ pub(crate) fn register(app: &crate::App) {
         // Folded: General's fourth essential is the default file manager
         // (ADR-072, amended 2026-11-19).
         .section(section::DRAG_AND_DROP),
+    );
+    app.settings.declare(
+        SettingSpec::toggle(
+            DELETE_ASKS,
+            crate::words!(settings_delete_asks = "Ask before deleting permanently"),
+            (
+                crate::words!(
+                    settings_delete_asks_description = "Delete Permanently, Delete in the Trash and Empty Trash ask first, listing what they delete.",
+                    note = "Delete Permanently and Empty Trash are named as the menus name them; Delete in the Trash is the Delete key there."
+                ),
+                crate::words!(
+                    settings_delete_asks_description_more = "Turn this off to delete at once: what is deleted permanently cannot be undone. Delete in a network folder, which keeps no trash, asks either way.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            true,
+        )
+        // Folded, as asking what a drop does.
+        .section(section::DELETING),
     );
     app.settings.declare(
         SettingSpec::toggle(

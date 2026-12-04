@@ -2519,6 +2519,15 @@ settings_close_split_other = Outro
 settings_close_split_right = Direita
 
 # draft
+settings_delete_asks = Perguntar antes de excluir definitivamente
+
+# draft
+settings_delete_asks_description = Excluir definitivamente, Delete na Lixeira e Esvaziar a Lixeira perguntam antes, listando o que excluem.
+
+# draft
+settings_delete_asks_description_more = Desligue isto para excluir na hora: o que é excluído definitivamente não pode ser desfeito. Delete em uma pasta de rede, que não tem Lixeira, pergunta de qualquer forma.
+
+# draft
 settings_drop_asks = Perguntar o que arquivos soltos fazem
 
 # draft
@@ -2762,6 +2771,9 @@ settings_section_commands = Comandos
 
 # draft
 settings_section_contents_index = Índice de conteúdos
+
+# draft
+settings_section_deleting = Exclusão
 
 # draft
 settings_section_documents = Documentos

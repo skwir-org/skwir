@@ -2520,6 +2520,15 @@ settings_close_split_other = Altro
 settings_close_split_right = Destro
 
 # draft
+settings_delete_asks = Chiedi prima di eliminare definitivamente
+
+# draft
+settings_delete_asks_description = Elimina definitivamente, Canc nel Cestino e Svuota cestino chiedono prima, elencando ciò che eliminano.
+
+# draft
+settings_delete_asks_description_more = Disattiva per eliminare subito: ciò che viene eliminato definitivamente non può essere annullato. Canc in una cartella di rete, che non ha un cestino, chiede in ogni caso.
+
+# draft
 settings_drop_asks = Chiedi cosa fare con i file rilasciati
 
 # draft
@@ -2763,6 +2772,9 @@ settings_section_commands = Comandi
 
 # draft
 settings_section_contents_index = Indice dei contenuti
+
+# draft
+settings_section_deleting = Eliminazione
 
 # draft
 settings_section_documents = Documenti

@@ -892,6 +892,15 @@ settings_close_split_description = Que painel sai quando fecha a divisão com Di
 settings_close_split_description_more = Outro mantém o painel em que está. Ativo fecha-o e mantém o outro. Direita fecha sempre o painel da direita, ou o de baixo quando os painéis estão empilhados.
 
 # draft
+settings_delete_asks = Perguntar antes de eliminar permanentemente
+
+# draft
+settings_delete_asks_description = Eliminar permanentemente, Delete no Lixo e Esvaziar o Lixo perguntam antes, listando o que eliminam.
+
+# draft
+settings_delete_asks_description_more = Desligue isto para eliminar de imediato: o que é eliminado permanentemente não pode ser desfeito. Delete numa pasta de rede, que não tem Lixo, pergunta de qualquer forma.
+
+# draft
 settings_drop_asks = Perguntar o que fazem os ficheiros largados
 
 # draft
@@ -981,6 +990,9 @@ settings_save_did_not_run = a gravação das definições não foi executada
 
 # draft
 settings_saving_already = as definições já estão a ser guardadas
+
+# draft
+settings_section_deleting = Eliminação
 
 # draft
 settings_section_drag_and_drop = Arrastar e largar

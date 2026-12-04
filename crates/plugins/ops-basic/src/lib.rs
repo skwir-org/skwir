@@ -422,10 +422,11 @@ const BINDINGS: &[(&str, &str, Option<&str>)] = &[
     ("delete", "trash", Some("pane selection !refs !restores")),
     ("delete", "take_out", Some("pane selection refs")),
     // In the trash, Delete deletes for good: the shell asks first, as for
-    // any plan Undo cannot take back.
+    // any plan Undo cannot take back, unless turned off (`core.delete_asks`).
     ("delete", "delete", Some("pane selection restores")),
     // Deleting for good from anywhere: the shell asks first, as for any
-    // plan Undo cannot take back (`Shell::apply_user_plan`).
+    // plan Undo cannot take back, unless turned off (`core.delete_asks`,
+    // `Shell::apply_user_plan`).
     ("shift-delete", "delete", Some("pane selection !place")),
     ("secondary-c", "clipboard_copy", Some("pane selection")),
     // In the trash too: pasted, a file of the trash leaves it as a

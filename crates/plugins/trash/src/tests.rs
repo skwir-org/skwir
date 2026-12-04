@@ -204,6 +204,10 @@ fn emptying_the_trash_deletes_its_files_and_what_it_said_of_them() {
     let empty = plan(&app, "trash.empty", &serde_json::json!({ "pane": pane }));
     assert_eq!(empty.len(), 2);
     assert!(!empty.undoable(), "the shell asks before applying it");
+    assert!(
+        empty.asked_for_good,
+        "unless asked not to (`core.delete_asks`)"
+    );
     let r = app.executor.execute_blocking(&empty, app.lifetime());
     assert!(r.error.is_none(), "{:?}", r.error);
     for kept in ["files", "info"] {

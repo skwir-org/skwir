@@ -3246,7 +3246,7 @@ static BUILTIN: [Builtin; 15] = [
         icon: "sliders",
         intro: || {
             words!(
-                settings_intro_general = "The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop, and while an operation runs. Changes apply as you make them.",
+                settings_intro_general = "The language Skwir speaks, what it does at startup and with folders other programs open, with tabs, the split and the address, with what you drag and drop or delete, and while an operation runs. Changes apply as you make them.",
                 note = "What a page of the settings window says under its title."
             )
         },
@@ -3258,6 +3258,7 @@ static BUILTIN: [Builtin; 15] = [
             section::SPLIT,
             section::ADDRESS,
             section::DRAG_AND_DROP,
+            section::DELETING,
             section::ACTIVITY,
         ],
     },
@@ -5959,6 +5960,7 @@ mod tests {
                 "Split",
                 "Address",
                 "Drag and drop",
+                "Deleting",
                 "Activity"
             ]
         );

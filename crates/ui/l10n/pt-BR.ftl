@@ -7950,7 +7950,7 @@ settings_intro_exclusions = Os arquivos e pastas que o Skwir deixa de fora: das 
 settings_intro_exclusions_no_index = Os arquivos e pastas que o Skwir deixa de fora: das pesquisas, das contagens de etiquetas e da linha do tempo abaixo da pasta em que procuram, e do que agentes, plugins de fora do Skwir e modelos veem. Os do próprio Skwir vêm em categorias, cada uma com seu interruptor; marque ou desmarque cada uma, ou adicione as suas.
 
 # draft
-settings_intro_general = O idioma que o Skwir fala, o que ele faz na inicialização e com pastas que outros programas abrem, com abas, a divisão e o endereço, com o que você arrasta e solta, e enquanto uma operação roda. As mudanças se aplicam conforme você as faz.
+settings_intro_general = O idioma que o Skwir fala, o que ele faz na inicialização e com pastas que outros programas abrem, com abas, a divisão e o endereço, com o que você arrasta e solta ou exclui, e enquanto uma operação roda. As mudanças se aplicam conforme você as faz.
 
 # draft
 settings_intro_index_contents = O que torna as pesquisas rápidas: um índice de nomes, que responde quais arquivos têm um nome, e um índice de conteúdos, que responde quais arquivos contêm uma palavra, cada um onde prova estar atualizado. Onde nenhum índice responde, uma pesquisa olha por todas as pastas.
