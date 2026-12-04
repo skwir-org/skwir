@@ -60,6 +60,9 @@ pub struct WorkerSession {
     jobs: Sender<Job>,
     /// The file it reads, when that is a PDF (`DocumentSession::pdf`).
     pdf: Option<PathBuf>,
+    /// Its helper failed a `Text` request (an older build's knows none):
+    /// pages are drawn for their text from then on.
+    draws_text: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -531,7 +534,12 @@ impl WorkerSession {
             })?;
         crossbeam_channel::select! {
             recv(startup) -> verdict => match verdict {
-                Ok(Ok(info)) => Ok(Some(Self { info, jobs, pdf: is_pdf.then_some(read) })),
+                Ok(Ok(info)) => Ok(Some(Self {
+                    info,
+                    jobs,
+                    pdf: is_pdf.then_some(read),
+                    draws_text: std::sync::atomic::AtomicBool::new(false),
+                })),
                 Ok(Err(error)) if error.is::<Unavailable>() => Ok(None),
                 Ok(Err(error)) => Err(error),
                 Err(_) => anyhow::bail!(words!(
@@ -691,29 +699,44 @@ impl DocumentSession for WorkerSession {
         }
     }
     /// Read by the helper without drawing the pages: a page each from the
-    /// first asked, as many as its answer carries.
+    /// first asked, as many as its answer carries (`TEXT_RUN` at most).
+    /// Where the helper fails it (an older build's exits on it, one past
+    /// the deadline is stopped), pages are drawn for their text from then
+    /// on, a page at a time, as before.
     fn text(
         &self,
         pages: std::ops::RangeInclusive<u32>,
         cancel: &CancelToken,
     ) -> anyhow::Result<Vec<String>> {
-        let (first, last) = (*pages.start(), (*pages.end()).min(self.info.pages));
+        use std::sync::atomic::Ordering;
+        let first = *pages.start();
+        let last = (*pages.end())
+            .min(self.info.pages)
+            .min(first.saturating_add(skwir_core::document::TEXT_RUN - 1));
         if first == 0 || first > last {
             return Ok(Vec::new());
         }
-        match self.request(WorkerRequest::Text { first, last }, cancel)? {
-            Response::Text(mut text) => {
-                text.truncate((last - first + 1) as usize);
-                Ok(text)
-            }
-            Response::Page(_)
-            | Response::Matches(_)
-            | Response::Located(_)
-            | Response::Composed(..)
-            | Response::Printed(_) => {
-                anyhow::bail!("unexpected document reply")
+        if !self.draws_text.load(Ordering::Acquire) {
+            match self.request(WorkerRequest::Text { first, last }, cancel) {
+                Ok(Response::Text(mut text)) => {
+                    text.truncate((last - first + 1) as usize);
+                    return Ok(text);
+                }
+                Ok(
+                    Response::Page(_)
+                    | Response::Matches(_)
+                    | Response::Located(_)
+                    | Response::Composed(..)
+                    | Response::Printed(_),
+                ) => anyhow::bail!("unexpected document reply"),
+                Err(error) if cancel.is_cancelled() => return Err(error),
+                Err(error) => {
+                    tracing::debug!(%error, "pages drawn for their text: the helper read none alone");
+                    self.draws_text.store(true, Ordering::Release);
+                }
             }
         }
+        skwir_core::document::text_drawn(self, first..=last, cancel)
     }
 }
 

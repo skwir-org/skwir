@@ -375,13 +375,25 @@ pub trait DocumentSession: Send + Sync {
         pages: std::ops::RangeInclusive<u32>,
         cancel: &CancelToken,
     ) -> anyhow::Result<Vec<String>> {
-        let first = *pages.start();
-        if pages.is_empty() || first == 0 || first > self.info().pages {
-            return Ok(Vec::new());
-        }
-        let drawn = self.render(first, TEXT_SIDE, cancel)?;
-        Ok(vec![page_text(&drawn.content.chars)])
+        text_drawn(self, pages, cancel)
     }
+}
+
+/// `DocumentSession::text` by drawing: the first page of `pages` drawn at
+/// `TEXT_SIDE` for the characters that come with it. What a session that
+/// reads no text alone answers, and one whose helper does not (an older
+/// build's) falls back to.
+pub fn text_drawn<S: DocumentSession + ?Sized>(
+    session: &S,
+    pages: std::ops::RangeInclusive<u32>,
+    cancel: &CancelToken,
+) -> anyhow::Result<Vec<String>> {
+    let first = *pages.start();
+    if pages.is_empty() || first == 0 || first > session.info().pages {
+        return Ok(Vec::new());
+    }
+    let drawn = session.render(first, TEXT_SIDE, cancel)?;
+    Ok(vec![page_text(&drawn.content.chars)])
 }
 
 /// The side a page is drawn at for its text alone, by an engine that gives
@@ -399,27 +411,41 @@ pub fn page_text(chars: &[TextChar]) -> String {
         .collect()
 }
 
+/// Pages one `Text` request asks at most, and its answer holds.
+pub const TEXT_RUN: u32 = 32;
+/// The time a helper reads pages' text for one answer: past it, it answers
+/// with the pages read (one at least), and the rest are asked again, so a
+/// document slow to read (a map, a drawing) is never past the manager's
+/// deadline for a whole run.
+pub const TEXT_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Every page's text of the document `session` reads, from its first, a
 /// string each, until `most` bytes are read (the text field's bound) or
 /// its pages end, `MAX_PAGES` at most: asked of the engine a run of pages
 /// at a time (`DocumentSession::text`), so one that reads text without
-/// drawing never draws a page for it.
+/// drawing never draws a page for it. A read that fails after some pages
+/// keeps them, the text cut there; one that fails first, or is cancelled,
+/// is the error.
 pub fn text_of(
     session: &dyn DocumentSession,
     most: usize,
     cancel: &CancelToken,
 ) -> anyhow::Result<Vec<String>> {
-    /// Pages asked at once: a worker answers fewer where they hold more
-    /// than one answer carries (`MAX_TEXT_REPLY`).
-    const RUN: u32 = 32;
     let last = session.info().pages.min(MAX_PAGES);
     let mut parts = Vec::new();
     let mut read = 0;
     let mut next = 1;
     while next <= last && read < most {
         anyhow::ensure!(!cancel.is_cancelled(), "document text cancelled");
-        let end = last.min(next.saturating_add(RUN - 1));
-        let pages = session.text(next..=end, cancel)?;
+        let end = last.min(next.saturating_add(TEXT_RUN - 1));
+        let pages = match session.text(next..=end, cancel) {
+            Ok(pages) => pages,
+            Err(error) if parts.is_empty() || cancel.is_cancelled() => return Err(error),
+            Err(error) => {
+                tracing::debug!(%error, page = next, "a document's text cut where a read failed");
+                break;
+            }
+        };
         // Never none of a range that holds a page: one that answers none
         // would be asked forever.
         anyhow::ensure!(
@@ -553,8 +579,9 @@ pub enum WorkerReply {
     Matches(Vec<SearchHit>),
     Located(Option<u32>),
     /// The pages' text a `Text` request asked, a string each from its
-    /// first.
-    Text(Vec<String>),
+    /// first: `TEXT_RUN` at most, refused past it as it is read, so a
+    /// helper cannot make Skwir hold millions of strings.
+    Text(#[serde(deserialize_with = "text_run")] Vec<String>),
     /// `Compose` written, of this many pages.
     Composed {
         pages: u32,
@@ -565,6 +592,31 @@ pub enum WorkerReply {
     },
     Unavailable(String),
     Error(String),
+}
+
+/// A `Text` answer's pages, `TEXT_RUN` at most, read one by one.
+fn text_run<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    struct Run;
+    impl<'de> serde::de::Visitor<'de> for Run {
+        type Value = Vec<String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "the text of {TEXT_RUN} pages at most")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Vec<String>, A::Error> {
+            let mut pages = Vec::new();
+            while let Some(page) = seq.next_element::<String>()? {
+                if pages.len() == TEXT_RUN as usize {
+                    return Err(serde::de::Error::custom("more pages' text than asked"));
+                }
+                pages.push(page);
+            }
+            Ok(pages)
+        }
+    }
+    deserializer.deserialize_seq(Run)
 }
 
 /// The longest side a page is rendered at. The reader asks for the side a
@@ -608,7 +660,10 @@ pub mod words;
 pub mod worker {
     use std::io::{BufReader, Read, Write};
 
-    use super::{MAX_REPLY, MAX_REQUEST, Tagged, WorkerReply, WorkerRequest};
+    use super::{
+        MAX_PAGE_CHARS, MAX_REPLY, MAX_REQUEST, MAX_TEXT_REPLY, TEXT_BUDGET, Tagged, WorkerReply,
+        WorkerRequest,
+    };
 
     /// Reply 0: `Ready`, or `Unavailable` when the engine's library is missing.
     pub fn greet(reply: &WorkerReply) -> anyhow::Result<()> {
@@ -667,6 +722,38 @@ pub mod worker {
             send(output, id, &reply)?;
         }
         Ok(())
+    }
+
+    /// The answer to `WorkerRequest::Text`: pages `first` to `last` of a
+    /// document of `pages`, each read by `page` (its text as selected) and
+    /// cut at `MAX_PAGE_CHARS`, in order. Stops once they hold
+    /// `MAX_TEXT_REPLY` bytes or `TEXT_BUDGET` has passed, one page read at
+    /// least; and, with an error nobody reads, as soon as a newer request
+    /// waits. The one loop every engine answers with.
+    pub fn text(
+        first: u32,
+        last: u32,
+        pages: u32,
+        superseded: &dyn Fn() -> bool,
+        mut page: impl FnMut(u32) -> anyhow::Result<String>,
+    ) -> anyhow::Result<WorkerReply> {
+        let started = std::time::Instant::now();
+        let last = last.min(first.saturating_add(super::TEXT_RUN - 1));
+        let mut texts = Vec::new();
+        let mut bytes = 0;
+        for number in first.max(1)..=last.min(pages) {
+            anyhow::ensure!(!superseded(), "text superseded");
+            let mut text = page(number)?;
+            if let Some((cut, _)) = text.char_indices().nth(MAX_PAGE_CHARS) {
+                text.truncate(cut);
+            }
+            bytes += text.len();
+            texts.push(text);
+            if bytes >= MAX_TEXT_REPLY || started.elapsed() >= TEXT_BUDGET {
+                break;
+            }
+        }
+        Ok(WorkerReply::Text(texts))
     }
 
     /// One reply line, newline included, within `MAX_REPLY`.
@@ -1031,6 +1118,8 @@ mod text_tests {
         info: DocumentInfo,
         most: Option<usize>,
         asked: Mutex<Vec<String>>,
+        /// A run asked from this page on fails.
+        fails_from: u32,
     }
 
     fn pages(pages: u32, most: Option<usize>) -> Pages {
@@ -1044,6 +1133,7 @@ mod text_tests {
             },
             most,
             asked: Mutex::default(),
+            fails_from: u32::MAX,
         }
     }
 
@@ -1086,6 +1176,7 @@ mod text_tests {
             pages: std::ops::RangeInclusive<u32>,
             cancel: &CancelToken,
         ) -> anyhow::Result<Vec<String>> {
+            anyhow::ensure!(*pages.start() < self.fails_from, "the helper stopped");
             let Some(most) = self.most else {
                 // As every session does by default: drawn.
                 return Ok(vec![super::page_text(
@@ -1144,10 +1235,52 @@ mod text_tests {
             ]
         );
 
+        // A read failing after some pages keeps them, the text cut there;
+        // failing first, it is the error.
+        let mut failing = pages(70, Some(20));
+        failing.fails_from = 21;
+        assert_eq!(text_of(&failing, usize::MAX, &cancel).unwrap().len(), 20);
+        failing.fails_from = 1;
+        assert!(text_of(&failing, usize::MAX, &cancel).is_err());
+
         // An engine that answers no page is an error, not a loop.
         assert!(text_of(&pages(3, Some(0)), usize::MAX, &cancel).is_err());
         let cancelled = CancelToken::new();
         cancelled.cancel();
         assert!(text_of(&pages(3, Some(3)), usize::MAX, &cancelled).is_err());
+    }
+}
+
+#[cfg(test)]
+mod text_answer_tests {
+    use super::{MAX_PAGE_CHARS, TEXT_RUN, WorkerReply, worker};
+
+    /// A helper answers no more than a run of pages, each cut at what a
+    /// page carries; and Skwir reads no more pages than a run from an
+    /// answer, whatever a helper sends.
+    #[test]
+    fn a_text_answer_holds_a_run_of_pages_at_most() {
+        let WorkerReply::Text(pages) = worker::text(1, 1000, 500, &|| false, |page| {
+            Ok(if page == 1 {
+                "é".repeat(MAX_PAGE_CHARS + 10)
+            } else {
+                format!("page {page}")
+            })
+        })
+        .unwrap() else {
+            panic!("no text");
+        };
+        assert_eq!(pages.len(), TEXT_RUN as usize);
+        assert_eq!(pages[0].chars().count(), MAX_PAGE_CHARS);
+        assert_eq!(pages[1], "page 2");
+        // Superseded, it stops with an error nobody reads.
+        assert!(worker::text(1, 3, 3, &|| true, |_| Ok(String::new())).is_err());
+
+        let answer = |count: usize| {
+            let pages = vec![""; count];
+            serde_json::from_value::<WorkerReply>(serde_json::json!({ "Text": pages }))
+        };
+        assert!(matches!(answer(TEXT_RUN as usize), Ok(WorkerReply::Text(p)) if p.len() == 32));
+        assert!(answer(TEXT_RUN as usize + 1).is_err());
     }
 }

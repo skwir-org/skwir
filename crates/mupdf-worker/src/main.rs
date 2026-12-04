@@ -20,8 +20,8 @@ use mupdf::{Colorspace, Device, Document, Matrix, Page, Pixmap, Quad, TextPageFl
 use skwir_core::direction::Direction;
 use skwir_core::document::{
     CSS_PER_POINT, Destination, DocumentInfo, FIRST_PAGE, Link, MAX_HITS, MAX_PAGE_CHARS,
-    MAX_PART_SIDE, MAX_TEXT_REPLY, Outline, PIXELS_FILE, PageContent, Part, PixelOrder, Rect,
-    SearchHit, TextChar, WorkerReply, WorkerRequest, held_side, page_labels, worker,
+    MAX_PART_SIDE, Outline, PIXELS_FILE, PageContent, Part, PixelOrder, Rect, SearchHit, TextChar,
+    WorkerReply, WorkerRequest, held_side, page_labels, worker,
 };
 
 mod fonts;
@@ -359,10 +359,9 @@ fn chars(page: &Page, space: [f32; 4]) -> Vec<TextChar> {
     chars
 }
 
-/// The text of pages `first` to `last` (of `pages`), each as `chars`
-/// reads it, a line break after each line, within `MAX_PAGE_CHARS`; no
-/// page drawn. Stops once the pages hold `MAX_TEXT_REPLY` bytes, and, with
-/// an error nobody reads, as soon as a newer request waits.
+/// The text of pages `first` to `last` (of `pages`), each as `chars` reads it,
+/// a line break after each line, within `MAX_PAGE_CHARS`; no page drawn.
+/// Answered through `worker::text`: its bounds, its time, a newer request.
 fn text(
     document: &Document,
     pages: u32,
@@ -370,19 +369,9 @@ fn text(
     last: u32,
     superseded: &dyn Fn() -> bool,
 ) -> anyhow::Result<WorkerReply> {
-    let mut texts = Vec::new();
-    let mut bytes = 0;
-    for number in first.max(1)..=last.min(pages) {
-        anyhow::ensure!(!superseded(), "text superseded");
-        let page = document.load_page(i32::try_from(number - 1)?)?;
-        let text = page_text(&page);
-        bytes += text.len();
-        texts.push(text);
-        if bytes >= MAX_TEXT_REPLY {
-            break;
-        }
-    }
-    Ok(WorkerReply::Text(texts))
+    worker::text(first, last, pages, superseded, |number| {
+        Ok(page_text(&document.load_page(i32::try_from(number - 1)?)?))
+    })
 }
 
 /// A page's text as `chars` reads it, a line break after each line, cut

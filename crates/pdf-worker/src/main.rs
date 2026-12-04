@@ -9,9 +9,8 @@ use pdfium_render::prelude::*;
 use skwir_core::direction::Direction;
 use skwir_core::document::{
     COMPOSED_FILE, CSS_PER_POINT, Compose, Destination, DocumentInfo, FIRST_PAGE, Link, MAX_HITS,
-    MAX_PAGE_CHARS, MAX_PART_SIDE, MAX_TEXT_REPLY, Outline, PIXELS_FILE, PageContent, Part,
-    PixelOrder, Rect, SearchHit, TextChar, WorkerReply, WorkerRequest, held_side, page_labels,
-    worker,
+    MAX_PAGE_CHARS, MAX_PART_SIDE, Outline, PIXELS_FILE, PageContent, Part, PixelOrder, Rect,
+    SearchHit, TextChar, WorkerReply, WorkerRequest, held_side, page_labels, worker,
 };
 
 mod print;
@@ -991,23 +990,19 @@ fn render(
 }
 
 /// The text of pages `first` to `last`, each as its characters read when
-/// selected (`render`'s), within `MAX_PAGE_CHARS`; no page drawn. Stops
-/// once the pages hold `MAX_TEXT_REPLY` bytes, and, with an error nobody
-/// reads, as soon as a newer request waits.
+/// selected (`render`'s), within `MAX_PAGE_CHARS`; no page drawn. Answered
+/// through `worker::text`: its bounds, its time, a newer request.
 fn text(
     document: &PdfDocument<'_>,
     first: u32,
     last: u32,
     superseded: &dyn Fn() -> bool,
 ) -> anyhow::Result<WorkerReply> {
-    let last = last.min(u32::try_from(document.pages().len())?);
-    let mut pages = Vec::new();
-    let mut bytes = 0;
-    for number in first.max(1)..=last {
-        anyhow::ensure!(!superseded(), "text superseded");
+    let pages = u32::try_from(document.pages().len())?;
+    worker::text(first, last, pages, superseded, |number| {
         let page = document.pages().get(PdfPageIndex::try_from(number - 1)?)?;
         // A page whose text cannot be read has none, as when it is shown.
-        let text: String = page
+        Ok(page
             .text()
             .map(|text| {
                 text.chars()
@@ -1016,14 +1011,8 @@ fn text(
                     .take(MAX_PAGE_CHARS)
                     .collect()
             })
-            .unwrap_or_default();
-        bytes += text.len();
-        pages.push(text);
-        if bytes >= MAX_TEXT_REPLY {
-            break;
-        }
-    }
-    Ok(WorkerReply::Text(pages))
+            .unwrap_or_default())
+    })
 }
 
 /// Stops, with an error nobody reads, as soon as a newer request waits.

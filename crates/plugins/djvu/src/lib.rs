@@ -249,6 +249,13 @@ impl DocumentSession for Holding {
     fn locate(&self, text: &str, near: u32, cancel: &CancelToken) -> anyhow::Result<Option<u32>> {
         self.session.locate(text, near, cancel)
     }
+    fn text(
+        &self,
+        pages: std::ops::RangeInclusive<u32>,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Vec<String>> {
+        self.session.text(pages, cancel)
+    }
     fn closed_links(&self) -> Option<&skwir_core::words::Words> {
         self.session.closed_links()
     }

@@ -392,6 +392,17 @@ Measurements: `docs/pdf-comparison.md`, ADR-061 for `DjVu`.
   located page only if it has not moved since.
 - Asking a worker where text lies after a layout goes through `Locate`;
   fixed-page engines answer `Located(None)`.
+- **A document's text is read without drawing its pages** (`Text`,
+  ADR-091): what the text field keeps (`document::text_of`) is asked
+  `TEXT_RUN` pages at a time, each page as its characters read when
+  selected, within `MAX_PAGE_CHARS`. Every engine answers through
+  `worker::text`, which stops at `MAX_TEXT_REPLY` bytes or `TEXT_BUDGET`
+  (one page at least), so a slow document is answered in shorter runs,
+  never past the manager's deadline. Skwir reads no more than a run's
+  strings from an answer (`text_run`). A helper that fails the request
+  (an older build's exits on it) makes its session draw each page at
+  `TEXT_SIDE` for its text from then on, as a session of a plugin from
+  outside does by default; a read failing after some pages keeps them.
 - Missing fonts come from fontconfig inside the worker (ADR-014), never
   from the UI process.
 
