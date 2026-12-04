@@ -16,6 +16,9 @@ csv = "1"
 # Excel workbooks, read cell by cell, their zip walked first
 # (`skwir_platform::package`) to bound what calamine reads whole.
 calamine = { version = "0.39", default-features = false }
+# An OpenDocument sheet's text, streamed from its content.xml (`ods`):
+# calamine's reader builds the whole grid first.
+quick-xml = "0.42"
 # SQLite databases, read by the system's libsqlite3 (ADR-022), not a
 # bundled copy; built in on Windows, which has none to link, and where
 # `bundled-sqlite` asks.

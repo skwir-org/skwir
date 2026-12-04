@@ -155,16 +155,20 @@ fn bounded(held: &Arc<Held>, limit: u64, cancel: &CancelToken) -> anyhow::Result
     Ok(())
 }
 
-/// Every part calamine may read inflated and counted.
-fn measure(held: &Arc<Held>, limit: u64, cancel: &CancelToken) -> anyhow::Result<()> {
-    let too_many = words!(
+/// Why a spreadsheet whose package holds too many members is not read.
+pub(crate) fn too_many() -> words::Words {
+    words!(
         tables_spreadsheet_members = "{ $count ->
            *[other] The spreadsheet holds more than { $count } members
         }",
         count = limits::CONTAINER_MEMBERS,
         note = "Why a spreadsheet is not shown: its package holds more parts than the preview reads (4,000)."
-    );
-    let mut package = skwir_platform::package::Package::open(held, too_many, false, cancel)?;
+    )
+}
+
+/// Every part calamine may read inflated and counted.
+fn measure(held: &Arc<Held>, limit: u64, cancel: &CancelToken) -> anyhow::Result<()> {
+    let mut package = skwir_platform::package::Package::open(held, too_many(), false, cancel)?;
     let parts: Vec<String> = package
         .names()
         .filter(|name| {
@@ -718,10 +722,13 @@ pub(crate) mod tests {
         ))
         .unwrap();
         app.plugins.add(Arc::new(crate::PreviewPlugin), &app);
-        for name in ["a.xlsx", "a.xlsm", "a.xlsb"] {
+        for name in ["a.xlsx", "a.xlsm", "a.xlsb", "a.ods", "a.ots"] {
             assert!(app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
         }
-        for name in ["a.csv", "a.tsv", "a.jsonl", "a.sqlite", "a.ods"] {
+        // Its preview is left to the pages: calamine's reader of it builds
+        // its whole grid.
+        assert_eq!(crate::reader(Path::new("a.ods"), None), None);
+        for name in ["a.csv", "a.tsv", "a.jsonl", "a.sqlite", "a.fods"] {
             assert!(!app.fields.read_by_reader(TEXT, OsStr::new(name)), "{name}");
         }
         app.unregister_owner(crate::ID);

@@ -98,6 +98,7 @@ impl Plugin for PreviewPlugin {
 }
 mod dialect;
 mod jsonl;
+mod ods;
 mod spreadsheet;
 mod sqlite;
 mod starts;
@@ -167,9 +168,10 @@ impl PreviewProvider for Provider {
 }
 
 /// A workbook's text (`keys::TEXT`, ADR-091), read as its table is
-/// whichever way the setting shows it, a sheet a part. Tables written as
-/// text (CSV, TSV, JSON Lines) are text files, whose bytes the text field
-/// reads elsewhere; a database is no document.
+/// whichever way the setting shows it, a sheet a part; an `OpenDocument`
+/// spreadsheet's alike, streamed (`ods`). Tables written as text (CSV,
+/// TSV, JSON Lines) are text files, whose bytes the text field reads
+/// elsewhere; a database is no document.
 struct Text;
 impl skwir_core::fields::FieldProvider for Text {
     fn id(&self) -> &'static str {
@@ -215,9 +217,12 @@ impl skwir_core::fields::FieldProvider for Text {
     }
 }
 
-/// The type of a workbook named `name`, one whose cells are read here.
+/// The type of a workbook named `name`, one whose cells are read here:
+/// an Excel workbook's, or an `OpenDocument` spreadsheet's.
 fn workbook(name: &std::ffi::OsStr) -> Option<skwir_platform::mime::Mime> {
-    skwir_platform::mime::by_name(name).filter(|mime| spreadsheet::TYPES.contains(mime.as_str()))
+    skwir_platform::mime::by_name(name).filter(|mime| {
+        spreadsheet::TYPES.contains(mime.as_str()) || ods::TYPES.contains(mime.as_str())
+    })
 }
 
 /// The text of the workbook `held`, by the type its name gives it.
@@ -228,6 +233,9 @@ fn workbook_text(
     let Some(mime) = held.path().file_name().and_then(workbook) else {
         return Ok(None);
     };
+    if ods::TYPES.contains(mime.as_str()) {
+        return ods::read_text(held, cancel);
+    }
     spreadsheet::read_text(held, mime.as_str(), cancel)
 }
 

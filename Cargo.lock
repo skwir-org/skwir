@@ -10430,6 +10430,7 @@ dependencies = [
  "calamine",
  "csv",
  "indexmap",
+ "quick-xml 0.42.0",
  "rusqlite",
  "serde",
  "serde_json",
