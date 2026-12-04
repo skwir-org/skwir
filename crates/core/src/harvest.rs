@@ -102,6 +102,15 @@ pub trait Indexer: Send + Sync {
     fn room_left(&self) -> u64 {
         u64::MAX
     }
+    /// Make durable what it was handed under `root` so far: asked before
+    /// the harvest saves its record mid-run; an error makes the run not
+    /// whole and the batches since the last checkpoint are read again.
+    ///
+    /// # Errors
+    /// When what it was handed is not kept yet (a write that failed).
+    fn checkpoint(&self, _root: &Path) -> anyhow::Result<()> {
+        Ok(())
+    }
     /// A run over `root` ended, whole or not: what its record says now.
     /// An index writes out what it holds here.
     fn ended(&self, _root: &Path, _status: &Status) {}
@@ -537,6 +546,12 @@ impl Harvest {
         let mut ended = None;
         let mut batches = 0;
         let mut at = 0;
+        // The files handed to the indexes since they last made what they
+        // hold durable (`Indexer::checkpoint`): what the record may not
+        // say read before they did.
+        let mut handed: Vec<PathBuf> = Vec::new();
+        // An index could not keep what it was handed: the run is not whole.
+        let mut lost = false;
         while at < to_read.len() {
             if run.cancel.is_cancelled() {
                 break;
@@ -571,6 +586,7 @@ impl Harvest {
                                 identity: found.identity,
                                 fields,
                             });
+                            handed.push(rel.clone());
                             State::Read
                         }
                         None if run.cancel.is_cancelled() => break,
@@ -621,12 +637,17 @@ impl Harvest {
                 s.unread = unread;
             });
             if batches % SAVE_EVERY == 0 {
+                lost |= !checkpoint(indexers, root, &mut record, &mut handed);
                 record.save(run.slot, root);
             }
         }
-        let whole = at >= to_read.len() && !run.cancel.is_cancelled() && ended.is_none();
+        // The record never says read what an index has not made durable.
+        lost |= !checkpoint(indexers, root, &mut record, &mut handed);
+        let whole = at >= to_read.len() && !run.cancel.is_cancelled() && ended.is_none() && !lost;
         if whole {
             record.checked = Some(began);
+        } else {
+            summary.whole = false;
         }
         let (read, unread) = record.counts();
         summary.read += to_read.iter().take(at).count() as u64;
@@ -653,6 +674,36 @@ impl Harvest {
         }
         ended
     }
+}
+
+/// Ask every indexer to make durable what it was handed under `root`
+/// ([`Indexer::checkpoint`]), before the record says those files were read:
+/// where one cannot, the files handed since the last checkpoint are taken
+/// out of the record, to be read again at the next run. Whether every
+/// indexer could.
+fn checkpoint(
+    indexers: &[Arc<dyn Indexer>],
+    root: &Path,
+    record: &mut Record,
+    handed: &mut Vec<PathBuf>,
+) -> bool {
+    if handed.is_empty() {
+        return true;
+    }
+    let mut kept = true;
+    for indexer in indexers {
+        if let Err(error) = indexer.checkpoint(root) {
+            tracing::warn!(%error, indexer = indexer.id(), "an index did not keep what it was handed");
+            kept = false;
+        }
+    }
+    if !kept {
+        for rel in handed.iter() {
+            record.files.remove(rel);
+        }
+    }
+    handed.clear();
+    kept
 }
 
 /// What names `root` in the cache, for its record and its indexes: its
@@ -1504,6 +1555,70 @@ mod tests {
         second.lost.store(true, Ordering::SeqCst);
         run(&f, &h, &Always);
         assert_eq!(second.index.texts.lock().len(), 2);
+    }
+
+    /// Takes what it is handed, but makes it durable only while `keeps`.
+    struct Unsaved {
+        index: Arc<Index>,
+        keeps: std::sync::atomic::AtomicBool,
+        asked: AtomicUsize,
+    }
+    impl Indexer for Unsaved {
+        fn id(&self) -> &'static str {
+            "unsaved"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, size: u64) -> bool {
+            self.index.wants(name, size)
+        }
+        fn index(
+            &self,
+            root: &Path,
+            batch: &[Harvested],
+            cancel: &CancelToken,
+        ) -> anyhow::Result<()> {
+            self.index.index(root, batch, cancel)
+        }
+        fn forget(&self, root: &Path, paths: &[PathBuf]) {
+            self.index.forget(root, paths);
+        }
+        fn checkpoint(&self, _: &Path) -> anyhow::Result<()> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            anyhow::ensure!(self.keeps.load(Ordering::SeqCst), "no room on the disk");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn what_an_index_could_not_keep_is_read_again_and_the_run_not_whole() {
+        let f = fixture();
+        let unsaved = Arc::new(Unsaved {
+            index: Arc::new(Index::default()),
+            keeps: std::sync::atomic::AtomicBool::new(false),
+            asked: AtomicUsize::new(0),
+        });
+        let h = Harvest::gated(Arc::default());
+        h.register("test", Arc::clone(&unsaved) as Arc<dyn Indexer>);
+        let summary = run(&f, &h, &Always);
+        assert!(unsaved.asked.load(Ordering::SeqCst) >= 1);
+        assert!(!summary.whole, "{summary:?}");
+        let status = h.status(&f.root);
+        assert!(!status.proof.proves(), "{status:?}");
+        // Not said read: the next run hands them again, and proves the root
+        // once they are kept.
+        let batches = unsaved.index.batches.load(Ordering::SeqCst);
+        unsaved.keeps.store(true, Ordering::SeqCst);
+        let summary = run(&f, &h, &Always);
+        assert!(summary.whole, "{summary:?}");
+        assert!(unsaved.index.batches.load(Ordering::SeqCst) > batches);
+        assert_eq!(unsaved.index.texts.lock().len(), 2);
+        assert!(matches!(h.status(&f.root).proof, Proof::Checked { .. }));
+        // Nothing handed: nothing to make durable, nothing asked.
+        let asked = unsaved.asked.load(Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(unsaved.asked.load(Ordering::SeqCst), asked);
     }
 
     #[test]
