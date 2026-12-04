@@ -456,7 +456,9 @@ pub(crate) fn write(
         lists_hash,
         postings: std::sync::OnceLock::new(),
     };
-    let _ = segment.postings.set(postings);
+    // Not kept: read again when a search or a merge needs them, so that
+    // what a run writes is not held for as long as the index is open.
+    drop(postings);
     Ok(segment)
 }
 
@@ -622,17 +624,33 @@ pub(crate) fn decode_list_file(bytes: &[u8]) -> Result<List, Why> {
     list.ok_or(Why::Damaged)
 }
 
-/// Read the list of `dir`: `Ok(None)` when there is none.
-pub(crate) fn read_list(dir: &Path) -> Result<Option<List>, Why> {
+/// Read the list of `dir`, with its stamp ([`list_stamp`]): `Ok(None)`
+/// when there is none.
+pub(crate) fn read_list(dir: &Path) -> Result<Option<(List, [u8; 32])>, Why> {
     match skwir_core::fs::file::read_regular(&dir.join(LIST), LIST_MAX) {
-        Ok(bytes) => decode_list_file(&bytes).map(Some),
+        Ok(bytes) => {
+            let list = decode_list_file(&bytes)?;
+            Ok(bytes.last_chunk::<32>().map(|stamp| (list, *stamp)))
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(Why::of(&e)),
     }
 }
 
-pub(crate) fn write_list(dir: &Path, list: &List) -> io::Result<u64> {
+/// Write the list of `dir`: its length, and its stamp.
+pub(crate) fn write_list(dir: &Path, list: &List) -> io::Result<(u64, [u8; 32])> {
     let bytes = encode_list(list);
     write_beside(dir, &dir.join(LIST), &[&bytes])?;
-    Ok(bytes.len() as u64)
+    let stamp = bytes.last_chunk::<32>().copied().unwrap_or_default();
+    Ok((bytes.len() as u64, stamp))
+}
+
+/// What tells one list of `dir` from another: the hash that ends it, read
+/// alone. `None` when there is no list, or none that can be read.
+pub(crate) fn list_stamp(dir: &Path) -> Option<[u8; 32]> {
+    let mut file = skwir_core::fs::file::open_regular(&dir.join(LIST)).ok()?;
+    file.seek(SeekFrom::End(-32)).ok()?;
+    let mut stamp = [0; 32];
+    file.read_exact(&mut stamp).ok()?;
+    Some(stamp)
 }

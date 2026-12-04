@@ -5,7 +5,10 @@
 //!
 //! An index is opened when the harvest or a search first needs it, from
 //! the plugin's corner of the cache (a folder per root,
-//! `harvest::root_key`), and kept while the plugin is on. What it holds of
+//! `harvest::root_key`), and let go of a few minutes after its last use,
+//! its posting lists with it ([`IDLE`]). Every use first opens it again
+//! where another Skwir wrote it since (`Index::reopen_if_changed`). What
+//! it holds of
 //! a root is proved by a mark beside it, written once a run over the root
 //! ended and its index was saved: without it (deleted with the cache,
 //! found damaged), the harvest hands it every file again
@@ -15,6 +18,8 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
 use skwir_core::app::App;
@@ -45,16 +50,31 @@ const GIVES_WAY_PAST: usize = 10;
 /// they are: an answer naming no more never gives way.
 const NAMED_AT_LEAST: usize = 1_000;
 
+/// How long an index stays open unused: let go of after, and its posting
+/// lists with it (ADR-090), as the tags index lets go of its pieces.
+const IDLE: Duration = Duration::from_secs(180);
+
 /// The plugin: the indexes of the roots, opened as needed.
 #[derive(Default)]
 pub struct FulltextPlugin {
     indexes: Arc<Indexes>,
 }
 
+/// An index open, and when it was last asked for.
+struct Open {
+    index: Arc<RwLock<Index>>,
+    used: Instant,
+}
+
 /// The indexes of the roots the harvest reads, each behind its own lock.
 #[derive(Default)]
 struct Indexes {
-    open: Mutex<HashMap<PathBuf, Arc<RwLock<Index>>>>,
+    open: Mutex<HashMap<PathBuf, Open>>,
+    /// Whether the plugin is on: off, no index is opened, and what the
+    /// harvest hands it is refused (read again once it is back on).
+    on: AtomicBool,
+    /// Whether a thread is to let go of the indexes unused.
+    sweeping: AtomicBool,
     /// Where they are: the plugin's corner of the cache.
     folder: Mutex<Option<PathBuf>>,
     /// What they may take on disk, all together.
@@ -70,22 +90,51 @@ impl Indexes {
         Some(folder.join(skwir_core::harvest::root_key(root)?))
     }
 
-    /// `root`'s index, opened where it is not yet.
-    fn of(&self, root: &Path) -> Option<Arc<RwLock<Index>>> {
-        if let Some(index) = self.open.lock().get(root) {
-            return Some(Arc::clone(index));
+    fn is_on(&self) -> bool {
+        self.on.load(Ordering::Acquire)
+    }
+
+    /// The index of `root` where it is open, its use noted.
+    fn opened(&self, root: &Path) -> Option<Arc<RwLock<Index>>> {
+        let mut open = self.open.lock();
+        let open = open.get_mut(root)?;
+        open.used = Instant::now();
+        Some(Arc::clone(&open.index))
+    }
+
+    /// `root`'s index, opened where it is not yet; `None` while the
+    /// plugin is off.
+    fn of(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
+        if !self.is_on() {
+            return None;
+        }
+        if let Some(index) = self.opened(root) {
+            return Some(index);
         }
         let folder = self.folder_of(root)?;
         let index = Arc::new(RwLock::new(Index::open(&folder)));
-        Some(Arc::clone(
-            self.open.lock().entry(root.to_owned()).or_insert(index),
-        ))
+        let index = Arc::clone(
+            &self
+                .open
+                .lock()
+                .entry(root.to_owned())
+                .or_insert(Open {
+                    index,
+                    used: Instant::now(),
+                })
+                .index,
+        );
+        self.let_go_later();
+        Some(index)
     }
 
     /// The index of `root` where one is open or on disk, unopened else.
-    fn existing(&self, root: &Path) -> Option<Arc<RwLock<Index>>> {
-        if let Some(index) = self.open.lock().get(root) {
-            return Some(Arc::clone(index));
+    fn existing(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
+        if !self.is_on() {
+            return None;
+        }
+        if let Some(index) = self.opened(root) {
+            return Some(index);
         }
         self.folder_of(root)?
             .is_dir()
@@ -93,9 +142,90 @@ impl Indexes {
             .flatten()
     }
 
+    /// Let go of the indexes once unused for [`IDLE`], on a thread of its
+    /// own while any is open.
+    fn let_go_later(self: &Arc<Self>) {
+        if self.sweeping.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        let spawned = std::thread::Builder::new()
+            .name("skwir-fulltext-idle".into())
+            .spawn(move || {
+                loop {
+                    let Some(wait) = weak.upgrade().map(|indexes| indexes.next_unused()) else {
+                        return;
+                    };
+                    std::thread::sleep(wait);
+                    let Some(indexes) = weak.upgrade() else {
+                        return;
+                    };
+                    if !indexes.let_go_unused(IDLE) {
+                        indexes.sweeping.store(false, Ordering::Release);
+                        // One opened as it ended: carry on.
+                        if indexes.open.lock().is_empty()
+                            || indexes.sweeping.swap(true, Ordering::AcqRel)
+                        {
+                            return;
+                        }
+                    }
+                }
+            });
+        if spawned.is_err() {
+            self.sweeping.store(false, Ordering::Release);
+        }
+    }
+
+    /// How long until the first index open goes unused for [`IDLE`].
+    fn next_unused(&self) -> Duration {
+        let now = Instant::now();
+        self.open
+            .lock()
+            .values()
+            .map(|open| (open.used + IDLE).saturating_duration_since(now))
+            .min()
+            .unwrap_or(IDLE)
+            .max(Duration::from_secs(1))
+    }
+
+    /// Let go of the indexes unused for `idle` that no one holds and that
+    /// hold nothing unwritten: what plans changed outside a run is written
+    /// by the next run, under the user's lock. Whether some are still open.
+    fn let_go_unused(&self, idle: Duration) -> bool {
+        let mut open = self.open.lock();
+        let before = open.len();
+        open.retain(|_, open| {
+            open.used.elapsed() < idle
+                || Arc::strong_count(&open.index) > 1
+                || open.index.try_read().is_none_or(|index| index.is_dirty())
+        });
+        let (let_go, still) = (open.len() < before, !open.is_empty());
+        drop(open);
+        if let_go {
+            skwir_core::scheduler::release_now();
+        }
+        still
+    }
+
+    /// What every index takes, open or not: their folders on disk, and
+    /// what the open ones buffered.
+    fn bytes(&self) -> u64 {
+        let on_disk = self
+            .folder
+            .lock()
+            .clone()
+            .map_or(0, |folder| folder_bytes(&folder));
+        let buffered: u64 = self
+            .all()
+            .iter()
+            .map(|(_, index)| index.read().pending_bytes())
+            .sum();
+        on_disk + buffered
+    }
+
     /// Whether `root`'s index holds what the harvest read: its mark, and
     /// nothing found damaged since.
-    fn holds(&self, root: &Path) -> bool {
+    fn holds(self: &Arc<Self>, root: &Path) -> bool {
         self.marked(root)
             && self
                 .existing(root)
@@ -133,12 +263,13 @@ impl Indexes {
     /// meanwhile. A merge that fails (a segment found damaged) leaves it
     /// to be built again: unmarked, then emptied, so that no search rests
     /// on what it no longer holds and the next run reads every file again.
-    fn ended(&self, root: &Path) {
+    fn ended(self: &Arc<Self>, root: &Path) {
         let Some(index) = self.of(root) else {
             return;
         };
         {
             let mut index = index.write();
+            index.reopen_if_changed();
             let saved = index.flush().is_ok() && index.rebuild_because().is_none();
             self.mark(root, saved);
             if !saved {
@@ -162,9 +293,25 @@ impl Indexes {
         self.open
             .lock()
             .iter()
-            .map(|(root, index)| (root.clone(), Arc::clone(index)))
+            .map(|(root, open)| (root.clone(), Arc::clone(&open.index)))
             .collect()
     }
+}
+
+/// The bytes of the files in the folders of `folder`: every root's index.
+fn folder_bytes(folder: &Path) -> u64 {
+    let Ok(roots) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    roots
+        .flatten()
+        .filter_map(|root| std::fs::read_dir(root.path()).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|file| file.metadata().ok())
+        .filter(std::fs::Metadata::is_file)
+        .map(|meta| meta.len())
+        .sum()
 }
 
 impl Plugin for FulltextPlugin {
@@ -194,6 +341,7 @@ impl Plugin for FulltextPlugin {
     fn register(&self, app: &App) {
         *self.indexes.folder.lock() = Some(app.cache.namespace(ID).folder("roots"));
         *self.indexes.lifetime.lock() = app.lifetime().child();
+        self.indexes.on.store(true, Ordering::Release);
         app.settings.declare(
             SettingSpec::integer(
                 ROOM_MB,
@@ -238,15 +386,15 @@ impl Plugin for FulltextPlugin {
     }
 
     fn on_disable(&self, _app: &App) {
-        // A merge under way let go of, before the indexes are taken: one
-        // handed back after would be the old index's.
+        // Nothing more opened, and what the harvest hands it refused.
+        self.indexes.on.store(false, Ordering::Release);
+        // A merge under way let go of, before the indexes are: one handed
+        // back after would be the old index's.
         self.indexes.lifetime.lock().cancel();
-        // Saved as they are, then let go of.
-        for (_, index) in self.indexes.all() {
-            if let Err(error) = index.write().flush() {
-                tracing::debug!(%error, "an index of contents not saved");
-            }
-        }
+        // Let go of unwritten: what a run buffered is not yet in its record
+        // (its checkpoints write first), and what plans changed outside a
+        // run the next run finds again. Written here, outside the user's
+        // lock, it could write over what another Skwir's run wrote.
         self.indexes.open.lock().clear();
     }
 }
@@ -291,12 +439,17 @@ impl Indexer for Contents {
         }
     }
 
+    /// Refused while the plugin is off: the harvest reads them again.
     fn index(&self, root: &Path, batch: &[Harvested], _cancel: &CancelToken) -> anyhow::Result<()> {
-        let index = self
-            .indexes
-            .of(root)
-            .ok_or_else(|| anyhow::anyhow!("no folder for the index of {}", root.display()))?;
+        let index = self.indexes.of(root).ok_or_else(|| {
+            if self.indexes.is_on() {
+                anyhow::anyhow!("no folder for the index of {}", root.display())
+            } else {
+                anyhow::anyhow!("the index of contents is turned off")
+            }
+        })?;
         let mut index = index.write();
+        index.reopen_if_changed();
         for file in batch {
             let Ok(rel) = file.path.strip_prefix(root) else {
                 continue;
@@ -327,11 +480,27 @@ impl Indexer for Contents {
         Ok(())
     }
 
+    /// What it was handed, written: the harvest's record says next that
+    /// those files were read.
+    fn checkpoint(&self, root: &Path) -> anyhow::Result<()> {
+        if !self.indexes.is_on() {
+            anyhow::bail!("the index of contents is turned off");
+        }
+        let Some(index) = self.indexes.existing(root) else {
+            return Ok(());
+        };
+        let mut index = index.write();
+        index.reopen_if_changed();
+        index.flush()?;
+        Ok(())
+    }
+
     fn forget(&self, root: &Path, paths: &[PathBuf]) {
         let Some(index) = self.indexes.existing(root) else {
             return;
         };
         let mut index = index.write();
+        index.reopen_if_changed();
         for path in paths {
             if let Ok(rel) = path.strip_prefix(root) {
                 index.remove(rel);
@@ -344,21 +513,18 @@ impl Indexer for Contents {
             return;
         };
         if let (Ok(from), Ok(to)) = (from.strip_prefix(root), to.strip_prefix(root)) {
-            index.write().rename(from, to);
+            let mut index = index.write();
+            index.reopen_if_changed();
+            index.rename(from, to);
         }
     }
 
+    /// Every root's index counts, open or not.
     fn room_left(&self) -> u64 {
-        let used: u64 = self
-            .indexes
-            .all()
-            .iter()
-            .map(|(_, index)| index.read().bytes())
-            .sum();
         self.indexes
             .room
-            .load(std::sync::atomic::Ordering::Relaxed)
-            .saturating_sub(used)
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.indexes.bytes())
     }
 
     /// Saved, marked as holding what was read, and merged where due.
@@ -366,7 +532,16 @@ impl Indexer for Contents {
         self.indexes.ended(root);
     }
 
+    /// Asked as a run starts, under the user's lock: what another Skwir
+    /// wrote since is read first. While the plugin is off, nothing is
+    /// asked of it: the other indexes are not read again for it.
     fn holds(&self, root: &Path) -> bool {
+        if !self.indexes.is_on() {
+            return true;
+        }
+        if let Some(index) = self.indexes.existing(root) {
+            index.write().reopen_if_changed();
+        }
         let holds = self.indexes.holds(root);
         if !holds && let Some(index) = self.indexes.existing(root) {
             // Read again from nothing: what it has is let go of.
@@ -415,6 +590,11 @@ impl HintProvider for Hints {
             let Some(index) = self.indexes.existing(&index_root) else {
                 continue;
             };
+            // Written by another Skwir since: read again, so that no file
+            // it named is looked for in a segment it let go of.
+            if index.read().changed_on_disk() {
+                index.write().reopen_if_changed();
+            }
             let index = index.read();
             // Again under the lock, under which the mark is taken away.
             if !self.indexes.marked(&index_root) || index.rebuild_because().is_some() {
@@ -493,13 +673,15 @@ impl Hints {
 mod tests {
     use super::*;
 
-    /// The indexes in a folder of the test's own, and a root to index.
-    fn indexes() -> (tempfile::TempDir, Indexes, PathBuf) {
+    /// The indexes in a folder of the test's own, the plugin on, and a
+    /// root to index.
+    fn indexes() -> (tempfile::TempDir, Arc<Indexes>, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");
         std::fs::create_dir(&root).unwrap();
-        let indexes = Indexes::default();
+        let indexes = Arc::new(Indexes::default());
         *indexes.folder.lock() = Some(tmp.path().join("cache"));
+        indexes.on.store(true, Ordering::Release);
         (tmp, indexes, root)
     }
 
@@ -580,4 +762,63 @@ mod tests {
 
     /// Segments enough for a merge.
     const MAX_SEGMENTS_PAST: usize = crate::MAX_SEGMENTS + 4;
+
+    /// Turned off, nothing is opened: what the harvest hands it is
+    /// refused, never written to an index let go of.
+    #[test]
+    fn turned_off_it_opens_nothing() {
+        let (_tmp, indexes, root) = indexes();
+        fill(&indexes.of(&root).unwrap(), 0, 1);
+        indexes.on.store(false, Ordering::Release);
+        indexes.open.lock().clear();
+        assert!(indexes.of(&root).is_none());
+        assert!(indexes.existing(&root).is_none());
+        assert!(indexes.open.lock().is_empty());
+        indexes.ended(&root);
+        assert!(!indexes.marked(&root));
+    }
+
+    /// An index unused is let go of, but not one someone holds, nor one
+    /// holding what is not written yet.
+    #[test]
+    fn an_index_unused_is_let_go_of() {
+        let (tmp, indexes, root) = indexes();
+        let other = tmp.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        fill(&indexes.of(&root).unwrap(), 0, 1);
+        let held = indexes.of(&other).unwrap();
+        assert!(indexes.let_go_unused(Duration::ZERO));
+        assert_eq!(indexes.all().len(), 1, "the one held stays");
+        drop(held);
+        // Buffered, not written: it stays until a run writes it.
+        let index = indexes.of(&other).unwrap();
+        index.write().add(Doc {
+            path: Path::new("new.txt"),
+            identity: b"1:9",
+            version: Version {
+                size: 3,
+                modified: 7,
+            },
+            text: b"new",
+        });
+        drop(index);
+        assert!(indexes.let_go_unused(Duration::ZERO));
+        indexes.of(&other).unwrap().write().flush().unwrap();
+        assert!(!indexes.let_go_unused(Duration::ZERO));
+        assert!(indexes.all().is_empty());
+        // Opened again, it holds what was written.
+        assert_eq!(indexes.of(&root).unwrap().read().len(), 10);
+    }
+
+    /// The room left counts every root's index on disk, open or not.
+    #[test]
+    fn the_room_counts_indexes_not_open() {
+        let (_tmp, indexes, root) = indexes();
+        assert_eq!(indexes.bytes(), 0);
+        fill(&indexes.of(&root).unwrap(), 0, 2);
+        let open = indexes.bytes();
+        assert!(open > 0);
+        indexes.open.lock().clear();
+        assert_eq!(indexes.bytes(), open);
+    }
 }

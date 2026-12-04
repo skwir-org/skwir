@@ -756,6 +756,71 @@ fn a_merge_is_written_without_the_lock() {
     assert_eq!(files(), on_disk);
 }
 
+/// A file indexed again after the index was written but not the
+/// harvest's record (a run cut short between the two) replaces its
+/// document: never two of one path.
+#[test]
+fn a_file_indexed_again_replaces_its_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = CancelToken::new();
+    let mut index = Index::open(dir.path());
+    index.add(doc(&file(1), b"1:1", b"older words"));
+    index.flush().unwrap();
+    drop(index);
+    let mut index = Index::open(dir.path());
+    index.add(doc(&file(1), b"1:1", b"newer words"));
+    index.flush().unwrap();
+    for index in [index, Index::open(dir.path())] {
+        assert_eq!(index.len(), 1);
+        assert!(names(&index.candidates(&Pattern::new("older", true), &cancel)).is_empty());
+        assert_eq!(
+            names(&index.candidates(&Pattern::new("newer", true), &cancel)),
+            HashSet::from([file(1)])
+        );
+    }
+}
+
+/// Two Skwirs write one index in turn (each under the user's lock): each
+/// opens it again before it writes where the other wrote since, so that
+/// neither writes over the other's segment or list, and what one buffered,
+/// removed or renamed meanwhile is kept.
+#[test]
+fn two_writers_in_turn_keep_what_each_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = CancelToken::new();
+    let mut a = Index::open(dir.path());
+    a.add(doc(&file(3), b"1:3", b"gamma"));
+    a.add(doc(&file(4), b"1:4", b"delta"));
+    a.flush().unwrap();
+    let mut b = Index::open(dir.path());
+    assert!(!b.changed_on_disk());
+    // a writes; b, behind, renames, removes and buffers meanwhile.
+    a.add(doc(&file(1), b"1:1", b"alpha"));
+    a.flush().unwrap();
+    assert!(b.changed_on_disk());
+    b.rename(&file(3), Path::new("moved.txt"));
+    b.remove(&file(4));
+    b.add(doc(&file(2), b"1:2", b"beta"));
+    assert!(b.reopen_if_changed());
+    assert!(!b.reopen_if_changed());
+    b.flush().unwrap();
+    assert!(a.reopen_if_changed());
+    let expect = [
+        ("alpha", Some(file(1))),
+        ("beta", Some(file(2))),
+        ("gamma", Some(PathBuf::from("moved.txt"))),
+        ("delta", None),
+    ];
+    for index in [&a, &b, &Index::open(dir.path())] {
+        assert_eq!(index.len(), 3);
+        assert_eq!(index.rebuild_because(), None);
+        for (word, path) in &expect {
+            let named = names(&index.candidates(&Pattern::new(word, true), &cancel));
+            assert_eq!(named, path.iter().cloned().collect(), "{word}");
+        }
+    }
+}
+
 #[test]
 fn a_cancelled_search_names_every_file() {
     let (dir, _) = written();

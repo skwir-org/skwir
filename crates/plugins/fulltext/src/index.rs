@@ -13,7 +13,10 @@
 //! text at once, into a new one in the background. Nothing is
 //! global: an index is opened when a search or the harvest needs it and
 //! let go of after, its posting lists read when a search first needs
-//! them. One writer at a time: the plugin of one Skwir.
+//! them. One writer at a time: the Skwir whose harvest runs holds the
+//! user's lock while it writes, and another, whose index in memory is then
+//! behind, opens it again when the list on disk changed
+//! ([`Index::reopen_if_changed`]).
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -41,10 +44,13 @@ const PENDING_TRIGRAMS: usize = 8 << 20;
 pub const MAX_SEGMENTS: usize = 16;
 /// The text one merge of the smallest segments holds at most. A merge
 /// holds its sources' posting lists and builds the new ones in memory,
-/// each about a seventh of their text (1.45 GB for 10.6 GB on a home,
-/// 2026-12-01), so this bounds what it holds, and how long it takes. A
-/// root of more text than [`MAX_SEGMENTS`] times this keeps more
-/// segments, each about this size, and a text is merged about once.
+/// so this bounds what it holds, and how long the index's lock is held
+/// to hand it back. Measured on a home of 10.6 GB of text in 311
+/// segments (2026-12-04): 21 merges in 25 s, 0.25 GB above the index
+/// open, the lock held 0.26 s at most; all of them in one merge, 22 s,
+/// 3.6 GB, the lock held 1.8 s. A root of more text than
+/// [`MAX_SEGMENTS`] times this keeps more segments, each about this size,
+/// and a text is merged about once.
 pub const MERGE_BYTES: u64 = 16 * SEGMENT_BYTES;
 /// Merges run in place at most this many times in one call.
 const MERGES_AT_ONCE: usize = 64;
@@ -163,6 +169,16 @@ struct PendingDoc {
     dead: bool,
 }
 
+/// What was done to the index since its list was last written, done
+/// again on it as another Skwir wrote it ([`Index::reopen_if_changed`]).
+#[derive(Debug)]
+enum Op {
+    Remove(PathBuf),
+    Forget(Vec<Arc<[u8]>>),
+    Rename(PathBuf, PathBuf),
+    Clear,
+}
+
 /// Documents added since the last segment was written.
 #[derive(Debug, Default)]
 struct Pending {
@@ -198,6 +214,11 @@ pub struct Index {
     damaged: AtomicBool,
     /// [`MERGE_BYTES`], but in a test or a measurement.
     merge_bytes: u64,
+    /// The stamp of the list on disk as it last read or wrote it
+    /// (`segment::list_stamp`): `None` where there was none.
+    stamp: Option<[u8; 32]>,
+    /// What was removed, forgotten and renamed since.
+    since_saved: Vec<Op>,
 }
 
 fn bytes_of(path: &Path) -> &[u8] {
@@ -226,6 +247,8 @@ impl Index {
             opened: None,
             damaged: AtomicBool::new(false),
             merge_bytes: MERGE_BYTES,
+            stamp: None,
+            since_saved: Vec::new(),
         }
     }
 
@@ -252,6 +275,9 @@ impl Index {
                 let mut index = Index::empty(dir);
                 index.opened = Some(why);
                 index.changed = true;
+                // The list it could not read is not one another Skwir wrote
+                // since.
+                index.stamp = segment::list_stamp(dir);
                 index
             }
         };
@@ -278,10 +304,11 @@ impl Index {
     }
 
     fn read(dir: &Path) -> Result<Option<Index>, Why> {
-        let Some(list) = segment::read_list(dir)? else {
+        let Some((list, stamp)) = segment::read_list(dir)? else {
             return Ok(None);
         };
         let mut index = Index::empty(dir);
+        index.stamp = Some(stamp);
         index.next = list.next;
         index.list_bytes = segment::encode_list(&list).len() as u64;
         for listed in list.segments {
@@ -346,6 +373,82 @@ impl Index {
         self.changed = true;
         self.opened = None;
         self.damaged.store(false, Ordering::Relaxed);
+        self.since_saved.clear();
+        self.since_saved.push(Op::Clear);
+    }
+
+    /// Whether the list on disk is not the one it last read or wrote:
+    /// another Skwir wrote it since.
+    pub fn changed_on_disk(&self) -> bool {
+        segment::list_stamp(&self.dir) != self.stamp
+    }
+
+    /// Open it again from disk where another Skwir wrote its list since
+    /// this one last read or wrote it ([`Index::changed_on_disk`]), so
+    /// that this one neither answers from what it no longer holds nor
+    /// writes over what the other wrote: what it buffered is kept, and
+    /// what was removed, forgotten or renamed here since it last wrote is
+    /// done again. Whether it was opened again.
+    pub fn reopen_if_changed(&mut self) -> bool {
+        if !self.changed_on_disk() {
+            return false;
+        }
+        let mut fresh = Index::open(&self.dir);
+        fresh.merge_bytes = self.merge_bytes;
+        for op in std::mem::take(&mut self.since_saved) {
+            match op {
+                Op::Remove(path) => {
+                    fresh.remove(&path);
+                }
+                Op::Forget(identities) => {
+                    let identities: Vec<&[u8]> = identities.iter().map(|i| &**i).collect();
+                    fresh.forget(&identities);
+                }
+                Op::Rename(from, to) => {
+                    fresh.rename(&from, &to);
+                }
+                Op::Clear => fresh.clear(),
+            }
+        }
+        fresh.adopt(std::mem::take(&mut self.pending));
+        *self = fresh;
+        true
+    }
+
+    /// Take the documents `pending` buffered, in place of what is indexed
+    /// at their paths.
+    fn adopt(&mut self, pending: Pending) {
+        for p in pending.docs {
+            if p.dead {
+                continue;
+            }
+            if let Some(slot) = self.paths.remove(&*p.entry.path) {
+                self.kill(slot);
+            }
+            let start = self.pending.tris.len();
+            self.pending
+                .tris
+                .extend_from_slice(&pending.tris[p.tris.clone()]);
+            let slot = Slot::Pending(self.pending.docs.len() as u32);
+            self.identities
+                .entry(p.entry.identity.clone())
+                .or_default()
+                .push(slot);
+            self.paths.insert(p.entry.path.clone(), slot);
+            self.pending.text += p.entry.text;
+            self.pending.docs.push(PendingDoc {
+                entry: p.entry,
+                tris: start..self.pending.tris.len(),
+                dead: false,
+            });
+        }
+    }
+
+    /// Whether it holds what its files on disk do not yet: documents
+    /// buffered, or removed, forgotten or renamed since its list was
+    /// written.
+    pub fn is_dirty(&self) -> bool {
+        self.changed || self.pending.docs.iter().any(|p| !p.dead)
     }
 
     /// Index `doc`, replacing what was indexed at its path. Buffered:
@@ -446,6 +549,9 @@ impl Index {
     /// number of files removed.
     pub fn remove(&mut self, path: &Path) -> usize {
         let gone = self.at_or_below(path);
+        if !gone.is_empty() {
+            self.since_saved.push(Op::Remove(path.to_owned()));
+        }
         for key in &gone {
             if let Some(slot) = self.paths.remove(&**key) {
                 self.kill(slot);
@@ -457,6 +563,9 @@ impl Index {
     /// Remove what is indexed of the files of these identities, wherever
     /// they are: the number of files removed.
     pub fn forget(&mut self, identities: &[&[u8]]) -> usize {
+        self.since_saved.push(Op::Forget(
+            identities.iter().map(|&i| Arc::<[u8]>::from(i)).collect(),
+        ));
         let mut gone = 0;
         for identity in identities {
             let Some(slots) = self.identities.remove(*identity) else {
@@ -477,6 +586,10 @@ impl Index {
     /// before is removed. The number of files moved.
     pub fn rename(&mut self, from: &Path, to: &Path) -> usize {
         let keys = self.at_or_below(from);
+        if !keys.is_empty() {
+            self.since_saved
+                .push(Op::Rename(from.to_owned(), to.to_owned()));
+        }
         let (from, to) = (bytes_of(from), bytes_of(to));
         // Every moved path out first: a new path may be an old one's.
         let moved: Vec<(Arc<[u8]>, Slot)> = keys
@@ -538,7 +651,12 @@ impl Index {
     /// What it takes: its files on disk, and what the buffer will.
     pub fn bytes(&self) -> u64 {
         let stored: u64 = self.segments.values().map(|l| l.seg.file_bytes).sum();
-        let pending: u64 = self
+        stored + self.list_bytes + self.pending_bytes()
+    }
+
+    /// What the buffer will take on disk once written.
+    pub fn pending_bytes(&self) -> u64 {
+        let docs: u64 = self
             .pending
             .docs
             .iter()
@@ -546,7 +664,7 @@ impl Index {
                 (p.entry.path.len() + p.entry.identity.len() + p.entry.parts.len() + 40) as u64
             })
             .sum();
-        stored + self.list_bytes + pending + 4 * self.pending.tris.len() as u64
+        docs + 4 * self.pending.tris.len() as u64
     }
 
     /// The files under the root that can match `pattern`: every file
@@ -660,8 +778,10 @@ impl Index {
             next: self.next,
             segments: self.segments.values().map(Live::listed).collect(),
         };
-        self.list_bytes = segment::write_list(&self.dir, &list)?;
+        (self.list_bytes, self.stamp) =
+            segment::write_list(&self.dir, &list).map(|(bytes, stamp)| (bytes, Some(stamp)))?;
         self.changed = false;
+        self.since_saved.clear();
         for file in self.dropped.drain(..) {
             if let Err(error) = std::fs::remove_file(&file)
                 && error.kind() != io::ErrorKind::NotFound
@@ -790,6 +910,8 @@ impl Index {
         if let Some(fresh) = fresh {
             self.segments.insert(number, fresh);
         }
+        // Its number is not taken again, whatever was opened meanwhile.
+        self.next = self.next.max(number + 1);
         self.changed = true;
         self.save()
     }
