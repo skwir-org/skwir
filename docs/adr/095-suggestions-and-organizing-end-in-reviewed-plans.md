@@ -124,9 +124,14 @@ seen of its files, not only the cleaners':
   nothing of it done nor journaled, and the run says so after what it did
   ("Left out: “a.txt” changed since the plan was made"). Being left out is
   no failure: the rest applies as one plan, one undo entry. The review
-  shows such a step left out already (`StepStatus::LeftOut`). Only the
-  plan's first run is held so: a retry continues the action applied
-  (ADR-080, 9), whose own first steps changed what later steps saw.
+  shows such a step left out already (`StepStatus::LeftOut`), and Apply
+  leaves it out whatever it reads then. A file that cannot be read is
+  not vouched for: left out as unread. Only the plan's first run is held
+  so: a retry continues the action applied (ADR-080, 9), whose own first
+  steps changed what later steps saw. What is left out, by the user or as
+  the run begins, is told whoever waits for the plan (`Verdict::Applied`'s
+  `left_out`), and a maker's title by its count (`Plan::titled_by`) is
+  said again for what applies.
 - A user's single action, applied as it is asked, keeps nothing.
 
 ### 2026-12-04: marks built (point 3)

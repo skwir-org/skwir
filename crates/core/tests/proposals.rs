@@ -37,6 +37,7 @@ fn a_proposal_applied_answers_how_it_applied() {
             error: None,
             cancelled: false,
             said: Vec::new(),
+            left_out: Vec::new(),
         }
     );
     assert!(folder.is_dir());

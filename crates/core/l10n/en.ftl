@@ -1703,6 +1703,9 @@ op_left_after_removal = { $more ->
        *[other] { $path } and { $more } more are left
     }
 
+# Why a step of a plan was not applied, said to an agent or a script that waits for the plan: the user unchecked it in the plan's review. Begins in lower case.
+op_left_by_user = left out in the review
+
 # Said after what a plan reviewed before it applied did (Moved 3 items to the trash.): the steps it did not apply, as the files they act on changed since the plan was made. reason: why the one was left out (“a.txt” changed since the plan was made).
 op_left_out = { $count ->
         [1] Left out: { $reason }
@@ -1921,6 +1924,9 @@ op_renames_duplicate = several items would be named { $path }
 
 # Why a step of a plan reviewed before it applied was left out: the file it acts on (or the copy it keeps) was modified since the plan was made. name: that file's name.
 op_seen_changed = { $name } changed since the plan was made
+
+# Why a step of a plan reviewed before it applied was left out: the file it acts on (or the copy it keeps) could not be read to tell whether it changed since the plan was made (no right to its folder, a disk's error, a server not answering). name: that file's name.
+op_seen_unread = { $name } could not be read
 
 # Why a copy failed: a socket is a door to a running program, not a file.
 op_socket_not_copied = { $name } is a socket, which cannot be copied

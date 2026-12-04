@@ -1347,6 +1347,52 @@ pub struct Plan {
     /// what the review's "Leave out the unsure" unchecks. `None` for
     /// [`UNSURE_BELOW`].
     pub threshold: Option<f32>,
+    /// Its title for a number of steps ([`Plan::titled_by`]): said again as
+    /// steps are left out (`leaving_out`, its run's `op::seen`), so the
+    /// History and Undo count what is applied.
+    pub title_of: Option<fn(usize) -> Words>,
+    /// The steps left out before it ran ([`Plan::leaving_out`]), which
+    /// whoever waits for it hears (`Verdict::Applied`'s `left_out`).
+    pub left_out: Vec<LeftStep>,
+}
+
+/// A step of a plan left out before its run (ADR-095): by the user in its
+/// review, or as what it acts on changed since the plan was made
+/// (`op::seen`). What an agent or a script that waits for the plan hears
+/// (`Verdict::Applied`'s `left_out`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LeftStep {
+    /// The file it acts on, as its change says it first.
+    #[serde(with = "crate::os_path")]
+    pub path: PathBuf,
+    /// Why, said where it is shown: English to whoever waits.
+    pub reason: Words,
+    /// Whether the user left it out (unchecked it in the review).
+    pub by_user: bool,
+}
+
+impl LeftStep {
+    fn of(step: &dyn Operation, reason: Words, by_user: bool) -> Self {
+        LeftStep {
+            path: step
+                .describe()
+                .paths()
+                .next()
+                .map(Path::to_path_buf)
+                .unwrap_or_default(),
+            reason,
+            by_user,
+        }
+    }
+}
+
+/// Why a step the user unchecked in a plan's review was left out
+/// ([`LeftStep::reason`]).
+pub fn left_by_user() -> Words {
+    crate::words!(
+        op_left_by_user = "left out in the review",
+        note = "Why a step of a plan was not applied, said to an agent or a script that waits for the plan: the user unchecked it in the plan's review. Begins in lower case."
+    )
 }
 
 /// The confidence under which a marked step is unsure, unless its plan
@@ -1557,7 +1603,51 @@ impl Plan {
             asks_review: false,
             asked_for_good: false,
             threshold: None,
+            title_of: None,
+            left_out: Vec::new(),
         }
+    }
+
+    /// The same plan, titled for each number of its steps by `title_of`
+    /// ("move 3 duplicate copies to the trash"): titled again as steps are
+    /// left out ([`Plan::leaving_out`], its run's `op::seen`), so the
+    /// History and Undo count what is applied. Given once its steps are.
+    #[must_use]
+    pub fn titled_by(mut self, title_of: fn(usize) -> Words) -> Self {
+        self.title = title_of(self.steps.len());
+        self.title_of = Some(title_of);
+        self
+    }
+
+    /// The same plan without the steps `left` names by their index (why,
+    /// and whether the user left it out), each noted ([`Plan::left_out`]):
+    /// what the review applies once the user left some out (ADR-095, 3),
+    /// and what a run leaves out of what changed (`op::seen`). One plan, its
+    /// id the one proposed (`Executor::observe_plans`), one undo entry,
+    /// titled again for what is left ([`Plan::titled_by`]). What its items
+    /// said of the steps left out is let go of: each step is its own.
+    #[must_use]
+    pub fn leaving_out(mut self, left: impl Fn(usize) -> Option<(Words, bool)>) -> Self {
+        let mut at = 0;
+        let mut noted = Vec::new();
+        self.steps.retain(|step| {
+            at += 1;
+            match left(at - 1) {
+                Some((reason, by_user)) => {
+                    noted.push(LeftStep::of(step.as_ref(), reason, by_user));
+                    false
+                }
+                None => true,
+            }
+        });
+        if !noted.is_empty() {
+            self.left_out.extend(noted);
+            self.items = None;
+            if let Some(title_of) = self.title_of {
+                self.title = title_of(self.steps.len());
+            }
+        }
+        self
     }
 
     /// The same plan, its marked steps under `threshold` unsure
@@ -1579,22 +1669,13 @@ impl Plan {
     }
 
     /// The same plan, its steps those `kept` says (by their index; a step
-    /// past its end is kept): what the review applies once the user left
-    /// some out (ADR-095, 3), one plan, one undo entry, its id the one
-    /// proposed (`Executor::observe_plans`). What its items said of the
-    /// steps left out is let go of: each step is its own.
+    /// past its end is kept), those not kept left out by the user
+    /// ([`Plan::leaving_out`]).
     #[must_use]
-    pub fn keeping(mut self, kept: &[bool]) -> Self {
-        let mut at = 0;
-        let before = self.steps.len();
-        self.steps.retain(|_| {
-            at += 1;
-            kept.get(at - 1).copied().unwrap_or(true)
-        });
-        if self.steps.len() != before {
-            self.items = None;
-        }
-        self
+    pub fn keeping(self, kept: &[bool]) -> Self {
+        self.leaving_out(|at| {
+            (!kept.get(at).copied().unwrap_or(true)).then(|| (left_by_user(), true))
+        })
     }
 
     /// The same plan, shown for review before it applies wherever it was

@@ -23,7 +23,8 @@ use std::time::SystemTime;
 
 use crate::cancel::CancelToken;
 use crate::entry::{Entry, FileId, Value, keys};
-use crate::fs::stat::Statter;
+use crate::fs::Dir;
+use crate::fs::stat::{Stated, stat_entry_as};
 use crate::words::Words;
 
 use super::{Change, Made, MadeTree, Operation, Placing, Plan, StepContext, StepStatus, footprint};
@@ -63,18 +64,70 @@ impl Look {
         })
     }
 
-    /// What is at `path` now, stat-ed as a walk stats it; `None` where
-    /// nothing is (or nothing can be read).
-    fn now(statter: &mut Statter, path: &Path) -> Option<Look> {
-        statter.stat(path).as_ref().and_then(Look::of)
-    }
-
     /// Whether `now` is the file seen, as it was: the same file (where its
     /// number tells one from another: not a FUSE program's, which makes
     /// them up, `FileId::lasts`), of the same size and time.
     fn holds(&self, now: &Look) -> bool {
         let same_file = self.file == now.file || !self.file.lasts() || !now.file.lasts();
         same_file && self.size == now.size && self.modified == now.modified
+    }
+}
+
+/// What is at a path now ([`Looks::now`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Now {
+    /// What a stat saw.
+    Seen(Look),
+    /// Nothing is there under its name.
+    Gone,
+    /// Something may be there that cannot be read (no right to its folder,
+    /// a disk's error, a server that does not answer).
+    Unread,
+}
+
+/// Stats paths one after another as a walk stats them (`fs::stat_entry`),
+/// the last folder kept open: the files of one folder cost a stat each. A
+/// folder that cannot be opened tells what is in it gone where it is not
+/// there, unread otherwise.
+#[derive(Default)]
+pub struct Looks {
+    folder: Option<(PathBuf, Result<Dir, std::io::ErrorKind>)>,
+}
+
+impl Looks {
+    /// What is at `path` now.
+    pub fn now(&mut self, path: &Path) -> Now {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            // A drive's root, its own `.`.
+            return crate::fs::stat_path(path)
+                .as_ref()
+                .and_then(Look::of)
+                .map_or(Now::Gone, Now::Seen);
+        };
+        if self.folder.as_ref().is_none_or(|(open, _)| open != parent) {
+            let dir = Dir::open(parent).map_err(|error| error.kind());
+            self.folder = Some((parent.to_path_buf(), dir));
+        }
+        let Some((_, dir)) = &self.folder else {
+            return Now::Unread;
+        };
+        let dir = match dir {
+            Ok(dir) => dir,
+            Err(std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
+                return Now::Gone;
+            }
+            Err(_) => return Now::Unread,
+        };
+        let mut entry = Entry::new(
+            crate::entry::EntryId::UNKNOWN,
+            name,
+            crate::entry::EntryKind::Unknown,
+        );
+        match stat_entry_as(dir, &mut entry) {
+            Stated::Found => Look::of(&entry).map_or(Now::Unread, Now::Seen),
+            Stated::Gone => Now::Gone,
+            Stated::Unread => Now::Unread,
+        }
     }
 }
 
@@ -106,12 +159,20 @@ impl Seen {
     }
 
     /// Why it holds no more, in words naming the first of its files that
-    /// changed: gone, another file under its name, or changed. `None`
-    /// while each is as seen. A stat a file.
-    pub fn changed(&self, statter: &mut Statter) -> Option<Words> {
-        self.0.iter().find_map(|(path, seen)| match Look::now(statter, path) {
-            None => Some(gone(path)),
-            Some(now) if now.file != seen.file && seen.file.lasts() && now.file.lasts() => {
+    /// changed: gone, unread (what cannot be read now is not vouched for),
+    /// another file under its name, or changed. `None` while each is as
+    /// seen. A stat a file.
+    pub fn changed(&self, looks: &mut Looks) -> Option<Words> {
+        self.0.iter().find_map(|(path, seen)| match looks.now(path) {
+            Now::Gone => Some(gone(path)),
+            Now::Unread => Some(crate::words!(
+                op_seen_unread = "{ $name } could not be read",
+                name = name_of(path),
+                note = "Why a step of a plan reviewed before it applied was left out: the file it acts on (or the copy it keeps) could not be read to tell whether it changed since the plan was made (no right to its folder, a disk's error, a server not answering). name: that file's name."
+            )),
+            Now::Seen(now)
+                if now.file != seen.file && seen.file.lasts() && now.file.lasts() =>
+            {
                 Some(super::ResolveError::Replaced {
                     path: path.clone(),
                     expected: seen.file,
@@ -119,12 +180,12 @@ impl Seen {
                 }
                 .words())
             }
-            Some(now) if !seen.holds(&now) => Some(crate::words!(
+            Now::Seen(now) if !seen.holds(&now) => Some(crate::words!(
                 op_seen_changed = "{ $name } changed since the plan was made",
                 name = name_of(path),
                 note = "Why a step of a plan reviewed before it applied was left out: the file it acts on (or the copy it keeps) was modified since the plan was made. name: that file's name."
             )),
-            Some(_) => None,
+            Now::Seen(_) => None,
         })
     }
 }
@@ -272,12 +333,12 @@ pub fn unseen(plan: &Plan) -> bool {
 /// `plan` with each of its steps not seen yet keeping what is seen now of
 /// the files it acts on ([`AsSeen`]): what a plan proposed for review is
 /// held to when it is applied. A stat a file, one folder kept open at a
-/// time (`Statter`): linear in its steps. A step that acts on nothing there
+/// time ([`Looks`]): linear in its steps. A step that acts on nothing there
 /// (a folder made) stays as it is. Reads: never on the window's thread,
 /// in the lane of what the plan acts on. Stopped by `cancel`, the rest
 /// stays unseen.
 pub fn see(mut plan: Plan, cancel: &CancelToken) -> Plan {
-    let mut statter = Statter::default();
+    let mut looks = Looks::default();
     plan.steps = std::mem::take(&mut plan.steps)
         .into_iter()
         .map(|step| {
@@ -286,7 +347,10 @@ pub fn see(mut plan: Plan, cancel: &CancelToken) -> Plan {
             }
             let seen = acts_on(step.as_ref())
                 .into_iter()
-                .filter_map(|path| Look::now(&mut statter, &path).map(|look| (path, look)))
+                .filter_map(|path| match looks.now(&path) {
+                    Now::Seen(look) => Some((path, look)),
+                    Now::Gone | Now::Unread => None,
+                })
                 .fold(Seen::new(), |seen, (path, look)| seen.with(path, look));
             if seen.is_empty() {
                 step
@@ -327,40 +391,35 @@ impl LeftOut {
 /// looked at once more ([`Seen::changed`]). A stat a file seen; nothing
 /// for a step not seen.
 pub(crate) fn changes(steps: &[Box<dyn Operation>], cancel: &CancelToken) -> Vec<Option<Words>> {
-    let mut statter = Statter::default();
+    let mut looks = Looks::default();
     steps
         .iter()
         .map(|step| {
             step.seen()
                 .filter(|_| !cancel.is_cancelled())
-                .and_then(|seen| seen.changed(&mut statter))
+                .and_then(|seen| seen.changed(&mut looks))
         })
         .collect()
 }
 
 /// `plan` without the steps whose files changed since they were seen
-/// ([`changes`]), and what was left out. A plan none of whose steps was
-/// seen is not looked at. Its items said already (`Plan::items`) say
-/// what is left no more: they are let go of, each step its own. On the
-/// plan's thread, as its run begins; stopped by `cancel`, what is not
-/// looked at stays (the run, cancelled, applies nothing).
-pub(crate) fn hold(mut plan: Plan, cancel: &CancelToken) -> (Plan, LeftOut) {
-    let mut left = LeftOut::default();
+/// ([`changes`]), each noted (`Plan::leaving_out`: its title said again
+/// for what is left, its items let go of), and what was left out. A plan
+/// none of whose steps was seen is not looked at. On the plan's thread, as
+/// its run begins; stopped by `cancel`, what is not looked at stays (the
+/// run, cancelled, applies nothing).
+pub(crate) fn hold(plan: Plan, cancel: &CancelToken) -> (Plan, LeftOut) {
     if plan.steps.iter().all(|step| step.seen().is_none()) {
-        return (plan, left);
+        return (plan, LeftOut::default());
     }
     let changed = changes(&plan.steps, cancel);
-    let mut why = changed.into_iter();
-    plan.steps.retain(|_| match why.next().flatten() {
-        Some(reason) => {
-            left.count += 1;
-            left.first.get_or_insert(reason);
-            false
-        }
-        None => true,
-    });
-    if left.count > 0 {
-        plan.items = None;
+    let left = LeftOut {
+        count: changed.iter().flatten().count(),
+        first: changed.iter().flatten().next().cloned(),
+    };
+    if left.count == 0 {
+        return (plan, left);
     }
+    let plan = plan.leaving_out(|at| changed.get(at).cloned().flatten().map(|why| (why, false)));
     (plan, left)
 }

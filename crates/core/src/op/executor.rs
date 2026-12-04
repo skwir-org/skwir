@@ -306,6 +306,12 @@ pub enum Verdict {
         /// to whoever waits.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         said: Vec<Words>,
+        /// The steps left out before it ran (ADR-095): those the user
+        /// unchecked in its review, and those whose files changed since it
+        /// was made (`op::seen`), each by its file, why, and whether the
+        /// user left it out.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<super::LeftStep>,
     },
     Dismissed,
 }
@@ -1564,8 +1570,9 @@ pub struct Executor {
     /// Where the folders copies are under way in are noted.
     under_way: Mutex<Option<super::staging::UnderWay>>,
     /// Plans someone waits for (`watch`): answered when their run
-    /// finishes, or when they are dismissed.
-    watched: Mutex<std::collections::HashMap<PlanId, Sender<Verdict>>>,
+    /// finishes, or when they are dismissed, with the steps left out of
+    /// them before they ran (`Plan::left_out`, noted as the run begins).
+    watched: Mutex<std::collections::HashMap<PlanId, (Sender<Verdict>, Vec<super::LeftStep>)>>,
     /// What a volume has free (`fs::volume::free`; a test's own).
     free: Mutex<Free>,
     /// Asks the user whether a plan short of room goes on anyway
@@ -1949,14 +1956,14 @@ impl Executor {
     /// Answer `reply` once the plan `id` has run: what it did. Its first
     /// run finished answers, whoever started it.
     pub fn watch(&self, id: PlanId, reply: Sender<Verdict>) {
-        self.watched.lock().insert(id, reply);
+        self.watched.lock().insert(id, (reply, Vec::new()));
     }
 
     /// Answer the one waiting for the plan `id`, if anyone is, that it was
     /// dismissed. Whether someone was.
     pub fn dismiss(&self, id: PlanId) -> bool {
         let reply = self.watched.lock().remove(&id);
-        reply.is_some_and(|reply| reply.send(Verdict::Dismissed).is_ok())
+        reply.is_some_and(|(reply, _)| reply.send(Verdict::Dismissed).is_ok())
     }
 
     /// The companion rules every step carries files beside a file by
@@ -2012,7 +2019,7 @@ impl Executor {
             said,
             ..
         } = &ev
-            && let Some(reply) = self.watched.lock().remove(plan)
+            && let Some((reply, left_out)) = self.watched.lock().remove(plan)
         {
             let _ = reply.send(Verdict::Applied {
                 applied: *applied,
@@ -2020,6 +2027,7 @@ impl Executor {
                 error: error.clone(),
                 cancelled: *cancelled,
                 said: said.clone(),
+                left_out,
             });
         }
         let _ = self.tx.send(ev);
@@ -4251,6 +4259,13 @@ impl Executor {
         } else {
             (plan, super::seen::LeftOut::default())
         };
+        // Whoever waits for it hears what was left out of it, by the user
+        // in its review or as it began.
+        if !plan.left_out.is_empty()
+            && let Some((_, noted)) = self.watched.lock().get_mut(&plan.id)
+        {
+            noted.clone_from(&plan.left_out);
+        }
         // Each step as it will be done, before anything is settled or
         // checked.
         let plan = if cancel.is_cancelled() {

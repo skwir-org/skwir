@@ -321,3 +321,96 @@ fn a_link_is_held_to_itself_not_to_what_it_leads_to() {
     assert!(said(&verdict).is_empty(), "{:?}", said(&verdict));
     assert!(renamed(&link).is_symlink());
 }
+
+/// "rename N files", as a maker titles a plan by its count.
+fn renames_title(count: usize) -> Words {
+    Words::as_written(format!("rename {count} files"))
+}
+
+/// What was left out, by the user in the review or as the run began, is
+/// told whoever waits, each by its file, why and who; the title counts
+/// what is applied, in the History too.
+#[test]
+fn whoever_waits_hears_what_was_left_out_and_the_title_counts_what_applied() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("told ‘why’");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths: Vec<PathBuf> = ["kept.txt", "unchecked.txt", "edited.txt"]
+        .iter()
+        .map(|name| dir.join(name))
+        .collect();
+    for path in &paths {
+        std::fs::write(path, b"as proposed").unwrap();
+        dated(path, Duration::from_secs(3600));
+    }
+    let plan = renames(&paths).titled_by(renames_title);
+    assert_eq!(plan.title.english(), "rename 3 files");
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed");
+    // The user unchecks the second; the third is edited before Apply.
+    let plan = plan.keeping(&[true, false, true]);
+    assert_eq!(plan.title.english(), "rename 2 files");
+    std::fs::write(&paths[2], b"as edited since").unwrap();
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    let Verdict::Applied {
+        applied, left_out, ..
+    } = &verdict
+    else {
+        panic!("dismissed");
+    };
+    assert_eq!(*applied, 1);
+    let told: Vec<_> = left_out
+        .iter()
+        .map(|left| (left.path.clone(), left.reason.english(), left.by_user))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (paths[1].clone(), "left out in the review".to_owned(), true),
+            (
+                paths[2].clone(),
+                "“edited.txt” changed since the plan was made".to_owned(),
+                false
+            ),
+        ]
+    );
+    // What an agent reads.
+    let json = serde_json::to_value(&verdict).unwrap();
+    assert_eq!(json["left_out"][0]["by_user"], true, "{json}");
+    let undone = app.executor.undo_blocking(app.lifetime()).expect("an undo");
+    assert_eq!(
+        undone.entry_title.map(|title| title.english()).as_deref(),
+        Some("rename 1 files")
+    );
+}
+
+/// What cannot be read now is not vouched for, and is said so: neither
+/// gone nor changed.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_now_is_left_out_as_unread() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("locked ‘later’");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inside.txt");
+    std::fs::write(&path, b"x").unwrap();
+    app.propose(renames(std::slice::from_ref(&path)));
+    let plan = app.take_proposals().pop().expect("proposed");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let reviewed = plan.reviewed(&app.companions);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let reasons: Vec<_> = reviewed
+        .diff
+        .steps
+        .iter()
+        .map(|(_, status)| match status {
+            StepStatus::LeftOut { reason } => reason.english(),
+            other => panic!("not left out: {other:?}"),
+        })
+        .collect();
+    assert_eq!(reasons, ["“inside.txt” could not be read"]);
+}

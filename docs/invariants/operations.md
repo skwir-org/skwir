@@ -23,11 +23,17 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   as it is proposed (`App::propose`, `seen::see`: a stat a file, in the
   plan's lane, never on the window's thread). As its run begins, before
   anything is unfolded, settled or checked, each is looked at once more
-  (`seen::hold`): a step any of whose files is gone, another file, or
-  changed is left out, nothing of it done nor journaled, and the run says
-  so after what its steps said ("Left out: “a.txt” changed since the plan
-  was made"; `ExecResult::left_out`). Left out is no failure: the rest
-  applies, one plan, one undo entry. Its first run alone: a retry, or
+  (`seen::hold`): a step any of whose files is gone, cannot be read (not
+  vouched for), is another file, or changed is left out, nothing of it
+  done nor journaled, and the run says so after what its steps said
+  ("Left out: “a.txt” changed since the plan was made";
+  `ExecResult::left_out`). Left out is no failure: the rest applies, one
+  plan, one undo entry. What is left out before a run, by the user or as
+  it begins, is noted (`Plan::leaving_out`, `Plan::left_out`), told
+  whoever waits (`Verdict::Applied`'s `left_out`: each step's file, why,
+  whether the user left it out), and a plan titled by its count
+  (`Plan::titled_by`) is titled again for what is left, so the History
+  and Undo count what applied. Its first run alone: a retry, or
   what goes on by itself (ADR-080, 9), continues the action applied, whose
   own first steps changed what the steps after them saw. Its review shows it so already
   (`StepStatus::LeftOut`, `Plan::reviewed`). A user's single action,
