@@ -6,7 +6,9 @@ Ark's alone. Built on Linux and checked there in windows: Ark on Wayland
 (headless sway) and on X11, X11's direct save from Engrampa (Xvfb).
 Windows: its writing tested under Wine against a source of the tests',
 its drop target compiled only (Wine draws no gpui window). macOS:
-compiled and linted only (7).
+compiled and linted only (7). Amended 2026-12-04, after the review
+before 0.9.0: two known deviations, left for a machine of each system
+(8).
 
 ## Context
 
@@ -100,6 +102,35 @@ compiled and linted only (7).
      with a source of the tests', in-process and through a proxy; the
      drop target itself compiled only. Not read: the ANSI descriptor, a
      file given as a temporary file (`TYMED_FILE`).
+
+8. **Known deviations** (amended 2026-12-04, the review before 0.9.0;
+   neither changed blind, without a Mac or Windows to try them on):
+   - **A Mac's folder to receive in is made on the main thread.**
+     `MacFilePromise::write_into` runs in the drop's handler, and asks
+     `NSFileManager` for a folder of items being replaced on the
+     destination's volume (`received_in_beside`), which makes it there:
+     a slow destination (a server's share, a disk waking) holds the
+     window while it is made. AppKit must be given the folder while the
+     drop is dispatched. Ways out: receive in the user's temporary folder,
+     always local, and move each file into place on the background
+     executor (a copy across volumes, then the exclusive rename); or make
+     the folder ahead, as the drag enters, off the main thread.
+   - **No deadline on Windows' and a Mac's promised files.** X11 gives a
+     direct save five minutes; the thread writing Windows' virtual files
+     calls the source (`GetData`, a stream read to its end) with no time
+     limit and nothing that cancels it, and a Mac's drop waits until AppKit
+     lets go of the reader. A source that hangs keeps the thread, or the
+     task and its folder, for good; one that streams without end fills the
+     disk. Ways out: a deadline and a cancel token as X11's
+     (`CoCancelCall` from a timer, the thread made cancellable with
+     `CoEnableCallCancellation`, a bound on the bytes a descriptor's size
+     announces), and a timer racing the Mac's answers.
+   - **A folder that goes beside a name taken is named as a file is**
+     (`Project (2).v2`, where a copy's would be `Project.v2 (2)`):
+     `gpui::NameFor` is given a name alone, never whether it names a
+     folder, so `dnd::free_path` asks `op::clash::kept_name` for a file.
+     Way out: `NameFor` told whether it is a folder (patches 0093 to 0096:
+     Windows' descriptor and a Mac's file received know it).
 
 ## Consequences
 
