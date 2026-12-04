@@ -1703,6 +1703,12 @@ op_left_after_removal = { $more ->
        *[other] { $path } and { $more } more are left
     }
 
+# Said after what a plan reviewed before it applied did (Moved 3 items to the trash.): the steps it did not apply, as the files they act on changed since the plan was made. reason: why the one was left out (“a.txt” changed since the plan was made).
+op_left_out = { $count ->
+        [1] Left out: { $reason }
+       *[other] { $count } steps left out: what they act on changed since the plan was made
+    }
+
 # What a rename that changes only the case of a name left behind when it failed halfway: the file under a name of its own making; why follows.
 op_left_parked = { $name } was left named { $parked }
 
@@ -1912,6 +1918,9 @@ op_rename_taken = { $name } is already there
 
 # Why a batch of renames is refused: two of them or more give the same name. path: that name's path.
 op_renames_duplicate = several items would be named { $path }
+
+# Why a step of a plan reviewed before it applied was left out: the file it acts on (or the copy it keeps) was modified since the plan was made. name: that file's name.
+op_seen_changed = { $name } changed since the plan was made
 
 # Why a copy failed: a socket is a door to a running program, not a file.
 op_socket_not_copied = { $name } is a socket, which cannot be copied

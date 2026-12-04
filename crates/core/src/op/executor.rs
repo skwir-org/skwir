@@ -486,6 +486,9 @@ impl JournalEntry {
 pub struct ExecResult {
     pub applied: usize,
     pub skipped: usize,
+    /// Steps of a plan reviewed before it applied left out, what they act
+    /// on changed since the plan was made (`op::seen`): no failure.
+    pub left_out: usize,
     pub error: Option<Words>,
     pub cancelled: bool,
     /// Whether an inverse was journaled.
@@ -792,6 +795,16 @@ struct Stop {
     at: usize,
     partial: Option<super::staging::Partial>,
     server: Option<PathBuf>,
+}
+
+/// What a run of a plan is besides its steps (`Executor::apply_plan`): the
+/// plan asked, which a retry continues, what observers are told; what a
+/// copy cut short left, which a retry goes on from; what was left out of
+/// it as it began (`op::seen`), which it says as it ends.
+struct Ran<'a> {
+    origin: PlanId,
+    partial: Option<super::staging::Partial>,
+    left_out: &'a super::seen::LeftOut,
 }
 
 /// How often the server a stopped plan waits for is asked whether it
@@ -4226,6 +4239,11 @@ impl Executor {
         );
         let checking =
             || StepContext::new(cancel.clone(), Arc::clone(&shown.pause), Arc::default());
+        // A plan reviewed before it applies is held to what was seen of its
+        // files when it was made: a step whose files changed since is left
+        // out, before anything of it is unfolded, settled or checked, and
+        // said so as the run ends (`op::seen`).
+        let (plan, left_out) = super::seen::hold(plan, cancel);
         // Each step as it will be done, before anything is settled or
         // checked.
         let plan = if cancel.is_cancelled() {
@@ -4292,7 +4310,12 @@ impl Executor {
                     kept(&plan, partial);
                     return self.refuse(&plan, RunKind::Apply, reason, Some(shown));
                 }
-                self.run_execute(&plan, cancel, &run, partial, &waits, shown)
+                let ran = Ran {
+                    origin: run.origin,
+                    partial,
+                    left_out: &left_out,
+                };
+                self.run_execute(&plan, cancel, &run, ran, &waits, shown)
             }
         }
     }
@@ -4335,6 +4358,7 @@ impl Executor {
         ExecResult {
             applied: 0,
             skipped: 0,
+            left_out: 0,
             error: Some(error),
             cancelled: false,
             undoable: false,
@@ -4363,6 +4387,7 @@ impl Executor {
         ExecResult {
             applied: 0,
             skipped: 0,
+            left_out: 0,
             error: None,
             cancelled: true,
             undoable: false,
@@ -4372,13 +4397,13 @@ impl Executor {
     }
 
     /// Apply `plan` and journal it, as `run` says; a retry going on from
-    /// `partial`.
+    /// what `ran` says it left, what was left out of it said as it ends.
     fn run_execute(
         &self,
         plan: &Plan,
         cancel: &CancelToken,
         run: &Run,
-        partial: Option<super::staging::Partial>,
+        ran: Ran<'_>,
         waits: &Waits,
         shown: Shown<'_>,
     ) -> ExecResult {
@@ -4417,7 +4442,7 @@ impl Executor {
                 (Kept::bound(&exact), exact)
             }
         };
-        self.apply_plan(plan, origin, cancel, shown, partial, |r, inverse, stop| {
+        self.apply_plan(plan, cancel, shown, ran, |r, inverse, stop| {
             let place = if r.applied > 0 {
                 // What it meets in the history, and what the plans under
                 // way meet of it, worked out before the journal is locked,
@@ -4776,6 +4801,7 @@ impl Executor {
                 return Some(ExecResult {
                     applied: 0,
                     skipped: 0,
+                    left_out: 0,
                     error: Some(error),
                     cancelled: false,
                     undoable: false,
@@ -4803,7 +4829,12 @@ impl Executor {
         self.arrivals_run(&run);
         let _brought = Brought(self, id);
         let shown = self.show(seq, &run, cancel, direction.into(), touched.is_heavy());
-        let mut r = self.apply_plan(&run, id, cancel, shown, None, |r, back, _| {
+        let ran = Ran {
+            origin: id,
+            partial: None,
+            left_out: &super::seen::LeftOut::default(),
+        };
+        let mut r = self.apply_plan(&run, cancel, shown, ran, |r, back, _| {
             let back = back.map(|p| p.steps).unwrap_or_default();
             let went = r.error.is_none() && !r.cancelled;
             if !went {
@@ -4936,16 +4967,22 @@ impl Executor {
     /// and Retry) finds the journal as the plan left it. It is told where
     /// a step's error stopped the plan, if one did. A retry's copies go on
     /// from `partial`, what the run it retries left of a file. Observers
-    /// hear what held as the plan `origin`'s ([`PlanObserver`]).
+    /// hear what held as the plan `origin`'s ([`PlanObserver`]). What was
+    /// left out of it as its run began (`op::seen`) it says after what its
+    /// steps said.
     fn apply_plan(
         &self,
         plan: &Plan,
-        origin: PlanId,
         cancel: &CancelToken,
         shown: Shown<'_>,
-        partial: Option<super::staging::Partial>,
+        ran: Ran<'_>,
         record: impl FnOnce(&ExecResult, Option<Plan>, Option<Stop>),
     ) -> ExecResult {
+        let Ran {
+            origin,
+            partial,
+            left_out,
+        } = ran;
         let total = plan.steps.len();
         // Sized before it begins where the room check did not size it (an
         // undo, a redo, a plan not asked as one action): its heavy steps
@@ -5059,6 +5096,9 @@ impl Executor {
                     };
                 }
                 StepStatus::Conflict { reason } => err = Some(reason.clone()),
+                // Left out as the run began, it is never met here; were it,
+                // it would do nothing, and fail nothing.
+                StepStatus::LeftOut { .. } => {}
                 StepStatus::Pending { .. } => match super::guarded(|| step.apply(&ctx)) {
                     Ok(Some(inv)) => {
                         applied += 1;
@@ -5212,9 +5252,14 @@ impl Executor {
                 inverses,
             ))
         };
+        // What was left out as it began is said after what its steps said.
+        if let Some(note) = left_out.said() {
+            said.push(note);
+        }
         let result = ExecResult {
             applied,
             skipped,
+            left_out: left_out.count,
             error,
             cancelled,
             undoable: inverse.is_some(),

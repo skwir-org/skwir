@@ -89,7 +89,8 @@ impl Operation for Steps {
         let mut reversible = true;
         for step in &self.0 {
             match step.check(ctx) {
-                StepStatus::AlreadyDone => {}
+                // A part left out does nothing, as one done.
+                StepStatus::AlreadyDone | StepStatus::LeftOut { .. } => {}
                 StepStatus::Pending { reversible: r } => {
                     done = false;
                     reversible &= r;
@@ -108,7 +109,7 @@ impl Operation for Steps {
         let mut back: Vec<Box<dyn Operation>> = Vec::new();
         for step in &self.0 {
             let applied = match step.check(ctx) {
-                StepStatus::AlreadyDone => continue,
+                StepStatus::AlreadyDone | StepStatus::LeftOut { .. } => continue,
                 StepStatus::Conflict { reason } => Err(anyhow::Error::new(reason)),
                 StepStatus::Pending { .. } => step.apply(ctx),
             };

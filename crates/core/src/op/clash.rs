@@ -252,6 +252,10 @@ pub struct Settled {
     /// The plan's items that do something (not skipped), the first one by
     /// its own step where it has one (under its new name): `None` for none.
     pub items: Option<super::Items>,
+    /// For each of `steps`, the step of the plan it comes from, by its
+    /// index there: what a review says of the step asked (its mark, its
+    /// checkbox) it says of each step that step became.
+    pub origins: Vec<usize>,
 }
 
 /// `steps` with every name taken settled as `answer` says, and what is
@@ -275,6 +279,7 @@ fn settle_names(steps: &[Box<dyn Operation>], answer: &Answer, ctx: &StepContext
         changed: false,
     };
     let (mut count, mut first, mut placed, mut each) = (0, None, Vec::new(), Vec::new());
+    let mut origins = Vec::with_capacity(steps.len());
     for (i, step) in steps.iter().enumerate() {
         let asked = step.describe();
         let before = walk.out.len();
@@ -283,6 +288,7 @@ fn settle_names(steps: &[Box<dyn Operation>], answer: &Answer, ctx: &StepContext
             (None, Some(made)) => walk.make(i, step.as_ref(), &made),
             (None, None) => walk.push(step.clone_box()),
         }
+        origins.resize(walk.out.len(), i);
         let done = &walk.out[before..];
         if done.is_empty() {
             continue;
@@ -322,6 +328,7 @@ fn settle_names(steps: &[Box<dyn Operation>], answer: &Answer, ctx: &StepContext
         steps: walk.out,
         clashes: walk.clashes,
         changed: walk.changed,
+        origins,
         items: first.map(|first| super::Items {
             first,
             count,

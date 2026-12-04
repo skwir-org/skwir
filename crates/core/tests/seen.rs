@@ -1,0 +1,213 @@
+//! A plan proposed for review keeps what was seen of the files its steps
+//! act on (`op::seen`, ADR-095 amended): applied later, a step whose file
+//! changed since is left out and said so, the rest applies, and Undo takes
+//! back only what applied. A user's own plan, applied as asked, is not
+//! held to anything.
+
+mod common;
+
+use std::fs::{File, FileTimes};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use common::*;
+use skwir_core::Plan;
+use skwir_core::op::{EntryRef, Rename, StepStatus, Verdict};
+use skwir_core::words::Words;
+
+/// A plan renaming each of `paths` to its name with `renamed ` before it.
+fn renames(paths: &[PathBuf]) -> Plan {
+    let mut plan = Plan::new(Words::as_written("rename them"));
+    for path in paths {
+        let name = path.file_name().unwrap().to_string_lossy();
+        plan.push(Rename {
+            entry: EntryRef::from_path(path).expect("there"),
+            new_name: format!("renamed {name}").into(),
+        });
+    }
+    plan
+}
+
+fn renamed(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap().to_string_lossy();
+    path.with_file_name(format!("renamed {name}"))
+}
+
+/// `path`'s times both set `ago` back (a time set alone reads as a write
+/// to inotify, AGENTS.md).
+fn dated(path: &Path, ago: Duration) {
+    let at = SystemTime::now() - ago;
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(FileTimes::new().set_accessed(at).set_modified(at))
+        .unwrap();
+}
+
+fn said(verdict: &Verdict) -> Vec<String> {
+    match verdict {
+        Verdict::Applied { said, .. } => said.iter().map(Words::english).collect(),
+        Verdict::Dismissed => Vec::new(),
+    }
+}
+
+/// A file edited between the proposal and Apply is left out, and said so;
+/// those unchanged apply; Undo takes back what applied, nothing else.
+#[test]
+fn a_file_changed_since_its_plan_was_proposed_is_left_out_and_said() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("it's a “review”");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths: Vec<PathBuf> = ["as it was.txt", "édité ensuite.txt", "also  unchanged"]
+        .iter()
+        .map(|name| dir.join(name))
+        .collect();
+    for path in &paths {
+        std::fs::write(path, b"as proposed").unwrap();
+        dated(path, Duration::from_secs(3600));
+    }
+    let verdict = app.propose_awaiting(renames(&paths));
+    // Seen where it was proposed: this thread may read.
+    let proposed = app.take_proposals();
+    assert_eq!(proposed.len(), 1);
+    let plan = proposed.into_iter().next().unwrap();
+    assert!(plan.steps.iter().all(|step| step.seen().is_some()));
+
+    // Edited after it was proposed, to the same length: its time tells.
+    std::fs::write(&paths[1], b"as EDITED!!").unwrap();
+    // The review shows it left out already, where it stands.
+    let reviewed = plan.reviewed(&app.companions);
+    assert_eq!(reviewed.origins, [0, 1, 2]);
+    let statuses: Vec<_> = reviewed.diff.steps.iter().map(|(_, s)| s.clone()).collect();
+    assert!(matches!(statuses[0], StepStatus::Pending { .. }));
+    assert!(
+        matches!(&statuses[1], StepStatus::LeftOut { reason }
+            if reason.english() == "“édité ensuite.txt” changed since the plan was made"),
+        "{statuses:?}"
+    );
+    assert!(matches!(statuses[2], StepStatus::Pending { .. }));
+
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        matches!(
+            verdict,
+            Verdict::Applied {
+                applied: 2,
+                error: None,
+                cancelled: false,
+                ..
+            }
+        ),
+        "{verdict:?}"
+    );
+    assert_eq!(
+        said(&verdict),
+        ["Left out: “édité ensuite.txt” changed since the plan was made"]
+    );
+    assert!(renamed(&paths[0]).exists() && !paths[0].exists());
+    assert!(paths[1].exists() && !renamed(&paths[1]).exists());
+    assert!(renamed(&paths[2]).exists() && !paths[2].exists());
+
+    let undone = app.executor.undo_blocking(app.lifetime()).expect("an undo");
+    assert_eq!(undone.error, None);
+    assert_eq!(undone.applied, 2);
+    for path in &paths {
+        assert!(path.exists(), "{}", path.display());
+    }
+    assert_eq!(std::fs::read(&paths[1]).unwrap(), b"as EDITED!!");
+}
+
+/// Gone, another file under its name, or changed: each is left out, and
+/// several are counted; a plan all of whose steps are left out applies
+/// nothing, fails nothing, and says why.
+#[test]
+fn gone_replaced_or_changed_each_is_left_out() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("three ways");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths: Vec<PathBuf> = ["gone", "replaced", "touched"]
+        .iter()
+        .map(|name| dir.join(name))
+        .collect();
+    for path in &paths {
+        std::fs::write(path, b"same").unwrap();
+        dated(path, Duration::from_secs(7200));
+    }
+    let verdict = app.propose_awaiting(renames(&paths));
+    let plan = app.take_proposals().pop().expect("proposed");
+    std::fs::remove_file(&paths[0]).unwrap();
+    // Another file of the same bytes and time put in its place.
+    let other = dir.join("another");
+    std::fs::write(&other, b"same").unwrap();
+    let at = std::fs::metadata(&paths[1]).unwrap().modified().unwrap();
+    File::options()
+        .write(true)
+        .open(&other)
+        .unwrap()
+        .set_times(FileTimes::new().set_accessed(at).set_modified(at))
+        .unwrap();
+    std::fs::rename(&other, &paths[1]).unwrap();
+    dated(&paths[2], Duration::from_secs(60));
+
+    let reasons: Vec<String> = plan
+        .reviewed(&app.companions)
+        .diff
+        .steps
+        .iter()
+        .map(|(_, status)| match status {
+            StepStatus::LeftOut { reason } => reason.english(),
+            other => panic!("not left out: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            "“gone” is not there any more",
+            "“replaced” is now another file",
+            "“touched” changed since the plan was made",
+        ]
+    );
+
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        matches!(
+            verdict,
+            Verdict::Applied {
+                applied: 0,
+                error: None,
+                cancelled: false,
+                ..
+            }
+        ),
+        "{verdict:?}"
+    );
+    assert_eq!(
+        said(&verdict),
+        ["3 steps left out: what they act on changed since the plan was made"]
+    );
+    assert!(paths[1].exists() && paths[2].exists());
+    assert!(!renamed(&paths[1]).exists() && !renamed(&paths[2]).exists());
+}
+
+/// A user's own plan, applied as it is asked, is not held to what was seen
+/// of its files: only a plan proposed for review is.
+#[test]
+fn a_plan_applied_as_asked_is_not_held() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("asked");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.txt");
+    std::fs::write(&path, b"before").unwrap();
+    let plan = renames(std::slice::from_ref(&path));
+    assert!(plan.steps.iter().all(|step| step.seen().is_none()));
+    std::fs::write(&path, b"edited since").unwrap();
+    let done = apply(&app, &plan);
+    assert_eq!((done.applied, done.left_out), (1, 0));
+    assert!(renamed(&path).exists());
+}

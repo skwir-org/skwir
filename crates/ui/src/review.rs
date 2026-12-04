@@ -30,6 +30,9 @@ pub enum LineKind {
     Pending,
     Done,
     Conflict,
+    /// Not applied, and no failure: what it acts on changed since the plan
+    /// was made (`op::seen`).
+    LeftOut,
 }
 
 /// A step's row, and the rows in sight before the list scrolls.
@@ -89,6 +92,22 @@ pub fn line(
                 note = "Beside a step of a plan under review: it cannot be done as it is."
             ),
             LineKind::Conflict,
+        ),
+        StepStatus::LeftOut { reason } => (
+            words!(
+                review_step_left_out_line = "{ $change } — { $reason }",
+                change = said,
+                reason = reason.clone(),
+                note = "A step of a plan under review that will be left out as it applies, since \
+                        what it acts on changed since the plan was made: the step (trash \
+                        a.txt), then why (“a.txt” changed since the plan was made)."
+            ),
+            words!(
+                review_step_left_out = "left out",
+                note = "Beside a step of a plan under review: it will not be applied, as what it \
+                        acts on changed since the plan was made; the rest applies."
+            ),
+            LineKind::LeftOut,
         ),
     }
 }
@@ -758,7 +777,7 @@ fn step_rows(shell: &Shell, range: Range<usize>, cx: &mut Context<Shell>) -> Vec
             let (text, status, kind) = line(change, status, folder);
             let color = match kind {
                 LineKind::Pending => theme.text,
-                LineKind::Done => theme.text_muted,
+                LineKind::Done | LineKind::LeftOut => theme.text_muted,
                 LineKind::Conflict => theme.error,
             };
             let said = shell.a11y.then(|| {

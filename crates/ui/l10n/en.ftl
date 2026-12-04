@@ -6497,6 +6497,12 @@ review_step_conflict = { $change } — { $reason }
 # Beside a step of a plan under review: it cannot be done as it is.
 review_step_conflicts = conflict
 
+# Beside a step of a plan under review: it will not be applied, as what it acts on changed since the plan was made; the rest applies.
+review_step_left_out = left out
+
+# A step of a plan under review that will be left out as it applies, since what it acts on changed since the plan was made: the step (trash a.txt), then why (“a.txt” changed since the plan was made).
+review_step_left_out_line = { $change } — { $reason }
+
 # Beside a step of a plan under review: it is still to be done, and can be undone.
 review_step_pending = pending
 

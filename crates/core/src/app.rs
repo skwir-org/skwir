@@ -3470,7 +3470,48 @@ impl App {
     }
 
     /// Offer a plan for the user to review. Never applies anything; wakes the UI.
+    /// Each of its steps keeps what is seen now of the files it acts on,
+    /// unless its maker saw them as it read them (`op::seen`): applied
+    /// later, a step whose files changed since is left out. Seen where it
+    /// is proposed, when that may read the plan's files (a thread of its
+    /// own, a script's or an agent's, or a worker of their lane), else on
+    /// a worker of that lane, then offered: never on the window's thread.
     pub fn propose(&self, plan: Plan) {
+        if !op::seen::unseen(&plan) {
+            self.offer(plan);
+            return;
+        }
+        // In the lane of what its first step names: a proposal's steps lie
+        // together, as its review's dry run reads them.
+        let lane = plan
+            .steps
+            .first()
+            .map_or(crate::scheduler::Lane::SHARED, |step| {
+                step.describe()
+                    .paths()
+                    .next()
+                    .map_or(crate::scheduler::Lane::SHARED, crate::fs::reach::lane)
+            });
+        let here = !crate::scheduler::on_window_thread()
+            && crate::scheduler::running_lane().is_none_or(|running| running == lane);
+        if here {
+            let plan = op::seen::see(plan, &self.lifetime);
+            self.offer(plan);
+            return;
+        }
+        let weak = self.weak();
+        let cancel = self.lifetime.child();
+        let seeing = cancel.clone();
+        self.scheduler
+            .spawn_in(lane, Priority::Normal, "proposal-seen", cancel, move || {
+                let Some(app) = weak.upgrade() else { return };
+                let plan = op::seen::see(plan, &seeing);
+                app.offer(plan);
+            });
+    }
+
+    /// Offer a plan seen already for review, and wake the UI.
+    fn offer(&self, plan: Plan) {
         self.proposals.lock().push(plan);
         self.wake();
     }
@@ -7090,6 +7131,7 @@ mod builtin {
                             Some(sum) => op::ExecResult {
                                 applied: sum.applied + r.applied,
                                 skipped: sum.skipped + r.skipped,
+                                left_out: sum.left_out + r.left_out,
                                 error: sum.error.or(r.error),
                                 cancelled: sum.cancelled || r.cancelled,
                                 undoable: sum.undoable || r.undoable,

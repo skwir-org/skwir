@@ -25,6 +25,7 @@ pub mod footprint;
 mod ranges;
 pub mod records;
 pub mod room;
+pub mod seen;
 mod speed;
 pub mod staging;
 mod steps;
@@ -63,6 +64,7 @@ pub use executor::{
 };
 pub use made::{MadeItem, MadeTree, Placing};
 pub use order::{RenameOrderError, RenameRequest, order_renames};
+pub use seen::{AsSeen, Look, Seen};
 pub use staging::Staging;
 pub use steps::{Steps, each as each_step};
 /// Who runs skwir (`Entry::may_run` asks it); `None` where users are not
@@ -864,6 +866,11 @@ pub enum StepStatus {
     /// Cannot be applied as-is (target exists, source moved, ...): why,
     /// said where it is shown, English to agents.
     Conflict { reason: Words },
+    /// Not applied, and no failure: what it relies on changed since its
+    /// plan was made (`op::seen`), which says why. A review shows it so
+    /// (`Plan::reviewed`); the run leaves it out as it begins, the rest
+    /// applying.
+    LeftOut { reason: Words },
 }
 
 /// A mutation with an inverse.
@@ -987,6 +994,12 @@ pub trait Operation: Send + Sync + fmt::Debug {
     /// read: on the plan's thread, or the review's worker.
     fn unfolds(&self, ctx: &StepContext) -> Option<Vec<Box<dyn Operation>>> {
         let _ = ctx;
+        None
+    }
+    /// What its plan's maker saw of the files it acts on and relies on
+    /// (`seen::AsSeen`), which a plan proposed for review is held to as it
+    /// is applied (`op::seen`). `None` for a step applied as it is asked.
+    fn seen(&self) -> Option<&Seen> {
         None
     }
 }
@@ -1490,6 +1503,20 @@ pub struct PlanData {
     pub on_conflict: Option<clash::Policy>,
 }
 
+/// What a review shows of a plan ([`Plan::reviewed`]).
+#[derive(Clone, Debug)]
+pub struct Reviewed {
+    /// Its lines: each step as it will be done, and whether it can.
+    pub diff: PlanDiff,
+    /// How many names it finds taken the user is asked about as it is
+    /// applied (ADR-054).
+    pub asked: usize,
+    /// For each line of `diff`, the step of the plan it comes from, by its
+    /// index among the plan's steps: a step unfolded or merged is several
+    /// lines.
+    pub origins: Vec<usize>,
+}
+
 /// The dry-run view of a plan: what each step will do and whether it can.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PlanDiff {
@@ -1561,6 +1588,14 @@ impl Plan {
 
     pub fn push(&mut self, op: impl Operation + 'static) -> &mut Self {
         self.steps.push(Box::new(op));
+        self
+    }
+
+    /// Add `op`, relying on what its maker saw of its files as it read them
+    /// (`seen`, [`AsSeen`]): proposed for review, it is held to it as it
+    /// applies, left out where they changed since (`op::seen`).
+    pub fn push_seen(&mut self, op: impl Operation + 'static, seen: Seen) -> &mut Self {
+        self.steps.push(Box::new(AsSeen::new(op, seen)));
         self
     }
 
@@ -1656,15 +1691,48 @@ impl Plan {
         }
     }
 
+    /// What a review shows of the plan before the user applies it
+    /// ([`Plan::reviewed`]): its dry run, and how many names it finds taken
+    /// the user is asked about as it is applied.
+    pub fn review(&self, companions: &Arc<crate::companions::Companions>) -> (PlanDiff, usize) {
+        let reviewed = self.reviewed(companions);
+        (reviewed.diff, reviewed.asked)
+    }
+
     /// What a review shows of the plan before the user applies it: its dry
     /// run as it will be done, the names it finds taken settled as it says,
-    /// else as the defaults would (both kept, folders merged); and how
-    /// many of those the user is asked about as it is applied.
-    pub fn review(&self, companions: &Arc<crate::companions::Companions>) -> (PlanDiff, usize) {
+    /// else as the defaults would (both kept, folders merged); how many of
+    /// those the user is asked about as it is applied; and for each line,
+    /// the step asked it comes from. A step whose files changed since they
+    /// were seen (`op::seen`) is on a line of its own where it stands, left
+    /// out, as its run will leave it out. Reads: on a worker.
+    pub fn reviewed(&self, companions: &Arc<crate::companions::Companions>) -> Reviewed {
+        let changed = seen::changes(&self.steps, &crate::cancel::CancelToken::new());
+        let kept: Vec<usize> = (0..self.steps.len())
+            .filter(|&i| changed[i].is_none())
+            .collect();
+        let steps: std::borrow::Cow<'_, [Box<dyn Operation>]> = if kept.len() == self.steps.len() {
+            std::borrow::Cow::Borrowed(&self.steps[..])
+        } else {
+            kept.iter().map(|&i| self.steps[i].clone()).collect()
+        };
+        let ctx = || StepContext::detached().with_companions(Arc::clone(companions));
+        let (unfolded, starts) = match unfold(&steps, &ctx()) {
+            Some((unfolded, starts)) => (std::borrow::Cow::Owned(unfolded), Some(starts)),
+            None => (steps, None),
+        };
+        // The step asked each unfolded one comes from: the last to begin
+        // at or before it.
+        let asked_step = |at: usize| {
+            let kept_at = starts
+                .as_ref()
+                .map_or(at, |starts| starts.partition_point(|&s| s <= at) - 1);
+            kept[kept_at]
+        };
         let settled = clash::settle(
-            &self.unfolded(companions),
+            &unfolded,
             &clash::Answer::all(self.on_conflict.unwrap_or_default()),
-            &StepContext::detached().with_companions(Arc::clone(companions)),
+            &ctx(),
         );
         let asked = if self.on_conflict.is_some() {
             0
@@ -1675,12 +1743,39 @@ impl Plan {
                 .filter(|c| c.inside.is_none())
                 .count()
         };
-        let diff = PlanDiff {
-            title: self.title.clone(),
-            note: self.note.clone(),
-            steps: dry_run(&settled.steps, companions).collect(),
+        let mut left = changed
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, why)| why.map(|reason| (i, reason)))
+            .peekable();
+        let mut lines = Vec::with_capacity(settled.steps.len());
+        let mut origins = Vec::with_capacity(settled.steps.len());
+        let left_out = |lines: &mut Vec<(Change, StepStatus)>,
+                        origins: &mut Vec<usize>,
+                        (i, reason): (usize, Words)| {
+            lines.push((self.steps[i].describe(), StepStatus::LeftOut { reason }));
+            origins.push(i);
         };
-        (diff, asked)
+        for (line, &at) in dry_run(&settled.steps, companions).zip(&settled.origins) {
+            let origin = asked_step(at);
+            while let Some(before) = left.next_if(|(i, _)| *i < origin) {
+                left_out(&mut lines, &mut origins, before);
+            }
+            lines.push(line);
+            origins.push(origin);
+        }
+        for after in left {
+            left_out(&mut lines, &mut origins, after);
+        }
+        Reviewed {
+            diff: PlanDiff {
+                title: self.title.clone(),
+                note: self.note.clone(),
+                steps: lines,
+            },
+            asked,
+            origins,
+        }
     }
 
     /// Whether every step is pending or already done (no conflicts).

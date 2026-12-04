@@ -11,6 +11,24 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   stopped action going on by itself once its server answers again is
   that action, asked already, going on (ADR-080, 9), not a new one.
 - Every operation has an inverse, a dry-run `check`, and is idempotent.
+- **A plan proposed for review keeps what was seen** (ADR-095, amended
+  2026-12-04; `op::seen`): each step keeps what was seen of each file it
+  acts on and each it relies on (`op::Look`: its `FileId`, size and time
+  modified, as a stat gives them; the copy a duplicate's trash keeps,
+  every folder inside an empty folder trashed), recorded by the plan's
+  maker where it read them (a cleaner's walk, `op::AsSeen`), else taken
+  as it is proposed (`App::propose`, `seen::see`: a stat a file, in the
+  plan's lane, never on the window's thread). As its run begins, before
+  anything is unfolded, settled or checked, each is looked at once more
+  (`seen::hold`): a step any of whose files is gone, another file, or
+  changed is left out, nothing of it done nor journaled, and the run says
+  so after what its steps said ("Left out: “a.txt” changed since the plan
+  was made"; `ExecResult::left_out`). Left out is no failure: the rest
+  applies, one plan, one undo entry. Its review shows it so already
+  (`StepStatus::LeftOut`, `Plan::reviewed`). A user's single action,
+  applied as asked, keeps nothing. A wrapper (`AsSeen`) is the step in
+  every other way (its kind, its data, `as_any`): what reads a step by
+  its type reads the one it holds.
 - **A step is data.** One that reaches the app beyond what its data says
   (the previews a PDF is made with, the readers a copy is checked with)
   holds its plugin's `plugin::AppRef`, a field no part of its data

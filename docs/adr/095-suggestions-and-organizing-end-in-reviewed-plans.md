@@ -96,3 +96,29 @@ pictures (no perceptual hash yet), points 1, 2, 4 to 6.
 - Each flow's need of the models by task is listed in
   `docs/indexing-and-ai.md`; a flow degrades to its deterministic form
   when a task has no provider, and says so.
+
+## Amendments
+
+### 2026-12-04: a reviewed plan keeps what was seen (the user's choice)
+
+A plan proposed for review is applied later, once someone looked it
+over; a file changed in between (a copy edited, a download resumed, the
+copy a duplicate was kept against deleted) was still trashed or moved.
+The user chose that every plan proposed for review is held to what was
+seen of its files, not only the cleaners':
+
+- Each step keeps what was seen of each file it acts on and of each it
+  relies on (`op::Look`: its `FileId`, size and time modified, as a stat
+  gives them): the copy a duplicate's trash keeps, every empty folder
+  inside the one an empty folders' step trashes. The plan's maker records
+  it where it read the files (the cleaners' walks, `op::AsSeen`); any
+  other plan is seen as it is proposed (`App::propose`, `op::seen::see`:
+  a stat a file, in the plan's lane, never on the window's thread).
+- As its run begins, before anything of it is unfolded, settled or
+  checked, each file is looked at once more (`op::seen::hold`): a step
+  any of whose files is gone, another file, or changed is left out,
+  nothing of it done nor journaled, and the run says so after what it did
+  ("Left out: “a.txt” changed since the plan was made"). Being left out is
+  no failure: the rest applies as one plan, one undo entry. The review
+  shows such a step left out already (`StepStatus::LeftOut`).
+- A user's single action, applied as it is asked, keeps nothing.
