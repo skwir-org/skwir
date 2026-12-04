@@ -141,6 +141,17 @@ fn trashed(plan: &Plan) -> Vec<PathBuf> {
         .collect()
 }
 
+/// What each step's mark says, in English, and how sure it is.
+fn marks(plan: &Plan) -> Vec<(String, f32)> {
+    plan.steps
+        .iter()
+        .map(|step| {
+            let mark = step.mark().expect("each step marked");
+            (mark.reason.english(), mark.confidence)
+        })
+        .collect()
+}
+
 fn under(root: &Path, names: &[&str]) -> Vec<PathBuf> {
     names.iter().map(|name| root.join(name)).collect()
 }
@@ -209,6 +220,33 @@ fn duplicates_keep_the_oldest_copy_and_trash_the_others_hard_links_one_file() {
     expected.sort();
     assert_eq!(got, expected);
     assert_eq!(plan.title.english(), "move 5 duplicate copies to the trash");
+    // Each says, sure, which copy it is the same as.
+    let said = marks(&plan);
+    assert!(
+        said.iter()
+            .all(|(_, sure)| (*sure - 1.0).abs() < f32::EPSILON)
+    );
+    let reasons: Vec<&str> = said.iter().map(|(reason, _)| reason.as_str()).collect();
+    assert_eq!(
+        reasons
+            .iter()
+            .filter(|r| r.contains("it's a photo.jpg, which is kept"))
+            .count(),
+        2,
+        "{reasons:?}"
+    );
+    assert_eq!(
+        reasons
+            .iter()
+            .filter(|r| r.contains("old.dat, which is kept"))
+            .count(),
+        2,
+        "{reasons:?}"
+    );
+    assert!(
+        reasons.iter().any(|r| r.contains("a b.txt, which is kept")),
+        "{reasons:?}"
+    );
     let note = english(plan.note.as_ref());
     assert!(note.contains("it's a photo.jpg"), "{note}");
     assert!(note.contains("old.dat"), "{note}");
@@ -367,6 +405,18 @@ fn empty_folders_take_the_outermost_and_keep_what_holds_anything() {
         under(&root, &["a", "it's “empty” café", "keep2/sub", "nested/y"])
     );
     assert_eq!(plan.title.english(), "move 4 empty folders to the trash");
+    assert_eq!(
+        marks(&plan)
+            .into_iter()
+            .map(|(reason, _)| reason)
+            .collect::<Vec<_>>(),
+        [
+            "It holds only 2 empty folders",
+            "It holds nothing",
+            "It holds nothing",
+            "It holds nothing"
+        ]
+    );
     let note = english(plan.note.as_ref());
     assert!(
         note.contains("2 empty folders within them go with them"),
@@ -450,6 +500,21 @@ fn stale_downloads_take_what_lay_there_untouched_longer_than_asked() {
     file(&downloads.join("fresh café.txt"), b"fresh", -60);
     file(&downloads.join("sub/older “x”.zip"), b"zip", 200);
     file(&downloads.join("future.txt"), b"later", -200);
+    // Opened 20 days before the plan is made (seen from ahead), long after
+    // it lay there untouched.
+    let opened = downloads.join("opened ‘lately’.txt");
+    file(&opened, b"read", 100);
+    let now = SystemTime::now();
+    File::options()
+        .write(true)
+        .open(&opened)
+        .unwrap()
+        .set_times(
+            FileTimes::new()
+                .set_accessed(now + Duration::from_secs(100 * DAY))
+                .set_modified(now - Duration::from_secs(100 * DAY)),
+        )
+        .unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(
         downloads.join("old ‘report’.pdf"),
@@ -463,9 +528,27 @@ fn stale_downloads_take_what_lay_there_untouched_longer_than_asked() {
     let plan = stale_downloads::plan(&scope(&app), &downloads, 90, later, &cancel).unwrap();
     assert_eq!(
         trashed(&plan),
-        under(&downloads, &["old ‘report’.pdf", "sub/older “x”.zip"])
+        under(
+            &downloads,
+            &[
+                "old ‘report’.pdf",
+                "opened ‘lately’.txt",
+                "sub/older “x”.zip"
+            ]
+        )
     );
-    assert_eq!(plan.title.english(), "move 2 old downloads to the trash");
+    assert_eq!(plan.title.english(), "move 3 old downloads to the trash");
+    // Unused 120 days of the 180 that make it sure; the one opened 20 days
+    // ago unsure.
+    let said = marks(&plan);
+    assert_eq!(
+        said[0].0,
+        "Untouched for 120 days, and not opened since as far as its disk keeps it"
+    );
+    assert!((said[0].1 - 120.0 / 180.0).abs() < 0.01, "{said:?}");
+    assert_eq!(said[1].0, "Untouched for 120 days, last opened 20 days ago");
+    assert!(said[1].1 < skwir_core::op::UNSURE_BELOW, "{said:?}");
+    assert!(said[2].1 >= skwir_core::op::UNSURE_BELOW, "{said:?}");
     let note = english(plan.note.as_ref());
     assert!(note.contains("untouched for more than 90 days"), "{note}");
     assert!(note.contains("1 file dated in the future"), "{note}");
@@ -475,7 +558,12 @@ fn stale_downloads_take_what_lay_there_untouched_longer_than_asked() {
         trashed(&plan),
         under(
             &downloads,
-            &["fresh café.txt", "old ‘report’.pdf", "sub/older “x”.zip"]
+            &[
+                "fresh café.txt",
+                "old ‘report’.pdf",
+                "opened ‘lately’.txt",
+                "sub/older “x”.zip"
+            ]
         )
     );
 

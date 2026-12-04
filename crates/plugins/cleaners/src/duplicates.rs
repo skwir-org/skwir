@@ -38,7 +38,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::command::Topic;
 use skwir_core::entry::{FileId, keys};
 use skwir_core::fields::{self, Fields, Identity};
-use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
+use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, StepMark, Trash};
 use skwir_core::os_path::PathArg;
 use skwir_core::scheduler;
 use skwir_core::task::Task;
@@ -340,6 +340,8 @@ pub(crate) fn plan_of(
 ) -> anyhow::Result<Plan> {
     // Each copy trashed as it was found, the copy kept too: one edited
     // since, or the one kept gone, and its step is left out (`op::seen`).
+    // Each says which copy it is the same as: told by their bytes, it is
+    // sure, and the review's box lets the user keep it all the same.
     let steps: Vec<Box<dyn Operation>> = duplicates
         .groups
         .iter()
@@ -352,7 +354,15 @@ pub(crate) fn plan_of(
             let seen = Seen::new()
                 .with(name.path.clone(), name.look)
                 .with(kept.path.clone(), kept.look);
-            Box::new(AsSeen::new(trash, seen)) as Box<dyn Operation>
+            let mark = StepMark::new(
+                1.0,
+                words!(
+                    cleaners_duplicate_mark = "The same as { $kept }, which is kept",
+                    kept = kept.path.strip_prefix(root).unwrap_or(&kept.path),
+                    note = "Said under a step of the review of a plan putting duplicate files in the trash: why this copy goes. kept: the copy kept, by its path below the folder looked through."
+                ),
+            );
+            Box::new(AsSeen::new(trash, seen).marked(mark)) as Box<dyn Operation>
         })
         .collect();
     if steps.is_empty() {

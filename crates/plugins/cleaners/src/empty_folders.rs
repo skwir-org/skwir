@@ -27,7 +27,7 @@ use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::Topic;
 use skwir_core::entry::FileId;
-use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, Trash};
+use skwir_core::op::{AsSeen, EntryRef, Look, Operation, Plan, Seen, StepMark, Trash};
 use skwir_core::os_path::PathArg;
 use skwir_core::words;
 use skwir_core::words::{Name, Words};
@@ -178,7 +178,8 @@ pub(crate) fn plan(
     // each seen as it was listed: the trash of the outermost relies on
     // them all staying empty (`op::seen`). A folder is entered after the
     // one holding it: what takes it is known when it is met.
-    let mut taken: Vec<(&Path, FileId, Seen)> = Vec::new();
+    // Each with the empty folders inside it, which its trash takes too.
+    let mut taken: Vec<(&Path, FileId, Seen, usize)> = Vec::new();
     let mut taken_by: Vec<Option<usize>> = vec![None; folders.len()];
     let mut within = 0;
     for (index, folder) in folders.iter().enumerate() {
@@ -195,11 +196,12 @@ pub(crate) fn plan(
         if let Some(outermost) = taken_by[parent] {
             within += 1;
             taken_by[index] = Some(outermost);
-            let (_, _, kept) = &mut taken[outermost];
+            let (_, _, kept, inside) = &mut taken[outermost];
             *kept = seen(std::mem::take(kept));
+            *inside += 1;
         } else if let Some(file) = folder.file {
             taken_by[index] = Some(taken.len());
-            taken.push((folder.path.as_path(), file, seen(Seen::new())));
+            taken.push((folder.path.as_path(), file, seen(Seen::new()), 0));
         }
     }
     taken.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -233,13 +235,27 @@ pub(crate) fn plan(
             note = "Said in the review of a plan putting empty folders in the trash: folders that are places are never taken: those of the sidebar's (a drive's, a server's, a saved place's), the desktop's own (Music, Templates, Public…) and bookmarked folders."
         ));
     }
+    // Each sure (it holds nothing), its box in the review the user's to
+    // keep one all the same.
     let steps: Vec<Box<dyn Operation>> = taken
         .into_iter()
-        .map(|(path, file, seen)| {
+        .map(|(path, file, seen, inside)| {
             let trash = Trash {
                 entry: EntryRef::new(file, path.to_path_buf()).with_only_name(true),
             };
-            Box::new(AsSeen::new(trash, seen)) as Box<dyn Operation>
+            let mark = StepMark::new(
+                1.0,
+                words!(
+                    cleaners_empty_mark = "{ $inside ->
+                        [0] It holds nothing
+                        [one] It holds only { $inside } empty folder
+                       *[other] It holds only { $inside } empty folders
+                    }",
+                    inside = inside,
+                    note = "Said under a step of the review of a plan putting empty folders in the trash: why this folder goes. inside: how many empty folders it holds, which go with it."
+                ),
+            );
+            Box::new(AsSeen::new(trash, seen).marked(mark)) as Box<dyn Operation>
         })
         .collect();
     let plan = Plan::with_steps(title(steps.len()), steps);

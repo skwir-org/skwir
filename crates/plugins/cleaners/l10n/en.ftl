@@ -3,6 +3,9 @@
 # An error: a cleaner (duplicates, empty folders, old downloads) was stopped while it looked through a folder, by the user or as Skwir closed.
 cleaners_cancelled = stopped before the end
 
+# Said under a step of the review of a plan putting duplicate files in the trash: why this copy goes. kept: the copy kept, by its path below the folder looked through.
+cleaners_duplicate_mark = The same as { $kept }, which is kept
+
 # A command's title (the palette, F1's list): look below a folder for files whose contents are alike, and offer to put all but one copy of each in the trash.
 cleaners_duplicates = Find duplicates to trash
 
@@ -56,6 +59,13 @@ cleaners_empty_folders_description = Folders below a folder that hold nothing at
 
 # What the window's Activity panel says while folders that hold nothing are looked for, below a folder: folder is its name.
 cleaners_empty_folders_working = Find empty folders in { $folder }
+
+# Said under a step of the review of a plan putting empty folders in the trash: why this folder goes. inside: how many empty folders it holds, which go with it.
+cleaners_empty_mark = { $inside ->
+        [0] It holds nothing
+        [one] It holds only { $inside } empty folder
+       *[other] It holds only { $inside } empty folders
+    }
 
 # An error: a search for empty folders found none. root: the folder looked through.
 cleaners_empty_none = no empty folders below { $root }
@@ -119,6 +129,21 @@ cleaners_stale_downloads_description = Files in your Downloads folder, and below
 
 # What the window's Activity panel says while files untouched for a long while are looked for in the Downloads folder: folder is its name.
 cleaners_stale_downloads_working = Find old downloads in { $folder }
+
+# Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there. Some disks do not keep when a file was opened.
+cleaners_stale_mark = { $days ->
+        [one] Untouched for { $days } day, and not opened since as far as its disk keeps it
+       *[other] Untouched for { $days } days, and not opened since as far as its disk keeps it
+    }
+
+# Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there; opened: since it was last opened.
+cleaners_stale_mark_opened = { $days ->
+        [one] Untouched for { $days } day
+       *[other] Untouched for { $days } days
+    }, last opened { $opened ->
+        [one] { $opened } day ago
+       *[other] { $opened } days ago
+    }
 
 # An error said to an agent or a script that asked for old downloads with an age of 0 days: older_than_days is the argument's name, as written.
 cleaners_stale_no_days = older_than_days is at least 1
