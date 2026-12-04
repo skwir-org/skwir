@@ -130,19 +130,10 @@ cleaners_stale_downloads_description = Files in your Downloads folder, and below
 # What the window's Activity panel says while files untouched for a long while are looked for in the Downloads folder: folder is its name.
 cleaners_stale_downloads_working = Find old downloads in { $folder }
 
-# Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there. Some disks do not keep when a file was opened.
+# Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there.
 cleaners_stale_mark = { $days ->
-        [one] Untouched for { $days } day, and not opened since as far as its disk keeps it
-       *[other] Untouched for { $days } days, and not opened since as far as its disk keeps it
-    }
-
-# Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there; opened: since it was last opened.
-cleaners_stale_mark_opened = { $days ->
         [one] Untouched for { $days } day
        *[other] Untouched for { $days } days
-    }, last opened { $opened ->
-        [one] { $opened } day ago
-       *[other] { $opened } days ago
     }
 
 # An error said to an agent or a script that asked for old downloads with an age of 0 days: older_than_days is the argument's name, as written.

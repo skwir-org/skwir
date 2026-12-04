@@ -171,7 +171,7 @@ pub(crate) fn plan(
     let older = DAY * days;
     // Each taken as it was seen: one written to since (a download
     // resumed) is left out as the plan applies (`op::seen`). Each marked
-    // by how long it went unused (`mark_of`).
+    // by how long it lay untouched (`mark_of`).
     let mut taken: Vec<(EntryRef, Seen, StepMark)> = Vec::new();
     let mut unsure = 0;
     let stats = Stats {
@@ -191,7 +191,7 @@ pub(crate) fn plan(
                     return;
                 };
                 let seen = Seen::new().with(path.clone(), look);
-                let mark = mark_of(&entry, touched, now, older);
+                let mark = mark_of(touched, now, older);
                 let entry = EntryRef::new(entry.file(), path).with_only_name(entry.is_only_name());
                 taken.push((entry, seen, mark));
             }
@@ -255,51 +255,28 @@ fn title(count: usize) -> Words {
     )
 }
 
-/// How sure it is that the file `entry`, untouched since `touched`, is an
-/// old download as of `now`, taken past `older`, and why: by how long it
-/// went unused, neither touched nor opened since (its last access, where
-/// its disk keeps it later than its last touch: a disk mounted `noatime`
-/// keeps none), sure from twice the age asked. Unsure, under half (what
-/// "Leave out the unsure" unchecks), is one opened within the age asked.
-fn mark_of(entry: &Entry, touched: SystemTime, now: SystemTime, older: Duration) -> StepMark {
-    let days = |since: SystemTime| {
-        now.duration_since(since)
-            .map_or(0, |lain| lain.as_secs() / DAY.as_secs())
-    };
-    let opened = entry
-        .metadata
-        .value(keys::ACCESSED)
-        .and_then(Value::as_time)
-        .filter(|opened| *opened > touched)
-        .map(|opened| opened.min(now));
-    let unused = now
-        .duration_since(opened.unwrap_or(touched))
-        .unwrap_or_default();
+/// How sure it is that a file untouched since `touched` is an old
+/// download as of `now`, taken past `older`, and why: by how long it lay
+/// untouched, from half sure at the age asked to sure at twice that. Not
+/// by when it was last opened: its access time moves with any read (a
+/// look for duplicates, an index), and a disk mounted `noatime` keeps
+/// none.
+fn mark_of(touched: SystemTime, now: SystemTime, older: Duration) -> StepMark {
+    let lain = now.duration_since(touched).unwrap_or_default();
     #[allow(clippy::cast_possible_truncation)] // A fraction, kept within 0 and 1.
-    let confidence = (unused.as_secs_f64() / (2.0 * older.as_secs_f64())) as f32;
-    let reason = match opened {
-        Some(opened) => words!(
-            cleaners_stale_mark_opened = "{ $days ->
+    let confidence = (lain.as_secs_f64() / (2.0 * older.as_secs_f64())) as f32;
+    let days = lain.as_secs() / DAY.as_secs();
+    StepMark::new(
+        confidence,
+        words!(
+            cleaners_stale_mark = "{ $days ->
                 [one] Untouched for { $days } day
                *[other] Untouched for { $days } days
-            }, last opened { $opened ->
-                [one] { $opened } day ago
-               *[other] { $opened } days ago
             }",
-            days = days(touched),
-            opened = days(opened),
-            note = "Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there; opened: since it was last opened."
+            days = days,
+            note = "Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there."
         ),
-        None => words!(
-            cleaners_stale_mark = "{ $days ->
-                [one] Untouched for { $days } day, and not opened since as far as its disk keeps it
-               *[other] Untouched for { $days } days, and not opened since as far as its disk keeps it
-            }",
-            days = days(touched),
-            note = "Said under a step of the review of a plan putting old downloads in the trash: why this file goes. days: how many days (of 24 hours) since it was last modified, made, renamed or moved there. Some disks do not keep when a file was opened."
-        ),
-    };
-    StepMark::new(confidence, reason)
+    )
 }
 
 /// What Activity says while old downloads are looked for in `folder`.

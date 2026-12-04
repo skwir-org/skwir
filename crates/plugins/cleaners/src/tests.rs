@@ -501,7 +501,8 @@ fn stale_downloads_take_what_lay_there_untouched_longer_than_asked() {
     file(&downloads.join("sub/older “x”.zip"), b"zip", 200);
     file(&downloads.join("future.txt"), b"later", -200);
     // Opened 20 days before the plan is made (seen from ahead), long after
-    // it lay there untouched.
+    // it lay there untouched: no younger for it (a read moves the access
+    // time, a duplicates' scan's too).
     let opened = downloads.join("opened ‘lately’.txt");
     file(&opened, b"read", 100);
     let now = SystemTime::now();
@@ -538,17 +539,11 @@ fn stale_downloads_take_what_lay_there_untouched_longer_than_asked() {
         )
     );
     assert_eq!(plan.title.english(), "move 3 old downloads to the trash");
-    // Unused 120 days of the 180 that make it sure; the one opened 20 days
-    // ago unsure.
-    let said = marks(&plan);
-    assert_eq!(
-        said[0].0,
-        "Untouched for 120 days, and not opened since as far as its disk keeps it"
-    );
-    assert!((said[0].1 - 120.0 / 180.0).abs() < 0.01, "{said:?}");
-    assert_eq!(said[1].0, "Untouched for 120 days, last opened 20 days ago");
-    assert!(said[1].1 < skwir_core::op::UNSURE_BELOW, "{said:?}");
-    assert!(said[2].1 >= skwir_core::op::UNSURE_BELOW, "{said:?}");
+    // Untouched 120 days of the 180 that make it sure, opened or not.
+    for (reason, sure) in marks(&plan) {
+        assert_eq!(reason, "Untouched for 120 days");
+        assert!((sure - 120.0 / 180.0).abs() < 0.01, "{sure}");
+    }
     let note = english(plan.note.as_ref());
     assert!(note.contains("untouched for more than 90 days"), "{note}");
     assert!(note.contains("1 file dated in the future"), "{note}");
