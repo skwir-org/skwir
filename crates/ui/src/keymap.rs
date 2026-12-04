@@ -301,6 +301,11 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     ("escape", "ui.menu_close", Some("menu")),
     ("up", "ui.menu_up", Some("menu")),
     ("down", "ui.menu_down", Some("menu")),
+    // Tab walks a menu's rows as the arrows do, as GTK's menus take it:
+    // never the dialog or the window behind it, the menu left open there
+    // without the keyboard (a text field's menu in a prompt).
+    ("tab", "ui.menu_down", Some("menu")),
+    ("shift-tab", "ui.menu_up", Some("menu")),
     ("home", "ui.menu_first", Some("menu")),
     ("end", "ui.menu_last", Some("menu")),
     ("right", "ui.menu_expand", Some("menu")),
@@ -4247,6 +4252,60 @@ mod tests {
         for place in [pane, super::ADDRESS, super::SIDEBAR] {
             assert_eq!(run(root, place).as_deref(), Some("ui.quit"), "{place}");
         }
+    }
+
+    /// Tab and Shift+Tab in a menu walk its rows, as the arrows do (GTK's
+    /// menus), never the dialog or the window behind it, whose controls
+    /// they walk where no menu has the keyboard (review UI-2).
+    #[test]
+    fn tab_walks_a_menu_s_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        crate::commands::declare_all(&app);
+        let keymap = gpui::Keymap::new(super::gpui_bindings(&super::bindings(&app, &[])));
+        let run = |keys: &str, places: &[&str]| -> Option<String> {
+            let stack: Vec<gpui::KeyContext> = places
+                .iter()
+                .map(|place| gpui::KeyContext::parse(place).unwrap())
+                .collect();
+            let stroke = super::parse_keystroke(keys).unwrap();
+            let (found, _) = keymap.bindings_for_input(&[stroke], &stack);
+            found.first().map(|binding| {
+                let run = binding
+                    .action()
+                    .as_any()
+                    .downcast_ref::<super::RunCommand>();
+                run.expect("a command").name.clone()
+            })
+        };
+        let (root, menu) = (super::ROOT, super::MENU);
+        let dialog = format!("{root} choosing");
+        // A menu drawn over the window, its dialog's, or inside a form.
+        for stack in [
+            vec![root, menu],
+            vec![dialog.as_str(), menu],
+            vec![root, super::FORM, menu],
+        ] {
+            assert_eq!(
+                run("tab", &stack).as_deref(),
+                Some("ui.menu_down"),
+                "{stack:?}"
+            );
+            assert_eq!(
+                run("shift-tab", &stack).as_deref(),
+                Some("ui.menu_up"),
+                "{stack:?}"
+            );
+        }
+        // Where no menu has the keyboard, Tab walks on.
+        assert_eq!(
+            run("tab", &[root, super::ADDRESS]).as_deref(),
+            Some("ui.toolbar_next")
+        );
+        assert_eq!(
+            run("shift-tab", &[root, super::FORM]).as_deref(),
+            Some("ui.toolbar_prev")
+        );
     }
 
     /// Ctrl+G in a dialog's window, wherever the keyboard is there, goes to
