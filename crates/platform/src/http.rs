@@ -63,12 +63,23 @@ pub struct Http {
     >,
 }
 
+/// The TLS provider the client (and its tests' server) use: *ring*.
+/// rustls 0.23.48 deprecates it, as it has no post-quantum key exchange;
+/// aws-lc-rs, which has, would bring a C build and its licences, a
+/// choice of its own.
+#[allow(
+    deprecated,
+    reason = "ring stays until aws-lc-rs is chosen; see the comment above"
+)]
+fn tls_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 impl Http {
     /// A client that trusts what the system trusts.
     pub fn system(user_agent: &str) -> anyhow::Result<Http> {
         use rustls_platform_verifier::BuilderVerifierExt as _;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let tls = rustls::ClientConfig::builder_with_provider(provider)
+        let tls = rustls::ClientConfig::builder_with_provider(tls_provider())
             .with_safe_default_protocol_versions()?
             .with_platform_verifier()?
             .with_no_client_auth();
@@ -319,9 +330,7 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         let key = PrivateKeyDer::from_pem_slice(include_bytes!("testdata/server.key")).unwrap();
-        let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
+        let mut tls = rustls::ServerConfig::builder_with_provider(super::tls_provider())
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()
@@ -377,9 +386,7 @@ mod tests {
         for cert in CertificateDer::pem_slice_iter(include_bytes!("testdata/ca.pem")) {
             roots.add(cert.unwrap()).unwrap();
         }
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
+        let tls = rustls::ClientConfig::builder_with_provider(super::tls_provider())
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_root_certificates(roots)
