@@ -654,19 +654,42 @@ pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
             words!(
                 index_forget_description = "Let go of what was read of the indexed folders, or of the one named: read again at the next run"
             ),
-            |arg, app| {
-                let slot = slot(app);
-                let roots = match arg.root {
-                    Some(root) => vec![root],
-                    None => roots(app),
-                };
-                for root in roots {
-                    app.harvest.forget_root(&root, &slot);
+            {
+                let folders = Arc::clone(&runner.folders);
+                move |arg, app| {
+                    let roots = match arg.root {
+                        Some(root) => vec![root],
+                        None => roots(app),
+                    };
+                    forget(app, roots, &folders);
+                    Ok(Outcome::Done)
                 }
-                app.wake();
-                Ok(Outcome::Done)
             },
         );
+}
+
+/// Let go of what was read of `roots`, on a worker: a forget reads and
+/// writes files and waits for the indexes (`Harvest::forget_root`), and a
+/// run of them under way keeps nothing it read.
+pub(crate) fn forget(app: &App, roots: Vec<PathBuf>, folders: &Arc<crate::folders::Folders>) {
+    let weak = app.weak();
+    let folders = Arc::clone(folders);
+    app.scheduler.spawn(
+        skwir_core::scheduler::Priority::Background,
+        "index.forget",
+        app.lifetime().child(),
+        move || {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let slot = slot(&app);
+            for root in roots {
+                app.harvest.forget_root(&root, &slot);
+            }
+            folders.source.changed();
+            app.wake();
+        },
+    );
 }
 
 #[cfg(test)]

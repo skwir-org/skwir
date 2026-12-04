@@ -97,6 +97,13 @@ pub trait Indexer: Send + Sync {
         self.forget(root, &[from.to_owned()]);
         let _ = to;
     }
+    /// Whether [`rename`](Self::rename) keeps what it holds of a file at
+    /// its new path (the default lets go of it): only where every indexer
+    /// does, the harvest's record follows a rename, and the file is not
+    /// read again.
+    fn follows_renames(&self) -> bool {
+        false
+    }
     /// What it may still take under its cap; zero stops the harvest
     /// reading for it (said on the Index page).
     fn room_left(&self) -> u64 {
@@ -286,7 +293,15 @@ pub struct Harvest {
     asked: RwLock<Vec<(Arc<str>, Vec<PathBuf>)>>,
     /// One run at a time in this process.
     running: Mutex<()>,
+    /// What Skwir's plans renamed or moved within each root since its last
+    /// run began (from, to, under the root), in order: the record follows
+    /// them as the next run begins, so a file moved is not read again.
+    moved: Mutex<HashMap<PathBuf, Vec<(PathBuf, PathBuf)>>>,
 }
+
+/// Renames and moves kept per root between two runs; past them, the files
+/// moved are read again, as without any.
+const MOVES_KEPT: usize = 4096;
 
 impl Harvest {
     pub fn gated(gate: Arc<OwnerGate>) -> Self {
@@ -295,6 +310,7 @@ impl Harvest {
             status: RwLock::default(),
             asked: RwLock::default(),
             running: Mutex::new(()),
+            moved: Mutex::default(),
         }
     }
 
@@ -383,18 +399,22 @@ impl Harvest {
         }
     }
 
-    /// Forget a root: its record and what every index holds of it.
+    /// Forget a root: its record and what every index holds of it. A run
+    /// of it under way, in this Skwir or another, keeps nothing it read:
+    /// told first (`forgotten`), it saves no record and proves nothing.
+    /// Reads and writes files, and waits for the indexes: on a worker.
     pub fn forget_root(&self, root: &Path, slot: &CacheSlot) {
-        if let Some(record) = Record::load(slot, root) {
-            let paths: Vec<PathBuf> = record.files.keys().map(|rel| root.join(rel)).collect();
-            for indexer in self.indexers.all() {
-                indexer.forget(root, &paths);
-            }
-        }
+        note_forgotten(slot, root);
         Record::remove(slot, root);
-        self.status
-            .write()
-            .insert(root.to_owned(), Status::not_covered());
+        self.moved.lock().remove(root);
+        for indexer in self.indexers.all() {
+            indexer.forget(root, &[root.to_owned()]);
+        }
+        self.set_status(root, |s| {
+            let running = s.running;
+            *s = Status::not_covered();
+            s.running = running;
+        });
     }
 
     /// What Skwir's own plans changed under a root (`Executor::observe`):
@@ -423,6 +443,15 @@ impl Harvest {
                         (Some(a), Some(b)) if a == b => {
                             for indexer in &indexers {
                                 indexer.rename(&a, from, to);
+                            }
+                            if let (Ok(from), Ok(to)) = (from.strip_prefix(&a), to.strip_prefix(&a))
+                                && !from.as_os_str().is_empty()
+                            {
+                                let mut kept = self.moved.lock();
+                                let moves = kept.entry(a).or_default();
+                                if moves.len() < MOVES_KEPT {
+                                    moves.push((from.to_owned(), to.to_owned()));
+                                }
                             }
                         }
                         (Some(a), _) => {
@@ -496,7 +525,15 @@ impl Harvest {
         summary: &mut Summary,
     ) -> Option<Paused> {
         let began = SystemTime::now();
+        // Asked before the record is read: a forget from now on is seen.
+        let forgets = forgotten(run.slot, root);
+        let moves = self.moved.lock().remove(root).unwrap_or_default();
         let mut record = Record::load(run.slot, root).unwrap_or_default();
+        // Renamed by Skwir's plans since: what was read of each is its
+        // still, where every index kept it.
+        if indexers.iter().all(|i| i.follows_renames()) {
+            follow_moves(&mut record, &moves);
+        }
         // Every file read again for every index where the indexes are not
         // those it was read for, or one no longer holds what it was handed.
         let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
@@ -577,6 +614,9 @@ impl Harvest {
         let mut lost = false;
         // Every index past its room: nothing more is read.
         let mut full = false;
+        // Forgotten since it began, here or in another Skwir: nothing it
+        // read is kept, its record nor its proof.
+        let mut dropped = false;
         while at < to_read.len() {
             if run.cancel.is_cancelled() {
                 break;
@@ -589,6 +629,10 @@ impl Harvest {
             }
             if indexers.iter().all(|i| i.room_left() == 0) {
                 full = true;
+                break;
+            }
+            if forgotten(run.slot, root) != forgets {
+                dropped = true;
                 break;
             }
             // A batch: files up to its count or its bytes.
@@ -665,12 +709,19 @@ impl Harvest {
             });
             if batches % SAVE_EVERY == 0 {
                 lost |= !checkpoint(indexers, root, &mut record, &mut handed);
-                record.save(run.slot, root);
+                if !save_unless_forgotten(&record, run.slot, root, forgets) {
+                    dropped = true;
+                    break;
+                }
             }
         }
         // The record never says read what an index has not made durable.
         lost |= !checkpoint(indexers, root, &mut record, &mut handed);
-        let whole = at >= to_read.len() && !run.cancel.is_cancelled() && ended.is_none() && !lost;
+        let whole = at >= to_read.len()
+            && !run.cancel.is_cancelled()
+            && ended.is_none()
+            && !lost
+            && !dropped;
         if whole {
             record.checked = Some(began);
         } else {
@@ -680,7 +731,10 @@ impl Harvest {
         summary.read += to_read.iter().take(at).count() as u64;
         summary.unread += unread;
         record.holes = walked.holes;
-        record.save(run.slot, root);
+        dropped = dropped || !save_unless_forgotten(&record, run.slot, root, forgets);
+        if dropped {
+            summary.whole = false;
+        }
         let status = {
             let mut status = self.status.write();
             let status = status
@@ -688,24 +742,29 @@ impl Harvest {
                 .or_insert_with(Status::not_covered);
             status.running = false;
             status.paused = None;
-            status.read = read;
-            status.unread = unread;
-            status.holes.clone_from(&record.holes);
-            status.full = full;
-            if whole {
-                status.proof = Proof::Checked { at: began };
-            } else if full {
-                // What it did not read since stays out of every index: what
-                // the root's last whole run proved is as of then
-                // (`docs/invariants/indexes.md`: a root over its room
-                // lowers the proof at once), and the files it never read
-                // are unread.
-                status.unread += to_read[at..]
-                    .iter()
-                    .filter(|(rel, _)| !record.files.contains_key(*rel))
-                    .count() as u64;
-                if let Proof::Checked { at: checked } = status.proof {
-                    status.proof = Proof::AsOf { at: Some(checked) };
+            if dropped {
+                // Forgotten, here or by another Skwir: nothing known.
+                *status = Status::not_covered();
+            } else {
+                status.read = read;
+                status.unread = unread;
+                status.holes.clone_from(&record.holes);
+                status.full = full;
+                if whole {
+                    status.proof = Proof::Checked { at: began };
+                } else if full {
+                    // What it did not read since stays out of every index: what
+                    // the root's last whole run proved is as of then
+                    // (`docs/invariants/indexes.md`: a root over its room
+                    // lowers the proof at once), and the files it never read
+                    // are unread.
+                    status.unread += to_read[at..]
+                        .iter()
+                        .filter(|(rel, _)| !record.files.contains_key(*rel))
+                        .count() as u64;
+                    if let Proof::Checked { at: checked } = status.proof {
+                        status.proof = Proof::AsOf { at: Some(checked) };
+                    }
                 }
             }
             status.clone()
@@ -745,6 +804,87 @@ fn checkpoint(
     }
     handed.clear();
     kept
+}
+
+/// Where how many times `root` was forgotten is kept, beside its record:
+/// every Skwir of the user reads it.
+fn forgets_file(slot: &CacheSlot, root: &Path) -> Option<PathBuf> {
+    Some(
+        slot.folder("harvest")
+            .join(format!("{}.forgets", root_key(root)?)),
+    )
+}
+
+/// How many times `root` was forgotten ([`Harvest::forget_root`]): a run
+/// that began at another count keeps nothing it read.
+fn forgotten(slot: &CacheSlot, root: &Path) -> u64 {
+    forgets_file(slot, root)
+        .and_then(|file| std::fs::read(file).ok())
+        .and_then(|bytes| <[u8; 8]>::try_from(bytes.as_slice()).ok())
+        .map_or(0, u64::from_le_bytes)
+}
+
+/// Count one more forget of `root`, before its record goes.
+fn note_forgotten(slot: &CacheSlot, root: &Path) {
+    let Some(file) = forgets_file(slot, root) else {
+        return;
+    };
+    let count = forgotten(slot, root).wrapping_add(1);
+    let write = || -> std::io::Result<()> {
+        use std::io::Write as _;
+        let folder = file.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(folder)?;
+        let mut staged = tempfile::NamedTempFile::new_in(folder)?;
+        staged.write_all(&count.to_le_bytes())?;
+        crate::fs::file::take_place(staged, &file)
+    };
+    if let Err(error) = write() {
+        tracing::debug!(%error, "a forget of a harvested root not counted");
+    }
+}
+
+/// Save `root`'s record unless the root was forgotten since its run began
+/// (`forgets`: the count then), asked again once it is written, so a
+/// forget between the two takes it away. Whether it is kept.
+fn save_unless_forgotten(record: &Record, slot: &CacheSlot, root: &Path, forgets: u64) -> bool {
+    if forgotten(slot, root) != forgets {
+        return false;
+    }
+    record.save(slot, root);
+    if forgotten(slot, root) != forgets {
+        Record::remove(slot, root);
+        return false;
+    }
+    true
+}
+
+/// Follow, in the record, what Skwir's plans renamed or moved within its
+/// root (`(from, to)` under the root, in order): what was read of a file
+/// or of a folder's files is theirs at their new path, unless something
+/// was read there since.
+fn follow_moves(record: &mut Record, moves: &[(PathBuf, PathBuf)]) {
+    use std::ops::Bound;
+    for (from, to) in moves {
+        let under: Vec<PathBuf> = record
+            .files
+            .range::<Path, _>((Bound::Included(from.as_path()), Bound::Unbounded))
+            .take_while(|(rel, _)| rel.starts_with(from))
+            .map(|(rel, _)| rel.clone())
+            .collect();
+        for old in under {
+            let Ok(rest) = old.strip_prefix(from) else {
+                continue;
+            };
+            let new = if rest.as_os_str().is_empty() {
+                to.clone()
+            } else {
+                to.join(rest)
+            };
+            if let Some(kept) = record.files.remove(&old) {
+                record.files.entry(new).or_insert(kept);
+            }
+        }
+    }
 }
 
 /// What names `root` in the cache, for its record and its indexes: its
@@ -1304,12 +1444,26 @@ mod tests {
         fn forget(&self, _: &Path, paths: &[PathBuf]) {
             let mut texts = self.texts.lock();
             for path in paths {
-                texts.remove(path);
+                // A file, or a folder and what it holds.
+                texts.retain(|held, _| !held.starts_with(path));
             }
             self.forgot.lock().extend_from_slice(paths);
         }
         fn rename(&self, _: &Path, from: &Path, to: &Path) {
+            let mut texts = self.texts.lock();
+            let moved: Vec<PathBuf> = texts
+                .keys()
+                .filter(|held| held.starts_with(from))
+                .cloned()
+                .collect();
+            for old in moved {
+                let text = texts.remove(&old).unwrap_or_default();
+                texts.insert(to.join(old.strip_prefix(from).unwrap()), text);
+            }
             self.renamed.lock().push((from.to_owned(), to.to_owned()));
+        }
+        fn follows_renames(&self) -> bool {
+            true
         }
         fn ended(&self, _: &Path, status: &Status) {
             self.ended.lock().push(status.clone());
@@ -1806,6 +1960,95 @@ mod tests {
         let status = h.status(&f.root);
         assert!(!status.full && matches!(status.proof, Proof::Checked { .. }));
         assert_eq!(picky.index.texts.lock().len(), 3);
+    }
+
+    /// Reads at once, and forgets the root the `at`th time it is asked.
+    struct Forgets<'a> {
+        harvest: &'a Harvest,
+        f: &'a Fixture,
+        at: usize,
+        asked: AtomicUsize,
+    }
+    impl Pace for Forgets<'_> {
+        fn may_read(&self) -> Result<(), Paused> {
+            if self.asked.fetch_add(1, Ordering::SeqCst) + 1 == self.at {
+                self.harvest.forget_root(&self.f.root, &self.f.slot);
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_root_forgotten_during_its_run_keeps_nothing_the_run_read() {
+        let f = fixture();
+        // More than a batch.
+        for i in 0..(BATCH_FILES + 6) {
+            std::fs::write(f.root.join(format!("n{i:03}.txt")), format!("note {i}")).unwrap();
+        }
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        // Forgotten after its first batch.
+        let pace = Forgets {
+            harvest: &h,
+            f: &f,
+            at: 2,
+            asked: AtomicUsize::new(0),
+        };
+        let summary = run(&f, &h, &pace);
+        assert_eq!(pace.asked.load(Ordering::SeqCst), 2, "no batch after");
+        assert!(!summary.whole);
+        assert!(Record::load(&f.slot, &f.root).is_none(), "no record");
+        assert!(kept.texts.lock().is_empty(), "what it was handed forgotten");
+        assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Unread));
+        // Read again whole at the next run.
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock().len(), BATCH_FILES + 6 + 2);
+        // Forgotten by another Skwir (its count on disk): this run keeps
+        // nothing, and its root is no longer proved.
+        let other = Harvest::gated(Arc::default());
+        let pace = Forgets {
+            harvest: &other,
+            f: &f,
+            at: 1,
+            asked: AtomicUsize::new(0),
+        };
+        std::fs::write(f.root.join("late.txt"), "late").unwrap();
+        assert!(!run(&f, &h, &pace).whole);
+        assert!(Record::load(&f.slot, &f.root).is_none());
+        assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Unread));
+    }
+
+    #[test]
+    fn a_file_or_folder_renamed_by_a_plan_is_not_read_again() {
+        use crate::op::Change;
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        run(&f, &h, &Always);
+        let reads = f.reads.load(Ordering::SeqCst);
+        let batches = kept.batches.load(Ordering::SeqCst);
+        let (notes, renamed) = (f.root.join(NOTES), f.root.join("été.txt"));
+        let (sub, moved) = (f.root.join("sub"), f.root.join("ailleurs"));
+        std::fs::rename(&notes, &renamed).unwrap();
+        std::fs::rename(&sub, &moved).unwrap();
+        h.observe(&[
+            Change::Rename {
+                from: notes,
+                to: renamed.clone(),
+            },
+            Change::Move {
+                from: sub,
+                to: moved.clone(),
+            },
+        ]);
+        assert!(run(&f, &h, &Always).whole);
+        // Only the read that fails each run.
+        assert_eq!(f.reads.load(Ordering::SeqCst), reads + 1);
+        assert_eq!(kept.batches.load(Ordering::SeqCst), batches);
+        let texts = kept.texts.lock().clone();
+        assert_eq!(texts[&renamed], "a summer note");
+        assert_eq!(texts[&moved.join("deeper/plan.md")], "the plan");
+        assert_eq!(texts.len(), 2);
     }
 
     #[test]

@@ -311,9 +311,7 @@ pub(crate) fn register(folders: &Arc<Folders>, app: &App) {
                     .cloned()
                     .collect();
                 chosen.retain(|root| id_of(root) != args.id);
-                for root in &gone {
-                    app.harvest.forget_root(root, &crate::run::slot(app));
-                }
+                crate::run::forget(app, gone, &f);
                 f.save(app, &chosen);
                 Ok(Outcome::Done)
             },
