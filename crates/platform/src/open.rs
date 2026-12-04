@@ -75,31 +75,57 @@ pub fn open_path(path: &Path) -> anyhow::Result<()> {
 
 /// Open `files` with the application `app`, a package (ADR-158: files
 /// dropped on a Mac's application), detached: the system's opener hands
-/// them to it at once (`open -a`). Paths are whole (from `/`), as
-/// entries name them, so none is taken for an option. Elsewhere no
-/// folder is an application.
-pub fn open_with_package(app: &Path, files: &[std::path::PathBuf]) -> anyhow::Result<()> {
+/// them to it at once (`open -a`). `app` is a whole path (from `/`) to an
+/// application on disk, or refused: the opener takes a bare word for an
+/// application's name, and what is no application for a file to open.
+/// Paths are whole, as entries name them, so none is taken for an option.
+/// Where the opener fails once started (an application that cannot
+/// start), `failed` is told why, on the thread that waits for every
+/// program Skwir started. Reads `app`'s folder: call from a worker.
+/// Elsewhere no folder is an application.
+///
+/// # Errors
+/// Where `app` is no application on disk, or the opener cannot start.
+pub fn open_with_package(
+    app: &Path,
+    files: &[std::path::PathBuf],
+    failed: impl FnOnce(skwir_core::words::Words) + Send + 'static,
+) -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     {
+        if !is_application_at(app) {
+            return Err(words!(
+                open_with_package_not_an_application = "{ $app } is no application",
+                app = skwir_core::words::Name::of(app),
+                note = "An agent or a script asked to open files with an application (a Mac's .app) that is none, or is not there. app: the name it gave."
+            )
+            .into());
+        }
+        let said = |app: &Path, error: anyhow::Error| {
+            words!(
+                open_with_package_failed = "open with { $app }: { $error }",
+                app = app.display().to_string(),
+                error = error,
+                note = "Files dropped on an application (a Mac's .app) could not be handed to it. app: the application's path; error: why (it ended with status 1)."
+            )
+        };
         let mut command = crate::process::command("/usr/bin/open");
         command
             .args(with_package_args(app, files))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        crate::process::spawn_detached(&mut command).map_err(|e| {
-            words!(
-                open_with_package_failed = "open with { $app }: { $error }",
-                app = app.display().to_string(),
-                error = anyhow::Error::from(e),
-                note = "Files dropped on an application (a Mac's .app) could not be handed to it. app: the application's path; error: why."
-            )
-            .into()
+        let named = app.to_path_buf();
+        crate::process::spawn_watched(&mut command, move |status| {
+            if let Some(why) = status.ok().and_then(crate::process::ended_in_background) {
+                failed(said(&named, anyhow::anyhow!(why)));
+            }
         })
+        .map_err(|e| said(app, anyhow::Error::from(e)).into())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, files);
+        let _ = (app, files, failed);
         Err(skwir_core::system::not_yet_words(words!(
             open_with_package_not_yet = "Opening files with an application package is not available on { $system } yet",
             system = skwir_core::system::named(),
@@ -107,6 +133,15 @@ pub fn open_with_package(app: &Path, files: &[std::path::PathBuf]) -> anyhow::Re
         ))
         .into())
     }
+}
+
+/// Whether `app` is an application on disk: a whole path to a folder the
+/// system types as an application package (`mime::is_application`).
+#[cfg(any(target_os = "macos", test))]
+fn is_application_at(app: &Path) -> bool {
+    app.is_absolute()
+        && std::fs::metadata(app).is_ok_and(|meta| meta.is_dir())
+        && app.file_name().is_some_and(crate::mime::is_application)
 }
 
 /// The opener's arguments for [`open_with_package`]: the application, then
@@ -873,9 +908,22 @@ mod tests {
         );
         #[cfg(not(target_os = "macos"))]
         assert!(
-            super::open_with_package(app, &files).is_err(),
+            super::open_with_package(app, &files, |_| {}).is_err(),
             "no application here"
         );
+        // A bare word, a relative path, what is not there, a file: none is
+        // an application on disk.
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("Text Edit.app");
+        std::fs::write(&file, "").unwrap();
+        for not in [
+            std::path::Path::new("Text Edit"),
+            std::path::Path::new("Applications/Text Edit.app"),
+            &tmp.path().join("Missing.app"),
+            &file,
+        ] {
+            assert!(!super::is_application_at(not), "{}", not.display());
+        }
     }
     /// A command a terminal hands to a window and returns from (a Mac's)
     /// is waited for through the script it runs: its status once it

@@ -109,11 +109,12 @@ and Run by path asks what the menu asks (6).
    no program: KIO's "launching executables is not allowed in this
    context") or show it in a viewer with nothing to show. A notice says
    "… is a program", with Run and Run in Terminal buttons, which run that
-   file (`open_with.run` takes a `path`: one the user may run
-   whose name says it may be a program, as the menu asks, amended
-   2026-12-04; its bytes were enough before); one the user may not run
-   is said so, with no button. A Mac's opener runs a Unix program in Terminal, as
-   Finder does, and is left to.
+   file (`open_with.run` takes a `path`, whole as every path given from
+   outside the window: one the user may run whose name says it may be a
+   program, as the menu asks; amended 2026-12-04, where its bytes were
+   enough and a relative path was taken before); one the user may not
+   run is said so, with no button. A Mac's opener runs a Unix program in
+   Terminal, as Finder does, and is left to.
 7. **Skwir's own viewer is no fallback for Open** (amended for #29).
    `skwir view`'s entry (ADR-151) declares `application/octet-stream`,
    which the catalog, as the desktop, takes for every file's parent: a

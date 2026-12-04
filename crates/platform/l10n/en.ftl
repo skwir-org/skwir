@@ -588,8 +588,11 @@ open_path_failed = open { $path }: { $error }
 # Why a program run in a terminal window was not waited for: the terminal application never started it.
 open_terminal_never_ran = the terminal did not run the command
 
-# Files dropped on an application (a Mac's .app) could not be handed to it. app: the application's path; error: why.
+# Files dropped on an application (a Mac's .app) could not be handed to it. app: the application's path; error: why (it ended with status 1).
 open_with_package_failed = open with { $app }: { $error }
+
+# An agent or a script asked to open files with an application (a Mac's .app) that is none, or is not there. app: the name it gave.
+open_with_package_not_an_application = { $app } is no application
 
 # An agent or a script asked to open files with a Mac's application (a folder shown as one file) where the system has none.
 open_with_package_not_yet = Opening files with an application package is not available on { $system } yet

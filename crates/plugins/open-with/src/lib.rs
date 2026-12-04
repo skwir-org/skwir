@@ -124,7 +124,10 @@ struct OpenArgs {
 fn open(args: OpenArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
     let pane = app.pane_or_active(args.pane);
     if let Some(with) = args.with {
-        return open_in(with.into(), pane, args.ids, args.entries, app);
+        // Given from outside the window, maybe: whole, never read against
+        // a working folder (the opener takes a bare word for a name).
+        let with = skwir_core::os_path::absolute(&with)?.to_path_buf();
+        return open_in(with, pane, args.ids, args.entries, app);
     }
     if on_window_thread() && !args.entries.is_empty() {
         let lifetime = pane_lifetime(app, pane)?;
@@ -177,8 +180,10 @@ fn open(args: OpenArgs, cache: &Cached, app: &App) -> anyhow::Result<Outcome> {
 /// The entries named, or `pane`'s (its selection when `ids` is empty),
 /// handed to the application `with` (a package, ADR-158: what files
 /// dropped on one ask), the application itself left out. Nothing is typed:
-/// it takes what it is given. Started on a worker, in the lane of the
-/// first: the system's opener may wait.
+/// it takes what it is given; `with` must be an application on disk
+/// (`open::open_with_package`). From the window, started on a worker in
+/// the lane of the first (the system's opener may wait), a failure said;
+/// elsewhere (an agent's call, a script's) here, its failure answered.
 fn open_in(
     with: PathBuf,
     pane: PaneId,
@@ -203,14 +208,31 @@ fn open_in(
     };
     let paths: Vec<PathBuf> = paths.into_iter().filter(|path| *path != with).collect();
     anyhow::ensure!(!paths.is_empty(), nothing_to_open());
+    let lane = reach::lane(&paths[0]);
+    // The system's opener may fail once started (an application that
+    // cannot start): said as it ends.
+    let ended = {
+        let weak = app.weak();
+        move |why: Words| {
+            if let Some(app) = weak.upgrade() {
+                app.notify(NotifyLevel::Error, why);
+            }
+        }
+    };
+    // Whether `with` is an application is read on disk.
+    let open = move || skwir_platform::open::open_with_package(&with, &paths, ended);
+    if !on_window_thread() {
+        open()?;
+        return Ok(Outcome::Done);
+    }
     let weak = app.weak();
     app.scheduler.spawn_in(
-        reach::lane(&paths[0]),
+        lane,
         Priority::Normal,
         "open-with.in-application",
         app.lifetime().child(),
         move || {
-            if let Err(e) = skwir_platform::open::open_with_package(&with, &paths)
+            if let Err(e) = open()
                 && let Some(app) = weak.upgrade()
             {
                 app.notify(NotifyLevel::Error, Words::of_error(e));
@@ -716,7 +738,9 @@ fn run(args: RunArgs, terminal: bool, app: &App) -> anyhow::Result<Outcome> {
     // Named by its path (a notice's button, issue #29): read where it is,
     // on a worker from the window.
     if let Some(path) = args.path {
-        let path: PathBuf = path.into();
+        // Given from outside the window: whole, never read against a
+        // working folder that is not the window's.
+        let path = skwir_core::os_path::absolute(&path)?.to_path_buf();
         let lane = reach::lane(&path);
         let ran_by = app.weak();
         return start_off_window(app, lane, move || {
@@ -2908,6 +2932,57 @@ mod tests {
     /// Run and Run in Terminal, in the menu where a program may be run
     /// (ADR-159, 5).
     const RUN_ITEMS: usize = if cfg!(unix) { 2 } else { 0 };
+
+    /// `open` hands files to an application named by its whole path alone
+    /// (the review before 0.9.0, MC-3): a bare word, which the Mac's
+    /// opener would take for an application's name, or a relative path is
+    /// refused before anything starts, and so is a whole path to what is
+    /// no application; a script's call is answered why.
+    #[test]
+    fn open_with_takes_an_application_by_its_whole_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("it's notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
+        let open = |with: &std::path::Path| {
+            app.dispatch(
+                &Invocation::new("open")
+                    .with("with", PathArg::from(with))
+                    .with("entries", [PathArg::from(file.as_path())]),
+            )
+        };
+        for word in ["TextEdit", "Applications/TextEdit.app"] {
+            let refused = open(std::path::Path::new(word)).unwrap_err();
+            assert_eq!(
+                Words::of_error(refused).english(),
+                format!("{word} is not an absolute path")
+            );
+        }
+        let not_an_application = tmp.path().join("TextEdit.app");
+        std::fs::write(&not_an_application, "").unwrap();
+        assert!(open(&not_an_application).is_err(), "a file is none");
+    }
+
+    /// Run by `path` takes a whole path alone (OW-6): a relative one would
+    /// be read against Skwir's working folder, and started from the
+    /// program's own.
+    #[cfg(unix)]
+    #[test]
+    fn run_by_path_takes_a_whole_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(OpenWithPlugin::default()), &app);
+        for command in ["open_with.run", "open_with.run_in_terminal"] {
+            let refused = app
+                .dispatch(&Invocation::new(command).with("path", PathArg::from("tools/build.sh")))
+                .unwrap_err();
+            assert_eq!(
+                Words::of_error(refused).english(),
+                "tools/build.sh is not an absolute path"
+            );
+        }
+    }
 
     #[test]
     fn withdraws_on_disable() {
