@@ -131,17 +131,23 @@ fn powerpoint(package: &mut Package, read: &mut Read, cancel: &CancelToken) -> a
             (!external && !target.is_empty()).then(|| target.clone())
         })
         .collect();
+    // A slide listed twice is shown twice, but read once.
+    let mut seen = std::collections::HashSet::new();
     for name in slides {
         inspection::check(cancel)?;
         if read.done() {
             break;
+        }
+        if !seen.insert(name.clone()) {
+            continue;
         }
         let Some(xml) = read.member(package, &name, cancel)? else {
             continue;
         };
         let doc = package::xml(&xml)?;
         let root = doc.root_element();
-        if root.attribute("show") == Some("0") {
+        // `show` is a boolean, written either way.
+        if matches!(root.attribute("show"), Some("0" | "false")) {
             continue;
         }
         let mut lines = Vec::new();

@@ -1025,21 +1025,30 @@ fn an_rtf_file_s_text_is_pandoc_s_reading() {
 const P_NS: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
 
 /// A `PowerPoint` presentation: `slides` are (member, `p:spTree`'s
-/// content, shown), listed in the order given, which is not their names'.
-fn powerpoint(path: &Path, slides: &[(&str, &str, bool)]) {
+/// content, its `show`, none where empty), listed in the order given,
+/// which is not their names'; a member listed again is written once.
+fn powerpoint(path: &Path, slides: &[(&str, &str, &str)]) {
     let mut listed = String::new();
     let mut related = String::new();
     let mut members: Vec<(String, String)> = Vec::new();
-    for (n, (member, tree, shown)) in slides.iter().enumerate() {
+    for (n, (member, tree, show)) in slides.iter().enumerate() {
         write!(listed, r#"<p:sldId id="{}" r:id="rId{n}"/>"#, 256 + n).unwrap();
         write!(
             related,
             r#"<Relationship Id="rId{n}" Type="{REL}/slide" Target="slides/{member}"/>"#
         )
         .unwrap();
-        let show = if *shown { "" } else { r#" show="0""# };
+        let member = format!("ppt/slides/{member}");
+        if members.iter().any(|(name, _)| *name == member) {
+            continue;
+        }
+        let show = if show.is_empty() {
+            String::new()
+        } else {
+            format!(r#" show="{show}""#)
+        };
         members.push((
-            format!("ppt/slides/{member}"),
+            member,
             format!(
                 r#"<?xml version="1.0"?><p:sld {P_NS}{show}><p:cSld><p:spTree>{tree}</p:spTree></p:cSld></p:sld>"#
             ),
@@ -1101,7 +1110,7 @@ fn a_presentation_is_taken_by_its_type() {
     // Its preview is the pages': the reading mode takes none.
     let dir = tempfile::tempdir().unwrap();
     let deck = dir.path().join("deck.pptx");
-    powerpoint(&deck, &[("slide1.xml", "", true)]);
+    powerpoint(&deck, &[("slide1.xml", "", "")]);
     assert!(!reading(Choice::Reading, dir.path()).accepts(&request(&deck)));
 }
 
@@ -1118,18 +1127,25 @@ fn a_powerpoint_presentation_s_text_is_its_slides() {
             (
                 "slide2.xml",
                 r#"<p:sp><p:txBody><a:p><a:r><a:t>Quokka </a:t></a:r><a:r><a:t>café</a:t></a:r></a:p><a:p><a:r><a:t>one</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r></a:p><a:p/></p:txBody></p:sp><p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>Name</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>Value</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame><mc:AlternateContent><mc:Choice Requires="p14"><p:sp><p:txBody><a:p><a:r><a:t>chosen</a:t></a:r></a:p></p:txBody></p:sp></mc:Choice><mc:Fallback><p:sp><p:txBody><a:p><a:r><a:t>fallback</a:t></a:r></a:p></p:txBody></p:sp></mc:Fallback></mc:AlternateContent>"#,
-                true,
+                "",
             ),
             (
                 "slide1.xml",
                 r#"<p:sp><p:txBody><a:p><a:r><a:t>Second slide, page </a:t></a:r><a:fld id="{1}" type="slidenum"><a:t>2</a:t></a:fld></a:p></p:txBody></p:sp>"#,
-                true,
+                "",
             ),
             (
                 "slide3.xml",
                 r"<p:sp><p:txBody><a:p><a:r><a:t>hidden words</a:t></a:r></a:p></p:txBody></p:sp>",
-                false,
+                "0",
             ),
+            (
+                "slide4.xml",
+                r"<p:sp><p:txBody><a:p><a:r><a:t>hidden too</a:t></a:r></a:p></p:txBody></p:sp>",
+                "false",
+            ),
+            // Listed again: read once.
+            ("slide1.xml", "", ""),
         ],
     );
     assert_eq!(
@@ -1137,7 +1153,7 @@ fn a_powerpoint_presentation_s_text_is_its_slides() {
         Some("Quokka café\none\ntwo\nName\nValue\nchosen\u{c}Second slide, page 2")
     );
     let empty = dir.path().join("empty.pptx");
-    powerpoint(&empty, &[("slide1.xml", "", true)]);
+    powerpoint(&empty, &[("slide1.xml", "", "")]);
     assert_eq!(text_field(&empty), None);
     let named = dir.path().join("named.pptx");
     std::fs::write(&named, "words in a text named as a presentation").unwrap();
