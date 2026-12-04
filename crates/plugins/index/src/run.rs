@@ -63,12 +63,6 @@ impl Runner {
     /// Start or stop the background runs as the setting says now; the
     /// record of each root read back first, on the runs' thread.
     pub(crate) fn follow_settings(self: &Arc<Self>, app: &App) {
-        {
-            let mut window = self.window.lock();
-            if window.is_none() {
-                *window = window_lock(app).filter(|file| file.try_lock().is_ok());
-            }
-        }
         let room = room_bytes(app);
         app.fields.set_room(keys::TEXT, room);
         // A check proves its root until the next run's ends, give or take.
@@ -111,6 +105,9 @@ impl Runner {
             let Some(app) = weak.upgrade() else {
                 return;
             };
+            // A window of this program runs (its run's thread is the
+            // window's): held, if a window was not looked at yet.
+            self.hold_window(&app);
             let pace = WindowPace {
                 app: weak.clone(),
                 always: mode == Mode::Always,
@@ -120,6 +117,18 @@ impl Runner {
             self.folders.source.changed();
             drop(app);
             wait = EVERY;
+        }
+    }
+
+    /// Hold the lock that says a window of Skwir runs, where it is free:
+    /// taken when a window of this program is looked at, and before each
+    /// background run, tried again each time. A program without a window
+    /// (`skwir index`, which registers the plugin too) never takes it, so a
+    /// window starting meanwhile is never kept from it (ADR-089, 4).
+    pub(crate) fn hold_window(&self, app: &App) {
+        let mut window = self.window.lock();
+        if window.is_none() {
+            *window = window_lock(app).filter(|file| file.try_lock().is_ok());
         }
     }
 

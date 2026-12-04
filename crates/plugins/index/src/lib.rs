@@ -105,6 +105,8 @@ impl Plugin for IndexPlugin {
 
     fn on_looked_at(&self, app: &App) {
         self.looked.store(true, Ordering::Release);
+        // A window of this program: it holds what says so to `skwir index`.
+        self.runner.hold_window(app);
         if self.to_check.swap(false, Ordering::AcqRel)
             && app
                 .settings
