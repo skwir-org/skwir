@@ -784,7 +784,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ------------------------------------------------------------------------
 MIT License (MIT)
 
-Used by: byteorder 1.5.0, memchr 2.8.3
+Used by: byteorder 1.5.1, memchr 2.8.3
 
 The MIT License (MIT)
 
@@ -1465,7 +1465,7 @@ DEALINGS IN THE SOFTWARE.
 ------------------------------------------------------------------------
 MIT License (MIT)
 
-Used by: stl_io 0.11.0
+Used by: stl_io 0.11.1
 
 Copyright 2020 Henning Meyer
 
