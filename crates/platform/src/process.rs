@@ -2654,15 +2654,22 @@ mod tests {
             said(&windows),
             "its lines end as on Windows, so the system looks for /bin/sh with a carriage return after it"
         );
-        // An interpreter named from the folder the script starts in.
-        write_program(dir.path(), "runner", format!("#!{missing}\n").as_bytes());
-        let nested = write_program(dir.path(), "nested", b"#!runner\n");
-        assert_eq!(
-            said(&nested),
-            format!(
-                "its first line names runner to run it, which cannot start: its first line names {missing} to run it, which is not there"
-            )
-        );
+        // An interpreter named from the folder the script starts in, itself
+        // a script. Only Linux runs a script as another's interpreter: a
+        // Mac's kernel refuses it (ENOEXEC), and the spawn then hands the
+        // script to /bin/sh, as POSIX asks after ENOEXEC, which starts
+        // (seen on GitHub's macOS runner, 2026-12-04).
+        #[cfg(target_os = "linux")]
+        {
+            write_program(dir.path(), "runner", format!("#!{missing}\n").as_bytes());
+            let nested = write_program(dir.path(), "nested", b"#!runner\n");
+            assert_eq!(
+                said(&nested),
+                format!(
+                    "its first line names runner to run it, which cannot start: its first line names {missing} to run it, which is not there"
+                )
+            );
+        }
         // Through a helper's start, after what was not done.
         let error = run_to_exit(
             &mut command(&script),

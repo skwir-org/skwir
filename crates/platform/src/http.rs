@@ -331,11 +331,11 @@ mod tests {
             .unwrap();
         let key = PrivateKeyDer::from_pem_slice(include_bytes!("testdata/server.key")).unwrap();
         let mut tls = rustls::ServerConfig::builder_with_provider(super::tls_provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .unwrap();
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
         tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -387,10 +387,10 @@ mod tests {
             roots.add(cert.unwrap()).unwrap();
         }
         let tls = rustls::ClientConfig::builder_with_provider(super::tls_provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
         Http::new(tls, "skwir/test").unwrap()
     }
 
