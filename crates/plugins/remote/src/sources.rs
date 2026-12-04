@@ -367,7 +367,7 @@ mod tests {
         use std::time::Duration;
         rx.recv_timeout(Duration::from_secs(10))
             .unwrap_or_else(|_| panic!("{what} was not told"));
-        while rx.recv_timeout(Duration::from_millis(600)).is_ok() {}
+        settled_before(rx);
     }
 
     /// What the test made before following lets pass, until the watcher
