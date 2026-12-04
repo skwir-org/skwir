@@ -13,6 +13,7 @@
 //!   the session's end held off, the presence of a Skwir finishing without its window.
 //! - [`handover`]: a later launch handed to a Skwir finishing without its window.
 //! - [`icons`]: XDG icon theme lookup with caching.
+//! - [`idle`]: whether the user is away from the session, for what runs without a window.
 //! - [`picture`]: picture files decoded and sized the way their EXIF Orientation turns them.
 //! - [`thumbnails`]: the freedesktop thumbnail cache: lookup, load, store.
 //! - [`thumb_providers`]: thumbnail providers for the core service: cache, image decoder, external thumbnailers.
@@ -71,6 +72,7 @@ pub mod http;
 #[cfg(target_os = "linux")]
 mod icon_theme;
 pub mod icons;
+pub mod idle;
 mod jxl;
 #[cfg(target_os = "linux")]
 mod kde_scheme;

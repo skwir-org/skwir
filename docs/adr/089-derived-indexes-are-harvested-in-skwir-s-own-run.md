@@ -13,9 +13,10 @@ built since is named where this record asked for it. Built on Linux
 2026-12-01 (`skwir_core::harvest`, the index plugin, `skwir index`, the
 switch): a run lists every folder of its scope and stats every file (the
 check's table of folders is not kept: every file is stat-ed anyway);
-skwird's journal is not read yet; without a window the pace reads
+skwird's journal is not read yet; without a window the pace read
 logind's idle hint, which this machine's desktop (Hyprland) never sets,
-so there a run reads nothing; macOS and Windows compiled only. The
+so there a run read nothing, until the display's own idle notice
+(2026-12-04, below); macOS and Windows compiled only. The
 switch is not among the essentials as point 3 says: twenty at most, a
 new one taking another's place (`docs/invariants/settings.md`), which is
 the user's to choose; it is folded with the page's other settings.
@@ -117,3 +118,40 @@ the user's to choose; it is folded with the page's other settings.
   work; `docs/indexing-and-ai.md`, last section).
 - A content daemon is a door closed; opening it again needs an ADR with
   a per-asker story for content.
+
+## Amendments
+
+### 2026-12-04: the session's idle signal is the display's own
+
+Point 4 read logind's idle hint, "where the desktop sets it". Hyprland
+and sway never set it (on 2026-12-01 it still said false after hours
+unused), so there "Also while Skwir is closed" read nothing. The user's
+choice: the compositor's own signal, which needs no window.
+
+- **The session's idle signal is a platform adapter**
+  (`skwir_platform::idle::Away`), the first that answers of: on Wayland,
+  the compositor's idle notification (`ext-idle-notify-v1`: Hyprland,
+  sway, KDE's, niri); on X11, the screen saver extension's time since
+  the last input, never in a Wayland session (Xwayland hears only its own
+  clients); then logind's idle hint, where the desktop has set it in
+  this session (a hint never set says nothing: GNOME's sets it once it
+  first goes idle); on macOS the time since the session's last input
+  event (CoreGraphics' combined session state), on Windows
+  `GetLastInputInfo`. None, and a run reads nothing, ends at once and
+  says why, as before; a signal that goes (the session ended) ends it.
+- **Away is a minute without input** (the compositor's notice is asked
+  for a minute, the other times since the last input compared with it;
+  logind's hint keeps the desktop's own delay). An idle inhibitor (a
+  film playing) holds the compositor's notice off, as it holds off the
+  screen's blanking. The user's return pauses the run before its next
+  batch; a run that waited ten minutes for the session gives up until
+  its next start, as before.
+- **The display is the one the service manager hands:** systemd gives
+  every unit its user manager's environment, into which a compositor
+  imports `WAYLAND_DISPLAY` and `DISPLAY` at its start (Hyprland does it
+  itself; sway's, GNOME's and KDE's session files do), so the entry
+  writes none of its own, which would be wrong at the next login. A
+  session whose manager holds neither has logind's hint alone. launchd's
+  agents and a task with the user's interactive token run in the user's
+  session, where the system's idle time is the user's.
+

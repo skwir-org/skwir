@@ -9808,8 +9808,11 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "two-face",
+ "wayland-client",
+ "wayland-protocols",
  "windows 0.62.2",
  "windows-sys 0.61.2",
+ "x11rb",
  "xdg-mime",
  "zbus 5.19.0",
  "zip",
@@ -10096,7 +10099,6 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "zbus 5.19.0",
 ]
 
 [[package]]

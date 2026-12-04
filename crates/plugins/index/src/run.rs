@@ -132,9 +132,15 @@ impl Runner {
         self.stop();
         skwir_core::harvest::lower_this_thread();
         app.harvest.read_back(&roots(app), &slot(app));
+        let away = skwir_platform::idle::Away::watch(AWAY);
+        let source = away.as_ref().map(skwir_platform::idle::Away::source);
+        tracing::info!(?source, "the session's idle signal (none: nothing is read)");
         let pace = WindowlessPace {
             window: window_lock(app),
+            session: Mutex::new(away.map(|away| Box::new(away) as Box<dyn Session>)),
             waited: Mutex::new(None),
+            patience: WINDOWLESS_WAIT,
+            machine,
         };
         let summary = run_now(app, &pace, &app.lifetime().child());
         self.folders.source.changed();
@@ -158,13 +164,39 @@ fn window_lock(app: &App) -> Option<std::fs::File> {
 /// session alone before it gives up until its next start.
 const WINDOWLESS_WAIT: Duration = Duration::from_mins(10);
 
+/// How long without input the session counts as left alone, for a run
+/// without a window: the compositor's notice is asked for it; X11's,
+/// macOS's and Windows' time since the last input are compared with it;
+/// logind's hint keeps the desktop's own delay.
+const AWAY: Duration = Duration::from_mins(1);
+
+/// Whether the user is away from the session, as a run without a window
+/// asks it (`skwir_platform::idle`, a stand-in in tests).
+trait Session: Send {
+    /// `None` once the signal went (the session ended).
+    fn away(&mut self) -> Option<bool>;
+}
+
+impl Session for skwir_platform::idle::Away {
+    fn away(&mut self) -> Option<bool> {
+        self.is_away()
+    }
+}
+
 /// The pace without a window (ADR-089, 4): the session's idle signal is
 /// the only sign of the user; where none can be read, nothing is read.
 /// A window that opens takes the harvest over.
 struct WindowlessPace {
     window: Option<std::fs::File>,
+    /// The session's idle signal: `None` where none answers, or once it
+    /// went.
+    session: Mutex<Option<Box<dyn Session>>>,
     /// Since when it waits for the session to be idle.
     waited: Mutex<Option<std::time::Instant>>,
+    /// How long it waits so before the run ends.
+    patience: Duration,
+    /// What the machine says of reading now ([`machine`]).
+    machine: fn(bool) -> Result<(), Paused>,
 }
 
 impl Pace for WindowlessPace {
@@ -176,12 +208,21 @@ impl Pace for WindowlessPace {
             }
             let _ = window.unlock();
         }
-        match signals::session_idle() {
+        let away = {
+            let mut session = self.session.lock();
+            let away = session.as_mut().and_then(|session| session.away());
+            if away.is_none() {
+                // Gone for good: nothing more is asked of it.
+                *session = None;
+            }
+            away
+        };
+        match away {
             None => Err(Paused::NoIdleSignal),
             Some(false) => {
                 let mut waited = self.waited.lock();
                 let since = *waited.get_or_insert_with(std::time::Instant::now);
-                if since.elapsed() > WINDOWLESS_WAIT {
+                if since.elapsed() > self.patience {
                     Err(Paused::Off)
                 } else {
                     Err(Paused::Input)
@@ -189,7 +230,7 @@ impl Pace for WindowlessPace {
             }
             Some(true) => {
                 self.waited.lock().take();
-                machine(false)
+                (self.machine)(false)
             }
         }
     }
@@ -360,42 +401,6 @@ mod signals {
                 avg.parse::<f64>().ok()
             })
             .is_some_and(|share| share >= 10.0)
-    }
-
-    /// Whether the user's graphical session says it is idle (logind's
-    /// idle hint, which the desktop sets); `None` where nothing can be
-    /// asked.
-    #[cfg(target_os = "linux")]
-    pub(super) fn session_idle() -> Option<bool> {
-        use zbus::blocking::{Connection, Proxy};
-        use zbus::zvariant::OwnedObjectPath;
-        let bus = Connection::system().ok()?;
-        let user = Proxy::new(
-            &bus,
-            "org.freedesktop.login1",
-            "/org/freedesktop/login1/user/self",
-            "org.freedesktop.login1.User",
-        )
-        .ok()?;
-        let (_, session): (String, OwnedObjectPath) = user.get_property("Display").ok()?;
-        if session.as_str() == "/" {
-            return None;
-        }
-        let session = Proxy::new(
-            &bus,
-            "org.freedesktop.login1",
-            session,
-            "org.freedesktop.login1.Session",
-        )
-        .ok()?;
-        session.get_property::<bool>("IdleHint").ok()
-    }
-
-    /// macOS and Windows: the system's idle time is not read yet
-    /// (`docs/PORTING.md`), so a run without a window reads nothing.
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn session_idle() -> Option<bool> {
-        None
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -662,4 +667,73 @@ pub(crate) fn commands(runner: &Arc<Runner>, app: &App) {
                 Ok(Outcome::Done)
             },
         );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A session that says what it is told, then goes.
+    struct Told(Arc<Mutex<Vec<Option<bool>>>>);
+
+    impl Session for Told {
+        fn away(&mut self) -> Option<bool> {
+            let mut told = self.0.lock();
+            if told.is_empty() {
+                None
+            } else {
+                told.remove(0)
+            }
+        }
+    }
+
+    fn pace(told: Option<&[Option<bool>]>, patience: Duration) -> WindowlessPace {
+        WindowlessPace {
+            window: None,
+            session: Mutex::new(told.map(|told| {
+                Box::new(Told(Arc::new(Mutex::new(told.to_vec())))) as Box<dyn Session>
+            })),
+            waited: Mutex::new(None),
+            patience,
+            machine: |_| Ok(()),
+        }
+    }
+
+    #[test]
+    fn without_a_signal_a_run_without_a_window_reads_nothing() {
+        let pace = pace(None, WINDOWLESS_WAIT);
+        assert_eq!(pace.may_read(), Err(Paused::NoIdleSignal));
+        assert!(Paused::NoIdleSignal.ends());
+    }
+
+    #[test]
+    fn it_reads_while_the_session_is_away_and_waits_while_it_is_used() {
+        let pace = pace(
+            Some(&[Some(false), Some(true), Some(false), Some(true)]),
+            WINDOWLESS_WAIT,
+        );
+        assert_eq!(pace.may_read(), Err(Paused::Input));
+        assert_eq!(pace.may_read(), Ok(()));
+        assert_eq!(pace.may_read(), Err(Paused::Input), "the user came back");
+        assert_eq!(pace.may_read(), Ok(()));
+        // The signal went (the session ended): the run ends, and nothing
+        // more is asked of it.
+        assert_eq!(pace.may_read(), Err(Paused::NoIdleSignal));
+        assert!(pace.session.lock().is_none());
+    }
+
+    #[test]
+    fn a_session_used_past_its_patience_ends_the_run_until_its_next_start() {
+        let pace = pace(Some(&[Some(false), Some(false)]), Duration::from_millis(20));
+        assert_eq!(pace.may_read(), Err(Paused::Input));
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(pace.may_read(), Err(Paused::Off));
+    }
+
+    #[test]
+    fn the_machine_still_has_its_say_while_the_session_is_away() {
+        let mut pace = pace(Some(&[Some(true)]), WINDOWLESS_WAIT);
+        pace.machine = |_| Err(Paused::Busy);
+        assert_eq!(pace.may_read(), Err(Paused::Busy));
+    }
 }
