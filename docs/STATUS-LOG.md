@@ -28003,8 +28003,8 @@ asking.
   (47389194301), the tap's main fast-forwarded to it.
 - **The AUR**: skwir 07642f4, skwir-bin 3bd9908 (its fourteen sums the
   bundle's Arch packages), skwir-git 9873ace (`0.9.0.r0.gc6e3657`); its
-  git serves 0.9.0's `.SRCINFO`, while its API and pages still said
-  0.8.0 half an hour after the push (still at 18:47; to look at again).
+  API answers 0.9.0 for the three (it still said 0.8.0 some 20 minutes
+  after the push, while its git already served 0.9.0's `.SRCINFO`).
 - **Branches**: `check/ci-fixes-11` deleted on GitHub (main alone left);
   the tracking refs of the removed `chrizbee` and `github` remotes, the
   tap's merged `skwird-0.2.0` and its gone `skwird-*` refs deleted here.
