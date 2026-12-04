@@ -808,6 +808,42 @@ fn asked_in_a_window_a_cleaner_is_a_task_and_proposes_its_plan() {
     assert!(app.tasks.running().is_empty());
 }
 
+/// A volume's root is no hidden folder, though NTFS marks every drive's
+/// hidden (`C:\`): stand-ins of the folders from a root up, as their
+/// stats say. Only a hidden folder below a volume's root, on its volume,
+/// counts; a volume mounted at a hidden folder, or one not stat-ed, says
+/// nothing.
+#[test]
+fn a_volume_s_root_marked_hidden_hides_nothing() {
+    use crate::walk::{Up, hidden_below_volumes};
+    let up = |hidden, volume| Some(Up { hidden, volume });
+    // C:\Users\me, C:\Users, C:\ (Hidden|System).
+    assert!(!hidden_below_volumes(&[
+        up(false, 1),
+        up(false, 1),
+        up(true, 1)
+    ]));
+    // C:\Users\me\AppData\Local, …\AppData (hidden), …
+    assert!(hidden_below_volumes(&[
+        up(false, 1),
+        up(true, 1),
+        up(false, 1),
+        up(false, 1),
+        up(true, 1)
+    ]));
+    // A drive mounted at a hidden folder: its root, marked, on another
+    // volume than what holds it.
+    assert!(!hidden_below_volumes(&[
+        up(false, 2),
+        up(true, 2),
+        up(false, 1),
+        up(false, 1)
+    ]));
+    // A hidden folder whose holder could not be stat-ed.
+    assert!(!hidden_below_volumes(&[up(false, 1), up(true, 1), None]));
+    assert!(!hidden_below_volumes(&[]));
+}
+
 /// Asked by a script or an agent, the plan is the answer, asking review.
 #[test]
 fn asked_elsewhere_the_plan_is_the_answer_and_asks_review() {

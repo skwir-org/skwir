@@ -8,7 +8,8 @@
 //! application's folders (`~/.local/share/fonts`, `~/.config`), whose
 //! files a cleaner would take for copies or empty, and Windows'
 //! `desktop.ini`, alike in many folders. A root inside a hidden folder
-//! (asked of `~/.cache` itself) is looked through whole. A walk keeps
+//! (asked of `~/.cache` itself) is looked through whole; a volume's root
+//! is no hidden folder, though NTFS marks every drive's so. A walk keeps
 //! nothing of the folders it found beyond what its caller keeps of what it
 //! met: linear in what is below the root.
 
@@ -203,10 +204,41 @@ fn is_hidden(dir: &Dir, listed: &Listed) -> bool {
 }
 
 /// Whether `root` or a folder holding it is hidden (`Entry::is_hidden`),
-/// a stat each: from the root up, a few.
+/// a stat each, from the root up: a few. A volume's root is left out
+/// ([`hidden_below_volumes`]).
 fn within_hidden(root: &Path) -> bool {
-    root.ancestors()
-        .any(|folder| stat_path(folder).is_some_and(|entry| entry.is_hidden()))
+    let up: Vec<Option<Up>> = root
+        .ancestors()
+        .map(|folder| {
+            stat_path(folder).map(|entry| Up {
+                hidden: entry.is_hidden(),
+                volume: entry.file().dev,
+            })
+        })
+        .collect();
+    hidden_below_volumes(&up)
+}
+
+/// What a stat says of a folder holding a root: whether it is hidden, and
+/// its volume.
+#[derive(Clone, Copy)]
+pub(crate) struct Up {
+    pub hidden: bool,
+    pub volume: u64,
+}
+
+/// Whether a folder of `up` (the root's, then each holding it, to the
+/// system's root; `None` where one could not be stat-ed) is hidden, a
+/// volume's root left out: the last (nothing holds it) and any whose
+/// volume is not the one holding it's (a volume mounted there). A volume's
+/// mark says nothing of what the user hides: NTFS marks every drive's root
+/// hidden (`C:\`), which would let every walk there look through what is
+/// hidden. A folder whose holder could not be stat-ed is not counted.
+pub(crate) fn hidden_below_volumes(up: &[Option<Up>]) -> bool {
+    up.windows(2).any(|pair| match pair {
+        [Some(folder), Some(holder)] => folder.hidden && folder.volume == holder.volume,
+        _ => false,
+    })
 }
 
 /// The error of a folder that could not be listed.
