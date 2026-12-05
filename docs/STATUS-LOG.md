@@ -28356,7 +28356,8 @@ out by the driver filter because a GPU is present (ADR-002).
   for any enabled backend"), Skwir said it started again in software,
   the same process came back with `SKWIR_SOFTWARE_RENDERING=1`, the
   filter kept lavapipe, and the window drew (first frame 342 ms after
-  start, the home folder shown). Not tried: an Intel HD Graphics 2000,
+  the second start, on Xvfb: the failed first one not counted, nothing
+  measured on the hardware; the home folder shown). Not tried: an Intel HD Graphics 2000,
   or llvmpipe through `LIBGL_ALWAYS_SOFTWARE` where lavapipe is not
   installed (the reporter's own workaround, which drew there).
 - **Not done**: drawing with such a GPU's own OpenGL. gpui has a shader
@@ -28439,3 +28440,62 @@ mouse's buttons and buttons in the viewer's top row.
   program (no Skwir running): the link, then Alt+← back.
 - **Not checked**: Windows and macOS in a window; the viewer's buttons
   with a long history (only two steps tried).
+
+## 2026-12-05: the review of the 0.9.1 fixes (R7A, R7B), and the viewer's arrows always shown
+
+The review of 320b22d2, abb175ba, a04c2554 and aac398fd, and one choice
+of the user's.
+
+- **A viewer's header takes no right-click** (R7B-1, ADR-151 amended):
+  the listener gave the card a hitbox over the room that moves the
+  window in its top row, which then neither moved, nor maximized on a
+  double click, nor gave the window's menu; and a viewer, which offers no
+  settings, could not show the header again. The panel's and peek's keep
+  it; `ui.peek_header` alone hides a viewer's.
+- **A viewer's Back and Forward are always there**, each enabled as the
+  history goes, as the main window's (the user's choice; they were drawn
+  only once a history was there).
+- **Properties' Name and Type** go into the copy of the groups made to
+  draw them (R7B-5: `header_said` copied every group again, and worked
+  out the type, at each draw).
+- **The sandbox's bindings from an installation** (R7B-2 to 4): a link's
+  target counts where it really is, links followed, and only what is
+  strictly below `/etc` is bound, at the path the link says (a link to
+  `/etc` itself, or to a path there leading to a user's folder, is not);
+  `--ro-bind-try`, so a file an upgrade removed since stops no
+  conversion; an installation no folder of `SYSTEM` holds (`/opt`) is
+  bound whole, so a LibreOffice there can run.
+- **Drawing in software is remembered** (R7A-1, ADR-002 amended): once a
+  window drew after the restart, the cache keeps this machine as it is
+  (`rendering::remember`: its cards' PCI ids, and each Vulkan manifest
+  where the loader looks, with its real path and time), and a start that
+  finds it the same draws in software at once
+  (`SKWIR_SOFTWARE_RENDERING=remembered`): only the very first start ever
+  starts twice, losing that once what the bus asked of it. A viewer
+  started again takes up the standard input its first start had spooled
+  (the spool's folder is the process's, which `exec` keeps), standard
+  input being spent.
+- **Skwir's own values only** (R7A-3): `restarted` and `remembered` are
+  kept from what Skwir starts; a user's own `SKWIR_SOFTWARE_RENDERING`
+  stays in it.
+- **A context drawn on the CPU recovers on the CPU** (R7A-2, gpui patch
+  0097): recovery rejected software renderers, which with no GPU failed
+  at every frame, sleeping 350 ms on the window's thread each time.
+- **Words and docs** (R7A-4, 5): "Linux" where a user may ask for
+  software; the 342 ms was the second start's, on Xvfb; operations.md
+  names the three wordings of a wrong key; `places_udisks_silent`'s note
+  says "in time" (its English unchanged).
+- **Checked**: the sandbox's test grown (a link to `/etc` itself, and a
+  path there leading to a user's folder, not bound; the real path bound
+  at the written one), `the_machine_is_said_the_same_each_time`,
+  `a_hidden_header_s_name_and_type_open_general` on the new helpers; the
+  platform's, UI's and binary's tests (1897); clippy for Linux, Windows
+  and macOS. On Xvfb with the machine's drivers hidden and no EGL vendor
+  (the #34 setup): the first start started again in software and wrote
+  the marker (the two cards' ids; no driver visible there), the second
+  drew in software at once (no restart, lavapipe, first frame 733 ms);
+  the marker removed, `skwir view - < a file` started again and showed
+  the text its first start had read (76 bytes, three lines), its ← and →
+  drawn, disabled; a right-click on its header's card opened nothing.
+  Not tried: a lost device in software (patch 0097), a real Sandy
+  Bridge, a viewer's window moved by its top row under a window manager.

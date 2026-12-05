@@ -869,9 +869,10 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   `RELEASE` from udisks's first answer (not from before a dialog the
   user took time over), and says the lock's result apart from the
   unmount's (`places::Unmounted`): unmounted and left unlocked is said
-  so. Only a wrong key (cryptsetup's "Operation not permitted") is a
-  refused passphrase; any other failure to unlock is said in udisks's
-  words.
+  so. Only a wrong key is a refused passphrase (`udisks::wrong_key`:
+  libblockdev 3's "Incorrect passphrase", as udisks 2.10 says it, an
+  older "Operation not permitted", an older cryptsetup's "No key
+  available"); any other failure to unlock is said in udisks's words.
   Opened in a tab
   (`sidebar::open_in_tab`), the command gets `tab`, and the volume opens
   in a background tab.

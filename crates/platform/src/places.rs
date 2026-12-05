@@ -574,7 +574,7 @@ mod udisks {
                 Some(answer) => answer.map_err(said),
                 None => Err(words!(
                     places_udisks_silent = "udisks did not answer in time",
-                    note = "Why a volume was not mounted, unlocked or unmounted: the system's service that does it (udisks, a name) gave no answer for minutes."
+                    note = "Why a volume was not mounted, unlocked or unmounted: the system's service that does it (udisks, a name) gave no answer in time (half a minute to find the device, ten minutes for what may wait for the user's password)."
                 )
                 .into()),
             }

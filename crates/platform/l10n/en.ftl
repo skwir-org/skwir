@@ -640,7 +640,7 @@ places_root = Root
 # Skwir asks for an encrypted volume's passphrase on this system; the system has no dialog of its own for it.
 places_system_asks_not = This system does not ask for a volume's passphrase itself
 
-# Why a volume was not mounted, unlocked or unmounted: the system's service that does it (udisks, a name) gave no answer for minutes.
+# Why a volume was not mounted, unlocked or unmounted: the system's service that does it (udisks, a name) gave no answer in time (half a minute to find the device, ten minutes for what may wait for the user's password).
 places_udisks_silent = udisks did not answer in time
 
 # udisks is the system's service that mounts and unlocks volumes (a name). error: why, as the system said it.
