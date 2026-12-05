@@ -1057,6 +1057,120 @@ mod tests {
         }
     }
 
+    /// A text file appended to while the harvest reads it as a stream (its
+    /// version moved between two chunks) is a read that failed: counted
+    /// unread, nothing of it handed, read again whole by the next run
+    /// (TX-7).
+    #[test]
+    fn a_text_file_appended_to_while_streamed_is_unread_then_read_again() {
+        use parking_lot::Mutex;
+        use skwir_core::harvest::{Always, Harvest, Harvested, Indexer, Run, Scope, TextSink};
+        use std::path::PathBuf;
+        /// Appends to the file at its first piece, once in all: another
+        /// program writing it meanwhile.
+        struct Appends {
+            path: PathBuf,
+            appended: bool,
+            len: u64,
+        }
+        impl TextSink for Appends {
+            fn piece(&mut self, text: &str) {
+                use std::io::Write as _;
+                self.len += text.len() as u64;
+                if !self.appended {
+                    self.appended = true;
+                    let mut file = std::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&self.path)
+                        .unwrap();
+                    file.write_all(b"written meanwhile\n").unwrap();
+                }
+            }
+            fn finish(self: Box<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+                Arc::new(self.len)
+            }
+        }
+        /// Takes every text as a stream: what each file's sink counted.
+        struct Takes {
+            path: PathBuf,
+            appended: AtomicBool,
+            handed: Mutex<Vec<(PathBuf, Option<u64>)>>,
+        }
+        impl Indexer for Takes {
+            fn id(&self) -> &'static str {
+                "takes"
+            }
+            fn keys(&self) -> &'static [&'static str] {
+                &[keys::TEXT]
+            }
+            fn wants(&self, _: &OsStr, _: u64) -> bool {
+                true
+            }
+            fn text_sink(&self) -> Option<Box<dyn TextSink>> {
+                Some(Box::new(Appends {
+                    path: self.path.clone(),
+                    appended: self.appended.swap(true, Ordering::SeqCst),
+                    len: 0,
+                }))
+            }
+            fn index(&self, _: &Path, batch: &[Harvested], _: &CancelToken) -> anyhow::Result<()> {
+                let mut handed = self.handed.lock();
+                for h in batch {
+                    let made = h
+                        .streamed("takes")
+                        .and_then(|made| made.downcast_ref::<u64>())
+                        .copied();
+                    handed.push((h.path.clone(), made));
+                }
+                Ok(())
+            }
+            fn forget(&self, _: &Path, _: &[PathBuf]) {}
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("journaux");
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("l'été journal.log");
+        std::fs::write(&path, "une ligne du journal\n".repeat(150_000)).unwrap();
+        let fields = skwir_core::fields::Fields::default();
+        fields.register(ID, Arc::new(Bytes));
+        let takes = Arc::new(Takes {
+            path: path.clone(),
+            appended: AtomicBool::new(false),
+            handed: Mutex::default(),
+        });
+        let harvest = Harvest::gated(Arc::default());
+        harvest.register("test", Arc::clone(&takes) as Arc<dyn Indexer>);
+        let slot = skwir_core::cache::Cache::new(tmp.path().join("cache")).namespace("index");
+        let scope = Scope {
+            roots: vec![root.clone()],
+            hidden: false,
+            max_bytes: 16 << 20,
+            left_out: Arc::new(skwir_core::walks::LeftOut::none()),
+            privacy: skwir_core::permissions::Privacy::folders([]),
+        };
+        let run = || {
+            harvest.run(&Run {
+                scope: &scope,
+                fields: &fields,
+                slot: &slot,
+                pace: &Always,
+                cancel: &CancelToken::new(),
+                names: None,
+                only: None,
+            })
+        };
+        run();
+        let status = harvest.status(&root);
+        assert_eq!(status.unread, 1);
+        assert_eq!(status.unread_files_below(&root), std::slice::from_ref(&path));
+        assert!(takes.handed.lock().is_empty());
+        // Written no more: read to its end.
+        run();
+        assert_eq!(harvest.status(&root).unread, 0);
+        let len = std::fs::metadata(&path).unwrap().len();
+        assert_eq!(*takes.handed.lock(), vec![(path, Some(len))]);
+    }
+
     /// Blank, it has no text; one the field holds whole, or with a NUL in
     /// its head, is not read as a stream; a cancel ends the read.
     #[test]
