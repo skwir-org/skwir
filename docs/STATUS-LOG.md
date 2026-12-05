@@ -28259,3 +28259,183 @@ the loop devices and sticks it was tried on had mounted.
   source, which locked it. Not tried: a volume that asks for a password,
   so neither a polkit agent's dialog nor its Cancel, nor a session with
   no agent.
+
+## 2026-12-05: udisks's review (R6M), LibreOffice's configuration in the sandbox, and software where no GPU draws
+
+Three fixes for 0.9.1 after be11a500.
+
+**The review of be11a500 (#32), R6M-1 to 6.**
+
+- **Two limits** (`places::udisks`): a call that may wait for the user
+  (mount, unmount, unlock, lock) has ten minutes (`ASKING`), one that
+  asks nobody (`ResolveDevice`, a property) thirty seconds (`ANSWER`),
+  each raced against a timer on the call itself; running out says
+  "udisks did not answer in time", no longer "could not be reached" (the
+  120 s before counted the time a person spent in polkit's dialog).
+- **`ALLOW_INTERACTIVE_AUTHORIZATION`** is set on every call that may ask
+  (zbus's `Proxy::call_with_flags`). udisks decides from its
+  `auth.no_user_interaction` option alone (`udisksdaemonutil.c`), so the
+  dialog was not blocked without it; the flag says it as D-Bus means.
+- **Eject's retries** (`places::unmount(source, busy_for, keep_trying)`)
+  ask again on one connection, the device resolved once, for `RELEASE`
+  from udisks's first answer, not from before a dialog.
+- **The lock's result is told apart** (`places::Unmounted`): unmounted
+  and its container left unlocked says "… was unmounted, and is still
+  unlocked" (the lock's dialog dismissed) or "… was unmounted, but could
+  not be locked: …".
+- **A refused passphrase is a wrong key alone** (`udisks::wrong_key`):
+  libblockdev 3's "Incorrect passphrase" (what this machine's udisks
+  2.10 said, found by the real test below: the narrowing first tried,
+  "Operation not permitted" alone, missed it), an older "Operation not
+  permitted", an older cryptsetup's "No key available"; any other
+  failure to activate is said in udisks's words.
+- **`places.unlock`'s description** no longer names standard input
+  (`places_unlock_secret_description`, replacing
+  `places_unlock_description`).
+- **Checked**: the fake udisks test grown (a service gone, a mount that
+  outlives its limit, a dismissed dialog on unlock, unmount and lock, a
+  busy unmount asked again on one connection, every call that may ask
+  carrying the flag), `only_a_wrong_key_is_a_refused_passphrase`, the
+  places plugin's unlock test with a dismissed dialog (nothing said,
+  nothing kept, not asked again), its fake failing clearly when
+  `dbus-daemon` exits; the platform's and the places plugin's tests (59);
+  the ignored real-udisks test again on loop devices (FAT; LUKS2 refused,
+  unlocked, mounted, unmounted and locked). Not tried: a volume that asks
+  for a password under a real agent.
+
+**#17's follow-up: LibreOffice in the sandbox on Debian, Ubuntu and
+Mint.** Every conversion ended as LibreOffice started ("terminate called
+after throwing an instance of 'com::sun::star::uno::RuntimeException' …
+Unspecified Application Error … Fatal exception: Signal 6"): those
+distributions keep its configuration in `/etc/libreoffice` (`main.xcd`
+and the rest under `registry`), linked from
+`/usr/lib/libreoffice/share/registry`, and the sandbox reads none of
+`/etc` beyond its list. Reproduced in an Ubuntu 24.04 root
+(`~/.cache/skwir-tests/lo-ubuntu`, LibreOffice 24.2.7, the reporter's)
+with the sandbox's binds: as before, the reporter's error word for word;
+with `/etc/libreoffice`, or with only the two targets the installation
+links to, the ODS converted.
+
+- **What a program's installation links to in `/etc` is readable**
+  (`sandbox::configuration_linked`, ADR-031 amended): the folder a
+  program is installed in, of its own (`/usr/lib/libreoffice`, under
+  `/usr/lib*`, `/usr/libexec`, `/usr/local/lib` or `/opt`; none for a
+  program among others in `/usr/bin`, nor the machine's folder of
+  libraries), is looked through once a run, four levels and 20 000
+  entries at most, for links into `/etc`, bound read-only. Only `/etc`:
+  a link elsewhere is never made readable.
+- **Checked**: `a_program_is_installed_in_a_folder_of_its_own`,
+  `the_configuration_an_installation_links_to_is_readable`; the ignored
+  `real_office_formats_convert_and_render` run inside the Ubuntu root
+  (this tree's test binary, Ubuntu's LibreOffice, bwrap and Poppler):
+  ODT, DOCX, DOC, ODS, XLSX, XLS, ODP, PPTX and PPT converted and
+  rendered (its readers' part skipped by a change made for the run and
+  taken back: Skwir's Poppler and MuPDF helpers are not built here).
+
+**#34: software where no GPU can draw.** On Intel's HD Graphics 2000
+Skwir did not start ("Failed to create wgpu device:
+max_compute_workgroups_per_dimension limit", then "No GPU adapter found
+that can configure the display surface"): Sandy Bridge has no Vulkan
+driver, its OpenGL (3.3) lacks the compute limits and storage buffers
+gpui asks for, and lavapipe, the one renderer that could draw, was taken
+out by the driver filter because a GPU is present (ADR-002).
+`LIBGL_ALWAYS_SOFTWARE=1` drew it, through llvmpipe.
+
+- **Once, Skwir starts again in software** (`rendering`, ADR-002
+  amended): the first window that cannot open starts the program again
+  in place (`exec`, the same name and arguments) with
+  `SKWIR_SOFTWARE_RENDERING=1`; asked so, the filter keeps lavapipe and
+  sets `LIBGL_ALWAYS_SOFTWARE`, both Skwir's own variables, with the
+  request itself. A user may set it to skip the failed first try. A
+  window that still cannot open is said as before.
+- **Checked**: `software_keeps_the_software_rasterizer` (gpu.rs); in a
+  window on Xvfb (:95), the machine's Vulkan drivers hidden in a mount
+  namespace of the app's own and OpenGL given no EGL vendor, the
+  flake's lavapipe added (`VK_ADD_DRIVER_FILES`, which leaves the filter
+  in charge): the first window could not open ("Failed to create surface
+  for any enabled backend"), Skwir said it started again in software,
+  the same process came back with `SKWIR_SOFTWARE_RENDERING=1`, the
+  filter kept lavapipe, and the window drew (first frame 342 ms after
+  start, the home folder shown). Not tried: an Intel HD Graphics 2000,
+  or llvmpipe through `LIBGL_ALWAYS_SOFTWARE` where lavapipe is not
+  installed (the reporter's own workaround, which drew there).
+- **Not done**: drawing with such a GPU's own OpenGL. gpui has a shader
+  set without storage buffers (WebGL's), used in a browser alone; using
+  it natively where an OpenGL lacks them would draw on the GPU instead of
+  the processor, an upstream change to try with that hardware.
+
+## 2026-12-05: the preview's header may be hidden (issue #33)
+
+Issue #33: with the list's columns shown, the preview panel's header (the
+file's icon, name, "type · size · date", rating and tags) says again what
+the selected row says, and takes room from the preview. The user chose a
+setting and a right-click for the panel, and a setting of its own for
+peek and the file viewer (ADR-151), whose buttons go with their header.
+
+- **Two settings**, Folders and views › Previews, shown by default,
+  folded under More settings: `ui.preview_header` ("Header above the
+  preview", the panel's) and `ui.peek_header` ("Header in peek and the
+  file viewer"). Each has its command (`ui.preview_header`,
+  `ui.peek_header`, `Topic::Preview`, kept as a preference: `KEEPS`), and
+  a right-click on the header's card opens a menu of one item, Hide
+  Header, which runs it with `on: false`. In a viewer's top row only the
+  card takes the right press: the row's empty parts keep the window's
+  menu (`window_drag`).
+- **Hidden, the header goes with what it holds**: peek's Properties
+  button and ×, a viewer's Back and Forward and, in its top row, the
+  window's buttons and the room that moves the window. Escape still
+  closes peek and the viewer, and peek's own footer still says its keys.
+- **Properties says what only the header said**: with it hidden, the
+  entry's General starts with Name and Type (`properties::header_said`;
+  a General of their own where there is none). Its size, dates, rating
+  and tags are rows already, so nothing the header said is lost while
+  Properties shows. While the header shows, Properties repeats none of
+  it, as before. Which header is above it is passed down
+  (`preview::Under`, `properties::render`'s `headed`). As cards,
+  Properties' card without the header takes the preview's opacity from
+  its top (no band of the chrome there).
+- **Checked**: `properties::tests::a_hidden_header_s_name_and_type_open_general`;
+  skwir-ui's tests (929) and core's history tests (93) passing; the
+  binary's settings and plugins tests (17: titles and description
+  sentences); clippy (`-D warnings`, `--no-deps`) on skwir-core and
+  skwir-ui for Linux and Windows, on skwir-core for macOS; rustfmt. In a
+  window on Xvfb (cards on, the default): the panel's header right-clicked,
+  Hide Header, gone, `ui.preview_header = false` saved, Properties with
+  Name and Type first; peek with its header, then hidden by its own
+  right-click, Properties with Name and Type, Escape closing it; a
+  viewer's header hidden the same way and Escape closing the window;
+  `skwir cmd ui.peek_header '{"on": true}'` showing it again.
+- **Not checked**: the panel without cards (`ui.cards` off) in a window;
+  a viewer's top row on macOS with the header hidden (the traffic lights,
+  which the header places, `title_bar::lights_over`); a screen reader.
+
+## 2026-12-05: a viewer goes back and forward (issue #31)
+
+Issue #31: in `skw`, a link in a Markdown document to another file shows
+that file, and nothing went back to the first. The user chose keys, the
+mouse's buttons and buttons in the viewer's top row.
+
+- **Back and Forward in a viewer's window** (ADR-151 amended, 3, 4, 5):
+  `back` and `forward` are offered there (`Declared::in_viewer`), the one
+  way a viewer goes places; Up, an address and the history's menu are
+  not. Alt+← and Alt+→ and the keyboard's own Back and Forward keys are
+  bound in its key context (`keymap::VIEWER`): its own program loads no
+  ops-basic, whose bindings the file manager has. The mouse's side
+  buttons act on its root (`Shell::render_viewer`), as on the main
+  window's. Once its pane's history holds more than the file it opened
+  on, ← and → stand in its header before the file's icon
+  (`preview::viewer_history`), each enabled as the history goes that
+  way, titled by the commands' own names; none before.
+- **A link to a file beside the one shown was already a step**
+  (`App::step_here`, from `Shell::reveal_path_at`), in the main window
+  and so in a viewer: Back shows the document the link was followed
+  from, selected. Nothing changed there.
+- **Checked**: `commands::tests::a_viewer_runs_what_it_shows` (Back and
+  Forward offered in a viewer, Up, `navigate` and the history's menu
+  not; every key bound in its places offered); in a window on Xvfb, a
+  viewer handed to the Skwir running: a link from `a.md` to `b.md` in the
+  same folder shows ← and →, Alt+← back to `a.md`, → and ← clicked, the
+  mouse's buttons 9 and 8, Alt+→ with the header hidden; the viewer's own
+  program (no Skwir running): the link, then Alt+← back.
+- **Not checked**: Windows and macOS in a window; the viewer's buttons
+  with a long history (only two steps tried).
