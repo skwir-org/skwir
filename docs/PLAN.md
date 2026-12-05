@@ -1665,12 +1665,7 @@ may have covered one: check the source before starting it. Work that
 closes an item removes its line; work that leaves one adds it here.
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
-9c66e764; Phase 7's own status says what was built). The index: a text
-file past 16 MB is never read as text (counted unread, its head read
-again at each run) though Largest file read goes to 128 for large PDFs
-(IX-13; for the user: (a) text files read in a stream up to the cap,
-recommended, (b) say that text files stop at 16 MiB, (c) a cap of 16
-MB); texts already kept in the fields' cache for files of a folder made
+9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made
 private since stay until the cache's room trims them; the harvest runs
 at nice 19, its disk's class following, and nothing lower elsewhere
 (the invariant says so since cc3dd55b; the idle class and idle I/O
@@ -1682,16 +1677,7 @@ kept in the process that ran them, so a `skwir index` run leaves a file
 put back by the window's Undo unread until the window's next run; the
 journal followed in place of a walk not tried against a running skwird
 (a stand-in index's in the tests), nor Windows' hidden attribute there
-(compiled through the walk's own path); no full walk once a day to
-catch what neither a journal nor the scope's fingerprint tells (a type
-database updated), which the idle track recommended; the index folders
-of roots no longer in scope stay on disk unless forgotten (R2B-4): a
-safe sweep writes the root's path in its folder and removes one only
-when that path is out of scope, or in scope with a key that can be
-worked out and differs, since a drive skwird hands in cannot be stat-ed
-while unplugged; the first search after an index is opened, or let go
-of after three minutes, reads every segment's posting lists whole (2.6
-s for the home's 1.3 GB, warm); two Skwirs open at once each keep a
+(compiled through the walk's own path); two Skwirs open at once each keep a
 copy of the index in memory (correct, every write under the user's
 lock, replays touching only their own documents); a file a reader
 declines (a protein's `.pdb`) has its head read again at every lookup,
@@ -1711,10 +1697,10 @@ shows none; plugins from outside still draw pages for their text; a
 protein's `.pdb` past 2 MiB searched end to end. Plans and cleaners: a
 plan is held to what was seen as its first run begins, so a file
 changed during a long run is not caught (per-step checks would take
-the plan's own changes for changes); a Delete of a folder in a reviewed
-plan is held to the folder's own entry, so a file saved deeper in it
-since is not seen (the Trash keeps it; a check below the folder before
-a Delete for good, R2A-6's option, not built); marks travel only in the
+the plan's own changes for changes); a reviewed plan's Trash or Move of
+a folder is held to the folder's own entry alone (only a Delete for good
+is checked below it: what is trashed or moved can be brought back);
+marks travel only in the
 process, a plan as data (`PlanData`: agents, `skwir cmd`) carrying
 none; not seen in a window: a cleaner's task in Activity with Cancel
 and the window free while it hashes, an unsure step's bar (no fixture
@@ -1724,15 +1710,14 @@ steps (`just a11y-check` not run); a drive's root marked hidden not
 tried on Windows (Wine may set no mark there); a cleaner of a server's
 folder holds a worker of its lane while it scans.
 
-**For the user, from the night of 2026-12-04** (the morning's list):
-rustls 0.23.48 deprecates its ring provider (no post-quantum key
-exchange), kept through one helper with a narrow allowance
-(`skwir_platform::http`): move to aws-lc-rs (a C build, its licences),
-or stay on ring; an index read by offset (above): measure the
-directory's share of a segment, then a layout 2 with posting lists in
-hashed blocks, every index rebuilt once, no mmap (recommended); text
-files past 16 MiB (above, IX-13). Taken by recommendation, the user to
-confirm: the cleaners scan as tasks in Activity with Cancel, files of
+**For the user, from the night of 2026-12-04** (the morning's list;
+the user chose on 2026-12-05, built that night but the first): rustls
+0.23.48 deprecates its ring provider (no post-quantum key exchange),
+kept through one helper with a narrow allowance
+(`skwir_platform::http`) until rustls drops it, then aws-lc-rs;
+icu_collator 2.4.1 kept though `collate_prefix` takes 13-24 % longer
+with it (its sort keys' code unchanged: how the crate compiles), about
+half its budget. Taken by recommendation, the user to confirm: the cleaners scan as tasks in Activity with Cancel, files of
 one size compared at both ends first (CL-1), and an agent's call of one
 runs without asking first, its plan proposed (`Effect::Plans` kept); an
 old download aged from its last arrival (the later of its modification
@@ -1753,6 +1738,55 @@ books through a reader that declines what is not its kind
 window open leaving the while-closed entry to the next window's look
 (IX-5's way); the check's table of folders (ADR-089, 5) not built, the
 journal sparing what it would.
+
+**The review before 0.9.1** (2026-12-05). Indexes: a drive's root is
+keyed by `dev:ino`, not its volume's id, so a drive seen under another
+device number is read whole again, its old copy going only once skwird
+answers while the drive is mounted (an answer stamped with the mount
+table it was asked under); a drive skwird keeps no more stays indexed
+until this Skwir hears from skwird, and an answer older than an index's
+last write leaves it (a `skwir index` that never gets one leaves it to
+a window's run); `Index::let_go` has no test of its own; a
+provider's new version reads every file again, whatever its type
+(`FieldProvider::accepts` would spare the rest); the walk says nothing
+of the files it could not read (past 128 MiB, unreadable, a line past
+16 MiB), only a search resting on the index does, and the footer's note
+for them still speaks of the index's; a search reads its blocks in its
+plan's order, not the file's, and looks at its cancel between segments;
+no `fadvise` after a read; the sweep not tried against a real drive or
+skwird, nor on Windows or macOS. A reviewed Delete for good of a
+folder: on Windows each entry is opened three times (see, apply, before
+its removal), a folder's records of its files lagging on NTFS; on Unix
+the instant between an entry's last look and its unlink is accepted;
+the walk when the plan is seen ends only with Skwir (a proposal has no
+token) and holds about 30 bytes an entry. What Skwir starts: the skwird
+engine still inherits the driver filter (`vendor/skwird-client` starts
+it with std's `Command`; it draws nothing); where the filter is set, a
+user only a directory service knows (LDAP, SSSD, homed) with `$SHELL`
+unset gets `/bin/sh` in the terminal (NSS would need unsafe code), and a
+shell on a noexec mount closes the panel unsaid. Taken by
+recommendation, the user to confirm: `content:` reads text files to
+128 MiB (was 8 MiB), so the index's whole range is searched; under a
+root the index proves, the files it could not read are grepped as the
+walk would; a drive's index goes when skwird's latest answer keeps the
+drive no more, when it is indexed under another key or below an indexed
+folder, or when forgotten, never a settings root's; 0.9.0's index
+folders without a root go where their index is of the old layout; a
+former root below a root loses its own index; a reviewed folder
+deletion compares on each step that never began its removal, unless a
+step of the plan acted below the folder (and a retry holds file steps
+that never ran to what was seen); a folder that is itself a mount, or
+holds one, is never walked; Windows deletes through each entry's handle;
+a Retry of a deletion that began removes only what its first run
+listed. Left from the third reading: a Retry leaves out a step under a
+folder an applied step renamed (its seen path not followed where the
+rename put it: nothing lost, the step not done); the permissions walk
+(`op/access.rs`) and the empty-folders cleaner still tell a mount by its
+device alone, entering a bind mount of the same filesystem and stopping
+at a btrfs subvolume (`below::is_mount` is the one rule to give them);
+a bind mount and a subvolume tried only with stand-ins (making them
+needs root); going on by itself after a server answers again not tried
+(it takes the Retry's path).
 
 **The review before 0.9.0, elsewhere** (2026-12-04): a rename of a
 name's case alone on a Linux volume that ignores case (vfat, exFAT,

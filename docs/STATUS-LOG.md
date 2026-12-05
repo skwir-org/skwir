@@ -28063,3 +28063,104 @@ ADR-002 amended (2).
   (lavapipe is named by `VK_ICD_FILENAMES`, which Skwir leaves to the
   user). gpui's own starts (`open_url`'s `xdg-open`) would still pass
   it, and Skwir calls none. Release-check and check-cross not run.
+
+## 2026-12-05: the user's calls built, and the review before 0.9.1
+
+On the user's asking, the night after 0.9.0: what they chose of the
+morning's open calls built (a check below a folder before a reviewed
+Delete for good, R2A-6; text files read as a stream up to the cap,
+IX-13; the indexes of removed roots swept, R2B-4, and a full walk once
+a day; the index of contents in a layout 2 read by offset), then the
+usual review of everything since 0.9.0 (c6e36578..HEAD, c0278281
+included) in two rounds, each area's findings fixed by its track, the
+design calls taken by recommendation as the user asked for the night
+and listed for the morning. The integrator committed each step; no
+track ran a skwir on the session.
+
+- **A reviewed Delete for good of a folder** (R2A-6, ADR-095 amended
+  2026-12-05, fcd26cf6 and its fixes): as the plan is seen, one walk
+  keeps a fingerprint of everything below the folder (`op::below::Below`:
+  the count of entries and a sum of a hash of each: path below, file
+  where numbers last, kind, size, times modified and changed); no walk
+  enters a mount (another device, or a mount root by statx on Linux). At
+  Apply the folder is walked once more through handles that follow no
+  link, and that walk is the deletion's listing: another fingerprint
+  leaves the step out, nothing deleted, said as a step `hold` leaves out;
+  the same, exactly what was listed is removed deepest first, each entry
+  stat-ed again just before (a file saved or replaced meanwhile stays,
+  with its folders), each folder by a plain rmdir; on Windows through
+  each entry's own handle with POSIX semantics, the read-only mark
+  ignored, the path way where the volume refuses. The comparison stands
+  for each step unless its own removal began in an earlier run or a step
+  of the plan acted strictly below the folder (a move out of it, then its
+  deletion). The user's own Delete is unchanged. Measured on 100,000
+  files in 210 folders (release, alternating, a loaded machine): today's
+  delete 1.66-2.00 s, the walk when seen 0.115-0.166 s, the reviewed
+  apply 1.92-2.21 s (about +12 %); 2.8 MB held, 4.1 MiB at its peak.
+- **Large text files** (IX-13, 32900521 and its fixes): a text file past
+  `TEXT_MAX / 3` is read to its end as a stream in 1 MiB pieces
+  (`FieldProvider::stream_held`, the harvest's sinks, one decoder, one
+  trigram step), never held whole, its version checked at each piece; a
+  file of 2 to 8 MiB had been indexed by its first 2 MiB while the walk
+  grepped all of it (coverage overstated), fixed. `content:` reads text
+  files to 128 MiB (`CONTENT_LIMIT` = `preview::WHOLE_FULL`, the top of
+  Largest file read, a 16 MiB line at most), and under a root the index
+  proves, the files it could not read are grepped too, those the search
+  cannot read either counted "not read". 100 MB streamed in 185 ms, +2.4
+  MiB (release).
+- **The index of contents' layout 2** (ADR-090, dda3e0c9 and its fixes):
+  posting lists in hashed blocks of 64 KiB, the directory in hashed
+  blocks of 512 trigrams, a summary hashed in the header; a search reads
+  the summary, then by offset only the lists it needs, each block
+  checked; the lists read kept by segment and trigram, 16 MiB, least
+  recently used first; a merge opens one file at a time, keeps the index
+  when refused (no room, too many files, a file gone) and empties it only
+  on damage, which a search's finding also marks for the next run. Layout
+  1 opens empty and every root is read again. On 2.0 GB of public crate
+  sources (4 segments, 156 MB of lists, warm): the first search after
+  opening 252 ms to 5.3-6.8 ms, +239 MB to about +50 MB; cold (fadvise)
+  36 ms after 156 ms of opening. `trigram_first_us` budgeted at 3 ms.
+- **Indexes of removed roots, and the walk once a day** (R2B-4, b55eda6f
+  and its fixes): each index folder says its root and who asked it
+  (`harvest::KeptFor`, written as the folder is made); as a run begins,
+  under the user's lock, a folder or record whose root is out of scope,
+  or under another computable key, is renamed aside and removed; a
+  drive's only as skwird's latest answer in this Skwir no longer keeps
+  it, when it is indexed again under another key (an old copy) or below
+  an indexed folder, or when it is forgotten; never one a settings root
+  names. 0.9.0's folders without a root go where their index is of the
+  old layout. Each root's record keeps when it was last walked (SKWHRV07
+  with its root and its providers' versions): skwird's journal stands for
+  a walk within a day; the scope's fingerprint holds the indexes' and
+  providers' versions and Skwir's own; a provider's new version reads
+  every file again.
+- **What Skwir starts** (c0278281, then 93d114f0, b44ca6eb): files, links
+  and map locations open through `process::command` (xdg-open, `gio
+  open`, KDE's openers in turn; a Mac's `open`), so no opener inherits
+  Skwir's driver filter (the `open` crate kept for Windows, its functions
+  refused by clippy elsewhere); the filter is set before any thread; the
+  terminal looks for its shell before it starts (not installed: said),
+  starts the one found, and with no setting the crate's own start again.
+  The note of 2026-12-04 above saying Skwir called none of gpui's openers
+  stands; the `open` crate, which it did call, was another.
+- **The review**: five readers made 39 findings on the first round (DL
+  10, TX 7, FM 7, SW 9, PL 6), one high (SW-1: a kept drive's index
+  removed once skwird had ended and the drive came back); three readers
+  of the fixes made 18 more (R2O 6, R2I 7, R2T 5), one high (R2O-1: a
+  Retry or a plan going on by itself skipped the comparison of a
+  deletion the first run never reached); two readers of those made 15
+  more (R3O 7, R3I 8), one high and older than the night (R3O-1: the
+  user's own Delete for good of a folder reached through a link went
+  into a mount below it, the mount table asked by the path's text; now
+  by the folder's real path, and a folder that is itself a mount
+  refused). All are fixed but what PLAN's "What is left" names.
+- Dependencies: compatible updates (a5517f44: Wasmtime 48.0.11, cc
+  1.13), pdfium-render's optional `windows` kept at 0.62.2; the night's
+  three new messages drafted in every language (1cb94cec).
+  `tools/build/startup-order.txt` is not made again for 0.9.1 (a stale
+  list makes the packages heavier, not wrong).
+- Checked per step: clippy -D warnings and the crates' tests, Windows'
+  and macOS's clippy for what differs there, the Windows tests of core
+  under Wine for the deletion. Not run: a window (nothing of it drawn
+  anew but the terminal's message), a real drive or skwird for the
+  sweep, a real Mac or Windows.
