@@ -1523,6 +1523,45 @@ fn consider(
     }
 }
 
+/// Threads that read what an index named at most: as many as the walker
+/// takes (`ignore`'s own bound).
+const HINTED_THREADS: usize = 12;
+
+/// Consider each of `items` (what an index named, admitted as the walk
+/// would find it) on at most `threads` threads, each with its stats; one
+/// thread, this one.
+fn consider_all(
+    q: &Query,
+    items: Vec<(PathBuf, OsString, Known)>,
+    threads: usize,
+    batcher: &Batcher<'_>,
+    deferred: &Deferred<'_>,
+) {
+    let threads = threads.min(items.len());
+    let queue = Mutex::new(items.into_iter());
+    let work = || {
+        let mut statter = Statter::default();
+        loop {
+            let Some((path, name, known)) = queue.lock().next() else {
+                break;
+            };
+            if batcher.cancel.is_cancelled() {
+                break;
+            }
+            consider(q, &path, (&name, known), batcher, deferred, &mut statter);
+        }
+    };
+    if threads <= 1 {
+        work();
+        return;
+    }
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(work);
+        }
+    });
+}
+
 /// Which folders under a search's root the walk reaches (never through a
 /// link), each looked at once while changes are checked.
 struct Reached {
@@ -1745,31 +1784,51 @@ impl<'a> Reach<'a> {
         batcher: &Batcher<'_>,
         deferred: &Deferred<'_>,
     ) {
+        if let Some((path, name, known)) = self.admit(real, considered) {
+            consider(
+                self.q,
+                &path,
+                (&name, known),
+                batcher,
+                deferred,
+                &mut self.statter,
+            );
+        }
+    }
+
+    /// `real` as the walk would find it, to consider (its path, name and
+    /// stat), and `considered` gains it; `None` where it was considered,
+    /// or the walk would not find it, or it is gone since the index saw it.
+    fn admit(
+        &mut self,
+        real: &Path,
+        considered: &mut HashSet<PathBuf>,
+    ) -> Option<(PathBuf, OsString, Known)> {
         let q = self.q;
         let Ok(relative) = real.strip_prefix(self.real_root) else {
-            return;
+            return None;
         };
         if !crate::plocate::visible(relative, q.hidden, q.depth)
             || self.unreached.iter().any(|point| real.starts_with(point))
         {
-            return;
+            return None;
         }
         let path = q.root.join(relative);
         // What a package holds, which the walk never enters (ADR-158):
         // no folder left out.
         if self.below.package_above(&path).is_some() {
-            return;
+            return None;
         }
         if let Some(folder) = self.below.stops_above(&path) {
             self.left.insert(folder);
-            return;
+            return None;
         }
         if self.below.leaves_out_path(&path) {
             self.left.insert(path);
-            return;
+            return None;
         }
         if considered.contains(&path) {
-            return;
+            return None;
         }
         // A folder on the way that is a link: the walk would not go there.
         let through_link = real.parent().is_none_or(|parent| {
@@ -1777,25 +1836,14 @@ impl<'a> Reach<'a> {
                 skwir_core::os_path::canonical(parent).ok().as_deref() != Some(parent)
             })
         });
-        let Some(name) = real.file_name() else {
-            return;
-        };
+        let name = real.file_name()?.to_os_string();
         if through_link || (!q.hidden && marked_hidden(real, self.real_root, &mut self.marked)) {
-            return;
+            return None;
         }
         // Gone since the index saw it: the walk will not find it either.
-        let Some(known) = Known::stated(&path, &mut self.statter) else {
-            return;
-        };
-        consider(
-            q,
-            &path,
-            (name, known),
-            batcher,
-            deferred,
-            &mut self.statter,
-        );
-        considered.insert(path);
+        let known = Known::stated(&path, &mut self.statter)?;
+        considered.insert(path.clone());
+        Some((path, name, known))
     }
 }
 
@@ -2413,12 +2461,25 @@ impl Shared {
         };
         let started = Instant::now();
         let mut reach = Reach::new(q, &real_root, below);
+        let mut admitted = Vec::new();
         for real in paths {
             if cancel.is_cancelled() {
                 break;
             }
-            reach.consider(&real, &mut hinted, batcher, deferred);
+            admitted.extend(reach.admit(&real, &mut hinted));
         }
+        // Each may be read whole (a file the index could not read, up to
+        // 128 MiB): on threads as the walk reads a tree here, bounded as
+        // its walker is; a remote's on this job's thread, in its lane
+        // (R2T-3).
+        let threads = if self.lane().is_shared() {
+            std::thread::available_parallelism()
+                .map_or(1, std::num::NonZero::get)
+                .min(HINTED_THREADS)
+        } else {
+            1
+        };
+        consider_all(q, admitted, threads, batcher, deferred);
         tracing::debug!(
             hinted = hinted.len(),
             took_us = started.elapsed().as_micros() as u64,

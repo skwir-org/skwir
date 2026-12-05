@@ -616,6 +616,16 @@ impl Harvest {
         self.now(status)
     }
 
+    /// The files of `root` at or below `path` its runs could not read
+    /// ([`Status::unread_files_below`]), copied alone: what a search by
+    /// content asks of it at each lookup, not the rest of its status.
+    pub fn unread_files_below(&self, root: &Path, path: &Path) -> Vec<PathBuf> {
+        self.status
+            .read()
+            .get(root)
+            .map_or_else(Vec::new, |status| status.unread_files_below(path).to_vec())
+    }
+
     /// The root of the scope `path` is under, with its status: what a
     /// search below a root asks.
     pub fn covering(&self, path: &Path) -> Option<(PathBuf, Status)> {

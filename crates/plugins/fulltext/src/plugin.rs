@@ -1055,13 +1055,14 @@ impl HintProvider for Hints {
             }
             match answer {
                 Candidates::All => return None,
-                // So many that the walk answers sooner: nothing said.
-                Candidates::Some(paths)
-                    if paths.len() > (len / GIVES_WAY_PAST).max(NAMED_AT_LEAST) =>
-                {
-                    return None;
-                }
                 Candidates::Some(paths) => {
+                    // What it holds nothing of may match: the search reads
+                    // it too, which counts as what it names does.
+                    let unread = self.harvest.unread_files_below(&index_root, root);
+                    // So many that the walk answers sooner: nothing said.
+                    if paths.len() + unread.len() > (len / GIVES_WAY_PAST).max(NAMED_AT_LEAST) {
+                        return None;
+                    }
                     said = true;
                     found.extend(
                         paths
@@ -1069,9 +1070,7 @@ impl HintProvider for Hints {
                             .map(|rel| index_root.join(rel))
                             .filter(|path| path.starts_with(root)),
                     );
-                    // What it holds nothing of may match: the search reads it.
-                    let status = self.harvest.status(&index_root);
-                    found.extend_from_slice(status.unread_files_below(root));
+                    found.extend(unread);
                 }
             }
         }
