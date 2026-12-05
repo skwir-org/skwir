@@ -76,6 +76,15 @@ and digits, so a name's brackets, percent signs or colons reach no
 program as syntax. Also bound read-only: `/etc/alternatives`, the
 fontconfig cache, `/lib32`, `/sbin`, NixOS's `/run/current-system`.
 
+Amended 2026-12-05 (issue #17's follow-up): and what a program's own
+installation folder (`/usr/lib/libreoffice`, under `/usr/lib*`,
+`/usr/libexec`, `/usr/local/lib` or `/opt`) links to in `/etc`, found
+once a run (`sandbox::configuration_linked`). Debian, Ubuntu and Mint
+keep LibreOffice's configuration in `/etc/libreoffice`, linked from
+`share/registry`; without it every conversion ended as LibreOffice
+started ("Unspecified Application Error"). Only `/etc`: a link
+elsewhere, a user's file, is never made readable.
+
 ## Consequences
 
 - With ImageMagick, pictures no thumbnailer draws get a thumbnail and a

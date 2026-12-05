@@ -202,6 +202,11 @@ A name that says nothing is not a binary file.
   helpers (the archive and model workers) run unisolated
   (`Otherwise::Run`).
 - A sandbox that started and failed is never retried outside it.
+- A sandboxed program reads the system's folders (`sandbox::SYSTEM`),
+  and what its own installation folder links to in `/etc`, where a
+  distribution may keep its configuration (Debian's LibreOffice,
+  `sandbox::configuration_linked`, ADR-031 amended): a program's
+  installation is readable whole, never by a list of its paths.
 - Of Skwir's environment, a sandboxed program (and a plugin from
   outside) is handed only what `sandbox::PASSED` lets through: where
   programs and libraries are, the language and the time zone, fonts, the

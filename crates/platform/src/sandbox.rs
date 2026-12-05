@@ -428,6 +428,131 @@ fn bind_package_runtime(command: &mut Command, program: &Path) {
     }
 }
 
+/// Folders a program is installed in, each in a folder of its own:
+/// `/usr/lib/libreoffice` holds `/usr/lib/libreoffice/program/soffice`.
+#[cfg(target_os = "linux")]
+const INSTALLED_IN: &[&str] = &[
+    "/usr/lib",
+    "/usr/lib64",
+    "/usr/lib32",
+    "/usr/libexec",
+    "/usr/local/lib",
+    "/opt",
+];
+
+/// How deep a program's installation is looked through for links, and at
+/// most how many of its entries.
+#[cfg(target_os = "linux")]
+const LINKS_DEPTH: usize = 4;
+#[cfg(target_os = "linux")]
+const LINKS_LOOKED_AT: usize = 20_000;
+
+/// The folder a program is installed in, of its own: the one under a
+/// folder of [`INSTALLED_IN`] that holds `real`, its real path. None for a
+/// program among others (`/usr/bin/ffmpeg`), or in a folder of every
+/// library of a machine's kind (`/usr/lib/x86_64-linux-gnu`).
+#[cfg(target_os = "linux")]
+fn installation(real: &Path) -> Option<PathBuf> {
+    INSTALLED_IN.iter().find_map(|root| {
+        let rest = real.strip_prefix(root).ok()?;
+        let mut parts = rest.components();
+        let own = parts.next()?;
+        let name = own.as_os_str().to_str()?;
+        (parts.next().is_some() && !name.contains("-linux-")).then(|| Path::new(root).join(own))
+    })
+}
+
+/// What `installation` links to in the system's configuration (`/etc`),
+/// that no isolated program reads otherwise (`SYSTEM`): a distribution
+/// may keep a package's configuration there and link it from where the
+/// package is installed (Debian's, Ubuntu's and Mint's `LibreOffice`,
+/// whose `share/registry` is `/etc/libreoffice/registry`: without it
+/// `LibreOffice` ends as it starts). Only `/etc`: a link elsewhere, a user's file, is
+/// never made readable.
+#[cfg(target_os = "linux")]
+fn configuration_linked(installation: &Path, etc: &Path) -> Vec<PathBuf> {
+    let read = |path: &Path| !SYSTEM.iter().any(|system| path.starts_with(system));
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut folders = vec![(installation.to_path_buf(), 0)];
+    let mut looked = 0;
+    while let Some((folder, depth)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            looked += 1;
+            if looked > LINKS_LOOKED_AT {
+                return found;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() && depth + 1 < LINKS_DEPTH {
+                folders.push((entry.path(), depth + 1));
+            } else if kind.is_symlink()
+                && let Ok(target) = std::fs::read_link(entry.path())
+            {
+                let target = lexical(&folder.join(target));
+                if target.starts_with(etc)
+                    && read(&target)
+                    && target.exists()
+                    && !found.contains(&target)
+                {
+                    found.push(target);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// `path` with its `.` and `..` taken out, as written, links not followed.
+#[cfg(target_os = "linux")]
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
+/// [`configuration_linked`] of the installation of `program`, looked for
+/// once a program in a run.
+#[cfg(target_os = "linux")]
+fn bind_linked_configuration(command: &mut Command, program: &Path) {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    static FOUND: OnceLock<Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>> = OnceLock::new();
+    let found = FOUND.get_or_init(Mutex::default);
+    let known = found
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(program)
+        .cloned();
+    let linked = known.unwrap_or_else(|| {
+        let linked: Arc<[PathBuf]> = std::fs::canonicalize(program)
+            .ok()
+            .and_then(|real| installation(&real))
+            .map(|installation| configuration_linked(&installation, Path::new("/etc")))
+            .unwrap_or_default()
+            .into();
+        found
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(program.to_path_buf(), Arc::clone(&linked));
+        linked
+    });
+    for path in linked.iter() {
+        command.arg("--ro-bind").arg(path).arg(path);
+    }
+}
+
 /// Bubblewrap: the system's folders read-only, the input at `/input`, the
 /// working folder at `/work`, nothing else; no network, no session, of
 /// skwir's environment only what `PASSED` lets through. A
@@ -458,6 +583,7 @@ fn isolated(
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/input",
     ]);
     bind_package_runtime(&mut command, program);
+    bind_linked_configuration(&mut command, program);
     // After the private /tmp, which would hide a program kept there.
     let outside =
         |path: &Path| path.is_absolute() && !SYSTEM.iter().any(|system| path.starts_with(system));
@@ -893,6 +1019,83 @@ fn plugin_isolated(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program installed in a folder of its own is that folder's; one
+    /// among others, or in the machine's folder of libraries, has none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_is_installed_in_a_folder_of_its_own() {
+        let of = |path: &str| installation(Path::new(path));
+        assert_eq!(
+            of("/usr/lib/libreoffice/program/soffice"),
+            Some(PathBuf::from("/usr/lib/libreoffice"))
+        );
+        assert_eq!(
+            of("/usr/lib64/libreoffice/program/soffice"),
+            Some(PathBuf::from("/usr/lib64/libreoffice"))
+        );
+        assert_eq!(
+            of("/opt/libreoffice25.8/program/soffice"),
+            Some(PathBuf::from("/opt/libreoffice25.8"))
+        );
+        assert_eq!(of("/usr/bin/ffmpeg"), None);
+        assert_eq!(
+            of("/usr/lib/soffice"),
+            None,
+            "a program right in the folder"
+        );
+        assert_eq!(
+            of("/usr/lib/x86_64-linux-gnu/ImageMagick-6/bin/convert"),
+            None
+        );
+    }
+
+    /// What a program's installation links to in `/etc` is made readable
+    /// (issue #17: Debian's `LibreOffice` keeps its configuration there);
+    /// what it links to inside itself, in the folders every program
+    /// reads, or anywhere else, is not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_configuration_an_installation_links_to_is_readable() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let etc = tmp.path().join("etc");
+        let installed = tmp.path().join("lib/office");
+        std::fs::create_dir_all(etc.join("office/registry")).unwrap();
+        std::fs::write(etc.join("office/printing.conf"), "").unwrap();
+        std::fs::create_dir_all(installed.join("share/printing")).unwrap();
+        std::fs::create_dir_all(installed.join("program")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("home/example")).unwrap();
+        // As Debian lays it out: one link to a folder, one to a file,
+        // relative, deeper.
+        symlink(
+            etc.join("office/registry"),
+            installed.join("share/registry"),
+        )
+        .unwrap();
+        symlink(
+            "../../../../etc/office/printing.conf",
+            installed.join("share/printing/printing.conf"),
+        )
+        .unwrap();
+        // Not taken: inside itself, a user's folder, nothing there.
+        symlink("../share", installed.join("program/share")).unwrap();
+        symlink(
+            tmp.path().join("home/example"),
+            installed.join("program/home"),
+        )
+        .unwrap();
+        symlink(etc.join("office/gone"), installed.join("program/gone")).unwrap();
+        let mut found = configuration_linked(&installed, &etc);
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                etc.join("office/printing.conf"),
+                etc.join("office/registry")
+            ]
+        );
+    }
 
     #[test]
     fn companion_files_and_directories_cannot_occupy_the_input_name() {
