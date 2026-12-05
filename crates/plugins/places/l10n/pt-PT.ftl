@@ -82,9 +82,6 @@ places_unbookmark_address_description = Remover o endereço de uma pasta remota 
 places_unbookmark_description = Remover uma pasta dos marcadores partilhados do ambiente de trabalho; a pasta permanece onde está
 
 # draft
-places_unlock_description = Desbloquear um volume encriptado com a frase-passe indicada, montá-lo e abri-lo. A frase-passe é um segredo: é entregue ao sistema pela entrada padrão, nunca registada e nunca guardada
-
-# draft
 places_unlock_refused = Desbloquear { $volume }: essa frase-passe não foi aceite
 
 # draft

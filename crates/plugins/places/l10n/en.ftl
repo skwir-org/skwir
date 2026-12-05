@@ -180,10 +180,10 @@ places_unlock_accept = Unlock
 # The question asking a volume's passphrase. volume: its label, quoted, or what Skwir calls a volume without one (4 TB encrypted).
 places_unlock_ask = Unlock { $volume }
 
-places_unlock_description = Unlock an encrypted volume with the passphrase given, mount it and open it. The passphrase is a secret: it is handed to the system on standard input, never logged, and never kept
-
 # The question asking a volume's passphrase again. volume: its label, quoted, or what Skwir calls a volume without one (4 TB encrypted).
 places_unlock_refused = Unlock { $volume }: that passphrase was not accepted
+
+places_unlock_secret_description = Unlock an encrypted volume with the passphrase given, mount it and open it. The passphrase is a secret: it is handed to the system, never put on a command line, never logged, and never kept
 
 # The question asking an unnamed volume's passphrase.
 places_unlock_this = Unlock “this volume”
@@ -221,6 +221,12 @@ places_unmount_unwritten = { $name } was not unmounted: not everything could be 
 
 # The volume's label: it was unmounted and can be unplugged.
 places_unmounted = { $name } can be removed
+
+# The volume's label; the error: why the system did not lock its encrypted container again, as it said it.
+places_unmounted_not_locked = { $name } was unmounted, but could not be locked: { $error }
+
+# The volume's label: it was unmounted, but its encrypted container was left unlocked, as the user cancelled the password the system asked to lock it.
+places_unmounted_unlocked = { $name } was unmounted, and is still unlocked
 
 # A volume's place in the sidebar while it is being unmounted.
 places_unmounting = Unmounting…

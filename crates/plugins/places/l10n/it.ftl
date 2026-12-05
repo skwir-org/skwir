@@ -216,9 +216,6 @@ places_unlock_accept = Sblocca
 places_unlock_ask = Sblocca { $volume }
 
 # draft
-places_unlock_description = Sblocca un volume cifrato con la passphrase indicata, lo monta e lo apre. La passphrase è un segreto: viene passata al sistema tramite input standard, mai registrata nei log e mai conservata
-
-# draft
 places_unlock_refused = Sblocca { $volume }: la passphrase non è stata accettata
 
 # draft

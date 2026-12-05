@@ -860,7 +860,18 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   which the desktop's authentication agent asks for, as for Dolphin or
   Nautilus (issue #32). A dismissed dialog is the user's cancel, said
   nowhere (`places::is_dismissed`); no agent to ask is said so. The
-  same holds for unmounting and locking.
+  same holds for unmounting and locking. Each action has a connection of
+  its own; a call that may wait for the user (mount, unmount, unlock,
+  lock, said `ALLOW_INTERACTIVE_AUTHORIZATION`) is given ten minutes,
+  one that asks nobody (which object a device is, its properties) thirty
+  seconds, and running out is said as udisks not answering. Eject asks
+  an unmount refused as busy again on the same connection, for
+  `RELEASE` from udisks's first answer (not from before a dialog the
+  user took time over), and says the lock's result apart from the
+  unmount's (`places::Unmounted`): unmounted and left unlocked is said
+  so. Only a wrong key (cryptsetup's "Operation not permitted") is a
+  refused passphrase; any other failure to unlock is said in udisks's
+  words.
   Opened in a tab
   (`sidebar::open_in_tab`), the command gets `tab`, and the volume opens
   in a background tab.

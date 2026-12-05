@@ -1192,7 +1192,8 @@ struct MountArgs {
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 struct UnlockArgs {
     device: String,
-    /// Secret. Handed to the system on standard input; never kept or logged.
+    /// Secret. Handed to the system, never on a command line; never kept or
+    /// logged.
     passphrase: String,
     #[serde(default)]
     pane: Option<skwir_core::workspace::PaneId>,
@@ -2479,28 +2480,47 @@ impl Plugin for PlacesPlugin {
                     if let Err(error) = app.release(&mount.path, &home) {
                         tracing::debug!("not let go of again before its unmount: {error:#}");
                     }
-                    let deadline = std::time::Instant::now() + RELEASE;
-                    let unmounted = loop {
-                        match skwir_platform::places::unmount(&mount.source) {
-                            Err(error)
-                                if skwir_platform::places::is_busy(&error)
-                                    && std::time::Instant::now() < deadline
-                                    && !lifetime.as_ref().is_none_or(CancelToken::is_cancelled) =>
-                            {
-                                std::thread::sleep(Duration::from_millis(150));
-                            }
-                            result => break result,
-                        }
-                    };
+                    // Asked again while busy, for `RELEASE` from udisks's
+                    // first answer: what Skwir let go of may take a moment
+                    // to close.
+                    let unmounted = skwir_platform::places::unmount(
+                        &mount.source,
+                        RELEASE,
+                        &mut || !lifetime.as_ref().is_none_or(CancelToken::is_cancelled),
+                    );
                     this.end_busy(&location, unmounted.is_ok());
                     this.populate(app);
                     match unmounted {
-                        Ok(()) => app.notify(
+                        Ok(skwir_platform::places::Unmounted { locked: Ok(()) }) => app.notify(
                             NotifyLevel::Info,
                             words!(
                                 places_unmounted = "{ $name } can be removed",
                                 name = named(),
                                 note = "The volume's label: it was unmounted and can be unplugged."
+                            ),
+                        ),
+                        // Unmounted, and its container left unlocked: the
+                        // user cancelled the system's password dialog for
+                        // the lock, or the lock failed.
+                        Ok(skwir_platform::places::Unmounted { locked: Err(error) })
+                            if skwir_platform::places::is_dismissed(&error) =>
+                        {
+                            app.notify(
+                                NotifyLevel::Info,
+                                words!(
+                                    places_unmounted_unlocked = "{ $name } was unmounted, and is still unlocked",
+                                    name = named(),
+                                    note = "The volume's label: it was unmounted, but its encrypted container was left unlocked, as the user cancelled the password the system asked to lock it."
+                                ),
+                            );
+                        }
+                        Ok(skwir_platform::places::Unmounted { locked: Err(error) }) => app.notify(
+                            NotifyLevel::Error,
+                            words!(
+                                places_unmounted_not_locked = "{ $name } was unmounted, but could not be locked: { $error }",
+                                name = named(),
+                                error = error,
+                                note = "The volume's label; the error: why the system did not lock its encrypted container again, as it said it."
                             ),
                         ),
                         // skwir let go of it: another program has it.
@@ -2539,7 +2559,7 @@ impl Plugin for PlacesPlugin {
             "places.unlock",
             words!(places_unlock = "Unlock volume"),
             words!(
-                places_unlock_description = "Unlock an encrypted volume with the passphrase given, mount it and open it. The passphrase is a secret: it is handed to the system on standard input, never logged, and never kept"
+                places_unlock_secret_description = "Unlock an encrypted volume with the passphrase given, mount it and open it. The passphrase is a secret: it is handed to the system, never put on a command line, never logged, and never kept"
             ),
             move |args, app| {
                 let opened = Opened::new(args.pane, args.tab, args.below)?;
@@ -3291,10 +3311,7 @@ mod tests {
                 move |_| {
                     fake_udisks::until(&gate);
                     if refuse.exists() {
-                        return Err(
-                            "Error unlocking /dev/sdz: No key available with this passphrase"
-                                .into(),
-                        );
+                        return Err(fake_udisks::wrong_key());
                     }
                     std::fs::write(&unlocked, b"").unwrap();
                     Ok(())
@@ -3417,18 +3434,28 @@ mod tests {
 
         use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
-        type Unlock = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+        type Unlock = Arc<dyn Fn(&str) -> Result<(), Refusal> + Send + Sync>;
         type Mount = Arc<dyn Fn() -> String + Send + Sync>;
 
         const CONTAINER: &str = "/org/freedesktop/UDisks2/block_devices/sdz";
         const CLEARTEXT: &str = "/org/freedesktop/UDisks2/block_devices/dm_2d9";
 
+        /// What the test's udisks refuses an unlock with.
         #[derive(zbus::DBusError, Debug)]
         #[zbus(prefix = "org.freedesktop.UDisks2.Error")]
-        enum Refusal {
+        pub(super) enum Refusal {
             #[zbus(error)]
             ZBus(zbus::Error),
             Failed(String),
+            NotAuthorizedDismissed(String),
+        }
+
+        /// A passphrase cryptsetup refused, in udisks's words.
+        pub(super) fn wrong_key() -> Refusal {
+            Refusal::Failed(
+                "Error unlocking /dev/sdz: Failed to activate device: Operation not permitted"
+                    .into(),
+            )
         }
 
         struct Manager;
@@ -3466,7 +3493,7 @@ mod tests {
                 options: HashMap<String, OwnedValue>,
             ) -> Result<OwnedObjectPath, Refusal> {
                 let _ = options;
-                (self.0)(&passphrase).map_err(Refusal::Failed)?;
+                (self.0)(&passphrase)?;
                 Ok(OwnedObjectPath::try_from(CLEARTEXT).unwrap())
             }
         }
@@ -3519,7 +3546,7 @@ mod tests {
         #[allow(clippy::disallowed_methods)] // A test's own bus daemon.
         pub(super) fn start(
             runtime: &Path,
-            unlock: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
+            unlock: impl Fn(&str) -> Result<(), Refusal> + Send + Sync + 'static,
             mount: impl Fn() -> String + Send + Sync + 'static,
         ) -> Option<Udisks> {
             let config = runtime.join("bus.conf");
@@ -3554,6 +3581,11 @@ mod tests {
                 .read_line(&mut address)
                 .unwrap();
             let address = address.trim();
+            assert!(
+                !address.is_empty(),
+                "dbus-daemon exited without saying its address: {:?}",
+                daemon.try_wait()
+            );
             // SAFETY: one test per process under nextest, set before the
             // connection below starts the first thread.
             unsafe { std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", address) };
@@ -3660,11 +3692,13 @@ mod tests {
             fake_udisks::start(
                 tmp.path(),
                 move |given| {
+                    if given == "dismissed words" {
+                        return Err(fake_udisks::Refusal::NotAuthorizedDismissed(
+                            "The authentication dialog was dismissed".into(),
+                        ));
+                    }
                     if given != std::fs::read_to_string(&right).unwrap() {
-                        return Err(
-                            "Error unlocking /dev/sdz: No key available with this passphrase"
-                                .into(),
-                        );
+                        return Err(fake_udisks::wrong_key());
                     }
                     std::fs::write(&unlocked, b"").unwrap();
                     Ok(())
@@ -3801,6 +3835,18 @@ mod tests {
         assert!(!unlocked.exists());
         std::thread::sleep(Duration::from_millis(100));
         assert!(app.take_notifications().is_empty(), "nothing to say");
+
+        // The system's password dialog dismissed (issue #32): the user's
+        // cancel too, left locked, nothing said, nothing kept.
+        open();
+        let question = asked();
+        answer(question.id, "dismissed words", true);
+        wait(&|| volume().is_some_and(|v| v.busy.is_none()));
+        assert!(!unlocked.exists());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(app.take_notifications().is_empty(), "nothing to say");
+        assert!(app.take_secret_questions().is_empty(), "not asked again");
+        assert!(keyring.own(uuid).is_none(), "nothing kept");
 
         // Refused three times: left locked, said.
         open();

@@ -211,9 +211,6 @@ places_unlock_accept = 解锁
 places_unlock_ask = 解锁{ $volume }
 
 # draft
-places_unlock_description = 使用给定的密码短语解锁加密卷，然后挂载并打开它。密码短语属于机密：它通过标准输入交给系统，从不写入日志，也从不保存
-
-# draft
 places_unlock_refused = 解锁{ $volume }：该密码短语未被接受
 
 # draft

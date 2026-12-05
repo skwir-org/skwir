@@ -214,9 +214,6 @@ places_unlock_accept = Déverrouiller
 places_unlock_ask = Déverrouiller { $volume }
 
 # draft
-places_unlock_description = Déverrouiller un volume chiffré avec la phrase de passe donnée, le monter et l’ouvrir. La phrase de passe est un secret : elle est transmise au système sur l’entrée standard, jamais journalisée et jamais gardée
-
-# draft
 places_unlock_refused = Déverrouiller { $volume } : cette phrase de passe n’a pas été acceptée
 
 # draft

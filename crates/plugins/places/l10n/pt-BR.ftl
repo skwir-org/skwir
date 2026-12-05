@@ -216,9 +216,6 @@ places_unlock_accept = Desbloquear
 places_unlock_ask = Desbloquear { $volume }
 
 # draft
-places_unlock_description = Desbloquear um volume criptografado com a senha informada, montá-lo e abri-lo. A senha é um segredo: ela é entregue ao sistema pela entrada padrão, nunca registrada e nunca guardada
-
-# draft
 places_unlock_refused = Desbloquear { $volume }: essa senha não foi aceita
 
 # draft
