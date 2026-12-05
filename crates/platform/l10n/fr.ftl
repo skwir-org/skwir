@@ -608,6 +608,9 @@ places_bitlocker_asks = Windows demande lui-même le mot de passe d’un disque 
 places_bookmarks_read_only = le fichier des signets est en lecture seule ; modifiez-le là où il est géré
 
 # draft
+places_device_gone = { $device } n’est plus là
+
+# draft
 places_diskutil_no_mount_point = diskutil n’a pas indiqué où il a monté le volume
 
 # draft
@@ -629,6 +632,9 @@ places_no_config_dir = aucun dossier de configuration
 places_passphrase_refused = La phrase secrète n’a pas été acceptée
 
 # draft
+places_password_unasked = un mot de passe est nécessaire, et aucun programme n’est lancé pour le demander (un agent d’authentification polkit)
+
+# draft
 places_root = Racine
     .gender = feminine
     .definite = la Racine
@@ -636,6 +642,12 @@ places_root = Racine
 
 # draft
 places_system_asks_not = Ce système ne demande pas lui-même la phrase secrète d’un volume
+
+# draft
+places_udisks_unreached = udisks n’a pas pu être joint : { $error }
+
+# draft
+places_unmount_not_yet = Le démontage d’un volume n’est pas encore disponible sous { $system }
 
 # draft
 portals_changed_since = le fichier a été modifié depuis que Skwir l’a écrit, et il est gardé tel quel

@@ -91,6 +91,9 @@ places_move_bookmark = 移动书签
 places_move_bookmark_description = 在侧边栏中将书签（文件夹的，或以地址表示的远程文件夹的）放到另一个书签之前，或放到最后
 
 # draft
+places_needs_udisks = 从侧边栏挂载、解锁和卸载卷
+
+# draft
 places_no_passphrase_kept = Skwir 没有为此卷保存密码短语
 
 # draft

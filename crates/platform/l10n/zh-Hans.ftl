@@ -601,6 +601,9 @@ places_bitlocker_asks = Windows 会自行询问 BitLocker 驱动器的密码：�
 places_bookmarks_read_only = 书签文件是只读的；请在管理它的地方修改
 
 # draft
+places_device_gone = { $device } 已不存在
+
+# draft
 places_diskutil_no_mount_point = diskutil 未说明将卷挂载到了何处
 
 # draft
@@ -622,10 +625,19 @@ places_no_config_dir = 没有配置目录
 places_passphrase_refused = 密码短语未被接受
 
 # draft
+places_password_unasked = 需要密码，但没有正在运行的程序来询问密码（polkit 身份验证代理）
+
+# draft
 places_root = 根目录
 
 # draft
 places_system_asks_not = 此系统不会自行询问卷的密码短语
+
+# draft
+places_udisks_unreached = 无法连接 udisks：{ $error }
+
+# draft
+places_unmount_not_yet = { $system } 暂不支持卸载卷
 
 # draft
 portals_changed_since = 自 Skwir 写入后该文件已被修改，因此保持原样

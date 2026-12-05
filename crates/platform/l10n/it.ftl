@@ -607,6 +607,9 @@ places_bitlocker_asks = Windows chiede da sé la password di un’unità BitLock
 places_bookmarks_read_only = il file dei segnalibri è di sola lettura; modificalo dove viene gestito
 
 # draft
+places_device_gone = { $device } non c’è più
+
+# draft
 places_diskutil_no_mount_point = diskutil non ha indicato dove ha montato il volume
 
 # draft
@@ -628,6 +631,9 @@ places_no_config_dir = nessuna cartella di configurazione
 places_passphrase_refused = La passphrase non è stata accettata
 
 # draft
+places_password_unasked = serve una password, e nessun programma è in esecuzione per chiederla (un agente di autenticazione polkit)
+
+# draft
 places_root = Radice
     .gender = feminine
     .definite = la Radice
@@ -637,6 +643,12 @@ places_root = Radice
 
 # draft
 places_system_asks_not = Questo sistema non chiede da sé la passphrase di un volume
+
+# draft
+places_udisks_unreached = impossibile raggiungere udisks: { $error }
+
+# draft
+places_unmount_not_yet = Lo smontaggio di un volume non è ancora disponibile su { $system }
 
 # draft
 portals_changed_since = il file è stato modificato dopo che Skwir lo ha scritto, e resta com’è

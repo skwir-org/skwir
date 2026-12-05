@@ -607,6 +607,9 @@ places_bitlocker_asks = O Windows pede a senha de uma unidade BitLocker por cont
 places_bookmarks_read_only = o arquivo de marcadores é somente leitura; mude-o onde é gerenciado
 
 # draft
+places_device_gone = { $device } não está mais lá
+
+# draft
 places_diskutil_no_mount_point = o diskutil não disse onde montou o volume
 
 # draft
@@ -628,6 +631,9 @@ places_no_config_dir = nenhum diretório de configuração
 places_passphrase_refused = A frase secreta não foi aceita
 
 # draft
+places_password_unasked = é preciso uma senha, e nenhum programa está rodando para pedi-la (um agente de autenticação do polkit)
+
+# draft
 places_root = Raiz
     .gender = feminine
     .definite = a Raiz
@@ -636,6 +642,12 @@ places_root = Raiz
 
 # draft
 places_system_asks_not = Este sistema não pede a frase secreta de um volume por conta própria
+
+# draft
+places_udisks_unreached = não foi possível falar com o udisks: { $error }
+
+# draft
+places_unmount_not_yet = Desmontar um volume ainda não está disponível em { $system }
 
 # draft
 portals_changed_since = o arquivo mudou desde que o Skwir o gravou, e fica como está

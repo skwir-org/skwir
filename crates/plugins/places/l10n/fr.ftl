@@ -94,6 +94,9 @@ places_move_bookmark = Déplacer un signet
 places_move_bookmark_description = Placer un signet (celui d’un dossier, ou d’un dossier distant par son adresse) avant un autre dans la barre latérale, ou en dernier
 
 # draft
+places_needs_udisks = Montage, déverrouillage et démontage des volumes depuis la barre latérale
+
+# draft
 places_no_passphrase_kept = Skwir ne garde aucune phrase de passe pour ce volume
 
 # draft

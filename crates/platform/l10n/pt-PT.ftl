@@ -238,13 +238,22 @@ places_bitlocker_asks = O Windows pede a palavra-passe de uma unidade BitLocker 
 places_bookmarks_read_only = o ficheiro de marcadores é só de leitura; mude-o onde é gerido
 
 # draft
+places_device_gone = { $device } já não está lá
+
+# draft
 places_diskutil_unrun = o diskutil não pôde ser executado: { $error }
 
 # draft
 places_passphrase_refused = A frase-passe não foi aceite
 
 # draft
+places_password_unasked = é precisa uma palavra-passe, e nenhum programa está em execução para a pedir (um agente de autenticação do polkit)
+
+# draft
 places_system_asks_not = Este sistema não pede a frase-passe de um volume por conta própria
+
+# draft
+places_udisks_unreached = não foi possível contactar o udisks: { $error }
 
 # draft
 portals_changed_since = o ficheiro mudou desde que o Skwir o gravou, e fica como está
