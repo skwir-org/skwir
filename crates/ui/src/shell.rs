@@ -2125,7 +2125,11 @@ impl Shell {
                             return;
                         }
                     } else {
-                        this.run(
+                        // The user's own click carried out, not a command the
+                        // window offers its keys and scripts: a viewer offers
+                        // no `navigate` (ADR-151, 5), and its links to another
+                        // folder went nowhere (issue #31).
+                        this.carry_out(
                             "navigate",
                             serde_json::json!({ "location": PathArg::from(folder), "pane": pane }),
                             window,

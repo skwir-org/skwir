@@ -28499,3 +28499,9 @@ of the user's.
   drawn, disabled; a right-click on its header's card opened nothing.
   Not tried: a lost device in software (patch 0097), a real Sandy
   Bridge, a viewer's window moved by its top row under a window manager.
+- **A viewer's link to another folder** went nowhere: following it ran
+  `navigate`, which a viewer does not offer (ADR-151, 5), and was refused
+  unsaid. A followed link is the user's own click, carried out without
+  the window's offer (`Shell::carry_out`), as a link beside it already
+  was (`App::step_here`). Checked on Xvfb: a viewer of `start.md`
+  followed its link to `other/far.md`, and ← brought it back.
