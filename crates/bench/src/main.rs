@@ -74,7 +74,13 @@ enum Cmd {
     /// query. Prints counts and times as JSON lines, never a path. Cold
     /// runs drop `dir`'s files from the page cache first.
     Trigram {
-        dir: PathBuf,
+        #[arg(required_unless_present = "synthetic")]
+        dir: Option<PathBuf>,
+        /// Index this many megabytes of made-up text in place of `dir`'s
+        /// files (`trigram::synthetic`): the index alone is measured, its
+        /// answers not matched.
+        #[arg(long, conflicts_with = "dir")]
+        synthetic: Option<u64>,
         /// A query as typed in the address field, one `content:` term
         /// (repeatable); a default set when omitted.
         #[arg(long = "query")]
@@ -214,20 +220,24 @@ fn main() -> Result<()> {
         }
         Cmd::Trigram {
             dir,
+            synthetic,
             queries,
             warm_only,
             no_scan,
             runs,
-        } => trigram::run(
-            &dir,
-            &cli.root,
-            &trigram::Options {
+        } => {
+            let opts = trigram::Options {
                 queries,
                 cold: !warm_only,
                 scan: !no_scan,
                 runs: usize::from(runs),
-            },
-        )?,
+            };
+            match (dir, synthetic) {
+                (Some(dir), _) => trigram::run(&dir, &cli.root, &opts)?,
+                (None, Some(mb)) => trigram::run_synthetic(mb << 20, &cli.root, &opts)?,
+                (None, None) => anyhow::bail!("a folder, or --synthetic"),
+            }
+        }
         Cmd::Check {
             budgets,
             runs,

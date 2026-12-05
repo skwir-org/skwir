@@ -751,6 +751,12 @@ impl Index {
         self.segments.len()
     }
 
+    /// What each segment on disk holds, counted: for a measurement.
+    #[doc(hidden)]
+    pub fn shapes(&self) -> Vec<segment::Shape> {
+        self.segments.values().map(|l| l.seg.shape()).collect()
+    }
+
     /// What it takes: its files on disk, and what the buffer will.
     pub fn bytes(&self) -> u64 {
         let stored: u64 = self.segments.values().map(|l| l.seg.file_bytes).sum();

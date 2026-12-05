@@ -32,7 +32,7 @@ use serde_json::json;
 use skwir_core::CancelToken;
 use skwir_core::location::ListingEvent;
 use skwir_plugin_fulltext::{
-    Candidates, Doc, Index, MERGE_BYTES, Pattern, SEGMENT_BYTES, Version, merge_apart,
+    Candidates, Doc, Index, MERGE_BYTES, Pattern, SEGMENT_BYTES, Shape, Version, merge_apart,
 };
 use skwir_plugin_query::lang::{self, CONTENT_LIMIT, ContentPat, Expr, Term};
 
@@ -569,25 +569,37 @@ fn synthetic_file(rng: &mut Rng, words: &[String], len: usize) -> Vec<u8> {
 /// every run: what a home's text files and documents read as, without
 /// any.
 pub fn synthetic(bytes: u64) -> Vec<Vec<u8>> {
+    let mut files = Vec::new();
+    synthetic_each(bytes, |text| {
+        files.push(text);
+        Ok(())
+    })
+    .expect("kept");
+    files
+}
+
+/// [`synthetic`]'s files one after the other, none kept: for more text
+/// than memory holds.
+fn synthetic_each(bytes: u64, mut each: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
     let mut rng = Rng(0x7269_6772_616d);
     let words = vocabulary(&mut rng);
-    let mut files = Vec::new();
     let mut total = 0u64;
     while total < bytes {
         let len = 256usize << rng.below(8);
         let len = len + rng.below(len);
         let text = synthetic_file(&mut rng, &words, len);
         total += text.len() as u64;
-        files.push(text);
+        each(text)?;
     }
-    files
+    Ok(())
 }
 
 /// The budgets' measurements: a segment of [`synthetic`] text built,
-/// added file by file and written, as the plugin builds one; then the
-/// default queries' candidates over it, planned and looked up, its
-/// posting lists read once before.
-pub fn budgets(runs: usize) -> (Stat, Stat) {
+/// added file by file and written, as the plugin builds one; the index
+/// opened again and the default queries' candidates looked up, as the
+/// first search after it is opened (or let go of) looks them up; then
+/// again, planned and looked up, as the next searches do.
+pub fn budgets(runs: usize) -> (Stat, Stat, Stat) {
     let files = synthetic(SEGMENT_BYTES - (1 << 20));
     let paths: Vec<PathBuf> = (0..files.len())
         .map(|i| PathBuf::from(format!("d{:02}/file-{i:06}.txt", i % 50)))
@@ -600,7 +612,7 @@ pub fn budgets(runs: usize) -> (Stat, Stat) {
         })
         .collect();
     let cancel = CancelToken::new();
-    let (mut built, mut asked) = (Vec::new(), Vec::new());
+    let (mut built, mut first, mut asked) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..runs {
         let dir = tempfile::Builder::new()
             .prefix("skwir-bench-trigram-")
@@ -624,8 +636,7 @@ pub fn budgets(runs: usize) -> (Stat, Stat) {
         built.push(t.elapsed());
         assert_eq!(index.segments(), 1);
         drop(index);
-        let index = Index::open(dir.path());
-        let ask = || {
+        let ask = |index: &Index| {
             patterns
                 .iter()
                 .map(|p| match index.candidates(p, &cancel) {
@@ -634,12 +645,15 @@ pub fn budgets(runs: usize) -> (Stat, Stat) {
                 })
                 .sum::<usize>()
         };
-        std::hint::black_box(ask());
         let t = Instant::now();
-        std::hint::black_box(ask());
+        let index = Index::open(dir.path());
+        std::hint::black_box(ask(&index));
+        first.push(t.elapsed());
+        let t = Instant::now();
+        std::hint::black_box(ask(&index));
         asked.push(t.elapsed());
     }
-    (Stat::of(built), Stat::of(asked))
+    (Stat::of(built), Stat::of(first), Stat::of(asked))
 }
 
 // ------------------------------------------------------- the machine's state
@@ -799,6 +813,150 @@ fn emit(v: &serde_json::Value) {
     println!("{v}");
 }
 
+/// What the index's segments hold, summed: how much of what a search
+/// reads is the directory (the trigrams and their lists' offsets) and how
+/// much the posting lists, the least, median and largest share of a
+/// segment's.
+fn shape_phase(index: &Index) {
+    let shapes = index.shapes();
+    let sum = |f: fn(&Shape) -> u64| shapes.iter().map(f).sum::<u64>();
+    let share = |s: &Shape| s.directory as f64 / (s.directory + s.lists).max(1) as f64;
+    let mut each: Vec<f64> = shapes.iter().map(share).collect();
+    each.sort_by(f64::total_cmp);
+    let mut per: Vec<u64> = shapes.iter().map(|s| s.trigrams).collect();
+    per.sort_unstable();
+    let (directory, lists) = (sum(|s| s.directory), sum(|s| s.lists));
+    let round = |x: f64| (x * 1e4).round() / 1e4;
+    emit(&json!({
+        "phase": "shape", "segments": shapes.len(), "docs": sum(|s| s.docs),
+        "text_bytes": sum(|s| s.text), "table_bytes": sum(|s| s.table),
+        "trigrams": sum(|s| s.trigrams), "directory_bytes": directory, "list_bytes": lists,
+        "directory_share": round(directory as f64 / (directory + lists).max(1) as f64),
+        "share_min": each.first().copied().map(round),
+        "share_median": each.get(each.len() / 2).copied().map(round),
+        "share_max": each.last().copied().map(round),
+        "trigrams_min": per.first(), "trigrams_median": per.get(per.len() / 2), "trigrams_max": per.last(),
+    }));
+}
+
+/// A search as the first after the index is opened (as after it was let
+/// go of, unused): opened, the first pattern's candidates looked up, then
+/// the others' once each; how long each took and what the process held
+/// at its peak. Twice: the second stands for the index opened again after
+/// it was let go of, the page cache as the first left it.
+fn first_search_phase(at: &Path, patterns: &[(String, Pattern)]) {
+    let cancel = CancelToken::new();
+    let count = |index: &Index, p: &Pattern| match index.candidates(p, &cancel) {
+        Candidates::Some(c) => c.len(),
+        Candidates::All => 0,
+    };
+    for phase in ["first_search", "after_let_go"] {
+        reset_peak();
+        let rss_before = status_kb("VmRSS:");
+        let c = cpu();
+        let t = Instant::now();
+        let index = Index::open(at);
+        let opened = t.elapsed();
+        let t = Instant::now();
+        let Some((query, first)) = patterns.first() else {
+            return;
+        };
+        let named = count(&index, first);
+        let first_took = t.elapsed();
+        let first_cpu = cpu_since(c);
+        let first_peak = status_kb("VmHWM:");
+        let t = Instant::now();
+        let others: usize = patterns[1..].iter().map(|(_, p)| count(&index, p)).sum();
+        let others_took = t.elapsed();
+        let t = Instant::now();
+        let again: usize = patterns.iter().map(|(_, p)| count(&index, p)).sum();
+        let again_took = t.elapsed();
+        emit(&json!({
+            "phase": phase, "query": query, "open_ms": ms(opened),
+            "first_ms": ms(first_took), "first_cpu_ms": first_cpu, "candidates": named,
+            "others": patterns.len() - 1, "others_ms": ms(others_took), "others_candidates": others,
+            "all_again_ms": ms(again_took), "all_again_candidates": again,
+            "rss_before_kb": rss_before, "first_peak_kb": first_peak,
+            "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
+        }));
+        drop(index);
+    }
+}
+
+/// The patterns of `queries` (the default ones where none is given), the
+/// cold query first.
+fn patterns_of(queries: &[String]) -> Result<Vec<(String, Pattern)>> {
+    let mut queries: Vec<String> = if queries.is_empty() {
+        QUERIES.iter().map(|&q| q.to_owned()).collect()
+    } else {
+        queries.to_vec()
+    };
+    if let Some(at) = queries.iter().position(|q| q == COLD_QUERY) {
+        let q = queries.remove(at);
+        queries.insert(0, q);
+    }
+    queries
+        .into_iter()
+        .map(|q| {
+            let pat = content_term(&q)?;
+            let pattern = Pattern::new(&source(&pat), pat.case_sensitive);
+            Ok((q, pattern))
+        })
+        .collect()
+}
+
+/// Index `bytes` of made-up text ([`synthetic`], files not kept) in a
+/// scratch folder under `scratch`, as the plugin builds one, merge it as
+/// the plugin does, and time the first search after it is opened: the
+/// index alone, at a size no folder of made-up files is needed for.
+pub fn run_synthetic(bytes: u64, scratch: &Path, opts: &Options) -> Result<()> {
+    let patterns = patterns_of(&opts.queries)?;
+    std::fs::create_dir_all(scratch)?;
+    let at = tempfile::Builder::new()
+        .prefix("trigram-synthetic-")
+        .tempdir_in(scratch)?;
+    emit(&json!({
+        "phase": "start", "synthetic_bytes": bytes,
+        "load": std::fs::read_to_string("/proc/loadavg").ok().map(|s| s.trim().to_owned()),
+    }));
+    reset_peak();
+    let rss_before = status_kb("VmRSS:");
+    let c = cpu();
+    let t = Instant::now();
+    let mut index = Index::open(at.path());
+    let (mut docs, mut text_bytes) = (0usize, 0u64);
+    synthetic_each(bytes, |text| {
+        let path = PathBuf::from(format!("d{:03}/file-{docs:07}.txt", docs % 500));
+        index.add(Doc {
+            path: &path,
+            identity: format!("1:{docs}").as_bytes(),
+            version: Version {
+                size: text.len() as u64,
+                modified: 1,
+            },
+            text: &text,
+        });
+        docs += 1;
+        text_bytes += text.len() as u64;
+        if index.flush_due() {
+            index.flush().context("writing a segment")?;
+        }
+        Ok(())
+    })?;
+    index.flush().context("writing a segment")?;
+    emit(&json!({
+        "phase": "build", "ms": ms(t.elapsed()), "cpu_ms": cpu_since(c),
+        "docs": docs, "text_bytes": text_bytes,
+        "segments": index.segments(), "index_bytes": index.bytes(),
+        "rss_before_kb": rss_before, "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
+    }));
+    drop(index);
+    merge_phase("merge", at.path(), MERGE_BYTES)?;
+    shape_phase(&Index::open(at.path()));
+    first_search_phase(at.path(), &patterns);
+    Ok(())
+}
+
 /// What a file the two answers disagree on was, without its name.
 fn describe_file(path: &Path, root: &Path, since: SystemTime, index: &Index) -> serde_json::Value {
     let meta = std::fs::metadata(path).ok();
@@ -925,6 +1083,8 @@ pub fn run(dir: &Path, scratch: &Path, opts: &Options) -> Result<()> {
 
     // As a search finds it: opened, its posting lists read when needed.
     let index = Index::open(at.path());
+    shape_phase(&index);
+    first_search_phase(at.path(), &patterns_of(&opts.queries)?);
 
     // What a search would stat to know which files changed since the
     // index was built: every file under the root, reading none.

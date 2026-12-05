@@ -297,7 +297,36 @@ pub(crate) struct Segment {
     postings: std::sync::OnceLock<Postings>,
 }
 
+/// What a segment's file holds, counted: for a measurement.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Shape {
+    pub docs: u64,
+    /// Its distinct trigrams.
+    pub trigrams: u64,
+    /// The bytes of its documents' text.
+    pub text: u64,
+    /// The bytes of its document table.
+    pub table: u64,
+    /// The bytes that find a trigram's list: the trigrams and their lists'
+    /// offsets.
+    pub directory: u64,
+    /// The bytes of the posting lists themselves.
+    pub lists: u64,
+}
+
 impl Segment {
+    pub fn shape(&self) -> Shape {
+        let directory = (u64::from(self.keys) * 2 + 1) * 4;
+        Shape {
+            docs: self.docs.len() as u64,
+            trigrams: u64::from(self.keys),
+            text: self.text,
+            table: self.lists_at - HEADER as u64,
+            directory,
+            lists: self.lists_len - directory,
+        }
+    }
+
     /// Its posting lists, read and checked the first time: an error when
     /// they cannot be read (not kept: a later call reads again) or are not
     /// as written ([`Why::Damaged`]).

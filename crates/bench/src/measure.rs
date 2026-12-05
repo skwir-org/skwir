@@ -160,11 +160,15 @@ pub struct Report {
     /// planned and its candidates looked up, its posting lists read once
     /// before. The files are not read.
     pub trigram_query: Stat,
+    /// The same segment opened again and the default queries asked once:
+    /// the first search after an index is opened, or let go of unused,
+    /// which reads what it needs of the segment's file.
+    pub trigram_first: Stat,
 }
 
 impl Report {
     /// Each measurement by its key in the budgets file.
-    fn metrics(&self) -> [(&'static str, &Stat); 41] {
+    fn metrics(&self) -> [(&'static str, &Stat); 42] {
         [
             ("first_batch_us", &self.first_batch),
             ("list_getdents_us", &self.list_getdents),
@@ -207,13 +211,14 @@ impl Report {
             ("folder_whole_us", &self.folder_whole),
             ("trigram_segment_us", &self.trigram_segment),
             ("trigram_query_us", &self.trigram_query),
+            ("trigram_first_us", &self.trigram_first),
         ]
     }
 }
 
 /// The measurements made in memory or in a scratch folder of their own:
 /// they read no generated tree.
-const OWN_DATA: [&str; 14] = [
+const OWN_DATA: [&str; 15] = [
     "tags_index_learn_us",
     "tags_index_tally_us",
     "tags_index_change_us",
@@ -228,10 +233,11 @@ const OWN_DATA: [&str; 14] = [
     "history_meets_whole_us",
     "trigram_segment_us",
     "trigram_query_us",
+    "trigram_first_us",
 ];
 
 /// The measurements of the flat tree alone.
-const FLAT_ONLY: [&str; 20] = [
+const FLAT_ONLY: [&str; 21] = [
     "folder_whole_us",
     "collate_keys_us",
     "collate_keys_folded_us",
@@ -252,6 +258,7 @@ const FLAT_ONLY: [&str; 20] = [
     "history_meets_whole_us",
     "trigram_segment_us",
     "trigram_query_us",
+    "trigram_first_us",
 ];
 
 /// The metrics a run measures, by their keys in the budgets file: those
@@ -1661,12 +1668,15 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
     let arriving_placed_again = measured(flat && want("arriving_placed_again_us"), || {
         arriving_placed_again(&app, &single, runs)
     });
-    let (trigram_segment, trigram_query) =
-        if flat && (want("trigram_segment_us") || want("trigram_query_us")) {
-            crate::trigram::budgets(runs)
-        } else {
-            (Stat::NONE, Stat::NONE)
-        };
+    let (trigram_segment, trigram_first, trigram_query) = if flat
+        && ["trigram_segment_us", "trigram_query_us", "trigram_first_us"]
+            .iter()
+            .any(|m| want(m))
+    {
+        crate::trigram::budgets(runs)
+    } else {
+        (Stat::NONE, Stat::NONE, Stat::NONE)
+    };
     Report {
         files: profile.file_count(),
         runs,
@@ -1728,6 +1738,7 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
         }),
         trigram_segment,
         trigram_query,
+        trigram_first,
     }
 }
 

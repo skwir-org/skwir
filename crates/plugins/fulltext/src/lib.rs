@@ -17,4 +17,4 @@ pub use index::{
 };
 pub use plan::Pattern;
 pub use plugin::{FulltextPlugin, ID};
-pub use segment::{Version, Why};
+pub use segment::{Shape, Version, Why};
