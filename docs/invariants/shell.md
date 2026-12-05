@@ -2797,12 +2797,16 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
 - The session's threads parse, build screens (at most one per 8 ms) and
   wake the app; the UI thread only compares a revision. The shell starts
   on a worker.
-- The shell is the setting's, else `$SHELL` (an empty one names none),
-  else the login shell the user's line of `/etc/passwd` names, else
-  `/bin/sh`; what starts is that shell, and how it quotes a dropped path
-  is its own (`session::shell_of`; a Mac given none starts it as a login
-  does, the crate's own start). It is looked for before it starts, and
-  one that is not there is said so ("zsh is not installed"): the
+- The shell is the setting's, started at the path it was found at (a
+  Mac's Homebrew is beyond an application's `PATH`). With no setting,
+  `alacritty_terminal`'s own start runs `$SHELL`, else the shell the
+  system's user database names (NSS: a directory's users too; a Mac's as
+  a login); Skwir takes it for `$SHELL`, else the shell the user's line
+  of `/etc/passwd` names, else `/bin/sh`, which is how a dropped path is
+  quoted there, a guess for a user only a directory knows
+  (`session::shell_of`). Where Skwir set a variable for itself (below),
+  that chain is what starts. The shell is looked for before it starts,
+  and one that is not there is said so ("zsh is not installed"): the
   terminal never opens to close at once, saying nothing.
 - The shell gets the environment Skwir was started with, as every
   program Skwir starts does: what Skwir set for itself alone

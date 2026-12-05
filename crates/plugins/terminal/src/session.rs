@@ -231,10 +231,16 @@ fn term_size(size: WindowSize) -> TermSize {
 /// The shell a terminal starts, as named, and the file it is: `set`, the
 /// setting's, else `$SHELL` (empty, it names none), else the user's login
 /// shell (`users::login_shell`), else `/bin/sh`. Looked for as a start
-/// looks for it: a name on `PATH`, a path with a `/` from `dir`, the folder
-/// it starts in. One that is not there is said so, as a start refused
-/// would be (`NotFound`, `process::not_installed_said`): started through
-/// `/bin/sh` ([`shell_command`]), it would end at once, saying nothing.
+/// looks for it: a name on `PATH` (and, on a Mac, where Homebrew puts
+/// it), a path with a `/` from `dir`, the folder it starts in. One that is
+/// not there is said so, as a start refused would be (`NotFound`,
+/// `process::not_installed_said`): started through `/bin/sh`
+/// ([`shell_command`]), it would end at once, saying nothing. Where the
+/// crate's own start runs it (no setting, nothing Skwir set for itself),
+/// the crate asks the system's user database (NSS: a directory's users
+/// too) where `$SHELL` names none, which `users::login_shell`, reading
+/// `/etc/passwd` alone, may not know: there the shell named is a guess,
+/// for how it quotes a path.
 #[cfg(unix)]
 fn shell_of(set: Option<&str>, dir: &Path) -> std::io::Result<(String, PathBuf)> {
     let program = set
@@ -264,28 +270,31 @@ fn shell_of(set: Option<&str>, dir: &Path) -> std::io::Result<(String, PathBuf)>
 /// What starts `program`, the shell, found at `found` ([`shell_of`]). It
 /// gets the environment skwir was started with, as every program skwir
 /// starts does (`process::command`): what skwir set for itself alone
-/// (`process::own_variables`: ADR-002's driver filter, on Linux alone) is
-/// left out. The crate starts the shell itself and only adds variables,
-/// so `/bin/sh` unsets them, then becomes the shell (`exec`): no name is
-/// read as anything but a name, whatever it holds. A Mac given no shell
-/// keeps the crate's own start, a login's, of the same shell.
+/// (`process::own_variables`, ADR-002's driver filter, on Linux alone) is
+/// left out.
+/// - Nothing set for itself: the setting's shell, at the path it was found
+///   at (a Mac's Homebrew, which an application started from the Finder
+///   lacks on `PATH`); with no setting, the crate's own start: `$SHELL`,
+///   else the user database's shell, a Mac's as a login's.
+/// - Else the crate, which starts the shell itself and only adds
+///   variables, starts `/bin/sh`, which unsets them and becomes the shell
+///   found (`exec`): no name is read as anything but a name, whatever it
+///   holds.
+///
+/// A path that is no text (a folder of `PATH`'s) is given as the name,
+/// which the start looks for as `find_program` did.
 #[cfg(unix)]
 fn shell_command(set: Option<&str>, program: &str, found: &Path) -> Option<tty::Shell> {
+    let found = found.to_str().unwrap_or(program).to_owned();
     let own = skwir_platform::process::own_variables();
     if own.is_empty() {
-        return if cfg!(target_os = "macos") {
-            set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()))
-        } else {
-            Some(tty::Shell::new(program.to_owned(), Vec::new()))
-        };
+        return set.map(|_| tty::Shell::new(found, Vec::new()));
     }
-    // `$0`, the shell's path, is what runs; the rest, the names unset. A
-    // path that is no text (a folder of `PATH`'s) is the name, which `sh`
-    // looks for as `find_program` did.
+    // `$0`, the shell's path, is what runs; the rest, the names unset.
     let mut args = vec![
         "-c".to_owned(),
         "unset -v \"$@\"; exec \"$0\"".to_owned(),
-        found.to_str().unwrap_or(program).to_owned(),
+        found,
     ];
     args.extend(own.iter().map(|name| (*name).to_owned()));
     Some(tty::Shell::new("/bin/sh".to_owned(), args))
@@ -333,7 +342,8 @@ pub(crate) fn open(
         ("COLORTERM".to_owned(), "truecolor".to_owned()),
         ("TERM_PROGRAM".to_owned(), "skwir".to_owned()),
     ]);
-    // What starts, and so how it quotes, is the shell found.
+    // What starts, and so how it quotes, is the shell found (where the
+    // crate's own start asks the user database, the one it is taken for).
     #[cfg(unix)]
     let (program, command) = {
         let (program, found) = shell_of(options.program.as_deref(), &spawn.dir)?;
@@ -779,5 +789,28 @@ impl Worker {
         *self.shared.screen.write() = Arc::new(screen);
         self.shared.revision.fetch_add(1, Ordering::Release);
         (self.shared.waker)();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// With nothing Skwir set for itself, the setting's shell starts at the
+    /// path it was found at, a Mac's Homebrew's beyond `PATH` included;
+    /// with no setting, the crate's own start runs (`$SHELL`, else the
+    /// user database's shell, a directory's users' too).
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_found_is_the_one_started() {
+        use alacritty_terminal::tty::Shell;
+        use std::path::Path;
+        assert!(skwir_platform::process::own_variables().is_empty());
+        assert_eq!(
+            super::shell_command(Some("fish"), "fish", Path::new("/opt/homebrew/bin/fish")),
+            Some(Shell::new("/opt/homebrew/bin/fish".to_owned(), Vec::new()))
+        );
+        assert_eq!(
+            super::shell_command(None, "/bin/sh", Path::new("/bin/sh")),
+            None
+        );
     }
 }
