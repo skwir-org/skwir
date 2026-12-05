@@ -298,7 +298,9 @@ impl Indexes {
         match opened {
             Some((_, false)) => return None,
             Some((root, true)) => {
-                open.remove(&root);
+                if let Some(taken) = open.remove(&root) {
+                    taken.index.write().let_go();
+                }
             }
             None => {}
         }
@@ -319,22 +321,18 @@ impl Indexes {
     /// makes it again before the next begins. By its folder, never its
     /// path, which may hold another drive now; never one of a root the
     /// settings name (the next run says it is theirs).
-    fn forget_asked(&self, owner: &str, volume: &str) {
+    fn forget_asked(&self, owner: &str, volume: &str, named: &[PathBuf]) {
         let Some(folder) = self.folder.lock().clone() else {
             return;
         };
         let Ok(entries) = std::fs::read_dir(&folder) else {
             return;
         };
-        let scope = self.scope.lock().clone();
         for entry in entries.flatten() {
             let path = entry.path();
-            let Some(kept) = KeptFor::read(&path).filter(|kept| {
-                kept.is_of(owner, volume)
-                    && !scope
-                        .as_ref()
-                        .is_some_and(|scope| scope.in_settings(&kept.path))
-            }) else {
+            let Some(kept) = KeptFor::read(&path)
+                .filter(|kept| kept.is_of(owner, volume) && !named.contains(&kept.path))
+            else {
                 continue;
             };
             let opened = {
@@ -349,7 +347,10 @@ impl Indexes {
                 root.and_then(|root| open.remove(&root))
             };
             self.forgotten.lock().insert(kept.path.clone());
-            let held = opened.as_ref().map(|open| open.index.write());
+            let mut held = opened.as_ref().map(|open| open.index.write());
+            if let Some(index) = held.as_mut() {
+                index.let_go();
+            }
             let gone = aside(&path, GONE).filter(|gone| match std::fs::rename(&path, gone) {
                 Ok(()) => true,
                 Err(error) => {
@@ -375,7 +376,11 @@ impl Indexes {
         self.forgotten.lock().insert(root.to_owned());
         let open = self.open.lock().remove(root);
         self.kept.lock().remove(root);
-        let held = open.as_ref().map(|open| open.index.write());
+        let mut held = open.as_ref().map(|open| open.index.write());
+        // Writes nothing more: no merge under way makes its folder again.
+        if let Some(index) = held.as_mut() {
+            index.let_go();
+        }
         self.mark(root, false);
         let gone = self.folder_of(root).and_then(|folder| {
             let gone = aside(&folder, GONE)?;
@@ -958,8 +963,8 @@ impl Indexer for Contents {
     }
 
     /// The drive's folders removed, under every key: its owner's word.
-    fn forget_asked(&self, owner: &str, volume: &str) {
-        self.indexes.forget_asked(owner, volume);
+    fn forget_asked(&self, owner: &str, volume: &str, named: &[PathBuf]) {
+        self.indexes.forget_asked(owner, volume, named);
     }
 
     /// Asked as a run starts, under the user's lock: what another Skwir
@@ -1635,9 +1640,26 @@ mod tests {
         assert!(drives.is_dir());
         assert!(!folders.exists());
         // Plugged in again, asked under another key (another device
-        // number): the old copy goes.
+        // number): the old copy goes, on fresh evidence alone: mounted there
+        // now, no mount made or let go of since skwird was asked.
         std::fs::create_dir_all(&on_stick).unwrap();
         contents.roots(&settings_and(drive(&stick)));
+        assert!(drives.is_dir(), "no answer here");
+        let mounts = skwir_core::harvest::Mounts::of(vec![(stick.clone(), 7)]);
+        let stamp = skwir_core::harvest::Stamp {
+            at: std::time::SystemTime::now(),
+            mounts: mounts.generation(),
+        };
+        let answered = |mounts| {
+            settings_and(drive(&stick)).with_mounts(mounts).kept_by(
+                "skwird",
+                stamp,
+                vec!["uuid-stick".to_owned()],
+            )
+        };
+        contents.roots(&answered(skwir_core::harvest::Mounts::of(Vec::new())));
+        assert!(drives.is_dir(), "a mount let go of since the answer");
+        contents.roots(&answered(mounts));
         assert!(!drives.exists());
     }
 
@@ -1733,7 +1755,7 @@ mod tests {
         contents.roots(&InScope::new(&[], Vec::new()));
         assert!(folder.is_dir());
         // Its owner's word.
-        contents.forget_asked("skwird", "uuid-stick");
+        contents.forget_asked("skwird", "uuid-stick", &[]);
         assert!(!folder.exists());
     }
 
@@ -1835,7 +1857,7 @@ mod tests {
         let answer = |at, ids: &[&str]| {
             InScope::new(&[], Vec::new()).kept_by(
                 "skwird",
-                at,
+                skwir_core::harvest::Stamp { at, mounts: 0 },
                 ids.iter().map(|id| (*id).to_owned()).collect(),
             )
         };

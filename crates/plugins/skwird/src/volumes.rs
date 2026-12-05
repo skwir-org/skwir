@@ -362,6 +362,9 @@ pub(crate) struct Volumes {
     checking: Mutex<Checking>,
     /// The tickets of skwird's asks, one taken just before each.
     asks: AtomicU64,
+    /// When each ask was made, by the harvest's clock, and the mounts then
+    /// (`Harvest::stamp`), by ticket: what its answer is fresh against.
+    stamps: Mutex<Vec<(u64, skwir_core::harvest::Stamp)>>,
     /// Whether a window was looked at this run.
     looked: AtomicBool,
     /// How many looks were told: what a test waits on, with `idle`.
@@ -596,6 +599,13 @@ impl Volumes {
             return (ticket(), Err(Unanswered::NoEngine));
         }
         let asked = ticket();
+        if let Some(app) = self.app.upgrade() {
+            let stamp = app.harvest.stamp();
+            let mut stamps = self.stamps.lock();
+            // Older asks' left by answers that never came.
+            stamps.retain(|(ticket, _)| asked.saturating_sub(*ticket) < 16);
+            stamps.push((asked, stamp));
+        }
         let answer = ask(&mut client).map_err(|error| {
             crate::said("volumes", &error);
             match error {
@@ -657,7 +667,15 @@ impl Volumes {
                 // Every drive kept, mounted or not: what the indexes keep for
                 // one no longer kept goes.
                 let kept = answer.kept.iter().map(|kept| kept.id.clone()).collect();
-                app.harvest.ask_roots(ID, mounted, kept);
+                // As it was asked: an answer is no fresher than its ask.
+                let stamp = {
+                    let mut stamps = self.stamps.lock();
+                    let found = stamps.iter().find(|(t, _)| *t == ticket).map(|(_, s)| *s);
+                    stamps.retain(|(t, _)| *t > ticket);
+                    found
+                };
+                let stamp = stamp.unwrap_or_else(|| app.harvest.stamp());
+                app.harvest.ask_roots(ID, mounted, kept, stamp);
             }
             let changed = memory.said != answer;
             memory.said = answer;
@@ -1229,6 +1247,7 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         saving: Mutex::default(),
         checking: Mutex::default(),
         asks: AtomicU64::new(0),
+        stamps: Mutex::default(),
         looked: AtomicBool::new(false),
         looks: AtomicU64::new(0),
         working: AtomicUsize::new(0),

@@ -298,6 +298,9 @@ pub struct Index {
     /// Files to remove once the list no longer names them.
     dropped: Vec<PathBuf>,
     /// Whether the list on disk is behind.
+    /// Let go of with its folder (forgotten, taken away): writes nothing
+    /// more, so that no merge, flush or save makes its folder again.
+    let_go: bool,
     changed: bool,
     list_bytes: u64,
     /// Why it opened empty.
@@ -338,6 +341,7 @@ impl Index {
             paths: BTreeMap::new(),
             identities: HashMap::new(),
             dropped: Vec::new(),
+            let_go: false,
             changed: false,
             list_bytes: 0,
             opened: None,
@@ -481,6 +485,13 @@ impl Index {
     /// list and removes every segment: to build it again. Never kept to
     /// be done again ([`Index::reopen_if_changed`], [`Index::take_unwritten`]):
     /// what its caller does not write at once, opening it again undoes.
+    /// Let go of it with its folder (its root forgotten, its folder taken
+    /// away), under its lock: it writes nothing more (no flush, save or
+    /// merge makes the folder again), whoever still holds it.
+    pub fn let_go(&mut self) {
+        self.let_go = true;
+    }
+
     pub fn clear(&mut self) {
         self.dropped
             .extend(self.segments.values().map(|l| l.seg.file.clone()));
@@ -977,6 +988,9 @@ impl Index {
     /// to be written by a later call; nothing on disk changed but a file
     /// beside it, removed.
     pub fn flush(&mut self) -> io::Result<()> {
+        if self.let_go {
+            return Ok(());
+        }
         let live: Vec<usize> = (0..self.pending.docs.len())
             .filter(|&i| !self.pending.docs[i].dead)
             .collect();
@@ -1040,6 +1054,9 @@ impl Index {
     /// Write the list as the index stands, then remove what it no longer
     /// names.
     fn save(&mut self) -> io::Result<()> {
+        if self.let_go {
+            return Ok(());
+        }
         let list = List {
             next: self.next,
             segments: self.segments.values().map(Live::listed).collect(),
@@ -1130,7 +1147,7 @@ impl Index {
             segment,
             sources,
         } = merged;
-        if sources.iter().any(|(n, _)| !self.segments.contains_key(n)) {
+        if self.let_go || sources.iter().any(|(n, _)| !self.segments.contains_key(n)) {
             if let Some(seg) = segment {
                 let _ = std::fs::remove_file(&seg.file);
             }

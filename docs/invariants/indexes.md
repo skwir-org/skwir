@@ -81,8 +81,10 @@ text field and its readers, the index and fulltext plugins; not yet
   default) and never the home folder itself; the exclusions kept from
   the index (`exclusions::Role::Index`, ADR-125, edited on the
   Exclusions page), and its own markers (`.noindex`, `.nomedia`,
-  `.trackerignore`) beside `CACHEDIR.TAG`; hidden entries off; a mount
-  of another device not entered unless the root is on it.
+  `.trackerignore`) beside `CACHEDIR.TAG`; hidden entries off; a network
+  mount below a root (`walks::mounts_below`) and the kernel's own
+  filesystems not entered. A local mount below a root (a drive mounted
+  in a folder indexed) is entered, read as that root's.
 - A private folder is never entered, never read, never indexed, never
   named to a helper: `Scope::enters` asks `Privacy` before a folder, on a
   worker.
@@ -115,9 +117,15 @@ text field and its readers, the index and fulltext plugins; not yet
   or record last changed, keeps it no more (no answer here, as in
   `skwir index` before skwird's: kept; an answer older than the folder,
   which another Skwir may have made since: kept until this one learns
-  it); where its owner asks it now under another key it can be stat-ed
-  by (an old copy, under an old device number); where its owner asks it
-  now below a root of the run (read as that root's). At once when skwird
+  it, the answer's time by the cache's own clock, taken as it is asked);
+  where its owner asks it now under another key it can be stat-ed by
+  (an old copy, under an old device number), or below a root of the run
+  (read as that root's), both only where it is mounted there now and no
+  mount was made or let go of since its owner was asked (an owner's list
+  stays as it was while its engine is not asked: a drive unmounted,
+  another at its letter). A drive forgotten during a run is not read
+  after (its turn skipped, each batch checked), its index let go of
+  writing nothing more (no merge makes its folder again). At once when skwird
   forgets it (`Harvest::forget_asked`: withdrawn from what is asked
   first, every folder and record of it under any key, a root the
   settings name excepted, and no run makes it again before the next
