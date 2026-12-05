@@ -205,9 +205,10 @@ pub struct RestsOn {
     /// How far its answer is proven: live, checked or as of a time, never
     /// "not covered" (a walk answers there, and rests on nothing).
     pub proof: crate::coverage::Proof,
-    /// The files it holds it could not read (an index of contents: a file
-    /// too large, a read that failed), which the answer did not look
-    /// into: said where it is shown (`HintProvider::unread`).
+    /// The files the answer did not look into: those an index could not
+    /// read (`HintProvider::unread`), and, under the index of contents, those
+    /// it named that the search could not read either (past what it
+    /// reads, denied, a line too long). Said where it is shown.
     pub unread: u64,
 }
 

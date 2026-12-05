@@ -48,9 +48,11 @@ pub trait HintProvider: Send + Sync {
     }
 
     /// How many files of what its coverage of `root` holds it could not
-    /// read the values of `key` of (a file too large, a read that failed):
-    /// a search resting on that coverage does not look into them, and says
-    /// how many. 0 (the default): it read every one.
+    /// read the values of `key` of (a file too large, a read that failed),
+    /// which a search resting on that coverage does not look into, and
+    /// says. 0 (the default): it read every one, or names those it could
+    /// not among its candidates, which the search reads itself (the index
+    /// of contents: the search then says what it could not read).
     fn unread(&self, _key: &str, _root: &Path) -> u64 {
         0
     }

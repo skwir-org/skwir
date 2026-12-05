@@ -50,7 +50,10 @@ text field and its readers, the index and fulltext plugins; not yet
   reconcile; never an empty answer, never evidence of absence: a file
   the index could not read (too large, a read that failed) is among what
   it names for any `content:` pattern, and the search greps it as the
-  walk does (`Status::unread_files_below`).
+  walk does (`Status::unread_files_below`); what the search then cannot
+  read (past what it reads, denied, a line too long: `lang::Grep::Unread`)
+  it says, as files not read (`RestsOn::unread`). The walk says nothing
+  of what it could not read.
 - The scan is the correctness reference for `content:`; a test runs the
   bench's queries through the index and the scan and compares. Each file
   an index of contents names is matched by the search itself, which
