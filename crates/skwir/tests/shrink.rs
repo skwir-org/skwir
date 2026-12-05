@@ -565,7 +565,9 @@ fn reduce_size_asks_first_and_makes_the_copy_chosen() {
         &[("quality", "screen"), ("at_most", "150 KB")],
     );
     let copy = dir.join("walk (reduced).jpg");
-    let deadline = Instant::now() + Duration::from_secs(60);
+    // A guard against a hang, not a time budget: under a release check's
+    // load the reduction took 75 s where it takes 30 alone.
+    let deadline = Instant::now() + Duration::from_secs(300);
     while !copy.is_file() || app.executor.is_busy() {
         assert!(Instant::now() < deadline, "no copy was made");
         app.pump();
