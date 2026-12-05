@@ -105,8 +105,13 @@ folder_whole_us = 200_000
 # 256 B to 64 KB, `trigram::synthetic`) built file by file on one thread and
 # written: 223 to 326 ms under loads of 6 to 9; then the twelve default
 # queries planned and their candidates looked up in it: 0.34 to 0.47 ms.
+# The first search after the segment is opened, a rare word (layout 2,
+# its lists read by block, 2026-12-05): 1.38 to 1.39 ms under a load of
+# 7 to 10. Layout 1 read every list at the first search: opened and the
+# twelve queries asked once, 4.5 to 4.9 ms, 0.36 ms of it the queries.
 trigram_segment_us = 700_000
 trigram_query_us = 1_100
+trigram_first_us = 3_000
 
 [deep1m]
 first_batch_us = 500

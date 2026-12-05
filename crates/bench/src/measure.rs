@@ -160,9 +160,10 @@ pub struct Report {
     /// planned and its candidates looked up, its posting lists read once
     /// before. The files are not read.
     pub trigram_query: Stat,
-    /// The same segment opened again and the default queries asked once:
-    /// the first search after an index is opened, or let go of unused,
-    /// which reads what it needs of the segment's file.
+    /// The same segment opened again and a rare word's candidates looked
+    /// up (`trigram::COLD_QUERY`): the first search after an index is
+    /// opened, or let go of unused, which reads only what the word needs
+    /// of the segment's file (layout 1 read every list).
     pub trigram_first: Stat,
 }
 

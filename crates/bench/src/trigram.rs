@@ -596,9 +596,11 @@ fn synthetic_each(bytes: u64, mut each: impl FnMut(Vec<u8>) -> Result<()>) -> Re
 
 /// The budgets' measurements: a segment of [`synthetic`] text built,
 /// added file by file and written, as the plugin builds one; the index
-/// opened again and the default queries' candidates looked up, as the
-/// first search after it is opened (or let go of) looks them up; then
-/// again, planned and looked up, as the next searches do.
+/// opened again and a rare word's candidates looked up ([`COLD_QUERY`]),
+/// as the first search after it is opened (or let go of) looks them up,
+/// reading only what that word needs; then, every default query asked
+/// once, all of them again, planned and looked up, as the next searches
+/// do.
 pub fn budgets(runs: usize) -> (Stat, Stat, Stat) {
     let files = synthetic(SEGMENT_BYTES - (1 << 20));
     let paths: Vec<PathBuf> = (0..files.len())
@@ -611,6 +613,10 @@ pub fn budgets(runs: usize) -> (Stat, Stat, Stat) {
             Pattern::new(&source(&pat), pat.case_sensitive)
         })
         .collect();
+    let cold = {
+        let pat = content_term(COLD_QUERY).expect("the cold query");
+        Pattern::new(&source(&pat), pat.case_sensitive)
+    };
     let cancel = CancelToken::new();
     let (mut built, mut first, mut asked) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..runs {
@@ -647,8 +653,9 @@ pub fn budgets(runs: usize) -> (Stat, Stat, Stat) {
         };
         let t = Instant::now();
         let index = Index::open(dir.path());
-        std::hint::black_box(ask(&index));
+        std::hint::black_box(index.candidates(&cold, &cancel));
         first.push(t.elapsed());
+        std::hint::black_box(ask(&index));
         let t = Instant::now();
         std::hint::black_box(ask(&index));
         asked.push(t.elapsed());
@@ -679,6 +686,30 @@ fn evict(files: &[Walked]) -> Option<usize> {
 
 #[cfg(not(target_os = "linux"))]
 fn evict(_: &[Walked]) -> Option<usize> {
+    None
+}
+
+/// Drop the files of the index in `at` from the page cache, as after a
+/// while unused or a restart: the number dropped, `None` where there is
+/// no `fadvise`.
+#[cfg(target_os = "linux")]
+#[allow(clippy::unnecessary_wraps)]
+fn evict_index(at: &Path) -> Option<usize> {
+    let files = std::fs::read_dir(at).ok()?;
+    Some(
+        files
+            .flatten()
+            .filter(|f| {
+                skwir_platform::file::open_regular(&f.path()).is_ok_and(|f| {
+                    rustix::fs::fadvise(&f, 0, None, rustix::fs::Advice::DontNeed).is_ok()
+                })
+            })
+            .count(),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn evict_index(_: &Path) -> Option<usize> {
     None
 }
 
@@ -843,15 +874,17 @@ fn shape_phase(index: &Index) {
 /// A search as the first after the index is opened (as after it was let
 /// go of, unused): opened, the first pattern's candidates looked up, then
 /// the others' once each; how long each took and what the process held
-/// at its peak. Twice: the second stands for the index opened again after
-/// it was let go of, the page cache as the first left it.
+/// at its peak. Three times: its files first dropped from the page cache
+/// (as after a restart, or long unused: the disk's reads), then as the
+/// first left the page cache, then again as after it was let go of.
 fn first_search_phase(at: &Path, patterns: &[(String, Pattern)]) {
     let cancel = CancelToken::new();
     let count = |index: &Index, p: &Pattern| match index.candidates(p, &cancel) {
         Candidates::Some(c) => c.len(),
         Candidates::All => 0,
     };
-    for phase in ["first_search", "after_let_go"] {
+    for phase in ["first_search_cold", "first_search", "after_let_go"] {
+        let dropped = (phase == "first_search_cold").then(|| evict_index(at));
         reset_peak();
         let rss_before = status_kb("VmRSS:");
         let c = cpu();
@@ -879,7 +912,7 @@ fn first_search_phase(at: &Path, patterns: &[(String, Pattern)]) {
             "all_again_ms": ms(again_took), "all_again_candidates": again,
             "rss_before_kb": rss_before, "first_peak_kb": first_peak,
             "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
-            "recent_bytes": index.recent_bytes(),
+            "recent_bytes": index.recent_bytes(), "dropped": dropped,
         }));
         drop(index);
     }

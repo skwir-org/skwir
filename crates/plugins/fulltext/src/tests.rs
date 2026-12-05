@@ -1076,11 +1076,11 @@ fn a_merge_fails_on_a_damaged_block() {
     assert_eq!(index.segments(), segments);
 }
 
-/// What a search read is kept while the index is open, a bounded share:
-/// asked again, it is not read again (here, its file gone). A merge lets
-/// go of what was kept of the segments it merged.
+/// The lists a search read are kept while the index is open, a bounded
+/// share: asked again, they are not read again (here, their file gone). A
+/// merge lets go of what was kept of the segments it merged.
 #[test]
-fn blocks_read_are_kept_while_the_index_is_open() {
+fn lists_read_are_kept_while_the_index_is_open() {
     let (dir, seg) = written();
     let index = Index::open(dir.path());
     assert_eq!(index.recent_bytes(), 0);
