@@ -129,7 +129,8 @@ pub(crate) struct Remembered {
 }
 
 /// Skwir's word on a drive ([`Remembered::words`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct Word {
     /// Kept, or forgotten.
     pub kept: bool,
@@ -257,16 +258,6 @@ impl Memory {
             return false;
         }
         ours.labels.insert(id.to_owned(), label);
-        ours.since.insert(id.to_owned(), now());
-        true
-    }
-
-    /// Let go of the label of `id`, no longer kept: whether it held one.
-    fn unlabelled(&mut self, id: &str) -> bool {
-        let ours = &mut self.remembered;
-        if ours.labels.remove(id).is_none() {
-            return false;
-        }
         ours.since.insert(id.to_owned(), now());
         true
     }
@@ -403,6 +394,10 @@ pub(crate) struct Volumes {
     pub(crate) looks: AtomicU64,
     /// The jobs given and not ended.
     working: AtomicUsize,
+    /// Whether the state file's value could not be read (a later Skwir's,
+    /// damaged): Skwir's word on the drives is not known, so the harvest is
+    /// told nothing of what is kept, and nothing is saved over it.
+    unreadable: bool,
 }
 
 /// Counts a job down whether it runs or is skipped, cancelled.
@@ -664,16 +659,10 @@ impl Volumes {
                     .filter_map(|s| Some((s.id.as_deref()?, s)))
                     .collect();
                 let kept: HashSet<&str> = answer.kept.iter().map(|k| k.id.as_str()).collect();
-                let gone: Vec<String> = memory
-                    .remembered
-                    .labels
-                    .keys()
-                    .filter(|id| !kept.contains(id.as_str()))
-                    .cloned()
-                    .collect();
-                for id in &gone {
-                    relabelled |= memory.unlabelled(id);
-                }
+                // A drive the answer lacks keeps its label: its absence says
+                // "not kept now" (an engine that could not read its list),
+                // never that the user forgot it; a label goes with Skwir's
+                // forget alone.
                 for id in &kept {
                     if let Some(seen) = seen.get(id) {
                         relabelled |= memory.labelled(id, label_of(seen));
@@ -693,7 +682,7 @@ impl Volumes {
                     .filter_map(|kept| Some((kept.at.as_ref()?.to_path(), kept.id.clone())))
                     .collect();
                 app.harvest
-                    .ask_roots(ID, read, kept_ids(&memory, Some(answer)));
+                    .ask_roots(ID, read, self.handed(&memory, Some(answer)));
             }
             let changed = memory.said != answer;
             memory.said = answer;
@@ -821,9 +810,13 @@ impl Volumes {
         {
             return;
         }
-        // Another skwir may have asked meanwhile.
-        if let Some(theirs) = on_disk(app) {
-            self.memory.lock().merge(&theirs);
+        // Another skwir may have asked meanwhile; its words on the drives
+        // taken in, the harvest told again.
+        if let Ok(Some(theirs)) = on_disk(app) {
+            let mut memory = self.memory.lock();
+            memory.merge(&theirs);
+            app.harvest
+                .keeps(ID, self.handed(&memory, memory.said.as_ref()));
         }
         let plugged: HashSet<&str> = plugged.iter().map(String::as_str).collect();
         self.settle(app, |questions, memory| {
@@ -942,12 +935,16 @@ impl Volumes {
         let still = answer.kept.iter().any(|kept| kept.id == id);
         if !still {
             self.memory.lock().forgot(id);
+        }
+        // Taken first, so that no answer asked before it puts the drive
+        // back once it is forgotten.
+        self.took(app, ticket, Some(answer));
+        if !still {
             // skwird keeps it no more: what Skwir's indexes keep for it goes
             // too, under any key, mounted or not (only this word lets go of
-            // a drive's), before the harvest is told it is asked no more.
+            // a drive's).
             app.harvest.forget_asked(ID, id);
         }
-        self.took(app, ticket, Some(answer));
         self.save(app);
         if still {
             anyhow::bail!(skwir_core::words!(
@@ -960,19 +957,41 @@ impl Volumes {
         Ok(())
     }
 
+    /// What the harvest is told is kept ([`kept_ids`]): nothing where
+    /// Skwir's word is not known (the state file unreadable, or holding no
+    /// word and no label), so that no drive's index goes on it.
+    fn handed(&self, memory: &Memory, answer: Option<&protocol::Volumes>) -> Option<Vec<String>> {
+        let remembered = &memory.remembered;
+        let known =
+            !self.unreadable && (!remembered.words.is_empty() || !remembered.labels.is_empty());
+        known.then(|| kept_ids(memory, answer))
+    }
+
     /// Write what is kept into the state file, another skwir's merged in
     /// first. Reads and writes the disk: on a worker.
     fn save(&self, app: &App) {
         if self.lifetime.is_cancelled() {
             return;
         }
+        // Never over a value that could not be read: a later Skwir's.
+        if self.unreadable {
+            return;
+        }
         let _saving = self.saving.lock();
-        let theirs = on_disk(app);
+        let Ok(theirs) = on_disk(app) else {
+            tracing::warn!(
+                "what skwird's plugin keeps of drives is not saved: the state file's value could not be read"
+            );
+            return;
+        };
         let value = {
             let mut memory = self.memory.lock();
             if let Some(theirs) = theirs {
                 memory.merge(&theirs);
             }
+            // Other Skwirs' words, taken in: the harvest told again.
+            app.harvest
+                .keeps(ID, self.handed(&memory, memory.said.as_ref()));
             toml::Value::try_from(&memory.remembered)
         };
         match value {
@@ -1075,8 +1094,13 @@ impl Volumes {
 
 /// What the state file holds of the drives now: another skwir's writes
 /// too. Reads the disk: on a worker.
-fn on_disk(app: &App) -> Option<Remembered> {
-    app.settings.kept_on_disk(STATE).and_then(Remembered::of)
+/// The state as the file holds it now (another Skwir's): `Ok(None)` where
+/// it holds none, `Err` where its value cannot be read.
+fn on_disk(app: &App) -> Result<Option<Remembered>, ()> {
+    match app.settings.kept_on_disk(STATE) {
+        None => Ok(None),
+        Some(value) => Remembered::of(value).map(Some).ok_or(()),
+    }
 }
 
 /// Whether the engine `client` talks to said, in this connection's hello,
@@ -1233,15 +1257,10 @@ fn carried(
     Ok(Outcome::Done)
 }
 
-/// Declare what Skwir keeps of the drives, the list, the commands and the
-/// menu's entry, and follow the mounts where an engine may be asked: the
-/// drives' keeper of this run, reading where filesystems are mounted from
-/// the system's table, which it follows, or from a test's `mounted`, whose
-/// changes the test tells (a test never meets the machine's mounts: another
-/// test's FUSE folder, made meanwhile, would be a check it did not start).
-/// Every drive kept, mounted or not, by identity: those skwird's answer
-/// keeps, and those every Skwir of the user remembers kept (the state
-/// file's, shared): what the indexes keep for one in neither goes.
+/// Every drive kept, mounted or not, by identity: those Skwir's word
+/// keeps, those Skwir said nothing of that their label holds, and those
+/// skwird's answer keeps (where they disagree, kept): what the indexes of a
+/// drive in none go by.
 fn kept_ids(memory: &Memory, answer: Option<&protocol::Volumes>) -> Vec<String> {
     let words = &memory.remembered.words;
     // Skwir's word that it is kept; a drive Skwir said nothing of that its
@@ -1265,6 +1284,12 @@ fn kept_ids(memory: &Memory, answer: Option<&protocol::Volumes>) -> Vec<String> 
     ids.into_iter().collect()
 }
 
+/// Declare what Skwir keeps of the drives, the list, the commands and the
+/// menu's entry, and follow the mounts where an engine may be asked: the
+/// drives' keeper of this run, reading where filesystems are mounted from
+/// the system's table, which it follows, or from a test's `mounted`, whose
+/// changes the test tells (a test never meets the machine's mounts: another
+/// test's FUSE folder, made meanwhile, would be a check it did not start).
 pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -> Arc<Volumes> {
     let follows_system = mounted.is_none();
     let mounted = mounted.unwrap_or_else(|| Arc::new(table));
@@ -1275,11 +1300,14 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         ),
         toml::Value::Table(toml::Table::new()),
     ));
-    let mut remembered = app
-        .settings
-        .get::<toml::Value>(STATE)
-        .and_then(Remembered::of)
-        .unwrap_or_default();
+    let read = app.settings.get::<toml::Value>(STATE).map(Remembered::of);
+    let unreadable = matches!(read, Some(None));
+    if unreadable {
+        tracing::warn!(
+            "what skwird's plugin keeps of drives could not be read: nothing of it is told, nor saved over"
+        );
+    }
+    let mut remembered = read.flatten().unwrap_or_default();
     // A state file written before Skwir kept its own word: the drives its
     // labels hold stand for those kept, once (any later word stands).
     if remembered.words.is_empty() {
@@ -1305,6 +1333,7 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         looked: AtomicBool::new(false),
         looks: AtomicU64::new(0),
         working: AtomicUsize::new(0),
+        unreadable,
     });
     app.settings.declare(
         SettingSpec::records(
@@ -1346,10 +1375,10 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         .page(page::INDEX)
         .section(section::NAMES_INDEX),
     );
-    // Before skwird answers here: the drives remembered kept stand for
-    // what is kept (none read: no mount point known).
-    let remembered = kept_ids(&volumes.memory.lock(), None);
-    app.harvest.ask_roots(ID, Vec::new(), remembered);
+    // Before skwird answers here: Skwir's word on the drives stands for what
+    // is kept (none read: no mount point known); none known, nothing said.
+    let handed = volumes.handed(&volumes.memory.lock(), None);
+    app.harvest.ask_roots(ID, Vec::new(), handed);
     register_commands(&volumes, app);
     // Asked as a place's menu opens: from memory.
     app.registry.menu_sources.add(
@@ -1607,29 +1636,47 @@ mod tests {
         assert_eq!(kept_ids(&volumes.memory.lock(), None), ["P"]);
     }
 
-    /// The harvest reads a drive only while it is indexed and mounted,
-    /// never away, let go of before an eject, or a twin; it is told every
-    /// drive kept, those remembered kept with them.
-    #[test]
-    fn only_a_drive_indexed_and_mounted_is_read() {
-        let tmp = tempfile::tempdir().unwrap();
-        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
-        let volumes = register(&app, &Engines::None, Some(Arc::new(HashSet::new)));
-        let drive = |id: &str, standing, at: Option<&str>| protocol::KeptVolume {
+    /// A kept volume as skwird answers it.
+    fn volume(id: &str, standing: protocol::Standing, at: Option<&str>) -> protocol::KeptVolume {
+        protocol::KeptVolume {
             id: id.to_owned(),
             standing,
             at: at.map(|at| protocol::WirePath::of(std::path::Path::new(at))),
             coverage: None,
-        };
-        let answer = protocol::Volumes {
-            kept: vec![
-                drive("I", protocol::Standing::Indexed, Some("/media/INDEXED")),
-                drive("A", protocol::Standing::Away, None),
-                drive("R", protocol::Standing::Released, Some("/media/RELEASED")),
-                drive("T", protocol::Standing::Twin, Some("/media/TWIN")),
-            ],
+        }
+    }
+
+    /// An answer keeping `kept`, seeing nothing.
+    fn answer(kept: Vec<protocol::KeptVolume>) -> protocol::Volumes {
+        protocol::Volumes {
+            kept,
             seen: Vec::new(),
-        };
+        }
+    }
+
+    /// Skwir with `state` in its state file, its drives' keeper registered.
+    fn with_state(tmp: &std::path::Path, state: Option<toml::Value>) -> (Arc<App>, Arc<Volumes>) {
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp)).unwrap();
+        if let Some(state) = state {
+            app.settings.set(STATE, state);
+        }
+        let volumes = register(&app, &Engines::None, Some(Arc::new(HashSet::new)));
+        (app, volumes)
+    }
+
+    /// The harvest reads a drive only while it is indexed and mounted,
+    /// never away, let go of before an eject, or a twin (one sharing the
+    /// indexed volume's identity, mounted elsewhere).
+    #[test]
+    fn only_a_drive_indexed_and_mounted_is_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, volumes) = with_state(tmp.path(), None);
+        let answer = answer(vec![
+            volume("I", protocol::Standing::Indexed, Some("/media/INDEXED")),
+            volume("I", protocol::Standing::Twin, Some("/media/TWIN")),
+            volume("A", protocol::Standing::Away, None),
+            volume("R", protocol::Standing::Released, Some("/media/RELEASED")),
+        ]);
         assert!(volumes.took(&app, 1, Some(answer)).applied);
         assert_eq!(
             app.harvest.asked_roots(),
@@ -1639,5 +1686,56 @@ mod tests {
             app.harvest.key_of(std::path::Path::new("/media/INDEXED")),
             Some(skwir_core::harvest::volume_key("I"))
         );
+        // Skwir has no word on a drive yet: nothing said of what is kept.
+        assert_eq!(app.harvest.kept_by(ID), None);
+    }
+
+    /// What the harvest is told is kept, from the registration on: Skwir's
+    /// word, which an empty answer (an engine that could not read its list)
+    /// changes nothing of, labels included; a forget, through took and its
+    /// save, lets it go.
+    #[test]
+    fn the_harvest_is_told_skwirs_word_through_took_and_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = Remembered::default();
+        state.words.insert("P".into(), Word { kept: true, at: 5 });
+        state.labels.insert("L".into(), "LABELLED".into());
+        let (app, volumes) = with_state(tmp.path(), Some(toml::Value::try_from(&state).unwrap()));
+        let kept = || app.harvest.kept_by(ID);
+        assert_eq!(kept(), Some(vec!["L".to_owned(), "P".to_owned()]));
+        assert!(volumes.took(&app, 1, Some(answer(Vec::new()))).applied);
+        assert_eq!(kept(), Some(vec!["L".to_owned(), "P".to_owned()]));
+        assert!(volumes.memory.lock().remembered.labels.contains_key("L"));
+        volumes.save(&app);
+        assert_eq!(kept(), Some(vec!["L".to_owned(), "P".to_owned()]));
+        // Forgotten here: gone from what is kept, and from the state saved.
+        volumes.memory.lock().forgot("P");
+        volumes.save(&app);
+        assert_eq!(kept(), Some(vec!["L".to_owned()]));
+        let saved = Remembered::of(app.settings.get::<toml::Value>(STATE).unwrap()).unwrap();
+        assert_eq!(saved.words.get("P").map(|word| word.kept), Some(false));
+    }
+
+    /// A state file holding nothing says nothing of what is kept; one that
+    /// cannot be read (a later Skwir's) says nothing, and is never saved
+    /// over.
+    #[test]
+    fn an_empty_or_unreadable_state_says_nothing_and_is_kept_as_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, _volumes) = with_state(tmp.path(), None);
+        assert_eq!(app.harvest.kept_by(ID), None);
+        let tmp = tempfile::tempdir().unwrap();
+        let later = toml::Value::Table(toml::toml! { asked = 3 });
+        let (app, volumes) = with_state(tmp.path(), Some(later.clone()));
+        assert_eq!(app.harvest.kept_by(ID), None);
+        let indexed = answer(vec![volume(
+            "P",
+            protocol::Standing::Indexed,
+            Some("/media/P"),
+        )]);
+        assert!(volumes.took(&app, 1, Some(indexed)).applied);
+        assert_eq!(app.harvest.kept_by(ID), None);
+        volumes.save(&app);
+        assert_eq!(app.settings.get::<toml::Value>(STATE), Some(later));
     }
 }

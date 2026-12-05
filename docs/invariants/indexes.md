@@ -120,9 +120,14 @@ text field and its readers, the index and fulltext plugins; not yet
   Index page, a command), the later word of every Skwir of the user
   standing (the skwird plugin's state file), never because skwird's
   answer lacks it (an engine that could not read its saved list answers
-  none); where Skwir's word and skwird's answer disagree, it stays. A
-  drive Skwir said nothing of stands by its label. Nothing handed (the
-  plugin off), nothing goes. A drive is read only
+  none, and no answer drops a drive's label); where Skwir's word and
+  skwird's answer disagree, it stays. A drive Skwir has no word on stands
+  by its label, which only Skwir's forget lets go of. Skwir's word not
+  known (the state file unreadable, a later Skwir's, never saved over;
+  or holding no word and no label): nothing is said of what is kept, and
+  nothing goes; nor with the plugin off, whose late answers ask nothing.
+  Other Skwirs' words reach this one as it saves, and the harvest is told
+  again then. A drive is read only
   while skwird says it is indexed and mounted, never away, let go of
   before an eject, or a twin. A drive the settings also name is the
   settings' root, keyed by its folder. A drive forgotten during a run is

@@ -387,6 +387,9 @@ pub struct Run<'a> {
 /// The indexers, and what each root's runs found.
 pub struct Harvest {
     indexers: Contributions<Arc<dyn Indexer>>,
+    /// Which owners are on: one turned off asks nothing more (an answer
+    /// that comes after).
+    gate: Arc<OwnerGate>,
     status: RwLock<HashMap<PathBuf, Status>>,
     /// Roots others asked to have read, by owner: a drive whose names the
     /// user asked to have indexed (one answer covers its contents too),
@@ -480,7 +483,8 @@ const MOVES_KEPT: usize = 4096;
 impl Harvest {
     pub fn gated(gate: Arc<OwnerGate>) -> Self {
         Harvest {
-            indexers: Contributions::gated(gate),
+            indexers: Contributions::gated(Arc::clone(&gate)),
+            gate,
             status: RwLock::default(),
             asked: RwLock::default(),
             kept: RwLock::default(),
@@ -513,20 +517,65 @@ impl Harvest {
     /// identity ([`volume_key`]); what the indexes keep for a drive goes
     /// once its owner keeps it no more ([`InScope::lets_go`]), or by its
     /// owner's word ([`Harvest::forget_asked`]).
-    pub fn ask_roots(&self, owner: &str, roots: Vec<(PathBuf, String)>, kept: Vec<String>) {
+    pub fn ask_roots(&self, owner: &str, roots: Vec<(PathBuf, String)>, kept: Option<Vec<String>>) {
         {
             let mut asked = self.asked.write();
+            // Turned off since: what it answers now asks nothing.
+            if !self.gate.is_open(owner) {
+                return;
+            }
             asked.retain(|(o, _)| &**o != owner);
             if !roots.is_empty() {
                 asked.push((owner.into(), roots));
             }
         }
+        self.keeps(owner, kept);
+    }
+
+    /// Every drive `owner` keeps (mounted or not, by identity), as it says
+    /// now, in place of what it said before: `None`, it says nothing (its
+    /// word could not be read), and no drive's index goes on it.
+    pub fn keeps(&self, owner: &str, kept: Option<Vec<String>>) {
         let mut all = self.kept.write();
-        all.retain(|kept| &*kept.owner != owner);
-        all.push(Keeps {
-            owner: owner.into(),
-            ids: kept,
-        });
+        if !self.gate.is_open(owner) {
+            return;
+        }
+        all.retain(|keeps| &*keeps.owner != owner);
+        if let Some(ids) = kept {
+            all.push(Keeps {
+                owner: owner.into(),
+                ids,
+            });
+        }
+    }
+
+    /// What `owner` said it keeps, where it said ([`Harvest::keeps`]).
+    pub fn kept_by(&self, owner: &str) -> Option<Vec<String>> {
+        self.kept
+            .read()
+            .iter()
+            .find(|keeps| &*keeps.owner == owner)
+            .map(|keeps| keeps.ids.clone())
+    }
+
+    /// The owners that ask roots or said what they keep, sorted: what a
+    /// plugin turned off leaves nothing of.
+    pub fn owners(&self) -> Vec<Arc<str>> {
+        let mut owners: Vec<Arc<str>> = self
+            .asked
+            .read()
+            .iter()
+            .map(|(owner, _)| Arc::clone(owner))
+            .chain(
+                self.kept
+                    .read()
+                    .iter()
+                    .map(|keeps| Arc::clone(&keeps.owner)),
+            )
+            .collect();
+        owners.sort_unstable();
+        owners.dedup();
+        owners
     }
 
     /// The key that names `root`'s record and its indexes' folders: a
@@ -4504,22 +4553,22 @@ mod tests {
         h.ask_roots(
             "skwird",
             vec![drive("/media/STICK"), drive("/media/CARD")],
-            Vec::new(),
+            Some(Vec::new()),
         );
-        h.ask_roots("other", vec![drive("/media/STICK")], Vec::new());
+        h.ask_roots("other", vec![drive("/media/STICK")], Some(Vec::new()));
         assert_eq!(
             h.asked_roots(),
             [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
         );
         // Asked again: in place of what it asked before.
-        h.ask_roots("skwird", vec![drive("/media/CARD")], Vec::new());
+        h.ask_roots("skwird", vec![drive("/media/CARD")], Some(Vec::new()));
         assert_eq!(
             h.asked_roots(),
             [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
         );
         h.unregister_owner("other");
         assert_eq!(h.asked_roots(), [PathBuf::from("/media/CARD")]);
-        h.ask_roots("skwird", Vec::new(), Vec::new());
+        h.ask_roots("skwird", Vec::new(), Some(Vec::new()));
         assert!(h.asked_roots().is_empty());
     }
 
@@ -4842,7 +4891,7 @@ mod tests {
         h.ask_roots(
             "skwird",
             vec![(f.root.with_file_name("STICK"), "uuid-stick".into())],
-            vec!["uuid-stick".into()],
+            Some(vec!["uuid-stick".into()]),
         );
         let scope = Scope {
             roots: vec![f.root.clone(), other.clone()],
@@ -4977,7 +5026,7 @@ mod tests {
         h.ask_roots(
             "skwird",
             vec![(stick.clone(), "uuid-stick".into())],
-            vec!["uuid-stick".into()],
+            Some(vec!["uuid-stick".into()]),
         );
         let go = |roots: Vec<PathBuf>| {
             let scope = Scope {
@@ -5018,7 +5067,7 @@ mod tests {
         // Old out of the settings; the drive unplugged, asked no more.
         let away = stick.with_file_name("away");
         std::fs::rename(&stick, &away).unwrap();
-        h.ask_roots("skwird", Vec::new(), vec!["uuid-stick".into()]);
+        h.ask_roots("skwird", Vec::new(), Some(vec!["uuid-stick".into()]));
         go(vec![f.root.clone()]);
         assert!(!of_old.exists());
         assert!(!silent.exists() && !alone.exists());
@@ -5057,7 +5106,7 @@ mod tests {
             h.ask_roots(
                 "skwird",
                 vec![(root.to_owned(), id.into())],
-                keeps.iter().map(|k| (*k).to_owned()).collect(),
+                Some(keeps.iter().map(|k| (*k).to_owned()).collect()),
             );
             let scope = Scope {
                 roots: vec![root.to_owned()],
@@ -5118,7 +5167,7 @@ mod tests {
         h.ask_roots(
             "skwird",
             vec![(f.root.clone(), "uuid-docs".into())],
-            vec!["uuid-docs".into()],
+            Some(vec!["uuid-docs".into()]),
         );
         run(&f, &h, &Always);
         // Keyed and said as the settings' root, never as the drive's.
@@ -5143,7 +5192,7 @@ mod tests {
                 (stick.clone(), "uuid-1".into()),
                 (docs.clone(), "uuid-2".into()),
             ],
-            vec!["uuid-1".into(), "uuid-2".into()],
+            Some(vec!["uuid-1".into(), "uuid-2".into()]),
         );
         h.settings_roots(vec![docs.clone()]);
         let scope = InScope::new(&[stick.clone(), docs.clone()], h.asked.read().clone());
@@ -5152,6 +5201,24 @@ mod tests {
         h.forget_asked("skwird", "uuid-2");
         assert!(h.forgotten_since(&scope, &stick));
         assert!(!h.forgotten_since(&scope, &docs));
+    }
+
+    /// An owner turned off asks nothing more (an answer that comes after);
+    /// one that says nothing of what it keeps (`None`) lets no drive go.
+    #[test]
+    fn an_owner_turned_off_asks_nothing_and_one_silent_keeps_all() {
+        let gate = Arc::new(OwnerGate::default());
+        let h = Harvest::gated(Arc::clone(&gate));
+        let stick = (PathBuf::from("/media/STICK"), "uuid-1".to_owned());
+        h.ask_roots("skwird", vec![stick.clone()], Some(vec!["uuid-1".into()]));
+        assert_eq!(h.kept_by("skwird"), Some(vec!["uuid-1".to_owned()]));
+        h.ask_roots("skwird", vec![stick.clone()], None);
+        assert_eq!(h.kept_by("skwird"), None);
+        assert_eq!(h.owners(), [Arc::<str>::from("skwird")]);
+        gate.set_open("skwird", false);
+        h.unregister_owner("skwird");
+        h.ask_roots("skwird", vec![stick], Some(Vec::new()));
+        assert!(h.asked_roots().is_empty() && h.owners().is_empty());
     }
 
     /// What an index's folder says of its root is read back as written,
