@@ -1796,6 +1796,14 @@ a bind mount and a subvolume tried only with stand-ins (making them
 needs root); going on by itself after a server answers again not tried
 (it takes the Retry's path).
 
+**The issues fixed for 0.9.1** (2026-12-05: #32, #34, #17, #33, #31,
+reviewed twice): not tried with a real polkit dialog (a volume that asks
+for an administrator's password, under a desktop's agent), on the Sandy
+Bridge hardware of #34 (only a no-GPU stand-in on Xvfb), with a device
+lost while drawing in software, nor a viewer dragged by its title bar
+under a real window manager; idle memory and the first frame when drawn
+in software not measured.
+
 **The review before 0.9.0, elsewhere** (2026-12-04): a rename of a
 name's case alone on a Linux volume that ignores case (vfat, exFAT,
 ext4's casefold, ntfs3) still lists two rows until the folder is read

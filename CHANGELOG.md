@@ -30,8 +30,8 @@ reads large text files to their end, and fixes five issues you reported.
   thanks to @TataruDev for it (#17).
 - **The preview's header can be hidden**, in the panel, in peek and in
   the file viewer: thanks to @TataruDev for it (#33).
-- **Back and Forward in the file viewer** (`skw`), after following a
-  document's link: thanks to @vbmithr for it (#31).
+- **Back and Forward in the file viewer** (`skw`), to go back after
+  following a document's link: thanks to @vbmithr for it (#31).
 - **Programs opened from Skwir get your session's graphics drivers**, not
   Skwir's own driver filter.
 - **The terminal panel says when its shell is missing**, and starts your
@@ -137,9 +137,11 @@ happens](docs/HELP-WANTED.md).
   too. Thanks to @craciu25yt for it.
 - **Software rendering where no graphics driver can draw** (#34, ADR-002):
   the first window that cannot open starts Skwir again in place, once,
-  drawn in software (lavapipe, kept through Skwir's driver filter);
-  `SKWIR_SOFTWARE_RENDERING=1` asks for it from the start. Thanks to
-  @TataruDev for it.
+  drawn in software (lavapipe, kept through Skwir's driver filter), and
+  the machine is remembered in the cache, so later starts draw in
+  software at once until its graphics drivers change;
+  `SKWIR_SOFTWARE_RENDERING=1` asks for it from the start (Linux).
+  Thanks to @TataruDev for it.
 - **LibreOffice in the sandbox** (#17, ADR-031): what a program's own
   installation folder links to in `/etc` is readable to it, so
   LibreOffice's previews (spreadsheets, and Pages for Word and
@@ -148,12 +150,14 @@ happens](docs/HELP-WANTED.md).
   it.
 - **The preview's header** (#33): Folders and views › Previews has two
   settings, Header above the preview and Header in peek and the file
-  viewer, each with its command; a right-click on the header hides it.
+  viewer, each with its command; a right-click on the panel's or peek's
+  header hides it.
   Hidden, Properties starts with the file's name and type. Thanks to
   @TataruDev for it.
 - **Back and Forward in the file viewer** (#31, ADR-151): Alt+Left and
-  Alt+Right, the keyboard's and the mouse's own keys, and buttons in its
-  top row once it has gone somewhere. Thanks to @vbmithr for it.
+  Alt+Right, the keyboard's and the mouse's own keys, and arrows in its
+  top row, as the main window's, disabled until it has gone somewhere.
+  Thanks to @vbmithr for it.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 - **Dependencies**: compatible updates, Wasmtime 48.0.11 among them.
