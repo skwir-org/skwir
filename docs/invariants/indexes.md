@@ -169,8 +169,10 @@ text field and its readers, the index and fulltext plugins; not yet
   32 MB; a text file read as a stream asks the pace every 32 MB of it,
   and one the pace ends within is read again by the next run. The pause
   after input is a budget (`harvest_yield_ms`).
-- `posix_fadvise(DONTNEED)` after extracting a file over a megabyte;
-  one file at a time on a rotational drive; one inference at a time.
+- `posix_fadvise(DONTNEED)` after extracting a file over a megabyte (not
+  built: what the harvest reads stays in the page cache as any read's,
+  a text file streamed up to `index.max_mb` included); one file at a
+  time on a rotational drive; one inference at a time.
 - `index.background` is Off by default. Each index has a cap
   (`<id>.mb`) and says when it stopped learning.
 - Without a window (`skwir index`), the session's idle signal stands for
