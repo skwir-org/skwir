@@ -1761,10 +1761,8 @@ folder: on Windows each entry is opened three times (see, apply, before
 its removal), a folder's records of its files lagging on NTFS; on Unix
 the instant between an entry's last look and its unlink is accepted;
 the walk when the plan is seen ends only with Skwir (a proposal has no
-token) and holds about 30 bytes an entry. What Skwir starts: the skwird
-engine still inherits the driver filter (`vendor/skwird-client` starts
-it with std's `Command`; it draws nothing); where the filter is set, a
-user only a directory service knows (LDAP, SSSD, homed) with `$SHELL`
+token) and holds about 30 bytes an entry. What Skwir starts: where the
+driver filter is set, a user only a directory service knows (LDAP, SSSD, homed) with `$SHELL`
 unset gets `/bin/sh` in the terminal (NSS would need unsafe code), and a
 shell on a noexec mount closes the panel unsaid. Taken by
 recommendation, the user to confirm: `content:` reads text files to

@@ -46,10 +46,10 @@ render take about 40 ms.
    opener (`xdg-open`, a Mac's `open`) started as every program is, not
    through the `open` crate, which starts it with Skwir's whole
    environment (amended 2026-12-05). The filter is set once, at the start
-   of `main`, before any thread exists. Two starts keep it: the `skwird`
-   engine a search starts (`skwird-client`'s own `Command`), which does
-   no GPU work, and what gpui's own opener starts, which Skwir does not
-   call.
+   of `main`, before any thread exists. The `skwird` engine a search
+   starts is told to leave it out too (`skwird-client`'s
+   `Find::leave_out`, skwird 8bcefbd). One start keeps it: what gpui's
+   own opener starts, which Skwir does not call.
 3. **The first frame is split.** Total on the reference machine: 150 ms until
    the toolkit loads fonts lazily (tracked upstream), then 100 ms again. Our
    share, from the GPUI callback to the first painted frame: under 50 ms.
