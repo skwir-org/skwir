@@ -641,6 +641,57 @@ pub(super) fn remove_link(link: &Path) -> io::Result<()> {
     std::fs::remove_file(link)
 }
 
+/// Remove the entry `name` of the folder `dir` holds open: a `folder` as
+/// `rmdir` does (refused while it holds anything: `DirectoryNotEmpty`),
+/// anything else as `unlink` does, a link never followed. On Unix through
+/// the folder's descriptor, so no link put in place of a folder above it
+/// leads the removal elsewhere; on Windows by its path in the folder,
+/// a link to a folder removed as a folder, and what is marked read-only
+/// (which Windows refuses to remove, and `remove_dir_all` removes) unmarked
+/// first.
+pub(super) fn remove_at(
+    dir: &crate::fs::Dir,
+    name: &std::ffi::OsStr,
+    folder: bool,
+) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let flags = if folder {
+            rustix::fs::AtFlags::REMOVEDIR
+        } else {
+            rustix::fs::AtFlags::empty()
+        };
+        rustix::fs::unlinkat(dir.fd(), name, flags).map_err(io::Error::from)
+    }
+    #[cfg(windows)]
+    {
+        let path = dir
+            .path_to(name)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let remove = |path: &Path| {
+            if folder {
+                std::fs::remove_dir(path)
+            } else {
+                remove_link(path)
+            }
+        };
+        match remove(&path) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                let meta = std::fs::symlink_metadata(&path)?;
+                if meta.file_type().is_symlink() || !meta.permissions().readonly() {
+                    return Err(e);
+                }
+                let mut permissions = meta.permissions();
+                #[allow(clippy::permissions_set_readonly_false)] // Not Unix: no bits for others.
+                permissions.set_readonly(false);
+                std::fs::set_permissions(&path, permissions)?;
+                remove(&path)
+            }
+            removed => removed,
+        }
+    }
+}
+
 /// Close `file`, a copy just written, and say what closing it said. A
 /// FUSE program sends there what it still held (sshfs its writes, rclone
 /// and kio-fuse the whole file) and tells there what the server refused,

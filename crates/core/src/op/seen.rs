@@ -17,6 +17,13 @@
 //! it saw then ([`AsSeen`]); any other plan proposed for review is seen as
 //! it is proposed ([`see`], `App::propose`, never on the window's thread).
 //! A user's single action, applied as it is asked, is not concerned.
+//!
+//! A folder deleted for good is its own entry, whose time moves only as
+//! its own names come and go: what is deeper in it is seen apart, by one
+//! walk as the plan is seen (`below::Below`), and held to as its step
+//! applies, by the walk that lists what its deletion removes ([`AsSeen`],
+//! `builtin::Delete::apply_as_seen`): changed, the step is left out as it
+//! applies ([`ChangedSince`]), nothing of it deleted.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -27,6 +34,7 @@ use crate::fs::Dir;
 use crate::fs::stat::{Stated, stat_entry_as};
 use crate::words::Words;
 
+use super::below::Below;
 use super::{Change, Made, MadeTree, Operation, Placing, Plan, StepContext, StepStatus, footprint};
 
 /// What a stat saw of a file: what tells that it changed.
@@ -97,44 +105,76 @@ pub struct Looks {
 impl Looks {
     /// What is at `path` now.
     pub fn now(&mut self, path: &Path) -> Now {
+        self.now_as(path).0
+    }
+
+    /// What is at `path` now, and what kind of entry it is (`Unknown`
+    /// where it is not there or cannot be read).
+    fn now_as(&mut self, path: &Path) -> (Now, crate::entry::EntryKind) {
+        let unknown = crate::entry::EntryKind::Unknown;
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
             // A drive's root, its own `.`.
-            return crate::fs::stat_path(path)
-                .as_ref()
-                .and_then(Look::of)
-                .map_or(Now::Gone, Now::Seen);
+            let entry = crate::fs::stat_path(path);
+            return (
+                entry
+                    .as_ref()
+                    .and_then(Look::of)
+                    .map_or(Now::Gone, Now::Seen),
+                entry.map_or(unknown, |entry| entry.kind),
+            );
         };
         if self.folder.as_ref().is_none_or(|(open, _)| open != parent) {
             let dir = Dir::open(parent).map_err(|error| error.kind());
             self.folder = Some((parent.to_path_buf(), dir));
         }
         let Some((_, dir)) = &self.folder else {
-            return Now::Unread;
+            return (Now::Unread, unknown);
         };
         let dir = match dir {
             Ok(dir) => dir,
             Err(std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
-                return Now::Gone;
+                return (Now::Gone, unknown);
             }
-            Err(_) => return Now::Unread,
+            Err(_) => return (Now::Unread, unknown),
         };
-        let mut entry = Entry::new(
-            crate::entry::EntryId::UNKNOWN,
-            name,
-            crate::entry::EntryKind::Unknown,
-        );
+        let mut entry = Entry::new(crate::entry::EntryId::UNKNOWN, name, unknown);
         match stat_entry_as(dir, &mut entry) {
-            Stated::Found => Look::of(&entry).map_or(Now::Unread, Now::Seen),
-            Stated::Gone => Now::Gone,
-            Stated::Unread => Now::Unread,
+            Stated::Found => (Look::of(&entry).map_or(Now::Unread, Now::Seen), entry.kind),
+            Stated::Gone => (Now::Gone, unknown),
+            Stated::Unread => (Now::Unread, unknown),
+        }
+    }
+
+    /// What is below the folder `path` now ([`Below`]), one walk of it,
+    /// asked right after [`Looks::now`] found it a folder: opened from the
+    /// folder holding it, never through a link. Not walked where a drive
+    /// or a remote is mounted at it or below it ([`Below::UNWALKED`]: its
+    /// deletion is refused while it is). `None` once `cancel` is, or where
+    /// the folder holding it is not open.
+    fn below(&self, path: &Path, cancel: &CancelToken) -> Option<Below> {
+        if !crate::fs::volume::mounted_within(path).is_empty() {
+            return Some(Below::UNWALKED);
+        }
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return None;
+        };
+        match &self.folder {
+            Some((open, Ok(dir))) if open == parent => {
+                Below::of(dir, path, name, &|| cancel.is_cancelled())
+            }
+            _ => None,
         }
     }
 }
 
 /// What a step relies on, as it was seen when its plan was made: each
-/// file it acts on, and each it keeps (`Look`s by their paths).
+/// file it acts on, and each it keeps (`Look`s by their paths); and, of a
+/// folder it deletes for good, what is below it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Seen(Vec<(PathBuf, Look)>);
+pub struct Seen {
+    files: Vec<(PathBuf, Look)>,
+    below: Option<Below>,
+}
 
 impl Seen {
     /// Nothing seen yet.
@@ -145,17 +185,24 @@ impl Seen {
     /// What it relied on, and `path` as `look` saw it.
     #[must_use]
     pub fn with(mut self, path: impl Into<PathBuf>, look: Look) -> Self {
-        self.0.push((path.into(), look));
+        self.files.push((path.into(), look));
         self
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.files.is_empty()
     }
 
     /// Each file seen, by its path.
     pub fn files(&self) -> impl Iterator<Item = (&Path, &Look)> {
-        self.0.iter().map(|(path, look)| (path.as_path(), look))
+        self.files.iter().map(|(path, look)| (path.as_path(), look))
+    }
+
+    /// What was below the folder its step deletes for good, as it was
+    /// seen ([`see`]): held to by the walk that lists what it removes, as
+    /// its step applies. Not looked at by [`Seen::changed`].
+    pub(crate) fn below(&self) -> Option<&Below> {
+        self.below.as_ref()
     }
 
     /// Why it holds no more, in words naming the first of its files that
@@ -163,7 +210,7 @@ impl Seen {
     /// another file under its name, or changed. `None` while each is as
     /// seen. A stat a file.
     pub fn changed(&self, looks: &mut Looks) -> Option<Words> {
-        self.0.iter().find_map(|(path, seen)| match looks.now(path) {
+        self.files.iter().find_map(|(path, seen)| match looks.now(path) {
             Now::Gone => Some(gone(path)),
             Now::Unread => Some(crate::words!(
                 op_seen_unread = "{ $name } could not be read",
@@ -180,15 +227,29 @@ impl Seen {
                 }
                 .words())
             }
-            Now::Seen(now) if !seen.holds(&now) => Some(crate::words!(
-                op_seen_changed = "{ $name } changed since the plan was made",
-                name = name_of(path),
-                note = "Why a step of a plan reviewed before it applied was left out: the file it acts on (or the copy it keeps) was modified since the plan was made. name: that file's name."
-            )),
+            Now::Seen(now) if !seen.holds(&now) => Some(changed(path)),
             Now::Seen(_) => None,
         })
     }
 }
+
+/// The words of a file seen that changed since: why its step is left out.
+pub(super) fn changed(path: &Path) -> Words {
+    crate::words!(
+        op_seen_changed = "{ $name } changed since the plan was made",
+        name = name_of(path),
+        note = "Why a step of a plan reviewed before it applied was left out: the file it acts on (or the copy it keeps) was modified since the plan was made. name: that file's name."
+    )
+}
+
+/// What a step of a plan reviewed before it applied returns when it finds,
+/// as it applies, that what it acts on changed since the plan was seen (a
+/// folder deleted for good, what is below it: [`Seen::below`]), having
+/// changed nothing: the executor leaves it out as [`hold`] leaves out a
+/// step as the run begins, said with them (`LeftOut`), no failure.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct ChangedSince(pub Words);
 
 /// The words of a file seen that is not there any more.
 fn gone(path: &Path) -> Words {
@@ -252,6 +313,16 @@ impl Operation for AsSeen {
         self.step.check(ctx)
     }
     fn apply(&self, ctx: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        // A folder deleted for good is held to what is below it too, by
+        // the walk that lists what its deletion removes.
+        if let Some(below) = self.seen.below()
+            && let Some(delete) = self
+                .step
+                .as_any()
+                .and_then(|any| any.downcast_ref::<super::Delete>())
+        {
+            return delete.apply_as_seen(ctx, below);
+        }
         self.step.apply(ctx)
     }
     fn clone_box(&self) -> Box<dyn Operation> {
@@ -333,10 +404,12 @@ pub fn unseen(plan: &Plan) -> bool {
 /// `plan` with each of its steps not seen yet keeping what is seen now of
 /// the files it acts on ([`AsSeen`]): what a plan proposed for review is
 /// held to when it is applied. A stat a file, one folder kept open at a
-/// time ([`Looks`]): linear in its steps. A step that acts on nothing there
-/// (a folder made) stays as it is. Reads: never on the window's thread,
-/// in the lane of what the plan acts on. Stopped by `cancel`, the rest
-/// stays unseen.
+/// time ([`Looks`]): linear in its steps. A folder deleted for good (a
+/// package too, deleted with what it holds; never a link, its own entry)
+/// is walked once besides, what is below it folded ([`Below`]): linear in
+/// what it holds. A step that acts on nothing there (a folder made) stays
+/// as it is. Reads: never on the window's thread, in the lane of what the
+/// plan acts on. Stopped by `cancel`, the rest stays unseen.
 pub fn see(mut plan: Plan, cancel: &CancelToken) -> Plan {
     let mut looks = Looks::default();
     plan.steps = std::mem::take(&mut plan.steps)
@@ -345,13 +418,21 @@ pub fn see(mut plan: Plan, cancel: &CancelToken) -> Plan {
             if step.seen().is_some() || cancel.is_cancelled() {
                 return step;
             }
-            let seen = acts_on(step.as_ref())
-                .into_iter()
-                .filter_map(|path| match looks.now(&path) {
-                    Now::Seen(look) => Some((path, look)),
-                    Now::Gone | Now::Unread => None,
-                })
-                .fold(Seen::new(), |seen, (path, look)| seen.with(path, look));
+            let deletes = matches!(step.describe(), Change::Delete { .. });
+            let mut seen = Seen::new();
+            for path in acts_on(step.as_ref()) {
+                let (Now::Seen(look), kind) = looks.now_as(&path) else {
+                    continue;
+                };
+                if deletes && kind == crate::entry::EntryKind::Directory {
+                    // Stopped before its end, the step stays unseen.
+                    let Some(below) = looks.below(&path, cancel) else {
+                        return step;
+                    };
+                    seen.below = Some(below);
+                }
+                seen = seen.with(path, look);
+            }
             if seen.is_empty() {
                 step
             } else {
@@ -362,8 +443,9 @@ pub fn see(mut plan: Plan, cancel: &CancelToken) -> Plan {
     plan
 }
 
-/// What [`hold`] left out of a plan.
-#[derive(Debug, Default)]
+/// What [`hold`] left out of a plan, and what its run left out as its
+/// steps applied ([`ChangedSince`]).
+#[derive(Clone, Debug, Default)]
 pub(crate) struct LeftOut {
     pub count: usize,
     /// Why the first was left out.
@@ -371,6 +453,12 @@ pub(crate) struct LeftOut {
 }
 
 impl LeftOut {
+    /// One more left out, `why`.
+    pub fn note(&mut self, why: &Words) {
+        self.count += 1;
+        self.first.get_or_insert_with(|| why.clone());
+    }
+
     /// What its run says of them, after what it did: the one's reason, or
     /// how many. `None` for none.
     pub fn said(&self) -> Option<Words> {

@@ -17,8 +17,8 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   modified, as a stat gives them; the copy a duplicate's trash keeps,
   every folder inside an empty folder trashed). A folder is its own entry
   (its time moves as its own names come, go or are renamed: a file saved
-  deeper in it since is not seen), a link its own file alone (not what it
-  leads to). Recorded by the plan's
+  deeper in it since is not seen; but a folder deleted for good, below),
+  a link its own file alone (not what it leads to). Recorded by the plan's
   maker where it read them (a cleaner's walk, `op::AsSeen`), else taken
   as it is proposed (`App::propose`, `seen::see`: a stat a file, in the
   plan's lane, never on the window's thread). As its run begins, before
@@ -40,6 +40,38 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   applied as asked, keeps nothing. A wrapper (`AsSeen`) is the step in
   every other way (its kind, its data, `as_any`): what reads a step by
   its type reads the one it holds.
+- **A folder deleted for good is held to what is below it** (ADR-095,
+  amended 2026-12-05; `op::below`). Seen (`seen::see`), a `Delete` of a
+  folder on disk (a package too, deleted with what it holds; never a
+  link, its own entry) keeps besides its own `Look` what one walk folds
+  of everything deeper (`below::Below`: how many entries, and a sum of a
+  hash of each, its path below the folder, its file where numbers last,
+  kind, size, times modified and changed, the change time left out where
+  a mount makes it up). No walk goes into a mount: a folder with one at
+  or below it is not walked (`Below::UNWALKED`), its deletion refused.
+  `hold` looks at its own entry alone, as at any file: no walk there. As
+  the step applies (`Delete::apply_as_seen`), the folder is walked once,
+  opened from the folder holding it, each folder below opened from its
+  own, never through a link, checked to be the one its listing stat-ed
+  (`below::Tree`), and that walk is its deletion's listing: another
+  fingerprint than the one seen leaves the step out as it applies
+  (`seen::ChangedSince`), nothing of it deleted, counted, said and told
+  whoever waits with what `hold` left out (`ExecResult::left_out`,
+  `Verdict::Applied`'s `left_out`; no `ExecEvent::Step` of it, as of
+  none `hold` left out: a window takes a step told for one applied), no
+  failure. The same, exactly what it listed is removed, deepest first
+  (`Tree::remove`): an entry only as it was listed (stat-ed once more
+  just before: its file, kind, size, time modified), a folder only the
+  one listed, by a plain `rmdir` through the handle of the folder
+  holding it (`sys::remove_at`; Windows unmarks what is read-only, as
+  `remove_dir_all` removes it), never `remove_dir_all`: a file saved
+  since stays, and the folders holding it, said as a removal in part
+  says it. Not stopped once it removes (what is removed never comes
+  back); its walk is. A removal ahead in a remote's folder
+  (`transfer::remove_ahead`) never takes it. Two fingerprints are
+  compared, never a time with the clock, and within the process that
+  took them. A user's own Delete removes as it always did
+  (`remove_recursive`).
 - **A step may carry a mark** (ADR-095, 3; `op::StepMark`, `op::Marked`,
   `Plan::push_marked`): how sure its maker is (0 to 1) and why, in words.
   Its review lets the user leave a marked step out ("Leave out the

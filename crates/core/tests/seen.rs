@@ -414,3 +414,177 @@ fn a_file_that_cannot_be_read_now_is_left_out_as_unread() {
         .collect();
     assert_eq!(reasons, ["“inside.txt” could not be read"]);
 }
+
+/// A plan deleting each of `paths` for good.
+fn deletes(paths: &[PathBuf]) -> Plan {
+    let mut plan = Plan::new(Words::as_written("delete them for good"));
+    for path in paths {
+        plan.push(skwir_core::op::Delete {
+            entry: EntryRef::from_path(path).expect("there"),
+        });
+    }
+    plan
+}
+
+/// A folder at `root` holding files two folders deep, its own entry dated
+/// an hour back; its deepest file returned.
+fn deep_folder(root: &Path) -> PathBuf {
+    let deep = root.join("it's “deep”/Ünïcödé");
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::write(root.join("top.txt"), b"top").unwrap();
+    let file = deep.join("notes  .txt");
+    std::fs::write(&file, b"as reviewed").unwrap();
+    file
+}
+
+/// A folder deleted for good by a reviewed plan is held to what is deeper
+/// in it, not to its own entry alone: a file saved two folders down after
+/// the plan was seen leaves it out as the step applies, nothing of it
+/// deleted, said so and told whoever waits; the other folder goes.
+#[test]
+fn a_folder_deleted_for_good_is_held_to_what_was_saved_deeper() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("reviewed ‘deletion’");
+    let (kept, gone) = (dir.join("kept folder"), dir.join("gone folder"));
+    let deep = deep_folder(&kept);
+    deep_folder(&gone);
+    let verdict = app.propose_awaiting(deletes(&[kept.clone(), gone.clone()]));
+    let plan = app.take_proposals().pop().expect("proposed");
+    assert!(plan.steps.iter().all(|step| step.seen().is_some()));
+
+    // Saved deeper: the folder's own entry is as it was.
+    let saved = deep.with_file_name("saved since.txt");
+    std::fs::write(&saved, b"new work").unwrap();
+    let statuses: Vec<_> = plan
+        .reviewed(&app.companions)
+        .diff
+        .steps
+        .iter()
+        .map(|(_, status)| status.clone())
+        .collect();
+    assert!(
+        statuses
+            .iter()
+            .all(|status| matches!(status, StepStatus::Pending { .. })),
+        "its own entry unchanged, the review shows it pending: {statuses:?}"
+    );
+
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    let Verdict::Applied {
+        applied,
+        error,
+        left_out,
+        ..
+    } = &verdict
+    else {
+        panic!("dismissed");
+    };
+    assert_eq!((*applied, error), (1, &None), "{verdict:?}");
+    assert_eq!(
+        said(&verdict),
+        ["Left out: “kept folder” changed since the plan was made"]
+    );
+    let told: Vec<_> = left_out
+        .iter()
+        .map(|left| (left.path.clone(), left.reason.english(), left.by_user))
+        .collect();
+    assert_eq!(
+        told,
+        [(
+            kept.clone(),
+            "“kept folder” changed since the plan was made".to_owned(),
+            false
+        )]
+    );
+    assert_eq!(std::fs::read(&deep).unwrap(), b"as reviewed");
+    assert_eq!(std::fs::read(&saved).unwrap(), b"new work");
+    assert!(kept.join("top.txt").exists());
+    assert!(!gone.exists());
+}
+
+/// A file written deeper since, to the same length, leaves its folder out
+/// too: a plan of that step alone applies nothing, fails nothing, says why.
+#[test]
+fn a_folder_with_a_file_written_deeper_is_left_out() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("written deeper");
+    let deep = deep_folder(&folder);
+    dated(&deep, Duration::from_secs(3600));
+    let verdict = app.propose_awaiting(deletes(std::slice::from_ref(&folder)));
+    let plan = app.take_proposals().pop().expect("proposed");
+    std::fs::write(&deep, b"as REVIEWED").unwrap();
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        matches!(
+            verdict,
+            Verdict::Applied {
+                applied: 0,
+                error: None,
+                cancelled: false,
+                ..
+            }
+        ),
+        "{verdict:?}"
+    );
+    assert_eq!(
+        said(&verdict),
+        ["Left out: “written deeper” changed since the plan was made"]
+    );
+    assert_eq!(std::fs::read(&deep).unwrap(), b"as REVIEWED");
+}
+
+/// A folder nothing changed in since it was seen is deleted whole; a link
+/// in it is deleted as a link, what it leads to left as it was.
+#[test]
+fn a_folder_nothing_changed_in_is_deleted_whole() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("unchanged");
+    deep_folder(&folder);
+    let elsewhere = tmp.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("led to.txt"), b"stays").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&elsewhere, folder.join("it's “deep”/to elsewhere")).unwrap();
+    let verdict = app.propose_awaiting(deletes(std::slice::from_ref(&folder)));
+    let plan = app.take_proposals().pop().expect("proposed");
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        matches!(
+            verdict,
+            Verdict::Applied {
+                applied: 1,
+                error: None,
+                ..
+            }
+        ),
+        "{verdict:?}"
+    );
+    assert!(said(&verdict).is_empty(), "{:?}", said(&verdict));
+    assert!(!folder.exists());
+    assert_eq!(
+        std::fs::read(elsewhere.join("led to.txt")).unwrap(),
+        b"stays"
+    );
+}
+
+/// The user's own Delete, applied as asked, is not held to anything: a
+/// file saved deeper meanwhile goes with its folder, as it always did.
+#[test]
+fn a_deletion_applied_as_asked_is_not_held() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("asked for");
+    let deep = deep_folder(&folder);
+    let plan = deletes(std::slice::from_ref(&folder));
+    assert!(plan.steps.iter().all(|step| step.seen().is_none()));
+    std::fs::write(deep.with_file_name("saved since.txt"), b"x").unwrap();
+    let done = apply(&app, &plan);
+    assert_eq!((done.applied, done.left_out), (1, 0));
+    assert!(!folder.exists());
+}

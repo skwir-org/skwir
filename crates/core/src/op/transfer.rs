@@ -595,8 +595,13 @@ pub(super) fn removed_unclaimed(step: &dyn Operation, ctx: &StepContext) -> bool
 }
 
 /// What a step removes, where a removal ahead may take it: a deletion for
-/// good, or a copy taken back where its volume keeps no trash.
+/// good, or a copy taken back where its volume keeps no trash. Not a
+/// folder a reviewed plan deletes, held to what was below it by the walk
+/// that lists what its own deletion removes (`Delete::apply_as_seen`).
 fn removal(step: &dyn Operation) -> Option<&super::EntryRef> {
+    if step.seen().is_some_and(|seen| seen.below().is_some()) {
+        return None;
+    }
     let any = step.as_any()?;
     any.downcast_ref::<Delete>()
         .map(|d| &d.entry)

@@ -505,6 +505,10 @@ pub struct Own {
     /// How many names the file has: more than one, each is a hard link.
     pub names: u64,
     pub modified: Option<SystemTime>,
+    /// When it last changed, its bytes or what is said of it (its inode's
+    /// change time, which no one can set back), where the system says it
+    /// with the rest (Unix's `st_ctime`, Windows' change time).
+    pub changed: Option<SystemTime>,
     /// What a link says, as written.
     pub link: Option<std::ffi::OsString>,
 }
@@ -523,6 +527,7 @@ pub fn own(dir: &Dir, name: &OsStr) -> Option<Own> {
         size: st.size,
         names: st.nlink,
         modified: st.modified,
+        changed: st.changed,
         link,
     })
 }

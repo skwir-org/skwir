@@ -4464,7 +4464,7 @@ impl Executor {
                 (Kept::bound(&exact), exact)
             }
         };
-        self.apply_plan(plan, cancel, shown, ran, |r, inverse, stop| {
+        self.apply_plan(plan, cancel, shown, ran, |r, inverse, stop, title| {
             let place = if r.applied > 0 {
                 // What it meets in the history, and what the plans under
                 // way meet of it, worked out before the journal is locked,
@@ -4510,7 +4510,7 @@ impl Executor {
                     j.put(
                         Direction::Undo,
                         JournalEntry {
-                            title: plan.title.clone(),
+                            title: title.clone(),
                             applied_at: SystemTime::now(),
                             plan: inverse,
                             partial: Vec::new(),
@@ -4856,7 +4856,7 @@ impl Executor {
             partial: None,
             left_out: &super::seen::LeftOut::default(),
         };
-        let mut r = self.apply_plan(&run, cancel, shown, ran, |r, back, _| {
+        let mut r = self.apply_plan(&run, cancel, shown, ran, |r, back, _, _| {
             let back = back.map(|p| p.steps).unwrap_or_default();
             let went = r.error.is_none() && !r.cancelled;
             if !went {
@@ -4990,15 +4990,17 @@ impl Executor {
     /// a step's error stopped the plan, if one did. A retry's copies go on
     /// from `partial`, what the run it retries left of a file. Observers
     /// hear what held as the plan `origin`'s ([`PlanObserver`]). What was
-    /// left out of it as its run began (`op::seen`) it says after what its
-    /// steps said.
+    /// left out of it as its run began (`op::seen`), and what its steps
+    /// left out as they applied (`seen::ChangedSince`), it says after what
+    /// its steps said; `record` is told its title for what it applied
+    /// (`Plan::titled_by`).
     fn apply_plan(
         &self,
         plan: &Plan,
         cancel: &CancelToken,
         shown: Shown<'_>,
         ran: Ran<'_>,
-        record: impl FnOnce(&ExecResult, Option<Plan>, Option<Stop>),
+        record: impl FnOnce(&ExecResult, Option<Plan>, Option<Stop>, &Words),
     ) -> ExecResult {
         let Ran {
             origin,
@@ -5057,6 +5059,10 @@ impl Executor {
         let mut came = Vec::with_capacity(plan.steps.len());
         let mut first_applied = None;
         let mut acted_on = ActedOn::default();
+        // What was left out as it began, and what is as its steps apply
+        // (`late`): what they act on changed since the plan was reviewed.
+        let mut left = left_out.clone();
+        let mut late = 0;
         // What this process keeps open that the steps take away (what
         // plays) is closed first (ADR-136), and the plan tells its
         // observers, even of nothing changed, so the holder takes it up
@@ -5099,6 +5105,7 @@ impl Executor {
             let mut reason = None;
             let mut holds = false;
             let mut step_came = Came::Other;
+            let mut left_now = None;
             if matches!(status, StepStatus::Pending { .. }) && first_applied.is_none() {
                 let own = if i == 0 {
                     named.clone()
@@ -5148,6 +5155,14 @@ impl Executor {
                             ctx.say(why.clone());
                         }
                     }
+                    // It found, as it applied, that what it acts on changed
+                    // since the plan was reviewed, and changed nothing:
+                    // left out, as the run's start leaves a step out.
+                    Err(e) if e.is::<super::seen::ChangedSince>() => {
+                        if let Some(super::seen::ChangedSince(why)) = e.downcast_ref() {
+                            left_now = Some(why.clone());
+                        }
+                    }
                     Err(e) => match e.downcast::<super::Partly>() {
                         // It failed partway: what it did is journaled as an
                         // applied step's, its undo the one it gave.
@@ -5172,6 +5187,21 @@ impl Executor {
                     },
                 },
             }
+            // Left out as it applied: said with those left out as the run
+            // began, told whoever waits, no first applied, and no step of
+            // the run told, as none is of what the run's start left out (a
+            // window takes a step told without error for one applied).
+            let left_here = left_now.is_some();
+            if let Some(reason) = left_now {
+                left.note(&reason);
+                late += 1;
+                if first_applied.as_ref().is_some_and(|(at, _)| *at == i) {
+                    first_applied = None;
+                }
+                if let Some((_, noted)) = self.watched.lock().get_mut(&plan.id) {
+                    noted.push(super::LeftStep::of(step.as_ref(), reason, false));
+                }
+            }
             if step_came == Came::Applied {
                 acted_on.note(step.as_ref(), &change);
             }
@@ -5189,16 +5219,18 @@ impl Executor {
                 }
             }
             meter.step_ended();
-            self.emit_step(ExecEvent::Step(Progress {
-                plan: plan.id,
-                step: i,
-                total,
-                change,
-                named,
-                status,
-                error: err.clone(),
-                reason,
-            }));
+            if !left_here {
+                self.emit_step(ExecEvent::Step(Progress {
+                    plan: plan.id,
+                    step: i,
+                    total,
+                    change,
+                    named,
+                    status,
+                    error: err.clone(),
+                    reason,
+                }));
+            }
             if let Some(e) = err {
                 error = Some(e);
                 failed = Some(i);
@@ -5266,22 +5298,27 @@ impl Executor {
             }
         }
         inverses.reverse();
+        // Titled by its count, titled again for what applied.
+        let title = match plan.title_of {
+            Some(title_of) if late > 0 => title_of(plan.steps.len().saturating_sub(late)),
+            _ => plan.title.clone(),
+        };
         let inverse = if inverses.is_empty() {
             None
         } else {
             Some(Plan::with_steps(
-                replay_title(Direction::Undo, &plan.title),
+                replay_title(Direction::Undo, &title),
                 inverses,
             ))
         };
-        // What was left out as it began is said after what its steps said.
-        if let Some(note) = left_out.said() {
+        // What was left out is said after what its steps said.
+        if let Some(note) = left.said() {
             said.push(note);
         }
         let result = ExecResult {
             applied,
             skipped,
-            left_out: left_out.count,
+            left_out: left.count,
             error,
             cancelled,
             undoable: inverse.is_some(),
@@ -5311,7 +5348,7 @@ impl Executor {
             }),
             _ => None,
         };
-        record(&result, inverse, stop);
+        record(&result, inverse, stop, &title);
         // What it staged goes before it is told finished (its staging
         // folders, removed with its context): on a server, a round trip a
         // name, while its card still says it stops. A card gone, the plan
@@ -5333,7 +5370,9 @@ impl Executor {
             error: result.error.clone(),
             cancelled,
             undoable: result.undoable,
-            items: plan.items.as_deref().cloned(),
+            // What its items said of a step left out is let go of, as
+            // `Plan::leaving_out` lets it go.
+            items: plan.items.as_deref().filter(|_| late == 0).cloned(),
             said,
             moved: meter.done.load(Ordering::Relaxed),
             ran: meter.ran(),

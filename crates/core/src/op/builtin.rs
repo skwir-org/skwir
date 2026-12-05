@@ -3224,30 +3224,34 @@ fn remove_recursive(p: &Path) -> anyhow::Result<()> {
         if let Some(why) = mounted_there(p) {
             anyhow::bail!(why);
         }
-        std::fs::remove_dir_all(p).map_err(|e| {
-            let error = anyhow::Error::new(e);
-            let Some((first, count)) = left_in(p) else {
-                return error;
-            };
-            let shown = first
-                .strip_prefix(p.parent().unwrap_or(Path::new("")))
-                .unwrap_or(&first)
-                .display()
-                .to_string();
-            error.context(words!(
-                op_left_after_removal = "{ $more ->
-                    [0] { $path } is left
-                   *[other] { $path } and { $more } more are left
-                }",
-                path = crate::words::Arg::Path(shown),
-                more = count.saturating_sub(1),
-                note = "What a folder removed in part left: the first file still there (its path from the folder above) and how many more besides it."
-            ))
-        })?;
+        std::fs::remove_dir_all(p).map_err(|e| left_after(p, e))?;
     } else {
         std::fs::remove_file(p)?;
     }
     Ok(())
+}
+
+/// `error`, which stopped the removal of the folder `p`, said with what
+/// it left: the first entry found still there, and how many more.
+fn left_after(p: &Path, error: std::io::Error) -> anyhow::Error {
+    let error = anyhow::Error::new(error);
+    let Some((first, count)) = left_in(p) else {
+        return error;
+    };
+    let shown = first
+        .strip_prefix(p.parent().unwrap_or(Path::new("")))
+        .unwrap_or(&first)
+        .display()
+        .to_string();
+    error.context(words!(
+        op_left_after_removal = "{ $more ->
+            [0] { $path } is left
+           *[other] { $path } and { $more } more are left
+        }",
+        path = crate::words::Arg::Path(shown),
+        more = count.saturating_sub(1),
+        note = "What a folder removed in part left: the first file still there (its path from the folder above) and how many more besides it."
+    ))
 }
 
 /// Why `path` may not be removed or trashed whole: it is, or holds, the
@@ -4797,16 +4801,7 @@ impl super::Effect for Delete {
             return Ok(None);
         }
         let companions = ctx.companions().existing(&src);
-        remove_recursive(&src).couldnt(|| {
-            Couldnt::new(
-                &src,
-                words!(
-                    op_not_all_deleted = "{ $name } could not all be deleted",
-                    name = name_of(&src),
-                    note = "What a step deleting for good could not do: remove a folder with all it holds; why follows."
-                ),
-            )
-        })?;
+        remove_recursive(&src).couldnt(|| not_all_deleted(&src))?;
         forget_trashed(&src);
         for companion in companions {
             if remove_recursive(&companion.path).is_ok() {
@@ -4817,6 +4812,72 @@ impl super::Effect for Delete {
     }
     fn undoable(&self) -> bool {
         false
+    }
+}
+
+/// What a deletion for good of `src` could not do: its why follows.
+fn not_all_deleted(src: &Path) -> Couldnt {
+    Couldnt::new(
+        src,
+        words!(
+            op_not_all_deleted = "{ $name } could not all be deleted",
+            name = name_of(src),
+            note = "What a step deleting for good could not do: remove a folder with all it holds; why follows."
+        ),
+    )
+}
+
+impl Delete {
+    /// What the step does as a plan reviewed before it applied asks it
+    /// (`seen::AsSeen`), of a folder `below` says what was below when the
+    /// plan was seen (ADR-095, amended 2026-12-05): the folder walked once
+    /// (`below::Tree`, its deletion's own listing), and where what is
+    /// below it now is not what was seen, nothing deleted and the step
+    /// left out (`seen::ChangedSince`); else exactly what that walk listed
+    /// removed, deepest first, and the folder last (`Tree::remove`): what
+    /// came since stays, and what holds it, said as a removal in part
+    /// says it. Never into a mount, as [`remove_recursive`]. Its
+    /// companions go as [`Effect::apply`] has them go.
+    pub(super) fn apply_as_seen(
+        &self,
+        ctx: &StepContext,
+        below: &super::below::Below,
+    ) -> anyhow::Result<Option<Box<dyn Operation>>> {
+        use super::below::{Stopped, Tree, Walked};
+        let src = ctx.resolve(&self.entry)?;
+        let couldnt = || not_all_deleted(&src);
+        if let Some(why) = mounted_there(&src) {
+            return Err(anyhow::Error::new(why)).couldnt(couldnt);
+        }
+        let (Some(parent), Some(name)) = (src.parent(), src.file_name()) else {
+            return super::Effect::apply(self, ctx);
+        };
+        let companions = ctx.companions().existing(&src);
+        let holding = crate::fs::Dir::open(parent).couldnt(couldnt)?;
+        let stop = || ctx.check_cancelled().is_err();
+        let tree = match Tree::walk(&holding, &src, name, &stop).couldnt(couldnt)? {
+            Walked::Listed(now, tree) if now == *below => tree,
+            Walked::Listed(..) | Walked::NoFolder => {
+                return Err(super::seen::ChangedSince(super::seen::changed(&src)).into());
+            }
+            Walked::Stopped(Stopped::Asked) => return Err(super::Cancelled.into()),
+            Walked::Stopped(Stopped::TooMany) => {
+                return Err(anyhow::Error::new(std::io::Error::from(
+                    std::io::ErrorKind::OutOfMemory,
+                )))
+                .couldnt(couldnt);
+            }
+        };
+        if let Some(error) = tree.remove(&holding, name) {
+            return Err(left_after(&src, error)).couldnt(couldnt);
+        }
+        forget_trashed(&src);
+        for companion in companions {
+            if remove_recursive(&companion.path).is_ok() {
+                forget_trashed(&companion.path);
+            }
+        }
+        Ok(None)
     }
 }
 

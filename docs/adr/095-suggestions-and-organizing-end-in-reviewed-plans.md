@@ -134,6 +134,28 @@ seen of its files, not only the cleaners':
   said again for what applies.
 - A user's single action, applied as it is asked, keeps nothing.
 
+### 2026-12-05: a folder deleted for good is held to what is below it (the user's choice)
+
+A folder is its own entry: its time moves only as its own names change,
+so a file saved deeper in a folder a reviewed plan deletes for good, after
+it was seen, was lost for good. The user chose a check below the folder:
+
+- Seen, a deletion for good of a folder (a package too; never a link)
+  keeps besides its own look a fingerprint of everything below it, from
+  one walk (`op::below::Below`: how many entries, and an order-independent
+  sum of a hash of each: its path below the folder, its file where numbers
+  last, kind, size, times modified and changed). No walk enters a mount.
+- As the run begins, `hold` looks at the folder's own entry alone. As the
+  step applies, the folder is walked once more, and that walk is its
+  deletion's own listing: another fingerprint leaves the step out, nothing
+  deleted, said and told as a step left out as the run begins is
+  (`op::seen::ChangedSince`); the same, exactly what it listed is removed,
+  deepest first, each entry only as it was listed and each folder by a
+  plain `rmdir`, so a file saved meanwhile stays, with the folders holding
+  it, and the step says what was left. Fingerprints are compared with each
+  other, never a time with the clock.
+- A deletion applied as asked (the user's Delete) removes as before.
+
 ### 2026-12-04: marks built (point 3)
 
 `op::StepMark { confidence, reason }`, carried by a step through

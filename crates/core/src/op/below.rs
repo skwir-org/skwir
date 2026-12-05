@@ -1,0 +1,826 @@
+//! What is below a folder a reviewed plan deletes for good (ADR-095,
+//! amended 2026-12-05). A plan proposed for review keeps what was seen of
+//! the folder it deletes (`op::seen`), its own entry, whose time moves only
+//! as its own names come and go; and, of everything deeper, a fingerprint
+//! one walk takes as the plan is seen ([`Below`]). As the step applies,
+//! it walks the folder once more, and that walk is its deletion's own
+//! listing ([`Tree`]): a fingerprint not the one seen leaves the step out,
+//! nothing deleted; the same, exactly what the walk listed is removed,
+//! deepest first ([`Tree::remove`]), each file only as it was listed and
+//! each folder by a plain `rmdir`, so that a file saved meanwhile stays,
+//! and its folders with it.
+//!
+//! A walk follows no link (a link is its own entry), opens each folder
+//! from the one holding it, never through a link, checked to be the
+//! folder its listing stat-ed, and goes into no mount (one below the
+//! folder is not walked at all: its deletion is refused, as
+//! `builtin::mounted_there` says). Two fingerprints are compared, never a
+//! time with the clock. They are compared within the process that took
+//! them: what they hash with is the process's own.
+
+use std::ffi::{OsStr, OsString};
+use std::hash::{BuildHasher, Hash, Hasher};
+use std::io;
+use std::path::Path;
+use std::time::SystemTime;
+
+use crate::entry::{EntryKind, FileId};
+use crate::fs::Dir;
+use crate::fs::stat::{Own, own};
+
+/// What one walk saw below a folder, folded: how many entries it holds at
+/// every depth, and an order-independent sum of a hash of each (its path
+/// below the folder, its file where its number lasts, its kind, size,
+/// times modified and changed, as its own stat says them), the folder's
+/// own file among them. Equal for two walks of a tree nothing changed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Below {
+    entries: u64,
+    sum: u64,
+}
+
+impl Below {
+    /// What no walk gives: a folder with a drive or a remote mounted below
+    /// it is not walked as its plan is seen (its deletion is refused while
+    /// it is). Should it be let go of before the plan applies, what the
+    /// apply's walk finds is not this, and its step is left out.
+    pub(crate) const UNWALKED: Below = Below {
+        entries: u64::MAX,
+        sum: 0,
+    };
+
+    /// What is below the folder `path` now, the entry `name` of `parent`
+    /// (the folder holding it, open), as one walk sees it. `None` once
+    /// `stop` says so.
+    pub(crate) fn of(
+        parent: &Dir,
+        path: &Path,
+        name: &OsStr,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Below> {
+        let Ok(root) = parent.open_folder(name) else {
+            return Some(Walk::new(false, true, true).unopened());
+        };
+        walk(root, path, false, stop).ok().map(|(below, _)| below)
+    }
+}
+
+/// What hashes an entry for the fingerprint, what hashes it for the look
+/// its deletion takes, and what hashes a path below the root: three fixed
+/// seeds, so the three never meet.
+const SEEN: foldhash::quality::FixedState = foldhash::quality::FixedState::with_seed(0x5eed_0001);
+const AS_LISTED: foldhash::quality::FixedState =
+    foldhash::quality::FixedState::with_seed(0x5eed_0002);
+const PATH: foldhash::quality::FixedState = foldhash::quality::FixedState::with_seed(0x5eed_0003);
+
+/// What a hash of something that could not be read folds in, by what it
+/// was: a mark of its own, so a tree read in part is not the tree whole.
+#[derive(Clone, Copy, Hash)]
+enum Mark {
+    /// The folder walked, its own file.
+    Root,
+    /// An entry that could not be stat-ed.
+    Unread,
+    /// A folder that could not be opened.
+    Unopened,
+    /// A folder whose listing failed, in whole or in part.
+    Unlisted,
+    /// Another folder than the one its listing stat-ed.
+    Another,
+}
+
+/// A time as a hash takes it: before the epoch, after it, or none.
+fn time(hasher: &mut impl Hasher, at: Option<SystemTime>) {
+    match at.map(|at| at.duration_since(SystemTime::UNIX_EPOCH)) {
+        None => hasher.write_u8(2),
+        Some(Ok(since)) => {
+            hasher.write_u8(1);
+            hasher.write_u128(since.as_nanos());
+        }
+        Some(Err(before)) => {
+            hasher.write_u8(0);
+            hasher.write_u128(before.duration().as_nanos());
+        }
+    }
+}
+
+/// A name as a hash takes it: its length, then its bytes.
+fn name(hasher: &mut impl Hasher, name: &OsStr) {
+    let bytes = name.as_encoded_bytes();
+    hasher.write_usize(bytes.len());
+    hasher.write(bytes);
+}
+
+/// What tells an entry its deletion finds under a listed name from the
+/// one listed: its file where its number lasts, kind, size and time
+/// modified. Not its change time: removing another name of a file of
+/// several names changes it.
+fn as_listed(lasts: bool, own: &Own) -> u64 {
+    let mut hasher = AS_LISTED.build_hasher();
+    if lasts {
+        own.id.hash(&mut hasher);
+    }
+    own.kind.hash(&mut hasher);
+    hasher.write_u64(own.size);
+    time(&mut hasher, own.modified);
+    hasher.finish()
+}
+
+/// What no stat hashes to but by chance: an entry its walk could not stat,
+/// which its deletion leaves where it is.
+const UNREAD: u64 = 0;
+
+/// A walk under way: what it folded, and what it keeps when it is the
+/// deletion's own listing.
+struct Walk {
+    /// Whether the volume's file numbers last (`FileId::lasts`): not a
+    /// FUSE program's, which makes them up.
+    lasts: bool,
+    /// Whether its change times are the files' own (not a mount's that
+    /// makes them up: `Remote::makes_up_change_times`).
+    changes: bool,
+    below: Below,
+    kept: Option<Kept>,
+}
+
+/// What a walk keeps of each entry: its name, how it looked, and for a
+/// folder its own entries.
+#[derive(Default)]
+struct Kept {
+    /// Every name, one after another.
+    names: Vec<u8>,
+    items: Vec<Item>,
+    /// The root first.
+    folders: Vec<Folder>,
+}
+
+/// An entry listed: where its name ends among the names, how it looked
+/// ([`as_listed`]), and the folder it is, if one.
+#[derive(Clone, Copy)]
+struct Item {
+    look: u64,
+    name_end: u32,
+    folder: u32,
+}
+
+/// What no folder is numbered.
+const NOT_FOLDER: u32 = u32::MAX;
+
+/// A folder listed: its file, and its entries (`items[first..end]`).
+#[derive(Clone, Copy)]
+struct Folder {
+    id: FileId,
+    first: u32,
+    end: u32,
+}
+
+/// A folder the walk opens next, as the one holding it listed it.
+struct Sub {
+    name: OsString,
+    id: FileId,
+    folder: u32,
+}
+
+/// Why a walk stopped before its end.
+#[derive(Debug)]
+pub(crate) enum Stopped {
+    /// Asked to stop (its plan cancelled).
+    Asked,
+    /// More names than a listing keeps (4 Gi of them, or of their bytes).
+    TooMany,
+}
+
+/// How many entries a walk lists between two asks whether to stop.
+const ASK_EVERY: u32 = 4096;
+
+impl Walk {
+    fn new(keep: bool, lasts: bool, changes: bool) -> Walk {
+        Walk {
+            lasts,
+            changes,
+            below: Below { entries: 0, sum: 0 },
+            kept: keep.then(Kept::default),
+        }
+    }
+
+    /// The fingerprint of a root that could not be opened.
+    fn unopened(mut self) -> Below {
+        self.mark(0, Mark::Unopened);
+        self.below
+    }
+
+    /// Fold `mark`, at the path `path` hashes to.
+    fn mark(&mut self, path: u64, mark: Mark) {
+        let mut hasher = SEEN.build_hasher();
+        hasher.write_u64(path);
+        mark.hash(&mut hasher);
+        self.below.sum = self.below.sum.wrapping_add(hasher.finish());
+    }
+
+    /// Fold the root's own file.
+    fn root(&mut self, id: Option<FileId>) {
+        let mut hasher = SEEN.build_hasher();
+        Mark::Root.hash(&mut hasher);
+        if self.lasts {
+            id.hash(&mut hasher);
+        }
+        self.below.sum = self.below.sum.wrapping_add(hasher.finish());
+    }
+
+    /// Fold the entry `entry` of the folder at the path `path` hashes to,
+    /// as `stated` says it (`None`: it could not be stat-ed).
+    fn entry(&mut self, path: u64, entry: &OsStr, stated: Option<&Own>) {
+        let mut hasher = SEEN.build_hasher();
+        hasher.write_u64(path);
+        name(&mut hasher, entry);
+        match stated {
+            None => Mark::Unread.hash(&mut hasher),
+            Some(own) => {
+                if self.lasts {
+                    own.id.hash(&mut hasher);
+                }
+                own.kind.hash(&mut hasher);
+                hasher.write_u64(own.size);
+                time(&mut hasher, own.modified);
+                time(&mut hasher, own.changed.filter(|_| self.changes));
+            }
+        }
+        self.below.entries += 1;
+        self.below.sum = self.below.sum.wrapping_add(hasher.finish());
+    }
+
+    /// List the folder `dir`, at the path `path` hashes to, numbered
+    /// `folder` among those kept: each entry stat-ed, folded and kept, and
+    /// the folders among them, to be walked next.
+    fn list(
+        &mut self,
+        dir: &Dir,
+        path: u64,
+        folder: u32,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<Sub>, Stopped> {
+        let mut subs = Vec::new();
+        let first = self.kept.as_ref().map_or(0, |kept| kept.items.len());
+        let Ok(listing) = dir.read() else {
+            self.mark(path, Mark::Unlisted);
+            self.listed(folder, first)?;
+            return Ok(subs);
+        };
+        let mut asked = 0u32;
+        for listed in listing {
+            asked += 1;
+            if asked.is_multiple_of(ASK_EVERY) && stop() {
+                return Err(Stopped::Asked);
+            }
+            let Ok(listed) = listed else {
+                self.mark(path, Mark::Unlisted);
+                break;
+            };
+            let stated = own(dir, &listed.name);
+            self.entry(path, &listed.name, stated.as_ref());
+            let folder = match &stated {
+                Some(own) if own.kind == EntryKind::Directory => {
+                    let at = self.keep_folder(own.id)?;
+                    subs.push(Sub {
+                        name: listed.name.clone(),
+                        id: own.id,
+                        folder: at,
+                    });
+                    at
+                }
+                _ => NOT_FOLDER,
+            };
+            if let Some(kept) = &mut self.kept {
+                kept.names.extend_from_slice(listed.name.as_encoded_bytes());
+                kept.items.push(Item {
+                    look: stated
+                        .as_ref()
+                        .map_or(UNREAD, |own| as_listed(self.lasts, own)),
+                    name_end: index(kept.names.len())?,
+                    folder,
+                });
+            }
+        }
+        self.listed(folder, first)?;
+        Ok(subs)
+    }
+
+    /// Keep a folder `id` found, its entries said once it is listed: its
+    /// number among those kept ([`NOT_FOLDER`] where none are).
+    fn keep_folder(&mut self, id: FileId) -> Result<u32, Stopped> {
+        let Some(kept) = &mut self.kept else {
+            return Ok(NOT_FOLDER);
+        };
+        let at = index(kept.folders.len())?;
+        kept.folders.push(Folder {
+            id,
+            first: 0,
+            end: 0,
+        });
+        Ok(at)
+    }
+
+    /// The folder numbered `folder` holds the items listed since `first`.
+    fn listed(&mut self, folder: u32, first: usize) -> Result<(), Stopped> {
+        let Some(kept) = &mut self.kept else {
+            return Ok(());
+        };
+        let (first, end) = (index(first)?, index(kept.items.len())?);
+        if let Some(listed) = kept.folders.get_mut(folder as usize) {
+            listed.first = first;
+            listed.end = end;
+        }
+        Ok(())
+    }
+}
+
+/// `at` as a listing keeps it.
+fn index(at: usize) -> Result<u32, Stopped> {
+    u32::try_from(at)
+        .ok()
+        .filter(|&at| at != NOT_FOLDER)
+        .ok_or(Stopped::TooMany)
+}
+
+/// The path below the root of `name`, in the folder whose path hashes to
+/// `parent`, as its entries' hashes take it.
+fn path_of(parent: u64, entry: &OsStr) -> u64 {
+    let mut hasher = PATH.build_hasher();
+    hasher.write_u64(parent);
+    name(&mut hasher, entry);
+    hasher.finish()
+}
+
+/// A folder the walk is in: its handle, the path it hashes to, and the
+/// folders it holds still to walk.
+struct Frame {
+    dir: Dir,
+    path: u64,
+    subs: Vec<Sub>,
+}
+
+/// Walk what `root`, the folder at `path`, holds, at every depth, folding
+/// it; keeping each entry when `keep`. The root's handle comes back once walked. Folders are held
+/// open from the root down to the one walked: as deep as the tree.
+fn walk(
+    root: Dir,
+    path: &Path,
+    keep: bool,
+    stop: &dyn Fn() -> bool,
+) -> Result<(Below, Option<Tree>), Stopped> {
+    let id = root.identity().ok();
+    let lasts = id.is_some_and(FileId::lasts);
+    let changes = crate::fs::reach::of(path).is_none_or(|remote| !remote.makes_up_change_times());
+    let mut walk = Walk::new(keep, lasts, changes);
+    walk.root(id);
+    if let Some(id) = id {
+        walk.keep_folder(id)?;
+    }
+    let subs = walk.list(&root, 0, 0, stop)?;
+    let mut stack = vec![Frame {
+        dir: root,
+        path: 0,
+        subs,
+    }];
+    let mut walked_root = None;
+    while let Some(frame) = stack.last_mut() {
+        let Some(sub) = frame.subs.pop() else {
+            let done = stack.pop().map(|frame| frame.dir);
+            if stack.is_empty() {
+                walked_root = done;
+            }
+            continue;
+        };
+        if stop() {
+            return Err(Stopped::Asked);
+        }
+        let path = path_of(frame.path, &sub.name);
+        match frame.dir.open_folder(&sub.name) {
+            Ok(dir) if dir.identity().ok() == Some(sub.id) => {
+                let subs = walk.list(&dir, path, sub.folder, stop)?;
+                stack.push(Frame { dir, path, subs });
+            }
+            Ok(_) => walk.mark(path, Mark::Another),
+            Err(_) => walk.mark(path, Mark::Unopened),
+        }
+    }
+    let tree = match (walk.kept, walked_root, id) {
+        (Some(kept), Some(root), Some(_)) => Some(Tree { root, lasts, kept }),
+        _ => None,
+    };
+    Ok((walk.below, tree))
+}
+
+/// What a walk of a folder to delete found ([`Tree::walk`]).
+pub(crate) enum Walked {
+    /// What is below it, and its listing.
+    Listed(Below, Tree),
+    /// No folder is there now: a file or a link in its place.
+    NoFolder,
+    /// It stopped before its end.
+    Stopped(Stopped),
+}
+
+/// Everything below a folder, as the one walk of its deletion listed it:
+/// what [`Tree::remove`] removes, and nothing else. Kept compact: per
+/// entry its name's bytes and 16 bytes, per folder 24 more.
+pub(crate) struct Tree {
+    root: Dir,
+    lasts: bool,
+    kept: Kept,
+}
+
+impl Tree {
+    /// Walk the folder `path` once, the entry `name` of `parent` (the
+    /// folder holding it, open), opened from it never through a link:
+    /// what is below it ([`Below`]) and its listing ([`Walked`]).
+    ///
+    /// # Errors
+    /// Where it could not be opened, and is no file nor link either.
+    pub(crate) fn walk(
+        parent: &Dir,
+        path: &Path,
+        name: &OsStr,
+        stop: &dyn Fn() -> bool,
+    ) -> io::Result<Walked> {
+        let root = match parent.open_folder(name) {
+            Ok(root) => root,
+            Err(error) => {
+                // A file or a link where the folder was is another entry.
+                return match own(parent, name) {
+                    Some(stated) if stated.kind != EntryKind::Directory => Ok(Walked::NoFolder),
+                    _ => Err(error),
+                };
+            }
+        };
+        root.identity()?;
+        Ok(match walk(root, path, true, stop) {
+            Ok((below, Some(tree))) => Walked::Listed(below, tree),
+            Ok((_, None)) => Walked::Stopped(Stopped::TooMany),
+            Err(stopped) => Walked::Stopped(stopped),
+        })
+    }
+
+    /// Remove what the walk listed, deepest first, and then the folder
+    /// itself, the entry `name` of `parent`: each entry not a folder only
+    /// as it was listed (its file where numbers last, kind, size and time
+    /// modified, looked at once more just before), each folder only the
+    /// one listed, emptied first and then removed by a plain `rmdir`. What
+    /// is not as it was listed stays (a file saved under a listed name),
+    /// what was not listed too (a file saved since), and the folders that
+    /// hold either, which then refuse their removal. Not stopped once
+    /// begun: nothing removed comes back. The first error met, if any
+    /// (what is gone already is none).
+    pub(crate) fn remove(self, parent: &Dir, name: &OsStr) -> Option<io::Error> {
+        struct Open {
+            dir: Dir,
+            /// The folder's own item in the one holding it (the root: none).
+            item: Option<usize>,
+            next: usize,
+            end: usize,
+        }
+        let Tree { root, lasts, kept } = self;
+        let Kept {
+            names,
+            items,
+            folders,
+        } = kept;
+        // The name of the item `at`, as its listing read it.
+        let name_of = |at: usize| {
+            let start = at
+                .checked_sub(1)
+                .and_then(|before| items.get(before))
+                .map_or(0, |before| before.name_end as usize);
+            let end = items.get(at).map_or(start, |item| item.name_end as usize);
+            crate::os_path::from_bytes_ref(names.get(start..end).unwrap_or_default())
+        };
+        let mut failed: Option<io::Error> = None;
+        let mut fail = |error: io::Error| {
+            if error.kind() != io::ErrorKind::NotFound {
+                failed.get_or_insert(error);
+            }
+        };
+        let root_folder = folders.first().copied();
+        let mut stack = vec![Open {
+            dir: root,
+            item: None,
+            next: root_folder.map_or(0, |f| f.first as usize),
+            end: root_folder.map_or(0, |f| f.end as usize),
+        }];
+        while let Some(open) = stack.last_mut() {
+            if open.next >= open.end {
+                // Emptied: let go of it, then remove it from the one
+                // holding it (Windows removes no folder held open).
+                let Some(done) = stack.pop() else { break };
+                let Open { dir, item, .. } = done;
+                drop(dir);
+                let removed = match (stack.last(), item) {
+                    (Some(holding), Some(item)) => {
+                        super::sys::remove_at(&holding.dir, &name_of(item), true)
+                    }
+                    _ => super::sys::remove_at(parent, name, true),
+                };
+                if let Err(error) = removed {
+                    fail(error);
+                }
+                continue;
+            }
+            let at = open.next;
+            open.next += 1;
+            let Some(item) = items.get(at).copied() else {
+                continue;
+            };
+            let entry = name_of(at);
+            if item.folder == NOT_FOLDER {
+                // Only as it was listed: under its name now, another file
+                // (saved since) or the same written since stays.
+                match own(&open.dir, &entry) {
+                    Some(now) if item.look != UNREAD && as_listed(lasts, &now) == item.look => {
+                        if let Err(error) = super::sys::remove_at(&open.dir, &entry, false) {
+                            fail(error);
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            let Some(folder) = folders.get(item.folder as usize).copied() else {
+                continue;
+            };
+            match open.dir.open_folder(&entry) {
+                Ok(dir) if dir.identity().ok() == Some(folder.id) => stack.push(Open {
+                    dir,
+                    item: Some(at),
+                    next: folder.first as usize,
+                    end: folder.end as usize,
+                }),
+                // Another folder under its name, or a file or a link: it
+                // stays, and the folder holding it.
+                Ok(_) => {}
+                Err(error) => fail(error),
+            }
+        }
+        failed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
+
+    use super::{Below, Dir, Tree, Walked};
+
+    /// A tree of every kind of name: nested, an apostrophe, spaces,
+    /// Unicode in both forms, a file of no bytes.
+    fn tree(root: &Path) -> Vec<PathBuf> {
+        let files = [
+            "it's here.txt",
+            "a/b/deep  file",
+            "a/b/c/Ünïcödé.md",
+            "a/b/c/Ünïcödé.md.bak",
+            "a/empty file",
+            "z/x/y/last",
+        ];
+        for folder in ["a/b/c", "a/nothing in it", "z/x/y"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        files
+            .iter()
+            .map(|name| {
+                let path = root.join(name);
+                std::fs::write(&path, name.as_bytes()).unwrap();
+                path
+            })
+            .collect()
+    }
+
+    fn never() -> bool {
+        false
+    }
+
+    /// What is below `root` now, as a plan is seen.
+    fn below(root: &Path) -> Below {
+        let parent = Dir::open(root.parent().unwrap()).unwrap();
+        Below::of(&parent, root, root.file_name().unwrap(), &never).unwrap()
+    }
+
+    /// `root` walked as its deletion walks it, held to `seen`.
+    fn listed(root: &Path, seen: Below) -> (Dir, Tree) {
+        let parent = Dir::open(root.parent().unwrap()).unwrap();
+        match Tree::walk(&parent, root, root.file_name().unwrap(), &never).unwrap() {
+            Walked::Listed(now, tree) => {
+                assert_eq!(now, seen, "the walk of its deletion folds the same");
+                (parent, tree)
+            }
+            Walked::NoFolder => panic!("no folder"),
+            Walked::Stopped(stopped) => panic!("{stopped:?}"),
+        }
+    }
+
+    /// Two walks of a tree nothing changed in fold alike; a file added,
+    /// written, given another time, renamed or removed deep in it, or a
+    /// folder made there, changes what is below it.
+    #[test]
+    fn what_is_below_changes_with_anything_deeper() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("to ‘delete’");
+        let files = tree(&root);
+        let seen = below(&root);
+        assert_eq!(below(&root), seen, "nothing changed");
+        assert_eq!(seen.entries, 13, "every entry, at every depth");
+        listed(&root, seen);
+
+        let changes: [&dyn Fn(); 6] = [
+            &|| std::fs::write(root.join("a/b/c/new"), b"").unwrap(),
+            &|| std::fs::write(&files[1], b"a/b/deep  FILE").unwrap(),
+            &|| {
+                let at = SystemTime::now() - Duration::from_hours(24);
+                std::fs::File::options()
+                    .write(true)
+                    .open(&files[2])
+                    .unwrap()
+                    .set_times(std::fs::FileTimes::new().set_accessed(at).set_modified(at))
+                    .unwrap();
+            },
+            &|| std::fs::rename(&files[3], root.join("a/b/c/renamed.bak")).unwrap(),
+            &|| std::fs::remove_file(&files[5]).unwrap(),
+            &|| std::fs::create_dir(root.join("a/nothing in it/now something")).unwrap(),
+        ];
+        let mut before = seen;
+        for (at, change) in changes.iter().enumerate() {
+            change();
+            let now = below(&root);
+            assert_ne!(now, before, "change {at} is seen");
+            before = now;
+        }
+    }
+
+    /// What the walk listed goes, deepest first, the folder last; links
+    /// inside are removed as links, what they lead to stays.
+    #[test]
+    fn what_was_listed_is_removed_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("whole");
+        tree(&root);
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("kept.txt"), b"kept").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("a/to outside")).unwrap();
+            std::os::unix::fs::symlink(outside.join("kept.txt"), root.join("a/b/to kept")).unwrap();
+            // Two names of one file: removing the first changes the file's
+            // change time, not how the second was listed.
+            std::fs::hard_link(root.join("it's here.txt"), root.join("z/second name")).unwrap();
+        }
+        let seen = below(&root);
+        let (parent, tree) = listed(&root, seen);
+        assert!(tree.remove(&parent, root.file_name().unwrap()).is_none());
+        assert!(!root.exists());
+        assert_eq!(std::fs::read(outside.join("kept.txt")).unwrap(), b"kept");
+    }
+
+    /// A file saved after the walk, in a folder deep in it, stays, and the
+    /// folders holding it, which refuse their removal: the rest goes. A
+    /// file put under a listed name stays too.
+    #[test]
+    fn what_comes_after_the_walk_stays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("saved meanwhile");
+        let files = tree(&root);
+        let (parent, tree) = listed(&root, below(&root));
+        let saved = root.join("a/b/c/saved since.txt");
+        std::fs::write(&saved, b"new").unwrap();
+        // Saved as editors save: written beside, renamed over the name.
+        let beside = root.join("z/x/y/.last.swp");
+        std::fs::write(&beside, b"edited").unwrap();
+        std::fs::rename(&beside, &files[5]).unwrap();
+        let error = tree
+            .remove(&parent, root.file_name().unwrap())
+            .expect("not all removed");
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::DirectoryNotEmpty,
+            "{error}"
+        );
+        assert_eq!(std::fs::read(&saved).unwrap(), b"new");
+        assert_eq!(std::fs::read(&files[5]).unwrap(), b"edited");
+        let mut left: Vec<_> = walkdir(&root);
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "a",
+                "a/b",
+                "a/b/c",
+                "a/b/c/saved since.txt",
+                "z",
+                "z/x",
+                "z/x/y",
+                "z/x/y/last"
+            ]
+        );
+    }
+
+    /// Every path below `root`, from it.
+    fn walkdir(root: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(folder) = stack.pop() {
+            for entry in std::fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                found.push(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+                if path.symlink_metadata().unwrap().is_dir() {
+                    stack.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    /// A file marked read-only goes as `remove_dir_all` takes it (Windows
+    /// refuses to remove one unmarked first), and a folder so marked.
+    #[test]
+    fn what_is_read_only_is_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("read-only");
+        tree(&root);
+        let file = root.join("a/b/deep  file");
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions).unwrap();
+        #[cfg(windows)]
+        {
+            let folder = root.join("a/nothing in it");
+            let mut permissions = std::fs::metadata(&folder).unwrap().permissions();
+            permissions.set_readonly(true);
+            std::fs::set_permissions(&folder, permissions).unwrap();
+        }
+        let (parent, tree) = listed(&root, below(&root));
+        assert!(tree.remove(&parent, root.file_name().unwrap()).is_none());
+        assert!(!root.exists());
+    }
+
+    /// A file or a link in the folder's place is no folder to walk.
+    #[test]
+    fn a_file_in_its_place_is_no_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("now a file");
+        std::fs::write(&root, b"").unwrap();
+        let parent = Dir::open(tmp.path()).unwrap();
+        assert!(matches!(
+            Tree::walk(&parent, &root, root.file_name().unwrap(), &never).unwrap(),
+            Walked::NoFolder
+        ));
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("now a link");
+            std::fs::create_dir(tmp.path().join("a folder")).unwrap();
+            std::os::unix::fs::symlink(tmp.path().join("a folder"), &link).unwrap();
+            assert!(matches!(
+                Tree::walk(&parent, &link, link.file_name().unwrap(), &never).unwrap(),
+                Walked::NoFolder
+            ));
+        }
+    }
+
+    /// What is a mount point is not walked as its plan is seen, and its
+    /// deletion is refused as it applies, as an unreviewed one's is
+    /// (`/proc`, this machine's own).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_point_is_not_walked_and_its_deletion_refused() {
+        use crate::op::{Delete, EntryRef, Plan, StepContext};
+        let mut plan = Plan::new(crate::words::Words::as_written("delete /proc"));
+        plan.push(Delete {
+            entry: EntryRef::from_path("/proc").unwrap(),
+        });
+        let plan = crate::op::seen::see(plan, &crate::cancel::CancelToken::new());
+        let seen = plan.steps[0].seen().expect("seen");
+        assert_eq!(seen.below(), Some(&Below::UNWALKED));
+        let error = plan.steps[0]
+            .apply(&StepContext::detached())
+            .expect_err("refused");
+        assert!(format!("{error:#}").contains("eject"), "{error:#}");
+    }
+
+    /// Asked to stop, a walk stops.
+    #[test]
+    fn a_walk_stops_when_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("stopped");
+        tree(&root);
+        let parent = Dir::open(tmp.path()).unwrap();
+        assert!(Below::of(&parent, &root, root.file_name().unwrap(), &|| true).is_none());
+        assert!(matches!(
+            Tree::walk(&parent, &root, root.file_name().unwrap(), &|| true).unwrap(),
+            Walked::Stopped(super::Stopped::Asked)
+        ));
+    }
+}
