@@ -1,5 +1,121 @@
 # Changes
 
+## 0.9.1 (2026-12-05)
+
+Skwir 0.9.1 makes the index of contents answer at once after a pause,
+reads large text files to their end, and keeps the indexes of folders
+you stopped indexing off your disk.
+
+[Installation instructions](README.md#installing)
+
+- **The first search by content after a pause answers at once**: it reads
+  only the parts of the index it needs (5 ms rather than 250 ms on 2 GB
+  of text, with a fifth of the memory).
+- **Large text files are searched to their end**: logs and other text up
+  to the index's Largest file read (128 MB at most) are indexed as they
+  are read, never held whole, and `content:` finds a word past their
+  first 8 MB. A file the index could not read is searched when you look.
+- **Indexes of folders you no longer index are removed** at the next
+  run, with what was read in them; a drive keeps its index until you
+  forget it, plugged in or not.
+- **An agent's or a script's plan that deletes a folder for good** leaves
+  it alone when a file was saved in it after you reviewed the plan, and
+  says so.
+- **Deleting for good never reaches into a drive** mounted below the
+  folder, even when the folder is reached through a link.
+- **Programs opened from Skwir get your session's graphics drivers**:
+  files, links and the terminal no longer pass on Skwir's own Vulkan
+  driver filter, which could leave a game or a 3D program without one.
+- **The terminal panel says when its shell is not installed**, and
+  starts your login shell where `$SHELL` is not set.
+
+**Changed from 0.9.0**: the index of contents is built again once after
+the update, in the background (its format changed); indexing walks each
+indexed folder at least once a day, and again after Skwir or a reader of
+files is updated. `content:` reads text files up to 128 MB, not 8 MB: a
+search through a folder of large logs takes longer and finds more.
+
+**Windows and macOS builds to try** come with this release too, made on
+Linux and never run there: please [try them and tell us what
+happens](docs/HELP-WANTED.md).
+
+### All changes
+
+- **The index of contents in a new layout**
+  ([ADR-090](docs/adr/090-content-is-answered-by-a-trigram-index.md)):
+  each part of the index keeps its lists in blocks, each checked against
+  its own hash, so a search reads a small summary, then only the lists
+  it needs; the lists it read are kept for the next searches, 16 MB at
+  most. On 2 GB of text, the first search after the index is opened, or
+  let go of after three minutes unused, takes 5 to 7 ms rather than 250
+  ms, and about 50 MB rather than 240 (36 ms with nothing in the disk's
+  cache). The index is built again once after this update, in the
+  background. Its parts are merged one file open at a time; a merge
+  that cannot be made (no room, too many files open, a file gone) keeps
+  the index for the next run, which an index found damaged, by a run or
+  by a search, is built again at.
+- **Large text files**
+  ([ADR-089](docs/adr/089-derived-indexes-are-harvested-in-skwir-s-own-run.md)):
+  a text file past about 700 KB is read for the index as a stream, to
+  its end, up to Largest file read, never held whole (100 MB in 0.19 s
+  and 2.4 MB of memory); one of 2 to 8 MB was indexed by its first 2 MB
+  alone, so a word past them was missed in an indexed folder. `content:`
+  reads text files to 128 MB (8 MB before), a line of 16 MB at most, and
+  stops within a file as soon as the search is cancelled. In an indexed
+  folder, the files the index could not read are searched too, several
+  at once, as the walk would; those the search cannot read either
+  (larger than 128 MB, not readable, a line too long, a document its
+  reader could not read: an encrypted or damaged PDF) are counted in the
+  footer's "N files not read" again.
+- **Indexes of folders no longer indexed** are removed at the next run,
+  with the record of what was read in them, and so are those 0.9.0 left
+  behind; a folder indexed on its own, then inside a folder chosen since,
+  loses its own. A drive's index stays while skwird keeps the drive,
+  plugged in or not, and goes once skwird keeps it no more; a copy made
+  when the drive was seen as another device goes once skwird answers
+  while the drive is mounted; a drive also among the indexed folders
+  keeps its index when skwird forgets it.
+- **Indexing walks each indexed folder at least once a day**, rather than
+  trusting skwird's journal alone, and again after Skwir, an index or a
+  reader of files is updated; a reader's new version reads every file
+  again.
+- **A plan reviewed before it applies that deletes a folder for good**
+  ([ADR-095](docs/adr/095-suggestions-and-organizing-end-in-reviewed-plans.md),
+  amended): an agent's or a script's. When the plan is proposed, Skwir
+  notes what the folder holds; at Apply, a folder in which anything was
+  saved, changed or removed since is left out, nothing of it deleted, and
+  said so; otherwise exactly what was noted is deleted, so a file saved
+  while the folder is being deleted stays, with the folders holding it.
+  Each such step is held to what was seen until its removal begins,
+  unless an earlier step of the plan acted inside the folder, and a
+  Retry, or a plan going on by itself, holds the steps it never reached
+  to what was seen too. A folder that is a drive, or holds one, is never
+  entered (a btrfs subvolume is no drive); on Windows each file is
+  deleted through its own handle. A Retry of a deletion that began
+  removes only what its first run listed, and a retried file deletion
+  that removed nothing is compared again. On 100,000 files the deletion
+  takes about 12 % longer (1.9-2.2 s against 1.7-2.0 s).
+- **Deleting a folder for good**, your own as a plan's, no longer reaches
+  into a drive or a server mounted below it when the folder is reached
+  through a link (`~/m` leading to `/mnt`, or `/tmp` on a Mac, which the
+  system lists as `/private/tmp`), and refuses a folder that is itself a
+  mount: the mount table is asked about the folder's real path.
+- **Programs opened from Skwir**
+  ([ADR-002](docs/adr/002-ui-budgets-revisited.md), amended): files, web
+  and mail links and map locations open through the desktop's opener
+  (xdg-open, `gio open`, KDE's, a Mac's `open`), started as every
+  program Skwir starts, without the Vulkan driver filter Skwir sets for
+  itself, which could leave a game or a 3D program opened from Skwir
+  without the driver of its card. Skwir sets it before anything else
+  starts.
+- **The terminal panel** says when its shell is not installed, instead
+  of opening and closing at once; a shell chosen in Settings starts
+  where it was found (a Mac's Homebrew too), and with none, your own
+  shell starts, as before 0.9.0.
+- **Translations**: the release's three new messages drafted in French,
+  Italian, Simplified Chinese and Portuguese.
+- **Dependencies**: compatible updates, Wasmtime 48.0.11 among them.
+
 ## 0.9.0 (2026-12-04)
 
 Skwir 0.9.0 finds words inside your documents, at once from an index of

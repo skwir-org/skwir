@@ -32,10 +32,12 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 6. **Agent-ready:** commands are data, plans before apply, stable
    identity (ADR-049), metadata with provenance.
 
-## Current status (2026-12-04)
+## Current status (2026-12-05)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.9.0, released 2026-12-04 on GitHub, the AUR, Homebrew's tap
+  version 0.9.1, made ready 2026-12-05 after three review rounds (its
+  publishing by the user; STATUS-LOG, 2026-12-05: the user's calls built,
+  and the review before 0.9.1); 0.9.0 released 2026-12-04 on GitHub, the AUR, Homebrew's tap
   and the repositories, after three review rounds, its bench left out of
   the release's checks at the user's word (STATUS-LOG, 2026-12-04: 0.9.0
   released); 0.8.0 2026-11-30, the first with the Linux packages split by

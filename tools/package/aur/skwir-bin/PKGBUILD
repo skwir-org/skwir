@@ -22,7 +22,7 @@ pkgname=(
   skwir-wasm-bin skwir-poppler-bin skwir-mupdf-bin skwir-bin
   skwir-full-bin
 )
-pkgver=0.9.0
+pkgver=0.9.1
 pkgrel=1
 pkgdesc='An augmented file manager, for humans and agents (the release build)'
 arch=('x86_64')
