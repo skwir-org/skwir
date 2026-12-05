@@ -779,15 +779,21 @@ impl Harvest {
             None => {}
         }
         // Every file read again for every index where the indexes are not
-        // those it was read for, or one no longer holds what it was handed.
+        // those it was read for, a provider of what they ask answers in
+        // another version than it did, or one no longer holds what it was
+        // handed.
         let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
         ids.sort_unstable();
-        let anew = record.indexers != ids || indexers.iter().any(|i| !i.holds(root));
+        let providers = providers_of(run.fields, indexers);
+        let anew = record.indexers != ids
+            || answers_otherwise(record.providers.as_deref(), &providers)
+            || indexers.iter().any(|i| !i.holds(root));
         if anew {
             record.files.clear();
             record.checked = None;
             record.indexers = ids;
         }
+        record.providers = Some(providers);
         self.set_status(root, |s| {
             if anew || !s.proof.answers() {
                 *s = record.status_as_of(root);
@@ -1865,6 +1871,36 @@ fn walked_within(walked: Option<SystemTime>, now: SystemTime, every: Duration) -
         .is_some_and(|age| age < every)
 }
 
+/// The providers of the keys `indexers` ask, with their versions, sorted:
+/// what a record says its files were read with.
+fn providers_of(fields: &Fields, indexers: &[Arc<dyn Indexer>]) -> Vec<(String, u32)> {
+    let mut keys: Vec<&'static str> = indexers.iter().flat_map(|i| i.keys()).copied().collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let mut providers: Vec<(String, u32)> = fields
+        .versions_of(&keys)
+        .into_iter()
+        .map(|(id, version)| (id.to_owned(), version))
+        .collect();
+    providers.sort_unstable();
+    providers
+}
+
+/// Whether a provider of `now` answers in another version than the one a
+/// record's files were read with (`before`): every file is read again, as
+/// what it answered then is not what it answers now. A record that does not
+/// say (of a layout before) answered otherwise. A provider come or gone
+/// changes no answer of the others: the fingerprint makes the run walk, and
+/// the walk reads what is wanted anew and lets go of what is no more.
+fn answers_otherwise(before: Option<&[(String, u32)]>, now: &[(String, u32)]) -> bool {
+    let Some(before) = before else {
+        return true;
+    };
+    let before: HashMap<&str, u32> = before.iter().map(|(id, v)| (id.as_str(), *v)).collect();
+    now.iter()
+        .any(|(id, version)| before.get(id.as_str()).is_some_and(|was| was != version))
+}
+
 /// Changes a journal may tell for a run to read them in place of a walk:
 /// past them the walk answers sooner.
 const JOURNAL_MAX: usize = 20_000;
@@ -2287,12 +2323,18 @@ struct Record {
     /// When the last whole run that walked the root began: a journal
     /// stands for a walk only within a day of it ([`walked_within`]).
     walked: Option<SystemTime>,
+    /// The providers of what the indexes ask, with their versions, as its
+    /// files were read ([`providers_of`]); `None` in a record of a layout
+    /// before, which is read as answered otherwise ([`answers_otherwise`]).
+    providers: Option<Vec<(String, u32)>>,
 }
 
 /// The record's layout: read back only when it is this one, or one before
-/// ([`MAGIC_FULL`]: no `walked`, so the next run walks; [`MAGIC_MARKED`]:
-/// no `full` either; [`MAGIC_BEFORE`]: no mark either).
-const MAGIC: &[u8; 8] = b"SKWHRV05";
+/// ([`MAGIC_WALKED`]: no `providers`, so every file is read again;
+/// [`MAGIC_FULL`]: no `walked` either, so the next run walks;
+/// [`MAGIC_MARKED`]: no `full` either; [`MAGIC_BEFORE`]: no mark either).
+const MAGIC: &[u8; 8] = b"SKWHRV06";
+const MAGIC_WALKED: &[u8; 8] = b"SKWHRV05";
 const MAGIC_FULL: &[u8; 8] = b"SKWHRV04";
 const MAGIC_MARKED: &[u8; 8] = b"SKWHRV03";
 const MAGIC_BEFORE: &[u8; 8] = b"SKWHRV02";
@@ -2412,6 +2454,17 @@ impl Record {
         }
         out.push(u8::from(self.full));
         put_time(&mut out, self.walked);
+        match &self.providers {
+            Some(providers) => {
+                out.push(1);
+                put_len(&mut out, providers.len());
+                for (id, version) in providers {
+                    put_bytes(&mut out, id.as_bytes());
+                    out.extend_from_slice(&version.to_le_bytes());
+                }
+            }
+            None => out.push(0),
+        }
         put_len(&mut out, self.files.len());
         for (rel, kept) in &self.files {
             put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
@@ -2423,8 +2476,8 @@ impl Record {
     }
 
     fn decode(bytes: &[u8]) -> Option<Record> {
-        // The layout's number: 2 to 5 (`MAGIC_BEFORE` to `MAGIC`).
-        let (bytes, layout) = [MAGIC_BEFORE, MAGIC_MARKED, MAGIC_FULL, MAGIC]
+        // The layout's number: 2 to 6 (`MAGIC_BEFORE` to `MAGIC`).
+        let (bytes, layout) = [MAGIC_BEFORE, MAGIC_MARKED, MAGIC_FULL, MAGIC_WALKED, MAGIC]
             .into_iter()
             .zip(2u8..)
             .find_map(|(magic, layout)| Some((bytes.strip_prefix(magic.as_slice())?, layout)))?;
@@ -2464,6 +2517,21 @@ impl Record {
         } else {
             None
         };
+        // Their mark: none before layout 6.
+        let said = if layout >= 6 { at.u8()? } else { 0 };
+        let providers = match said {
+            0 => None,
+            1 => {
+                let mut providers = Vec::new();
+                for _ in 0..at.len()? {
+                    let id = String::from_utf8(at.bytes()?.to_vec()).ok()?;
+                    let version = u32::from_le_bytes(at.take(4)?.try_into().ok()?);
+                    providers.push((id, version));
+                }
+                Some(providers)
+            }
+            _ => return None,
+        };
         let mut files = BTreeMap::new();
         for _ in 0..at.len()? {
             let rel = os_path(at.bytes()?);
@@ -2487,6 +2555,7 @@ impl Record {
             scope,
             full,
             walked,
+            providers,
         })
     }
 }
@@ -3913,28 +3982,99 @@ mod tests {
         assert!(Record::decode(&other).is_none());
     }
 
-    /// A record of the layout before (no last walk) is read back, and says
-    /// no walk: the next run walks.
+    /// A record says when its root was last walked and what its files were
+    /// read with; one of a layout before says neither: the next run walks,
+    /// and reads every file again.
     #[test]
-    fn a_record_says_when_its_root_was_last_walked_and_one_before_says_never() {
+    fn a_record_says_when_its_root_was_last_walked_and_what_read_its_files() {
         let mut record = Record {
             walked: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
             full: true,
+            providers: Some(vec![("bytes".into(), 3), ("pages".into(), 1)]),
             ..Record::default()
         };
         record.indexers.push("kept".into());
+        let back = Record::decode(&record.encode()).unwrap();
+        assert_eq!(back.walked, record.walked);
+        assert_eq!(back.providers, record.providers);
+        // As the layouts before wrote it, at the end of a record of no
+        // file: no providers (their mark, before the count of files), then
+        // no time either.
+        record.providers = None;
         let bytes = record.encode();
-        assert_eq!(Record::decode(&bytes).unwrap().walked, record.walked);
-        // The same, as the layout before wrote it: without the time, which
-        // comes before the count of files.
-        let at = bytes.len() - 16;
-        let mut before = [MAGIC_FULL.as_slice(), &bytes[8..at], &bytes[at + 8..]].concat();
-        let back = Record::decode(&before).unwrap();
+        let end = bytes.len() - 8;
+        let walked = [MAGIC_WALKED.as_slice(), &bytes[8..end - 1], &bytes[end..]].concat();
+        let back = Record::decode(&walked).unwrap();
+        assert_eq!(back.walked, record.walked);
+        assert_eq!(back.providers, None);
+        let mut full = [MAGIC_FULL.as_slice(), &bytes[8..end - 9], &bytes[end..]].concat();
+        let back = Record::decode(&full).unwrap();
         assert_eq!(back.walked, None);
         assert!(back.full);
         assert_eq!(back.indexers, ["kept"]);
-        before[7] = b'6';
-        assert!(Record::decode(&before).is_none());
+        full[7] = b'7';
+        assert!(Record::decode(&full).is_none());
+    }
+
+    /// A provider that answers nothing, of `keys`, whose version can move.
+    struct Silent(
+        &'static [&'static str],
+        &'static str,
+        Arc<std::sync::atomic::AtomicU32>,
+    );
+    impl FieldProvider for Silent {
+        fn id(&self) -> &'static str {
+            self.1
+        }
+        fn version(&self) -> u32 {
+            self.2.load(Ordering::SeqCst)
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            self.0
+        }
+        fn accepts(&self, _: &str, _: &OsStr) -> bool {
+            false
+        }
+        fn read(&self, _: &str, _: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            Ok(None)
+        }
+    }
+
+    /// A provider of what the indexes ask answering in another version:
+    /// every file is handed to them again, as it answers now; one of what
+    /// they do not ask, or nothing moved, hands nothing.
+    #[test]
+    fn a_provider_answering_in_another_version_has_every_file_read_again() {
+        let f = fixture();
+        let text = Arc::new(std::sync::atomic::AtomicU32::new(1));
+        let other = Arc::new(std::sync::atomic::AtomicU32::new(1));
+        f.fields.register(
+            "text",
+            Arc::new(Silent(&[keys::TEXT], "silent", Arc::clone(&text))),
+        );
+        f.fields.register(
+            "other",
+            Arc::new(Silent(&["test.other"], "elsewhere", Arc::clone(&other))),
+        );
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock().len(), 2);
+        let batches = kept.batches.load(Ordering::SeqCst);
+        run(&f, &h, &Always);
+        other.store(2, Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(kept.batches.load(Ordering::SeqCst), batches);
+        // Its text's provider in another version: every file again.
+        kept.texts.lock().clear();
+        text.store(2, Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock().len(), 2);
+        assert!(matches!(h.status(&f.root).proof, Proof::Checked { .. }));
+        // Then nothing more.
+        let batches = kept.batches.load(Ordering::SeqCst);
+        run(&f, &h, &Always);
+        assert_eq!(kept.batches.load(Ordering::SeqCst), batches);
     }
 
     /// A walk stands for a day by the wall clock; never walked, a clock

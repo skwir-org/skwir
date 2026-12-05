@@ -408,6 +408,17 @@ impl Fields {
             .collect()
     }
 
+    /// [`Fields::versions`] of the providers that answer any of `keys`:
+    /// what a harvest's record says it read its files with.
+    pub fn versions_of(&self, keys: &[&str]) -> Vec<(&'static str, u32)> {
+        self.providers
+            .read()
+            .iter()
+            .filter(|(_, p)| p.keys().iter().any(|key| keys.contains(key)))
+            .map(|(_, p)| (p.id(), p.version()))
+            .collect()
+    }
+
     /// Whether some provider answers `key`.
     pub fn knows(&self, key: &str) -> bool {
         self.providers

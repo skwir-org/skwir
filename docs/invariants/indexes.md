@@ -57,7 +57,13 @@ text field and its readers, the index and fulltext plugins; not yet
 - An index a run's record was not read for (registered since, or one
   that no longer holds what it was handed, `Indexer::holds`) makes the
   run read every file of the root again: the record keeps the indexes
-  its files were handed to.
+  its files were handed to. So does a field provider of what the
+  indexes ask that answers in another version than the record's files
+  were read with (`FieldProvider::version`): the record keeps those
+  providers' versions, and one of a layout before is read as answered
+  otherwise. A provider come or gone changes no other's answer: the
+  fingerprint makes the run walk (below), which reads what is wanted
+  anew and lets go of what is no more.
 
 ## Scope
 
