@@ -1869,6 +1869,9 @@ fn read_one(
     // What an indexer that takes the text whole is handed: its first
     // `TEXT_MAX`, cut at a character's boundary, as `fields::text_of` cuts.
     let mut kept = String::new();
+    // Once a piece was cut (the field's end within it), nothing more: a
+    // later piece's first characters would fit in what is left.
+    let mut kept_all = false;
     let reading = cancel.child();
     let (answers, streamed) = {
         let mut since = 0u64;
@@ -1876,8 +1879,10 @@ fn read_one(
             for (_, sink) in &mut sinks {
                 sink.piece(piece);
             }
-            if whole && kept.len() < TEXT_MAX {
-                kept.push_str(&piece[..piece.floor_char_boundary(TEXT_MAX - kept.len())]);
+            if whole && !kept_all {
+                let end = piece.floor_char_boundary(TEXT_MAX - kept.len());
+                kept.push_str(&piece[..end]);
+                kept_all = end < piece.len();
             }
             since += piece.len() as u64;
             if since >= BATCH_BYTES && ended.is_none() {
@@ -4078,6 +4083,29 @@ mod tests {
         assert_eq!(kept.texts.lock()[&path], whole);
         let made = sinks.handed.lock()[&path].1.clone().unwrap();
         assert_eq!(made.1, 3 * piece.len() as u64);
+    }
+
+    /// Characters of mixed widths across pieces: the field's end falls
+    /// within a "€" of the third piece, and the fourth, which begins with
+    /// an "l" that would fit, adds nothing (R2T-4).
+    #[test]
+    fn what_an_index_taking_text_whole_is_handed_ends_where_the_field_ends() {
+        let piece = format!("l{}", "€".repeat(1 << 18));
+        let f = streaming(Streams {
+            piece: piece.clone(),
+            times: 4,
+            handed: Arc::default(),
+            tell: None,
+        });
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        let sinks = Arc::new(Sinks::default());
+        h.register("other", Arc::clone(&sinks) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        let whole = crate::fields::text_of([piece.repeat(4)]).unwrap();
+        let kept = kept.texts.lock()[&f.root.join("streamed.txt")].clone();
+        assert_eq!(kept.len(), (2 << 20) - 2);
+        assert_eq!(kept, whole.as_str().unwrap());
     }
 
     /// Ends the run once told to (a window took the harvest over).
