@@ -724,10 +724,11 @@ impl Server {
     }
 }
 
-/// Start `program` with `args`, from `folder`, its environment this
-/// process's with `set` over it: with no console window, in a process
-/// group of its own, and none of this process's handles. Windows gives a
-/// child every inheritable handle its parent holds where asked to inherit
+/// Start `program` with `args`, from `folder`, its environment `vars`,
+/// sorted by name as Windows keeps a block (`crate::environment`): with
+/// no console window, in a process group of its own, and none of this
+/// process's handles. Windows gives a child every inheritable handle its
+/// parent holds where asked to inherit
 /// any, as std's `Command` asks: the engine, which outlives its client,
 /// would keep open what the client was given (the pipe a launcher reads
 /// the client's output from, to its end). So nothing is inherited, and
@@ -738,7 +739,7 @@ pub(crate) fn start_detached(
     program: &std::path::Path,
     args: &[&str],
     folder: &std::path::Path,
-    set: &[(&str, &OsStr)],
+    vars: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> std::io::Result<()> {
     use windows_sys::Win32::System::Threading::{
         CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
@@ -758,15 +759,8 @@ pub(crate) fn start_detached(
         line.extend(quoted(OsStr::new(arg)));
     }
     line.push(0);
-    // This process's environment, `set` over it, sorted by name as
-    // Windows keeps a block.
-    let mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os()
-        .filter(|(k, _)| !set.iter().any(|(s, _)| k.eq_ignore_ascii_case(s)))
-        .chain(set.iter().map(|(k, v)| ((*k).into(), (*v).to_owned())))
-        .collect();
-    vars.sort_by_key(|(k, _)| k.to_string_lossy().to_uppercase());
     let mut block: Vec<u16> = Vec::new();
-    for (k, v) in &vars {
+    for (k, v) in vars {
         block.extend(k.encode_wide());
         block.push(u16::from(b'='));
         block.extend(v.encode_wide());

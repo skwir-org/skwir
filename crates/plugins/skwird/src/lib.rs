@@ -301,6 +301,12 @@ pub(crate) fn find(engines: &Engines, start: bool) -> Option<Find> {
     // logs: the XDG folders as Skwir reads them.
     find.runtime = skwir_core::xdg::runtime_dir();
     find.state = skwir_core::xdg::state_home();
+    // An engine it starts gets the environment Skwir was started with, as
+    // every program Skwir starts (ADR-002's driver filter is Skwir's own).
+    find.leave_out = skwir_platform::process::own_variables()
+        .iter()
+        .map(Into::into)
+        .collect();
     match engines {
         // Where the Plugins page finds it (`requirements`): on `PATH`, with
         // Homebrew's folders, which a Mac's application's `PATH` lacks and

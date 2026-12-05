@@ -110,6 +110,17 @@ pub struct Find {
     /// engine started logs, and keeps what clients registered. On
     /// Windows, where an engine started logs alone.
     pub state: Option<PathBuf>,
+    /// Variables of the client's environment that an engine it starts is
+    /// not given: none by default, the client's whole environment given.
+    /// A client that sets a variable for itself alone names it here, as
+    /// skwir names its GPU driver filter (`VK_LOADER_DRIVERS_DISABLE`):
+    /// the engine outlives the client, and is no part of it. Named as the
+    /// system compares names: on Windows, whatever their case. What the
+    /// client names for the engine is given all the same (`runtime`,
+    /// `state`; on Windows, the pipe and the log); a variable the engine
+    /// reads, left out where the client names nothing in its place
+    /// (`XDG_RUNTIME_DIR` with no `runtime`), is left out of what it reads.
+    pub leave_out: Vec<OsString>,
 }
 
 impl Find {
@@ -124,6 +135,7 @@ impl Find {
             silence: None,
             runtime: None,
             state: None,
+            leave_out: Vec::new(),
         }
     }
 
@@ -1007,8 +1019,9 @@ fn log_in(state: Option<PathBuf>) -> Option<std::fs::File> {
 /// own, so that a signal to the client's terminal does not reach it; its
 /// output to its log, never the client's; at `/`, so that it holds no
 /// folder of the client's busy (a mount, a removable volume); with the
-/// folders `find` names. A thread of the client's waits on it, so that
-/// it is no zombie of the client's once it ends.
+/// client's environment but what `find` leaves out, and the folders it
+/// names. A thread of the client's waits on it, so that it is no zombie
+/// of the client's once it ends.
 #[cfg(unix)]
 fn start(program: &Path, find: &Find) -> Result<(), Error> {
     use std::os::unix::process::CommandExt;
@@ -1025,6 +1038,10 @@ fn start(program: &Path, find: &Find) -> Result<(), Error> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .process_group(0);
+    // Left out first: a folder the client names is given all the same.
+    for name in &find.leave_out {
+        command.env_remove(name);
+    }
     if let Some(runtime) = &find.runtime {
         command.env("XDG_RUNTIME_DIR", runtime);
     }
@@ -1053,9 +1070,10 @@ fn start(program: &Path, find: &Find) -> Result<(), Error> {
 /// so that a console's interrupt does not reach it; none of the client's
 /// handles ([`pipe::start_detached`]); its output to its log
 /// (`SKWIRD_LOG`), never the client's; in the system's folder, so that it
-/// holds no folder of the client's busy; serving the pipe `find` names,
-/// if it names one. Windows keeps no zombie: the engine's handle is let
-/// go of.
+/// holds no folder of the client's busy; with the client's environment
+/// but what `find` leaves out ([`environment`]); serving the pipe `find`
+/// names, if it names one. Windows keeps no zombie: the engine's handle
+/// is let go of.
 #[cfg(windows)]
 fn start(program: &Path, find: &Find) -> Result<(), Error> {
     let log = find
@@ -1075,8 +1093,33 @@ fn start(program: &Path, find: &Find) -> Result<(), Error> {
     }
     let program = program_on(&program_path(program)?, std::env::var_os("PATH"))
         .ok_or_else(|| Error::NoEngine("cannot start it: not found on the PATH".into()))?;
-    pipe::start_detached(&program, &["serve"], &folder, &set)
+    let vars = environment(std::env::vars_os(), &set, &find.leave_out);
+    pipe::start_detached(&program, &["serve"], &folder, &vars)
         .map_err(|e| Error::NoEngine(format!("cannot start it: {e}")))
+}
+
+/// The environment an engine started is given on Windows: `own`, the
+/// client's, without what `leave_out` names, and `set` over it; sorted by
+/// name, as Windows keeps a block. Names compared as Windows compares
+/// them, whatever their case: what is set is given once, and given though
+/// it is left out.
+#[cfg(any(windows, test))]
+fn environment(
+    own: impl IntoIterator<Item = (OsString, OsString)>,
+    set: &[(&str, &std::ffi::OsStr)],
+    leave_out: &[OsString],
+) -> Vec<(OsString, OsString)> {
+    let replaced = |name: &std::ffi::OsStr| {
+        set.iter().any(|(s, _)| name.eq_ignore_ascii_case(s))
+            || leave_out.iter().any(|l| name.eq_ignore_ascii_case(l))
+    };
+    let mut vars: Vec<(OsString, OsString)> = own
+        .into_iter()
+        .filter(|(name, _)| !replaced(name))
+        .chain(set.iter().map(|(k, v)| ((*k).into(), (*v).to_owned())))
+        .collect();
+    vars.sort_by_key(|(name, _)| name.to_string_lossy().to_uppercase());
+    vars
 }
 
 /// The file `program` names, as Windows would start it, without an
@@ -1143,7 +1186,39 @@ mod tests {
     use std::ffi::OsString;
     use std::path::{Component, Path, PathBuf};
 
-    use super::{Scratch, absolute, program_on};
+    use super::{Scratch, absolute, environment, program_on};
+
+    /// On Windows, an engine started is given the client's environment
+    /// but what the client leaves out, named in any case, as Windows
+    /// compares names; what the client sets for it is given once, left out
+    /// or not, and the rest as it was.
+    #[test]
+    fn what_a_client_leaves_out_is_not_given_on_windows() {
+        let own = [
+            ("Path", r"C:\bin"),
+            ("A_FILTER", "the client's alone"),
+            ("skwird_pipe", r"\\.\pipe\the client's"),
+            ("SKWIRD_LOG", "kept"),
+            ("Another", "kept"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let pipe = OsString::from(r"\\.\pipe\a test");
+        let set = [("SKWIRD_PIPE", pipe.as_os_str())];
+        let leave_out = ["a_filter", "SKWIRD_PIPE", "NOT_SET"].map(OsString::from);
+        let given: Vec<(String, String)> = environment(own, &set, &leave_out)
+            .into_iter()
+            .map(|(k, v)| (k.into_string().unwrap(), v.into_string().unwrap()))
+            .collect();
+        let expected = [
+            ("Another", "kept"),
+            ("Path", r"C:\bin"),
+            ("SKWIRD_LOG", "kept"),
+            ("SKWIRD_PIPE", r"\\.\pipe\a test"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()));
+        assert_eq!(given, expected);
+        assert_eq!(environment(Vec::new(), &[], &leave_out), []);
+    }
 
     /// The program a client starts on Windows is found as Windows would
     /// start it, an `.exe` where it has no extension, in the absolute

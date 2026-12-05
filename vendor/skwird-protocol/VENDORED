@@ -1,5 +1,5 @@
 A copy of skwird's skwird-protocol, made by skwird's tools/vendor-client from
-74dd597aaba4a612bd0b3b7bbee204e27c6a4e09.
+8bcefbd3c08a3cdcf7551b65c9eedc48752e1321.
 
 Do not change it here: change skwird, and copy it again. It depends on
 serde and serde_json (and the client on the protocol's copy beside it,
