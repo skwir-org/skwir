@@ -583,6 +583,9 @@ open_not_geo = non è una posizione sulla mappa
 open_not_web_or_mail = da qui si aprono solo collegamenti web e di posta
 
 # draft
+open_opener_failed = { $opener }: { $ending }
+
+# draft
 open_path_failed = apertura di { $path }: { $error }
 
 # draft

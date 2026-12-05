@@ -628,6 +628,9 @@ op_mount_point = { $name } é onde uma unidade ou um remoto é montado: ejete em
 op_move_original_changed = { $name } ficou onde estava, mudado desde que foi movido: Desfazer deixa-o a ele e à sua cópia
 
 # draft
+op_moved_while_deleted = foi movido ou mudou de nome enquanto era eliminado
+
+# draft
 op_moves_nothing = este dispositivo (uma câmara) não move ficheiros entre as suas pastas: só cópias podem ser feitas lá
 
 # draft
@@ -728,6 +731,9 @@ op_too_large_fat = uma unidade formatada em FAT não guarda um ficheiro de { $si
 
 # draft
 op_too_large_for_fat = { $name } é demasiado grande para { $folder }: uma unidade formatada em FAT não guarda um ficheiro de { $size } ou mais
+
+# draft
+op_too_many_entries = contém demasiados itens para ser listado
 
 # draft
 op_trash_copy_not_removed = a cópia de { $name } no Lixo não pôde ser toda removida

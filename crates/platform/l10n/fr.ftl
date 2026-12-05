@@ -584,6 +584,9 @@ open_not_geo = ce n’est pas une position géographique
 open_not_web_or_mail = seuls les liens web et de courriel s’ouvrent d’ici
 
 # draft
+open_opener_failed = { $opener } : { $ending }
+
+# draft
 open_path_failed = ouvrir { $path } : { $error }
 
 # draft

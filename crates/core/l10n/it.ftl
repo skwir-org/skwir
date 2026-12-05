@@ -1891,6 +1891,9 @@ op_moved_into_itself = una cartella non può essere spostata in se stessa
 op_moved_stays = ciò che è stato spostato rimane dov’era
 
 # draft
+op_moved_while_deleted = è stato spostato o rinominato mentre veniva eliminato
+
+# draft
 op_moves_nothing = questo dispositivo (una fotocamera) non può spostare file tra le sue cartelle: lì si possono solo fare copie
 
 # draft
@@ -2096,6 +2099,9 @@ op_too_large_fat = un’unità formattata in FAT non conserva file di { $size } 
 
 # draft
 op_too_large_for_fat = { $name } è troppo grande per { $folder }: un’unità formattata in FAT non conserva file di { $size } o più
+
+# draft
+op_too_many_entries = contiene troppi elementi per essere elencato
 
 # draft
 op_trash_copy_left = una sua copia rimane in { $path } ({ $why })

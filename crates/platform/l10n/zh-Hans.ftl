@@ -577,6 +577,9 @@ open_not_geo = 不是地图位置
 open_not_web_or_mail = 此处只能打开网页链接和邮件链接
 
 # draft
+open_opener_failed = { $opener }：{ $ending }
+
+# draft
 open_path_failed = 无法打开 { $path }：{ $error }
 
 # draft

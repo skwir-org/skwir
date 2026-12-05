@@ -1861,6 +1861,9 @@ op_moved_into_itself = 文件夹不能移动到其自身中
 op_moved_stays = 已移动的内容仍留在原处
 
 # draft
+op_moved_while_deleted = 删除过程中它被移动或重命名了
+
+# draft
 op_moves_nothing = 此设备（相机）无法在其文件夹之间移动文件：只能在其中创建副本
 
 # draft
@@ -2063,6 +2066,9 @@ op_too_large_fat = 格式化为 FAT 的驱动器无法保存 { $size } 或更大
 
 # draft
 op_too_large_for_fat = { $name }对{ $folder }而言过大：格式化为 FAT 的驱动器无法保存 { $size } 或更大的文件
+
+# draft
+op_too_many_entries = 其中的条目过多，无法列出
 
 # draft
 op_trash_copy_left = 它的一个副本留在了{ $path }中（{ $why }）

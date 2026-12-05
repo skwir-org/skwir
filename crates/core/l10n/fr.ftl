@@ -1909,6 +1909,9 @@ op_moved_into_itself = un dossier ne peut pas être déplacé dans lui-même
 op_moved_stays = ce qui a été déplacé reste où il était
 
 # draft
+op_moved_while_deleted = il a été déplacé ou renommé pendant sa suppression
+
+# draft
 op_moves_nothing = cet appareil (un appareil photo) ne peut pas déplacer de fichiers entre ses dossiers : seules des copies peuvent y être faites
 
 # draft
@@ -2114,6 +2117,9 @@ op_too_large_fat = un disque formaté en FAT ne garde aucun fichier de { $size }
 
 # draft
 op_too_large_for_fat = { $name } est trop gros pour { $folder } : un disque formaté en FAT ne garde aucun fichier de { $size } ou plus
+
+# draft
+op_too_many_entries = il contient trop d’éléments pour être listé
 
 # draft
 op_trash_copy_left = une copie en reste dans { $path } ({ $why })
