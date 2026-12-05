@@ -110,26 +110,25 @@ text field and its readers, the index and fulltext plugins; not yet
   scope (a former root now below a root too, as only a root has an
   index of its own), or in scope with a key that can be computed and
   differs. Never one whose root cannot be stat-ed while in scope (a
-  folder on a drive unplugged). A drive's goes on what its owner says,
-  never on what it does not (it asks only the drives mounted, and its
-  answer may lag the mounts): where its owner's latest answer in this
-  Skwir (every drive it keeps, mounted or not), given after the folder
-  or record last changed, keeps it no more (no answer here, as in
-  `skwir index` before skwird's: kept; an answer older than the folder,
-  which another Skwir may have made since: kept until this one learns
-  it, the answer's time by the cache's own clock, taken as it is asked);
-  where its owner asks it now under another key it can be stat-ed by
-  (an old copy, under an old device number), or below a root of the run
-  (read as that root's), both only where it is mounted there now and no
-  mount was made or let go of since its owner was asked (an owner's list
-  stays as it was while its engine is not asked: a drive unmounted,
-  another at its letter). A drive forgotten during a run is not read
-  after (its turn skipped, each batch checked), its index let go of
-  writing nothing more (no merge makes its folder again). At once when skwird
-  forgets it (`Harvest::forget_asked`: withdrawn from what is asked
-  first, every folder and record of it under any key, a root the
-  settings name excepted, and no run makes it again before the next
-  begins). One with no identity goes by that word alone.
+  folder on a drive unplugged). A drive's (asked by skwird, ADR-092, 1)
+  is keyed by its identity (`harvest::volume_key`, the identity hashed,
+  never stat-ed): one index and one record wherever and as whatever
+  device it is mounted, two drives taking turns at one mount point two.
+  One keyed otherwise (by a device number, before; or with no identity)
+  is an old copy, let go of. One keyed so goes once its owner keeps it
+  no more: skwird hands every drive it keeps, mounted or not, joined to
+  those every Skwir of the user remembers kept (its state file), and
+  before skwird answers in this Skwir those remembered stand alone;
+  nothing handed (its plugin off), nothing goes. A drive is read only
+  while skwird says it is indexed and mounted, never away, let go of
+  before an eject, or a twin. A drive the settings also name is the
+  settings' root, keyed by its folder. A drive forgotten during a run is
+  not read after (its turn skipped, each batch checked), its index let
+  go of writing nothing more (no merge makes its folder again). At once
+  when skwird forgets it (`Harvest::forget_asked`: withdrawn from what
+  is asked first, every folder and record of it under any key, a root
+  the settings name excepted, and no run makes it again before the next
+  begins).
   One that says nothing (made by 0.9.0) goes where its root is not in
   scope and its index is of a layout before or empty, built again from
   every file anyway (an away drive's included, rebuilt when plugged in
@@ -280,7 +279,8 @@ text field and its readers, the index and fulltext plugins; not yet
   an approximate index only past a million vectors in a root, by
   measurement.
 - A root is keyed by its folder's kept identity (`FileId::kept_as`), so a
-  root moved keeps its index.
+  root moved keeps its index; a drive skwird keeps by its own identity
+  (`harvest::volume_key`), so it keeps one index wherever it is mounted.
 
 ## Tests
 

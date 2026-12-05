@@ -102,13 +102,25 @@ struct Indexes {
     /// until the next begins, where one reading it meanwhile would make it
     /// again, saying it is the drive's.
     forgotten: Mutex<std::collections::HashSet<PathBuf>>,
+    /// The harvest, whose keys name the folders (`Harvest::key_of`: a
+    /// drive's by its identity).
+    harvest: Mutex<std::sync::Weak<Harvest>>,
 }
 
 impl Indexes {
-    /// The folder of `root`'s index.
+    /// The folder of `root`'s index, named by its key: the harvest's
+    /// (`Harvest::key_of`: a drive's by its identity, wherever it is
+    /// mounted), else the last run's scope's, else the folder's own.
     fn folder_of(&self, root: &Path) -> Option<PathBuf> {
         let folder = self.folder.lock().clone()?;
-        Some(folder.join(skwir_core::harvest::root_key(root)?))
+        let harvest = self.harvest.lock().upgrade();
+        let scope = self.scope.lock().clone();
+        let key = match (harvest, scope) {
+            (Some(harvest), _) => harvest.key_of(root),
+            (None, Some(scope)) => scope.key_of(root),
+            (None, None) => skwir_core::harvest::root_key(root),
+        };
+        Some(folder.join(key?))
     }
 
     fn is_on(&self) -> bool {
@@ -169,7 +181,9 @@ impl Indexes {
         if self.forgotten.lock().contains(root) {
             return None;
         }
-        if let Some(scope) = self.scope.lock().clone().filter(|scope| scope.names(root))
+        // Taken alone: `folder_of` locks the scope again.
+        let scope = self.scope.lock().clone();
+        if let Some(scope) = scope.filter(|scope| scope.names(root))
             && self.opened(root).is_none()
         {
             let folder = self.folder_of(root)?;
@@ -249,10 +263,8 @@ impl Indexes {
                 continue;
             }
             let kept = KeptFor::read(&path);
-            // When it last changed: a drive's goes by an answer given after.
-            let changed = entry.metadata().and_then(|m| m.modified()).ok();
             let goes = match &kept {
-                Some(kept) => scope.lets_go(&name, Some(kept), changed),
+                Some(kept) => scope.lets_go(&name, Some(kept)),
                 None => !scope.is_live(&name) && !self.is_open(&path) && stale(&path),
             };
             if !goes {
@@ -703,6 +715,7 @@ impl Plugin for FulltextPlugin {
 
     fn register(&self, app: &App) {
         *self.indexes.folder.lock() = Some(app.cache.namespace(ID).folder("roots"));
+        *self.indexes.harvest.lock() = Arc::downgrade(&app.harvest);
         *self.indexes.lifetime.lock() = app.lifetime().child();
         self.indexes.on.store(true, Ordering::Release);
         app.settings.declare(
@@ -1603,8 +1616,10 @@ mod tests {
 
     /// A root that cannot be stat-ed now (a folder on a drive unplugged)
     /// keeps its index while it is in scope; out of scope, it goes all the
-    /// same. A drive's stays while it is away and asked by none; asked again
-    /// under another key, its old copy goes.
+    /// same. A drive's, keyed by its identity, stays while it is away, its
+    /// owner saying nothing or keeping it, and goes once its owner keeps it
+    /// no more; a copy of it under another key (a device number, before)
+    /// goes at once.
     #[test]
     fn a_root_that_cannot_be_stat_ed_keeps_its_folder_while_in_scope() {
         let (tmp, indexes, root) = indexes();
@@ -1623,44 +1638,63 @@ mod tests {
         };
         let drives = left_by(
             &indexes,
+            &skwir_core::harvest::volume_key("uuid-stick"),
+            Some(&drive_kept),
+        );
+        let copy = left_by(
+            &indexes,
             "0123456789abcdef0123456789abcdef",
             Some(&drive_kept),
         );
         let folders = left_by(&indexes, "fedcba9876543210fedcba9876543210", Some(&folder));
         let settings_and = |asked| InScope::new(&[root.clone(), on_stick.clone()], asked);
         // Asked while mounted, unplugged since: kept, as a folder on it the
-        // settings name.
+        // settings name; its copy under a device number goes.
         contents.roots(&settings_and(drive(&stick)));
         assert!(drives.is_dir() && folders.is_dir());
-        // Away: its owner names it no more, as it names only those mounted.
+        assert!(!copy.exists());
+        // Away: asked by none, its owner saying nothing or keeping it.
         contents.roots(&settings_and(Vec::new()));
+        contents.roots(&settings_and(Vec::new()).kept_by("skwird", vec!["uuid-stick".into()]));
         assert!(drives.is_dir() && folders.is_dir());
         // The folder on it out of the settings: removed, stat-ed or not.
         contents.roots(&settings(&[&root]));
         assert!(drives.is_dir());
         assert!(!folders.exists());
-        // Plugged in again, asked under another key (another device
-        // number): the old copy goes, on fresh evidence alone: mounted there
-        // now, no mount made or let go of since skwird was asked.
-        std::fs::create_dir_all(&on_stick).unwrap();
-        contents.roots(&settings_and(drive(&stick)));
-        assert!(drives.is_dir(), "no answer here");
-        let mounts = skwir_core::harvest::Mounts::of(vec![(stick.clone(), 7)]);
-        let stamp = skwir_core::harvest::Stamp {
-            at: std::time::SystemTime::now(),
-            mounts: mounts.generation(),
-        };
-        let answered = |mounts| {
-            settings_and(drive(&stick)).with_mounts(mounts).kept_by(
-                "skwird",
-                stamp,
-                vec!["uuid-stick".to_owned()],
-            )
-        };
-        contents.roots(&answered(skwir_core::harvest::Mounts::of(Vec::new())));
-        assert!(drives.is_dir(), "a mount let go of since the answer");
-        contents.roots(&answered(mounts));
+        // Kept no more: gone.
+        contents.roots(&settings(&[&root]).kept_by("skwird", Vec::new()));
         assert!(!drives.exists());
+    }
+
+    /// A drive's index is named by its identity: the same drive at another
+    /// mount point (another device number) finds the one index it has; two
+    /// drives taking turns at one mount point keep two.
+    #[test]
+    fn a_drive_keeps_one_index_by_its_identity_wherever_it_is_mounted() {
+        let (tmp, indexes, _root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        let at = |path: &Path, id: &str| {
+            InScope::new(
+                &[],
+                vec![("skwird".into(), vec![(path.to_path_buf(), id.to_owned())])],
+            )
+            .kept_by("skwird", vec!["uuid-1".into(), "uuid-2".into()])
+        };
+        contents.roots(&at(&first, "uuid-1"));
+        let one = indexed(&indexes, &first);
+        contents.roots(&at(&second, "uuid-1"));
+        assert_eq!(indexes.folder_of(&second), Some(one.clone()));
+        assert_eq!(indexes.of(&second).unwrap().read().len(), 10);
+        indexes.open.lock().clear();
+        contents.roots(&at(&second, "uuid-2"));
+        let two = indexed(&indexes, &second);
+        assert_ne!(one, two);
+        contents.roots(&at(&second, "uuid-2"));
+        assert!(one.is_dir() && two.is_dir());
     }
 
     /// A folder that says its root is one still indexed, now another folder
@@ -1841,12 +1875,10 @@ mod tests {
         assert!(!indexes.kept.lock().contains_key(&gone));
     }
 
-    /// A drive its owner's latest answer here keeps no more goes at the
-    /// next run, unplugged as it is; an answer older than the folder (this
-    /// Skwir's, before another kept and indexed the drive) leaves it, until
-    /// this Skwir learns it (at its next answer).
+    /// A drive its owner keeps no more goes at the next run, unplugged as
+    /// it is; kept, it stays.
     #[test]
-    fn a_drive_its_owner_keeps_no_more_goes_once_this_skwir_learns_it() {
+    fn a_drive_its_owner_keeps_no_more_goes_at_the_next_run() {
         let (tmp, indexes, _root) = indexes();
         let contents = contents(&indexes, tmp.path());
         let stick = tmp.path().join("STICK");
@@ -1854,25 +1886,13 @@ mod tests {
         contents.roots(&InScope::new(&[], drive(&stick)));
         let folder = indexed(&indexes, &stick);
         std::fs::rename(&stick, tmp.path().join("away")).unwrap();
-        let answer = |at, ids: &[&str]| {
-            InScope::new(&[], Vec::new()).kept_by(
-                "skwird",
-                skwir_core::harvest::Stamp { at, mounts: 0 },
-                ids.iter().map(|id| (*id).to_owned()).collect(),
-            )
+        let answer = |ids: &[&str]| {
+            InScope::new(&[], Vec::new())
+                .kept_by("skwird", ids.iter().map(|id| (*id).to_owned()).collect())
         };
-        let later = || std::time::SystemTime::now() + Duration::from_secs(1);
-        // Away, still kept: kept.
-        contents.roots(&answer(later(), &["uuid-stick"]));
+        contents.roots(&answer(&["uuid-stick"]));
         assert!(folder.is_dir());
-        // An answer older than the folder: kept.
-        contents.roots(&answer(
-            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1),
-            &[],
-        ));
-        assert!(folder.is_dir());
-        // This Skwir learns it is kept no more: gone.
-        contents.roots(&answer(later(), &[]));
+        contents.roots(&answer(&[]));
         assert!(!folder.exists());
     }
 

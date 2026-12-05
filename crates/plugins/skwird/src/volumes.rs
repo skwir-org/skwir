@@ -362,9 +362,6 @@ pub(crate) struct Volumes {
     checking: Mutex<Checking>,
     /// The tickets of skwird's asks, one taken just before each.
     asks: AtomicU64,
-    /// When each ask was made, by the harvest's clock, and the mounts then
-    /// (`Harvest::stamp`), by ticket: what its answer is fresh against.
-    stamps: Mutex<Vec<(u64, skwir_core::harvest::Stamp)>>,
     /// Whether a window was looked at this run.
     looked: AtomicBool,
     /// How many looks were told: what a test waits on, with `idle`.
@@ -599,13 +596,6 @@ impl Volumes {
             return (ticket(), Err(Unanswered::NoEngine));
         }
         let asked = ticket();
-        if let Some(app) = self.app.upgrade() {
-            let stamp = app.harvest.stamp();
-            let mut stamps = self.stamps.lock();
-            // Older asks' left by answers that never came.
-            stamps.retain(|(ticket, _)| asked.saturating_sub(*ticket) < 16);
-            stamps.push((asked, stamp));
-        }
         let answer = ask(&mut client).map_err(|error| {
             crate::said("volumes", &error);
             match error {
@@ -657,25 +647,18 @@ impl Volumes {
             }
             if let Some(answer) = &answer {
                 // One answer covers a drive's contents too (ADR-092, 1): the
-                // drives kept, where mounted, are the harvest's to read, each
-                // with its identity, by which it is forgotten.
-                let mounted: Vec<(std::path::PathBuf, String)> = answer
+                // drives indexed and mounted are the harvest's to read, each
+                // with its identity, which keys its index; never one away,
+                // let go of before an eject, or a twin (a path on it is in
+                // no root).
+                let read: Vec<(std::path::PathBuf, String)> = answer
                     .kept
                     .iter()
+                    .filter(|kept| kept.standing == protocol::Standing::Indexed)
                     .filter_map(|kept| Some((kept.at.as_ref()?.to_path(), kept.id.clone())))
                     .collect();
-                // Every drive kept, mounted or not: what the indexes keep for
-                // one no longer kept goes.
-                let kept = answer.kept.iter().map(|kept| kept.id.clone()).collect();
-                // As it was asked: an answer is no fresher than its ask.
-                let stamp = {
-                    let mut stamps = self.stamps.lock();
-                    let found = stamps.iter().find(|(t, _)| *t == ticket).map(|(_, s)| *s);
-                    stamps.retain(|(t, _)| *t > ticket);
-                    found
-                };
-                let stamp = stamp.unwrap_or_else(|| app.harvest.stamp());
-                app.harvest.ask_roots(ID, mounted, kept, stamp);
+                app.harvest
+                    .ask_roots(ID, read, kept_ids(&memory, Some(answer)));
             }
             let changed = memory.said != answer;
             memory.said = answer;
@@ -1218,6 +1201,17 @@ fn carried(
 /// the system's table, which it follows, or from a test's `mounted`, whose
 /// changes the test tells (a test never meets the machine's mounts: another
 /// test's FUSE folder, made meanwhile, would be a check it did not start).
+/// Every drive kept, mounted or not, by identity: those skwird's answer
+/// keeps, and those every Skwir of the user remembers kept (the state
+/// file's, shared): what the indexes keep for one in neither goes.
+fn kept_ids(memory: &Memory, answer: Option<&protocol::Volumes>) -> Vec<String> {
+    let mut ids: BTreeSet<String> = memory.remembered.labels.keys().cloned().collect();
+    if let Some(answer) = answer {
+        ids.extend(answer.kept.iter().map(|kept| kept.id.clone()));
+    }
+    ids.into_iter().collect()
+}
+
 pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -> Arc<Volumes> {
     let follows_system = mounted.is_none();
     let mounted = mounted.unwrap_or_else(|| Arc::new(table));
@@ -1247,7 +1241,6 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         saving: Mutex::default(),
         checking: Mutex::default(),
         asks: AtomicU64::new(0),
-        stamps: Mutex::default(),
         looked: AtomicBool::new(false),
         looks: AtomicU64::new(0),
         working: AtomicUsize::new(0),
@@ -1292,6 +1285,10 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         .page(page::INDEX)
         .section(section::NAMES_INDEX),
     );
+    // Before skwird answers here: the drives remembered kept stand for
+    // what is kept (none read: no mount point known).
+    let remembered = kept_ids(&volumes.memory.lock(), None);
+    app.harvest.ask_roots(ID, Vec::new(), remembered);
     register_commands(&volumes, app);
     // Asked as a place's menu opens: from memory.
     app.registry.menu_sources.add(
@@ -1482,5 +1479,39 @@ mod tests {
         assert_eq!(volumes.memory.lock().said, Some(kept(&["P"])));
         assert!(volumes.took(&app, 3, None).applied, "asked later");
         assert_eq!(volumes.memory.lock().said, None);
+    }
+
+    /// The harvest reads a drive only while it is indexed and mounted,
+    /// never away, let go of before an eject, or a twin; it is told every
+    /// drive kept, those remembered kept with them.
+    #[test]
+    fn only_a_drive_indexed_and_mounted_is_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        let volumes = register(&app, &Engines::None, Some(Arc::new(HashSet::new)));
+        let drive = |id: &str, standing, at: Option<&str>| protocol::KeptVolume {
+            id: id.to_owned(),
+            standing,
+            at: at.map(|at| protocol::WirePath::of(std::path::Path::new(at))),
+            coverage: None,
+        };
+        let answer = protocol::Volumes {
+            kept: vec![
+                drive("I", protocol::Standing::Indexed, Some("/media/INDEXED")),
+                drive("A", protocol::Standing::Away, None),
+                drive("R", protocol::Standing::Released, Some("/media/RELEASED")),
+                drive("T", protocol::Standing::Twin, Some("/media/TWIN")),
+            ],
+            seen: Vec::new(),
+        };
+        assert!(volumes.took(&app, 1, Some(answer)).applied);
+        assert_eq!(
+            app.harvest.asked_roots(),
+            [std::path::PathBuf::from("/media/INDEXED")]
+        );
+        assert_eq!(
+            app.harvest.key_of(std::path::Path::new("/media/INDEXED")),
+            Some(skwir_core::harvest::volume_key("I"))
+        );
     }
 }

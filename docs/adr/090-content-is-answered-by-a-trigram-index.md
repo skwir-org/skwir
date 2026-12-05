@@ -16,8 +16,9 @@ again, which past that costs more than the walk (measured: "the", 18 %
 of 2.4 M files named, 39 s against the walk's 23 s). Since 2026-12-05
 each root's index says in its folder what root it is of, and the folder
 of a root no longer indexed is removed as a run begins (a drive's when
-skwird keeps it no more, an old copy of it when it is indexed under
-another key): the room counts what stays.
+skwird keeps it no more): the room counts what stays. A drive's index
+is named by its identity, one wherever and as whatever device it is
+mounted (0.9.1).
 
 ## Context
 
