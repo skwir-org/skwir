@@ -982,7 +982,7 @@ mod tests {
         let mut bytes = "words and more words\n".repeat(120_000).into_bytes();
         let at = head + CHUNK + CHUNK / 2;
         bytes[at] = 0;
-        let path = tmp.path().join("nul.txt");
+        let path = tmp.path().join("a nul byte.txt");
         std::fs::write(&path, &bytes).unwrap();
         let (pieces, answers) = streamed(&path, &cancel).unwrap();
         assert_eq!(pieces.concat(), reference(&bytes));
