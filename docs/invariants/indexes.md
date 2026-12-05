@@ -131,17 +131,25 @@ text field and its readers, the index and fulltext plugins; not yet
   until it is forgotten in Skwir; where Skwir keeps a drive skwird's
   answer lacks, the Index page lists it, not indexed by skwird, to keep
   again or forget. A drive is read only while skwird says it is indexed
-  and mounted, never away, let go of before an eject, or a twin; a drive
-  another Skwir forgot after the answer that asked it is read no more.
+  and mounted, never away, let go of before an eject, or a twin, and
+  only while the mount at its point is the one there as skwird was asked
+  (`fs::reach::Mount::id`; another made there since, or none, and it is
+  withdrawn, for runs and searches alike, until skwird says again: a
+  drive plugged in again while no engine runs waits for skwird's next
+  answer; a Mac's mount tells the same disk at the same `/Volumes` name
+  from another only by what it mounts); a drive another Skwir forgot
+  after the answer that asked it is read no more.
   A drive the settings also name is the settings' root, keyed by its
   folder. A drive forgotten during a run, or another put at its mount
-  point, is not read after (its turn skipped, each batch checked: its
-  path and its identity both), its index let go of writing nothing more
+  point, is not read after (its turn skipped; checked after the walk,
+  before each batch is read and handed, and before the record is saved:
+  its path, its identity and its mount), its index let go of writing
+  nothing more and not opened, made or marked again before the next run
   (no merge makes its folder again); a run's folder is the one the run's
   key names, and only the folder a drive's identity names says it is
-  that drive's. Where the drive at a path goes or is another, what was
-  known of the path goes (its proof, what plans changed under it, the
-  index open of it).
+  that drive's. Where the drive at a path goes, is another, or is newly
+  asked, what was known of the path goes (its proof, what plans changed
+  under it, the index open of it).
   One that says nothing (made by 0.9.0) goes where its root is not in
   scope and its index is of a layout before or empty, built again from
   every file anyway (an away drive's included, rebuilt when plugged in

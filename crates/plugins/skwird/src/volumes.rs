@@ -162,6 +162,15 @@ struct Offer {
     at: PathBuf,
 }
 
+/// An ask of skwird's, as it was made: its ticket, its moment (as
+/// [`Remembered::since`]) and the mounts then (each point and what tells
+/// its mount from another made there since).
+struct AskedAs {
+    ticket: u64,
+    when: i64,
+    mounts: Vec<(PathBuf, u64)>,
+}
+
 /// The drives waiting to be asked about and the one asked: changed only in
 /// [`Volumes::settle`], under its lock.
 #[derive(Default)]
@@ -212,6 +221,9 @@ struct Memory {
     /// word forgot after it is read no more from it (another Skwir's
     /// forget, merged since).
     said_when: i64,
+    /// The mounts as `said` was asked: each point, and what tells its
+    /// mount from another made there since.
+    said_mounts: Vec<(PathBuf, u64)>,
     remembered: Remembered,
     /// The mount points last seen, each a filesystem of files kept.
     points: Option<HashSet<PathBuf>>,
@@ -392,6 +404,9 @@ pub(crate) struct Volumes {
     checking: Mutex<Checking>,
     /// The tickets of skwird's asks, one taken just before each.
     asks: AtomicU64,
+    /// Each ask's moment and the mounts then, by ticket, taken just before
+    /// it is asked: what its answer is no fresher than.
+    asked_as: Mutex<Vec<AskedAs>>,
     /// Whether a window was looked at this run.
     looked: AtomicBool,
     /// How many looks were told: what a test waits on, with `idle`.
@@ -630,6 +645,20 @@ impl Volumes {
             return (ticket(), Err(Unanswered::NoEngine));
         }
         let asked = ticket();
+        {
+            let mounts = skwir_core::fs::reach::points()
+                .into_iter()
+                .map(|mount| (mount.point, mount.id))
+                .collect();
+            let mut asked_as = self.asked_as.lock();
+            // Those whose answers never came.
+            asked_as.retain(|was| asked.saturating_sub(was.ticket) < 16);
+            asked_as.push(AskedAs {
+                ticket: asked,
+                when: now(),
+                mounts,
+            });
+        }
         let answer = ask(&mut client).map_err(|error| {
             crate::said("volumes", &error);
             match error {
@@ -677,7 +706,24 @@ impl Volumes {
             let answered = answer.is_some();
             memory.said = answer;
             if answered {
-                memory.said_when = now();
+                // As it was asked: no answer is fresher than its ask.
+                let asked_as = {
+                    let mut all = self.asked_as.lock();
+                    let found = all.iter().position(|was| was.ticket == ticket);
+                    let found = found.map(|at| all.remove(at));
+                    all.retain(|was| was.ticket > ticket);
+                    found
+                };
+                let asked_as = asked_as.unwrap_or_else(|| AskedAs {
+                    ticket,
+                    when: now(),
+                    mounts: skwir_core::fs::reach::points()
+                        .into_iter()
+                        .map(|mount| (mount.point, mount.id))
+                        .collect(),
+                });
+                memory.said_when = asked_as.when;
+                memory.said_mounts = asked_as.mounts;
                 hand(app, &memory);
             }
             (changed, relabelled)
@@ -1332,7 +1378,19 @@ fn hand(app: &App, memory: &Memory) {
         })
         .filter_map(|kept| Some((kept.at.as_ref()?.to_path(), kept.id.clone())))
         .collect();
-    app.harvest.ask_roots(ID, read, forgotten);
+    // The mount each was at as skwird was asked: another there since, or
+    // none, and the harvest reads it no more until skwird says again.
+    let mounts: Vec<(PathBuf, u64)> = read
+        .iter()
+        .filter_map(|(path, _)| {
+            memory
+                .said_mounts
+                .iter()
+                .find(|(point, _)| point == path)
+                .cloned()
+        })
+        .collect();
+    app.harvest.ask_roots(ID, read, mounts, forgotten);
 }
 
 /// Every drive kept, mounted or not, by identity: those Skwir's word
@@ -1408,6 +1466,7 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         saving: Mutex::default(),
         checking: Mutex::default(),
         asks: AtomicU64::new(0),
+        asked_as: Mutex::default(),
         looked: AtomicBool::new(false),
         looks: AtomicU64::new(0),
         working: AtomicUsize::new(0),
@@ -1469,9 +1528,15 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
             if volumes.lifetime.is_cancelled() {
                 return;
             }
-            let theirs = on_disk(&app);
+            let Ok(theirs) = on_disk(&app) else {
+                // Another Skwir's word that cannot be read (a later
+                // Skwir's) may keep again what this one forgot: nothing is
+                // said forgotten for this run.
+                app.harvest.forgets(ID, Vec::new());
+                return;
+            };
             let mut memory = volumes.memory.lock();
-            if let Ok(Some(theirs)) = theirs {
+            if let Some(theirs) = theirs {
                 memory.merge(&theirs);
             }
             hand(&app, &memory);
@@ -1821,6 +1886,33 @@ mod tests {
         volumes.memory.lock().kept_here("P");
         volumes.save(&app);
         assert!(forgotten().is_empty());
+    }
+
+    /// The harvest is told the mount each drive was at as skwird was asked:
+    /// another there since (a drive put at its point while no engine
+    /// answers), or none, and it is no more that drive's.
+    #[test]
+    fn a_drive_is_asked_with_the_mount_it_was_at() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, _volumes) = with_state(tmp.path(), None);
+        let point = tmp.path().join("D");
+        std::fs::create_dir(&point).unwrap();
+        let memory = Memory {
+            said: Some(answer(vec![volume(
+                "D",
+                protocol::Standing::Indexed,
+                point.to_str(),
+            )])),
+            said_mounts: vec![(point.clone(), 7)],
+            ..Memory::default()
+        };
+        hand(&app, &memory);
+        assert_eq!(app.harvest.asked_roots(), std::slice::from_ref(&point));
+        assert_ne!(
+            app.harvest.key_of(&point),
+            Some(skwir_core::harvest::volume_key("D")),
+            "no mount 7 there now"
+        );
     }
 
     /// A drive another Skwir forgot after the answer that asked it is read

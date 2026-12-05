@@ -103,6 +103,10 @@ struct Indexes {
     /// until the next begins, where one reading it meanwhile would make it
     /// again, saying it is the drive's.
     forgotten: Mutex<std::collections::HashSet<PathBuf>>,
+    /// The roots whose drive went or is another since the last run began:
+    /// no index of theirs is found either (their key now names another
+    /// drive's), until the next run begins.
+    retaken: Mutex<std::collections::HashSet<PathBuf>>,
     /// The harvest, whose keys name the folders (`Harvest::key_of`: a
     /// drive's by its identity).
     harvest: Mutex<std::sync::Weak<Harvest>>,
@@ -262,6 +266,7 @@ impl Indexes {
     fn sweep(&self, scope: &InScope) {
         *self.scope.lock() = Some(Arc::new(scope.clone()));
         self.forgotten.lock().clear();
+        self.retaken.lock().clear();
         for open in self.open.lock().values_mut() {
             open.recorded = false;
         }
@@ -444,6 +449,10 @@ impl Indexes {
     /// let go of, what plans told it kept for its own folder (given back
     /// when that drive's index opens again), never handed to the next.
     fn let_go(&self, root: &Path) {
+        // Never made, marked, taken for the run nor found again before the
+        // next run begins: the drive at that path is another now.
+        self.forgotten.lock().insert(root.to_owned());
+        self.retaken.lock().insert(root.to_owned());
         let Some(open) = self.open.lock().remove(root) else {
             return;
         };
@@ -459,9 +468,11 @@ impl Indexes {
         }
     }
 
-    /// The index of `root` where one is open or on disk, unopened else.
+    /// The index of `root` where one is open or on disk, unopened else;
+    /// none for a root let go of since the last run began (its key now is
+    /// another drive's).
     fn existing(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
-        if !self.is_on() {
+        if !self.is_on() || self.retaken.lock().contains(root) {
             return None;
         }
         if let Some(index) = self.opened(root) {
