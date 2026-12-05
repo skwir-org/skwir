@@ -2905,8 +2905,11 @@ fn open_window(
             // #34): once, Skwir starts again in place, drawing in software
             // (`rendering`); where the cache remembers that, or the user
             // asked, it already does. What failed then is said as before.
+            // Only where nothing asked otherwise: a user's own value (`0`
+            // included, which keeps software out) or Skwir's own (started
+            // again, or remembered) says what failed as before.
             #[cfg(target_os = "linux")]
-            if !skwir_platform::rendering::in_software() {
+            if std::env::var_os(skwir_platform::rendering::SOFTWARE).is_none() {
                 tracing::warn!("the window could not open ({error:#}): starting again in software");
                 let failed = skwir_platform::rendering::start_again_in_software();
                 tracing::error!("could not start again in software: {failed}");

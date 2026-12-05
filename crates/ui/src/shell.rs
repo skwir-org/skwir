@@ -2104,7 +2104,9 @@ impl Shell {
                     );
                     return;
                 };
-                let pane = if at.tab {
+                // A viewer has no tabs (ADR-151, 5): a link asked for one
+                // (Shift+click, a capital label) shows in the viewer itself.
+                let pane = if at.tab && this.viewer.is_none() {
                     let location = skwir_core::Location::from_path(&folder);
                     match this.app.new_tab(Some(pane), Some(location), true) {
                         Ok((_, opened)) => opened,
