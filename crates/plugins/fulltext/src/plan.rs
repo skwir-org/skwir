@@ -67,6 +67,61 @@ pub(crate) fn trigrams_into(text: &[u8], seen: &mut [u64], out: &mut Vec<u32>) {
     out[start..].sort_unstable();
 }
 
+/// [`trigrams_into`] of a text handed piece by piece: once every piece is
+/// fed, the distinct trigrams of the pieces joined, those spanning two
+/// pieces among them. Holds a map of every trigram ([`SEEN_WORDS`] words)
+/// and what it found, whatever the text's length.
+pub(crate) struct Trigrams {
+    t: u32,
+    run: u8,
+    seen: Box<[u64]>,
+    out: Vec<u32>,
+}
+
+impl Trigrams {
+    /// Nothing held until it is fed.
+    pub(crate) fn new() -> Trigrams {
+        Trigrams {
+            t: 0,
+            run: 0,
+            seen: Box::default(),
+            out: Vec::new(),
+        }
+    }
+
+    /// The next piece of the text, as [`trigrams_into`] reads a text.
+    pub(crate) fn feed(&mut self, text: &[u8]) {
+        if self.seen.is_empty() {
+            self.seen = vec![0; SEEN_WORDS].into_boxed_slice();
+        }
+        let (mut t, mut run) = (self.t, self.run);
+        for &b in text {
+            if b == PART {
+                run = 0;
+                continue;
+            }
+            t = ((t << 8) | u32::from(fold(b))) & 0xFF_FFFF;
+            if run < 2 {
+                run += 1;
+                continue;
+            }
+            let (w, bit) = ((t >> 6) as usize, 1u64 << (t & 63));
+            if self.seen[w] & bit == 0 {
+                self.seen[w] |= bit;
+                self.out.push(t);
+            }
+        }
+        (self.t, self.run) = (t, run);
+    }
+
+    /// The distinct trigrams fed, sorted.
+    pub(crate) fn finish(self) -> Vec<u32> {
+        let mut out = self.out;
+        out.sort_unstable();
+        out
+    }
+}
+
 /// A query on the trigrams a file holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Tq {

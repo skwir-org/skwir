@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::entry::{Value, keys};
-use skwir_core::fields::{FieldProvider, text_of};
+use skwir_core::fields::{FieldProvider, PART, text_of};
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::preview::{self, Held};
 use skwir_core::words;
@@ -152,9 +152,15 @@ impl IndexPlugin {
     }
 }
 
-/// What is read at a time from a file streamed for its hash: a cancel is
-/// answered within one.
+/// What is read at a time from a file streamed for its hash or its text:
+/// a cancel is answered within one.
 const CHUNK: usize = 1 << 20;
+
+/// The largest text file whose text the field holds whole whatever its
+/// bytes (one decodes to three at most: what is not UTF-8, replaced), so
+/// read whole. A larger one the harvest reads as a stream, to its end
+/// ([`Bytes::stream_held`]), where the field keeps `fields::TEXT_MAX`.
+const WHOLE_TEXT: u64 = skwir_core::fields::TEXT_MAX as u64 / 3;
 
 /// A text file's text and any file's hash, from its bytes.
 struct Bytes;
@@ -222,6 +228,24 @@ impl FieldProvider for Bytes {
             })
             .collect()
     }
+
+    /// A text file's text read to its end a chunk at a time
+    /// (`text_streamed`), its hash from the same read. One whose text the
+    /// field holds whole whatever it holds ([`WHOLE_TEXT`]), or no text (a
+    /// NUL in its head), is answered as [`Bytes::read_held`] answers it.
+    fn stream_held(
+        &self,
+        keys: &[&str],
+        key: &str,
+        held: &Arc<Held>,
+        text: &mut dyn FnMut(&str),
+        cancel: &CancelToken,
+    ) -> Option<Vec<anyhow::Result<Option<Value>>>> {
+        if key != keys::TEXT || held.len() <= WHOLE_TEXT || !is_text(held.head()) {
+            return None;
+        }
+        Some(text_streamed(keys, held, text, cancel))
+    }
 }
 
 /// A text file's text, as `content:` reads its bytes: up to its first NUL,
@@ -230,7 +254,7 @@ impl FieldProvider for Bytes {
 /// says nothing. A file past what is held whole is not read here: an
 /// error, so nothing is kept as its answer (the harvest counts it unread).
 fn text_of_bytes(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Option<Value>> {
-    if held.head().contains(&0) && !has_utf16_mark(held.head()) {
+    if !is_text(held.head()) {
         return Ok(None);
     }
     let Some(bytes) = held.whole(preview::WHOLE, cancel)? else {
@@ -240,8 +264,273 @@ fn text_of_bytes(held: &Arc<Held>, cancel: &CancelToken) -> anyhow::Result<Optio
     Ok(text_of([decode(&bytes)]))
 }
 
+/// Whether a file whose first bytes are `head` is text: no NUL there, or
+/// a UTF-16 byte order mark.
+fn is_text(head: &[u8]) -> bool {
+    !head.contains(&0) || has_utf16_mark(head)
+}
+
 fn has_utf16_mark(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF])
+}
+
+/// A text file's text handed to `text` piece by piece as it is read, a
+/// chunk at a time (its head first, as held), decoded as [`decode`]
+/// decodes it whole ([`Decoder`]); its hash (`keys::HASH`, where asked)
+/// from the same read, to its end. The text's answer is its length in
+/// bytes, every piece handed; `None` where it is blank, as [`text_of`]
+/// says. Held in memory: a chunk and what it decodes to.
+fn text_streamed(
+    keys: &[&str],
+    held: &Held,
+    text: &mut dyn FnMut(&str),
+    cancel: &CancelToken,
+) -> Vec<anyhow::Result<Option<Value>>> {
+    let hashing = keys.contains(&keys::HASH);
+    let mut read = || -> anyhow::Result<(Option<u64>, Option<blake3::Hash>)> {
+        let mut hasher = hashing.then(blake3::Hasher::new);
+        let mut decoder = Some(Decoder::default());
+        let (mut len, mut blank) = (0u64, true);
+        let mut hand = |piece: &str| {
+            blank = blank && piece.chars().all(|c| c == PART || c.is_whitespace());
+            len += piece.len() as u64;
+            text(piece);
+        };
+        let mut chunk = vec![0; CHUNK];
+        let mut bytes = held.head();
+        let mut at = 0u64;
+        loop {
+            if let Some(hasher) = &mut hasher {
+                hasher.update(bytes);
+            }
+            if let Some(d) = &mut decoder
+                && !d.feed(bytes, &mut hand)
+            {
+                // Its first NUL: the text ends there, the hash goes on.
+                d.finish(&mut hand);
+                decoder = None;
+            }
+            at += bytes.len() as u64;
+            if at >= held.len() || (decoder.is_none() && hasher.is_none()) {
+                break;
+            }
+            anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
+            let want = usize::try_from(held.len() - at).map_or(CHUNK, |left| left.min(CHUNK));
+            let n = held.read_at(at, &mut chunk[..want])?;
+            anyhow::ensure!(n > 0, "shorter than when it was opened");
+            bytes = &chunk[..n];
+        }
+        if let Some(d) = &mut decoder {
+            d.finish(&mut hand);
+        }
+        anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
+        Ok(((!blank).then_some(len), hasher.map(|h| h.finalize())))
+    };
+    let read = read().map_err(|error| format!("{error:#}"));
+    keys.iter()
+        .map(|&key| match (key, &read) {
+            (_, Err(error)) => Err(anyhow::anyhow!("{error}")),
+            (keys::TEXT, Ok((len, _))) => Ok(len.map(Value::UInt)),
+            (keys::HASH, Ok((_, hash))) => {
+                Ok(hash.map(|h| Value::Text(h.to_hex().as_str().into())))
+            }
+            _ => Ok(None),
+        })
+        .collect()
+}
+
+/// A text file's bytes decoded as [`decode`] decodes them whole, handed a
+/// chunk at a time: the pieces it hands, joined, are what `decode` gives of
+/// the chunks joined. A UTF-16 byte order mark is read first (a mark told
+/// by the first bytes, whichever chunks hold them); the text ends at its
+/// first NUL; what is not UTF-8 is replaced, a character cut between two
+/// chunks taken whole from both; a UTF-16 surrogate pair likewise.
+#[derive(Default)]
+struct Decoder {
+    form: Form,
+    /// Bytes held over: the first ones while the form is not known, the
+    /// start of a character a chunk ended within, a byte of a UTF-16 unit.
+    carry: Vec<u8>,
+    /// A high surrogate whose low one begins the next chunk (UTF-16).
+    high: Option<u16>,
+    /// The text ended: a NUL, or every chunk handed.
+    ended: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Form {
+    #[default]
+    Unknown,
+    Utf8,
+    Utf16 {
+        le: bool,
+    },
+}
+
+impl Decoder {
+    /// The next of the file's bytes, decoded and handed to `out`: false
+    /// once the text ended (its first NUL), when no more is needed.
+    fn feed(&mut self, bytes: &[u8], out: &mut dyn FnMut(&str)) -> bool {
+        if self.ended {
+            return false;
+        }
+        if self.form != Form::Unknown {
+            return self.decode(bytes, out);
+        }
+        // The form is told by the first three bytes.
+        if self.carry.len() + bytes.len() < 3 {
+            self.carry.extend_from_slice(bytes);
+            return true;
+        }
+        let need = 3 - self.carry.len();
+        let mut first = std::mem::take(&mut self.carry);
+        first.extend_from_slice(&bytes[..need]);
+        let after = self.mark(&first);
+        self.decode(&first[after..], out) && self.decode(&bytes[need..], out)
+    }
+
+    /// Every chunk was handed: what was held over, decoded.
+    fn finish(&mut self, out: &mut dyn FnMut(&str)) {
+        if self.form == Form::Unknown {
+            let first = std::mem::take(&mut self.carry);
+            let after = self.mark(&first);
+            self.decode(&first[after..], out);
+        }
+        match self.form {
+            // A character the file ends within: one replaced, as
+            // `from_utf8_lossy` replaces it.
+            Form::Utf8 if !self.carry.is_empty() => out("\u{FFFD}"),
+            // A high surrogate unpaired; an odd last byte is no unit.
+            Form::Utf16 { .. } if self.high.is_some() => out("\u{FFFD}"),
+            _ => {}
+        }
+        self.carry.clear();
+        self.high = None;
+        self.ended = true;
+    }
+
+    /// The form the file's first bytes say: how many of them its mark takes.
+    fn mark(&mut self, first: &[u8]) -> usize {
+        let (form, len) = match first {
+            [0xFF, 0xFE, ..] => (Form::Utf16 { le: true }, 2),
+            [0xFE, 0xFF, ..] => (Form::Utf16 { le: false }, 2),
+            [0xEF, 0xBB, 0xBF, ..] => (Form::Utf8, 3),
+            _ => (Form::Utf8, 0),
+        };
+        self.form = form;
+        len
+    }
+
+    fn decode(&mut self, bytes: &[u8], out: &mut dyn FnMut(&str)) -> bool {
+        if self.ended {
+            return false;
+        }
+        match self.form {
+            Form::Utf16 { le } => self.utf16(bytes, le, out),
+            _ => self.utf8(bytes, out),
+        }
+    }
+
+    fn utf8(&mut self, bytes: &[u8], out: &mut dyn FnMut(&str)) -> bool {
+        let nul = bytes.iter().position(|&b| b == 0);
+        let mut bytes = &bytes[..nul.unwrap_or(bytes.len())];
+        // The character the last chunk ended within, completed from this
+        // one (at most four bytes in all).
+        if !self.carry.is_empty() && !bytes.is_empty() {
+            let width: usize = match self.carry[0] {
+                0xF0.. => 4,
+                0xE0.. => 3,
+                _ => 2,
+            };
+            let take = width.saturating_sub(self.carry.len()).min(bytes.len());
+            let mut seq = std::mem::take(&mut self.carry);
+            let held_over = seq.len();
+            seq.extend_from_slice(&bytes[..take]);
+            match std::str::from_utf8(&seq) {
+                Ok(c) => {
+                    out(c);
+                    bytes = &bytes[take..];
+                }
+                Err(error) => match error.error_len() {
+                    // Still cut short: this chunk is all of it.
+                    None => {
+                        self.carry = seq;
+                        bytes = &[];
+                    }
+                    // Not a character: replaced, as far as it went.
+                    Some(n) => {
+                        out("\u{FFFD}");
+                        bytes = &bytes[n.saturating_sub(held_over)..];
+                    }
+                },
+            }
+        }
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            out(text);
+        } else {
+            let end = bytes.as_ptr_range().end;
+            let mut piece = String::with_capacity(bytes.len() + 16);
+            for chunk in bytes.utf8_chunks() {
+                piece.push_str(chunk.valid());
+                let invalid = chunk.invalid();
+                if invalid.is_empty() {
+                    continue;
+                }
+                // The chunk ends within a character: held over.
+                if invalid.as_ptr_range().end == end
+                    && std::str::from_utf8(invalid).is_err_and(|e| e.error_len().is_none())
+                {
+                    self.carry = invalid.to_vec();
+                } else {
+                    piece.push(char::REPLACEMENT_CHARACTER);
+                }
+            }
+            out(&piece);
+        }
+        if nul.is_some() {
+            self.ended = true;
+            return false;
+        }
+        true
+    }
+
+    fn utf16(&mut self, bytes: &[u8], le: bool, out: &mut dyn FnMut(&str)) -> bool {
+        let unit = |pair: [u8; 2]| {
+            if le {
+                u16::from_le_bytes(pair)
+            } else {
+                u16::from_be_bytes(pair)
+            }
+        };
+        let mut units = Vec::with_capacity(bytes.len() / 2 + 2);
+        units.extend(self.high.take());
+        let mut bytes = bytes;
+        if let (Some(&odd), Some(&next)) = (self.carry.first(), bytes.first()) {
+            units.push(unit([odd, next]));
+            self.carry.clear();
+            bytes = &bytes[1..];
+        }
+        let (pairs, rest) = bytes.as_chunks::<2>();
+        units.extend(pairs.iter().map(|&pair| unit(pair)));
+        self.carry.extend_from_slice(rest);
+        // A high surrogate last waits for the unit after it.
+        if units.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) {
+            self.high = units.pop();
+        }
+        let mut piece = String::with_capacity(units.len() + units.len() / 2);
+        for c in char::decode_utf16(units) {
+            let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
+            if c == '\0' {
+                self.ended = true;
+                self.carry.clear();
+                self.high = None;
+                break;
+            }
+            piece.push(c);
+        }
+        out(&piece);
+        !self.ended
+    }
 }
 
 /// The text of a file's bytes, as grep reads them for `content:`.
@@ -428,5 +717,395 @@ mod tests {
         assert!(!fields.read_by_reader(keys::TEXT, OsStr::new("notes.txt")));
         assert!(fields.read_by_reader(keys::TEXT, OsStr::new("Report 2026.pdf")));
         assert!(fields.read_by_reader(keys::TEXT, OsStr::new("REPORT.PDF")));
+    }
+
+    /// Bytes made up, the same at every run.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            usize::try_from(self.next() % n as u64).unwrap()
+        }
+    }
+
+    /// What a [`Decoder`] hands of `bytes` cut at `cuts` (in order), joined.
+    fn decoded_in_pieces(bytes: &[u8], cuts: &[usize]) -> String {
+        let mut decoder = Decoder::default();
+        let mut text = String::new();
+        let mut out = |piece: &str| text.push_str(piece);
+        let mut from = 0;
+        for &cut in cuts.iter().chain(std::iter::once(&bytes.len())) {
+            let cut = cut.clamp(from, bytes.len());
+            if !decoder.feed(&bytes[from..cut], &mut out) {
+                break;
+            }
+            from = cut;
+        }
+        decoder.finish(&mut out);
+        text
+    }
+
+    /// UTF-16 of `text`, with its mark.
+    fn utf16(text: &str, le: bool) -> Vec<u8> {
+        let mut bytes = if le {
+            vec![0xFF, 0xFE]
+        } else {
+            vec![0xFE, 0xFF]
+        };
+        for unit in text.encode_utf16() {
+            bytes.extend(if le {
+                unit.to_le_bytes()
+            } else {
+                unit.to_be_bytes()
+            });
+        }
+        bytes
+    }
+
+    /// Cut anywhere, once or twice, and at random, a text's bytes decode
+    /// piece by piece to what `decode` reads whole: a mark cut, a
+    /// character cut, a surrogate pair cut, a unit cut in two, what is not
+    /// UTF-8, a NUL.
+    #[test]
+    fn the_decoder_hands_in_pieces_what_decode_reads_whole() {
+        let mut cases: Vec<Vec<u8>> = vec![
+            Vec::new(),
+            b"a".to_vec(),
+            b"ab".to_vec(),
+            vec![0xFF, 0xFE],
+            vec![0xFE, 0xFF],
+            vec![0xEF, 0xBB],
+            vec![0xEF, 0xBB, 0xBF],
+            "café 日本語 😀 naïve\u{c}une page".as_bytes().to_vec(),
+            [&[0xEF, 0xBB, 0xBF][..], "thé\0après le NUL".as_bytes()].concat(),
+            vec![
+                0x61, 0xE2, 0x82, 0x41, 0xF0, 0x90, 0x80, 0xFF, 0xC0, 0xAF, 0xED, 0xA0, 0x80, 0x62,
+                0xF4, 0x90, 0x80, 0x80, 0xE2, 0x82,
+            ],
+            vec![0x61, 0xE2, 0x82, 0x00, 0x62],
+            utf16("thé 😀 日本\u{c}x", true),
+            utf16("thé 😀 日本\u{c}x", false),
+        ];
+        // Unpaired surrogates, a NUL unit, an odd last byte.
+        let mut odd = utf16("a😀", true);
+        odd.extend([0x3D, 0xD8, 0x41, 0x00, 0x00, 0xDE, 0x62, 0x00]);
+        odd.extend([0x3D, 0xD8, 0x00, 0x00, 0x63, 0x00, 0x7A]);
+        cases.push(odd);
+        let mut ends_high = utf16("z", false);
+        ends_high.extend([0xD8, 0x3D]);
+        cases.push(ends_high.clone());
+        ends_high.push(0xDE);
+        cases.push(ends_high);
+        for bytes in &cases {
+            let whole = decode(bytes);
+            for a in 0..=bytes.len() {
+                assert_eq!(
+                    decoded_in_pieces(bytes, &[a]),
+                    whole,
+                    "{bytes:x?} cut at {a}"
+                );
+                for b in a..=bytes.len() {
+                    assert_eq!(
+                        decoded_in_pieces(bytes, &[a, b]),
+                        whole,
+                        "{bytes:x?} cut at {a} and {b}"
+                    );
+                }
+            }
+        }
+        // Made up of what is hardest to cut, a mark first or none.
+        let alphabet = [
+            0x41, 0x61, 0x0C, 0x20, 0xC3, 0xA9, 0xE2, 0x82, 0xAC, 0xF0, 0x9F, 0x98, 0x80, 0xFF,
+            0xFE, 0xD8, 0x3D, 0xDC, 0xDE, 0xBF, 0xBB, 0xEF, 0xED, 0xA0,
+        ];
+        let mut rng = Rng(0x005E_ED0F_7E47);
+        for round in 0..3000 {
+            let mut bytes: Vec<u8> = match round % 4 {
+                0 => vec![0xFF, 0xFE],
+                1 => vec![0xFE, 0xFF],
+                2 => vec![0xEF, 0xBB, 0xBF],
+                _ => Vec::new(),
+            };
+            let len = rng.below(60);
+            bytes.extend((0..len).map(|_| {
+                if rng.below(80) == 0 {
+                    0
+                } else {
+                    alphabet[rng.below(alphabet.len())]
+                }
+            }));
+            let mut cuts: Vec<usize> = (0..rng.below(7))
+                .map(|_| rng.below(bytes.len() + 1))
+                .collect();
+            cuts.sort_unstable();
+            assert_eq!(
+                decoded_in_pieces(&bytes, &cuts),
+                decode(&bytes),
+                "{bytes:x?} cut at {cuts:?}"
+            );
+        }
+    }
+
+    /// What [`Bytes::stream_held`] hands of the file at `path`, asked its
+    /// text and its hash: the pieces, and the answers.
+    fn streamed(path: &Path, cancel: &CancelToken) -> Option<(Vec<String>, Vec<Option<Value>>)> {
+        let mut pieces = Vec::new();
+        let answers = Bytes.stream_held(
+            &[keys::TEXT, keys::HASH],
+            keys::TEXT,
+            &held(path),
+            &mut |piece: &str| pieces.push(piece.to_owned()),
+            cancel,
+        )?;
+        Some((pieces, answers.into_iter().map(Result::unwrap).collect()))
+    }
+
+    fn hash(bytes: &[u8]) -> Value {
+        Value::Text(blake3::hash(bytes).to_hex().as_str().into())
+    }
+
+    /// A text file past what the field holds whole is read to its end, a
+    /// chunk at a time: its text what `decode` reads of all of it, where a
+    /// whole read keeps `TEXT_MAX`; its hash from the same read.
+    #[test]
+    fn a_text_file_past_what_the_field_holds_is_read_to_its_end_as_a_stream() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cancel = CancelToken::new();
+        let path = tmp.path().join("l'été journal.log");
+        let mut bytes = Vec::new();
+        for i in 0..120_000 {
+            bytes.extend(format!("ligne {i} d'un journal, « été » 😀\n").as_bytes());
+            if i % 20_000 == 0 {
+                bytes.push(0x0C);
+            }
+        }
+        bytes.extend(b"zeppelin");
+        assert!(bytes.len() > 2 * skwir_core::fields::TEXT_MAX);
+        std::fs::write(&path, &bytes).unwrap();
+
+        let (pieces, answers) = streamed(&path, &cancel).unwrap();
+        let text = pieces.concat();
+        assert_eq!(text, decode(&bytes));
+        assert!(text.ends_with("😀\nzeppelin"));
+        assert!(pieces.len() > 3, "read a chunk at a time: {}", pieces.len());
+        assert!(pieces.iter().all(|piece| piece.len() <= 3 * CHUNK));
+        assert_eq!(answers[0], Some(Value::UInt(text.len() as u64)));
+        assert_eq!(answers[1], Some(hash(&bytes)));
+        // Read whole, it is cut where the field ends.
+        let whole = text_of_bytes(&held(&path), &cancel).unwrap().unwrap();
+        let whole = whole.as_str().unwrap();
+        assert!(whole.len() <= skwir_core::fields::TEXT_MAX);
+        assert!(text.starts_with(whole) && text.len() > whole.len());
+
+        // Through the fields, as the harvest asks: handed, never kept.
+        let fields = skwir_core::fields::Fields::default();
+        fields.register(ID, Arc::new(Bytes));
+        let identity = (
+            skwir_core::fs::stat::id_of(&path).unwrap(),
+            bytes.len() as u64,
+            1,
+        );
+        let mut handed = 0;
+        let (answers, streamed) = fields.answer_all_streamed(
+            &[keys::TEXT],
+            &held(&path),
+            identity,
+            keys::TEXT,
+            &mut |piece: &str| handed += piece.len(),
+            &cancel,
+        );
+        assert!(streamed);
+        assert_eq!(handed, text.len());
+        assert_eq!(answers, vec![Some(Some(Value::UInt(text.len() as u64)))]);
+        // A file whose text the field holds whole is answered so.
+        let small = tmp.path().join("small.txt");
+        std::fs::write(&small, "a small note").unwrap();
+        let identity = (skwir_core::fs::stat::id_of(&small).unwrap(), 12, 1);
+        let (answers, streamed) = fields.answer_all_streamed(
+            &[keys::TEXT],
+            &held(&small),
+            identity,
+            keys::TEXT,
+            &mut |_: &str| panic!("handed whole"),
+            &cancel,
+        );
+        assert!(!streamed);
+        assert_eq!(
+            answers,
+            vec![Some(Some(Value::Text("a small note".into())))]
+        );
+    }
+
+    /// UTF-16 whose surrogate pairs the head and a chunk end within, and a
+    /// NUL past the first chunk: as `decode` reads them whole.
+    #[test]
+    fn utf16_across_chunks_and_a_nul_past_the_first_are_read_as_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cancel = CancelToken::new();
+        // A pair from 65 534 (the head ends at 65 536), one from the first
+        // chunk's last unit.
+        let head = preview::HEAD;
+        let mut text = "a".repeat((head - 4) / 2);
+        text.push('😀');
+        text.push_str(&"é".repeat((CHUNK - 4) / 2));
+        text.push('😀');
+        text.push_str(&"日本".repeat(100_000));
+        let le = utf16(&text, true);
+        assert_eq!(&le[head - 2..head + 2], &utf16("😀", true)[2..]);
+        assert_eq!(
+            &le[head + CHUNK - 2..head + CHUNK + 2],
+            &utf16("😀", true)[2..]
+        );
+        let path = tmp.path().join("utf16 le.txt");
+        std::fs::write(&path, &le).unwrap();
+        let (pieces, answers) = streamed(&path, &cancel).unwrap();
+        assert_eq!(pieces.concat(), decode(&le));
+        assert_eq!(pieces.concat(), text);
+        assert_eq!(answers[1], Some(hash(&le)));
+        let be = utf16(&text, false);
+        let path = tmp.path().join("utf16 be.txt");
+        std::fs::write(&path, &be).unwrap();
+        assert_eq!(streamed(&path, &cancel).unwrap().0.concat(), text);
+
+        // A NUL a chunk and a half in: the text ends there, the hash does
+        // not.
+        let mut bytes = "words and more words\n".repeat(120_000).into_bytes();
+        let at = head + CHUNK + CHUNK / 2;
+        bytes[at] = 0;
+        let path = tmp.path().join("nul.txt");
+        std::fs::write(&path, &bytes).unwrap();
+        let (pieces, answers) = streamed(&path, &cancel).unwrap();
+        assert_eq!(pieces.concat(), decode(&bytes));
+        assert_eq!(pieces.concat().len(), at);
+        assert_eq!(answers[0], Some(Value::UInt(at as u64)));
+        assert_eq!(answers[1], Some(hash(&bytes)));
+    }
+
+    /// The memory and the time a text file takes read as a stream, and read
+    /// whole where it can be (`--run-ignored only`, `--release` for the
+    /// times; Linux): what the stream holds is a chunk, whatever the file.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "a measurement"]
+    fn measure_a_text_read_as_a_stream_and_whole() {
+        use std::io::Write as _;
+        use std::time::Instant;
+        fn peak_kib() -> u64 {
+            std::fs::read_to_string("/proc/self/status")
+                .unwrap()
+                .lines()
+                .find_map(|line| line.strip_prefix("VmHWM:"))
+                .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse().ok())
+                .unwrap()
+        }
+        fn write(path: &Path, bytes: usize) {
+            let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+            let (mut written, mut i) = (0, 0u64);
+            while written < bytes {
+                let line = format!(
+                    "ligne {i} : « été », {} rien à signaler\n",
+                    i * 7919 % 100_003
+                );
+                out.write_all(line.as_bytes()).unwrap();
+                written += line.len();
+                i += 1;
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let cancel = CancelToken::new();
+        let stream = |path: &Path| {
+            let mut len = 0;
+            let answers = Bytes
+                .stream_held(
+                    &[keys::TEXT, keys::HASH],
+                    keys::TEXT,
+                    &held(path),
+                    &mut |piece: &str| len += piece.len(),
+                    &cancel,
+                )
+                .unwrap();
+            assert!(answers.iter().all(Result::is_ok));
+            len
+        };
+        let big = tmp.path().join("big.log");
+        write(&big, 100_000_000);
+        let before = peak_kib();
+        let began = Instant::now();
+        let len = stream(&big);
+        eprintln!(
+            "MEASURE stream 100 MB ({len} B of text, text and hash): {:?}, peak {before} -> {} KiB",
+            began.elapsed(),
+            peak_kib()
+        );
+        for mib in [1, 4, 15] {
+            let path = tmp.path().join(format!("{mib}.log"));
+            write(&path, mib << 20);
+            let rounds = 5;
+            let began = Instant::now();
+            for _ in 0..rounds {
+                stream(&path);
+            }
+            let streamed = began.elapsed() / rounds;
+            let began = Instant::now();
+            for _ in 0..rounds {
+                let held = held(&path);
+                text_of_bytes(&held, &cancel).unwrap();
+                hash_of(&held, &cancel).unwrap();
+            }
+            let whole = began.elapsed() / rounds;
+            eprintln!(
+                "MEASURE {mib} MiB, text and hash: stream {streamed:?}, whole {whole:?} (cut at TEXT_MAX), peak {} KiB",
+                peak_kib()
+            );
+        }
+    }
+
+    /// Blank, it has no text; one the field holds whole, or with a NUL in
+    /// its head, is not read as a stream; a cancel ends the read.
+    #[test]
+    fn what_is_not_read_as_a_stream_and_a_text_that_is_blank() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cancel = CancelToken::new();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let blank = write("blank.txt", " \n\t\u{c}".repeat(300_000).as_bytes());
+        let (pieces, answers) = streamed(&blank, &cancel).unwrap();
+        assert!(!pieces.is_empty());
+        assert_eq!(answers[0], None);
+        assert!(answers[1].is_some());
+        let near = write(
+            "near.txt",
+            &vec![b'w'; usize::try_from(WHOLE_TEXT).unwrap()],
+        );
+        assert!(streamed(&near, &cancel).is_none());
+        let mut binary = vec![b'w'; 3 * usize::try_from(WHOLE_TEXT).unwrap()];
+        binary[10] = 0;
+        let binary = write("data.bin", &binary);
+        assert!(streamed(&binary, &cancel).is_none());
+        let large = write(
+            "large.txt",
+            &vec![b'w'; 3 * usize::try_from(WHOLE_TEXT).unwrap()],
+        );
+        cancel.cancel();
+        let answers = Bytes
+            .stream_held(
+                &[keys::TEXT],
+                keys::TEXT,
+                &held(&large),
+                &mut |_: &str| {},
+                &cancel,
+            )
+            .unwrap();
+        assert!(answers[0].is_err());
     }
 }

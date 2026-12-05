@@ -157,6 +157,131 @@ fn build(app: &App, root: &Path) {
     }
 }
 
+/// What the test process holds at most in memory, in KiB (Linux).
+#[cfg(target_os = "linux")]
+fn peak_kib() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse().ok())
+        .unwrap()
+}
+
+/// A text file past what the text field holds is read as a stream to its
+/// end (IX-13): a word near its end, past the 2 MiB the field keeps, is
+/// found through the index, as the walk finds it, and it is not counted
+/// unread; one past the largest file read is.
+#[test]
+fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = skwir_core::os_path::canonical(tmp.path())
+        .unwrap()
+        .join("l'été journaux");
+    std::fs::create_dir_all(&root).unwrap();
+    // 6 MB of lines, a word nothing else holds near the end.
+    let mut journal = Vec::with_capacity(6_000_100);
+    let mut i = 0;
+    while journal.len() < 6_000_000 {
+        journal.extend(format!("ligne {i} : « été », rien à signaler\n").as_bytes());
+        i += 1;
+    }
+    journal.extend(b"zeppelin\nfin\n");
+    std::fs::write(root.join("journal.log"), &journal).unwrap();
+    std::fs::write(root.join("petit.txt"), "a zeppelin too").unwrap();
+    // Past the largest file read (7 MB, below): not read. Sparse.
+    let huge = std::fs::File::create(root.join("huge.log")).unwrap();
+    huge.set_len(8 << 20).unwrap();
+    drop(huge);
+
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    for plugin in [
+        Arc::new(skwir_plugin_query::QueryPlugin::default()) as Arc<dyn skwir_core::plugin::Plugin>,
+        Arc::new(skwir_plugin_index::IndexPlugin::default()),
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
+    ] {
+        app.plugins.add(plugin, &app);
+    }
+    app.settings.set(
+        "index.roots",
+        toml::Value::Array(vec![toml::Value::String(root.display().to_string())]),
+    );
+    app.settings.set("index.max_mb", toml::Value::Integer(7));
+
+    let walked = search(&app, "hidden:no content:zeppelin", &root);
+    assert_eq!(
+        walked,
+        BTreeSet::from(["journal.log".into(), "petit.txt".into()])
+    );
+    #[cfg(target_os = "linux")]
+    let before = peak_kib();
+    build(&app, &root);
+    #[cfg(target_os = "linux")]
+    eprintln!(
+        "peak memory {before} KiB before the run, {} KiB after",
+        peak_kib()
+    );
+    assert_eq!(app.harvest.status(&root).unread, 1);
+    let found = search(&app, "content:zeppelin", &root);
+    assert!(
+        matches!(rests_on(&app), Some(Proof::Checked { .. })),
+        "{:?}",
+        rests_on(&app)
+    );
+    assert_eq!(found, walked);
+    assert_eq!(unread(&app), 1);
+}
+
+/// What the harvest of a 100 MB text file holds at most in memory, said
+/// (`--run-ignored only`; Linux): it is read as a stream, its text never
+/// held whole.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "a measurement"]
+fn the_harvest_of_a_100_mb_text_file_holds_little() {
+    use std::io::Write as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = skwir_core::os_path::canonical(tmp.path())
+        .unwrap()
+        .join("journaux");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut out = std::io::BufWriter::new(std::fs::File::create(root.join("big.log")).unwrap());
+    let mut written = 0;
+    let mut i = 0u64;
+    while written < 100_000_000 {
+        let line = format!(
+            "ligne {i} : « été », {} rien à signaler\n",
+            i * 7919 % 100_003
+        );
+        out.write_all(line.as_bytes()).unwrap();
+        written += line.len();
+        i += 1;
+    }
+    out.write_all(b"zeppelin\n").unwrap();
+    drop(out);
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    for plugin in [
+        Arc::new(skwir_plugin_index::IndexPlugin::default()) as Arc<dyn skwir_core::plugin::Plugin>,
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
+    ] {
+        app.plugins.add(plugin, &app);
+    }
+    app.settings.set(
+        "index.roots",
+        toml::Value::Array(vec![toml::Value::String(root.display().to_string())]),
+    );
+    app.settings.set("index.max_mb", toml::Value::Integer(128));
+    let before = peak_kib();
+    let began = Instant::now();
+    build(&app, &root);
+    eprintln!(
+        "a {written} B text file harvested in {:?}: peak {before} KiB before, {} KiB after",
+        began.elapsed(),
+        peak_kib()
+    );
+    assert_eq!(app.harvest.status(&root).unread, 0);
+}
+
 #[test]
 fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     let tmp = tempfile::tempdir().unwrap();

@@ -70,6 +70,59 @@ pub struct Doc<'a> {
     pub text: &'a [u8],
 }
 
+/// A file's text handed piece by piece as the harvest reads it (a text file
+/// read to its end, never held whole), made into what [`Index::add`] keeps
+/// of a text: its trigrams, its length and where its parts begin, the same
+/// as of the pieces joined.
+pub(crate) struct Streaming {
+    tris: plan::Trigrams,
+    len: u64,
+    parts: Vec<u8>,
+    /// Where the last part began.
+    last: u64,
+}
+
+impl Streaming {
+    pub(crate) fn new() -> Streaming {
+        Streaming {
+            tris: plan::Trigrams::new(),
+            len: 0,
+            parts: Vec::new(),
+            last: 0,
+        }
+    }
+
+    /// The next piece of the text.
+    pub(crate) fn piece(&mut self, text: &[u8]) {
+        self.tris.feed(text);
+        // As `segment::parts_of` says them.
+        for at in memchr::memchr_iter(plan::PART, text) {
+            let start = self.len + at as u64 + 1;
+            segment::put_varint(&mut self.parts, start - self.last);
+            self.last = start;
+        }
+        self.len += text.len() as u64;
+    }
+
+    /// What the pieces made, for [`Index::add_streamed`].
+    pub(crate) fn finish(self) -> Streamed {
+        Streamed {
+            tris: self.tris.finish(),
+            len: self.len,
+            parts: self.parts.into_boxed_slice(),
+        }
+    }
+}
+
+/// What [`Streaming`] made of a text.
+#[derive(Debug)]
+pub(crate) struct Streamed {
+    /// Its distinct trigrams, sorted.
+    tris: Vec<u32>,
+    len: u64,
+    parts: Box<[u8]>,
+}
+
 /// The files a pattern can match under the root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Candidates {
@@ -617,6 +670,49 @@ impl Index {
                 version: doc.version,
                 text: doc.text.len() as u64,
                 parts: segment::parts_of(doc.text),
+            },
+            tris: start..self.pending.tris.len(),
+            dead: false,
+        });
+    }
+
+    /// [`Index::add`] of a text read piece by piece ([`Streaming`]): the
+    /// same document as `add` of the pieces joined, at `path` under the
+    /// root, of the file `identity` at `version`.
+    pub(crate) fn add_streamed(
+        &mut self,
+        path: &Path,
+        identity: &[u8],
+        version: Version,
+        text: &Streamed,
+    ) {
+        // As `add` does, but for the trigrams, found as the text was read.
+        let path: Arc<[u8]> = bytes_of(path).into();
+        if let Some(slot) = self.paths.remove(&*path) {
+            let seen = self.seen(&path, slot);
+            self.since_saved.push(Op::Kill(vec![seen]));
+            self.kill(slot);
+        }
+        let start = self.pending.tris.len();
+        self.pending.tris.extend_from_slice(&text.tris);
+        let identity: Arc<[u8]> = match self.identities.get_key_value(identity) {
+            Some((kept, _)) => kept.clone(),
+            None => identity.into(),
+        };
+        let slot = Slot::Pending(self.pending.docs.len() as u32);
+        self.identities
+            .entry(identity.clone())
+            .or_default()
+            .push(slot);
+        self.paths.insert(path.clone(), slot);
+        self.pending.text += text.len;
+        self.pending.docs.push(PendingDoc {
+            entry: DocEntry {
+                path,
+                identity,
+                version,
+                text: text.len,
+                parts: text.parts.clone(),
             },
             tris: start..self.pending.tris.len(),
             dead: false,
@@ -1347,4 +1443,138 @@ fn intersect(a: &[u32], b: &[u32]) -> Vec<u32> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod streamed {
+    use super::*;
+
+    /// A made-up text the same at every run: words of every case, accents
+    /// and other scripts, lines, a form feed now and then.
+    fn text(seed: u64, len: usize) -> Vec<u8> {
+        const WORDS: [&str; 12] = [
+            "Café",
+            "naïve",
+            "ZEBRA",
+            "quartz",
+            "\u{c}",
+            "日本語",
+            " ",
+            "\n",
+            "x",
+            "ÉTÉ",
+            "zeppelin",
+            "aa",
+        ];
+        let mut state = seed;
+        let mut out = Vec::with_capacity(len + 16);
+        while out.len() < len {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            out.extend_from_slice(WORDS[usize::try_from(state % 12).unwrap()].as_bytes());
+        }
+        out
+    }
+
+    /// `text` cut in pieces at made-up places (anywhere, a character cut
+    /// too: what is handed is bytes).
+    fn pieces(text: &[u8], seed: u64) -> Vec<&[u8]> {
+        let mut state = seed | 1;
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < text.len() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let len = usize::try_from(state % 7_000).unwrap().min(text.len() - at);
+            out.push(&text[at..at + len]);
+            at += len;
+        }
+        out
+    }
+
+    /// A text made into a document piece by piece is the document `add`
+    /// makes of all of it: its trigrams, its length, its parts, and what
+    /// patterns name of it, written or not.
+    #[test]
+    fn a_text_streamed_is_indexed_as_the_whole_text_is() {
+        for seed in 1..=6u64 {
+            let text = text(seed, 300_000 + 1_000 * usize::try_from(seed).unwrap());
+            let mut streaming = Streaming::new();
+            for piece in pieces(&text, seed * 31) {
+                streaming.piece(piece);
+            }
+            let streamed = streaming.finish();
+            let mut seen = vec![0; plan::SEEN_WORDS];
+            let mut tris = Vec::new();
+            plan::trigrams_into(&text, &mut seen, &mut tris);
+            assert_eq!(streamed.tris, tris);
+            assert_eq!(streamed.len, text.len() as u64);
+            assert_eq!(streamed.parts, segment::parts_of(&text));
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut whole, mut piecewise) = (
+            Index::open(&tmp.path().join("whole")),
+            Index::open(&tmp.path().join("pieces")),
+        );
+        let version = |text: &[u8]| Version {
+            size: text.len() as u64,
+            modified: 7,
+        };
+        let texts: Vec<Vec<u8>> = (1..=8).map(|seed| text(seed, 40_000)).collect();
+        for (i, text) in texts.iter().enumerate() {
+            let path = PathBuf::from(format!("l'été/f{i}.txt"));
+            let identity = format!("1:{i}").into_bytes();
+            whole.add(Doc {
+                path: &path,
+                identity: &identity,
+                version: version(text),
+                text,
+            });
+            let mut streaming = Streaming::new();
+            for piece in pieces(text, i as u64) {
+                streaming.piece(piece);
+            }
+            piecewise.add_streamed(&path, &identity, version(text), &streaming.finish());
+        }
+        let docs = |index: &Index| {
+            index
+                .pending
+                .docs
+                .iter()
+                .map(|p| {
+                    let e = &p.entry;
+                    (
+                        (e.path.clone(), e.identity.clone(), e.version, e.text),
+                        e.parts.clone(),
+                        index.pending.tris[p.tris.clone()].to_vec(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(docs(&whole), docs(&piecewise));
+        let cancel = CancelToken::new();
+        let answers = |index: &Index| {
+            ["zeppelin", "café\u{c}naïve", "日本", "x\nzebra", "quartzaa"]
+                .iter()
+                .map(|word| {
+                    let pattern = Pattern::new(&regex_syntax::escape(word), false);
+                    match index.candidates(&pattern, &cancel) {
+                        Candidates::All => panic!("every file named"),
+                        Candidates::Some(mut paths) => {
+                            paths.sort();
+                            paths
+                        }
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = answers(&whole);
+        assert_eq!(before, answers(&piecewise));
+        whole.flush().unwrap();
+        piecewise.flush().unwrap();
+        assert_eq!(answers(&whole), before);
+        assert_eq!(answers(&piecewise), before);
+    }
 }

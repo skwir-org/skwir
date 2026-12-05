@@ -24,6 +24,7 @@
 //! system's lowest priority where the plugin set one, cancelled by its
 //! token between files.
 
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -52,6 +53,18 @@ const PAUSED_FOR: Duration = Duration::from_millis(500);
 /// keeps most of what it read.
 const SAVE_EVERY: usize = 32;
 
+/// What an indexer takes of a file's text as the harvest reads it, piece
+/// by piece, never held whole ([`Indexer::text_sink`]): a text file is then
+/// read to its end, whatever its length up to the scope's largest file.
+pub trait TextSink: Send {
+    /// The next piece of the text, in order: whole characters, never one
+    /// split between two pieces.
+    fn piece(&mut self, text: &str);
+    /// Every piece was handed: what the indexer is handed of the file with
+    /// its batch ([`Harvested::streamed`]), made of what the pieces held.
+    fn finish(self: Box<Self>) -> Arc<dyn Any + Send + Sync>;
+}
+
 /// A file as an indexer is handed it: where it is under its root, its
 /// identity, and the facts read of it, by key.
 #[derive(Clone, Debug)]
@@ -62,9 +75,22 @@ pub struct Harvested {
     /// The answers of the keys its indexers asked: `None` where the file
     /// says nothing of one (no text).
     pub fields: Vec<(&'static str, Option<Value>)>,
+    /// Where its text was read as a stream (`keys::TEXT`, then not among
+    /// `fields`): what each indexer's sink made of it, by the indexer's id
+    /// ([`TextSink::finish`]).
+    pub streamed: Vec<(&'static str, Arc<dyn Any + Send + Sync>)>,
 }
 
 impl Harvested {
+    /// What the sink of the indexer `id` made of the file's text, where it
+    /// was read as a stream ([`Indexer::text_sink`]).
+    pub fn streamed(&self, id: &str) -> Option<&(dyn Any + Send + Sync)> {
+        self.streamed
+            .iter()
+            .find(|(by, _)| *by == id)
+            .map(|(_, made)| &**made)
+    }
+
     /// The answer of `key`, when it was asked.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.fields
@@ -95,6 +121,18 @@ pub trait Indexer: Send + Sync {
     /// # Errors
     /// When it could not keep them: they are read again at the next run.
     fn index(&self, root: &Path, batch: &[Harvested], cancel: &CancelToken) -> anyhow::Result<()>;
+    /// Where it takes the text (`keys::TEXT`) of a file it wants piece by
+    /// piece as it is read, rather than whole: a sink for one file, made
+    /// before it is read. A file is read so where every indexer that wants
+    /// its text takes it so and its reader hands it so
+    /// (`FieldProvider::stream_held`: a text file's bytes past their first
+    /// [`crate::preview::HEAD`], to their end, where the text field keeps
+    /// `fields::TEXT_MAX` of them); the indexer is then handed it with
+    /// what its sink made ([`Harvested::streamed`]). `None` (the default):
+    /// its text is handed whole, among [`Harvested::fields`].
+    fn text_sink(&self) -> Option<Box<dyn TextSink>> {
+        None
+    }
     /// Let go of files that went from under `root` (absolute paths).
     fn forget(&self, root: &Path, paths: &[PathBuf]);
     /// A file of `root` renamed or moved within it by one of Skwir's
@@ -883,7 +921,7 @@ impl Harvest {
         // The indexes handed what is read: one withdrawn meanwhile (its
         // plugin turned off) is handed nothing more.
         let mut indexers: Vec<Arc<dyn Indexer>> = indexers.to_vec();
-        while at < to_read.len() {
+        while at < to_read.len() && ended.is_none() {
             if run.cancel.is_cancelled() {
                 break;
             }
@@ -921,18 +959,35 @@ impl Harvest {
                     State::TooLarge
                 } else {
                     bytes += found.size;
-                    match read_one(run.fields, &path, found.identity, &keys, run.cancel) {
-                        Some(fields) => {
+                    let sinks = sinks_for(&indexers, &path, found.identity.1);
+                    match read_one(
+                        run.fields,
+                        &path,
+                        found.identity,
+                        &keys,
+                        sinks,
+                        &pace,
+                        run.cancel,
+                    ) {
+                        Ok(Some(read)) => {
                             batch.push(Harvested {
                                 path,
                                 identity: found.identity,
-                                fields,
+                                fields: read.fields,
+                                streamed: read.streamed,
                             });
                             handed.push(rel.clone());
                             State::Read
                         }
-                        None if run.cancel.is_cancelled() => break,
-                        None => State::Failed,
+                        Ok(None) if run.cancel.is_cancelled() => break,
+                        Ok(None) => State::Failed,
+                        // The pace ended the run within the file: not
+                        // reached, said nothing of.
+                        Err(paused) => {
+                            at -= 1;
+                            ended = Some(paused);
+                            break;
+                        }
                     }
                 };
                 record.files.insert(
@@ -1470,24 +1525,115 @@ fn wait_for(
     }
 }
 
+/// The sinks of the indexers that want the text of the file at `path`
+/// (`size` bytes) piece by piece ([`Indexer::text_sink`]): none where one
+/// that wants it takes it whole, or none wants it.
+fn sinks_for(
+    indexers: &[Arc<dyn Indexer>],
+    path: &Path,
+    size: u64,
+) -> Vec<(&'static str, Box<dyn TextSink>)> {
+    let Some(name) = path.file_name() else {
+        return Vec::new();
+    };
+    let mut sinks = Vec::new();
+    for indexer in indexers {
+        if !indexer.keys().contains(&crate::entry::keys::TEXT) || !indexer.wants(name, size) {
+            continue;
+        }
+        match indexer.text_sink() {
+            Some(sink) => sinks.push((indexer.id(), sink)),
+            None => return Vec::new(),
+        }
+    }
+    sinks
+}
+
+/// What [`read_one`] read of a file.
+struct Read {
+    /// The answers of the keys asked (its text not among them where it
+    /// was read as a stream).
+    fields: Vec<(&'static str, Option<Value>)>,
+    /// What each sink made of its text, where it was read as a stream.
+    streamed: Vec<(&'static str, Arc<dyn Any + Send + Sync>)>,
+}
+
 /// Read the facts `keys` of one file: once, what was held handed to every
-/// provider. `None` where any answer is missing (a read that failed, a
-/// cancel): read again at the next run.
+/// provider, its text (`keys::TEXT`) handed to `sinks` piece by piece where
+/// its reader reads it so, `pace` asked every [`BATCH_BYTES`] of it, as
+/// between two batches. `Ok(None)` where any answer is missing (a read
+/// that failed, a cancel): read again at the next run. `Err` with the
+/// pace's answer where it ended the run within the file.
 fn read_one(
     fields: &Fields,
     path: &Path,
     identity: Identity,
     keys: &[&'static str],
+    mut sinks: Vec<(&'static str, Box<dyn TextSink>)>,
+    pace: &dyn Fn() -> Result<(), Paused>,
     cancel: &CancelToken,
-) -> Option<Vec<(&'static str, Option<Value>)>> {
-    let held = Arc::new(Held::open(path, crate::preview::WHOLE).ok()?);
-    let answers = fields.answer_all_held(keys, &held, identity, cancel);
-    let read = keys
-        .iter()
-        .zip(answers)
-        .map(|(key, answer)| answer.map(|value| (*key, value)))
-        .collect::<Option<Vec<_>>>()?;
-    Some(read)
+) -> Result<Option<Read>, Paused> {
+    use crate::entry::keys::TEXT;
+    let Ok(held) = Held::open(path, crate::preview::WHOLE) else {
+        return Ok(None);
+    };
+    let held = Arc::new(held);
+    if sinks.is_empty() || !keys.contains(&TEXT) {
+        let answers = fields.answer_all_held(keys, &held, identity, cancel);
+        let fields = keys
+            .iter()
+            .zip(answers)
+            .map(|(key, answer)| answer.map(|value| (*key, value)))
+            .collect::<Option<Vec<_>>>();
+        return Ok(fields.map(|fields| Read {
+            fields,
+            streamed: Vec::new(),
+        }));
+    }
+    // Why the pace ended the run within the file; the read stopped then.
+    let mut ended = None;
+    let reading = cancel.child();
+    let (answers, streamed) = {
+        let mut since = 0u64;
+        let mut text = |piece: &str| {
+            for (_, sink) in &mut sinks {
+                sink.piece(piece);
+            }
+            since += piece.len() as u64;
+            if since >= BATCH_BYTES && ended.is_none() {
+                since = 0;
+                if let Err(why) = pace() {
+                    ended = Some(why);
+                    reading.cancel();
+                }
+            }
+        };
+        fields.answer_all_streamed(keys, &held, identity, TEXT, &mut text, &reading)
+    };
+    if let Some(why) = ended {
+        return Err(why);
+    }
+    let Some(answers) = answers.into_iter().collect::<Option<Vec<_>>>() else {
+        return Ok(None);
+    };
+    let mut read = Read {
+        fields: Vec::with_capacity(keys.len()),
+        streamed: Vec::new(),
+    };
+    for (key, answer) in keys.iter().zip(answers) {
+        match answer {
+            // Its text, every piece handed: what each sink made of it.
+            Some(_) if streamed && *key == TEXT => {
+                read.streamed = std::mem::take(&mut sinks)
+                    .into_iter()
+                    .map(|(id, sink)| (id, sink.finish()))
+                    .collect();
+            }
+            // None (blank, what was handed let go of), or read whole.
+            answer => read.fields.push((key, answer)),
+        }
+    }
+    Ok(Some(read))
 }
 
 /// A file found by the walk.
@@ -3190,6 +3336,217 @@ mod tests {
         drop(theirs);
         assert!(run(&f, &h, &Always).whole);
         assert_eq!(kept.texts.lock().len(), 3);
+    }
+
+    /// Answers `keys::TEXT` of a file from its bytes, whole; for a name
+    /// holding "stream", hands `piece` instead, `times` over (blank where
+    /// the name says so), as a reader of a text file to its end does.
+    struct Streams {
+        piece: String,
+        times: usize,
+        /// Pieces handed, but blank ones.
+        handed: Arc<AtomicUsize>,
+        /// Set once that many pieces were handed.
+        tell: Option<(usize, Arc<std::sync::atomic::AtomicBool>)>,
+    }
+    impl FieldProvider for Streams {
+        fn id(&self) -> &'static str {
+            "streams"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn accepts(&self, _: &str, _: &OsStr) -> bool {
+            true
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            Ok(crate::fields::text_of([std::fs::read_to_string(path)?]))
+        }
+        fn stream_held(
+            &self,
+            _: &[&str],
+            _: &str,
+            held: &Arc<Held>,
+            text: &mut dyn FnMut(&str),
+            cancel: &CancelToken,
+        ) -> Option<Vec<anyhow::Result<Option<Value>>>> {
+            let name = held.path().to_string_lossy().into_owned();
+            if !name.contains("stream") {
+                return None;
+            }
+            let blank = name.contains("blank");
+            let piece = if blank { " \n" } else { self.piece.as_str() };
+            let mut len = 0;
+            for _ in 0..self.times {
+                if cancel.is_cancelled() {
+                    return Some(vec![Err(anyhow::anyhow!("cancelled"))]);
+                }
+                text(piece);
+                len += piece.len() as u64;
+                if blank {
+                    continue;
+                }
+                let handed = self.handed.fetch_add(1, Ordering::SeqCst) + 1;
+                if let Some((at, told)) = &self.tell
+                    && handed == *at
+                {
+                    told.store(true, Ordering::SeqCst);
+                }
+            }
+            Some(vec![Ok((!blank).then_some(Value::UInt(len)))])
+        }
+    }
+
+    /// Joins what it is handed of a text, its first KiB, and counts it.
+    struct Joined {
+        text: String,
+        len: u64,
+    }
+    impl TextSink for Joined {
+        fn piece(&mut self, text: &str) {
+            self.len += text.len() as u64;
+            if self.text.len() < 1024 {
+                self.text.push_str(text);
+            }
+        }
+        fn finish(self: Box<Self>) -> Arc<dyn Any + Send + Sync> {
+            Arc::new((self.text, self.len))
+        }
+    }
+
+    /// What a file was handed as: its text whole, what its sink made of
+    /// it, and whether its text was among its fields.
+    type Handed = (Option<String>, Option<(String, u64)>, bool);
+
+    /// Takes every text piece by piece where its reader hands it so.
+    #[derive(Default)]
+    struct Sinks {
+        handed: Mutex<BTreeMap<PathBuf, Handed>>,
+    }
+    impl Indexer for Sinks {
+        fn id(&self) -> &'static str {
+            "sinks"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, _: u64) -> bool {
+            !name.to_string_lossy().ends_with(".jpg")
+        }
+        fn text_sink(&self) -> Option<Box<dyn TextSink>> {
+            Some(Box::new(Joined {
+                text: String::new(),
+                len: 0,
+            }))
+        }
+        fn index(&self, _: &Path, batch: &[Harvested], _: &CancelToken) -> anyhow::Result<()> {
+            let mut handed = self.handed.lock();
+            for h in batch {
+                let whole = h.get(keys::TEXT).and_then(Value::as_str).map(str::to_owned);
+                let made = h
+                    .streamed("sinks")
+                    .and_then(|made| made.downcast_ref::<(String, u64)>())
+                    .cloned();
+                let among = h.fields.iter().any(|(key, _)| *key == keys::TEXT);
+                handed.insert(h.path.clone(), (whole, made, among));
+            }
+            Ok(())
+        }
+        fn forget(&self, _: &Path, _: &[PathBuf]) {}
+    }
+
+    /// `fixture`'s, its text read by `streams`, with a file it hands as a
+    /// stream and one it hands blank.
+    fn streaming(streams: Streams) -> Fixture {
+        let mut f = fixture();
+        std::fs::write(f.root.join("streamed.txt"), "on disk").unwrap();
+        std::fs::write(f.root.join("blank stream.txt"), "on disk").unwrap();
+        f.fields = Fields::default();
+        f.fields.register("test", Arc::new(streams));
+        f
+    }
+
+    #[test]
+    fn a_text_read_as_a_stream_is_handed_as_its_sinks_made_it() {
+        let f = streaming(Streams {
+            piece: "a streamed text; ".into(),
+            times: 3,
+            handed: Arc::default(),
+            tell: None,
+        });
+        let sinks = Arc::new(Sinks::default());
+        let h = Harvest::gated(Arc::default());
+        h.register("test", Arc::clone(&sinks) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        let handed = sinks.handed.lock().clone();
+        let streamed = "a streamed text; ".repeat(3);
+        let len = streamed.len() as u64;
+        assert_eq!(
+            handed[&f.root.join("streamed.txt")],
+            (None, Some((streamed, len)), false)
+        );
+        // Blank: no text, as a whole read says; what was handed let go of.
+        assert_eq!(handed[&f.root.join("blank stream.txt")], (None, None, true));
+        // Answered whole by its reader: handed whole.
+        assert_eq!(
+            handed[&f.root.join(NOTES)],
+            (Some("a summer note".into()), None, true)
+        );
+
+        // Beside an index that takes its text whole, it is read whole.
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        h.register("other", Arc::clone(&sinks) as Arc<dyn Indexer>);
+        sinks.handed.lock().clear();
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(
+            sinks.handed.lock()[&f.root.join("streamed.txt")],
+            (Some("on disk".into()), None, true)
+        );
+        assert_eq!(kept.texts.lock()[&f.root.join("streamed.txt")], "on disk");
+    }
+
+    /// Ends the run once told to (a window took the harvest over).
+    struct EndsWhenTold(Arc<std::sync::atomic::AtomicBool>);
+    impl Pace for EndsWhenTold {
+        fn may_read(&self) -> Result<(), Paused> {
+            if self.0.load(Ordering::SeqCst) {
+                Err(Paused::Off)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn the_pace_is_asked_within_a_text_read_as_a_stream_and_may_end_the_run_there() {
+        let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let handed = Arc::new(AtomicUsize::new(0));
+        let mib = 1 << 20;
+        let f = streaming(Streams {
+            piece: "w".repeat(mib),
+            times: 70,
+            handed: Arc::clone(&handed),
+            tell: Some((33, Arc::clone(&told))),
+        });
+        let sinks = Arc::new(Sinks::default());
+        let h = Harvest::gated(Arc::default());
+        h.register("test", Arc::clone(&sinks) as Arc<dyn Indexer>);
+        let summary = run(&f, &h, &EndsWhenTold(Arc::clone(&told)));
+        assert_eq!(summary.ended_by, Some(Paused::Off));
+        assert!(!summary.whole);
+        // Asked at 32 MiB (going on), then at 64 (ended): read no further.
+        let at = handed.load(Ordering::SeqCst);
+        assert!((64..70).contains(&at), "{at}");
+        let streamed = f.root.join("streamed.txt");
+        assert!(!sinks.handed.lock().contains_key(&streamed));
+        // What was read before it was handed; it is read again next time,
+        // to its end.
+        assert!(sinks.handed.lock().contains_key(&f.root.join("broken.txt")));
+        told.store(false, Ordering::SeqCst);
+        assert!(run(&f, &h, &EndsWhenTold(told)).whole);
+        let made = sinks.handed.lock()[&streamed].1.clone();
+        assert_eq!(made.map(|(_, len)| len), Some(70 * mib as u64));
     }
 
     /// Takes `harvest`'s indexer `owner` away the `at`th time it is asked.

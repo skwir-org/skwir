@@ -184,6 +184,60 @@ pub trait FieldProvider: Send + Sync {
     ) -> Vec<anyhow::Result<Option<Value>>> {
         self.read_keys(keys, &held.whereabouts().now(), cancel)
     }
+    /// [`FieldProvider::read_held`], the text of `key` (one of `keys`)
+    /// handed to `text` piece by piece as it is read, never held whole, the
+    /// other keys answered from the same read: a text file's bytes, which
+    /// the harvest reads to their end whatever their length (up to its
+    /// largest file), where the text field keeps [`TEXT_MAX`] of them.
+    /// Each piece holds whole characters. `key`'s answer then says only
+    /// whether the file had any text: `Some` (what, the caller makes
+    /// nothing of), every piece handed; `None`, it says nothing, and what
+    /// was handed of it (blank) is let go of by the caller. `None` (the
+    /// default) where it does not read `key` so for this file: then
+    /// [`FieldProvider::read_held`] answers.
+    fn stream_held(
+        &self,
+        _keys: &[&str],
+        _key: &str,
+        _held: &Arc<Held>,
+        _text: &mut dyn FnMut(&str),
+        _cancel: &CancelToken,
+    ) -> Option<Vec<anyhow::Result<Option<Value>>>> {
+        None
+    }
+}
+
+/// A key whose text a caller takes piece by piece as it is read
+/// ([`Fields::answer_all_streamed`]).
+struct Stream<'a> {
+    key: &'a str,
+    text: &'a mut dyn FnMut(&str),
+    /// Whether its provider handed it so.
+    streamed: bool,
+}
+
+/// What `provider` says of `read` (keys it answers, in order): from `held`
+/// where the file was held, `stream`'s key handed piece by piece where the
+/// provider reads it so ([`FieldProvider::stream_held`]); else from `path`.
+fn read_by(
+    provider: &dyn FieldProvider,
+    read: &[&str],
+    path: &Path,
+    held: Option<&Arc<Held>>,
+    stream: Option<&mut Stream<'_>>,
+    cancel: &CancelToken,
+) -> Vec<anyhow::Result<Option<Value>>> {
+    let Some(held) = held else {
+        return provider.read_keys(read, path, cancel);
+    };
+    if let Some(stream) = stream
+        && read.contains(&stream.key)
+        && let Some(values) = provider.stream_held(read, stream.key, held, stream.text, cancel)
+    {
+        stream.streamed = true;
+        return values;
+    }
+    provider.read_held(read, held, cancel)
 }
 
 /// A file's identity: its answers hold while it is the same. Its file, its
@@ -531,10 +585,45 @@ impl Fields {
             keys,
             &held.whereabouts().now(),
             Some(identity),
-            Some(held),
+            Some((held, None)),
             None,
             cancel,
         )
+    }
+
+    /// [`Fields::answer_all_held`], the text of `key` (one of `keys`)
+    /// handed to `text` piece by piece where its provider reads it so
+    /// ([`FieldProvider::stream_held`]: a text file's bytes, to their end),
+    /// never held whole: then `true` beside the answers, and `key`'s answer
+    /// says only whether the file had any text (`Some(Some(_))`, every piece
+    /// handed; `Some(None)`, none, what was handed let go of), never kept.
+    /// `false` where it was answered whole, as by
+    /// [`Fields::answer_all_held`]: nothing handed to `text`.
+    // An answer told from none, as `answer_all` says them.
+    #[allow(clippy::option_option)]
+    pub fn answer_all_streamed(
+        &self,
+        keys: &[&str],
+        held: &Arc<Held>,
+        identity: Identity,
+        key: &str,
+        text: &mut dyn FnMut(&str),
+        cancel: &CancelToken,
+    ) -> (Vec<Option<Option<Value>>>, bool) {
+        let mut stream = Stream {
+            key,
+            text,
+            streamed: false,
+        };
+        let answers = self.answer(
+            keys,
+            &held.whereabouts().now(),
+            Some(identity),
+            Some((held, Some(&mut stream))),
+            None,
+            cancel,
+        );
+        (answers, stream.streamed)
     }
 
     /// Keep `value` as the answer for `key` of the file at `path` (what is
@@ -590,15 +679,18 @@ impl Fields {
     #[allow(clippy::option_option)]
     // `declining`: where a caller takes a declined file back itself
     // (`get_read`), the keys whose reader declined it, no fallback asked.
+    // `held`: what was read of the file, with the key whose text the caller
+    // takes piece by piece (`answer_all_streamed`).
     fn answer(
         &self,
         keys: &[&str],
         path: &Path,
         known: Option<Identity>,
-        held: Option<&Arc<Held>>,
+        held: Option<(&Arc<Held>, Option<&mut Stream<'_>>)>,
         declining: Option<&mut Vec<usize>>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
+        let (held, mut stream) = held.map_or((None, None), |(held, stream)| (Some(held), stream));
         let mut answers = vec![None; keys.len()];
         // A link is asked as what it leads to, which is what is read.
         let (content, identity) = if let Some(identity) = known {
@@ -657,10 +749,7 @@ impl Fields {
         let mut declined = Vec::new();
         for (stamp, provider, at) in asked {
             let read: Vec<&str> = at.iter().map(|&i| keys[i]).collect();
-            let values = match held {
-                Some(held) => provider.read_held(&read, held, cancel),
-                None => provider.read_keys(&read, path, cancel),
-            };
+            let values = read_by(&*provider, &read, path, held, stream.as_deref_mut(), cancel);
             // A read cut short by a cancel says nothing of the file.
             if cancel.is_cancelled() {
                 return answers;
@@ -678,7 +767,10 @@ impl Fields {
                         continue;
                     }
                 };
-                self.keep(stamp, key, identity, &content, value.clone());
+                // A text handed piece by piece: its answer is no text.
+                if !stream.as_ref().is_some_and(|s| s.streamed && s.key == key) {
+                    self.keep(stamp, key, identity, &content, value.clone());
+                }
                 answers[i] = Some(value);
             }
         }
@@ -701,10 +793,14 @@ impl Fields {
                 continue;
             };
             let stamp = (generation, provider.id(), provider.version());
-            let value = match held {
-                Some(held) => provider.read_held(&[key], held, cancel),
-                None => provider.read_keys(&[key], path, cancel),
-            }
+            let value = read_by(
+                &*provider,
+                &[key],
+                path,
+                held,
+                stream.as_deref_mut(),
+                cancel,
+            )
             .pop()
             .unwrap_or(Ok(None));
             if cancel.is_cancelled() {
@@ -712,7 +808,9 @@ impl Fields {
             }
             match value {
                 Ok(value) => {
-                    self.keep(stamp, key, identity, &content, value.clone());
+                    if !stream.as_ref().is_some_and(|s| s.streamed && s.key == key) {
+                        self.keep(stamp, key, identity, &content, value.clone());
+                    }
                     answers[i] = Some(value);
                 }
                 Err(error) => tracing::debug!(%error, key, "field not read"),

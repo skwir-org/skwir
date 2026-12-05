@@ -107,6 +107,17 @@ text field and its readers, the index and fulltext plugins; not yet
 - The harvest holds what it read of a file (`preview::Held`, ADR-101)
   and every provider it asks reads that (`FieldProvider::read_held`),
   never the path again: a document's text and its hash are one read.
+- A text file whose text the field may not hold whole (past a third of
+  `fields::TEXT_MAX`: a byte decodes to three at most) is read to its
+  end, up to `index.max_mb`, as a stream (`FieldProvider::stream_held`,
+  IX-13): its text, decoded as `content:` reads it (a UTF-16 mark, up to
+  its first NUL), handed piece by piece in whole characters to the sinks
+  of the indexes that take it so (`Indexer::text_sink`: the index of
+  contents makes its trigrams, length and parts as it comes), never
+  held whole; its hash from the same read. Where an index that wants
+  the file takes its text whole, it is read whole: past
+  `preview::WHOLE`, unread. A smaller text file is read whole, as the
+  field holds all of it.
 - A document's text is core's field (`keys::TEXT`), answered by the
   plugin that previews the document, for its own types, with the
   preview's reader under the previews' quick bounds; a key's providers
@@ -115,7 +126,8 @@ text field and its readers, the index and fulltext plugins; not yet
   media helper's PCM. What the index holds is what the preview shows.
 - Two keys: identity and version, as every field; and the content hash
   (`index/by-hash`), computed in the same read when the file was held
-  whole, so a file met under another identity is not read again.
+  whole or read as a stream, so a file met under another identity is
+  not read again.
 - A preview or a thumbnail that already has a fact teaches it
   (`Fields::teach`); a plugin never depends on `index` for it, nor
   `index` on a reader plugin: they meet at core's keys.
@@ -130,7 +142,9 @@ text field and its readers, the index and fulltext plugins; not yet
 - Before every batch, `harvest::Pace` holds: no input to Skwir for two
   seconds (`App::last_input`), load below the core count, not on battery
   unless Always, no memory pressure. A batch is at most 64 files or
-  32 MB. The pause after input is a budget (`harvest_yield_ms`).
+  32 MB; a text file read as a stream asks the pace every 32 MB of it,
+  and one the pace ends within is read again by the next run. The pause
+  after input is a budget (`harvest_yield_ms`).
 - `posix_fadvise(DONTNEED)` after extracting a file over a megabyte;
   one file at a time on a rotational drive; one inference at a time.
 - `index.background` is Off by default. Each index has a cap

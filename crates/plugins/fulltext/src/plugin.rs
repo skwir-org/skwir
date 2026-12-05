@@ -566,6 +566,21 @@ impl FulltextPlugin {
     }
 }
 
+/// A text file's text taken as the harvest reads it, to its end
+/// ([`Indexer::text_sink`]): what the index keeps of it, made piece by
+/// piece.
+struct Sink(crate::index::Streaming);
+
+impl skwir_core::harvest::TextSink for Sink {
+    fn piece(&mut self, text: &str) {
+        self.0.piece(text.as_bytes());
+    }
+
+    fn finish(self: Box<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        Arc::new(self.0.finish())
+    }
+}
+
 /// The harvest's side: what it reads is added to the root's index.
 struct Contents {
     indexes: Arc<Indexes>,
@@ -602,6 +617,12 @@ impl Indexer for Contents {
         }
     }
 
+    /// A text file is read to its end, its trigrams found as it is read:
+    /// what the index keeps of a text needs never all of it at once.
+    fn text_sink(&self) -> Option<Box<dyn skwir_core::harvest::TextSink>> {
+        Some(Box::new(Sink(crate::index::Streaming::new())))
+    }
+
     /// Refused while the plugin is off: the harvest reads them again.
     fn index(&self, root: &Path, batch: &[Harvested], _cancel: &CancelToken) -> anyhow::Result<()> {
         let index = self.indexes.of(root).ok_or_else(|| {
@@ -617,6 +638,22 @@ impl Indexer for Contents {
             let Ok(rel) = file.path.strip_prefix(root) else {
                 continue;
             };
+            // Its text read as a stream: what the sink made of it.
+            if let Some(text) = file
+                .streamed(ID)
+                .and_then(|made| made.downcast_ref::<crate::index::Streamed>())
+            {
+                let identity = file.identity.0.kept_as(&file.path);
+                let version = Version {
+                    size: file.identity.1,
+                    modified: file.identity.2,
+                };
+                index.add_streamed(rel, &identity, version, text);
+                if index.flush_due() {
+                    index.flush()?;
+                }
+                continue;
+            }
             match file.get(keys::TEXT).and_then(Value::as_str) {
                 Some(text) => {
                     let identity = file.identity.0.kept_as(&file.path);
