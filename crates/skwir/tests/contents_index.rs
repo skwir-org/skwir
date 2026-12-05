@@ -408,19 +408,27 @@ fn a_folder_no_longer_indexed_loses_its_index_at_the_next_run() {
         );
     };
     roots(&[&kept, &gone]);
+    // One run reads both, the second after the first: waited for without
+    // asking another run, which would read both again behind it (its scope
+    // taken as it was asked) and might be the one waited for below.
     build(&app, &kept);
-    build(&app, &gone);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let folders = app.cache.namespace("fulltext").folder("roots");
     let folder_of = |root: &Path| folders.join(root_key(root).unwrap());
+    // Each folder says what folder it is of once the run ended with it
+    // (after its status says it is no longer read).
     for root in [&kept, &gone] {
-        assert_eq!(
-            KeptFor::read(&folder_of(root)),
-            Some(KeptFor {
-                path: root.clone(),
-                asked_by: None
-            })
-        );
+        let said = Some(KeptFor {
+            path: root.clone(),
+            asked_by: None,
+        });
+        while KeptFor::read(&folder_of(root)) != said {
+            assert!(Instant::now() < deadline, "{root:?} says no folder");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
+    // The next run, the only one asked since, waits for the first to end,
+    // and removes the folder taken out before it reads anything.
     roots(&[&kept]);
     build(&app, &kept);
     assert!(!folder_of(&gone).exists());
