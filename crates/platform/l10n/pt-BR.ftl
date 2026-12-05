@@ -644,6 +644,9 @@ places_root = Raiz
 places_system_asks_not = Este sistema não pede a frase secreta de um volume por conta própria
 
 # draft
+places_udisks_silent = o udisks não respondeu a tempo
+
+# draft
 places_udisks_unreached = não foi possível falar com o udisks: { $error }
 
 # draft

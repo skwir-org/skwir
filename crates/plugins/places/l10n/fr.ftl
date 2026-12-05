@@ -217,6 +217,9 @@ places_unlock_ask = Déverrouiller { $volume }
 places_unlock_refused = Déverrouiller { $volume } : cette phrase de passe n’a pas été acceptée
 
 # draft
+places_unlock_secret_description = Déverrouiller un volume chiffré avec la phrase de passe donnée, le monter et l’ouvrir. La phrase de passe est un secret : elle est transmise au système, jamais placée sur une ligne de commande, jamais journalisée et jamais gardée
+
+# draft
 places_unlock_this = Déverrouiller ce volume
 
 # draft
@@ -255,6 +258,12 @@ places_unmount_unwritten = { $name } n’a pas été démonté : tout n’a pas
 
 # draft
 places_unmounted = Vous pouvez retirer { $name }
+
+# draft
+places_unmounted_not_locked = { $name } a été démonté, mais n’a pas pu être verrouillé : { $error }
+
+# draft
+places_unmounted_unlocked = { $name } a été démonté, et reste déverrouillé
 
 # draft
 places_unmounting = Démontage…

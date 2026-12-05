@@ -219,6 +219,9 @@ places_unlock_ask = Sblocca { $volume }
 places_unlock_refused = Sblocca { $volume }: la passphrase non è stata accettata
 
 # draft
+places_unlock_secret_description = Sblocca un volume cifrato con la passphrase indicata, lo monta e lo apre. La passphrase è un segreto: viene passata al sistema, mai messa su una riga di comando, mai registrata nei log e mai conservata
+
+# draft
 places_unlock_this = Sblocca «questo volume»
 
 # draft
@@ -256,6 +259,12 @@ places_unmount_unwritten = { $name } non è stato smontato: non è stato possibi
 
 # draft
 places_unmounted = { $name } può essere rimosso
+
+# draft
+places_unmounted_not_locked = { $name } è stato smontato, ma non è stato possibile bloccarlo: { $error }
+
+# draft
+places_unmounted_unlocked = { $name } è stato smontato, ed è ancora sbloccato
 
 # draft
 places_unmounting = Smontaggio in corso…

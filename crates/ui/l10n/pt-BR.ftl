@@ -2094,6 +2094,12 @@ commands_peek_close_description = Fechar a pré-visualização grande
 commands_peek_description = Ver o arquivo sob o cursor em uma pré-visualização grande, que se fecha quando isto roda de novo ou quando sua tecla, mantida, é solta
 
 # draft
+commands_peek_header = Cabeçalho na espiada e no visualizador
+
+# draft
+commands_peek_header_description = Mostrar ou esconder o cabeçalho da espiada e do visualizador, com os botões que ele tem
+
+# draft
 commands_plan_cancel = Parar de calcular
 
 # draft
@@ -2158,6 +2164,12 @@ commands_preview_goto = Pré-visualização: ir para página ou capítulo…
 
 # draft
 commands_preview_goto_description = Digitar a página a mostrar, ou um capítulo do livro
+
+# draft
+commands_preview_header = Cabeçalho acima da pré-visualização
+
+# draft
+commands_preview_header_description = Mostrar ou esconder o ícone, o nome, o tipo, o tamanho, a data, a avaliação e as etiquetas do arquivo acima do painel de pré-visualização
 
 # draft
 commands_preview_invoke = Pré-visualização: executar com o que é mostrado
@@ -6049,6 +6061,9 @@ preview_go_to_page = Ir para a página
 preview_hex = Ver como hexadecimal
 
 # draft
+preview_hide_header = Esconder cabeçalho
+
+# draft
 preview_invalid_image = Imagem de pré-visualização inválida
 
 # draft
@@ -6645,6 +6660,9 @@ properties_modified_folder_tip = Quando um nome nela foi adicionado, removido ou
 properties_modified_tip = Quando seu conteúdo mudou por último. Uma cópia, ou um arquivo descompactado, pode manter a data do original.
 
 # draft
+properties_name = Nome
+
+# draft
 properties_named_id = { $name } ({ $id })
 
 # draft
@@ -6796,6 +6814,9 @@ properties_total_size = Tamanho total
 
 # draft
 properties_track_title = Título
+
+# draft
+properties_type = Tipo
 
 # draft
 properties_unknown = Desconhecido
@@ -8175,6 +8196,15 @@ settings_pages = Páginas
 settings_path_not_set = Não definido
 
 # draft
+settings_peek_header = Cabeçalho na espiada e no visualizador
+
+# draft
+settings_peek_header_description = Na espiada e no visualizador (skw), mostrar o mesmo cabeçalho acima do arquivo, com os botões que ele tem.
+
+# draft
+settings_peek_header_description_more = Desligado, eles mostram só o arquivo, e os botões do cabeçalho vão junto: Propriedades, o botão de fechar da espiada e os botões da janela do visualizador onde o cabeçalho é a barra de título. Esc fecha qualquer um dos dois.
+
+# draft
 settings_plugin_absent = Este plugin não faz parte desta compilação.
 
 # draft
@@ -8245,6 +8275,15 @@ settings_plugins_new = Novo
 
 # draft
 settings_plugins_outside = De fora do Skwir
+
+# draft
+settings_preview_header = Cabeçalho acima da pré-visualização
+
+# draft
+settings_preview_header_description = No painel de pré-visualização, mostrar o ícone, o nome, o tipo, o tamanho, a data, a avaliação e as etiquetas do arquivo acima do que ele mostra.
+
+# draft
+settings_preview_header_description_more = Desligado, a pré-visualização começa pelo próprio arquivo, e Propriedades, enquanto aparece, também diz o nome e o tipo. Um clique direito no cabeçalho também o esconde.
 
 # draft
 settings_preview_opacity = Opacidade do fundo da pré-visualização

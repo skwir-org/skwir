@@ -2085,6 +2085,12 @@ commands_peek_close_description = Chiude l’anteprima grande
 commands_peek_description = Guarda il file sotto il cursore in un’anteprima grande, che si chiude quando questo comando viene eseguito di nuovo, o quando il suo tasto, tenuto premuto, viene rilasciato
 
 # draft
+commands_peek_header = Intestazione nell’occhiata e nel visualizzatore
+
+# draft
+commands_peek_header_description = Mostra o nasconde l’intestazione dell’occhiata e del visualizzatore, con i pulsanti che contiene
+
+# draft
 commands_plan_cancel = Interrompi l’elaborazione
 
 # draft
@@ -2149,6 +2155,12 @@ commands_preview_goto = Anteprima: vai a pagina o capitolo…
 
 # draft
 commands_preview_goto_description = Digita la pagina da mostrare, o un capitolo di un libro
+
+# draft
+commands_preview_header = Intestazione sopra l’anteprima
+
+# draft
+commands_preview_header_description = Mostra o nasconde l’icona, il nome, il tipo, la dimensione, la data, la valutazione e le etichette del file sopra il pannello di anteprima
 
 # draft
 commands_preview_invoke = Anteprima: esegui con ciò che è mostrato
@@ -6044,6 +6056,9 @@ preview_go_to_page = Vai alla pagina
 preview_hex = Visualizza come esadecimale
 
 # draft
+preview_hide_header = Nascondi intestazione
+
+# draft
 preview_invalid_image = Immagine di anteprima non valida
 
 # draft
@@ -6640,6 +6655,9 @@ properties_modified_folder_tip = Quando un nome al suo interno è stato aggiunto
 properties_modified_tip = Quando il suo contenuto è cambiato per l’ultima volta. Una copia, o un file estratto, può mantenere la data dell’originale.
 
 # draft
+properties_name = Nome
+
+# draft
 properties_named_id = { $name } ({ $id })
 
 # draft
@@ -6791,6 +6809,9 @@ properties_total_size = Dimensione totale
 
 # draft
 properties_track_title = Titolo
+
+# draft
+properties_type = Tipo
 
 # draft
 properties_unknown = Sconosciuto
@@ -8170,6 +8191,15 @@ settings_pages = Pagine
 settings_path_not_set = Non impostato
 
 # draft
+settings_peek_header = Intestazione nell’occhiata e nel visualizzatore
+
+# draft
+settings_peek_header_description = Nell’occhiata e nel visualizzatore (skw), mostra la stessa intestazione sopra il file, con i pulsanti che contiene.
+
+# draft
+settings_peek_header_description_more = Disattivata, mostrano il file da solo, e i pulsanti dell’intestazione se ne vanno con essa: Proprietà, il pulsante di chiusura dell’occhiata e i pulsanti della finestra del visualizzatore dove l’intestazione è la sua barra del titolo. Esc chiude l’uno e l’altro.
+
+# draft
 settings_plugin_absent = Questo plugin non fa parte di questa build.
 
 # draft
@@ -8243,6 +8273,15 @@ settings_plugins_new = Nuovo
 
 # draft
 settings_plugins_outside = Plugin esterni
+
+# draft
+settings_preview_header = Intestazione sopra l’anteprima
+
+# draft
+settings_preview_header_description = Nel pannello di anteprima, mostra l’icona, il nome, il tipo, la dimensione, la data, la valutazione e le etichette del file sopra ciò che mostra.
+
+# draft
+settings_preview_header_description_more = Disattivata, l’anteprima inizia dal file stesso, e Proprietà, quando è mostrato, indica anche il nome e il tipo. Anche un clic destro sull’intestazione la nasconde.
 
 # draft
 settings_preview_opacity = Opacità dello sfondo dell’anteprima

@@ -85,6 +85,9 @@ places_unbookmark_description = Remover uma pasta dos marcadores partilhados do 
 places_unlock_refused = Desbloquear { $volume }: essa frase-passe não foi aceite
 
 # draft
+places_unlock_secret_description = Desbloquear um volume encriptado com a frase-passe indicada, montá-lo e abri-lo. A frase-passe é um segredo: é entregue ao sistema, nunca posta numa linha de comandos, nunca registada e nunca guardada
+
+# draft
 places_unlock_this = Desbloquear «este volume»
 
 # draft

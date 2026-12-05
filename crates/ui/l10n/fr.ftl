@@ -2071,6 +2071,12 @@ commands_peek_close_description = Fermer le grand aperçu
 commands_peek_description = Regarder le fichier sous le curseur dans un grand aperçu, qui se ferme quand cette commande est exécutée à nouveau, ou quand sa touche, maintenue, est relâchée
 
 # draft
+commands_peek_header = En-tête dans le coup d’œil et la visionneuse
+
+# draft
+commands_peek_header_description = Afficher ou masquer l’en-tête du coup d’œil et de la visionneuse, avec les boutons qu’il contient
+
+# draft
 commands_plan_cancel = Arrêter la préparation
 
 # draft
@@ -2135,6 +2141,12 @@ commands_preview_goto = Aperçu : aller à la page ou au chapitre…
 
 # draft
 commands_preview_goto_description = Taper la page à afficher, ou le chapitre d’un livre
+
+# draft
+commands_preview_header = En-tête au-dessus de l’aperçu
+
+# draft
+commands_preview_header_description = Afficher ou masquer l’icône, le nom, le type, la taille, la date, la note et les étiquettes du fichier au-dessus du panneau d’aperçu
 
 # draft
 commands_preview_invoke = Aperçu : exécuter avec ce qui est affiché
@@ -6036,6 +6048,9 @@ preview_go_to_page = Aller à la page
 preview_hex = Afficher en hexadécimal
 
 # draft
+preview_hide_header = Masquer l’en-tête
+
+# draft
 preview_invalid_image = Image d’aperçu non valide
 
 # draft
@@ -6633,6 +6648,9 @@ properties_modified_folder_tip = Quand un nom y a été ajouté, retiré ou reno
 properties_modified_tip = Quand son contenu a changé pour la dernière fois. Une copie, ou un fichier décompressé, peut garder la date de l’original.
 
 # draft
+properties_name = Nom
+
+# draft
 properties_named_id = { $name } ({ $id })
 
 # draft
@@ -6784,6 +6802,9 @@ properties_total_size = Taille totale
 
 # draft
 properties_track_title = Titre
+
+# draft
+properties_type = Type
 
 # draft
 properties_unknown = Inconnu
@@ -8160,6 +8181,15 @@ settings_pages = Pages
 settings_path_not_set = Non défini
 
 # draft
+settings_peek_header = En-tête dans le coup d’œil et la visionneuse
+
+# draft
+settings_peek_header_description = Dans le coup d’œil et dans la visionneuse (skw), afficher le même en-tête au-dessus du fichier, avec les boutons qu’il contient.
+
+# draft
+settings_peek_header_description_more = Désactivé, ils montrent le fichier seul, et les boutons de l’en-tête partent avec lui : Propriétés, le bouton de fermeture du coup d’œil, et les boutons de fenêtre de la visionneuse là où l’en-tête est sa barre de titre. Échap ferme l’un comme l’autre.
+
+# draft
 settings_plugin_absent = Cette version de Skwir n’intègre pas ce module.
 
 # draft
@@ -8233,6 +8263,15 @@ settings_plugins_new = Nouveau
 
 # draft
 settings_plugins_outside = Modules externes
+
+# draft
+settings_preview_header = En-tête au-dessus de l’aperçu
+
+# draft
+settings_preview_header_description = Dans le panneau d’aperçu, afficher l’icône, le nom, le type, la taille, la date, la note et les étiquettes du fichier au-dessus de ce qu’il montre.
+
+# draft
+settings_preview_header_description_more = Désactivé, l’aperçu commence par le fichier lui-même, et Propriétés, quand il est affiché, indique aussi le nom et le type. Un clic droit sur l’en-tête le masque aussi.
 
 # draft
 settings_preview_opacity = Opacité de l’arrière-plan de l’aperçu

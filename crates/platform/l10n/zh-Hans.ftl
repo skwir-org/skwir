@@ -634,6 +634,9 @@ places_root = 根目录
 places_system_asks_not = 此系统不会自行询问卷的密码短语
 
 # draft
+places_udisks_silent = udisks 未及时响应
+
+# draft
 places_udisks_unreached = 无法连接 udisks：{ $error }
 
 # draft

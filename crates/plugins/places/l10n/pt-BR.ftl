@@ -219,6 +219,9 @@ places_unlock_ask = Desbloquear { $volume }
 places_unlock_refused = Desbloquear { $volume }: essa senha não foi aceita
 
 # draft
+places_unlock_secret_description = Desbloquear um volume criptografado com a senha informada, montá-lo e abri-lo. A senha é um segredo: ela é entregue ao sistema, nunca posta numa linha de comando, nunca registrada e nunca guardada
+
+# draft
 places_unlock_this = Desbloquear “este volume”
 
 # draft
@@ -256,6 +259,12 @@ places_unmount_unwritten = { $name } não foi desmontado: nem tudo pôde ser gra
 
 # draft
 places_unmounted = { $name } pode ser removido
+
+# draft
+places_unmounted_not_locked = { $name } foi desmontado, mas não pôde ser bloqueado: { $error }
+
+# draft
+places_unmounted_unlocked = { $name } foi desmontado e continua desbloqueado
 
 # draft
 places_unmounting = Desmontando…

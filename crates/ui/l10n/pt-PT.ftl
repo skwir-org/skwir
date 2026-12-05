@@ -771,6 +771,12 @@ commands_peek_close = Fechar a espreitadela
 commands_peek_description = Ver o ficheiro sob o cursor numa pré-visualização grande, que se fecha quando isto é executado de novo ou quando a sua tecla, mantida premida, é largada
 
 # draft
+commands_peek_header = Cabeçalho na espreitadela e no visualizador
+
+# draft
+commands_peek_header_description = Mostrar ou esconder o cabeçalho da espreitadela e do visualizador, com os botões que tem
+
+# draft
 commands_plan_cancel_description = Abandonar o plano que está a ser calculado para o que foi pedido (Escape enquanto dura): a sua resposta é esquecida, e o que esperava por ele segue
 
 # draft
@@ -811,6 +817,9 @@ commands_preview_fullscreen_description = Mostrar a pré-visualização no ecrã
 
 # draft
 commands_preview_goto_description = Escrever a página a mostrar, ou um capítulo do livro
+
+# draft
+commands_preview_header_description = Mostrar ou esconder o ícone, o nome, o tipo, o tamanho, a data, a avaliação e as etiquetas do ficheiro acima do painel de pré-visualização
 
 # draft
 commands_preview_invoke_description = Executar `command` com o ficheiro que a pré-visualização mostra, a página em que está (`page`) e o que está selecionado nele (`selection`) acrescentados aos seus `args`: o que os itens de plugin do menu da pré-visualização e as suas teclas aí executam
@@ -3066,6 +3075,15 @@ settings_opacity_below = Abaixo disso, o que está atrás da janela aparece, des
 settings_opacity_description = Quanto as barras, os separadores, a barra lateral e as barras da pré-visualização escondem o que está atrás da janela; a 100% escondem-no.
 
 # draft
+settings_peek_header = Cabeçalho na espreitadela e no visualizador
+
+# draft
+settings_peek_header_description = Na espreitadela e no visualizador (skw), mostrar o mesmo cabeçalho acima do ficheiro, com os botões que tem.
+
+# draft
+settings_peek_header_description_more = Desligado, mostram só o ficheiro, e os botões do cabeçalho vão com ele: Propriedades, o botão de fechar da espreitadela e os botões da janela do visualizador onde o cabeçalho é a barra de título. Esc fecha qualquer um dos dois.
+
+# draft
 settings_plugin_off = Ative o plugin para alterar as suas definições.
 
 # draft
@@ -3082,6 +3100,12 @@ settings_plugin_with_group = Vem com o seu grupo
 
 # draft
 settings_plugins_group_lacks_package = { $program } não encontrado — { $purposes }: { $package } instala-o
+
+# draft
+settings_preview_header_description = No painel de pré-visualização, mostrar o ícone, o nome, o tipo, o tamanho, a data, a avaliação e as etiquetas do ficheiro acima do que mostra.
+
+# draft
+settings_preview_header_description_more = Desligado, a pré-visualização começa pelo próprio ficheiro, e as Propriedades, enquanto aparecem, também dizem o nome e o tipo. Um clique com o botão direito no cabeçalho também o esconde.
 
 # draft
 settings_preview_opacity_description_more = Isso é texto, uma tabela, música, o espaço à volta de uma imagem, uma página ou um filme, e as Propriedades ao lado; a 100% esconde-o. Abaixo disso, o que está atrás da janela aparece, desfocado onde o seu ambiente de trabalho o desfoca; texto, ícones, imagens, menus e diálogos permanecem inteiros. Sobre um fundo movimentado ou contrastante, o texto pode ficar menos legível. Enquanto o seu ambiente de trabalho pede mais contraste, a janela permanece inteira.

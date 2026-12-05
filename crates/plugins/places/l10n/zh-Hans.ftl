@@ -214,6 +214,9 @@ places_unlock_ask = 解锁{ $volume }
 places_unlock_refused = 解锁{ $volume }：该密码短语未被接受
 
 # draft
+places_unlock_secret_description = 使用给定的密码短语解锁加密卷，然后挂载并打开它。密码短语属于机密：它交给系统，从不放在命令行上，从不写入日志，也从不保存
+
+# draft
 places_unlock_this = 解锁“此卷”
 
 # draft
@@ -248,6 +251,12 @@ places_unmount_unwritten = 未能卸载{ $name }：并非所有内容都已写�
 
 # draft
 places_unmounted = 现在可以安全移除{ $name }了
+
+# draft
+places_unmounted_not_locked = { $name }已卸载，但无法锁定：{ $error }
+
+# draft
+places_unmounted_unlocked = { $name }已卸载，但仍处于解锁状态
 
 # draft
 places_unmounting = 正在卸载…

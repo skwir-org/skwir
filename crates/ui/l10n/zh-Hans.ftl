@@ -2018,6 +2018,12 @@ commands_peek_close_description = 关闭大预览
 commands_peek_description = 在大预览中查看光标所在的文件；再次运行此命令，或松开按住的按键时关闭
 
 # draft
+commands_peek_header = 速览和查看器中的标题栏
+
+# draft
+commands_peek_header_description = 显示或隐藏速览和查看器的标题栏及其中的按钮
+
+# draft
 commands_plan_cancel = 停止制定计划
 
 # draft
@@ -2082,6 +2088,12 @@ commands_preview_goto = 预览：转到页面或章节…
 
 # draft
 commands_preview_goto_description = 输入要显示的页面或书的章节
+
+# draft
+commands_preview_header = 预览上方的标题栏
+
+# draft
+commands_preview_header_description = 显示或隐藏预览面板上方文件的图标、名称、类型、大小、日期、评分和标签
 
 # draft
 commands_preview_invoke = 预览：以所显示内容运行
@@ -5828,6 +5840,9 @@ preview_go_to_page = 转到页面
 preview_hex = 以十六进制查看
 
 # draft
+preview_hide_header = 隐藏标题栏
+
+# draft
 preview_invalid_image = 预览图片无效
 
 # draft
@@ -6401,6 +6416,9 @@ properties_modified_folder_tip = 其中的名称最后一次被添加、移除�
 properties_modified_tip = 其内容最后一次更改的时间。副本或解压出的文件可能保留原文件的时间。
 
 # draft
+properties_name = 名称
+
+# draft
 properties_named_id = { $name }（{ $id }）
 
 # draft
@@ -6546,6 +6564,9 @@ properties_total_size = 总大小
 
 # draft
 properties_track_title = 标题
+
+# draft
+properties_type = 类型
 
 # draft
 properties_unknown = 未知
@@ -7872,6 +7893,15 @@ settings_pages = 页面
 settings_path_not_set = 未设置
 
 # draft
+settings_peek_header = 速览和查看器中的标题栏
+
+# draft
+settings_peek_header_description = 在速览和查看器（skw）中，在文件上方显示同样的标题栏及其中的按钮。
+
+# draft
+settings_peek_header_description_more = 关闭时，它们只显示文件本身，标题栏中的按钮也随之消失：属性、速览的关闭按钮，以及标题栏充当窗口标题栏时查看器的窗口按钮。按 Esc 可关闭两者。
+
+# draft
 settings_plugin_absent = 此版本未包含该插件。
 
 # draft
@@ -7942,6 +7972,15 @@ settings_plugins_new = 新
 
 # draft
 settings_plugins_outside = 外部插件
+
+# draft
+settings_preview_header = 预览上方的标题栏
+
+# draft
+settings_preview_header_description = 在预览面板中，于所显示内容的上方显示文件的图标、名称、类型、大小、日期、评分和标签。
+
+# draft
+settings_preview_header_description_more = 关闭时，预览直接从文件本身开始，属性面板显示时也会列出名称和类型。右键单击标题栏同样可以将其隐藏。
 
 # draft
 settings_preview_opacity = 预览背景不透明度

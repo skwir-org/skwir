@@ -644,6 +644,9 @@ places_root = Racine
 places_system_asks_not = Ce système ne demande pas lui-même la phrase secrète d’un volume
 
 # draft
+places_udisks_silent = udisks n’a pas répondu à temps
+
+# draft
 places_udisks_unreached = udisks n’a pas pu être joint : { $error }
 
 # draft

@@ -645,6 +645,9 @@ places_root = Radice
 places_system_asks_not = Questo sistema non chiede da sé la passphrase di un volume
 
 # draft
+places_udisks_silent = udisks non ha risposto in tempo
+
+# draft
 places_udisks_unreached = impossibile raggiungere udisks: { $error }
 
 # draft
