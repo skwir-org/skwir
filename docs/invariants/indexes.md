@@ -46,7 +46,10 @@ text field and its readers, the index and fulltext plugins; not yet
 - A dropped change, a root over its room, a folder denied, a remote or a
   removable volume lowers the proof at once for the subtree concerned.
 - A failed read is unread, counted with its reason, retried at the next
-  reconcile; never an empty answer, never evidence of absence.
+  reconcile; never an empty answer, never evidence of absence: a file
+  the index could not read (too large, a read that failed) is among what
+  it names for any `content:` pattern, and the search greps it as the
+  walk does (`Status::unread_files_below`).
 - The scan is the correctness reference for `content:`; a test runs the
   bench's queries through the index and the scan and compares. Each file
   an index of contents names is matched by the search itself, which

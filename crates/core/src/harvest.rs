@@ -313,16 +313,25 @@ pub struct Status {
 
 impl Status {
     /// How many of the root's files at or below `path` could not be read
-    /// (too large, a read that failed): what a search there did not look
-    /// into. Those a full index never read are not counted ([`Status::full`]).
+    /// (too large, a read that failed). Those a full index never read are
+    /// not counted ([`Status::full`]).
     pub fn unread_below(&self, path: &Path) -> u64 {
+        self.unread_files_below(path).len() as u64
+    }
+
+    /// The root's files at or below `path` that could not be read, as
+    /// [`Status::unread_below`] counts them: what an index's answer holds
+    /// nothing of, so a search by content greps them itself, as a walk
+    /// would.
+    pub fn unread_files_below(&self, path: &Path) -> &[PathBuf] {
         let from = self
             .unread_files
             .partition_point(|file| file.as_path() < path);
-        self.unread_files[from..]
+        let len = self.unread_files[from..]
             .iter()
             .take_while(|file| file.starts_with(path))
-            .count() as u64
+            .count();
+        &self.unread_files[from..from + len]
     }
 }
 

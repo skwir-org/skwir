@@ -976,8 +976,10 @@ impl HintProvider for Hints {
     }
 
     /// Every file of an index under `root`, or holding it, that may hold
-    /// `value` (a regular expression); `None` where no index is there, or
-    /// where the pattern narrows nothing.
+    /// `value` (a regular expression), and every file there the harvest
+    /// could not read (too large, a read that failed), which the search
+    /// greps as a walk would; `None` where no index is there, or where the
+    /// pattern narrows nothing.
     fn candidates(
         &self,
         key: &str,
@@ -1028,22 +1030,19 @@ impl HintProvider for Hints {
                             .map(|rel| index_root.join(rel))
                             .filter(|path| path.starts_with(root)),
                     );
+                    // What it holds nothing of may match: the search reads it.
+                    let status = self.harvest.status(&index_root);
+                    found.extend_from_slice(status.unread_files_below(root));
                 }
             }
         }
         said.then_some(found)
     }
 
-    /// The files under `root` the harvest could not read (too large, a
-    /// read that failed): those of the folder indexed holding it that lie
-    /// below it, never the whole folder's.
-    fn unread(&self, key: &str, root: &Path) -> u64 {
-        if key != CONTENT {
-            return 0;
-        }
-        self.harvest
-            .covering(root)
-            .map_or(0, |(_, status)| status.unread_below(root))
+    /// None: the files under `root` the harvest could not read are named
+    /// among the candidates, and the search greps them (`candidates`).
+    fn unread(&self, _key: &str, _root: &Path) -> u64 {
+        0
     }
 
     /// The harvest's proof of the root holding `root`, where its index

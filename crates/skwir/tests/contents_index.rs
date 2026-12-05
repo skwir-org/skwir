@@ -230,7 +230,9 @@ fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
         rests_on(&app)
     );
     assert_eq!(found, walked);
-    assert_eq!(unread(&app), 1);
+    // The file past the largest is grepped by the search itself: nothing
+    // said unread.
+    assert_eq!(unread(&app), 0);
 }
 
 /// What the harvest of a 100 MB text file holds at most in memory, said
@@ -340,9 +342,15 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
         rests_on(&app)
     );
     assert_eq!(found, walked, "the index answers what the walk found");
-    // The file it could not read, said with its answer; none where the
-    // search looks below a folder that holds none.
-    assert_eq!(unread(&app), 1);
+    // The file it could not read (past the largest file read) is grepped
+    // by the search, as the walk greps it: found under the index's proof,
+    // nothing said unread (TX-1).
+    assert_eq!(unread(&app), 0);
+    assert_eq!(
+        search(&app, "content:filler", &root),
+        BTreeSet::from(["sub/large.txt".into()])
+    );
+    assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
     assert_eq!(
         search(&app, "content:much", &root.join("other")),
         BTreeSet::from(["plain.txt".into()])
