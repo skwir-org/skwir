@@ -205,6 +205,9 @@ skwird_volume_indexed = Indexé
 skwird_volume_item = Indexer ses noms
 
 # draft
+skwird_volume_keep_again = Indexer de nouveau
+
+# draft
 skwird_volume_keep_refused = skwird a refusé d’indexer les noms sur { $name }
 
 # draft
@@ -239,6 +242,9 @@ skwird_volume_still_kept = L’index de { $name } n’est pas supprimé : skwir
 
 # draft
 skwird_volume_twin = Refusé : un autre disque de même identité est indexé
+
+# draft
+skwird_volume_unkept = Non indexé par skwird
 
 # draft
 skwird_volume_unknown = Indexé quand skwird tournera

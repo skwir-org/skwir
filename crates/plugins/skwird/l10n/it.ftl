@@ -205,6 +205,9 @@ skwird_volume_indexed = Indicizzata
 skwird_volume_item = Indicizza i suoi nomi
 
 # draft
+skwird_volume_keep_again = Indicizza di nuovo
+
+# draft
 skwird_volume_keep_refused = skwird ha rifiutato di indicizzare i nomi su { $name }
 
 # draft
@@ -239,6 +242,9 @@ skwird_volume_still_kept = L’indice di { $name } non è stato rimosso: skwird 
 
 # draft
 skwird_volume_twin = Rifiutata: un’altra unità con la stessa identità è indicizzata
+
+# draft
+skwird_volume_unkept = Non indicizzata da skwird
 
 # draft
 skwird_volume_unknown = Indicizzata quando skwird sarà in esecuzione

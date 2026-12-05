@@ -205,6 +205,9 @@ skwird_volume_indexed = 已编入索引
 skwird_volume_item = 为其文件名编制索引
 
 # draft
+skwird_volume_keep_again = 重新编入索引
+
+# draft
 skwird_volume_keep_refused = skwird 拒绝为{ $name }上的文件名编制索引
 
 # draft
@@ -239,6 +242,9 @@ skwird_volume_still_kept = 未删除{ $name }的索引：skwird 仍保留该驱�
 
 # draft
 skwird_volume_twin = 已拒绝：另一个标识相同的驱动器已编入索引
+
+# draft
+skwird_volume_unkept = 未由 skwird 编入索引
 
 # draft
 skwird_volume_unknown = 将在 skwird 运行时编入索引

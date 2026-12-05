@@ -205,6 +205,9 @@ skwird_volume_indexed = Indexada
 skwird_volume_item = Indexar seus nomes
 
 # draft
+skwird_volume_keep_again = Indexar de novo
+
+# draft
 skwird_volume_keep_refused = O skwird recusou indexar os nomes de { $name }
 
 # draft
@@ -239,6 +242,9 @@ skwird_volume_still_kept = O índice de { $name } não foi removido: o skwird ai
 
 # draft
 skwird_volume_twin = Recusada: outra unidade com a mesma identidade está indexada
+
+# draft
+skwird_volume_unkept = Não indexada pelo skwird
 
 # draft
 skwird_volume_unknown = Indexada quando o skwird executar
