@@ -1175,7 +1175,10 @@ mod tests {
         run();
         let status = harvest.status(&root);
         assert_eq!(status.unread, 1);
-        assert_eq!(status.unread_files_below(&root), std::slice::from_ref(&path));
+        assert_eq!(
+            status.unread_files_below(&root),
+            std::slice::from_ref(&path)
+        );
         assert!(takes.handed.lock().is_empty());
         // Written no more: read to its end.
         run();
