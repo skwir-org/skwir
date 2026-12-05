@@ -194,6 +194,21 @@ fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
     let huge = std::fs::File::create(root.join("huge.log")).unwrap();
     huge.set_len(22 << 20).unwrap();
     drop(huge);
+    // Past what a search reads of a file, too: neither reads it (R2T-1).
+    let beyond = std::fs::File::create(root.join("beyond.log")).unwrap();
+    beyond
+        .set_len(skwir_plugin_query::lang::CONTENT_LIMIT + 1)
+        .unwrap();
+    drop(beyond);
+    // One no one may open: neither reads it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let denied = root.join("denied.txt");
+        std::fs::write(&denied, "a zeppelin kept away").unwrap();
+        std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let not_read = if cfg!(unix) { 2 } else { 1 };
 
     let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
     for plugin in [
@@ -222,7 +237,7 @@ fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
         "peak memory {before} KiB before the run, {} KiB after",
         peak_kib()
     );
-    assert_eq!(app.harvest.status(&root).unread, 1);
+    assert_eq!(app.harvest.status(&root).unread, 1 + not_read);
     let found = search(&app, "content:zeppelin", &root);
     assert!(
         matches!(rests_on(&app), Some(Proof::Checked { .. })),
@@ -230,9 +245,10 @@ fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
         rests_on(&app)
     );
     assert_eq!(found, walked);
-    // The file past the largest is grepped by the search itself: nothing
-    // said unread.
-    assert_eq!(unread(&app), 0);
+    // What the index could not read is grepped by the search itself: the
+    // file past the largest it reads; those past what a search reads, or
+    // denied, said not read (R2T-1).
+    assert_eq!(unread(&app), not_read);
 }
 
 /// What the harvest of a 100 MB text file holds at most in memory, said

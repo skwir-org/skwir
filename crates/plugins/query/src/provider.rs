@@ -889,16 +889,21 @@ struct Batcher<'a> {
     /// The ticket its walk took as it began, before it read anything: its
     /// matches are one read (`Results::stands`).
     ticket: u64,
+    /// The files it could not read for `content:`: said where it rests on
+    /// the index of contents (`RestsOn::unread`).
+    unread: lang::Unread,
 }
 
 impl Batcher<'_> {
     const MAX_AGE: Duration = Duration::from_millis(100);
 
-    /// What the late terms read with, under this search's token.
+    /// What the late terms read with, under this search's token, the files
+    /// it could not read for `content:` noted.
     fn late(&self) -> Late<'_> {
         Late {
             fields: &self.shared.ctx.fields,
             cancel: self.cancel,
+            unread: Some(&self.unread),
         }
     }
 
@@ -1965,6 +1970,7 @@ impl Shared {
             pending: Mutex::new((Vec::new(), Instant::now())),
             batch_size: self.ctx.batch_size.max(1),
             ticket: self.tickets.take(),
+            unread: lang::Unread::default(),
         };
         let deferred = Deferred::new(self, q, &batcher);
         let below = self.below(q);
@@ -1988,6 +1994,10 @@ impl Shared {
         if answered && let Some((coverage, unread)) = self.contents_proven(q) {
             let walked = Self::walk_holes(q, &below, &coverage.holes, &hinted, &batcher, &deferred);
             self.left_out(cancel, walked);
+            deferred.finish();
+            // What the index could not read is among what it named: what the
+            // search could not read of it (or of its holes) is said (R2T-1).
+            let unread = unread + batcher.unread.count();
             self.rests_on(
                 cancel,
                 Some(RestsOn {
@@ -2512,6 +2522,7 @@ impl Shared {
         let late = Late {
             fields: &self.ctx.fields,
             cancel,
+            unread: None,
         };
         let mut reached = Reached {
             real_root,
@@ -2621,6 +2632,7 @@ impl Shared {
             pending: Mutex::new((Vec::new(), Instant::now())),
             batch_size: self.ctx.batch_size.max(1),
             ticket: self.tickets.take(),
+            unread: lang::Unread::default(),
         };
         let deferred = Deferred::new(self, q, &batcher);
         let mut statter = Statter::default();

@@ -1883,6 +1883,25 @@ impl Query {
 pub struct Late<'a> {
     pub fields: &'a skwir_core::fields::Fields,
     pub cancel: &'a skwir_core::CancelToken,
+    /// Where the files it could not read for `content:` are noted
+    /// ([`Grep::Unread`]): a search that rests on the index of contents
+    /// says how many.
+    pub unread: Option<&'a Unread>,
+}
+
+/// The files a search could not read for `content:` ([`Grep::Unread`]),
+/// each once whatever its terms.
+#[derive(Default)]
+pub struct Unread(parking_lot::Mutex<std::collections::HashSet<PathBuf>>);
+
+impl Unread {
+    pub fn note(&self, path: &Path) {
+        self.0.lock().insert(path.to_path_buf());
+    }
+
+    pub fn count(&self) -> u64 {
+        self.0.lock().len() as u64
+    }
 }
 
 /// What the matcher looks at. `metadata` is `None` before stat.
@@ -1994,7 +2013,18 @@ impl<'a> Candidate<'a> {
                 skwir_core::fields::Read::Declined => {}
             }
         }
-        content_matches(self.path, p)
+        let never = skwir_core::CancelToken::new();
+        let cancel = self.late.map_or(&never, |late| late.cancel);
+        match content_read(self.path, p, cancel) {
+            Grep::Matched => true,
+            Grep::NotMatched => false,
+            Grep::Unread => {
+                if let Some(unread) = self.late.and_then(|late| late.unread) {
+                    unread.note(self.path);
+                }
+                false
+            }
+        }
     }
 
     /// When the file says it was taken, read now: its camera's clock.
@@ -2286,27 +2316,68 @@ const LINE_LIMIT: u64 = skwir_core::preview::WHOLE;
 /// Does the file's content match? Binary files (NUL byte), large files and
 /// anything that is not a regular file once opened (a FIFO would block) never do.
 pub fn content_matches(path: &Path, pat: &ContentPat) -> bool {
+    content_read(path, pat, &skwir_core::CancelToken::new()) == Grep::Matched
+}
+
+/// What a search by content found of a file's bytes ([`content_read`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grep {
+    Matched,
+    /// Read, and no match: a binary file is read up to its first NUL.
+    NotMatched,
+    /// Not read, no match before what stopped it: larger than
+    /// [`CONTENT_LIMIT`], not opened (not a regular file, denied), a line
+    /// past [`LINE_LIMIT`], a read that failed or was cancelled. A search
+    /// resting on the index of contents says how many (R2T-1).
+    Unread,
+}
+
+/// Whether the file's content matches, read as `content:` reads it: up
+/// to its first NUL, a UTF-16 mark decoded, a line at most
+/// [`LINE_LIMIT`] long, the file at most [`CONTENT_LIMIT`]; stopped
+/// within it once `cancel` is cancelled.
+pub fn content_read(path: &Path, pat: &ContentPat, cancel: &skwir_core::CancelToken) -> Grep {
     use grep_searcher::{BinaryDetection, SearcherBuilder, sinks};
     let Ok(file) = skwir_platform::file::open_regular(path) else {
-        return false;
+        return Grep::Unread;
     };
     if file.metadata().map_or(true, |m| m.len() > CONTENT_LIMIT) {
-        return false;
+        return Grep::Unread;
     }
     let mut searcher = SearcherBuilder::new()
         .binary_detection(BinaryDetection::quit(b'\x00'))
         .heap_limit(usize::try_from(LINE_LIMIT).ok())
         .build();
     let mut found = false;
-    let r = searcher.search_file(
+    let r = searcher.search_reader(
         &pat.matcher,
-        &file,
+        Cancellable { file, cancel },
         sinks::Bytes(|_, _| {
             found = true;
             Ok(false)
         }),
     );
-    r.is_ok() && found
+    match r {
+        _ if found => Grep::Matched,
+        Ok(()) => Grep::NotMatched,
+        Err(_) => Grep::Unread,
+    }
+}
+
+/// A file read for a search, failing once the search is cancelled: a grep
+/// of a long file stops within it (R2T-2), not at its end.
+struct Cancellable<'a> {
+    file: std::fs::File,
+    cancel: &'a skwir_core::CancelToken,
+}
+
+impl std::io::Read for Cancellable<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(std::io::Error::other("search cancelled"));
+        }
+        std::io::Read::read(&mut self.file, buf)
+    }
 }
 
 /// Does a text read for a file (a document's, `keys::TEXT`) match, as
@@ -2424,6 +2495,7 @@ mod tests {
         let late = Late {
             fields: &fields,
             cancel: &cancel,
+            unread: None,
         };
         let file = |name: &str, holds: &str| {
             let path = tmp.path().join(name);
@@ -2516,6 +2588,7 @@ mod tests {
         let late = Late {
             fields: &fields,
             cancel: &cancel,
+            unread: None,
         };
         let file = |name: &str, at: &str| {
             let path = tmp.path().join(name);
@@ -2684,6 +2757,7 @@ mod tests {
         let late = Late {
             fields: &fields,
             cancel: &cancel,
+            unread: None,
         };
         let file = |name: &str, clock: &str| {
             let path = tmp.path().join(name);
@@ -3546,6 +3620,30 @@ mod tests {
             &b,
             &ContentPat::text("Hello", false).unwrap()
         ));
+    }
+
+    /// A content search tells a file it read from one it could not: past
+    /// what it reads, not there; and stops within a file once cancelled
+    /// (R2T-1, R2T-2).
+    #[test]
+    fn content_reading_says_what_it_could_not_read_and_stops_when_cancelled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pat = ContentPat::text("zeppelin", false).unwrap();
+        let cancel = skwir_core::CancelToken::new();
+        let p = tmp.path().join("l'été notes.txt");
+        std::fs::write(&p, "a zeppelin\n".repeat(100_000)).unwrap();
+        assert_eq!(content_read(&p, &pat, &cancel), Grep::Matched);
+        let other = ContentPat::text("dirigeable", false).unwrap();
+        assert_eq!(content_read(&p, &other, &cancel), Grep::NotMatched);
+        let beyond = tmp.path().join("beyond.log");
+        let file = std::fs::File::create(&beyond).unwrap();
+        file.set_len(CONTENT_LIMIT + 1).unwrap();
+        assert_eq!(content_read(&beyond, &pat, &cancel), Grep::Unread);
+        let gone = tmp.path().join("gone.txt");
+        assert_eq!(content_read(&gone, &pat, &cancel), Grep::Unread);
+        // Cancelled: nothing more is read, not even its first bytes.
+        cancel.cancel();
+        assert_eq!(content_read(&p, &pat, &cancel), Grep::Unread);
     }
 
     /// A text file is read as far as the index of contents reads one, a

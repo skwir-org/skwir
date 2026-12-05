@@ -302,6 +302,7 @@ impl Shared {
         let late = Late {
             fields: &self.ctx.fields,
             cancel,
+            unread: None,
         };
         // Tested outside the lock: what an entry contains may be read.
         let mut tested = Vec::with_capacity(batch.len());
