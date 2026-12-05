@@ -115,9 +115,26 @@ pub(crate) struct Remembered {
     /// drive, the later stands, a drive forgotten in one never brought
     /// back by the label another still holds.
     pub since: BTreeMap<String, i64>,
+    /// Skwir's own word on each drive, by identity: kept or forgotten here
+    /// (its question, its menu, the Index page, a command), and when.
+    /// Never changed by what skwird answers, whose list may lack a drive it
+    /// keeps (its saved list unread, a request failed): what Skwir's
+    /// indexes of a drive go by (`kept_ids`). Of two skwirs' words on a
+    /// drive, the later stands. Empty in a state file written before it:
+    /// the labels then stand for it, once (`register`).
+    pub words: BTreeMap<String, Word>,
     /// What a later skwir keeps that this one does not know, kept as it is.
     #[serde(flatten)]
     pub later: toml::Table,
+}
+
+/// Skwir's word on a drive ([`Remembered::words`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Word {
+    /// Kept, or forgotten.
+    pub kept: bool,
+    /// When, in milliseconds since 1970 (as [`Remembered::since`]).
+    pub at: i64,
 }
 
 impl Remembered {
@@ -221,6 +238,11 @@ impl Memory {
                     .or_insert_with(|| label.clone());
             }
         }
+        for (id, word) in &theirs.words {
+            if ours.words.get(id).is_none_or(|ours| ours.at < word.at) {
+                ours.words.insert(id.clone(), *word);
+            }
+        }
         for (key, value) in &theirs.later {
             if !ours.later.contains_key(key) {
                 ours.later.insert(key.clone(), value.clone());
@@ -254,7 +276,20 @@ impl Memory {
     fn forgot(&mut self, id: &str) {
         let ours = &mut self.remembered;
         ours.labels.remove(id);
-        ours.since.insert(id.to_owned(), now());
+        let at = now();
+        ours.since.insert(id.to_owned(), at);
+        ours.words.insert(id.to_owned(), Word { kept: false, at });
+    }
+
+    /// `id` kept here, by the user's word.
+    fn kept_here(&mut self, id: &str) {
+        self.remembered.words.insert(
+            id.to_owned(),
+            Word {
+                kept: true,
+                at: now(),
+            },
+        );
     }
 
     /// What `id` is called: its label as mounted now, else as remembered,
@@ -863,7 +898,10 @@ impl Volumes {
         };
         let taken = answer.kept.iter().any(|kept| kept.id == id);
         if taken {
-            self.memory.lock().labelled(id, label.clone());
+            let mut memory = self.memory.lock();
+            memory.labelled(id, label.clone());
+            memory.kept_here(id);
+            drop(memory);
         }
         self.took(app, ticket, Some(answer));
         self.save(app);
@@ -1205,7 +1243,22 @@ fn carried(
 /// keeps, and those every Skwir of the user remembers kept (the state
 /// file's, shared): what the indexes keep for one in neither goes.
 fn kept_ids(memory: &Memory, answer: Option<&protocol::Volumes>) -> Vec<String> {
-    let mut ids: BTreeSet<String> = memory.remembered.labels.keys().cloned().collect();
+    let words = &memory.remembered.words;
+    // Skwir's word that it is kept; a drive Skwir said nothing of that its
+    // labels hold; any skwird's answer keeps: where they disagree, kept.
+    let mut ids: BTreeSet<String> = words
+        .iter()
+        .filter(|(_, word)| word.kept)
+        .map(|(id, _)| id.clone())
+        .collect();
+    ids.extend(
+        memory
+            .remembered
+            .labels
+            .keys()
+            .filter(|id| !words.contains_key(*id))
+            .cloned(),
+    );
     if let Some(answer) = answer {
         ids.extend(answer.kept.iter().map(|kept| kept.id.clone()));
     }
@@ -1222,11 +1275,19 @@ pub(crate) fn register(app: &App, engines: &Engines, mounted: Option<Mounted>) -
         ),
         toml::Value::Table(toml::Table::new()),
     ));
-    let remembered = app
+    let mut remembered = app
         .settings
         .get::<toml::Value>(STATE)
         .and_then(Remembered::of)
         .unwrap_or_default();
+    // A state file written before Skwir kept its own word: the drives its
+    // labels hold stand for those kept, once (any later word stands).
+    if remembered.words.is_empty() {
+        let labelled: Vec<String> = remembered.labels.keys().cloned().collect();
+        for id in labelled {
+            remembered.words.insert(id, Word { kept: true, at: 0 });
+        }
+    }
     let volumes = Arc::new(Volumes {
         source: RecordSource::new("skwird.volumes_list", "", "", ""),
         app: app.weak(),
@@ -1479,6 +1540,71 @@ mod tests {
         assert_eq!(volumes.memory.lock().said, Some(kept(&["P"])));
         assert!(volumes.took(&app, 3, None).applied, "asked later");
         assert_eq!(volumes.memory.lock().said, None);
+    }
+
+    /// What the indexes of a drive go by: Skwir's own word, never skwird's
+    /// answer lacking it (its saved list unread); where the two disagree,
+    /// kept; a drive Skwir said nothing of, by its label.
+    #[test]
+    fn a_drive_kept_here_stays_kept_whatever_an_answer_lacks() {
+        let answer = |ids: &[&str]| protocol::Volumes {
+            kept: ids
+                .iter()
+                .map(|id| protocol::KeptVolume {
+                    id: (*id).to_owned(),
+                    standing: protocol::Standing::Away,
+                    at: None,
+                    coverage: None,
+                })
+                .collect(),
+            seen: Vec::new(),
+        };
+        let mut memory = Memory::default();
+        memory.kept_here("KEPT");
+        memory.kept_here("GONE");
+        memory.forgot("GONE");
+        memory.remembered.labels.insert("OLD".into(), "OLD".into());
+        // An empty answer (an engine that could not read its list).
+        assert_eq!(kept_ids(&memory, Some(&answer(&[]))), ["KEPT", "OLD"]);
+        // Forgotten here, still kept there: kept.
+        assert_eq!(
+            kept_ids(&memory, Some(&answer(&["GONE"]))),
+            ["GONE", "KEPT", "OLD"]
+        );
+        // No answer here: Skwir's word alone.
+        assert_eq!(kept_ids(&memory, None), ["KEPT", "OLD"]);
+        // Of two skwirs' words, the later stands.
+        let mut theirs = Remembered::default();
+        theirs.words.insert(
+            "KEPT".into(),
+            Word {
+                kept: false,
+                at: i64::MAX,
+            },
+        );
+        theirs
+            .words
+            .insert("GONE".into(), Word { kept: true, at: 0 });
+        memory.merge(&theirs);
+        assert_eq!(kept_ids(&memory, None), ["OLD"]);
+    }
+
+    /// A state file written before Skwir kept its own word: its labels
+    /// stand for the drives kept, once.
+    #[test]
+    fn a_state_file_of_labels_alone_keeps_its_drives() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(tmp.path())).unwrap();
+        app.settings.set(
+            STATE,
+            toml::Value::try_from(remembered(&[("P", "PHOTOS")], &[("P", 10)])).unwrap(),
+        );
+        let volumes = register(&app, &Engines::None, Some(Arc::new(HashSet::new)));
+        assert_eq!(
+            volumes.memory.lock().remembered.words.get("P"),
+            Some(&Word { kept: true, at: 0 })
+        );
+        assert_eq!(kept_ids(&volumes.memory.lock(), None), ["P"]);
     }
 
     /// The harvest reads a drive only while it is indexed and mounted,

@@ -115,11 +115,14 @@ text field and its readers, the index and fulltext plugins; not yet
   never stat-ed): one index and one record wherever and as whatever
   device it is mounted, two drives taking turns at one mount point two.
   One keyed otherwise (by a device number, before; or with no identity)
-  is an old copy, let go of. One keyed so goes once its owner keeps it
-  no more: skwird hands every drive it keeps, mounted or not, joined to
-  those every Skwir of the user remembers kept (its state file), and
-  before skwird answers in this Skwir those remembered stand alone;
-  nothing handed (its plugin off), nothing goes. A drive is read only
+  is an old copy, let go of. One keyed so goes on Skwir's own word
+  alone: kept or forgotten through Skwir (its question, its menu, the
+  Index page, a command), the later word of every Skwir of the user
+  standing (the skwird plugin's state file), never because skwird's
+  answer lacks it (an engine that could not read its saved list answers
+  none); where Skwir's word and skwird's answer disagree, it stays. A
+  drive Skwir said nothing of stands by its label. Nothing handed (the
+  plugin off), nothing goes. A drive is read only
   while skwird says it is indexed and mounted, never away, let go of
   before an eject, or a twin. A drive the settings also name is the
   settings' root, keyed by its folder. A drive forgotten during a run is
