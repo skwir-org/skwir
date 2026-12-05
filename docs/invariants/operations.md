@@ -43,7 +43,9 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`StepStatus::LeftOut`, `Plan::reviewed`). A user's single action,
   applied as asked, keeps nothing. A wrapper (`AsSeen`) is the step in
   every other way (its kind, its data, `as_any`): what reads a step by
-  its type reads the one it holds.
+  its type reads the one it holds. The steps it unfolds into keep what
+  was seen of the files each acts on (`AsSeen::unfolds`), so a step
+  unfolded on a first run that stopped is held on its retry.
 - **A folder deleted for good is held to what is below it** (ADR-095,
   amended 2026-12-05; `op::below`). Seen (`seen::see`; a maker's
   `AsSeen` of it besides, as the plan is proposed), a `Delete` of a

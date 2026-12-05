@@ -369,8 +369,30 @@ impl Operation for AsSeen {
     fn merged(&self, placing: Vec<Placing>) -> Option<Box<dyn Operation>> {
         self.step.merged(placing)
     }
+    /// The steps it unfolds into, each that acts on a file seen keeping
+    /// what was seen of it (a notes edit's rename: held on a retry as the
+    /// step it came from was on its first run, ADR-080, 9 amended).
     fn unfolds(&self, ctx: &StepContext) -> Option<Vec<Box<dyn Operation>>> {
-        self.step.unfolds(ctx)
+        let steps = self.step.unfolds(ctx)?;
+        Some(
+            steps
+                .into_iter()
+                .map(|step| {
+                    // A step's own files: one or two, against its few seen.
+                    let seen = acts_on(step.as_ref())
+                        .iter()
+                        .filter_map(|path| self.seen.files.iter().find(|(seen, _)| seen == path))
+                        .fold(Seen::new(), |seen, (path, look)| {
+                            seen.with(path.clone(), *look)
+                        });
+                    if seen.is_empty() {
+                        step
+                    } else {
+                        Box::new(AsSeen::boxed(step, seen)) as Box<dyn Operation>
+                    }
+                })
+                .collect(),
+        )
     }
     fn seen(&self) -> Option<&Seen> {
         Some(&self.seen)
@@ -591,4 +613,82 @@ pub(crate) fn hold_but(
     }
     let plan = plan.leaving_out(|at| changed.get(at).cloned().flatten().map(|why| (why, false)));
     (plan, left)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{AsSeen, Look, Seen};
+    use crate::entry::FileId;
+    use crate::op::{Change, Operation, StepContext, StepStatus};
+
+    /// A step that unfolds into one acting on `at` and one making a file.
+    #[derive(Clone, Debug)]
+    struct Unfolding {
+        at: PathBuf,
+    }
+
+    impl Operation for Unfolding {
+        fn kind(&self) -> &'static str {
+            "test_unfolding"
+        }
+        fn args(&self) -> serde_json::Value {
+            serde_json::Value::Null
+        }
+        fn describe(&self) -> Change {
+            Change::Remove {
+                path: self.at.clone(),
+            }
+        }
+        fn check(&self, _: &StepContext) -> StepStatus {
+            StepStatus::Pending { reversible: true }
+        }
+        fn apply(&self, _: &StepContext) -> anyhow::Result<Option<Box<dyn Operation>>> {
+            Ok(None)
+        }
+        fn clone_box(&self) -> Box<dyn Operation> {
+            Box::new(self.clone())
+        }
+        fn unfolds(&self, _: &StepContext) -> Option<Vec<Box<dyn Operation>>> {
+            Some(vec![
+                Box::new(crate::op::Rename {
+                    entry: crate::op::EntryRef::from_path(&self.at).unwrap(),
+                    new_name: "renamed".into(),
+                }),
+                Box::new(crate::op::Mkdir {
+                    path: self.at.with_file_name("made"),
+                }),
+            ])
+        }
+    }
+
+    /// What a step unfolds into keeps what was seen of its files: the
+    /// rename of the file seen is held to its look, a folder made holds
+    /// nothing.
+    #[test]
+    fn unfolded_steps_keep_what_was_seen_of_their_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = tmp.path().join("it's seen.txt");
+        std::fs::write(&at, b"x").unwrap();
+        let look = Look {
+            file: FileId::new(1, 2),
+            size: 1,
+            modified: None,
+            folder: false,
+        };
+        let step = AsSeen::new(Unfolding { at: at.clone() }, Seen::new().with(&at, look));
+        let unfolded = step.unfolds(&StepContext::detached()).expect("unfolds");
+        let seen: Vec<Option<Vec<(PathBuf, Look)>>> = unfolded
+            .iter()
+            .map(|step| {
+                step.seen().map(|seen| {
+                    seen.files()
+                        .map(|(path, look)| (path.to_path_buf(), *look))
+                        .collect()
+                })
+            })
+            .collect();
+        assert_eq!(seen, [Some(vec![(at, look)]), None]);
+    }
 }
