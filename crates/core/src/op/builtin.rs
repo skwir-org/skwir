@@ -4879,6 +4879,8 @@ impl Delete {
         if let Some(point) = tree.crossing() {
             return Err(anyhow::Error::new(holds_mount_point(&src, point))).couldnt(couldnt);
         }
+        // From here on its retry goes on removing what is there.
+        ctx.begins_removing();
         match tree.remove(&holding, name) {
             None => {}
             // A folder it emptied, not found to be removed.

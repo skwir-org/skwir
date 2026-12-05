@@ -749,3 +749,38 @@ fn what_a_plan_tells_it_did_counts_what_applied() {
     );
     assert!(dest.join("copied ‘one’ (copy).txt").exists() && deep.exists());
 }
+
+/// A retry goes on with what the run it continues did, never with what
+/// that run did not reach: a folder deletion after the step that stopped
+/// the plan is still held to what its review saw, and a file saved deeper
+/// since leaves it out. (Going on by itself continues alike.)
+#[test]
+fn a_retry_holds_a_folder_deletion_it_never_reached() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("never ‘reached’");
+    let deep = deep_folder(&folder);
+    let mut plan = Plan::new(Words::as_written("make, then delete"));
+    plan.push(FailsOnce {
+        at: tmp.path().join("never made"),
+        failed: std::sync::Arc::default(),
+    });
+    plan.push(skwir_core::op::Delete {
+        entry: EntryRef::from_path(&folder).unwrap(),
+    });
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed");
+    let id = plan.id;
+    let first = app.executor.execute_blocking(&plan, app.lifetime());
+    drop(verdict);
+    assert!(first.error.is_some(), "stopped by its first step");
+    let saved = deep.with_file_name("saved since.txt");
+    std::fs::write(&saved, b"new work").unwrap();
+    let retried = app
+        .executor
+        .retry_blocking(id, app.lifetime())
+        .expect("kept for Retry");
+    assert_eq!(retried.error, None);
+    assert_eq!((retried.applied, retried.left_out), (1, 1));
+    assert!(deep.exists() && saved.exists());
+}

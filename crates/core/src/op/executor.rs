@@ -94,10 +94,9 @@ struct ActedOn {
     /// Where they placed, renamed, took away or made something: at one of
     /// these, or under one. What a copy or a link read is none of it.
     paths: HashSet<PathBuf>,
-    /// Each of those, and of the files whose fields they wrote, with every
-    /// folder above it: what a step acting at one of these finds touched
-    /// by the run ([`ActedOn::touches`]).
-    holding: HashSet<PathBuf>,
+    /// What they touched, by this run and the plan's runs before it
+    /// ([`Touched`]).
+    touched: Touched,
     /// What they wrote of a file, by field: that file alone (a folder's
     /// tag says nothing of what is in it), under whichever of its names.
     written: HashSet<(Written, String)>,
@@ -125,32 +124,16 @@ impl ActedOn {
             Change::Metadata { path, field, .. } => {
                 self.written
                     .insert((Written::of(step, path), field.clone()));
-                self.hold(path);
             }
-            _ => {
-                for at in change.acts_at() {
-                    self.paths.insert(at.to_path_buf());
-                    self.hold(at);
-                }
-            }
+            _ => self.paths.extend(change.acts_at().map(Path::to_path_buf)),
         }
+        self.touched.note(change);
     }
 
-    /// `at`, and each folder above it: up to the first held already, whose
-    /// own are.
-    fn hold(&mut self, at: &Path) {
-        for above in at.ancestors() {
-            if !self.holding.insert(above.to_path_buf()) {
-                break;
-            }
-        }
-    }
-
-    /// Whether a step of the run applied before acted at or below what
-    /// `change` acts at: a folder a move took a file out of, a file
-    /// whose tags it wrote. One look a path.
+    /// Whether a step of the plan applied before (this run's, or a run's
+    /// it continues) touched what `change` acts on ([`Touched`]).
     fn touches(&self, change: &Change) -> bool {
-        change.acts_at().any(|at| self.holding.contains(at))
+        self.touched.touches(change)
     }
 
     /// Whether what `step` found done is what the run's steps did.
@@ -163,6 +146,48 @@ impl ActedOn {
                 .acts_at()
                 .any(|at| at.ancestors().any(|above| self.paths.contains(above))),
         }
+    }
+}
+
+/// What a plan's applied steps touched, its runs' alike, so a step held
+/// to what its review saw is not held where they changed it
+/// (`StepContext::seen_stands`): every folder strictly above where one
+/// acted (a folder a move took a file out of, one holding a file whose
+/// tags were written: not a folder whose own tag was), and where one put
+/// something whole in place of what was there (a copy, a move or a link
+/// to it, a folder made, a restore, a swap, a rename to it).
+#[derive(Clone, Debug, Default)]
+struct Touched {
+    above: HashSet<PathBuf>,
+    whole: HashSet<PathBuf>,
+}
+
+impl Touched {
+    /// `change`, applied, touched what it acts at.
+    fn note(&mut self, change: &Change) {
+        for at in change.acts_at() {
+            // Each folder above, up to the first noted already, whose own
+            // are.
+            for above in at.ancestors().skip(1) {
+                if !self.above.insert(above.to_path_buf()) {
+                    break;
+                }
+            }
+        }
+        let whole = match change {
+            Change::Swap { a, b } => vec![a.as_path(), b.as_path()],
+            Change::Rename { to, .. } => vec![to.as_path()],
+            _ => change.placed().into_iter().collect(),
+        };
+        self.whole.extend(whole.into_iter().map(Path::to_path_buf));
+    }
+
+    /// Whether a step applied before acted strictly below what `change`
+    /// acts at, or put something whole in its place. One look a path.
+    fn touches(&self, change: &Change) -> bool {
+        change
+            .acts_at()
+            .any(|at| self.above.contains(at) || self.whole.contains(at))
     }
 }
 
@@ -737,6 +762,7 @@ struct Continues {
     /// The plan asked, which it continues: what observers are told.
     origin: PlanId,
     partial: Option<super::staging::Partial>,
+    done: Went,
     waits: Waits,
     /// It goes on by itself, its server answering again (ADR-080, 9):
     /// the action asked already, going on, not one asked now.
@@ -761,6 +787,8 @@ struct Stopped {
     /// What it left of a large file cut short, kept until it is retried
     /// or let go.
     partial: Option<super::staging::Partial>,
+    /// What its runs did, which its retry is held to.
+    done: Went,
     /// The server it waits for, to go on by itself (ADR-080, 9).
     waits: Waits,
     /// The pane whose window asked it, as its run went
@@ -828,6 +856,18 @@ struct Stop {
     at: usize,
     partial: Option<super::staging::Partial>,
     server: Option<PathBuf>,
+    done: Went,
+}
+
+/// What a plan's runs did that a retry of it, or what goes on by itself,
+/// is held to (`op::seen`, ADR-080, 9 amended): what its applied steps
+/// touched ([`Touched`]), and whether the step it stopped at had begun to
+/// remove what it removes (`StepContext::began_removing`): only then is
+/// that step not held to what its review saw.
+#[derive(Clone, Debug, Default)]
+struct Went {
+    touched: Arc<Touched>,
+    began: bool,
 }
 
 /// What a run of a plan is besides its steps (`Executor::apply_plan`): the
@@ -838,9 +878,8 @@ struct Ran<'a> {
     origin: PlanId,
     partial: Option<super::staging::Partial>,
     left_out: &'a super::seen::LeftOut,
-    /// Whether it is the plan's first run, held to what its review saw
-    /// (`op::seen`): not a retry, nor what goes on by itself.
-    first: bool,
+    /// What the plan's runs before it did ([`Went`]): none for its first.
+    done: Went,
 }
 
 /// How often the server a stopped plan waits for is asked whether it
@@ -2493,6 +2532,7 @@ impl Executor {
             origin,
             rest,
             partial,
+            done,
             waits: was,
             asking,
             ..
@@ -2508,6 +2548,7 @@ impl Executor {
                 seq,
                 origin,
                 partial,
+                done,
                 waits: waits(was),
                 by_itself,
                 asking,
@@ -4256,10 +4297,10 @@ impl Executor {
         run: Run,
     ) -> ExecResult {
         let whole = whole && !cancel.is_cancelled();
-        let (first, origin, partial, waits) = continues
-            .map_or((None, plan.id, None, Waits::default()), |c| {
-                (Some(c.seq), c.origin, c.partial, c.waits)
-            });
+        let (first, origin, partial, done, waits) = continues.map_or(
+            (None, plan.id, None, Went::default(), Waits::default()),
+            |c| (Some(c.seq), c.origin, c.partial, c.done, c.waits),
+        );
         let run = Run {
             first,
             origin,
@@ -4321,7 +4362,8 @@ impl Executor {
         // the id it is told by now, with what it would go on from.
         let kept = |plan: &Plan, partial| {
             if let Some(first) = first {
-                self.stash(plan.id, first, origin, plan.clone(), partial, waits.clone());
+                let (done, waits) = (done.clone(), waits.clone());
+                self.stash(plan.id, first, origin, plan.clone(), (partial, done), waits);
             }
         };
         match settled {
@@ -4366,7 +4408,7 @@ impl Executor {
                     origin: run.origin,
                     partial,
                     left_out: &left_out,
-                    first: first.is_none(),
+                    done,
                 };
                 self.run_execute(&plan, cancel, &run, ran, &waits, shown)
             }
@@ -4571,6 +4613,7 @@ impl Executor {
                 at,
                 partial,
                 server,
+                done,
             }) = stop
             {
                 let mut rest = Plan::with_steps(plan.title.clone(), plan.steps[at..].to_vec());
@@ -4592,7 +4635,7 @@ impl Executor {
                     down: false,
                     tries,
                 };
-                self.stash(plan.id, place, origin, rest, partial, waits);
+                self.stash(plan.id, place, origin, rest, (partial, done), waits);
             }
         })
     }
@@ -4602,16 +4645,18 @@ impl Executor {
     /// what it left of a file cut short;
     /// the oldest let go past [`STOPPED_KEPT`] (what it left removed).
     /// Waiting for its server (`waits`), it is asked whether it answers
-    /// again (`look_for`).
+    /// again (`look_for`). What its runs left (a partial file) and did
+    /// (`left`) is kept for its retry.
     fn stash(
         &self,
         plan: PlanId,
         seq: u64,
         origin: PlanId,
         rest: Plan,
-        partial: Option<super::staging::Partial>,
+        left: (Option<super::staging::Partial>, Went),
         waits: Waits,
     ) {
+        let (partial, done) = left;
         let server = waits.server.clone().filter(|_| waits.tries < ON_ITS_OWN);
         let let_go = {
             let mut stopped = self.stopped.lock();
@@ -4621,6 +4666,7 @@ impl Executor {
                 origin,
                 rest,
                 partial,
+                done,
                 waits,
                 asking: crate::app::asking_pane(),
             });
@@ -4886,7 +4932,7 @@ impl Executor {
             origin: id,
             partial: None,
             left_out: &super::seen::LeftOut::default(),
-            first: false,
+            done: Went::default(),
         };
         let mut r = self.apply_plan(&run, cancel, shown, ran, |r, back, _, _| {
             let back = back.map(|p| p.steps).unwrap_or_default();
@@ -5038,7 +5084,7 @@ impl Executor {
             origin,
             partial,
             left_out,
-            first: first_run,
+            done,
         } = ran;
         let total = plan.steps.len();
         // Sized before it begins where the room check did not size it (an
@@ -5091,7 +5137,12 @@ impl Executor {
         // before it takes the record.
         let mut came = Vec::with_capacity(plan.steps.len());
         let mut first_applied = None;
-        let mut acted_on = ActedOn::default();
+        // What the plan's runs before this one touched, held to as this
+        // one's steps are (a retry's, or what goes on by itself).
+        let mut acted_on = ActedOn {
+            touched: Touched::clone(&done.touched),
+            ..ActedOn::default()
+        };
         // What was left out as it began, and what is as its steps apply
         // (`late`): what they act on changed since the plan was reviewed.
         let mut left = left_out.clone();
@@ -5162,10 +5213,12 @@ impl Executor {
                 // it would do nothing, and fail nothing.
                 StepStatus::LeftOut { .. } => {}
                 StepStatus::Pending { .. } => match super::guarded(|| {
-                    // What its review saw stands on the plan's first run,
-                    // where no step before it acted at or below it.
+                    // What its review saw stands unless this step began
+                    // its removal in the run this one continues, or a step
+                    // of the plan applied before touched what it acts on.
                     if step.seen().is_some() {
-                        ctx.set_seen_stands(first_run && !acted_on.touches(&change));
+                        let began = i == 0 && done.began;
+                        ctx.set_seen_stands(!began && !acted_on.touches(&change));
                     }
                     step.apply(&ctx)
                 }) {
@@ -5377,6 +5430,13 @@ impl Executor {
         let stop = match (failed, &result.error, cancelled || for_good) {
             (Some(at), Some(_), false) => Some(Stop {
                 at,
+                // What it touched, its runs before it's too; whether the
+                // step it stops at began its removal (this run's first
+                // step, a retry's, again where it had).
+                done: Went {
+                    touched: Arc::new(acted_on.touched.clone()),
+                    began: ctx.began_removing() || (at == 0 && done.began),
+                },
                 partial: ctx.take_partial(),
                 server: if cancel.is_cancelled() {
                     None
@@ -6672,7 +6732,7 @@ mod tests {
             down: true,
             tries: 0,
         };
-        executor.stash(plan, 1, plan, rest, None, waits);
+        executor.stash(plan, 1, plan, rest, (None, Went::default()), waits);
         assert!(executor.waits_for_server(plan) && executor.busy_or_waiting());
         let (work, handing) = executor
             .taken_to_retry(plan, true, |waits| Waits {

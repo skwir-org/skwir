@@ -60,10 +60,15 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   never through a link, checked to be the one its listing stat-ed where
   file numbers last (`sys::access::open_folder`; a FUSE program may
   number a folder anew) (`below::Tree`), and that walk is its deletion's
-  listing. On the plan's first run, where no step of it applied before
-  acted at or below the folder (`StepContext::seen_stands`, from the
-  executor's `ActedOn`: what the plan's own steps did was reviewed with
-  it), another fingerprint than the one seen leaves the step out as it
+  listing. Unless the step began its removal in a run this one continues
+  (a retry's, what goes on by itself: `StepContext::began_removing`,
+  said just before it removes, so a step stopped before that compares
+  again) or a step of the plan applied before, in this run or those,
+  acted strictly below the folder or put something whole in its place
+  (`StepContext::seen_stands`, from the executor's `Touched`, carried
+  with what a stopped plan keeps: what the plan's own steps did was
+  reviewed with it; a folder's own tag changes nothing below it),
+  another fingerprint than the one seen leaves the step out as it
   applies (`seen::ChangedSince`), nothing of it deleted, counted, said
   and told whoever waits with what `hold` left out
   (`ExecResult::left_out`, `Verdict::Applied`'s `left_out`; no
@@ -84,26 +89,27 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   read-only mark taken off first: a file saved since stays, and the
   folders holding it, said as a removal in part says it; a folder
   emptied and then not found to be removed (moved or renamed meanwhile)
-  is said so, never deleted. A retry, or what goes on by itself
-  (ADR-080, 9), compares nothing, as `hold` does not: it removes what
-  its walk lists, finishing what its first run began. What its walk
-  keeps grows with what the folder holds: per entry its name's bytes and
-  16 bytes, per folder 24 more (about 3 MB for 100,000 entries, 300 MB
-  for ten million, where `remove_dir_all` holds the depth alone), at
-  most 4 Gi entries and 4 GiB of names, more refused before anything is
-  removed ("it holds too many entries to be listed"); the walk as the
-  plan is seen keeps only the depth's handles and the folders it has
-  still to walk. Both walks cost a stat an entry, and are stopped by
-  their token every folder and every 4,096 entries: the apply's by the
-  plan's Cancel (and held by its Pause); the one as the plan is seen,
-  before the proposal is offered, by the app's end alone, as no one can
-  dismiss a proposal not offered yet (`App::propose`). Not stopped once
-  it removes (what is removed never comes back). A removal ahead in a
-  remote's folder (`transfer::remove_ahead`) never takes it; it is
-  looked for ahead with the others (`resolve_ahead`). Two fingerprints
-  are compared, never a time with the clock, and within the process that
-  took them. A user's own Delete removes as it always did
-  (`remove_recursive`).
+  is said so, never deleted. So a retry, or what goes on by itself
+  (ADR-080, 9), finishes a removal its run began, removing what its walk
+  lists, and holds a folder deletion it never reached to what was seen.
+  (`hold`'s file looks are not looked at on a retry: a retry's steps are
+  not held to them.) What its walk keeps grows with what the folder
+  holds: per entry its name's bytes and 16 bytes, per folder 24 more
+  (about 3 MB for 100,000 entries, 300 MB for ten million, where
+  `remove_dir_all` holds the depth alone), at most 4 Gi entries and 4
+  GiB of names, more refused before anything is removed ("it holds too
+  many entries to be listed"); the walk as the plan is seen keeps only
+  the depth's handles and the folders it has still to walk. Both walks
+  cost a stat an entry, and are stopped by their token every folder and
+  every 4,096 entries: the apply's by the plan's Cancel (and held by its
+  Pause); the one as the plan is seen, before the proposal is offered,
+  by the app's end alone, as no one can dismiss a proposal not offered
+  yet (`App::propose`). Not stopped once it removes (what is removed
+  never comes back). A removal ahead in a remote's folder
+  (`transfer::remove_ahead`) never takes it; it is looked for ahead with
+  the others (`resolve_ahead`). Two fingerprints are compared, never a
+  time with the clock, and within the process that took them. A user's
+  own Delete removes as it always did (`remove_recursive`).
 - **A step may carry a mark** (ADR-095, 3; `op::StepMark`, `op::Marked`,
   `Plan::push_marked`): how sure its maker is (0 to 1) and why, in words.
   Its review lets the user leave a marked step out ("Leave out the

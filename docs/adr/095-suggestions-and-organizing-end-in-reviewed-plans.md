@@ -154,10 +154,13 @@ it was seen, was lost for good. The user chose a check below the folder:
   plain `rmdir`, so a file saved meanwhile stays, with the folders holding
   it, and the step says what was left. Fingerprints are compared with each
   other, never a time with the clock.
-- The fingerprint is compared only on the plan's first run and where no
-  step of the run applied before acted at or below the folder (a file
-  moved out of it first): what the plan's own steps do was reviewed with
-  it. A retry, or what goes on by itself, removes what its walk lists.
+- The fingerprint is compared unless the step began its removal in a run
+  a retry (or what goes on by itself) continues, which it then finishes,
+  or a step of the plan applied before, in any of its runs, acted
+  strictly below the folder (a file moved out of it first) or put
+  something whole in its place: what the plan's own steps do was
+  reviewed with it. A folder deletion a stopped run never reached is
+  held on its retry as on the first run (amended the same day, R2O-1).
 - A deletion applied as asked (the user's Delete) removes as before.
 
 ### 2026-12-04: marks built (point 3)

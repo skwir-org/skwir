@@ -43,6 +43,9 @@ pub struct Look {
     pub file: FileId,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// A folder on disk (a package too; a link never): what a deletion
+    /// for good of it is held to besides, below it ([`Seen::below`]).
+    pub folder: bool,
 }
 
 impl Look {
@@ -60,6 +63,7 @@ impl Look {
                 file: entry.file(),
                 size: 0,
                 modified: None,
+                folder: false,
             });
         }
         Some(Look {
@@ -69,6 +73,7 @@ impl Look {
                 .metadata
                 .value(keys::MODIFIED)
                 .and_then(Value::as_time),
+            folder: entry.kind == crate::entry::EntryKind::Directory,
         })
     }
 
@@ -397,12 +402,17 @@ fn acts_on(step: &dyn Operation) -> Vec<PathBuf> {
 }
 
 /// Whether a step of `plan` has not been seen yet ([`see`] has work): a
-/// deletion for good its maker saw counts, as what is below a folder it
-/// deletes is seen as the plan is proposed. Reads nothing.
+/// deletion for good of a folder its maker saw counts (its look says a
+/// folder), as what is below it is seen as the plan is proposed. Reads
+/// nothing.
 pub fn unseen(plan: &Plan) -> bool {
     plan.steps.iter().any(|step| match step.seen() {
         None => true,
-        Some(seen) => seen.below.is_none() && matches!(step.describe(), Change::Delete { .. }),
+        Some(seen) => {
+            seen.below.is_none()
+                && seen.files().any(|(_, look)| look.folder)
+                && matches!(step.describe(), Change::Delete { .. })
+        }
     })
 }
 
@@ -448,7 +458,11 @@ pub fn see(mut plan: Plan, cancel: &CancelToken) -> Plan {
             match step.seen() {
                 // Seen by its maker as it read the files, a folder it
                 // deletes for good: what is below it is seen now, beside.
-                Some(seen) if deletes && seen.below.is_none() => {
+                Some(seen)
+                    if deletes
+                        && seen.below.is_none()
+                        && seen.files().any(|(_, look)| look.folder) =>
+                {
                     let made = seen.clone();
                     return match below_deleted(&mut looks, step.as_ref(), cancel) {
                         Ok(Some(below)) => Box::new(AsSeen::boxed(

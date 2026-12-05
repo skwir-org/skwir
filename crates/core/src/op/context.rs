@@ -891,6 +891,9 @@ pub struct StepContext {
     /// Whether what the plan's review saw still stands for the step under
     /// way ([`Self::seen_stands`]).
     seen_stands: std::cell::Cell<bool>,
+    /// Whether the step under way began to remove what it removes
+    /// ([`Self::began_removing`]).
+    began_removing: std::cell::Cell<bool>,
     /// A dry run's: whether a name is in a remote's folder is read from
     /// the folder's names, listed once ([`StepContext::listing_remotes`]).
     lists_remotes: bool,
@@ -1250,6 +1253,7 @@ impl StepContext {
             resolved_until: std::cell::Cell::new(0),
             step: std::cell::Cell::new(0),
             seen_stands: std::cell::Cell::new(true),
+            began_removing: std::cell::Cell::new(false),
             lists_remotes: false,
             listed: RefCell::default(),
             known: RefCell::default(),
@@ -1432,13 +1436,14 @@ impl StepContext {
     /// the steps a look ahead found references for, where it found them is
     /// let go of: the steps since may have put another file there (a swap).
     /// Whether what the plan's review saw of what the step under way acts
-    /// on still stands (`op::seen`): its run is the plan's first, and no
-    /// step of it applied before acted at or below what this one acts on
+    /// on still stands (`op::seen`): the step did not begin its removal in
+    /// a run this one continues (a retry's, what goes on by itself), and
+    /// no step of the plan applied before, in this run or those, acted
+    /// strictly below what it acts on or put something whole in its place
     /// (`Executor`'s say, as each step begins). A step held to what was
     /// seen compares it only then; else it does its work on what is there
-    /// now, as a retry continues what was applied (ADR-080, 9) and what
-    /// the plan's own steps changed was reviewed with it. True outside a
-    /// run.
+    /// now: what the plan's own steps changed was reviewed with them, and
+    /// a removal begun goes on. True outside a run.
     pub(super) fn seen_stands(&self) -> bool {
         self.seen_stands.get()
     }
@@ -1449,9 +1454,24 @@ impl StepContext {
         self.seen_stands.set(stands);
     }
 
+    /// The step under way begins to remove what it removes: should it
+    /// stop, its retry goes on removing it, not held to what its review
+    /// saw ([`Self::seen_stands`]). Said where something is about to be
+    /// removed, never before: a step that removed nothing compares again.
+    pub(super) fn begins_removing(&self) {
+        self.began_removing.set(true);
+    }
+
+    /// Whether the step under way began to remove what it removes
+    /// ([`Self::begins_removing`]).
+    pub(super) fn began_removing(&self) -> bool {
+        self.began_removing.get()
+    }
+
     pub(super) fn step_begins(&self, step: usize) {
         self.step.set(step);
         self.seen_stands.set(true);
+        self.began_removing.set(false);
         self.checked.borrow_mut().take();
         self.said.borrow_mut().clear();
         self.states.borrow_mut().clear();
