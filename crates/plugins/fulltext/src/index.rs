@@ -74,7 +74,7 @@ pub struct Doc<'a> {
 /// A file's text handed piece by piece as the harvest reads it (a text file
 /// read to its end, never held whole), made into what [`Index::add`] keeps
 /// of a text: its trigrams, its length and where its parts begin, the same
-/// as of the pieces joined.
+/// as of the pieces joined (its parts within its first `fields::TEXT_MAX`).
 pub(crate) struct Streaming {
     tris: plan::Trigrams,
     len: u64,
@@ -96,28 +96,44 @@ impl Streaming {
     /// The next piece of the text.
     pub(crate) fn piece(&mut self, text: &[u8]) {
         self.tris.feed(text);
-        // As `segment::parts_of` says them.
-        for at in memchr::memchr_iter(plan::PART, text) {
-            let start = self.len + at as u64 + 1;
-            segment::put_varint(&mut self.parts, start - self.last);
-            self.last = start;
+        // As `segment::parts_of` says them, within the first `TEXT_MAX`, as
+        // much as a document's text holds: bounded whatever the text's
+        // length (a file of form feeds).
+        if self.len < PARTS_WITHIN {
+            for at in memchr::memchr_iter(plan::PART, text) {
+                if self.len + at as u64 >= PARTS_WITHIN {
+                    break;
+                }
+                let start = self.len + at as u64 + 1;
+                segment::put_varint(&mut self.parts, start - self.last);
+                self.last = start;
+            }
         }
         self.len += text.len() as u64;
     }
 
     /// What the pieces made, for [`Index::add_streamed`].
     pub(crate) fn finish(self) -> Streamed {
-        Streamed {
+        Streamed(parking_lot::Mutex::new(Some(Made {
             tris: self.tris.finish(),
             len: self.len,
             parts: self.parts.into_boxed_slice(),
-        }
+        })))
     }
 }
 
-/// What [`Streaming`] made of a text.
+/// Where in a text read piece by piece its parts are recorded: within what
+/// the text field holds of a document's text.
+const PARTS_WITHIN: u64 = skwir_core::fields::TEXT_MAX as u64;
+
+/// What [`Streaming`] made of a text, until [`Index::add_streamed`] takes
+/// it: shared with the batch the harvest hands, it is moved out, not
+/// copied, so its trigrams are held once.
 #[derive(Debug)]
-pub(crate) struct Streamed {
+pub(crate) struct Streamed(parking_lot::Mutex<Option<Made>>);
+
+#[derive(Debug)]
+struct Made {
     /// Its distinct trigrams, sorted.
     tris: Vec<u32>,
     len: u64,
@@ -679,7 +695,8 @@ impl Index {
 
     /// [`Index::add`] of a text read piece by piece ([`Streaming`]): the
     /// same document as `add` of the pieces joined, at `path` under the
-    /// root, of the file `identity` at `version`.
+    /// root, of the file `identity` at `version`. What it made is taken:
+    /// added again, nothing is added.
     pub(crate) fn add_streamed(
         &mut self,
         path: &Path,
@@ -687,6 +704,9 @@ impl Index {
         version: Version,
         text: &Streamed,
     ) {
+        let Some(text) = text.0.lock().take() else {
+            return;
+        };
         // As `add` does, but for the trigrams, found as the text was read.
         let path: Arc<[u8]> = bytes_of(path).into();
         if let Some(slot) = self.paths.remove(&*path) {
@@ -695,7 +715,11 @@ impl Index {
             self.kill(slot);
         }
         let start = self.pending.tris.len();
-        self.pending.tris.extend_from_slice(&text.tris);
+        if start == 0 {
+            self.pending.tris = text.tris;
+        } else {
+            self.pending.tris.extend_from_slice(&text.tris);
+        }
         let identity: Arc<[u8]> = match self.identities.get_key_value(identity) {
             Some((kept, _)) => kept.clone(),
             None => identity.into(),
@@ -713,7 +737,7 @@ impl Index {
                 identity,
                 version,
                 text: text.len,
-                parts: text.parts.clone(),
+                parts: text.parts,
             },
             tris: start..self.pending.tris.len(),
             dead: false,
@@ -1522,7 +1546,7 @@ mod streamed {
             for piece in pieces(&text, seed * 31) {
                 streaming.piece(piece);
             }
-            let streamed = streaming.finish();
+            let streamed = streaming.finish().0.into_inner().unwrap();
             let mut seen = vec![0; plan::SEEN_WORDS];
             let mut tris = Vec::new();
             plan::trigrams_into(&text, &mut seen, &mut tris);
@@ -1530,6 +1554,17 @@ mod streamed {
             assert_eq!(streamed.len, text.len() as u64);
             assert_eq!(streamed.parts, segment::parts_of(&text));
         }
+        // Parts past the first `TEXT_MAX` are not recorded: of a text of
+        // form feeds alone, as many as within it.
+        let feeds = vec![plan::PART; 3 << 20];
+        let mut streaming = Streaming::new();
+        for piece in feeds.chunks(1 << 20) {
+            streaming.piece(piece);
+        }
+        let made = streaming.finish().0.into_inner().unwrap();
+        let within = usize::try_from(PARTS_WITHIN).unwrap();
+        assert_eq!(made.parts, segment::parts_of(&feeds[..within]));
+        assert_eq!(made.len, 3 << 20);
         let tmp = tempfile::tempdir().unwrap();
         let (mut whole, mut piecewise) = (
             Index::open(&tmp.path().join("whole")),
