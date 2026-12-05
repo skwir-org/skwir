@@ -1961,6 +1961,9 @@ op_too_large_fat = a drive formatted as FAT keeps no file of { $size } or more
 # Why a copy is refused before it begins: the drive it goes to is formatted as FAT (FAT32, as USB sticks and memory cards often are), which keeps no file of 4 GiB or more. name: the file; folder: where it would go; size: 4 GiB, in the user's units (4.3 GB).
 op_too_large_for_fat = { $name } is too large for { $folder }: a drive formatted as FAT keeps no file of { $size } or more
 
+# Why a folder a reviewed plan deletes for good was not deleted, nothing of it removed: it holds, at every depth, more names (over four billion, or of their bytes) than the list of what it removes can keep. Begins in lower case: said after the step's own words.
+op_too_many_entries = it holds too many entries to be listed
+
 # Said after why a move into the trash on another drive failed: its copy in the trash could not be removed. path: where it is; why: why it stayed.
 op_trash_copy_left = a copy of it is left in { $path } ({ $why })
 

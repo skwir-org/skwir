@@ -4865,9 +4865,11 @@ impl Delete {
                 return Err(super::seen::ChangedSince(super::seen::changed(&src)).into());
             }
             Walked::Stopped(Stopped::Asked) => return Err(super::Cancelled.into()),
+            // Nothing removed: its listing would not be kept.
             Walked::Stopped(Stopped::TooMany) => {
-                return Err(anyhow::Error::new(std::io::Error::from(
-                    std::io::ErrorKind::OutOfMemory,
+                return Err(anyhow::Error::new(words!(
+                    op_too_many_entries = "it holds too many entries to be listed",
+                    note = "Why a folder a reviewed plan deletes for good was not deleted, nothing of it removed: it holds, at every depth, more names (over four billion, or of their bytes) than the list of what it removes can keep. Begins in lower case: said after the step's own words."
                 )))
                 .couldnt(couldnt);
             }

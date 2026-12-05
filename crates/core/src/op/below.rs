@@ -480,7 +480,10 @@ pub(crate) enum Walked {
 
 /// Everything below a folder, as the one walk of its deletion listed it:
 /// what [`Tree::remove`] removes, and nothing else. Kept compact: per
-/// entry its name's bytes and 16 bytes, per folder 24 more.
+/// entry its name's bytes and 16 bytes, per folder 24 more (2.8 MB for
+/// 100,000 entries, 4.1 MiB as its vectors grow; about 300 MB for ten
+/// million, where `remove_dir_all` holds the depth alone), at most 4 Gi
+/// entries and 4 GiB of names ([`Stopped::TooMany`]: nothing removed).
 pub(crate) struct Tree {
     root: Dir,
     lasts: bool,
