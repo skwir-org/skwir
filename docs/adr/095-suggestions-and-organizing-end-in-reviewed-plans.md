@@ -126,9 +126,10 @@ seen of its files, not only the cleaners':
   no failure: the rest applies as one plan, one undo entry. The review
   shows such a step left out already (`StepStatus::LeftOut`), and Apply
   leaves it out whatever it reads then. A file that cannot be read is
-  not vouched for: left out as unread. Only the plan's first run is held
-  so: a retry continues the action applied (ADR-080, 9), whose own first
-  steps changed what later steps saw. What is left out, by the user or as
+  not vouched for: left out as unread. A retry continues the action
+  applied (ADR-080, 9): first held so on its first run alone; since
+  2026-12-05 (ADR-080, 9 amended) a retry holds the steps it never
+  reached, as below. What is left out, by the user or as
   the run begins, is told whoever waits for the plan (`Verdict::Applied`'s
   `left_out`), and a maker's title by its count (`Plan::titled_by`) is
   said again for what applies.
@@ -160,7 +161,13 @@ it was seen, was lost for good. The user chose a check below the folder:
   strictly below the folder (a file moved out of it first) or put
   something whole in its place: what the plan's own steps do was
   reviewed with it. A folder deletion a stopped run never reached is
-  held on its retry as on the first run (amended the same day, R2O-1).
+  held on its retry as on the first run (amended the same day, R2O-1),
+  and one whose removal began removes on its retry only what its first
+  walk listed (R3O-2); a file deletion that failed removed nothing, and
+  is held on its retry (R3O-3).
+- The user's own deletion for good never reaches into a mount found
+  through a link either: the mount table is asked of the folder's real
+  path, and the folder itself is asked whether it is a mount (R3O-1).
 - A deletion applied as asked (the user's Delete) removes as before.
 
 ### 2026-12-04: marks built (point 3)

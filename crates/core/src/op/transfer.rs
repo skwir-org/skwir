@@ -603,6 +603,12 @@ fn removal(step: &dyn Operation) -> Option<&super::EntryRef> {
         .or_else(|| any.downcast_ref::<Uncopy>().map(|u| &u.entry))
 }
 
+/// Whether `step` removes what it acts on ([`removal`]): a deletion for
+/// good, or a copy taken back where its volume keeps no trash.
+pub(super) fn is_removal(step: &dyn Operation) -> bool {
+    removal(step).is_some()
+}
+
 /// What a removal ahead may take of `step` ([`removal`]): not a folder a
 /// reviewed plan deletes, held to what was below it by the walk that
 /// lists what its own deletion removes (`Delete::apply_as_seen`). Looked

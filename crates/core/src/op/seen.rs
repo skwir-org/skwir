@@ -157,7 +157,7 @@ impl Looks {
     /// deletion is refused while it is). `None` once `cancel` is, or where
     /// the folder holding it is not open.
     fn below(&self, path: &Path, cancel: &CancelToken) -> Option<Below> {
-        if !crate::fs::volume::mounted_within(path).is_empty() {
+        if super::below::mounts_within(path).is_some() {
             return Some(Below::UNWALKED);
         }
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {

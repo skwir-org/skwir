@@ -3220,9 +3220,16 @@ fn kept_attributes(path: &Path) -> anyhow::Result<Vec<(OsString, Vec<u8>)>> {
 fn remove_recursive(p: &Path) -> anyhow::Result<()> {
     let m = std::fs::symlink_metadata(p)?;
     if m.is_dir() {
-        // Never into what is mounted there: a drive's files, a server's.
+        // Never into what is mounted there: a drive's files, a server's;
+        // the folder itself a mount however reached, whatever the table's
+        // paths say.
         if let Some(why) = mounted_there(p) {
             anyhow::bail!(why);
+        }
+        if let (Some(parent), Some(name)) = (p.parent(), p.file_name())
+            && super::below::is_mount_at(parent, name)
+        {
+            anyhow::bail!(mount_point(p));
         }
         std::fs::remove_dir_all(p).map_err(|e| left_after(p, e))?;
     } else {
@@ -3258,12 +3265,14 @@ fn left_after(p: &Path, error: std::io::Error) -> anyhow::Error {
 /// folder where a drive or a remote is mounted (ADR-077). A removal would
 /// reach into it, deleting a drive's files or a server's.
 fn mounted_there(path: &Path) -> Option<Words> {
-    let points = crate::fs::volume::mounted_within(path);
+    // Asked of its real path too: reached through a link, its path as
+    // given is none the table names (`below::mounts_within`).
+    let (at, points) = super::below::mounts_within(path)?;
     let point = points.first()?;
-    Some(if point == path {
+    Some(if *point == at {
         mount_point(path)
     } else {
-        holds_mount_point(path, point.strip_prefix(path).unwrap_or(point))
+        holds_mount_point(path, point.strip_prefix(&at).unwrap_or(point))
     })
 }
 
@@ -4838,13 +4847,15 @@ impl Delete {
     /// (`seen::AsSeen`), of a folder `below` says what was below when the
     /// plan was seen (ADR-095, amended 2026-12-05): the folder walked once
     /// (`below::Tree`, its deletion's own listing), and where what was
-    /// seen still stands (`StepContext::seen_stands`: the plan's first run,
-    /// no step of it before having acted at or below the folder) and what
-    /// is below it now is not what was seen, nothing deleted and the step
-    /// left out (`seen::ChangedSince`); else exactly what that walk listed
-    /// removed, deepest first, and the folder last (`Tree::remove`): what
-    /// came since stays, and what holds it, said as a removal in part
-    /// says it. Never into a mount, as [`remove_recursive`]. Its
+    /// seen still stands (`StepContext::seen_stands`: the step did not
+    /// begin its removal in a run this one continues, and no step of the
+    /// plan applied before acted strictly below the folder or replaced it)
+    /// and what is below it now is not what was seen, nothing deleted and
+    /// the step left out (`seen::ChangedSince`); else exactly what that
+    /// walk listed removed (where it began in a run this one continues,
+    /// only what that run's walk listed too: `StepContext::listed_before`),
+    /// deepest first, and the folder last (`Tree::remove`): what came
+    /// since stays, and what holds it, said as a removal in part says it. Never into a mount, as [`remove_recursive`]. Its
     /// companions go as [`Effect::apply`] has them go.
     pub(super) fn apply_as_seen(
         &self,
@@ -4890,9 +4901,19 @@ impl Delete {
         if let Some(point) = tree.crossing() {
             return Err(anyhow::Error::new(holds_mount_point(&src, point))).couldnt(couldnt);
         }
-        // From here on its retry goes on removing what is there.
-        ctx.begins_removing();
-        match tree.remove(&holding, name) {
+        // A removal begun in a run this one continues: only what that run's
+        // walk listed (it matched what the review saw), what came since or
+        // was kept staying. From here on its retry goes on removing that.
+        let only = if ctx.seen_stands() {
+            None
+        } else {
+            ctx.listed_before()
+        };
+        ctx.begins_removing(
+            only.clone()
+                .unwrap_or_else(|| std::sync::Arc::new(tree.keys())),
+        );
+        match tree.remove(&holding, name, only.as_deref()) {
             None => {}
             // A folder it emptied, not found to be removed.
             Some(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -6253,6 +6274,49 @@ mod tests {
             !finished_as(&at("another", 750_000_000), &source),
             "another file of that second"
         );
+    }
+
+    /// The user's own deletion for good never reaches into a mount reached
+    /// through a link (the mount table names mounts by their real paths):
+    /// a folder holding one is refused, and one itself a mount. A pseudo-
+    /// filesystem's below `/sys/kernel`, which no one may delete from.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_reached_through_a_link_is_never_removed() {
+        let points: Vec<PathBuf> =
+            crate::fs::volume::mountinfo(&std::fs::read("/proc/self/mountinfo").unwrap())
+                .into_iter()
+                .map(|m| m.point)
+                .collect();
+        let Some(point) = ["/sys/kernel/security", "/sys/kernel/config"]
+            .into_iter()
+            .map(Path::new)
+            .find(|point| points.iter().any(|p| p == point))
+        else {
+            eprintln!("no such mount here: nothing to try");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        // Holding it: a link to `/sys`, then `kernel`.
+        let to_sys = tmp.path().join("to ‘sys’");
+        std::os::unix::fs::symlink("/sys", &to_sys).unwrap();
+        let holder = to_sys.join("kernel");
+        assert!(crate::fs::volume::mounted_within(&holder).is_empty());
+        let error = remove_recursive(&holder).unwrap_err().to_string();
+        assert!(error.contains("holds"), "{error}");
+        // Itself: a link to `/sys/kernel`, then the mount's name.
+        let to_kernel = tmp.path().join("to kernel");
+        std::os::unix::fs::symlink("/sys/kernel", &to_kernel).unwrap();
+        let itself = to_kernel.join(point.file_name().unwrap());
+        let error = remove_recursive(&itself).unwrap_err().to_string();
+        assert!(error.contains("is where a drive"), "{error}");
+        let delete = Delete {
+            entry: EntryRef::from_path(&holder).unwrap(),
+        };
+        assert!(matches!(
+            Operation::check(&delete, &StepContext::detached()),
+            StepStatus::Conflict { .. }
+        ));
     }
 
     /// What is, or holds, where something is mounted is never removed or

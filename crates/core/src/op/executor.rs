@@ -872,13 +872,14 @@ struct Stop {
 
 /// What a plan's runs did that a retry of it, or what goes on by itself,
 /// is held to (`op::seen`, ADR-080, 9 amended): what its applied steps
-/// touched ([`Touched`]), and whether the step it stopped at had begun to
-/// remove what it removes (`StepContext::began_removing`): only then is
-/// that step not held to what its review saw.
+/// touched ([`Touched`]), and what the step it stopped at had begun to
+/// remove (`StepContext::began_removing`: its first walk's entries): only
+/// then is that step not held to what its review saw, and removes no
+/// more than those.
 #[derive(Clone, Debug, Default)]
 struct Went {
     touched: Arc<Touched>,
-    began: bool,
+    began: Option<Arc<HashSet<u64>>>,
 }
 
 /// What a run of a plan is besides its steps (`Executor::apply_plan`): the
@@ -4340,9 +4341,13 @@ impl Executor {
         let (plan, left_out) = if first.is_none() {
             super::seen::hold(plan, cancel)
         } else {
-            let touched = Arc::clone(&done.touched);
+            // The step it stopped at goes unheld where it began removing,
+            // or is no removal (it may have done part of its work); a
+            // removal that began nothing (a file's: one at once) is held.
+            let (touched, began) = (Arc::clone(&done.touched), done.began.is_some());
             super::seen::hold_but(plan, cancel, &|at, step: &dyn Operation| {
-                at == 0 || touched.holds_seen(step)
+                (at == 0 && (began || !super::transfer::is_removal(step)))
+                    || touched.holds_seen(step)
             })
         };
         // Whoever waits for it hears what was left out of it, by the user
@@ -5232,8 +5237,9 @@ impl Executor {
                     // its removal in the run this one continues, or a step
                     // of the plan applied before touched what it acts on.
                     if step.seen().is_some() {
-                        let began = i == 0 && done.began;
-                        ctx.set_seen_stands(!began && !acted_on.touches(&change));
+                        let began = done.began.as_ref().filter(|_| i == 0);
+                        ctx.set_seen_stands(began.is_none() && !acted_on.touches(&change));
+                        ctx.set_listed_before(began.cloned());
                     }
                     step.apply(&ctx)
                 }) {
@@ -5450,7 +5456,9 @@ impl Executor {
                 // step, a retry's, again where it had).
                 done: Went {
                     touched: Arc::new(acted_on.touched.clone()),
-                    began: ctx.began_removing() || (at == 0 && done.began),
+                    began: ctx
+                        .began_removing()
+                        .or_else(|| done.began.clone().filter(|_| at == 0)),
                 },
                 partial: ctx.take_partial(),
                 server: if cancel.is_cancelled() {

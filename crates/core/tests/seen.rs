@@ -821,3 +821,66 @@ fn a_retry_holds_the_steps_it_never_reached() {
     assert_eq!((retried.applied, retried.left_out), (1, 1));
     assert!(file.exists() && !renamed(&file).exists());
 }
+
+/// A Retry of a removal that began removes only what its first run's walk
+/// listed: a file saved since into a folder it had not emptied stays.
+#[cfg(unix)]
+#[test]
+fn a_retry_removes_only_what_its_removal_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("begun ‘once’");
+    let deep = deep_folder(&folder);
+    let locked = deep.parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let verdict = app.propose_awaiting(deletes(std::slice::from_ref(&folder)));
+    let plan = app.take_proposals().pop().expect("proposed");
+    let id = plan.id;
+    let first = app.executor.execute_blocking(&plan, app.lifetime());
+    drop(verdict);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(first.error.is_some(), "stopped by what it could not remove");
+    // Saved into the folder it had not emptied, before the Retry.
+    let saved = locked.join("saved meanwhile.txt");
+    std::fs::write(&saved, b"new work").unwrap();
+    let retried = app
+        .executor
+        .retry_blocking(id, app.lifetime())
+        .expect("kept for Retry");
+    assert!(retried.error.is_some(), "the folder holding it stays");
+    assert_eq!(std::fs::read(&saved).unwrap(), b"new work");
+    assert!(!deep.exists(), "what its walk listed went");
+}
+
+/// The step a Retry starts at is held to what was seen where it removed
+/// nothing: a file deletion that failed (a folder it may not change) and
+/// whose file was edited since is left out.
+#[cfg(unix)]
+#[test]
+fn a_retried_file_deletion_that_removed_nothing_is_held() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("locked ‘then’");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("kept edits.txt");
+    std::fs::write(&file, b"as reviewed").unwrap();
+    dated(&file, Duration::from_secs(3600));
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let verdict = app.propose_awaiting(deletes(std::slice::from_ref(&file)));
+    let plan = app.take_proposals().pop().expect("proposed");
+    let id = plan.id;
+    let first = app.executor.execute_blocking(&plan, app.lifetime());
+    drop(verdict);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(first.error.is_some(), "it could not be deleted");
+    std::fs::write(&file, b"as EDITED!!").unwrap();
+    let retried = app
+        .executor
+        .retry_blocking(id, app.lifetime())
+        .expect("kept for Retry");
+    assert_eq!(retried.error, None);
+    assert_eq!((retried.applied, retried.left_out), (0, 1));
+    assert_eq!(std::fs::read(&file).unwrap(), b"as EDITED!!");
+}

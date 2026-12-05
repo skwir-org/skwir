@@ -100,24 +100,29 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   meanwhile) is said so, never deleted; a folder below it another
   program removed meanwhile is gone, as asked. So a retry, or what goes
   on by itself (ADR-080, 9), finishes a removal its run began, removing
-  what its walk lists, and holds a folder deletion it never reached to
-  what was seen. What its walk keeps grows with what the folder holds:
-  per entry its name's bytes and 16 bytes, per folder 24 more (about 3
-  MB for 100,000 entries, 300 MB for ten million, where `remove_dir_all`
-  holds the depth alone), at most 4 Gi entries and 4 GiB of names, more
-  refused before anything is removed ("it holds too many entries to be
-  listed"); the walk as the plan is seen keeps only the depth's handles
-  and the folders it has still to walk. Both walks cost a stat an entry,
-  and are stopped by their token every folder and every 4,096 entries:
-  the apply's by the plan's Cancel (and held by its Pause); the one as
-  the plan is seen, before the proposal is offered, by the app's end
-  alone, as no one can dismiss a proposal not offered yet
-  (`App::propose`). Not stopped once it removes (what is removed never
-  comes back). A removal ahead in a remote's folder
-  (`transfer::remove_ahead`) never takes it; it is looked for ahead with
-  the others (`resolve_ahead`). Two fingerprints are compared, never a
-  time with the clock, and within the process that took them. A user's
-  own Delete removes as it always did (`remove_recursive`).
+  what its walk lists that the first run's walk listed too
+  (`StepContext::listed_before`, `below::Tree::keys`: each entry by its
+  path below the folder and how it was listed, kept with what a stopped
+  plan keeps), so what came since or was kept stays; it holds a folder
+  deletion it never reached to what was seen, and the step it stopped at
+  too where it is a removal that removed nothing (a file's). What its
+  walk keeps grows with what the folder holds: per entry its name's
+  bytes and 16 bytes, per folder 24 more (about 3 MB for 100,000
+  entries, 300 MB for ten million, where `remove_dir_all` holds the
+  depth alone), at most 4 Gi entries and 4 GiB of names, more refused
+  before anything is removed ("it holds too many entries to be listed");
+  the walk as the plan is seen keeps only the depth's handles and the
+  folders it has still to walk. Both walks cost a stat an entry, and are
+  stopped by their token every folder and every 4,096 entries: the
+  apply's by the plan's Cancel (and held by its Pause); the one as the
+  plan is seen, before the proposal is offered, by the app's end alone,
+  as no one can dismiss a proposal not offered yet (`App::propose`). Not
+  stopped once it removes (what is removed never comes back). A removal
+  ahead in a remote's folder (`transfer::remove_ahead`) never takes it;
+  it is looked for ahead with the others (`resolve_ahead`). Two
+  fingerprints are compared, never a time with the clock, and within the
+  process that took them. A user's own Delete removes as it always did
+  (`remove_recursive`).
 - **A step may carry a mark** (ADR-095, 3; `op::StepMark`, `op::Marked`,
   `Plan::push_marked`): how sure its maker is (0 to 1) and why, in words.
   Its review lets the user leave a marked step out ("Leave out the
@@ -976,7 +981,13 @@ The trash plugin reads ([locations.md](locations.md)); the core acts.
 - Nothing is trashed or deleted whole where a drive or a remote is
   mounted at or below it (`builtin::mounted_there`, ADR-077): the check
   reads the live mount table, read again only when the kernel says it
-  changed (`fs::volume::points_within`, poll on `/proc/self/mountinfo`).
+  changed (`fs::volume::points_within`, poll on `/proc/self/mountinfo`),
+  asked of the folder's path and, where a link above it leads elsewhere,
+  of its real path (`below::mounts_within`: the table names mounts by
+  their real paths); a folder deleted for good is also asked whether it
+  is itself a mount (`below::is_mount_at`). The user's own deletion then
+  removes with `remove_dir_all`, which asks no more: a mount the table
+  does not name is none this machine has.
 - A plan putting files of one name in one trash numbers them on from the
   last it took there (`a`, `a.2`…), each name still made only where free
   (`put_trash::put_numbered`).

@@ -82,6 +82,9 @@ const SEEN: foldhash::quality::FixedState = foldhash::quality::FixedState::with_
 const AS_LISTED: foldhash::quality::FixedState =
     foldhash::quality::FixedState::with_seed(0x5eed_0002);
 const PATH: foldhash::quality::FixedState = foldhash::quality::FixedState::with_seed(0x5eed_0003);
+/// What keys an entry listed by its path below the folder and its look
+/// ([`keyed`]).
+const KEYED: foldhash::quality::FixedState = foldhash::quality::FixedState::with_seed(0x5eed_0004);
 
 /// What a hash of something that could not be read folds in, by what it
 /// was: a mark of its own, so a tree read in part is not the tree whole.
@@ -135,6 +138,29 @@ fn as_listed(lasts: bool, own: &Own) -> u64 {
     own.kind.hash(&mut hasher);
     hasher.write_u64(own.size);
     time(&mut hasher, own.modified);
+    hasher.finish()
+}
+
+/// What a folder listed is told by, as it is emptied (its time moves):
+/// its file where its number lasts.
+fn folder_look(lasts: bool, own: &Own) -> u64 {
+    let mut hasher = AS_LISTED.build_hasher();
+    if lasts {
+        own.id.hash(&mut hasher);
+    }
+    EntryKind::Directory.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// An entry listed, by its path below the folder walked (the hash of the
+/// folder holding it, `folder`, and its name) and its `look`
+/// ([`as_listed`], [`folder_look`]): what a retry of a removal begun
+/// removes only of ([`Tree::keys`]).
+fn keyed(folder: u64, entry: &OsStr, look: u64) -> u64 {
+    let mut hasher = KEYED.build_hasher();
+    hasher.write_u64(folder);
+    name(&mut hasher, entry);
+    hasher.write_u64(look);
     hasher.finish()
 }
 
@@ -298,9 +324,14 @@ impl Walk {
             };
             let stated = own(dir, &listed.name);
             self.entry(path, &listed.name, stated.as_ref());
-            let mut look = stated
-                .as_ref()
-                .map_or(UNREAD, |own| as_listed(self.lasts, own));
+            let mut look = stated.as_ref().map_or(UNREAD, |own| {
+                let look = if own.kind == EntryKind::Directory {
+                    folder_look(self.lasts, own)
+                } else {
+                    as_listed(self.lasts, own)
+                };
+                keyed(path, &listed.name, look)
+            });
             let folder = match &stated {
                 Some(own) if own.kind == EntryKind::Directory => {
                     let elsewhere = is_mount(own, holding);
@@ -399,6 +430,42 @@ struct Frame {
 fn is_mount(own: &Own, holding: Option<u64>) -> bool {
     own.mount_root
         .unwrap_or_else(|| holding.is_some_and(|device| device != own.id.dev))
+}
+
+/// The mount points at the folder `path` or below it, as the mount table
+/// has them, and the path they are below: asked of `path` as given, and,
+/// where a link above it leads elsewhere (a link to a drive's folder,
+/// macOS's `/tmp`), of its real path, as the table names mounts by their
+/// real paths. Its parent is resolved (a stat a folder above it): never on
+/// the window's thread. `None` where none is.
+pub(crate) fn mounts_within(path: &Path) -> Option<(std::path::PathBuf, Vec<std::path::PathBuf>)> {
+    let points = crate::fs::volume::mounted_within(path);
+    if !points.is_empty() {
+        return Some((path.to_path_buf(), points));
+    }
+    // Windows keeps no table here: its mounts in folders are links.
+    if cfg!(windows) {
+        return None;
+    }
+    let real = std::fs::canonicalize(path.parent()?)
+        .ok()?
+        .join(path.file_name()?);
+    if real == path {
+        return None;
+    }
+    let points = crate::fs::volume::mounted_within(&real);
+    (!points.is_empty()).then_some((real, points))
+}
+
+/// Whether the folder `name` of the folder at `parent` is itself a mount
+/// ([`is_mount`]), whatever path leads there. A stat of each.
+pub(crate) fn is_mount_at(parent: &Path, name: &OsStr) -> bool {
+    let Ok(holding) = Dir::open(parent) else {
+        return false;
+    };
+    own(&holding, name).is_some_and(|own| {
+        own.kind == EntryKind::Directory && is_mount(&own, holding.identity().ok().map(|id| id.dev))
+    })
 }
 
 /// The folder `name` of `dir`, as its listing stat-ed it (`id`): opened
@@ -515,6 +582,19 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
+    /// What its walk listed, each entry by its path below the folder and
+    /// how it was listed ([`keyed`]): what a retry of the removal it began
+    /// removes only of ([`Tree::remove`]'s `only`), so that what came
+    /// since, or was kept, stays. 8 bytes an entry, and the set's own.
+    pub(crate) fn keys(&self) -> std::collections::HashSet<u64> {
+        self.kept
+            .items
+            .iter()
+            .map(|item| item.look)
+            .filter(|&look| look != UNREAD)
+            .collect()
+    }
+
     /// The first folder below the one walked that is a mount (a drive, a
     /// remote or a bind mount there, reached where the mount table could
     /// not tell: through a link above it; [`is_mount`]), by its path below
@@ -573,14 +653,24 @@ impl Tree {
     /// an entry gone already is none, a folder below too, the folder
     /// itself emptied and then not found to be removed (renamed or moved
     /// meanwhile) is (`NotFound`).
-    pub(crate) fn remove(self, parent: &Dir, name: &OsStr) -> Option<io::Error> {
+    pub(crate) fn remove(
+        self,
+        parent: &Dir,
+        name: &OsStr,
+        only: Option<&std::collections::HashSet<u64>>,
+    ) -> Option<io::Error> {
         struct Open {
             dir: Dir,
             /// The folder's own item in the one holding it (the root: none).
             item: Option<usize>,
+            /// The path below the root it hashes to ([`path_of`]).
+            path: u64,
             next: usize,
             end: usize,
         }
+        // Where a removal begun is retried: only what its first walk
+        // listed ([`Tree::keys`]).
+        let kept_by = |item: &Item| only.is_some_and(|only| !only.contains(&item.look));
         let Tree {
             root, lasts, kept, ..
         } = self;
@@ -606,6 +696,7 @@ impl Tree {
         let mut stack = vec![Open {
             dir: root,
             item: None,
+            path: 0,
             next: root_folder.map_or(0, |f| f.first as usize),
             end: root_folder.map_or(0, |f| f.end as usize),
         }];
@@ -651,7 +742,12 @@ impl Tree {
                 // Only as it was listed: under its name now, another file
                 // (saved since) or the same written since stays; one gone
                 // already is none.
-                let listed = |now: &Own| item.look != UNREAD && as_listed(lasts, now) == item.look;
+                let path = open.path;
+                let listed = |now: &Own| {
+                    item.look != UNREAD
+                        && !kept_by(&item)
+                        && keyed(path, &entry, as_listed(lasts, now)) == item.look
+                };
                 if let Err(error) = super::sys::remove_listed(&open.dir, &entry, false, listed) {
                     fail(error);
                 }
@@ -660,10 +756,16 @@ impl Tree {
             let Some(folder) = folders.get(item.folder as usize).copied() else {
                 continue;
             };
+            // A folder its first walk did not list stays, whole.
+            if kept_by(&item) {
+                continue;
+            }
+            let path = path_of(open.path, &entry);
             match open_listed(&open.dir, &entry, folder.id, lasts) {
                 Ok(dir) => stack.push(Open {
                     dir,
                     item: Some(at),
+                    path,
                     next: folder.first as usize,
                     end: folder.end as usize,
                 }),
@@ -791,7 +893,10 @@ mod tests {
         }
         let seen = below(&root);
         let (parent, tree) = listed(&root, seen);
-        assert!(tree.remove(&parent, root.file_name().unwrap()).is_none());
+        assert!(
+            tree.remove(&parent, root.file_name().unwrap(), None)
+                .is_none()
+        );
         assert!(!root.exists());
         assert_eq!(std::fs::read(outside.join("kept.txt")).unwrap(), b"kept");
     }
@@ -812,7 +917,7 @@ mod tests {
         std::fs::write(&beside, b"edited").unwrap();
         std::fs::rename(&beside, &files[5]).unwrap();
         let error = tree
-            .remove(&parent, root.file_name().unwrap())
+            .remove(&parent, root.file_name().unwrap(), None)
             .expect("not all removed");
         assert_eq!(
             error.kind(),
@@ -878,7 +983,10 @@ mod tests {
             std::fs::set_permissions(&folder, permissions).unwrap();
         }
         let (parent, tree) = listed(&root, below(&root));
-        assert!(tree.remove(&parent, root.file_name().unwrap()).is_none());
+        assert!(
+            tree.remove(&parent, root.file_name().unwrap(), None)
+                .is_none()
+        );
         assert!(!root.exists());
     }
 
@@ -1077,7 +1185,7 @@ mod tests {
         let elsewhere = tmp.path().join("now here");
         std::fs::rename(&root, &elsewhere).unwrap();
         let error = tree
-            .remove(&parent, root.file_name().unwrap())
+            .remove(&parent, root.file_name().unwrap(), None)
             .expect("not said removed");
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
         assert!(elsewhere.exists());

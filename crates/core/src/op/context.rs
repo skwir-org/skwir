@@ -891,9 +891,11 @@ pub struct StepContext {
     /// Whether what the plan's review saw still stands for the step under
     /// way ([`Self::seen_stands`]).
     seen_stands: std::cell::Cell<bool>,
-    /// Whether the step under way began to remove what it removes
-    /// ([`Self::began_removing`]).
-    began_removing: std::cell::Cell<bool>,
+    /// What the step under way began to remove ([`Self::began_removing`]).
+    began_removing: RefCell<Option<Arc<HashSet<u64>>>>,
+    /// What the step under way began to remove in a run this one continues
+    /// ([`Self::listed_before`]).
+    listed_before: RefCell<Option<Arc<HashSet<u64>>>>,
     /// A dry run's: whether a name is in a remote's folder is read from
     /// the folder's names, listed once ([`StepContext::listing_remotes`]).
     lists_remotes: bool,
@@ -1253,7 +1255,8 @@ impl StepContext {
             resolved_until: std::cell::Cell::new(0),
             step: std::cell::Cell::new(0),
             seen_stands: std::cell::Cell::new(true),
-            began_removing: std::cell::Cell::new(false),
+            began_removing: RefCell::default(),
+            listed_before: RefCell::default(),
             lists_remotes: false,
             listed: RefCell::default(),
             known: RefCell::default(),
@@ -1454,24 +1457,38 @@ impl StepContext {
         self.seen_stands.set(stands);
     }
 
-    /// The step under way begins to remove what it removes: should it
-    /// stop, its retry goes on removing it, not held to what its review
-    /// saw ([`Self::seen_stands`]). Said where something is about to be
-    /// removed, never before: a step that removed nothing compares again.
-    pub(super) fn begins_removing(&self) {
-        self.began_removing.set(true);
+    /// The step under way begins to remove `listed` (its walk's entries,
+    /// `below::Tree::keys`): should it stop, its retry goes on removing
+    /// those and nothing else, not held to what its review saw
+    /// ([`Self::seen_stands`], [`Self::listed_before`]). Said where
+    /// something is about to be removed, never before: a step that removed
+    /// nothing compares again.
+    pub(super) fn begins_removing(&self, listed: Arc<HashSet<u64>>) {
+        *self.began_removing.borrow_mut() = Some(listed);
     }
 
-    /// Whether the step under way began to remove what it removes
-    /// ([`Self::begins_removing`]).
-    pub(super) fn began_removing(&self) -> bool {
-        self.began_removing.get()
+    /// What the step under way began to remove ([`Self::begins_removing`]).
+    pub(super) fn began_removing(&self) -> Option<Arc<HashSet<u64>>> {
+        self.began_removing.borrow().clone()
+    }
+
+    /// What the step under way began to remove in a run this one continues
+    /// (the executor's say): all it may remove now.
+    pub(super) fn listed_before(&self) -> Option<Arc<HashSet<u64>>> {
+        self.listed_before.borrow().clone()
+    }
+
+    /// Say what the step under way began to remove in a run this one
+    /// continues ([`Self::listed_before`]).
+    pub(super) fn set_listed_before(&self, listed: Option<Arc<HashSet<u64>>>) {
+        *self.listed_before.borrow_mut() = listed;
     }
 
     pub(super) fn step_begins(&self, step: usize) {
         self.step.set(step);
         self.seen_stands.set(true);
-        self.began_removing.set(false);
+        self.began_removing.borrow_mut().take();
+        self.listed_before.borrow_mut().take();
         self.checked.borrow_mut().take();
         self.said.borrow_mut().clear();
         self.states.borrow_mut().clear();
