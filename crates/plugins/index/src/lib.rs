@@ -230,9 +230,9 @@ impl FieldProvider for Bytes {
     }
 
     /// A text file's text read to its end a chunk at a time
-    /// (`text_streamed`), its hash from the same read. One whose text the
-    /// field holds whole whatever it holds ([`WHOLE_TEXT`]), or no text (a
-    /// NUL in its head), is answered as [`Bytes::read_held`] answers it.
+    /// (`text_streamed`). One whose text the field holds whole whatever it
+    /// holds ([`WHOLE_TEXT`]), or no text (a NUL in its head), is answered
+    /// as [`Bytes::read_held`] answers it.
     fn stream_held(
         &self,
         keys: &[&str],
@@ -275,21 +275,21 @@ fn has_utf16_mark(bytes: &[u8]) -> bool {
 }
 
 /// A text file's text handed to `text` piece by piece as it is read, a
-/// chunk at a time (its head first, as held), decoded as [`decode`]
-/// decodes it whole ([`Decoder`]); its hash (`keys::HASH`, where asked)
-/// from the same read, to its end. The text's answer is its length in
-/// bytes, every piece handed; `None` where it is blank, as [`text_of`]
-/// says. Held in memory: a chunk and what it decodes to.
+/// chunk at a time (its head first, as held), up to its first NUL, decoded
+/// as [`decode`] decodes it whole ([`Decoder`]). The text's answer is its
+/// length in bytes, every piece handed; `None` where it is blank, as
+/// [`text_of`] says. Held in memory: a chunk and what it decodes to. Its
+/// hash, where asked, is read apart ([`hash_of`]): nothing asks the two
+/// together yet (the harvest asks only the text; `index/by-hash`, ADR-091,
+/// is not built).
 fn text_streamed(
     keys: &[&str],
-    held: &Held,
+    held: &Arc<Held>,
     text: &mut dyn FnMut(&str),
     cancel: &CancelToken,
 ) -> Vec<anyhow::Result<Option<Value>>> {
-    let hashing = keys.contains(&keys::HASH);
-    let mut read = || -> anyhow::Result<(Option<u64>, Option<blake3::Hash>)> {
-        let mut hasher = hashing.then(blake3::Hasher::new);
-        let mut decoder = Some(Decoder::default());
+    let mut read = || -> anyhow::Result<Option<u64>> {
+        let mut decoder = Decoder::default();
         let (mut len, mut blank) = (0u64, true);
         let mut hand = |piece: &str| {
             blank = blank && piece.chars().all(|c| c == PART || c.is_whitespace());
@@ -300,18 +300,10 @@ fn text_streamed(
         let mut bytes = held.head();
         let mut at = 0u64;
         loop {
-            if let Some(hasher) = &mut hasher {
-                hasher.update(bytes);
-            }
-            if let Some(d) = &mut decoder
-                && !d.feed(bytes, &mut hand)
-            {
-                // Its first NUL: the text ends there, the hash goes on.
-                d.finish(&mut hand);
-                decoder = None;
-            }
+            // Its first NUL ends the text.
+            let more = decoder.feed(bytes, &mut hand);
             at += bytes.len() as u64;
-            if at >= held.len() || (decoder.is_none() && hasher.is_none()) {
+            if !more || at >= held.len() {
                 break;
             }
             anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
@@ -320,20 +312,18 @@ fn text_streamed(
             anyhow::ensure!(n > 0, "shorter than when it was opened");
             bytes = &chunk[..n];
         }
-        if let Some(d) = &mut decoder {
-            d.finish(&mut hand);
-        }
+        decoder.finish(&mut hand);
         anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
-        Ok(((!blank).then_some(len), hasher.map(|h| h.finalize())))
+        Ok((!blank).then_some(len))
     };
     let read = read().map_err(|error| format!("{error:#}"));
     keys.iter()
-        .map(|&key| match (key, &read) {
-            (_, Err(error)) => Err(anyhow::anyhow!("{error}")),
-            (keys::TEXT, Ok((len, _))) => Ok(len.map(Value::UInt)),
-            (keys::HASH, Ok((_, hash))) => {
-                Ok(hash.map(|h| Value::Text(h.to_hex().as_str().into())))
-            }
+        .map(|&key| match key {
+            keys::TEXT => match &read {
+                Ok(len) => Ok(len.map(Value::UInt)),
+                Err(error) => Err(anyhow::anyhow!("{error}")),
+            },
+            keys::HASH => hash_of(held, cancel),
             _ => Ok(None),
         })
         .collect()
@@ -873,7 +863,7 @@ mod tests {
 
     /// A text file past what the field holds whole is read to its end, a
     /// chunk at a time: its text what `decode` reads of all of it, where a
-    /// whole read keeps `TEXT_MAX`; its hash from the same read.
+    /// whole read keeps `TEXT_MAX`; its hash, asked beside, read apart.
     #[test]
     fn a_text_file_past_what_the_field_holds_is_read_to_its_end_as_a_stream() {
         let tmp = tempfile::tempdir().unwrap();

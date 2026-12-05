@@ -136,10 +136,10 @@ text field and its readers, the index and fulltext plugins; not yet
   its first NUL), handed piece by piece in whole characters to the sinks
   of the indexes that take it so (`Indexer::text_sink`: the index of
   contents makes its trigrams, length and parts as it comes), never
-  held whole; its hash from the same read. An index that takes its text
-  whole is handed, from the same read, its first `fields::TEXT_MAX`, as
-  the field holds a text (TX-2). A smaller text file is read whole, as
-  the field holds all of it.
+  held whole (its hash, which nothing asks with it, is read apart). An
+  index that takes its text whole is handed, from the same read, its
+  first `fields::TEXT_MAX`, as the field holds a text (TX-2). A smaller
+  text file is read whole, as the field holds all of it.
 - A document's text is core's field (`keys::TEXT`), answered by the
   plugin that previews the document, for its own types, with the
   preview's reader under the previews' quick bounds; a key's providers
@@ -147,9 +147,11 @@ text field and its readers, the index and fulltext plugins; not yet
   is read from the thumbnail service, never the original; sound from the
   media helper's PCM. What the index holds is what the preview shows.
 - Two keys: identity and version, as every field; and the content hash
-  (`index/by-hash`), computed in the same read when the file was held
-  whole or read as a stream, so a file met under another identity is
-  not read again.
+  (`index/by-hash`, not built: nothing keeps answers by hash yet, and
+  the harvest asks no hash), to be computed in the same read when the
+  file was held whole, so a file met under another identity is not read
+  again; a file's hash is read whole (`hash_of`) where the cleaners ask
+  it.
 - A preview or a thumbnail that already has a fact teaches it
   (`Fields::teach`); a plugin never depends on `index` for it, nor
   `index` on a reader plugin: they meet at core's keys.
