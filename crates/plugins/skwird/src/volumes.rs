@@ -1012,44 +1012,7 @@ impl Volumes {
     fn list(self: &Arc<Self>) -> serde_json::Value {
         self.refresh_listed();
         let memory = self.memory.lock();
-        let record = |id: &str, label: &str, state: Words| {
-            serde_json::json!({
-                "id": id,
-                "name": Words::name_alone(label).to_data(),
-                "state": state.to_data(),
-                "actions": [{
-                    "label": skwir_core::words!(
-                        skwird_volume_forget = "Forget",
-                        note = "A button on a drive's line in Settings › Index: skwird indexes its names no more and removes its index."
-                    ).to_data(),
-                    "command": "skwird.forget_volume",
-                    "args": { "id": id },
-                }],
-            })
-        };
-        let records: Vec<serde_json::Value> = match &memory.said {
-            Some(said) => said
-                .kept
-                .iter()
-                .map(|kept| record(&kept.id, &memory.label(&kept.id), standing(kept)))
-                .collect(),
-            None => memory
-                .remembered
-                .labels
-                .iter()
-                .map(|(id, label)| {
-                    record(
-                        id,
-                        label,
-                        skwir_core::words!(
-                            skwird_volume_unknown = "Indexed when skwird runs",
-                            note = "Under a drive's name in the list of drives indexed, while no engine of skwird's answers. skwird is a program's name, as written."
-                        ),
-                    )
-                })
-                .collect(),
-        };
-        serde_json::json!({ "records": records })
+        serde_json::json!({ "records": records(&memory) })
     }
 
     /// A drive's entry in its place's menu: from memory, for a mount point
@@ -1255,6 +1218,86 @@ fn carried(
         job(volumes.as_ref(), app)?;
     }
     Ok(Outcome::Done)
+}
+
+/// The lines of the list of drives indexed, from memory: each drive
+/// skwird's answer keeps, with its standing; each Skwir keeps that the
+/// answer lacks (its saved list lost, the drive forgotten elsewhere), not
+/// indexed by skwird, to keep again or forget; while no engine answers,
+/// each remembered, labelled.
+fn records(memory: &Memory) -> Vec<serde_json::Value> {
+    let forget = |id: &str| {
+        serde_json::json!({
+            "label": skwir_core::words!(
+                skwird_volume_forget = "Forget",
+                note = "A button on a drive's line in Settings › Index: skwird indexes its names no more and removes its index."
+            ).to_data(),
+            "command": "skwird.forget_volume",
+            "args": { "id": id },
+        })
+    };
+    let record = |id: &str, label: &str, state: Words, actions: Vec<serde_json::Value>| {
+        serde_json::json!({
+            "id": id,
+            "name": Words::name_alone(label).to_data(),
+            "state": state.to_data(),
+            "actions": actions,
+        })
+    };
+    let Some(said) = &memory.said else {
+        return memory
+            .remembered
+            .labels
+            .iter()
+            .map(|(id, label)| {
+                record(
+                    id,
+                    label,
+                    skwir_core::words!(
+                        skwird_volume_unknown = "Indexed when skwird runs",
+                        note = "Under a drive's name in the list of drives indexed, while no engine of skwird's answers. skwird is a program's name, as written."
+                    ),
+                    vec![forget(id)],
+                )
+            })
+            .collect();
+    };
+    let mut records: Vec<serde_json::Value> = said
+        .kept
+        .iter()
+        .map(|kept| {
+            record(
+                &kept.id,
+                &memory.label(&kept.id),
+                standing(kept),
+                vec![forget(&kept.id)],
+            )
+        })
+        .collect();
+    let answered: HashSet<&str> = said.kept.iter().map(|kept| kept.id.as_str()).collect();
+    for id in kept_ids(memory, None) {
+        if answered.contains(id.as_str()) {
+            continue;
+        }
+        let keep = serde_json::json!({
+            "label": skwir_core::words!(
+                skwird_volume_keep_again = "Keep Again",
+                note = "A button on a drive's line in Settings › Index, where Skwir keeps a drive skwird no longer indexes (skwird lost its list, or the drive was forgotten elsewhere): skwird indexes its names again."
+            ).to_data(),
+            "command": "skwird.keep_volume",
+            "args": { "id": id },
+        });
+        records.push(record(
+            &id,
+            &memory.label(&id),
+            skwir_core::words!(
+                skwird_volume_unkept = "Not indexed by skwird",
+                note = "Under a drive's name in the list of drives indexed: Skwir keeps the drive, but skwird's answer does not (skwird lost its list, or the drive was forgotten elsewhere). skwird is a program's name, as written."
+            ),
+            vec![keep, forget(&id)],
+        ));
+    }
+    records
 }
 
 /// Every drive kept, mounted or not, by identity: those Skwir's word
@@ -1714,6 +1757,30 @@ mod tests {
         assert_eq!(kept(), Some(vec!["L".to_owned()]));
         let saved = Remembered::of(app.settings.get::<toml::Value>(STATE).unwrap()).unwrap();
         assert_eq!(saved.words.get("P").map(|word| word.kept), Some(false));
+    }
+
+    /// The list shows a drive Skwir keeps that skwird's answer lacks, not
+    /// indexed by skwird, to keep again or forget.
+    #[test]
+    fn the_list_shows_a_drive_kept_here_that_skwird_lacks() {
+        let mut memory = Memory::default();
+        memory.kept_here("LOST");
+        memory
+            .remembered
+            .labels
+            .insert("LOST".into(), "HOLIDAYS".into());
+        memory.said = Some(answer(vec![volume("HERE", protocol::Standing::Away, None)]));
+        let records = records(&memory);
+        let ids: Vec<&str> = records.iter().filter_map(|r| r["id"].as_str()).collect();
+        assert_eq!(ids, ["HERE", "LOST"]);
+        let commands: Vec<&str> = records[1]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|action| action["command"].as_str())
+            .collect();
+        assert_eq!(commands, ["skwird.keep_volume", "skwird.forget_volume"]);
+        assert_eq!(records[0]["actions"].as_array().unwrap().len(), 1);
     }
 
     /// A state file holding nothing says nothing of what is kept; one that

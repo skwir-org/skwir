@@ -182,6 +182,9 @@ skwird_volume_indexed = Indexed
 # An entry of a drive's menu in the sidebar: skwird indexes the names of the files on it, so that searches find them at once. Checked while it does.
 skwird_volume_item = Index Its Names
 
+# A button on a drive's line in Settings › Index, where Skwir keeps a drive skwird no longer indexes (skwird lost its list, or the drive was forgotten elsewhere): skwird indexes its names again.
+skwird_volume_keep_again = Keep Again
+
 # An error, once the user said yes to indexing a drive's names, followed by what skwird said, as it said it: name is the drive's label. skwird is a program's name, as written.
 skwird_volume_keep_refused = skwird refused to index the names on { $name }
 
@@ -215,6 +218,9 @@ skwird_volume_still_kept = The index of { $name } is not removed: skwird still k
 
 # Under a drive's name in the list of drives indexed: a copy of a drive, or two drives whose serial numbers are alike; the one indexed first is kept.
 skwird_volume_twin = Refused: another drive of the same identity is indexed
+
+# Under a drive's name in the list of drives indexed: Skwir keeps the drive, but skwird's answer does not (skwird lost its list, or the drive was forgotten elsewhere). skwird is a program's name, as written.
+skwird_volume_unkept = Not indexed by skwird
 
 # Under a drive's name in the list of drives indexed, while no engine of skwird's answers. skwird is a program's name, as written.
 skwird_volume_unknown = Indexed when skwird runs

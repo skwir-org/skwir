@@ -121,7 +121,8 @@ text field and its readers, the index and fulltext plugins; not yet
   standing (the skwird plugin's state file), never because skwird's
   answer lacks it (an engine that could not read its saved list answers
   none, and no answer drops a drive's label); where Skwir's word and
-  skwird's answer disagree, it stays. A drive Skwir has no word on stands
+  skwird's answer disagree, it stays, and the Index page lists it, not
+  indexed by skwird, to keep again or forget. A drive Skwir has no word on stands
   by its label, which only Skwir's forget lets go of. Skwir's word not
   known (the state file unreadable, a later Skwir's, never saved over;
   or holding no word and no label): nothing is said of what is kept, and
