@@ -3261,15 +3261,21 @@ fn mounted_there(path: &Path) -> Option<Words> {
     let points = crate::fs::volume::mounted_within(path);
     let point = points.first()?;
     Some(if point == path {
-        words!(
-            op_mount_point =
-                "{ $name } is where a drive or a remote is mounted: eject it rather than delete it",
-            name = name_of(path),
-            note = "Why a folder is not deleted or put in the trash: a drive or a server's files are shown there."
-        )
+        mount_point(path)
     } else {
         holds_mount_point(path, point.strip_prefix(path).unwrap_or(point))
     })
+}
+
+/// Why `path` may not be removed whole: it is where a drive or a remote is
+/// mounted.
+fn mount_point(path: &Path) -> Words {
+    words!(
+        op_mount_point =
+            "{ $name } is where a drive or a remote is mounted: eject it rather than delete it",
+        name = name_of(path),
+        note = "Why a folder is not deleted or put in the trash: a drive or a server's files are shown there."
+    )
 }
 
 /// Why `path` may not be removed whole: it holds the folder `point` (its
@@ -4861,6 +4867,11 @@ impl Delete {
             // A retry, what goes on by itself, or a folder the plan's own
             // steps changed: what is there now, as listed.
             Walked::Listed(now, tree) if now == *below || !ctx.seen_stands() => tree,
+            // Itself where a drive or a remote is mounted, reached through
+            // a link above it: never into it.
+            Walked::Mount => {
+                return Err(anyhow::Error::new(mount_point(&src))).couldnt(couldnt);
+            }
             Walked::Listed(..) | Walked::NoFolder => {
                 return Err(super::seen::ChangedSince(super::seen::changed(&src)).into());
             }

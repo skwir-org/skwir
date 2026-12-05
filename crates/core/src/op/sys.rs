@@ -738,6 +738,7 @@ pub(super) fn remove_listed(
             names: info.links,
             modified: info.modified,
             changed: info.changed,
+            mount_root: None,
             link: None,
         };
         match delete_held(&path, |info| holds(&own(info))) {

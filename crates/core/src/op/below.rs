@@ -13,10 +13,11 @@
 //! A walk follows no link (a link is its own entry), opens each folder
 //! from the one holding it, never through a link, checked to be the
 //! folder its listing stat-ed where file numbers last, and goes into no
-//! mount: a folder on another device than the one walked is folded as
-//! one and never entered ([`Tree::crossing`]: its deletion is refused),
-//! and a folder the mount table says holds one is not walked at all
-//! (`builtin::mounted_there`). Two fingerprints are compared, never a
+//! mount ([`is_mount`]: what the system says of the folder, else its
+//! device against the one holding it): a mount below is folded as one
+//! and never entered ([`Tree::crossing`]: the deletion is refused), the
+//! folder itself a mount is not walked ([`Walked::Mount`]), nor one the
+//! mount table says holds one (`builtin::mounted_there`). Two fingerprints are compared, never a
 //! time with the clock. They are compared within the process that took
 //! them: what they hash with is the process's own.
 
@@ -60,6 +61,13 @@ impl Below {
         name: &OsStr,
         stop: &dyn Fn() -> bool,
     ) -> Option<Below> {
+        // Itself a mount (reached through a link above it, where the
+        // mount table's paths cannot tell): never walked.
+        if own(parent, name)
+            .is_some_and(|own| is_mount(&own, parent.identity().ok().map(|id| id.dev)))
+        {
+            return Some(Below::UNWALKED);
+        }
         let Ok(root) = parent.open_folder(name) else {
             return Some(Walk::new(false, true, true).unopened());
         };
@@ -89,8 +97,7 @@ enum Mark {
     Unlisted,
     /// Another folder than the one its listing stat-ed.
     Another,
-    /// A folder on another device than the one walked: a mount, never
-    /// entered.
+    /// A mount ([`is_mount`]), never entered.
     Elsewhere,
 }
 
@@ -141,9 +148,6 @@ struct Walk {
     /// Whether the volume's file numbers last (`FileId::lasts`): not a
     /// FUSE program's, which makes them up.
     lasts: bool,
-    /// The device the folder walked is on: a folder below it on another
-    /// is a mount, never entered.
-    device: Option<u64>,
     /// The first such folder met, by its path below the one walked.
     crossing: Option<std::path::PathBuf>,
     /// Whether its change times are the files' own (not a mount's that
@@ -189,7 +193,7 @@ struct Sub {
     name: OsString,
     id: FileId,
     folder: u32,
-    /// On another device than the folder walked: a mount, never entered.
+    /// A mount ([`is_mount`]), never entered.
     elsewhere: bool,
 }
 
@@ -209,7 +213,6 @@ impl Walk {
     fn new(keep: bool, lasts: bool, changes: bool) -> Walk {
         Walk {
             lasts,
-            device: None,
             crossing: None,
             changes,
             below: Below { entries: 0, sum: 0 },
@@ -275,6 +278,9 @@ impl Walk {
     ) -> Result<Vec<Sub>, Stopped> {
         let mut subs = Vec::new();
         let first = self.kept.as_ref().map_or(0, |kept| kept.items.len());
+        // The device of the folder listed: a folder in it on another is a
+        // mount where the system does not say.
+        let holding = dir.identity().ok().map(|id| id.dev);
         let Ok(listing) = dir.read() else {
             self.mark(path, Mark::Unlisted);
             self.listed(folder, first)?;
@@ -297,7 +303,7 @@ impl Walk {
                 .map_or(UNREAD, |own| as_listed(self.lasts, own));
             let folder = match &stated {
                 Some(own) if own.kind == EntryKind::Directory => {
-                    let elsewhere = self.device.is_some_and(|device| device != own.id.dev);
+                    let elsewhere = is_mount(own, holding);
                     let at = if elsewhere {
                         // Never touched.
                         look = UNREAD;
@@ -383,6 +389,18 @@ struct Frame {
     subs: Vec<Sub>,
 }
 
+/// Whether the folder `own` stat-ed, in a folder on the device
+/// `holding`, is a mount (a drive's, a remote's, a bind mount's root):
+/// where the system says it of a file (Linux, `STATX_ATTR_MOUNT_ROOT`: a
+/// bind mount of the same filesystem too, a btrfs subvolume not), else
+/// where it is on another device than the folder holding it (macOS, a
+/// Linux before 5.8; a subvolume there too). Windows' mounts in folders
+/// are reparse points: links, never folders entered.
+fn is_mount(own: &Own, holding: Option<u64>) -> bool {
+    own.mount_root
+        .unwrap_or_else(|| holding.is_some_and(|device| device != own.id.dev))
+}
+
 /// The folder `name` of `dir`, as its listing stat-ed it (`id`): opened
 /// never through a link and, where file numbers last, checked to be that
 /// folder (`sys::access::open_folder`); a FUSE program that makes them up
@@ -408,7 +426,6 @@ fn walk(
     let lasts = id.is_some_and(FileId::lasts);
     let changes = crate::fs::reach::of(path).is_none_or(|remote| !remote.makes_up_change_times());
     let mut walk = Walk::new(keep, lasts, changes);
-    walk.device = id.map(|id| id.dev);
     walk.root(id);
     if let Some(id) = id {
         walk.keep_folder(id)?;
@@ -474,6 +491,10 @@ pub(crate) enum Walked {
     Listed(Below, Tree),
     /// No folder is there now: a file or a link in its place.
     NoFolder,
+    /// The folder is itself where a drive or a remote is mounted, reached
+    /// through a link above it, where the mount table's paths cannot tell:
+    /// never walked, its deletion refused.
+    Mount,
     /// It stopped before its end.
     Stopped(Stopped),
 }
@@ -488,16 +509,16 @@ pub(crate) struct Tree {
     root: Dir,
     lasts: bool,
     kept: Kept,
-    /// The first folder below on another device, by its path below the
-    /// one walked ([`Tree::crossing`]).
+    /// The first mount below, by its path below the one walked
+    /// ([`Tree::crossing`]).
     crossing: Option<std::path::PathBuf>,
 }
 
 impl Tree {
-    /// The first folder below the one walked that is on another device
-    /// (a drive or a remote mounted there, reached where the mount table
-    /// could not tell: through a link above it), by its path below the
-    /// one walked: never entered, and the folder not to be deleted.
+    /// The first folder below the one walked that is a mount (a drive, a
+    /// remote or a bind mount there, reached where the mount table could
+    /// not tell: through a link above it; [`is_mount`]), by its path below
+    /// the one walked: never entered, and the folder not to be deleted.
     pub(crate) fn crossing(&self) -> Option<&Path> {
         self.crossing.as_deref()
     }
@@ -514,6 +535,13 @@ impl Tree {
         name: &OsStr,
         stop: &dyn Fn() -> bool,
     ) -> io::Result<Walked> {
+        // Itself a mount (reached through a link above it): never walked.
+        if own(parent, name).is_some_and(|own| {
+            own.kind == EntryKind::Directory
+                && is_mount(&own, parent.identity().ok().map(|id| id.dev))
+        }) {
+            return Ok(Walked::Mount);
+        }
         let root = match parent.open_folder(name) {
             Ok(root) => root,
             Err(error) => {
@@ -542,8 +570,9 @@ impl Tree {
     /// what was not listed too (a file saved since), and the folders that
     /// hold either, which then refuse their removal. Not stopped once
     /// begun: nothing removed comes back. The first error met, if any:
-    /// an entry gone already is none, a folder emptied and then not found
-    /// to be removed (renamed or moved meanwhile) is (`NotFound`).
+    /// an entry gone already is none, a folder below too, the folder
+    /// itself emptied and then not found to be removed (renamed or moved
+    /// meanwhile) is (`NotFound`).
     pub(crate) fn remove(self, parent: &Dir, name: &OsStr) -> Option<io::Error> {
         struct Open {
             dir: Dir,
@@ -596,8 +625,14 @@ impl Tree {
                     .map(|folder| folder.id);
                 let listed = |now: &Own| !lasts || Some(now.id) == id;
                 let removed = match (stack.last(), item) {
+                    // A folder below another program removed meanwhile is
+                    // gone, as asked; the folder itself not found is not.
                     (Some(holding), Some(item)) => {
                         super::sys::remove_listed(&holding.dir, &name_of(item), true, listed)
+                            .or_else(|error| match error.kind() {
+                                io::ErrorKind::NotFound => Ok(false),
+                                _ => Err(error),
+                            })
                     }
                     _ => super::sys::remove_listed(parent, name, true, listed),
                 };
@@ -693,6 +728,7 @@ mod tests {
                 (parent, tree)
             }
             Walked::NoFolder => panic!("no folder"),
+            Walked::Mount => panic!("a mount"),
             Walked::Stopped(stopped) => panic!("{stopped:?}"),
         }
     }
@@ -887,6 +923,84 @@ mod tests {
             .apply(&StepContext::detached())
             .expect_err("refused");
         assert!(format!("{error:#}").contains("eject"), "{error:#}");
+    }
+
+    /// Whether a folder is a mount: what the system says of it first (a
+    /// bind mount of the same filesystem is one, a btrfs subvolume on a
+    /// device of its own is not), else its device against the folder
+    /// holding it. Stand-ins: no mount can be made here without root.
+    #[test]
+    fn a_mount_is_what_the_system_says_else_another_device() {
+        let at = |dev, mount_root| super::Own {
+            id: crate::entry::FileId::new(dev, 7),
+            kind: crate::entry::EntryKind::Directory,
+            mode: None,
+            size: 0,
+            names: 1,
+            modified: None,
+            changed: None,
+            mount_root,
+            link: None,
+        };
+        assert!(
+            !super::is_mount(&at(2, Some(false)), Some(1)),
+            "a subvolume"
+        );
+        assert!(super::is_mount(&at(1, Some(true)), Some(1)), "a bind mount");
+        assert!(super::is_mount(&at(2, None), Some(1)), "another device");
+        assert!(!super::is_mount(&at(1, None), Some(1)), "the same device");
+    }
+
+    /// The folder itself where a pseudo-filesystem is mounted, reached
+    /// through a link above it, where the mount table's paths cannot
+    /// tell: never walked as its plan is seen, and its deletion refused
+    /// (`/sys`'s, which no one may delete from anyway).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_reached_through_a_link_is_never_walked() {
+        use crate::op::{Delete, EntryRef, Plan, StepContext};
+        let points: Vec<PathBuf> =
+            crate::fs::volume::mountinfo(&std::fs::read("/proc/self/mountinfo").unwrap())
+                .into_iter()
+                .map(|m| m.point)
+                .collect();
+        let Some(point) = [
+            "/sys/fs/bpf",
+            "/sys/fs/pstore",
+            "/sys/kernel/security",
+            "/sys/kernel/config",
+        ]
+        .into_iter()
+        .map(Path::new)
+        .find(|point| points.iter().any(|p| p == point)) else {
+            eprintln!("no such mount here: nothing to try");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let via = tmp.path().join("via ‘a link’");
+        std::os::unix::fs::symlink(point.parent().unwrap(), &via).unwrap();
+        let folder = via.join(point.file_name().unwrap());
+        assert!(crate::fs::volume::mounted_within(&folder).is_empty());
+        let parent = Dir::open(&via).unwrap();
+        let name = folder.file_name().unwrap();
+        assert_eq!(
+            Below::of(&parent, &folder, name, &never),
+            Some(Below::UNWALKED)
+        );
+        assert!(matches!(
+            Tree::walk(&parent, &folder, name, &never).unwrap(),
+            Walked::Mount
+        ));
+        let mut plan = Plan::new(crate::words::Words::as_written("delete it"));
+        plan.push(Delete {
+            entry: EntryRef::from_path(&folder).unwrap(),
+        });
+        let plan = crate::op::seen::see(plan, &crate::cancel::CancelToken::new());
+        let error = plan.steps[0]
+            .apply(&StepContext::detached())
+            .expect_err("refused");
+        let error = format!("{error:#}");
+        assert!(error.contains("is where a drive"), "{error}");
     }
 
     /// A drive mounted below the folder, reached where the mount table

@@ -27,6 +27,11 @@ struct Stat {
     /// Marked hidden by the system (a Mac's `UF_HIDDEN`, Windows' hidden
     /// attribute).
     hidden: bool,
+    /// Whether it is the root of a mount, where the system says it of a
+    /// file (Linux's `statx`, `STATX_ATTR_MOUNT_ROOT`, since 5.8): a bind
+    /// mount of a folder of the same filesystem too, a btrfs subvolume
+    /// not. `None` where it does not say.
+    mount_root: Option<bool>,
 }
 
 #[cfg(unix)]
@@ -291,6 +296,12 @@ mod sys {
                 .then(|| time(st.stx_btime.tv_sec, i64::from(st.stx_btime.tv_nsec)))
                 .flatten(),
             hidden: false,
+            mount_root: {
+                use rustix::fs::StatxAttributes;
+                st.stx_attributes_mask
+                    .contains(StatxAttributes::MOUNT_ROOT)
+                    .then(|| st.stx_attributes.contains(StatxAttributes::MOUNT_ROOT))
+            },
         }
     }
 
@@ -405,6 +416,7 @@ mod sys {
             hidden: st.st_flags & 0x8000 != 0,
             #[cfg(not(target_os = "macos"))]
             hidden: false,
+            mount_root: None,
         }
     }
 
@@ -459,6 +471,7 @@ mod sys {
             created: info.created,
             changed: info.changed,
             hidden: info.hidden,
+            mount_root: None,
         })
     }
 
@@ -481,6 +494,7 @@ mod sys {
             created: info.created,
             changed: info.changed,
             hidden: info.hidden,
+            mount_root: None,
         })
     }
 
@@ -509,6 +523,10 @@ pub struct Own {
     /// change time, which no one can set back), where the system says it
     /// with the rest (Unix's `st_ctime`, Windows' change time).
     pub changed: Option<SystemTime>,
+    /// Whether it is the root of a mount, where the system says so of a
+    /// file (Linux's `statx`): `None` where it does not (macOS, Windows,
+    /// a Linux before 5.8).
+    pub mount_root: Option<bool>,
     /// What a link says, as written.
     pub link: Option<std::ffi::OsString>,
 }
@@ -528,6 +546,7 @@ pub fn own(dir: &Dir, name: &OsStr) -> Option<Own> {
         names: st.nlink,
         modified: st.modified,
         changed: st.changed,
+        mount_root: st.mount_root,
         link,
     })
 }
