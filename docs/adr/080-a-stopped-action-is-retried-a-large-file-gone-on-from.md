@@ -121,6 +121,12 @@ asked).
    action in the history, a file cut short gone on from), its card
    saying "going on", Cancel there. Three times at most a server: one
    that seems to answer and stops each time leaves it to Retry.
+   Amended 2026-12-05 (ADR-095's held plans, R2O-1): a retry, or what
+   goes on by itself, of a plan proposed for review holds the steps its
+   stopped run never reached to what was seen of their files, as its
+   first run did; not the step it stopped at, which ran, nor one whose
+   files a step of the plan applied before touched. A folder deleted for
+   good whose removal began goes on being removed.
 
 ## Consequences
 

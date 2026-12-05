@@ -784,3 +784,40 @@ fn a_retry_holds_a_folder_deletion_it_never_reached() {
     assert_eq!((retried.applied, retried.left_out), (1, 1));
     assert!(deep.exists() && saved.exists());
 }
+
+/// A retry, or what goes on by itself, holds the steps the stopped run
+/// never reached to what was seen of their files: one edited since is
+/// left out, the step it stopped at applies (ADR-080, 9 amended).
+#[test]
+fn a_retry_holds_the_steps_it_never_reached() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("retried ‘later’");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("edited meanwhile.txt");
+    std::fs::write(&file, b"as reviewed").unwrap();
+    dated(&file, Duration::from_secs(3600));
+    let mut plan = Plan::new(Words::as_written("make, then rename"));
+    plan.push(FailsOnce {
+        at: dir.join("never made"),
+        failed: std::sync::Arc::default(),
+    });
+    plan.push(Rename {
+        entry: EntryRef::from_path(&file).unwrap(),
+        new_name: "renamed edited meanwhile.txt".into(),
+    });
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed");
+    let id = plan.id;
+    let first = app.executor.execute_blocking(&plan, app.lifetime());
+    drop(verdict);
+    assert!(first.error.is_some(), "stopped by its first step");
+    std::fs::write(&file, b"as EDITED!!").unwrap();
+    let retried = app
+        .executor
+        .retry_blocking(id, app.lifetime())
+        .expect("kept for Retry");
+    assert_eq!(retried.error, None);
+    assert_eq!((retried.applied, retried.left_out), (1, 1));
+    assert!(file.exists() && !renamed(&file).exists());
+}

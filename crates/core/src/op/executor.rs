@@ -182,6 +182,17 @@ impl Touched {
         self.whole.extend(whole.into_iter().map(Path::to_path_buf));
     }
 
+    /// Whether a step applied before touched what `step` acts on, or a
+    /// file its review saw ([`Touched::touches`]): what it was seen as is
+    /// not what it is held to on a retry. One look a path.
+    fn holds_seen(&self, step: &dyn Operation) -> bool {
+        self.touches(&step.describe())
+            || step.seen().is_some_and(|seen| {
+                seen.files()
+                    .any(|(path, _)| self.above.contains(path) || self.whole.contains(path))
+            })
+    }
+
     /// Whether a step applied before acted strictly below what `change`
     /// acts at, or put something whole in its place. One look a path.
     fn touches(&self, change: &Change) -> bool {
@@ -4321,14 +4332,18 @@ impl Executor {
         // A plan reviewed before it applies is held to what was seen of its
         // files when it was made: a step whose files changed since is left
         // out, before anything of it is unfolded, settled or checked, and
-        // said so as the run ends (`op::seen`). Its first run alone: a
-        // retry, or what goes on by itself, continues the action the user
-        // applied (ADR-080, 9), whose own first steps changed what the
-        // steps after them saw.
+        // said so as the run ends (`op::seen`). A retry, or what goes on
+        // by itself (ADR-080, 9 amended), continues the action the user
+        // applied: the step it stopped at ran, and what the plan's steps
+        // applied before touched was reviewed with them; the steps that
+        // never ran are held all the same.
         let (plan, left_out) = if first.is_none() {
             super::seen::hold(plan, cancel)
         } else {
-            (plan, super::seen::LeftOut::default())
+            let touched = Arc::clone(&done.touched);
+            super::seen::hold_but(plan, cancel, &|at, step: &dyn Operation| {
+                at == 0 || touched.holds_seen(step)
+            })
         };
         // Whoever waits for it hears what was left out of it, by the user
         // in its review or as it began.

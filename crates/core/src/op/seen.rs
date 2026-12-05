@@ -538,12 +538,22 @@ impl LeftOut {
 /// looked at once more ([`Seen::changed`]). A stat a file seen; nothing
 /// for a step not seen.
 pub(crate) fn changes(steps: &[Box<dyn Operation>], cancel: &CancelToken) -> Vec<Option<Words>> {
+    changes_but(steps, cancel, &|_, _| false)
+}
+
+/// [`changes`], but for the steps `but` lets go (by their index): none.
+fn changes_but(
+    steps: &[Box<dyn Operation>],
+    cancel: &CancelToken,
+    but: &dyn Fn(usize, &dyn Operation) -> bool,
+) -> Vec<Option<Words>> {
     let mut looks = Looks::default();
     steps
         .iter()
-        .map(|step| {
+        .enumerate()
+        .map(|(at, step)| {
             step.seen()
-                .filter(|_| !cancel.is_cancelled())
+                .filter(|_| !cancel.is_cancelled() && !but(at, step.as_ref()))
                 .and_then(|seen| seen.changed(&mut looks))
         })
         .collect()
@@ -556,10 +566,22 @@ pub(crate) fn changes(steps: &[Box<dyn Operation>], cancel: &CancelToken) -> Vec
 /// its run begins; stopped by `cancel`, what is not looked at stays (the
 /// run, cancelled, applies nothing).
 pub(crate) fn hold(plan: Plan, cancel: &CancelToken) -> (Plan, LeftOut) {
+    hold_but(plan, cancel, &|_, _| false)
+}
+
+/// [`hold`], but for the steps `but` lets go (by their index): a retry's,
+/// or what goes on by itself (ADR-080, 9 amended): the step it stopped at
+/// ran, and what a step of the plan applied before changed was reviewed
+/// with it; the steps that never ran are held to what was seen.
+pub(crate) fn hold_but(
+    plan: Plan,
+    cancel: &CancelToken,
+    but: &dyn Fn(usize, &dyn Operation) -> bool,
+) -> (Plan, LeftOut) {
     if plan.steps.iter().all(|step| step.seen().is_none()) {
         return (plan, LeftOut::default());
     }
-    let changed = changes(&plan.steps, cancel);
+    let changed = changes_but(&plan.steps, cancel, but);
     let left = LeftOut {
         count: changed.iter().flatten().count(),
         first: changed.iter().flatten().next().cloned(),

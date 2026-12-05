@@ -15,27 +15,31 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   2026-12-04; `op::seen`): each step keeps what was seen of each file it
   acts on and each it relies on (`op::Look`: its `FileId`, size and time
   modified, as a stat gives them; the copy a duplicate's trash keeps,
-  every folder inside an empty folder trashed). A folder is its own entry
-  (its time moves as its own names come, go or are renamed: a file saved
-  deeper in it since is not seen; but a folder deleted for good, below),
-  a link its own file alone (not what it leads to). Recorded by the plan's
-  maker where it read them (a cleaner's walk, `op::AsSeen`), else taken
-  as it is proposed (`App::propose`, `seen::see`: a stat a file, in the
-  plan's lane, never on the window's thread). As its run begins, before
-  anything is unfolded, settled or checked, each is looked at once more
-  (`seen::hold`): a step any of whose files is gone, cannot be read (not
-  vouched for), is another file, or changed is left out, nothing of it
-  done nor journaled, and the run says so after what its steps said
-  ("Left out: “a.txt” changed since the plan was made";
+  every folder inside an empty folder trashed). A folder is its own
+  entry (its time moves as its own names come, go or are renamed: a file
+  saved deeper in it since is not seen; but a folder deleted for good,
+  below), a link its own file alone (not what it leads to). Recorded by
+  the plan's maker where it read them (a cleaner's walk, `op::AsSeen`),
+  else taken as it is proposed (`App::propose`, `seen::see`: a stat a
+  file, in the plan's lane, never on the window's thread). As its run
+  begins, before anything is unfolded, settled or checked, each is
+  looked at once more (`seen::hold`): a step any of whose files is gone,
+  cannot be read (not vouched for), is another file, or changed is left
+  out, nothing of it done nor journaled, and the run says so after what
+  its steps said ("Left out: “a.txt” changed since the plan was made";
   `ExecResult::left_out`). Left out is no failure: the rest applies, one
   plan, one undo entry. What is left out before a run, by the user or as
   it begins, is noted (`Plan::leaving_out`, `Plan::left_out`), told
   whoever waits (`Verdict::Applied`'s `left_out`: each step's file, why,
   whether the user left it out), and a plan titled by its count
   (`Plan::titled_by`) is titled again for what is left, so the History
-  and Undo count what applied. Its first run alone: a retry, or
-  what goes on by itself (ADR-080, 9), continues the action applied, whose
-  own first steps changed what the steps after them saw. Its review shows it so already
+  and Undo count what applied. A retry, or what goes on by itself
+  (ADR-080, 9 amended), continues the action applied: the step it
+  stopped at ran, and a step whose file a step of the plan applied
+  before touched (strictly below it, or put whole in its place: the
+  executor's `Touched`, kept with what a stopped plan keeps) is not
+  held; the steps it never reached are, as on its first run
+  (`seen::hold_but`). Its review shows it so already
   (`StepStatus::LeftOut`, `Plan::reviewed`). A user's single action,
   applied as asked, keeps nothing. A wrapper (`AsSeen`) is the step in
   every other way (its kind, its data, `as_any`): what reads a step by
@@ -97,25 +101,23 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   program removed meanwhile is gone, as asked. So a retry, or what goes
   on by itself (ADR-080, 9), finishes a removal its run began, removing
   what its walk lists, and holds a folder deletion it never reached to
-  what was seen. (`hold`'s file looks are not looked at on a retry: a
-  retry's steps are not held to them.) What its walk keeps grows with
-  what the folder holds: per entry its name's bytes and 16 bytes, per
-  folder 24 more (about 3 MB for 100,000 entries, 300 MB for ten
-  million, where `remove_dir_all` holds the depth alone), at most 4 Gi
-  entries and 4 GiB of names, more refused before anything is removed
-  ("it holds too many entries to be listed"); the walk as the plan is
-  seen keeps only the depth's handles and the folders it has still to
-  walk. Both walks cost a stat an entry, and are stopped by their token
-  every folder and every 4,096 entries: the apply's by the plan's Cancel
-  (and held by its Pause); the one as the plan is seen, before the
-  proposal is offered, by the app's end alone, as no one can dismiss a
-  proposal not offered yet (`App::propose`). Not stopped once it removes
-  (what is removed never comes back). A removal ahead in a remote's
-  folder (`transfer::remove_ahead`) never takes it; it is looked for
-  ahead with the others (`resolve_ahead`). Two fingerprints are
-  compared, never a time with the clock, and within the process that
-  took them. A user's own Delete removes as it always did
-  (`remove_recursive`).
+  what was seen. What its walk keeps grows with what the folder holds:
+  per entry its name's bytes and 16 bytes, per folder 24 more (about 3
+  MB for 100,000 entries, 300 MB for ten million, where `remove_dir_all`
+  holds the depth alone), at most 4 Gi entries and 4 GiB of names, more
+  refused before anything is removed ("it holds too many entries to be
+  listed"); the walk as the plan is seen keeps only the depth's handles
+  and the folders it has still to walk. Both walks cost a stat an entry,
+  and are stopped by their token every folder and every 4,096 entries:
+  the apply's by the plan's Cancel (and held by its Pause); the one as
+  the plan is seen, before the proposal is offered, by the app's end
+  alone, as no one can dismiss a proposal not offered yet
+  (`App::propose`). Not stopped once it removes (what is removed never
+  comes back). A removal ahead in a remote's folder
+  (`transfer::remove_ahead`) never takes it; it is looked for ahead with
+  the others (`resolve_ahead`). Two fingerprints are compared, never a
+  time with the clock, and within the process that took them. A user's
+  own Delete removes as it always did (`remove_recursive`).
 - **A step may carry a mark** (ADR-095, 3; `op::StepMark`, `op::Marked`,
   `Plan::push_marked`): how sure its maker is (0 to 1) and why, in words.
   Its review lets the user leave a marked step out ("Leave out the
