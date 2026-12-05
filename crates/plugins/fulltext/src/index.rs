@@ -1003,6 +1003,7 @@ impl Index {
             docs,
             segment::postings(pairs)?,
             self.blocks,
+            segment::Folder::Make,
         )?;
         let file = seg.file.clone();
         self.segments.insert(number, Live::new(Arc::new(seg)));
@@ -1368,7 +1369,15 @@ impl Merge {
         if cancel.is_cancelled() {
             return Ok(None);
         }
-        let segment = segment::write(&self.dir, self.number, docs, postings, self.blocks)?;
+        // Never in a folder made again: one gone was taken meanwhile.
+        let segment = segment::write(
+            &self.dir,
+            self.number,
+            docs,
+            postings,
+            self.blocks,
+            segment::Folder::Kept,
+        )?;
         Ok(Some(Merged {
             number: self.number,
             segment: Some(segment),
@@ -1386,7 +1395,9 @@ struct Head<'a> {
     map: &'a [u32],
 }
 
-/// A source that cannot be read as written, as a merge says it.
+/// A source that cannot be read as written, as a merge says it: damaged
+/// is `InvalidData` (the index is built again); refused by the system,
+/// its file gone included, the system's kind (the index kept).
 fn unread(why: Why) -> io::Error {
     match why {
         Why::Unreadable(kind) => io::Error::from(kind),

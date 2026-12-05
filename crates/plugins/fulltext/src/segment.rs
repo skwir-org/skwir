@@ -427,6 +427,16 @@ impl Segment {
         skwir_core::fs::file::open_regular(&self.file).map_err(|e| Why::of(&e))
     }
 
+    /// Its file, opened for a merge: gone (its root forgotten, its folder
+    /// taken, while the merge read without the index's lock) is the system
+    /// refusing, not damage: the merge is let go of, the index kept.
+    fn open_merged(&self) -> Result<File, Why> {
+        skwir_core::fs::file::open_regular(&self.file).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => Why::Unreadable(io::ErrorKind::NotFound),
+            _ => Why::of(&e),
+        })
+    }
+
     /// Its posting lists, looked up trigram by trigram: what a search
     /// reads, the lists it reads kept in `recent`.
     pub fn lists<'a>(&'a self, recent: &'a Recent) -> Result<Lists<'a>, Why> {
@@ -452,7 +462,7 @@ impl Segment {
     pub fn stream(&self) -> Result<Stream<'_>, Why> {
         let summary = match self.summary.get() {
             Some(summary) => summary,
-            None => self.summary(&mut self.open_file()?)?,
+            None => self.summary(&mut self.open_merged()?)?,
         };
         Ok(Stream {
             seg: self,
@@ -593,8 +603,10 @@ struct RecentLists {
 /// What [`Recent`] holds at most of an index's lists.
 pub(crate) const RECENT_BYTES: usize = 16 << 20;
 /// What a list kept takes beside its bytes, counted against
-/// [`RECENT_BYTES`].
-const RECENT_ENTRY: usize = 64;
+/// [`RECENT_BYTES`]: its place in the map (key, value and control byte at
+/// the map's load) and in the order of use, and its `Arc`'s counts, some
+/// 100 to 150 bytes; an empty list costs as much.
+const RECENT_ENTRY: usize = 128;
 
 impl RecentLists {
     fn drop_list(&mut self, key: (u64, u32)) {
@@ -818,7 +830,7 @@ impl Stream<'_> {
             }
             self.dir =
                 self.seg
-                    .read_dir(self.summary, &mut self.seg.open_file()?, self.next_dir)?;
+                    .read_dir(self.summary, &mut self.seg.open_merged()?, self.next_dir)?;
             self.next_dir += 1;
             self.at = 0;
         }
@@ -834,7 +846,7 @@ impl Stream<'_> {
         let size = u64::from(seg.blocks.list);
         gather(u64::from(start)..end, size, &mut self.last, list, |i| {
             Ok(seg
-                .read_list_block(summary, &mut seg.open_file()?, i)?
+                .read_list_block(summary, &mut seg.open_merged()?, i)?
                 .into())
         })?;
         Ok(Some(key))
@@ -886,9 +898,21 @@ fn decode_table(bytes: &[u8], docs: usize) -> Option<Vec<DocEntry>> {
     r.bytes.is_empty().then_some(out)
 }
 
+/// Whether a write makes the index's folder where it is not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Folder {
+    /// Made: an index written for the first time, or written anew.
+    Make,
+    /// Not made again: a merge's, whose folder was there when it began,
+    /// and is gone only where its root was forgotten meanwhile.
+    Kept,
+}
+
 /// Write a file of `dir` whole under `name`: beside it, then in its place.
-fn write_beside(dir: &Path, name: &Path, parts: &[&[u8]]) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
+fn write_beside(dir: &Path, name: &Path, parts: &[&[u8]], folder: Folder) -> io::Result<()> {
+    if folder == Folder::Make {
+        std::fs::create_dir_all(dir)?;
+    }
     let mut tmp = tempfile::Builder::new().prefix(STAGED).tempfile_in(dir)?;
     for part in parts {
         tmp.write_all(part)?;
@@ -897,13 +921,14 @@ fn write_beside(dir: &Path, name: &Path, parts: &[&[u8]]) -> io::Result<()> {
 }
 
 /// Write segment `number` of `docs` and `postings` into `dir`, in blocks
-/// of `blocks`' sizes.
+/// of `blocks`' sizes, the folder made as `folder` says.
 pub(crate) fn write(
     dir: &Path,
     number: u64,
     docs: Vec<DocEntry>,
     postings: Postings,
     blocks: Blocks,
+    folder: Folder,
 ) -> io::Result<Segment> {
     let table = encode_table(&docs);
     let Postings { keys, offs, post } = postings;
@@ -950,7 +975,12 @@ pub(crate) fn write(
     head.extend_from_slice(&check[..8]);
     debug_assert_eq!(head.len(), HEADER);
     let file = segment_path(dir, number);
-    write_beside(dir, &file, &[&head, &table, &summary, &directory, &post])?;
+    write_beside(
+        dir,
+        &file,
+        &[&head, &table, &summary, &directory, &post],
+        folder,
+    )?;
     let summary_at = (HEADER + table.len()) as u64;
     let dir_at = summary_at + summary.len() as u64;
     let lists_at = dir_at + directory.len() as u64;
@@ -1174,7 +1204,7 @@ pub(crate) fn read_list(dir: &Path) -> Result<Option<(List, [u8; 32])>, Why> {
 /// Write the list of `dir`: its length, and its stamp.
 pub(crate) fn write_list(dir: &Path, list: &List) -> io::Result<(u64, [u8; 32])> {
     let bytes = encode_list(list);
-    write_beside(dir, &dir.join(LIST), &[&bytes])?;
+    write_beside(dir, &dir.join(LIST), &[&bytes], Folder::Make)?;
     let stamp = bytes.last_chunk::<32>().copied().unwrap_or_default();
     Ok((bytes.len() as u64, stamp))
 }
@@ -1192,7 +1222,7 @@ pub(crate) fn relabel_list(dir: &Path, layout: u32) -> io::Result<()> {
     bytes[8..12].copy_from_slice(&layout.to_le_bytes());
     let sum = hash(&bytes);
     bytes.extend_from_slice(&sum);
-    write_beside(dir, &path, &[&bytes])
+    write_beside(dir, &path, &[&bytes], Folder::Make)
 }
 
 /// What tells one list of `dir` from another: the hash that ends it, read

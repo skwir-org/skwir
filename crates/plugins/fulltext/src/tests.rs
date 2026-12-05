@@ -1108,3 +1108,32 @@ fn lists_read_are_kept_while_the_index_is_open() {
     assert_eq!(index.recent_bytes(), 0);
     assert_eq!(answers(&index), before);
 }
+
+/// A merge whose segments are gone (their root forgotten, their folder
+/// taken while it read without the index's lock) is refused, not found
+/// damaged: its error says the files are not found, so the index is not
+/// emptied, and nothing is made again where the folder was.
+#[test]
+fn a_merge_whose_folder_is_gone_is_refused() {
+    let (dir, mut index, _) = even_segments(MAX_SEGMENTS + 4);
+    // Its lists read once: the merge opens no segment for its summary.
+    let before = answers(&index);
+    assert!(!before.is_empty());
+    let job = index.merge_job().unwrap();
+    let folder = dir.path().to_owned();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let error = job.run(&CancelToken::new()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(!folder.exists());
+    // Damage is still damage.
+    let (dir, mut index, _) = even_segments(MAX_SEGMENTS + 4);
+    let seg = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "seg"))
+        .unwrap();
+    edit(&seg, |b| b.truncate(b.len() - 1));
+    let error = index.merge(&CancelToken::new()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+}
