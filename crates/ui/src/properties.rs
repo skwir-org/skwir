@@ -2594,17 +2594,17 @@ pub fn room(shell: &Shell, previews: bool, wide: bool) -> Room {
     }
 }
 
-/// The entry's groups (`groups`) with what the header says that none of
-/// their rows does, for the header hidden (issue #33): the file's name and
-/// its type, first in General, a General of their own where it has none.
-fn header_said(shell: &Shell, groups: &[Group]) -> Vec<Group> {
+/// What the header says that none of the entry's rows does, for the
+/// header hidden (issue #33): the file's name and its type, put first in
+/// the entry's General as it is drawn (`said_first`), or a General of
+/// their own where it has none (`general_of_its_own`).
+fn header_said(shell: &Shell) -> Vec<Row> {
     let info = &shell.preview.info;
-    named_in_general(groups, &info.name, crate::preview::type_label(shell, info))
+    said_rows(&info.name, crate::preview::type_label(shell, info))
 }
 
-/// `groups` with the rows of a file's `name` and its `kind` first in
-/// General (`header_said`).
-fn named_in_general(groups: &[Group], name: &str, kind: Option<String>) -> Vec<Group> {
+/// The rows of a file's `name` and its `kind` (`header_said`).
+fn said_rows(name: &str, kind: Option<String>) -> Vec<Row> {
     let mut said = vec![Row::new(
         words!(
             properties_name = "Name",
@@ -2623,17 +2623,21 @@ fn named_in_general(groups: &[Group], name: &str, kind: Option<String>) -> Vec<G
             kind,
         )
     }));
-    let mut groups = groups.to_vec();
-    match groups
-        .iter_mut()
-        .find(|group| group.key.as_ref() == group_keys::GENERAL)
-    {
-        Some(general) => {
-            general.rows.splice(0..0, said);
-        }
-        None => groups.insert(0, Group::new(group_keys::GENERAL, said)),
-    }
-    groups
+    said
+}
+
+/// A General of the header's rows (`said`) alone, where the entry's
+/// `groups` have none (a place's entry).
+fn general_of_its_own(groups: &[Group], said: &[Row]) -> Option<Group> {
+    (!groups
+        .iter()
+        .any(|group| group.key.as_ref() == group_keys::GENERAL))
+    .then(|| Group::new(group_keys::GENERAL, said.to_vec()))
+}
+
+/// The entry's `general`, drawn, with the header's rows (`said`) first.
+fn said_first(general: &mut Group, said: &[Row]) {
+    general.rows.splice(0..0, said.iter().cloned());
 }
 
 /// What a row's links are a group of: the pointer on the row shows them.
@@ -2737,25 +2741,33 @@ pub fn render(
     };
     let several = !preview.selection_summary.is_empty();
     let count = preview.count.as_ref().map(|c| (c.now, c.running));
-    let entry = if headed {
-        std::borrow::Cow::Borrowed(preview.properties.as_slice())
-    } else {
-        std::borrow::Cow::Owned(header_said(shell, &preview.properties))
-    };
+    // With the header hidden, what only it said: in the entry's General,
+    // or a General of their own, put in as the groups are copied to draw.
+    let said = (!headed).then(|| header_said(shell));
+    let own_general = said
+        .as_deref()
+        .and_then(|said| general_of_its_own(&preview.properties, said));
     // The selection's groups, then the entry's under the cursor: each says
     // what its own drives allow.
     let groups = preview
         .selection_summary
         .iter()
-        .map(|group| (true, group))
+        .map(|group| (true, false, group))
         .chain(
-            entry
+            own_general
                 .iter()
-                .chain(preview.volume.iter())
-                .map(|group| (false, group)),
+                .map(|group| (false, false, group))
+                .chain(preview.properties.iter().map(|group| (false, true, group)))
+                .chain(preview.volume.iter().map(|group| (false, false, group))),
         )
-        .map(|(of_selection, group)| {
+        .map(|(of_selection, of_entry, group)| {
             let mut group = group.clone();
+            if let Some(said) = said.as_deref()
+                && of_entry
+                && group.key.as_ref() == group_keys::GENERAL
+            {
+                said_first(&mut group, said);
+            }
             // What the system adds to the mode, read after the rest.
             if group.key.as_ref() == group_keys::PERMISSIONS {
                 group.rows.extend(preview.access.iter().cloned());
@@ -3600,12 +3612,17 @@ mod tests {
         file.metadata
             .set(keys::SIZE, Value::UInt(171_008), Provenance::Filesystem);
         let groups = entry_groups(&file, path, None, &User::default());
-        let named = named_in_general(&groups, "l'été 100%.pdf", Some("PDF document".into()));
-        assert_eq!(named.len(), groups.len(), "no group added");
-        let general = named
+        let said = said_rows("l'été 100%.pdf", Some("PDF document".into()));
+        assert!(
+            general_of_its_own(&groups, &said).is_none(),
+            "no group added"
+        );
+        let mut general = groups
             .iter()
             .find(|g| g.key.as_ref() == group_keys::GENERAL)
-            .unwrap();
+            .unwrap()
+            .clone();
+        said_first(&mut general, &said);
         let rows: Vec<(&str, &str)> = general
             .rows
             .iter()
@@ -3621,10 +3638,9 @@ mod tests {
             .filter(|g| g.key.as_ref() != group_keys::GENERAL)
             .cloned()
             .collect();
-        let named = named_in_general(&without, "Example", None);
-        assert_eq!(named[0].key.as_ref(), group_keys::GENERAL);
-        assert_eq!(named[0].rows.len(), 1);
-        assert_eq!(named[1..].len(), without.len());
+        let own = general_of_its_own(&without, &said_rows("Example", None)).unwrap();
+        assert_eq!(own.key.as_ref(), group_keys::GENERAL);
+        assert_eq!(own.rows.len(), 1);
     }
 
     fn entry(ino: u64, name: &str, kind: EntryKind, uid: u64, mode: Option<u64>) -> Entry {

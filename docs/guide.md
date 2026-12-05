@@ -960,8 +960,8 @@ none: run `skwir.exe view` from the folder Skwir is installed in.
   (`skw *.jpg`), they go through those.
 - **Back and Forward:** a link in a document to another file shows that
   file there; `Alt+←` goes back to the one you came from, and `Alt+→`
-  forward again, as do the mouse's side buttons and the arrows that then
-  stand at the start of its bar.
+  forward again, as do the mouse's side buttons and the arrows at the
+  start of its bar.
 - **Keys:** `F` shows the preview on the whole screen; `Ctrl+P` prints
   it; `Escape`, `Ctrl+Q` and the × close the window; `F1` lists the
   rest.

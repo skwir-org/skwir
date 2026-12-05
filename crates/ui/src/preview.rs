@@ -8353,23 +8353,19 @@ fn header(
             )
         });
     // A right-click on it offers to hide it (issue #33): the panel's, or
-    // peek's and a viewer's, each by its own setting, which shows it again.
-    // In a viewer's top row only the card takes it: the row's empty parts
-    // keep the window's menu.
+    // peek's, each by its own setting, which shows it again. Not in a
+    // viewer: there a listener would give the card a hitbox over the room
+    // that moves the window in its top row, which would then neither
+    // move, nor maximize on a double click, nor give the window's menu;
+    // and a viewer, which offers no settings, could not show it again.
+    // There the setting alone hides it (ADR-151, 3).
     let hides = if heads == Heads::Panel {
         "ui.preview_header"
     } else {
         "ui.peek_header"
     };
-    // Known by the file shown: its trail and facts within it.
-    let card = div()
-        .id(crate::elements::known_by(
-            "preview-info",
-            shell.preview.shown(),
-        ))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+    let hide_menu = (heads != Heads::Viewer).then(|| {
+        cx.listener(move |this: &mut Shell, event: &gpui::MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 // The menu takes the keyboard; nothing under it takes it back.
                 window.prevent_default();
@@ -8387,8 +8383,17 @@ fn header(
                     ),
                 );
                 this.open_menu(event.position, vec![hide], window, cx);
-            }),
-        )
+        })
+    });
+    // Known by the file shown: its trail and facts within it.
+    let card = div()
+        .id(crate::elements::known_by(
+            "preview-info",
+            shell.preview.shown(),
+        ))
+        .when_some(hide_menu, |d, listener| {
+            d.on_mouse_down(MouseButton::Right, listener)
+        })
         .flex_1()
         .min_w_0()
         .flex()
@@ -8494,17 +8499,14 @@ fn header(
 }
 
 /// A viewer's Back and Forward (ADR-151, 3, issue #31), before the file's
-/// icon once its pane's history holds more than the file it opened on: a
-/// document's link followed to another file (beside it or elsewhere), or a
-/// step to another folder. Each says the command's own name, enabled as
-/// the history goes that way; none before, as a viewer seldom goes places.
+/// icon, as the main window's stand at the start of its row: always there,
+/// each enabled as its pane's history goes that way (a document's link
+/// followed to another file, beside it or elsewhere, or a step to another
+/// folder), saying the command's own name.
 fn viewer_history(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let (back, forward) = {
         let ws = shell.app.workspace.read();
         let pane = ws.pane(shell.pane)?;
-        if pane.history.len() < 2 {
-            return None;
-        }
         (
             pane.history_pos > 0,
             pane.history_pos + 1 < pane.history.len(),

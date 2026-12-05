@@ -1255,8 +1255,10 @@ is still to come are in `docs/preview-frame.md`.
   (Settings › Folders and views › Previews): the panel's
   (`ui.preview_header`) and peek's with a viewer's (`ui.peek_header`,
   ADR-151, 3), each with its command (`ui.preview_header`,
-  `ui.peek_header`), and a right-click on its card, whose one item hides
-  it. Hidden, it goes with all it holds (peek's Properties button and ×,
+  `ui.peek_header`), and a right-click on the panel's or peek's card,
+  whose one item hides it; a viewer's card takes none (a listener's
+  hitbox would take the room that moves its window, and a viewer offers
+  no setting to show it again). Hidden, it goes with all it holds (peek's Properties button and ×,
   a viewer's Back and Forward and, in its top row, the window's buttons),
   and Properties, while shown, starts its General with the Name and Type
   rows it otherwise leaves to the header (`properties::header_said`):

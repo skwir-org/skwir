@@ -194,20 +194,25 @@ shared with peek (3).
      has none either (amended 2026-12-03, on the user's question: peek's
      × had stayed where the system frames the window, a second Close
      under KDE's, Windows' and macOS's title bars).
-   - Once its pane's history holds more than the file it opened on (a
-     document's link followed, beside it or elsewhere; a step to another
-     folder), Back and Forward stand in the header before the file's
-     icon, each enabled as the history goes that way; none before
-     (amended 2026-12-05, issue #31).
+   - Back and Forward stand in the header before the file's icon, as the
+     main window's at the start of its row: always there, each enabled as
+     its pane's history goes that way (a document's link followed, beside
+     it or elsewhere; a step to another folder) (amended 2026-12-05,
+     issue #31; at first drawn only once there was a history, made like
+     the main window's on the user's word).
    - The header shows unless `ui.peek_header` is off (Settings › Folders
      and views › Previews, "Header in peek and the file viewer"; peek's
      too, a setting apart from the panel's `ui.preview_header`). Off, it
      goes with what it holds: Properties' button, Back and Forward, and,
      in the top row, the window's buttons and the room that moves the
      window; Escape and Ctrl+W still close it, the system's frame where
-     it has one. A right-click on the header's card hides it as well, the
-     row's empty parts keeping the window's menu (amended 2026-12-05,
-     issue #33, the user choosing that the buttons go with it).
+     it has one (amended 2026-12-05, issue #33, the user choosing that
+     the buttons go with it). Its card takes no right-click, which hides
+     the panel's and peek's: a listener would give it a hitbox over the
+     room that moves the window, which then neither moved, nor maximized
+     on a double click, nor gave the window's menu; and a viewer, which
+     offers no settings, could not show it again (amended the same day,
+     on review).
 4. **Its keys.**
    - Peek's: the arrows step, F goes to the whole screen.
    - Escape, Ctrl+W, Quit (Ctrl+Q) and the window's Close close the
