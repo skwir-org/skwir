@@ -140,6 +140,19 @@ fn piped() -> Result<PathBuf, i32> {
     sweep(&spools());
     let pid = std::process::id();
     let folder = spool_folder(pid);
+    // Started again in place to draw in software (`rendering`, issue #34),
+    // this launch already read its standard input, now spent, into its
+    // spool, whose folder is its process's: taken up as it was.
+    if skwir_platform::rendering::restarted()
+        && let Some(kept) = std::fs::read_dir(&folder).ok().and_then(|files| {
+            files.flatten().map(|file| file.path()).find(|path| {
+                path.file_name()
+                    .is_some_and(|name| name.as_encoded_bytes().starts_with(b"stdin"))
+            })
+        })
+    {
+        return Ok(kept);
+    }
     let failed = |error: std::io::Error| {
         eprintln!("skwir view: standard input cannot be kept: {error}");
         1

@@ -77,10 +77,13 @@ pub fn present_vendors(sys_class_drm: &Path) -> BTreeSet<String> {
     out
 }
 
-/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did; asked to
-/// draw in software (`rendering::SOFTWARE`), keep lavapipe and set
-/// `LIBGL_ALWAYS_SOFTWARE` unless the user did, and keep the request from
-/// what skwir starts. All are skwir's own (`set_own_variables`, set once).
+/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did; drawing
+/// in software (`rendering::SOFTWARE`: asked, started again in place, or
+/// remembered by the cache for this machine), keep lavapipe and set
+/// `LIBGL_ALWAYS_SOFTWARE` unless the user did. All are skwir's own
+/// (`set_own_variables`, set once), and so are `SOFTWARE`'s values skwir
+/// gives it (`RESTARTED`, `REMEMBERED`); a user's own stays in what skwir
+/// starts.
 /// Call once, before any Vulkan or OpenGL initialization. Returns the
 /// filter it set, for the caller to log once logging exists: this runs
 /// before the subscriber is installed.
@@ -91,8 +94,12 @@ pub fn present_vendors(sys_class_drm: &Path) -> BTreeSet<String> {
 /// starts threads), the one situation where it is sound.
 #[allow(unsafe_code)]
 pub fn restrict_vulkan_drivers() -> Option<String> {
+    use skwir_platform::rendering;
     use std::ffi::OsStr;
-    let software = skwir_platform::rendering::in_software();
+    // Asked by the user, started again in place, or remembered by the
+    // cache for this machine as it is (issue #34).
+    let remembered = !rendering::in_software() && rendering::remembered();
+    let software = rendering::in_software() || remembered;
     let chosen = std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_some()
         || std::env::var_os("VK_DRIVER_FILES").is_some()
         || std::env::var_os("VK_ICD_FILENAMES").is_some();
@@ -104,11 +111,14 @@ pub fn restrict_vulkan_drivers() -> Option<String> {
     if let Some(filter) = &filter {
         own.push(("VK_LOADER_DRIVERS_DISABLE", OsStr::new(filter)));
     }
-    if software {
-        own.push((skwir_platform::rendering::SOFTWARE, OsStr::new("1")));
-        if std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none() {
-            own.push(("LIBGL_ALWAYS_SOFTWARE", OsStr::new("1")));
-        }
+    // Skwir's own values, kept from what it starts; a user's own stays.
+    if rendering::restarted() {
+        own.push((rendering::SOFTWARE, OsStr::new(rendering::RESTARTED)));
+    } else if remembered {
+        own.push((rendering::SOFTWARE, OsStr::new(rendering::REMEMBERED)));
+    }
+    if software && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none() {
+        own.push(("LIBGL_ALWAYS_SOFTWARE", OsStr::new("1")));
     }
     if !own.is_empty() {
         // SAFETY: `main` calls this once, before any thread exists.

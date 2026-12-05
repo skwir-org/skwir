@@ -2879,12 +2879,32 @@ fn open_window(
         },
     );
     let window = match opened {
+        // The first window drew once Skwir started again in software: the
+        // cache remembers this machine, whose later starts draw in software
+        // at once (`rendering::remember`, a file written apart).
+        Ok(window)
+            if cx.global::<Finishing>().opened == Opened::Never
+                && skwir_platform::rendering::restarted() =>
+        {
+            let remembered = std::thread::Builder::new()
+                .name("skwir-software".into())
+                .spawn(|| {
+                    if let Err(error) = skwir_platform::rendering::remember() {
+                        tracing::warn!("drawing in software not remembered: {error}");
+                    }
+                });
+            if let Err(error) = remembered {
+                tracing::warn!("drawing in software not remembered: {error}");
+            }
+            window
+        }
         Ok(window) => window,
         // At start, nothing can go on without it.
         Err(error) if cx.global::<Finishing>().opened == Opened::Never => {
             // No GPU could draw it (one too old for what gpui asks, issue
             // #34): once, Skwir starts again in place, drawing in software
-            // (`rendering`). What failed then is said as before.
+            // (`rendering`); where the cache remembers that, or the user
+            // asked, it already does. What failed then is said as before.
             #[cfg(target_os = "linux")]
             if !skwir_platform::rendering::in_software() {
                 tracing::warn!("the window could not open ({error:#}): starting again in software");

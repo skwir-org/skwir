@@ -53,11 +53,16 @@ render take about 40 ms.
    the first window (amended 2026-12-05, issue #34: Intel's HD Graphics
    2000 has no Vulkan driver, and its OpenGL lacks the compute limits
    gpui asks for, so lavapipe, filtered out, was the one renderer that
-   could), Skwir starts again in place, once, asking to draw in software
-   (`rendering::SOFTWARE`, which a user may set too): the filter then
-   keeps lavapipe, and `LIBGL_ALWAYS_SOFTWARE` gives OpenGL llvmpipe,
-   both Skwir's own variables. A window that still cannot open is said as
-   before.
+   could), Skwir starts again in place on Linux, once, asking to draw in
+   software (`rendering::SOFTWARE`, which a user may set too there): the
+   filter then keeps lavapipe, and `LIBGL_ALWAYS_SOFTWARE` gives OpenGL
+   llvmpipe, both Skwir's own variables, as is the request Skwir made
+   (a user's own stays in what Skwir starts). Once that window drew, the
+   cache remembers the machine as it is (its cards and its Vulkan
+   drivers), and later starts draw in software at once: only the very
+   first start ever starts twice, which loses what it was asked by the
+   bus (a dialog, a Show in Folder) that once. A window that still cannot
+   open is said as before.
 3. **The first frame is split.** Total on the reference machine: 150 ms until
    the toolkit loads fonts lazily (tracked upstream), then 100 ms again. Our
    share, from the GPUI callback to the first painted frame: under 50 ms.

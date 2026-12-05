@@ -2243,6 +2243,14 @@ impl WgpuRenderer {
         let surface = if needs_new_context {
             log::warn!("GPU device lost, recreating context...");
 
+            // SKWIR: a context that drew on the CPU, where no GPU could,
+            // recovers on the CPU too: rejecting software renderers there
+            // fails again at every frame, each try sleeping on the
+            // window's thread.
+            let drew_on_the_cpu = self
+                .core()
+                .is_some_and(|core| core.adapter_info.device_type == wgpu::DeviceType::Cpu);
+
             // Drop old resources to release Arc<Device>/Arc<Queue> and GPU resources
             self.state = RendererState::Released;
             *gpu_context.borrow_mut() = None;
@@ -2253,7 +2261,8 @@ impl WgpuRenderer {
             // may need more time to come back (e.g. after suspend/resume).
             std::thread::sleep(std::time::Duration::from_millis(350));
 
-            let (new_context, surface) = first_context(window, self.compositor_gpu, true)?;
+            let (new_context, surface) =
+                first_context(window, self.compositor_gpu, !drew_on_the_cpu)?;
             *gpu_context.borrow_mut() = Some(new_context);
             surface
         } else {
