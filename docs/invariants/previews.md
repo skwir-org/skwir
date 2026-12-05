@@ -203,7 +203,8 @@ A name that says nothing is not a binary file.
   (`Otherwise::Run`).
 - A sandbox that started and failed is never retried outside it.
 - A sandboxed program reads the system's folders (`sandbox::SYSTEM`),
-  and what its own installation folder links to in `/etc`, where a
+  its own installation folder where none of those holds it (`/opt`), and
+  what that folder links to really strictly below `/etc`, where a
   distribution may keep its configuration (Debian's LibreOffice,
   `sandbox::configuration_linked`, ADR-031 amended): a program's
   installation is readable whole, never by a list of its paths.

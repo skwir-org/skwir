@@ -462,17 +462,20 @@ fn installation(real: &Path) -> Option<PathBuf> {
     })
 }
 
-/// What `installation` links to in the system's configuration (`/etc`),
-/// that no isolated program reads otherwise (`SYSTEM`): a distribution
-/// may keep a package's configuration there and link it from where the
-/// package is installed (Debian's, Ubuntu's and Mint's `LibreOffice`,
-/// whose `share/registry` is `/etc/libreoffice/registry`: without it
-/// `LibreOffice` ends as it starts). Only `/etc`: a link elsewhere, a user's file, is
-/// never made readable.
+/// What `installation` links to in the system's configuration (`etc`,
+/// `/etc`), that no isolated program reads otherwise (`SYSTEM`): a
+/// distribution may keep a package's configuration there and link it from
+/// where the package is installed (Debian's, Ubuntu's and Mint's
+/// `LibreOffice`, whose `share/registry` is `/etc/libreoffice/registry`:
+/// without it `LibreOffice` ends as it starts). Each as a pair: where it
+/// really is, links followed, to be bound where the link says. Only what
+/// is really strictly below `/etc`: a link to `/etc` itself, or to a path
+/// there that leads elsewhere (a user's file), is never made readable.
 #[cfg(target_os = "linux")]
-fn configuration_linked(installation: &Path, etc: &Path) -> Vec<PathBuf> {
-    let read = |path: &Path| !SYSTEM.iter().any(|system| path.starts_with(system));
-    let mut found: Vec<PathBuf> = Vec::new();
+fn configuration_linked(installation: &Path, etc: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let unread = |path: &Path| !SYSTEM.iter().any(|system| path.starts_with(system));
+    let etc = std::fs::canonicalize(etc).unwrap_or_else(|_| etc.to_path_buf());
+    let mut found: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut folders = vec![(installation.to_path_buf(), 0)];
     let mut looked = 0;
     while let Some((folder, depth)) = folders.pop() {
@@ -492,13 +495,16 @@ fn configuration_linked(installation: &Path, etc: &Path) -> Vec<PathBuf> {
             } else if kind.is_symlink()
                 && let Ok(target) = std::fs::read_link(entry.path())
             {
-                let target = lexical(&folder.join(target));
-                if target.starts_with(etc)
-                    && read(&target)
-                    && target.exists()
-                    && !found.contains(&target)
+                let written = lexical(&folder.join(target));
+                let Ok(real) = std::fs::canonicalize(&written) else {
+                    continue;
+                };
+                if real.starts_with(&etc)
+                    && real != etc
+                    && unread(&real)
+                    && !found.iter().any(|(_, at)| *at == written)
                 {
-                    found.push(target);
+                    found.push((real, written));
                 }
             }
         }
@@ -522,34 +528,47 @@ fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// [`configuration_linked`] of the installation of `program`, looked for
-/// once a program in a run.
+/// What `program` reads of its own installation ([`installation`]),
+/// looked for once a program in a run: the folder itself where no folder
+/// of `SYSTEM` holds it (`/opt/libreoffice25.8`, a program's own runtime
+/// and libraries), and what it links to in `/etc`
+/// ([`configuration_linked`]). Bound where present when the sandbox
+/// starts (`--ro-bind-try`): a file an upgrade took away since it was
+/// found keeps no conversion from starting.
 #[cfg(target_os = "linux")]
-fn bind_linked_configuration(command: &mut Command, program: &Path) {
+fn bind_installation(command: &mut Command, program: &Path) {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
-    static FOUND: OnceLock<Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>> = OnceLock::new();
+    type Binds = Arc<[(PathBuf, PathBuf)]>;
+    static FOUND: OnceLock<Mutex<HashMap<PathBuf, Binds>>> = OnceLock::new();
     let found = FOUND.get_or_init(Mutex::default);
     let known = found
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(program)
         .cloned();
-    let linked = known.unwrap_or_else(|| {
-        let linked: Arc<[PathBuf]> = std::fs::canonicalize(program)
+    let binds = known.unwrap_or_else(|| {
+        let binds: Binds = std::fs::canonicalize(program)
             .ok()
             .and_then(|real| installation(&real))
-            .map(|installation| configuration_linked(&installation, Path::new("/etc")))
+            .map(|installation| {
+                let read = SYSTEM.iter().any(|system| installation.starts_with(system));
+                (!read)
+                    .then(|| (installation.clone(), installation.clone()))
+                    .into_iter()
+                    .chain(configuration_linked(&installation, Path::new("/etc")))
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default()
             .into();
         found
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(program.to_path_buf(), Arc::clone(&linked));
-        linked
+            .insert(program.to_path_buf(), Arc::clone(&binds));
+        binds
     });
-    for path in linked.iter() {
-        command.arg("--ro-bind").arg(path).arg(path);
+    for (real, at) in binds.iter() {
+        command.arg("--ro-bind-try").arg(real).arg(at);
     }
 }
 
@@ -583,7 +602,7 @@ fn isolated(
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/input",
     ]);
     bind_package_runtime(&mut command, program);
-    bind_linked_configuration(&mut command, program);
+    bind_installation(&mut command, program);
     // After the private /tmp, which would hide a program kept there.
     let outside =
         |path: &Path| path.is_absolute() && !SYSTEM.iter().any(|system| path.starts_with(system));
@@ -1078,7 +1097,9 @@ mod tests {
             installed.join("share/printing/printing.conf"),
         )
         .unwrap();
-        // Not taken: inside itself, a user's folder, nothing there.
+        // Not taken: inside itself, a user's folder, nothing there, the
+        // configuration's folder whole, a path in it that leads to a
+        // user's folder.
         symlink("../share", installed.join("program/share")).unwrap();
         symlink(
             tmp.path().join("home/example"),
@@ -1086,13 +1107,20 @@ mod tests {
         )
         .unwrap();
         symlink(etc.join("office/gone"), installed.join("program/gone")).unwrap();
+        symlink(&etc, installed.join("program/etc")).unwrap();
+        symlink(tmp.path().join("home/example"), etc.join("office/user")).unwrap();
+        symlink(etc.join("office/user"), installed.join("program/user")).unwrap();
         let mut found = configuration_linked(&installed, &etc);
         found.sort();
+        let real = |path: &str| std::fs::canonicalize(etc.join(path)).unwrap();
         assert_eq!(
             found,
             [
-                etc.join("office/printing.conf"),
-                etc.join("office/registry")
+                (
+                    real("office/printing.conf"),
+                    etc.join("office/printing.conf")
+                ),
+                (real("office/registry"), etc.join("office/registry")),
             ]
         );
     }

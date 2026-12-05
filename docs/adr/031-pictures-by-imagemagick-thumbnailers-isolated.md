@@ -79,11 +79,15 @@ fontconfig cache, `/lib32`, `/sbin`, NixOS's `/run/current-system`.
 Amended 2026-12-05 (issue #17's follow-up): and what a program's own
 installation folder (`/usr/lib/libreoffice`, under `/usr/lib*`,
 `/usr/libexec`, `/usr/local/lib` or `/opt`) links to in `/etc`, found
-once a run (`sandbox::configuration_linked`). Debian, Ubuntu and Mint
-keep LibreOffice's configuration in `/etc/libreoffice`, linked from
-`share/registry`; without it every conversion ended as LibreOffice
-started ("Unspecified Application Error"). Only `/etc`: a link
-elsewhere, a user's file, is never made readable.
+once a run (`sandbox::configuration_linked`), and the folder itself
+where no system folder holds it (`/opt/libreoffice25.8`). Debian, Ubuntu
+and Mint keep LibreOffice's configuration in `/etc/libreoffice`, linked
+from `share/registry`; without it every conversion ended as LibreOffice
+started ("Unspecified Application Error"). A link's target counts where
+it really is, links followed: only what is strictly below `/etc` is
+bound, where the link says, never `/etc` itself nor a user's file a
+path there leads to; bound only where present when the sandbox starts
+(`--ro-bind-try`), so a file an upgrade removed stops no conversion.
 
 ## Consequences
 
