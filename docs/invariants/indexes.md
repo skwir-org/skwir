@@ -88,22 +88,31 @@ text field and its readers, the index and fulltext plugins; not yet
   UUID.
 - An index keeps a folder per root, named by the root's key
   (`harvest::root_key`, which needs the root stat-ed), and says in it
-  what root it is of and who asked it (`harvest::KeptFor`, written once
-  a run told the roots, when the index opens or first writes). As a run
-  begins, under the user's lock, every index is told the roots in scope
-  (`Indexer::roots`: the settings' and the drives asked, for the whole
-  scope even where one folder is read now) and removes the folder of a
-  root no longer indexed (`InScope::lets_go`): one whose root is out of
-  scope (no root of the settings nor a drive asked: a former root now
-  below a root goes too, as only a root has an index of its own), or in
-  scope with a key that can be computed and differs. Never one whose root cannot be stat-ed while in
-  scope (a folder on a drive unplugged), nor a drive's that cannot be
-  stat-ed or holds another folder out of scope (its owner names only
-  the drives mounted); a drive mounted under its key that its owner no
-  longer asks goes once that owner answered in this Skwir. Never one
-  that says nothing (made by 0.9.0: it says once its root's index
-  opens), nor one open and held or writing (one open and idle is let go
-  of first). The room counts what stays.
+  what root it is of, who asked it and, for a drive, its identity as its
+  owner spells it (`harvest::KeptFor`); a root's record says the same,
+  at its head. Only a run writes it (`InScope::kept_for`, from the run's
+  scope; an open outside a run, a search or a plan's change, writes
+  nothing), and a folder is made saying it from the first (made aside,
+  renamed into place). As a run begins every index is told the roots in
+  scope (`Indexer::roots`: the settings' and the drives asked not below
+  one, for the whole scope even where one folder is read now), and,
+  under the user's lock alone, removes the folders and the records of
+  roots no longer indexed (`InScope::lets_go`): one whose root is out of
+  scope (a former root now below a root too, as only a root has an
+  index of its own), or in scope with a key that can be computed and
+  differs. Never one whose root cannot be stat-ed while in scope (a
+  folder on a drive unplugged). Never a drive's, whatever its owner
+  names or not (it names only the drives mounted, and its answer may lag
+  the mounts): a drive's goes by its owner's word alone, when skwird
+  forgets it (`Harvest::forget_asked`: under every key, mounted or not).
+  One that says nothing (made by 0.9.0) goes where its root is not in
+  scope and its index is of a layout before or empty, built again from
+  every file anyway (an away drive's included, rebuilt when plugged in
+  as it would be); a record that says nothing likewise, as a record of a
+  layout before reads every file again. Never one held or writing (one
+  open and idle is let go of first). A folder removed is renamed aside
+  (`.gone-…`) under the open indexes' lock and deleted after it, what is
+  left aside deleted at the next run; the room counts what stays.
 - A file past `index.max_mb` (the previews' quick bound,
   `preview::WHOLE`), a special file or a link's own entry is not read; a
   link's target is read under its own name only.

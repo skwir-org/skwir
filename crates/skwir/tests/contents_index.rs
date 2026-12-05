@@ -422,6 +422,7 @@ fn a_folder_no_longer_indexed_loses_its_index_at_the_next_run() {
         let said = Some(KeptFor {
             path: root.clone(),
             asked_by: None,
+            volume: None,
         });
         while KeptFor::read(&folder_of(root)) != said {
             assert!(Instant::now() < deadline, "{root:?} says no folder");

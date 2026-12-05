@@ -118,7 +118,8 @@ impl Indexes {
     }
 
     /// `root`'s index, opened where it is not yet; `None` while the
-    /// plugin is off.
+    /// plugin is off. Says nothing of its root: only a run does
+    /// ([`Indexes::of_in_run`]).
     fn of(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
         if !self.is_on() {
             return None;
@@ -128,12 +129,10 @@ impl Indexes {
         }
         let folder = self.folder_of(root)?;
         let mut fresh = Index::open(&folder);
-        let (index, opened) = {
+        let index = {
             let mut open = self.open.lock();
             match open.entry(root.to_owned()) {
-                std::collections::hash_map::Entry::Occupied(open) => {
-                    (Arc::clone(&open.get().index), false)
-                }
+                std::collections::hash_map::Entry::Occupied(open) => Arc::clone(&open.get().index),
                 std::collections::hash_map::Entry::Vacant(vacant) => {
                     // What it was told before it was let go of, under the
                     // lock it was kept under.
@@ -147,23 +146,41 @@ impl Indexes {
                         folder,
                         recorded: false,
                     });
-                    (index, true)
+                    index
                 }
             }
         };
-        if opened {
-            // One written by 0.9.0 says what root it is of from now on.
-            self.record(root);
-        }
         self.let_go_later();
         Some(index)
     }
 
+    /// `root`'s index as a run opens it: its folder made where there is
+    /// none, saying what root it is of from the first (no folder is made
+    /// that says nothing), and one there saying so as this run's scope
+    /// does (one written by 0.9.0 included). `None` where its folder could
+    /// not be made: what the run hands it is read again by the next.
+    fn of_in_run(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
+        if let Some(scope) = self.scope.lock().clone().filter(|scope| scope.names(root))
+            && self.opened(root).is_none()
+        {
+            let folder = self.folder_of(root)?;
+            if !made(&folder, &scope.kept_for(root)) {
+                return None;
+            }
+        }
+        let index = self.of(root)?;
+        self.record(root);
+        Some(index)
+    }
+
     /// Make the folder of `root`'s index, open, say what root it is of
-    /// (`KeptFor`), as the scope the last run told says it: once while it
-    /// is open, where its folder is on disk.
+    /// (`KeptFor`), as the scope this run told says it: once while it is
+    /// open, where its folder is on disk; nothing for a root that scope
+    /// does not name. Only in a run (`of_in_run`, `ended`, `holds`): what
+    /// another open (a search, a plan) would write from a scope since
+    /// changed could take a drive for the settings' root.
     fn record(&self, root: &Path) {
-        let Some(scope) = self.scope.lock().clone() else {
+        let Some(scope) = self.scope.lock().clone().filter(|scope| scope.names(root)) else {
             return;
         };
         let folder = match self.open.lock().get(root) {
@@ -185,13 +202,23 @@ impl Indexes {
         }
     }
 
-    /// The roots in scope as a run begins, under the user's lock: kept to
-    /// be recorded, and every folder whose root is no longer indexed
-    /// removed (`InScope::lets_go`). Its index, where it is open, is let go
-    /// of first, unwritten, unless held (a search) or writing: then it
-    /// stays until the next run.
+    /// The roots in scope as a run begins: kept to be recorded, every open
+    /// index to say its root again as this run's scope does. Under the
+    /// user's lock (`InScope::sweeps`), every folder whose root is no longer
+    /// indexed removed (`InScope::lets_go`), and one that says nothing
+    /// (made by 0.9.0) whose root is not in scope and whose index is of a
+    /// layout before or empty (built again from every file anyway: nothing
+    /// lost); what earlier removals left (`.gone-…`, `.new-…`) removed. An
+    /// index open is let go of first, unwritten, unless held (a search) or
+    /// writing: then it stays until the next run.
     fn sweep(&self, scope: &InScope) {
         *self.scope.lock() = Some(Arc::new(scope.clone()));
+        for open in self.open.lock().values_mut() {
+            open.recorded = false;
+        }
+        if !scope.sweeps() {
+            return;
+        }
         let Some(folder) = self.folder.lock().clone() else {
             return;
         };
@@ -203,43 +230,114 @@ impl Indexes {
                 continue;
             }
             let path = entry.path();
-            let kept = KeptFor::read(&path);
-            if !scope.lets_go(&entry.file_name().to_string_lossy(), kept.as_ref()) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(GONE) || name.starts_with(NEW) {
+                remove(&path);
                 continue;
             }
-            // Under the open indexes' lock: none is opened there meanwhile.
-            let mut open = self.open.lock();
-            let opened = open
-                .iter()
-                .find(|(_, open)| open.folder == path)
-                .map(|(root, open)| {
-                    let idle = Arc::strong_count(&open.index) == 1
-                        && open
-                            .index
-                            .try_write()
-                            .is_some_and(|index| !index.has_buffered());
-                    (root.clone(), idle)
-                });
-            match opened {
-                Some((_, false)) => continue,
-                Some((root, true)) => {
-                    open.remove(&root);
-                }
-                None => {}
+            if name.starts_with('.') {
+                continue;
             }
-            match std::fs::remove_dir_all(&path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    // Another program holds it (Windows): the next run.
-                    tracing::debug!(%error, "an index of contents of a folder no longer indexed not removed");
-                    continue;
-                }
+            let kept = KeptFor::read(&path);
+            let goes = match &kept {
+                Some(kept) => scope.lets_go(&name, Some(kept)),
+                None => !scope.is_live(&name) && !self.is_open(&path) && stale(&path),
+            };
+            if !goes {
+                continue;
             }
-            drop(open);
-            if let Some(kept) = kept {
+            let Some(gone) = self.take_away(&path) else {
+                continue;
+            };
+            remove(&gone);
+            // What plans told its root's index, unless that root is one
+            // still indexed under another key.
+            if let Some(kept) = kept.filter(|kept| !scope.names(&kept.path)) {
                 self.kept.lock().remove(&kept.path);
             }
+        }
+    }
+
+    /// Whether the index in `folder` is open here.
+    fn is_open(&self, folder: &Path) -> bool {
+        self.open.lock().values().any(|open| open.folder == folder)
+    }
+
+    /// Take `folder` out of the indexes' corner, under the open indexes'
+    /// lock: renamed aside (`.gone-…`), so that no index is opened there
+    /// meanwhile and its removal, which may take a while, holds no lock.
+    /// Its index, where it is open, is let go of first, unwritten; `None`,
+    /// and nothing done, where a search holds it, it is writing, or the
+    /// rename fails (Windows, a file another program holds: the next run).
+    fn take_away(&self, folder: &Path) -> Option<PathBuf> {
+        let mut open = self.open.lock();
+        let opened = open
+            .iter()
+            .find(|(_, open)| open.folder == folder)
+            .map(|(root, open)| {
+                let idle = Arc::strong_count(&open.index) == 1
+                    && open
+                        .index
+                        .try_write()
+                        .is_some_and(|index| !index.has_buffered());
+                (root.clone(), idle)
+            });
+        let gone = aside(folder, GONE)?;
+        match opened {
+            Some((_, false)) => return None,
+            Some((root, true)) => {
+                open.remove(&root);
+            }
+            None => {}
+        }
+        match std::fs::rename(folder, &gone) {
+            Ok(()) => Some(gone),
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::debug!(%error, "an index of contents of a folder no longer indexed not removed");
+                }
+                None
+            }
+        }
+    }
+
+    /// The drive `owner` names `volume` is no longer kept, by its owner's
+    /// word: every folder that says it is of it, under any key, removed,
+    /// its index let go of unwritten (waited for where held). By its folder,
+    /// never its path, which may hold another drive now.
+    fn forget_asked(&self, owner: &str, volume: &str) {
+        let Some(folder) = self.folder.lock().clone() else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(kept) = KeptFor::read(&path).filter(|kept| kept.is_of(owner, volume)) else {
+                continue;
+            };
+            let opened = {
+                let mut open = self.open.lock();
+                let root = open
+                    .iter()
+                    .find(|(_, open)| open.folder == path)
+                    .map(|(root, _)| root.clone());
+                root.and_then(|root| open.remove(&root))
+            };
+            let held = opened.as_ref().map(|open| open.index.write());
+            let gone = aside(&path, GONE).filter(|gone| match std::fs::rename(&path, gone) {
+                Ok(()) => true,
+                Err(error) => {
+                    tracing::debug!(%error, "an index of contents of a drive forgotten not removed");
+                    false
+                }
+            });
+            drop(held);
+            if let Some(gone) = gone {
+                remove(&gone);
+            }
+            self.kept.lock().remove(&kept.path);
         }
     }
 
@@ -252,13 +350,22 @@ impl Indexes {
     fn forget_root(&self, root: &Path) {
         let open = self.open.lock().remove(root);
         self.kept.lock().remove(root);
-        let _held = open.as_ref().map(|open| open.index.write());
+        let held = open.as_ref().map(|open| open.index.write());
         self.mark(root, false);
-        if let Some(folder) = self.folder_of(root)
-            && let Err(error) = std::fs::remove_dir_all(&folder)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::debug!(%error, "an index of contents not removed");
+        let gone = self.folder_of(root).and_then(|folder| {
+            let gone = aside(&folder, GONE)?;
+            match std::fs::rename(&folder, &gone) {
+                Ok(()) => Some(gone),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    tracing::debug!(%error, "an index of contents not removed");
+                    None
+                }
+            }
+        });
+        drop(held);
+        if let Some(gone) = gone {
+            remove(&gone);
         }
     }
 
@@ -418,7 +525,7 @@ impl Indexes {
     /// to be built again: unmarked, then emptied, so that no search rests
     /// on what it no longer holds and the next run reads every file again.
     fn ended(self: &Arc<Self>, root: &Path) {
-        let Some(index) = self.of(root) else {
+        let Some(index) = self.of_in_run(root) else {
             return;
         };
         {
@@ -462,6 +569,62 @@ impl Indexes {
     }
 }
 
+/// What a folder of the indexes' corner taken away is named before it is
+/// removed, and what one being made is named until it says its root.
+const GONE: &str = ".gone-";
+const NEW: &str = ".new-";
+
+/// A name beside `folder`, in the indexes' corner, beginning `prefix`,
+/// that no other takes.
+fn aside(folder: &Path, prefix: &str) -> Option<PathBuf> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = folder.file_name()?.to_string_lossy();
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    Some(folder.with_file_name(format!("{prefix}{name}-{}-{n}", std::process::id())))
+}
+
+/// Make `folder` where it is not, saying it is `kept`'s from the first:
+/// made aside (`.new-…`) and renamed into place. Whether it is there.
+fn made(folder: &Path, kept: &KeptFor) -> bool {
+    if folder.is_dir() {
+        return true;
+    }
+    let Some(staged) = aside(folder, NEW) else {
+        return false;
+    };
+    let done = std::fs::create_dir_all(&staged)
+        .and_then(|()| kept.write(&staged))
+        .and_then(|()| std::fs::rename(&staged, folder));
+    match done {
+        Ok(()) => true,
+        Err(error) => {
+            remove(&staged);
+            // Made meanwhile: what it says is written as it opens.
+            folder.is_dir() || {
+                tracing::debug!(%error, "an index of contents has no folder");
+                false
+            }
+        }
+    }
+}
+
+/// Remove `folder` and what it holds, where it is.
+fn remove(folder: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(folder)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!(%error, "a folder of the indexes of contents not removed");
+    }
+}
+
+/// Whether the index in `folder`, which says nothing of its root, holds
+/// nothing to keep: of a layout before (every one 0.9.0 wrote), damaged,
+/// or empty. Built again from every file anyway, wherever its root is.
+fn stale(folder: &Path) -> bool {
+    let index = Index::open(folder);
+    index.rebuild_because().is_some() || index.is_empty()
+}
+
 /// The bytes of the files in the folders of `folder`: every root's index.
 fn folder_bytes(folder: &Path) -> u64 {
     let Ok(roots) = std::fs::read_dir(folder) else {
@@ -469,6 +632,8 @@ fn folder_bytes(folder: &Path) -> u64 {
     };
     roots
         .flatten()
+        // Not what is being made or taken away.
+        .filter(|root| !root.file_name().as_encoded_bytes().starts_with(b"."))
         .filter_map(|root| std::fs::read_dir(root.path()).ok())
         .flatten()
         .flatten()
@@ -634,7 +799,7 @@ impl Indexer for Contents {
 
     /// Refused while the plugin is off: the harvest reads them again.
     fn index(&self, root: &Path, batch: &[Harvested], _cancel: &CancelToken) -> anyhow::Result<()> {
-        let index = self.indexes.of(root).ok_or_else(|| {
+        let index = self.indexes.of_in_run(root).ok_or_else(|| {
             if self.indexes.is_on() {
                 anyhow::anyhow!("no folder for the index of {}", root.display())
             } else {
@@ -686,9 +851,6 @@ impl Indexer for Contents {
                 index.flush()?;
             }
         }
-        drop(index);
-        // Its folder made by a write: it says what root it is of.
-        self.indexes.record(root);
         Ok(())
     }
 
@@ -757,12 +919,18 @@ impl Indexer for Contents {
         self.indexes.ended(root);
     }
 
-    /// The folders of roots no longer indexed removed, under the user's
-    /// lock the run holds; nothing while the plugin is off.
+    /// The roots this run's indexes say they are of; the folders of roots
+    /// no longer indexed removed, under the user's lock the run holds;
+    /// nothing while the plugin is off.
     fn roots(&self, scope: &InScope) {
         if self.indexes.is_on() {
             self.indexes.sweep(scope);
         }
+    }
+
+    /// The drive's folders removed, under every key: its owner's word.
+    fn forget_asked(&self, owner: &str, volume: &str) {
+        self.indexes.forget_asked(owner, volume);
     }
 
     /// Asked as a run starts, under the user's lock: what another Skwir
@@ -774,6 +942,9 @@ impl Indexer for Contents {
         }
         if let Some(index) = self.indexes.existing(root) {
             index.write().reopen_if_changed();
+            // One there says what root it is of, as this run's scope does
+            // (one written by 0.9.0 included).
+            self.indexes.record(root);
         }
         let holds = self.indexes.holds(root);
         if !holds && let Some(index) = self.indexes.existing(root) {
@@ -1280,7 +1451,15 @@ mod tests {
     /// The scope of the settings' `roots` alone, nothing asked.
     fn settings(roots: &[&Path]) -> InScope {
         let roots: Vec<PathBuf> = roots.iter().map(|r| r.to_path_buf()).collect();
-        InScope::new(&roots, Vec::new(), Vec::new())
+        InScope::new(&roots, Vec::new())
+    }
+
+    /// The drive `stick`, its owner skwird, by the identity "uuid-stick".
+    fn drive(stick: &Path) -> Vec<(Arc<str>, Vec<(PathBuf, String)>)> {
+        vec![(
+            "skwird".into(),
+            vec![(stick.to_path_buf(), "uuid-stick".to_owned())],
+        )]
     }
 
     /// A run's index of `root`: written, marked, let go of.
@@ -1319,7 +1498,8 @@ mod tests {
             KeptFor::read(&gone),
             Some(KeptFor {
                 path: other.clone(),
-                asked_by: None
+                asked_by: None,
+                volume: None,
             })
         );
         let both = indexes.bytes();
@@ -1342,52 +1522,51 @@ mod tests {
         assert!(kept.is_dir());
     }
 
-    /// A root that cannot be stat-ed now (a drive unplugged, a folder on
-    /// one) keeps its index while it is in scope, and a drive's while it
-    /// is away, which its owner does not name; a root out of scope that
-    /// cannot be stat-ed is removed all the same.
+    /// A root that cannot be stat-ed now (a folder on a drive unplugged)
+    /// keeps its index while it is in scope; out of scope, it goes all the
+    /// same. A drive's stays, asked or not, under its key or another: only
+    /// its owner's word lets go of it.
     #[test]
     fn a_root_that_cannot_be_stat_ed_keeps_its_folder_while_in_scope() {
         let (tmp, indexes, root) = indexes();
         let contents = contents(&indexes, tmp.path());
         let stick = tmp.path().join("STICK");
         let on_stick = stick.join("Documents");
-        let drive = KeptFor {
+        let drive_kept = KeptFor {
             path: stick.clone(),
             asked_by: Some("skwird".into()),
+            volume: Some("uuid-stick".into()),
         };
         let folder = KeptFor {
             path: on_stick.clone(),
             asked_by: None,
+            volume: None,
         };
-        let drives = left_by(&indexes, "0123456789abcdef0123456789abcdef", Some(&drive));
+        let drives = left_by(
+            &indexes,
+            "0123456789abcdef0123456789abcdef",
+            Some(&drive_kept),
+        );
         let folders = left_by(&indexes, "fedcba9876543210fedcba9876543210", Some(&folder));
-        let asked = |roots: Vec<PathBuf>| {
-            InScope::new(
-                &[root.clone(), on_stick.clone()],
-                vec![("skwird".into(), roots)],
-                vec!["skwird".into()],
-            )
-        };
-        // Asked while mounted, unplugged since: in scope, kept, as a folder
-        // on it the settings name.
-        contents.roots(&asked(vec![stick.clone()]));
+        let settings_and = |asked| InScope::new(&[root.clone(), on_stick.clone()], asked);
+        // Asked while mounted, unplugged since: kept, as a folder on it the
+        // settings name.
+        contents.roots(&settings_and(drive(&stick)));
         assert!(drives.is_dir() && folders.is_dir());
         // Away: its owner names it no more, as it names only those mounted.
-        contents.roots(&InScope::new(
-            &[root.clone(), on_stick.clone()],
-            Vec::new(),
-            vec!["skwird".into()],
-        ));
+        contents.roots(&settings_and(Vec::new()));
         assert!(drives.is_dir() && folders.is_dir());
         // The folder on it out of the settings: removed, stat-ed or not.
         contents.roots(&settings(&[&root]));
         assert!(drives.is_dir());
         assert!(!folders.exists());
-        // Plugged in again, under another key (another device number): the
-        // old index is let go of.
+        // Plugged in again, under another key (another device number):
+        // still the drive's.
         std::fs::create_dir_all(&on_stick).unwrap();
-        contents.roots(&asked(vec![stick.clone()]));
+        contents.roots(&settings_and(drive(&stick)));
+        assert!(drives.is_dir());
+        // Its owner's word: removed, whatever its key.
+        contents.forget_asked("skwird", "uuid-stick");
         assert!(!drives.exists());
     }
 
@@ -1404,6 +1583,7 @@ mod tests {
             Some(&KeptFor {
                 path: root.clone(),
                 asked_by: None,
+                volume: None,
             }),
         );
         let below = root.join("sub");
@@ -1415,6 +1595,7 @@ mod tests {
             Some(&KeptFor {
                 path: below.clone(),
                 asked_by: None,
+                volume: None,
             }),
         );
         contents.roots(&settings(&[&root, &below]));
@@ -1426,18 +1607,23 @@ mod tests {
         assert!(!below_kept.exists());
     }
 
-    /// A folder written by 0.9.0 says nothing of its root: kept, and it
-    /// says so once its root's index opens after a run told the roots.
+    /// A folder written by 0.9.0 says nothing of its root: one of a root in
+    /// scope says it once a run opens it; one of a root out of scope goes
+    /// where its index is of a layout before or empty (built again from
+    /// every file anyway), and stays where it is of this layout.
     #[test]
-    fn a_folder_that_says_no_root_says_one_once_opened() {
+    fn a_folder_that_says_no_root_says_one_once_opened_or_goes() {
         let (tmp, indexes, root) = indexes();
         let contents = contents(&indexes, tmp.path());
         // Written before any run told the roots: nothing said.
         let folder = indexed(&indexes, &root);
         assert_eq!(KeptFor::read(&folder), None);
-        let never = left_by(&indexes, "11111111111111111111111111111111", None);
+        let empty = left_by(&indexes, "11111111111111111111111111111111", None);
+        let before = left_by(&indexes, "22222222222222222222222222222222", None);
+        std::fs::write(before.join("index"), b"a list of a layout before").unwrap();
         contents.roots(&settings(&[]));
-        assert!(folder.is_dir() && never.is_dir());
+        assert!(folder.is_dir());
+        assert!(!empty.exists() && !before.exists());
         contents.roots(&settings(&[&root]));
         assert_eq!(KeptFor::read(&folder), None);
         assert!(contents.holds(&root));
@@ -1445,38 +1631,121 @@ mod tests {
             KeptFor::read(&folder),
             Some(KeptFor {
                 path: root.clone(),
-                asked_by: None
+                asked_by: None,
+                volume: None,
             })
         );
-        // One never opened stays.
-        contents.roots(&settings(&[&root]));
-        assert!(never.is_dir());
     }
 
-    /// A drive mounted that its owner no longer asks, under the key its
-    /// index was kept by: removed once the owner said what it asks, never
-    /// before.
+    /// A drive kept keeps its index while it is away and its owner names
+    /// it no more, and when plugged in again before its owner answers
+    /// (skwird ended meanwhile): only its owner's word lets go of it.
     #[test]
-    fn a_drive_no_longer_kept_loses_its_index_once_its_owner_said_so() {
+    fn a_drive_kept_keeps_its_index_until_its_owner_forgets_it() {
+        let (tmp, indexes, _root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let stick = tmp.path().join("STICK");
+        let away = tmp.path().join("away");
+        std::fs::create_dir(&stick).unwrap();
+        contents.roots(&InScope::new(&[], drive(&stick)));
+        let folder = indexed(&indexes, &stick);
+        assert_eq!(
+            KeptFor::read(&folder).map(|kept| (kept.asked_by, kept.volume)),
+            Some((Some("skwird".to_owned()), Some("uuid-stick".to_owned())))
+        );
+        // Unplugged: its owner names it no more.
+        std::fs::rename(&stick, &away).unwrap();
+        contents.roots(&InScope::new(&[], Vec::new()));
+        assert!(folder.is_dir());
+        // Plugged in again, its owner silent: still kept.
+        std::fs::rename(&away, &stick).unwrap();
+        contents.roots(&InScope::new(&[], Vec::new()));
+        assert!(folder.is_dir());
+        // Its owner's word.
+        contents.forget_asked("skwird", "uuid-stick");
+        assert!(!folder.exists());
+    }
+
+    /// Opened outside a run (a plan's change on it) from a scope since
+    /// changed, an index says nothing new of its root: a drive's stays a
+    /// drive's, and is kept while it is away.
+    #[test]
+    fn an_index_opened_outside_a_run_says_nothing_new_of_its_root() {
         let (tmp, indexes, _root) = indexes();
         let contents = contents(&indexes, tmp.path());
         let stick = tmp.path().join("STICK");
         std::fs::create_dir(&stick).unwrap();
-        contents.roots(&InScope::new(
-            &[],
-            vec![("skwird".into(), vec![stick.clone()])],
-            vec!["skwird".into()],
-        ));
+        contents.roots(&InScope::new(&[], drive(&stick)));
         let folder = indexed(&indexes, &stick);
+        // The last run saw it away; plugged in again, a plan deletes a file
+        // on it before the next run.
+        contents.roots(&InScope::new(&[], Vec::new()));
+        contents.forget(&stick, &[stick.join("d0/f000.txt")]);
         assert_eq!(
             KeptFor::read(&folder).and_then(|kept| kept.asked_by),
             Some("skwird".to_owned())
         );
-        // A Skwir whose owner has not answered yet: kept.
-        contents.roots(&InScope::new(&[], Vec::new(), Vec::new()));
+        // Unplugged again: the next run keeps it.
+        std::fs::rename(&stick, tmp.path().join("away")).unwrap();
+        contents.roots(&InScope::new(&[], Vec::new()));
         assert!(folder.is_dir());
-        contents.roots(&InScope::new(&[], Vec::new(), vec!["skwird".into()]));
-        assert!(!folder.exists());
+    }
+
+    /// What a removal or a making left (`.gone-…`, `.new-…`) is never
+    /// counted in the room, and goes at the next run.
+    #[test]
+    fn what_a_removal_left_goes_at_the_next_run() {
+        let (tmp, indexes, root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let corner = indexes.folder.lock().clone().unwrap();
+        let left: Vec<PathBuf> = [".gone-0123-1-0", ".new-4567-1-0"]
+            .iter()
+            .map(|name| corner.join(name))
+            .collect();
+        for folder in &left {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("1.seg"), [0u8; 1000]).unwrap();
+        }
+        assert_eq!(indexes.bytes(), 0);
+        contents.roots(&settings(&[&root]));
+        assert!(left.iter().all(|folder| !folder.exists()));
+    }
+
+    /// A folder removed for a root still indexed under another key keeps
+    /// what plans told that root's index; one of a root out of scope lets
+    /// it go.
+    #[test]
+    fn what_plans_told_a_root_still_indexed_stays() {
+        let (tmp, indexes, root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let gone = tmp.path().join("gone");
+        let said = |path: &Path| KeptFor {
+            path: path.to_path_buf(),
+            asked_by: None,
+            volume: None,
+        };
+        let before = left_by(
+            &indexes,
+            "00000000000000000000000000000000",
+            Some(&said(&root)),
+        );
+        let out = left_by(
+            &indexes,
+            "ffffffffffffffffffffffffffffffff",
+            Some(&said(&gone)),
+        );
+        indexes
+            .kept
+            .lock()
+            .insert(root.clone(), crate::index::Unwritten::default());
+        indexes
+            .kept
+            .lock()
+            .insert(gone.clone(), crate::index::Unwritten::default());
+        contents.roots(&settings(&[&root]));
+        assert!(!before.exists() && !out.exists());
+        assert!(indexes.kept.lock().contains_key(&root));
+        assert!(!indexes.kept.lock().contains_key(&gone));
     }
 
     /// Its version is its segments' layout.

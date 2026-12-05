@@ -647,12 +647,12 @@ impl Volumes {
             }
             if let Some(answer) = &answer {
                 // One answer covers a drive's contents too (ADR-092, 1): the
-                // drives kept, where mounted, are the harvest's to read.
-                let mounted: Vec<std::path::PathBuf> = answer
+                // drives kept, where mounted, are the harvest's to read, each
+                // with its identity, by which it is forgotten.
+                let mounted: Vec<(std::path::PathBuf, String)> = answer
                     .kept
                     .iter()
-                    .filter_map(|kept| kept.at.as_ref())
-                    .map(protocol::WirePath::to_path)
+                    .filter_map(|kept| Some((kept.at.as_ref()?.to_path(), kept.id.clone())))
                     .collect();
                 app.harvest.ask_roots(ID, mounted);
             }
@@ -900,6 +900,10 @@ impl Volumes {
         let still = answer.kept.iter().any(|kept| kept.id == id);
         if !still {
             self.memory.lock().forgot(id);
+            // skwird keeps it no more: what Skwir's indexes keep for it goes
+            // too, under any key, mounted or not (only this word lets go of
+            // a drive's), before the harvest is told it is asked no more.
+            app.harvest.forget_asked(ID, id);
         }
         self.took(app, ticket, Some(answer));
         self.save(app);

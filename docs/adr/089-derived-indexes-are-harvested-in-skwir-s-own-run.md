@@ -25,8 +25,8 @@ run reads skwird's journal of a root in place of a walk where it serves
 user's choices, it walks a root at least once a day by the wall clock,
 and whenever the scope's fingerprint moved (it holds the indexes'
 versions, the field providers' and Skwir's own), and an index lets go
-of the folder of a root no longer indexed as a run begins, never a
-drive's while it is away ("Scope").
+of the folder of a root no longer indexed as a run begins, a drive's
+only when skwird forgets it ("Scope").
 
 ## Context
 
