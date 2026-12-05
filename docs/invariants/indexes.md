@@ -85,8 +85,9 @@ text field and its readers, the index and fulltext plugins; not yet
   (`Indexer::roots`: the settings' and the drives asked, for the whole
   scope even where one folder is read now) and removes the folder of a
   root no longer indexed (`InScope::lets_go`): one whose root is out of
-  scope (no root, nor below one), or in scope with a key that can be
-  computed and differs. Never one whose root cannot be stat-ed while in
+  scope (no root of the settings nor a drive asked: a former root now
+  below a root goes too, as only a root has an index of its own), or in
+  scope with a key that can be computed and differs. Never one whose root cannot be stat-ed while in
   scope (a folder on a drive unplugged), nor a drive's that cannot be
   stat-ed or holds another folder out of scope (its owner names only
   the drives mounted); a drive mounted under its key that its owner no

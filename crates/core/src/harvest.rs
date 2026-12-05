@@ -1328,9 +1328,11 @@ impl InScope {
         }
     }
 
-    /// Whether `path` is a root in scope, or below one.
-    pub fn holds(&self, path: &Path) -> bool {
-        self.roots.iter().any(|root| path.starts_with(root))
+    /// Whether `path` is a root in scope: one of the run's or a drive
+    /// asked. A folder below one is not: only a root has an index of its
+    /// own.
+    pub fn names(&self, path: &Path) -> bool {
+        self.roots.iter().any(|root| root == path)
     }
 
     /// What the index of `root` records of it ([`KeptFor`]): its path, and
@@ -1350,9 +1352,10 @@ impl InScope {
     /// is to be removed. Never a root's in scope that can be stat-ed now
     /// (its key, whatever the folder says), nor one that says nothing (made
     /// by 0.9.0: it says once its root's index opens). Else removed where
-    /// the root it names is out of scope (no root of the run, nor below
-    /// one), or in scope with a key that can be computed and is another
-    /// (another folder there now). A drive's (`asked_by`), whose owner
+    /// the root it names is out of scope (no root of the run nor a drive
+    /// asked: a former root below a root now included, whose index is
+    /// never opened again), or in scope with a key that can be computed
+    /// and is another (another folder there now). A drive's (`asked_by`), whose owner
     /// names it only while it is mounted, is kept while its path cannot be
     /// stat-ed (unplugged), or holds another folder out of scope (its mount
     /// point left behind); mounted under its key and out of scope, it is
@@ -1366,7 +1369,7 @@ impl InScope {
         let Some(kept) = kept else {
             return false;
         };
-        let in_scope = self.holds(&kept.path);
+        let in_scope = self.names(&kept.path);
         let now = key_unless_remote(&kept.path);
         match &kept.asked_by {
             None => !in_scope || now.is_some_and(|now| now != key),
@@ -3710,7 +3713,8 @@ mod tests {
         assert!(has("quiet/again.txt"));
         // Each run told the indexes the roots in scope first.
         assert_eq!(versioned.told.lock().len(), 5);
-        assert!(versioned.told.lock()[0].holds(&f.root.join("quiet")));
+        assert!(versioned.told.lock()[0].names(&f.root));
+        assert!(!versioned.told.lock()[0].names(&f.root.join("quiet")));
     }
 
     /// Index Now on one root reads it alone, and tells the indexes the
@@ -3753,10 +3757,10 @@ mod tests {
             [&other.join("caption.txt")]
         );
         let told = versioned.told.lock();
-        assert!(told[0].holds(&f.root) && told[0].holds(&other));
+        assert!(told[0].names(&f.root) && told[0].names(&other));
         // A drive asked, unplugged: in scope, said to be its owner's.
         let stick = f.root.with_file_name("STICK");
-        assert!(told[0].holds(&stick));
+        assert!(told[0].names(&stick));
         assert_eq!(told[0].kept_for(&stick).asked_by.as_deref(), Some("skwird"));
         assert_eq!(told[0].kept_for(&other).asked_by, None);
     }
@@ -3793,10 +3797,11 @@ mod tests {
         // Out of scope, stat-ed or not: let go of.
         assert!(scope.lets_go(&key(&b), Some(&settings(&b))));
         assert!(scope.lets_go(other, Some(&settings(&stick))));
-        // In scope: another folder in its place is let go of; one below a
-        // root, under its own key, or one that cannot be stat-ed, kept.
+        // In scope: another folder in its place is let go of; one that
+        // cannot be stat-ed, kept. A former root below a root is no root:
+        // let go of.
         assert!(scope.lets_go(other, Some(&settings(&a))));
-        assert!(!scope.lets_go(&key(&below), Some(&settings(&below))));
+        assert!(scope.lets_go(&key(&below), Some(&settings(&below))));
         let unplugged = InScope::new(
             &[a.clone(), stick.join("Documents")],
             Vec::new(),

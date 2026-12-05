@@ -1280,7 +1280,7 @@ mod tests {
         let folders = left_by(&indexes, "fedcba9876543210fedcba9876543210", Some(&folder));
         let asked = |roots: Vec<PathBuf>| {
             InScope::new(
-                std::slice::from_ref(&root),
+                &[root.clone(), on_stick.clone()],
                 vec![("skwird".into(), roots)],
                 vec!["skwird".into()],
             )
@@ -1308,7 +1308,8 @@ mod tests {
     }
 
     /// A folder that says its root is one still indexed, now another folder
-    /// (a key that can be computed and differs), is removed.
+    /// (a key that can be computed and differs), is removed; so is a former
+    /// root's now below a root (Documents/Work, then Documents).
     #[test]
     fn a_folder_of_a_root_in_scope_under_another_key_is_removed() {
         let (tmp, indexes, root) = indexes();
@@ -1332,10 +1333,13 @@ mod tests {
                 asked_by: None,
             }),
         );
-        contents.roots(&settings(&[&root]));
+        contents.roots(&settings(&[&root, &below]));
         assert!(!before.exists());
-        // Below a root, under its own key: in scope, kept (ADR-089).
         assert!(below_kept.is_dir());
+        // Below a root, no longer one itself: its index is never opened
+        // again, let go of.
+        contents.roots(&settings(&[&root]));
+        assert!(!below_kept.exists());
     }
 
     /// A folder written by 0.9.0 says nothing of its root: kept, and it
