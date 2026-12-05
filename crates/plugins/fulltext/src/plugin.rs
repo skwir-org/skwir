@@ -97,6 +97,11 @@ struct Indexes {
     /// what a folder records of its root. Before any run, nothing is
     /// recorded (a drive's would be taken for the settings').
     scope: Mutex<Option<Arc<InScope>>>,
+    /// The roots whose index was forgotten since the last run began (Forget
+    /// the Index, a drive its owner forgot): no run makes or marks it again
+    /// until the next begins, where one reading it meanwhile would make it
+    /// again, saying it is the drive's.
+    forgotten: Mutex<std::collections::HashSet<PathBuf>>,
 }
 
 impl Indexes {
@@ -161,6 +166,9 @@ impl Indexes {
     /// does (one written by 0.9.0 included). `None` where its folder could
     /// not be made: what the run hands it is read again by the next.
     fn of_in_run(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
+        if self.forgotten.lock().contains(root) {
+            return None;
+        }
         if let Some(scope) = self.scope.lock().clone().filter(|scope| scope.names(root))
             && self.opened(root).is_none()
         {
@@ -214,6 +222,7 @@ impl Indexes {
     /// writing: then it stays until the next run.
     fn sweep(&self, scope: &InScope) {
         *self.scope.lock() = Some(Arc::new(scope.clone()));
+        self.forgotten.lock().clear();
         for open in self.open.lock().values_mut() {
             open.recorded = false;
         }
@@ -240,8 +249,10 @@ impl Indexes {
                 continue;
             }
             let kept = KeptFor::read(&path);
+            // When it last changed: a drive's goes by an answer given after.
+            let changed = entry.metadata().and_then(|m| m.modified()).ok();
             let goes = match &kept {
-                Some(kept) => scope.lets_go(&name, Some(kept)),
+                Some(kept) => scope.lets_go(&name, Some(kept), changed),
                 None => !scope.is_live(&name) && !self.is_open(&path) && stale(&path),
             };
             if !goes {
@@ -304,8 +315,10 @@ impl Indexes {
 
     /// The drive `owner` names `volume` is no longer kept, by its owner's
     /// word: every folder that says it is of it, under any key, removed,
-    /// its index let go of unwritten (waited for where held). By its folder,
-    /// never its path, which may hold another drive now.
+    /// its index let go of unwritten (waited for where held), and no run
+    /// makes it again before the next begins. By its folder, never its
+    /// path, which may hold another drive now; never one of a root the
+    /// settings name (the next run says it is theirs).
     fn forget_asked(&self, owner: &str, volume: &str) {
         let Some(folder) = self.folder.lock().clone() else {
             return;
@@ -313,9 +326,15 @@ impl Indexes {
         let Ok(entries) = std::fs::read_dir(&folder) else {
             return;
         };
+        let scope = self.scope.lock().clone();
         for entry in entries.flatten() {
             let path = entry.path();
-            let Some(kept) = KeptFor::read(&path).filter(|kept| kept.is_of(owner, volume)) else {
+            let Some(kept) = KeptFor::read(&path).filter(|kept| {
+                kept.is_of(owner, volume)
+                    && !scope
+                        .as_ref()
+                        .is_some_and(|scope| scope.in_settings(&kept.path))
+            }) else {
                 continue;
             };
             let opened = {
@@ -324,8 +343,12 @@ impl Indexes {
                     .iter()
                     .find(|(_, open)| open.folder == path)
                     .map(|(root, _)| root.clone());
+                if let Some(root) = &root {
+                    self.forgotten.lock().insert(root.clone());
+                }
                 root.and_then(|root| open.remove(&root))
             };
+            self.forgotten.lock().insert(kept.path.clone());
             let held = opened.as_ref().map(|open| open.index.write());
             let gone = aside(&path, GONE).filter(|gone| match std::fs::rename(&path, gone) {
                 Ok(()) => true,
@@ -349,6 +372,7 @@ impl Indexes {
     /// every file again; nothing of it is done again on what another Skwir
     /// writes there since.
     fn forget_root(&self, root: &Path) {
+        self.forgotten.lock().insert(root.to_owned());
         let open = self.open.lock().remove(root);
         self.kept.lock().remove(root);
         let held = open.as_ref().map(|open| open.index.write());
@@ -507,6 +531,10 @@ impl Indexes {
             return;
         };
         let mark = folder.join(HOLDS);
+        // Forgotten since the run began: never said to hold anything.
+        if holds && self.forgotten.lock().contains(root) {
+            return;
+        }
         let done = if holds {
             std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&mark, b""))
         } else {
@@ -1571,8 +1599,8 @@ mod tests {
 
     /// A root that cannot be stat-ed now (a folder on a drive unplugged)
     /// keeps its index while it is in scope; out of scope, it goes all the
-    /// same. A drive's stays, asked or not, under its key or another: only
-    /// its owner's word lets go of it.
+    /// same. A drive's stays while it is away and asked by none; asked again
+    /// under another key, its old copy goes.
     #[test]
     fn a_root_that_cannot_be_stat_ed_keeps_its_folder_while_in_scope() {
         let (tmp, indexes, root) = indexes();
@@ -1607,13 +1635,10 @@ mod tests {
         contents.roots(&settings(&[&root]));
         assert!(drives.is_dir());
         assert!(!folders.exists());
-        // Plugged in again, under another key (another device number):
-        // still the drive's.
+        // Plugged in again, asked under another key (another device
+        // number): the old copy goes.
         std::fs::create_dir_all(&on_stick).unwrap();
         contents.roots(&settings_and(drive(&stick)));
-        assert!(drives.is_dir());
-        // Its owner's word: removed, whatever its key.
-        contents.forget_asked("skwird", "uuid-stick");
         assert!(!drives.exists());
     }
 
@@ -1793,6 +1818,62 @@ mod tests {
         assert!(!before.exists() && !out.exists());
         assert!(indexes.kept.lock().contains_key(&root));
         assert!(!indexes.kept.lock().contains_key(&gone));
+    }
+
+    /// A drive its owner's latest answer here keeps no more goes at the
+    /// next run, unplugged as it is; an answer older than the folder (this
+    /// Skwir's, before another kept and indexed the drive) leaves it, until
+    /// this Skwir learns it (at its next answer).
+    #[test]
+    fn a_drive_its_owner_keeps_no_more_goes_once_this_skwir_learns_it() {
+        let (tmp, indexes, _root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let stick = tmp.path().join("STICK");
+        std::fs::create_dir(&stick).unwrap();
+        contents.roots(&InScope::new(&[], drive(&stick)));
+        let folder = indexed(&indexes, &stick);
+        std::fs::rename(&stick, tmp.path().join("away")).unwrap();
+        let answer = |at, ids: &[&str]| {
+            InScope::new(&[], Vec::new()).kept_by(
+                "skwird",
+                at,
+                ids.iter().map(|id| (*id).to_owned()).collect(),
+            )
+        };
+        let later = || std::time::SystemTime::now() + Duration::from_secs(1);
+        // Away, still kept: kept.
+        contents.roots(&answer(later(), &["uuid-stick"]));
+        assert!(folder.is_dir());
+        // An answer older than the folder: kept.
+        contents.roots(&answer(
+            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+            &[],
+        ));
+        assert!(folder.is_dir());
+        // This Skwir learns it is kept no more: gone.
+        contents.roots(&answer(later(), &[]));
+        assert!(!folder.exists());
+    }
+
+    /// A root whose index is forgotten while a run reads it (Forget the
+    /// Index, a drive its owner forgot) is not made again, nor marked,
+    /// before the next run begins.
+    #[test]
+    fn a_root_forgotten_during_a_run_is_not_made_again_until_the_next() {
+        let (tmp, indexes, root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        contents.roots(&settings(&[&root]));
+        let folder = indexed(&indexes, &root);
+        assert!(indexes.of_in_run(&root).is_some());
+        contents.forget(&root, std::slice::from_ref(&root));
+        assert!(!folder.exists());
+        assert!(indexes.of_in_run(&root).is_none());
+        indexes.mark(&root, true);
+        assert!(!folder.exists());
+        // The next run reads it again.
+        contents.roots(&settings(&[&root]));
+        assert!(indexes.of_in_run(&root).is_some());
+        assert!(folder.is_dir());
     }
 
     /// Its version is its segments' layout.

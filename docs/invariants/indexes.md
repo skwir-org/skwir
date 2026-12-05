@@ -105,21 +105,33 @@ text field and its readers, the index and fulltext plugins; not yet
   scope (a former root now below a root too, as only a root has an
   index of its own), or in scope with a key that can be computed and
   differs. Never one whose root cannot be stat-ed while in scope (a
-  folder on a drive unplugged). Never a drive's, whatever its owner
-  names or not (it names only the drives mounted, and its answer may lag
-  the mounts): a drive's goes by its owner's word alone, when skwird
-  forgets it (`Harvest::forget_asked`: under every key, mounted or not).
+  folder on a drive unplugged). A drive's goes on what its owner says,
+  never on what it does not (it asks only the drives mounted, and its
+  answer may lag the mounts): where its owner's latest answer in this
+  Skwir (every drive it keeps, mounted or not), given after the folder
+  or record last changed, keeps it no more (no answer here, as in
+  `skwir index` before skwird's: kept; an answer older than the folder,
+  which another Skwir may have made since: kept until this one learns
+  it); where its owner asks it now under another key it can be stat-ed
+  by (an old copy, under an old device number); where its owner asks it
+  now below a root of the run (read as that root's). At once when skwird
+  forgets it (`Harvest::forget_asked`: withdrawn from what is asked
+  first, every folder and record of it under any key, a root the
+  settings name excepted, and no run makes it again before the next
+  begins). One with no identity goes by that word alone.
   One that says nothing (made by 0.9.0) goes where its root is not in
   scope and its index is of a layout before or empty, built again from
   every file anyway (an away drive's included, rebuilt when plugged in
   as it would be); a record that says nothing likewise, as a record of a
-  layout before reads every file again. Never one held or writing (one
+  layout before reads every file again; one that cannot be read (a
+  newer layout, a read that failed) is left. Never one held or writing (one
   open and idle is let go of first). A folder removed is renamed aside
   (`.gone-…`) under the open indexes' lock and deleted after it, what is
   left aside deleted at the next run; the room counts what stays.
-- A file past `index.max_mb` (the previews' quick bound,
-  `preview::WHOLE`), a special file or a link's own entry is not read; a
-  link's target is read under its own name only.
+- A file past `index.max_mb` (by default the previews' quick bound,
+  `preview::WHOLE`; at most `preview::WHOLE_FULL`, as far as a search
+  reads), a special file or a link's own entry is not read; a link's
+  target is read under its own name only.
 
 ## One read per file
 

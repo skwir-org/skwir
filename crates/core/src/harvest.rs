@@ -392,6 +392,12 @@ pub struct Harvest {
     /// user asked to have indexed (one answer covers its contents too),
     /// with its identity as the owner spells it.
     asked: RwLock<Vec<(Arc<str>, Vec<(PathBuf, String)>)>>,
+    /// What each owner keeps, as its latest answer in this Skwir says
+    /// (every drive kept, mounted or not, by identity), and when it said it.
+    kept: RwLock<Vec<Keeps>>,
+    /// The roots the settings name ([`Harvest::settings_roots`]): never
+    /// forgotten for a drive's sake.
+    named: RwLock<Vec<PathBuf>>,
     /// How long a root's last walk stands for one, in seconds (a day; tests
     /// say otherwise).
     walks_every: std::sync::atomic::AtomicU64,
@@ -429,6 +435,14 @@ const WALK_EVERY: Duration = Duration::from_hours(24);
 /// Folders walked between two looks at the [`Pace`].
 const WALK_FOLDERS: usize = 256;
 
+/// What an owner keeps, as its latest answer said, and when.
+#[derive(Clone, Debug)]
+struct Keeps {
+    owner: Arc<str>,
+    at: SystemTime,
+    ids: Vec<String>,
+}
+
 /// Renames and moves kept per root between two runs; past them, the files
 /// moved are read again, as without any.
 const MOVES_KEPT: usize = 4096;
@@ -439,6 +453,8 @@ impl Harvest {
             indexers: Contributions::gated(gate),
             status: RwLock::default(),
             asked: RwLock::default(),
+            kept: RwLock::default(),
+            named: RwLock::default(),
             walks_every: std::sync::atomic::AtomicU64::new(WALK_EVERY.as_secs()),
             slot: Mutex::default(),
             running: Mutex::new(()),
@@ -456,40 +472,75 @@ impl Harvest {
     pub fn unregister_owner(&self, owner: &str) {
         self.indexers.remove_owner(owner);
         self.asked.write().retain(|(o, _)| &**o != owner);
+        self.kept.write().retain(|kept| &*kept.owner != owner);
     }
 
     /// The roots `owner` asks to have read beside the settings' (a drive
     /// the user said yes to, ADR-092, 1), each with the drive's identity as
-    /// the owner spells it, in place of those it asked before; withdrawn
-    /// with it. What an owner no longer asks keeps what the indexes hold of
-    /// it (a drive unplugged is named by none): only its owner's word lets
-    /// go of it ([`Harvest::forget_asked`]).
-    pub fn ask_roots(&self, owner: &str, roots: Vec<(PathBuf, String)>) {
-        let mut asked = self.asked.write();
-        asked.retain(|(o, _)| &**o != owner);
-        if !roots.is_empty() {
-            asked.push((owner.into(), roots));
+    /// the owner spells it, in place of those it asked before, and every
+    /// drive it keeps (`kept`: mounted or not, by identity), as its answer
+    /// says now; withdrawn with it. What the indexes keep for a drive goes
+    /// by that answer ([`InScope::lets_go`]), never because a drive is
+    /// asked no more (one unplugged is asked by none), or by its owner's
+    /// word ([`Harvest::forget_asked`]).
+    pub fn ask_roots(&self, owner: &str, roots: Vec<(PathBuf, String)>, kept: Vec<String>) {
+        {
+            let mut asked = self.asked.write();
+            asked.retain(|(o, _)| &**o != owner);
+            if !roots.is_empty() {
+                asked.push((owner.into(), roots));
+            }
         }
+        let mut all = self.kept.write();
+        all.retain(|kept| &*kept.owner != owner);
+        all.push(Keeps {
+            owner: owner.into(),
+            at: SystemTime::now(),
+            ids: kept,
+        });
+    }
+
+    /// The roots the settings name (the rest of a scope's roots are drives
+    /// others asked): what forgetting a drive never forgets, as one of them.
+    pub fn settings_roots(&self, roots: Vec<PathBuf>) {
+        *self.named.write() = roots;
     }
 
     /// The drive `owner` names `volume` no longer kept, by its owner's
-    /// word (a drive's index forgotten): its root forgotten where it is
-    /// asked now ([`Harvest::forget_root`]: a run of it under way keeps
-    /// nothing), and what every index and the records keep for it, under
-    /// any key, let go of. Reads and writes files: on a worker.
+    /// word (a drive's index forgotten): first withdrawn from what it asks
+    /// and keeps, under one lock (a run beginning meanwhile reads it no
+    /// more); then its root forgotten where it was asked ([`Harvest::
+    /// forget_root`]: a run of it under way keeps nothing), and what every
+    /// index and the records keep for it, under any key, let go of; never
+    /// a root the settings name. Reads and writes files: on a worker.
     pub fn forget_asked(&self, owner: &str, volume: &str) {
-        let at: Vec<PathBuf> = self
-            .asked
-            .read()
-            .iter()
-            .filter(|(o, _)| &**o == owner)
-            .flat_map(|(_, roots)| roots)
-            .filter(|(_, id)| id == volume)
-            .map(|(path, _)| path.clone())
-            .collect();
+        let at: Vec<PathBuf> = {
+            let mut asked = self.asked.write();
+            let mut at = Vec::new();
+            for (_, roots) in asked.iter_mut().filter(|(o, _)| &**o == owner) {
+                roots.retain(|(path, id)| {
+                    let goes = id == volume;
+                    if goes {
+                        at.push(path.clone());
+                    }
+                    !goes
+                });
+            }
+            asked.retain(|(_, roots)| !roots.is_empty());
+            at
+        };
+        for kept in self
+            .kept
+            .write()
+            .iter_mut()
+            .filter(|kept| &*kept.owner == owner)
+        {
+            kept.ids.retain(|id| id != volume);
+        }
+        let named = self.named.read().clone();
         let slot = self.slot.lock().clone();
         if let Some(slot) = &slot {
-            for root in &at {
+            for root in at.iter().filter(|root| !named.contains(root)) {
                 self.forget_root(root, slot);
             }
         }
@@ -497,7 +548,7 @@ impl Harvest {
             indexer.forget_asked(owner, volume);
         }
         if let Some(slot) = &slot {
-            forget_records_of(slot, owner, volume);
+            forget_records_of(slot, owner, volume, &named);
         }
     }
 
@@ -726,7 +777,11 @@ impl Harvest {
         // there. Snapshot first: the scope stats every root, never under a
         // lock others take.
         let asked = self.asked.read().clone();
+        let keeps = self.kept.read().clone();
+        let named = self.named.read().clone();
         let mut scope = InScope::new(&run.scope.roots, asked);
+        scope.keeps = keeps;
+        scope.named = named;
         scope.sweeps = theirs.is_some();
         for indexer in &indexers {
             indexer.roots(&scope);
@@ -1063,6 +1118,12 @@ impl Harvest {
                         state,
                     },
                 );
+            }
+            // Forgotten while it was read (a drive's index, its owner's
+            // word): nothing of it is handed, so no index is made again.
+            if forgotten(run.slot, root) != forgets {
+                dropped = true;
+                break;
             }
             if !batch.is_empty() {
                 let mut kept = true;
@@ -1456,8 +1517,17 @@ pub struct InScope {
     /// The run's roots, and the drives others asked that are not below one
     /// of them (one below is read as that root's, never a root itself).
     roots: Vec<PathBuf>,
+    /// The run's roots alone: a drive asked below one is read as its.
+    read: Vec<PathBuf>,
     /// The drives others asked, by owner, each with its identity.
     asked: Vec<(Arc<str>, Vec<(PathBuf, String)>)>,
+    /// Each drive asked now, by owner and identity: where, and its key
+    /// there where it can be stat-ed.
+    asked_live: Vec<(Arc<str>, String, PathBuf, Option<String>)>,
+    /// What each owner keeps by its latest answer in this Skwir, and when.
+    keeps: Vec<Keeps>,
+    /// The roots the settings name.
+    named: Vec<PathBuf>,
     /// The keys ([`root_key`]) of the roots that can be stat-ed now
     /// (remotes are not stat-ed for it).
     live: std::collections::HashSet<String>,
@@ -1473,9 +1543,18 @@ impl InScope {
     /// others take.
     pub fn new(roots: &[PathBuf], asked: Vec<(Arc<str>, Vec<(PathBuf, String)>)>) -> InScope {
         let mut all: Vec<PathBuf> = roots.to_vec();
-        for (root, _) in asked.iter().flat_map(|(_, roots)| roots) {
-            if !roots.iter().any(|read| root.starts_with(read)) && !all.contains(root) {
-                all.push(root.clone());
+        let mut asked_live = Vec::new();
+        for (owner, drives) in &asked {
+            for (root, volume) in drives {
+                if !roots.iter().any(|read| root.starts_with(read)) && !all.contains(root) {
+                    all.push(root.clone());
+                }
+                asked_live.push((
+                    Arc::clone(owner),
+                    volume.clone(),
+                    root.clone(),
+                    key_unless_remote(root),
+                ));
             }
         }
         let live = all
@@ -1484,10 +1563,34 @@ impl InScope {
             .collect();
         InScope {
             roots: all,
+            read: roots.to_vec(),
             asked,
+            asked_live,
+            keeps: Vec::new(),
+            named: Vec::new(),
             live,
             sweeps: true,
         }
+    }
+
+    /// The same, `owner`'s latest answer in this Skwir saying, `at`, that
+    /// it keeps the drives `ids` (mounted or not).
+    #[must_use]
+    pub fn kept_by(mut self, owner: &str, at: SystemTime, ids: Vec<String>) -> InScope {
+        self.keeps.retain(|keeps| &*keeps.owner != owner);
+        self.keeps.push(Keeps {
+            owner: owner.into(),
+            at,
+            ids,
+        });
+        self
+    }
+
+    /// The same, the settings naming `roots`.
+    #[must_use]
+    pub fn named(mut self, roots: Vec<PathBuf>) -> InScope {
+        self.named = roots;
+        self
     }
 
     /// Whether what the indexes keep for roots no longer read may be let go
@@ -1501,6 +1604,11 @@ impl InScope {
     /// own.
     pub fn names(&self, path: &Path) -> bool {
         self.roots.iter().any(|root| root == path)
+    }
+
+    /// Whether the settings name `path` as a root.
+    pub fn in_settings(&self, path: &Path) -> bool {
+        self.named.iter().any(|root| root == path)
     }
 
     /// Whether `key` is the key of a root in scope that can be stat-ed now.
@@ -1525,24 +1633,58 @@ impl InScope {
     }
 
     /// Whether an index's folder (or a record) named `key`, which says
-    /// `kept` of its root, is to be removed. Never a root's in scope that
-    /// can be stat-ed now (its key, whatever it says), nor one that says
-    /// nothing (made by 0.9.0: each index says what of those it removes),
-    /// nor a drive's (`asked_by`): an owner names a drive only while it is
-    /// mounted and its answer can lag the mounts, so only its word lets go
-    /// of it ([`Harvest::forget_asked`]). Else removed where the root it
-    /// names is out of scope (no root of the run nor a drive asked: a
-    /// former root now below a root included, whose index is never opened
-    /// again), or in scope with a key that can be computed and is another
-    /// (another folder there now). A remote's path is never stat-ed: kept
-    /// in scope. Stats paths: on the harvest's thread.
-    pub fn lets_go(&self, key: &str, kept: Option<&KeptFor>) -> bool {
+    /// `kept` of its root and last `changed` then, is to be removed. Never
+    /// a root's in scope that can be stat-ed now (its key, whatever it
+    /// says), nor one that says nothing (made by 0.9.0: each index says
+    /// what of those it removes).
+    ///
+    /// A drive's (`asked_by`, its identity `volume`) goes on what its owner
+    /// says, never on what it does not (an owner asks a drive only while it
+    /// is mounted, and its answer can lag the mounts): where its owner's
+    /// latest answer in this Skwir, given after the folder last changed,
+    /// does not keep it (no answer here, as in `skwir index` before
+    /// skwird's: kept; an answer older than the folder, which another
+    /// Skwir may have made since: kept); where its owner asks it now under
+    /// another key it can be stat-ed by (an old copy, under an old device
+    /// number); where its owner asks it now below a root of the run (read
+    /// as that root's). One with no identity (written before it was kept)
+    /// goes by its owner's word alone ([`Harvest::forget_asked`]).
+    ///
+    /// Another goes where the root it names is out of scope (no root of
+    /// the run nor a drive asked: a former root now below a root included,
+    /// whose index is never opened again), or in scope with a key that can
+    /// be computed and is another (another folder there now). A remote's
+    /// path is never stat-ed: kept in scope. Stats paths: on the harvest's
+    /// thread.
+    pub fn lets_go(&self, key: &str, kept: Option<&KeptFor>, changed: Option<SystemTime>) -> bool {
         if self.live.contains(key) {
             return false;
         }
-        let Some(kept) = kept.filter(|kept| kept.asked_by.is_none()) else {
+        let Some(kept) = kept else {
             return false;
         };
+        if let Some(owner) = &kept.asked_by {
+            let Some(volume) = &kept.volume else {
+                return false;
+            };
+            let unkept = self.keeps.iter().any(|keeps| {
+                *keeps.owner == **owner
+                    && changed.is_some_and(|changed| keeps.at > changed)
+                    && !keeps.ids.contains(volume)
+            });
+            let asked_now = self
+                .asked_live
+                .iter()
+                .find(|(o, id, _, _)| **o == **owner && id == volume);
+            let elsewhere = asked_now.is_some_and(|(_, _, path, now)| {
+                now.as_ref().is_some_and(|now| now != key)
+                    || self
+                        .read
+                        .iter()
+                        .any(|read| path.starts_with(read) && path != read)
+            });
+            return unkept || elsewhere;
+        }
         !self.names(&kept.path) || key_unless_remote(&kept.path).is_some_and(|now| now != key)
     }
 }
@@ -2746,11 +2888,12 @@ impl Record {
 }
 
 /// Let go of the records of roots no longer read, under the user's lock
-/// (`scope.sweeps`): as an index's folder ([`InScope::lets_go`]), and one
-/// that says no root (a layout before, whose next run would read every
-/// file again anyway) or cannot be read, unless its key is a root's in
-/// scope; with the count of its forgets, and a count left without its
-/// record likewise.
+/// (`scope.sweeps`): as an index's folder ([`InScope::lets_go`], by when
+/// the record was last saved), and one that says no root (a layout
+/// before, whose next run would read every file again anyway), unless its
+/// key is a root's in scope; with the count of its forgets, and a count
+/// left without its record likewise. One that cannot be read (another
+/// layout, a newer Skwir's; a read that failed) is left as it is.
 fn forget_records_out_of(slot: &CacheSlot, scope: &InScope) {
     let folder = slot.folder("harvest");
     let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -2773,8 +2916,12 @@ fn forget_records_out_of(slot: &CacheSlot, scope: &InScope) {
             !record.exists()
         } else {
             match Record::root_of(&record) {
-                Ok(Some(kept)) => scope.lets_go(key, Some(&kept)),
-                Ok(None) | Err(()) => true,
+                Ok(Some(kept)) => {
+                    let saved = entry.metadata().and_then(|m| m.modified()).ok();
+                    scope.lets_go(key, Some(&kept), saved)
+                }
+                Ok(None) => true,
+                Err(()) => false,
             }
         };
         if goes {
@@ -2784,10 +2931,10 @@ fn forget_records_out_of(slot: &CacheSlot, scope: &InScope) {
 }
 
 /// Let go of the records of the drive `owner` names `volume`, under any
-/// key ([`Harvest::forget_asked`]); not the counts of their forgets, which
-/// a run of it under way, in this Skwir or another, asks before it keeps
-/// what it read.
-fn forget_records_of(slot: &CacheSlot, owner: &str, volume: &str) {
+/// key ([`Harvest::forget_asked`]), but one of a root the settings name
+/// (`named`); not the counts of their forgets, which a run of it under
+/// way, in this Skwir or another, asks before it keeps what it read.
+fn forget_records_of(slot: &CacheSlot, owner: &str, volume: &str, named: &[PathBuf]) {
     let folder = slot.folder("harvest");
     let Ok(entries) = std::fs::read_dir(&folder) else {
         return;
@@ -2795,8 +2942,9 @@ fn forget_records_of(slot: &CacheSlot, owner: &str, volume: &str) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         if let Some(key) = name.to_str().filter(|key| is_key(key))
-            && Record::root_of(&entry.path())
-                .is_ok_and(|kept| kept.is_some_and(|kept| kept.is_of(owner, volume)))
+            && Record::root_of(&entry.path()).is_ok_and(|kept| {
+                kept.is_some_and(|kept| kept.is_of(owner, volume) && !named.contains(&kept.path))
+            })
         {
             remove_record(&folder, key, false);
         }
@@ -4261,21 +4409,25 @@ mod tests {
     fn roots_asked_by_others_are_kept_by_owner_and_withdrawn_with_it() {
         let h = Harvest::gated(Arc::default());
         let drive = |path: &str| (PathBuf::from(path), format!("uuid-{path}"));
-        h.ask_roots("skwird", vec![drive("/media/STICK"), drive("/media/CARD")]);
-        h.ask_roots("other", vec![drive("/media/STICK")]);
+        h.ask_roots(
+            "skwird",
+            vec![drive("/media/STICK"), drive("/media/CARD")],
+            Vec::new(),
+        );
+        h.ask_roots("other", vec![drive("/media/STICK")], Vec::new());
         assert_eq!(
             h.asked_roots(),
             [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
         );
         // Asked again: in place of what it asked before.
-        h.ask_roots("skwird", vec![drive("/media/CARD")]);
+        h.ask_roots("skwird", vec![drive("/media/CARD")], Vec::new());
         assert_eq!(
             h.asked_roots(),
             [PathBuf::from("/media/STICK"), PathBuf::from("/media/CARD")]
         );
         h.unregister_owner("other");
         assert_eq!(h.asked_roots(), [PathBuf::from("/media/CARD")]);
-        h.ask_roots("skwird", Vec::new());
+        h.ask_roots("skwird", Vec::new(), Vec::new());
         assert!(h.asked_roots().is_empty());
     }
 
@@ -4598,6 +4750,7 @@ mod tests {
         h.ask_roots(
             "skwird",
             vec![(f.root.with_file_name("STICK"), "uuid-stick".into())],
+            vec!["uuid-stick".into()],
         );
         let scope = Scope {
             roots: vec![f.root.clone(), other.clone()],
@@ -4661,40 +4814,77 @@ mod tests {
         };
         let scope = InScope::new(std::slice::from_ref(&a), Vec::new());
         // A root's, whatever it says; one that says nothing.
-        assert!(!scope.lets_go(&key(&a), None));
-        assert!(!scope.lets_go(&key(&a), Some(&settings(&b))));
-        assert!(!scope.lets_go(other, None));
+        assert!(!scope.lets_go(&key(&a), None, None));
+        assert!(!scope.lets_go(&key(&a), Some(&settings(&b)), None));
+        assert!(!scope.lets_go(other, None, None));
         // Out of scope, stat-ed or not: let go of.
-        assert!(scope.lets_go(&key(&b), Some(&settings(&b))));
-        assert!(scope.lets_go(other, Some(&settings(&stick))));
+        assert!(scope.lets_go(&key(&b), Some(&settings(&b)), None));
+        assert!(scope.lets_go(other, Some(&settings(&stick)), None));
         // In scope: another folder in its place is let go of; one that
         // cannot be stat-ed, kept. A former root below a root is no root:
         // let go of.
-        assert!(scope.lets_go(other, Some(&settings(&a))));
-        assert!(scope.lets_go(&key(&below), Some(&settings(&below))));
+        assert!(scope.lets_go(other, Some(&settings(&a)), None));
+        assert!(scope.lets_go(&key(&below), Some(&settings(&below)), None));
         let unplugged = InScope::new(&[a.clone(), stick.join("Documents")], Vec::new());
-        assert!(!unplugged.lets_go(other, Some(&settings(&stick.join("Documents")))));
-        // A drive's, never by what its owner names or not: unplugged, asked
-        // or not; mounted under its key and asked no more (its owner's
-        // answer may lag the mounts); another folder where it was; another
-        // drive asked there.
-        assert!(!scope.lets_go(other, Some(&drive(&stick))));
+        assert!(!unplugged.lets_go(other, Some(&settings(&stick.join("Documents"))), None));
+        // A drive's goes on what its owner says, never on what it does not.
+        let now = SystemTime::now();
+        let before = now - Duration::from_secs(60);
+        // No answer here (skwird silent): kept, unplugged, asked or not, or
+        // mounted under its key and asked no more.
+        assert!(!scope.lets_go(other, Some(&drive(&stick)), Some(before)));
         assert!(
-            !InScope::new(std::slice::from_ref(&a), asked(&stick))
-                .lets_go(other, Some(&drive(&stick)))
+            !InScope::new(std::slice::from_ref(&a), asked(&stick)).lets_go(
+                other,
+                Some(&drive(&stick)),
+                Some(before)
+            )
         );
-        assert!(!scope.lets_go(&key(&b), Some(&drive(&b))));
-        assert!(!scope.lets_go(other, Some(&drive(&b))));
+        assert!(!scope.lets_go(&key(&b), Some(&drive(&b)), Some(before)));
+        // (i) Its owner's latest answer here, given after the folder last
+        // changed, keeps it no more: let go of; one given before (another
+        // Skwir may have kept and made it since), or one that keeps it,
+        // away or mounted: kept.
+        let unkept = InScope::new(std::slice::from_ref(&a), Vec::new()).kept_by(
+            "skwird",
+            now,
+            vec!["uuid-2".into()],
+        );
+        assert!(unkept.lets_go(other, Some(&drive(&stick)), Some(before)));
+        assert!(!unkept.lets_go(
+            other,
+            Some(&drive(&stick)),
+            Some(now + Duration::from_secs(60))
+        ));
+        assert!(!unkept.lets_go(other, Some(&drive(&stick)), None));
+        let still = InScope::new(std::slice::from_ref(&a), Vec::new()).kept_by(
+            "skwird",
+            now,
+            vec!["uuid-1".into()],
+        );
+        assert!(!still.lets_go(other, Some(&drive(&stick)), Some(before)));
+        assert!(!still.lets_go(&key(&b), Some(&drive(&b)), Some(before)));
+        // (ii) Asked now under another key it can be stat-ed by (an old copy,
+        // an old device number): let go of; under its own: kept.
         let there = InScope::new(std::slice::from_ref(&a), asked(&b));
-        assert!(!there.lets_go(other, Some(&drive(&b))));
+        assert!(there.lets_go(other, Some(&drive(&b)), Some(before)));
+        assert!(!there.lets_go(&key(&b), Some(&drive(&b)), Some(before)));
         assert_eq!(there.kept_for(&b), drive(&b));
         assert_eq!(there.kept_for(&a), settings(&a));
-        // A drive asked below a root is no root: the run reads it as the
-        // root's.
+        assert!(there.names(&b) && there.is_live(&key(&b)));
+        // (iii) Asked below a root of the run: no root, read as that root's;
+        // its own folder let go of.
         let inside = InScope::new(std::slice::from_ref(&a), asked(&below));
         assert!(!inside.names(&below));
         assert!(!inside.is_live(&key(&below)));
-        assert!(there.names(&b) && there.is_live(&key(&b)));
+        assert!(inside.lets_go(&key(&below), Some(&drive(&below)), Some(before)));
+        // One written with no identity: its owner's word alone.
+        let anonymous = KeptFor {
+            volume: None,
+            ..drive(&b)
+        };
+        assert!(!unkept.lets_go(&key(&b), Some(&anonymous), Some(before)));
+        assert!(!there.lets_go(other, Some(&anonymous), Some(before)));
     }
 
     /// The records of roots no longer read go as a run begins, by the rule
@@ -4713,7 +4903,11 @@ mod tests {
             std::fs::create_dir(root).unwrap();
             std::fs::write(root.join("note.txt"), "a note").unwrap();
         }
-        h.ask_roots("skwird", vec![(stick.clone(), "uuid-stick".into())]);
+        h.ask_roots(
+            "skwird",
+            vec![(stick.clone(), "uuid-stick".into())],
+            vec!["uuid-stick".into()],
+        );
         let go = |roots: Vec<PathBuf>| {
             let scope = Scope {
                 roots,
@@ -4753,7 +4947,7 @@ mod tests {
         // Old out of the settings; the drive unplugged, asked no more.
         let away = stick.with_file_name("away");
         std::fs::rename(&stick, &away).unwrap();
-        h.ask_roots("skwird", Vec::new());
+        h.ask_roots("skwird", Vec::new(), vec!["uuid-stick".into()]);
         go(vec![f.root.clone()]);
         assert!(!of_old.exists());
         assert!(!silent.exists() && !alone.exists());
@@ -4770,6 +4964,34 @@ mod tests {
         h.forget_asked("skwird", "uuid-stick");
         assert!(!of_stick.exists());
         assert!(of_root.is_file());
+    }
+
+    /// A drive forgotten by its owner that the settings also name as a
+    /// root keeps its record: the settings' root stays read; and a run
+    /// beginning after the forget reads it no more as the drive's.
+    #[test]
+    fn a_drive_forgotten_that_the_settings_name_keeps_its_record() {
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        h.settings_roots(vec![f.root.clone()]);
+        h.ask_roots(
+            "skwird",
+            vec![(f.root.clone(), "uuid-docs".into())],
+            vec!["uuid-docs".into()],
+        );
+        run(&f, &h, &Always);
+        let record = Record::file(&f.slot, &f.root).unwrap();
+        assert_eq!(
+            Record::root_of(&record).unwrap().unwrap().volume.as_deref(),
+            Some("uuid-docs")
+        );
+        h.forget_asked("skwird", "uuid-docs");
+        assert!(record.is_file());
+        assert!(h.asked_roots().is_empty());
+        // The next run says it is the settings'.
+        run(&f, &h, &Always);
+        assert_eq!(Record::root_of(&record).unwrap().unwrap().asked_by, None);
     }
 
     /// What an index's folder says of its root is read back as written,

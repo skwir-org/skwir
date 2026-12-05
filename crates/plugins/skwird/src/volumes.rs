@@ -654,7 +654,10 @@ impl Volumes {
                     .iter()
                     .filter_map(|kept| Some((kept.at.as_ref()?.to_path(), kept.id.clone())))
                     .collect();
-                app.harvest.ask_roots(ID, mounted);
+                // Every drive kept, mounted or not: what the indexes keep for
+                // one no longer kept goes.
+                let kept = answer.kept.iter().map(|kept| kept.id.clone()).collect();
+                app.harvest.ask_roots(ID, mounted, kept);
             }
             let changed = memory.said != answer;
             memory.said = answer;

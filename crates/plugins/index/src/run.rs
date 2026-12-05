@@ -90,6 +90,7 @@ impl Runner {
             let Some(app) = weak.upgrade() else {
                 return;
             };
+            app.harvest.settings_roots(settings_roots(&app));
             app.harvest.read_back(&roots(&app), &slot(&app));
             self.folders.source.changed();
             app.wake();
@@ -162,6 +163,7 @@ impl Runner {
         // The whole scope, even for one folder: what the indexes keep for
         // the others stays theirs (`Indexer::roots`).
         let scope = scope(app);
+        app.harvest.settings_roots(settings_roots(app));
         if let Some(only) = only {
             anyhow::ensure!(
                 scope.roots.iter().any(|root| root == only),
@@ -213,6 +215,7 @@ impl Runner {
     pub(crate) fn windowless(&self, app: &App) -> Summary {
         self.stop();
         skwir_core::harvest::lower_this_thread();
+        app.harvest.settings_roots(settings_roots(app));
         app.harvest.read_back(&roots(app), &slot(app));
         let away = skwir_platform::idle::Away::watch(AWAY);
         let source = away.as_ref().map(skwir_platform::idle::Away::source);
@@ -321,6 +324,7 @@ impl Pace for WindowlessPace {
 /// Read every root now, as `pace` allows: the run's summary.
 pub(crate) fn run_now(app: &App, pace: &dyn Pace, cancel: &CancelToken) -> Summary {
     let scope = scope(app);
+    app.harvest.settings_roots(settings_roots(app));
     let slot = slot(app);
     let summary = app.harvest.run(&Run {
         scope: &scope,
@@ -366,16 +370,21 @@ fn room_bytes(app: &App) -> u64 {
 /// the user said yes to (`Harvest::asked_roots`), each but one under a
 /// root already read.
 pub(crate) fn roots(app: &App) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = match app.settings.get::<Vec<String>>(ROOTS) {
-        Some(roots) if !roots.is_empty() => roots.into_iter().map(PathBuf::from).collect(),
-        _ => default_roots(),
-    };
+    let mut roots = settings_roots(app);
     for asked in app.harvest.asked_roots() {
         if !roots.iter().any(|root| asked.starts_with(root)) {
             roots.push(asked);
         }
     }
     roots
+}
+
+/// The roots the settings name: the setting's, else the user's folders.
+pub(crate) fn settings_roots(app: &App) -> Vec<PathBuf> {
+    match app.settings.get::<Vec<String>>(ROOTS) {
+        Some(roots) if !roots.is_empty() => roots.into_iter().map(PathBuf::from).collect(),
+        _ => default_roots(),
+    }
 }
 
 /// The user's own folders a person searches by what they hold: never the
