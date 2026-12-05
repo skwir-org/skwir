@@ -696,3 +696,56 @@ fn a_folder_its_maker_saw_is_held_to_what_is_below_it() {
     );
     assert!(deep.exists());
 }
+
+/// A plan whose settling said its items, a folder of which is left out
+/// as it applies: what it tells it did counts what applied, not what it
+/// was told it would do as it began.
+#[test]
+fn what_a_plan_tells_it_did_counts_what_applied() {
+    use skwir_core::op::{Change, ExecEvent};
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dest = tmp.path().join("dest");
+    std::fs::create_dir_all(&dest).unwrap();
+    let file = tmp.path().join("copied ‘one’.txt");
+    std::fs::write(&file, b"one").unwrap();
+    // A name taken there, both kept: its settling says the plan's items.
+    std::fs::write(dest.join("copied ‘one’.txt"), b"there").unwrap();
+    let folder = tmp.path().join("left folder");
+    let deep = deep_folder(&folder);
+    let mut plan = Plan::new(Words::as_written("copy one, delete one"));
+    plan.push(skwir_core::op::Copy {
+        entry: EntryRef::from_path(&file).unwrap(),
+        dest_dir: dest.clone(),
+        new_name: None,
+        preserve_attributes: true,
+    });
+    plan.push(skwir_core::op::Delete {
+        entry: EntryRef::from_path(&folder).unwrap(),
+    });
+    plan.on_conflict = Some(skwir_core::op::clash::Policy {
+        files: skwir_core::op::clash::FileChoice::KeepBoth,
+        folders: skwir_core::op::clash::FolderChoice::Merge,
+    });
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed");
+    let id = plan.id;
+    std::fs::write(deep.with_file_name("saved since.txt"), b"x").unwrap();
+    app.apply_whole(plan);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let items = loop {
+        match app.executor.events().recv_deadline(deadline).unwrap() {
+            ExecEvent::Finished { plan, items, .. } if plan == id => break items,
+            _ => {}
+        }
+    };
+    let items = items.expect("its items, settled");
+    assert_eq!(items.count, 1, "{items:?}");
+    assert!(matches!(items.first, Change::Copy { .. }), "{items:?}");
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        matches!(verdict, Verdict::Applied { applied: 1, .. }),
+        "{verdict:?}"
+    );
+    assert!(dest.join("copied ‘one’ (copy).txt").exists() && deep.exists());
+}

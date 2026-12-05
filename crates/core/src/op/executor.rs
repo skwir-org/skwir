@@ -5403,6 +5403,20 @@ impl Executor {
             .then(|| tally(plan, &came, first_applied.as_ref()))
             .flatten()
             .map(Box::new);
+        // What its items said counts a step left out as it applied: said
+        // again for what applied, as `Plan::leaving_out` has them said
+        // before a run, else a window would count what it was told began.
+        let items = match plan.items.as_deref() {
+            Some(items) if late > 0 => tally.as_deref().and_then(|tally| {
+                Some(super::Items {
+                    first: tally.done.first.clone()?,
+                    count: tally.done.count,
+                    placed: items.placed.clone(),
+                    steps: Vec::new(),
+                })
+            }),
+            items => items.cloned(),
+        };
         self.emit(ExecEvent::Finished {
             plan: plan.id,
             applied,
@@ -5410,9 +5424,7 @@ impl Executor {
             error: result.error.clone(),
             cancelled,
             undoable: result.undoable,
-            // What its items said of a step left out is let go of, as
-            // `Plan::leaving_out` lets it go.
-            items: plan.items.as_deref().filter(|_| late == 0).cloned(),
+            items,
             said,
             moved: meter.done.load(Ordering::Relaxed),
             ran: meter.ran(),
