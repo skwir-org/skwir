@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE,
+    ERROR_CALL_NOT_IMPLEMENTED, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
+    ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem as fs;
 use windows_sys::Win32::System::SystemServices::{
@@ -197,6 +198,70 @@ pub fn path_now(file: &File) -> Option<PathBuf> {
             return Some(crate::os_path::plain(PathBuf::from(path)));
         }
         buffer.resize(n + 1, 0);
+    }
+}
+
+/// What [`delete_held`] did.
+pub enum Held {
+    /// Deleted: its name is gone at once.
+    Deleted,
+    /// Not as asked: what is there stays.
+    Other,
+    /// The volume or the system refuses a deletion so (FAT, an older
+    /// Windows, Wine): nothing done, to be deleted by its path.
+    Refused,
+}
+
+/// Delete the entry at `path`, a link itself and never what it leads to,
+/// a folder only when empty, only where `holds` says of what is there,
+/// read through the handle that deletes it: nothing put under its name
+/// between the look and the deletion is deleted. Deleted as `remove_dir_all`
+/// deletes (`FileDispositionInfoEx`): its name gone at once, even while
+/// another program holds it open (POSIX semantics), its read-only mark no
+/// refusal, and no other name of the file touched.
+///
+/// # Errors
+/// Where it cannot be opened to be deleted (gone: `NotFound`), or the
+/// deletion fails otherwise (a folder not empty: `DirectoryNotEmpty`).
+pub fn delete_held(path: &Path, holds: impl FnOnce(&Info) -> bool) -> io::Result<Held> {
+    let file = OpenOptions::new()
+        .access_mode(fs::DELETE | fs::FILE_READ_ATTRIBUTES | fs::SYNCHRONIZE)
+        .share_mode(SHARE_ALL)
+        .custom_flags(fs::FILE_FLAG_BACKUP_SEMANTICS | fs::FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    if !holds(&info(&file)?) {
+        return Ok(Held::Other);
+    }
+    let disposition = fs::FILE_DISPOSITION_INFO_EX {
+        Flags: fs::FILE_DISPOSITION_FLAG_DELETE
+            | fs::FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
+            | fs::FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+    };
+    let size = u32::try_from(size_of::<fs::FILE_DISPOSITION_INFO_EX>()).expect("a record's size");
+    // SAFETY: `disposition` is the record FileDispositionInfoEx takes, of
+    // the size given, alive for the call; the handle is open.
+    let ok = unsafe {
+        fs::SetFileInformationByHandle(
+            file.as_raw_handle(),
+            fs::FileDispositionInfoEx,
+            (&raw const disposition).cast(),
+            size,
+        )
+    };
+    if ok != 0 {
+        return Ok(Held::Deleted);
+    }
+    let error = io::Error::last_os_error();
+    let refused = unsupported(&error)
+        || error.raw_os_error().is_some_and(|code| {
+            u32::try_from(code).is_ok_and(|code| {
+                matches!(code, ERROR_INVALID_FUNCTION | ERROR_CALL_NOT_IMPLEMENTED)
+            })
+        });
+    if refused {
+        Ok(Held::Refused)
+    } else {
+        Err(error)
     }
 }
 

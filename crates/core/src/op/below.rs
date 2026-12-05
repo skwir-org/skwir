@@ -535,7 +535,8 @@ impl Tree {
     /// Remove what the walk listed, deepest first, and then the folder
     /// itself, the entry `name` of `parent`: each entry not a folder only
     /// as it was listed (its file where numbers last, kind, size and time
-    /// modified, looked at once more just before), each folder only the
+    /// modified, looked at once more just before: on Windows through the
+    /// handle that deletes it, `sys::remove_listed`), each folder only the
     /// one listed, emptied first and then removed by a plain `rmdir`. What
     /// is not as it was listed stays (a file saved under a listed name),
     /// what was not listed too (a file saved since), and the folders that
@@ -586,11 +587,19 @@ impl Tree {
                 let Some(done) = stack.pop() else { break };
                 let Open { dir, item, .. } = done;
                 drop(dir);
+                // The folder listed, where file numbers last.
+                let id = item
+                    .and_then(|item| items.get(item))
+                    .map_or(root_folder, |item| {
+                        folders.get(item.folder as usize).copied()
+                    })
+                    .map(|folder| folder.id);
+                let listed = |now: &Own| !lasts || Some(now.id) == id;
                 let removed = match (stack.last(), item) {
                     (Some(holding), Some(item)) => {
-                        super::sys::remove_at(&holding.dir, &name_of(item), true)
+                        super::sys::remove_listed(&holding.dir, &name_of(item), true, listed)
                     }
-                    _ => super::sys::remove_at(parent, name, true),
+                    _ => super::sys::remove_listed(parent, name, true, listed),
                 };
                 if let Err(error) = removed {
                     fail(error);
@@ -605,17 +614,11 @@ impl Tree {
             let entry = name_of(at);
             if item.folder == NOT_FOLDER {
                 // Only as it was listed: under its name now, another file
-                // (saved since) or the same written since stays.
-                match own(&open.dir, &entry) {
-                    Some(now) if item.look != UNREAD && as_listed(lasts, &now) == item.look => {
-                        match super::sys::remove_at(&open.dir, &entry, false) {
-                            // Gone already.
-                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                            Err(error) => fail(error),
-                            Ok(()) => {}
-                        }
-                    }
-                    _ => {}
+                // (saved since) or the same written since stays; one gone
+                // already is none.
+                let listed = |now: &Own| item.look != UNREAD && as_listed(lasts, now) == item.look;
+                if let Err(error) = super::sys::remove_listed(&open.dir, &entry, false, listed) {
+                    fail(error);
                 }
                 continue;
             }
@@ -964,6 +967,36 @@ mod tests {
             .expect("not said removed");
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
         assert!(elsewhere.exists());
+    }
+
+    /// On Windows a file is looked at and deleted through a handle of its
+    /// own: one not as asked stays; a read-only one goes, its mark no
+    /// refusal. Wine may refuse a deletion so, which `sys::remove_listed`
+    /// then makes by the file's path: said, and passed.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_is_deleted_through_its_own_handle() {
+        use crate::fs::win::{Held, delete_held};
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("read-only ‘held’.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions).unwrap();
+        assert!(matches!(
+            delete_held(&file, |_| false).unwrap(),
+            Held::Other
+        ));
+        assert!(file.exists(), "not as asked: it stays");
+        match delete_held(&file, |info| info.size == 1).unwrap() {
+            Held::Deleted => {
+                eprintln!("deleted through its own handle");
+                assert!(!file.exists());
+            }
+            Held::Refused if crate::system::under_wine("a deletion through a handle") => {}
+            Held::Refused => panic!("Windows refused a deletion through its handle"),
+            Held::Other => panic!("as asked, yet not deleted"),
+        }
     }
 
     /// Asked to stop, a walk stops.

@@ -692,6 +692,63 @@ pub(super) fn remove_at(
     }
 }
 
+/// Remove the entry `name` of the folder `dir` holds open, a `folder` only
+/// when empty, only where `holds` says of what is there now (a stat of it,
+/// a link not followed): `Ok(false)`, nothing removed, where it does not,
+/// or where an entry not a folder is gone already. On Unix it is stat-ed,
+/// then removed through the folder's descriptor ([`remove_at`]): what is
+/// put under its name between the two (microseconds) is removed, a race
+/// accepted; a folder is removed as `rmdir` removes it, not looked at
+/// (only an empty one goes). On Windows it is looked at through a handle
+/// of its own, opened never through a link, that deletes it
+/// (`fs::win::delete_held`: POSIX semantics, a read-only mark no
+/// refusal); where the volume refuses that (FAT, Wine), looked at so and
+/// then removed by its path, as [`remove_at`] removes it.
+pub(super) fn remove_listed(
+    dir: &crate::fs::Dir,
+    name: &std::ffi::OsStr,
+    folder: bool,
+    holds: impl FnOnce(&crate::fs::stat::Own) -> bool,
+) -> io::Result<bool> {
+    let gone = |error: io::Error| {
+        if !folder && error.kind() == io::ErrorKind::NotFound {
+            Ok(false)
+        } else {
+            Err(error)
+        }
+    };
+    #[cfg(unix)]
+    {
+        if !folder && !crate::fs::stat::own(dir, name).is_some_and(|now| holds(&now)) {
+            return Ok(false);
+        }
+        remove_at(dir, name, folder).map_or_else(gone, |()| Ok(true))
+    }
+    #[cfg(windows)]
+    {
+        use crate::fs::win::{Held, delete_held};
+        let path = dir
+            .path_to(name)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let own = |info: &crate::fs::win::Info| crate::fs::stat::Own {
+            id: info.id,
+            kind: info.kind,
+            mode: None,
+            size: info.size,
+            names: info.links,
+            modified: info.modified,
+            changed: info.changed,
+            link: None,
+        };
+        match delete_held(&path, |info| holds(&own(info))) {
+            Ok(Held::Deleted) => Ok(true),
+            Ok(Held::Other) => Ok(false),
+            Ok(Held::Refused) => remove_at(dir, name, folder).map_or_else(gone, |()| Ok(true)),
+            Err(error) => gone(error),
+        }
+    }
+}
+
 /// Close `file`, a copy just written, and say what closing it said. A
 /// FUSE program sends there what it still held (sshfs its writes, rclone
 /// and kio-fuse the whole file) and tells there what the server refused,

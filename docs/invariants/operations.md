@@ -69,33 +69,41 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`ExecResult::left_out`, `Verdict::Applied`'s `left_out`; no
   `ExecEvent::Step` of it, as of none `hold` left out: a window takes a
   step told for one applied), no failure. The same, exactly what it
-  listed is removed, deepest first (`Tree::remove`): an entry only as it
-  was listed (stat-ed once more just before: its file, kind, size, time
-  modified), a folder only the one listed, by a plain `rmdir` through
-  the handle of the folder holding it (`sys::remove_at`; Windows unmarks
-  what is read-only, as `remove_dir_all` removes it), never
-  `remove_dir_all`: a file saved since stays, and the folders holding
-  it, said as a removal in part says it; a folder emptied and then not
-  found to be removed (moved or renamed meanwhile) is said so, never
-  deleted. A retry, or what goes on by itself (ADR-080, 9), compares
-  nothing, as `hold` does not: it removes what its walk lists, finishing
-  what its first run began. What its walk keeps grows with what the
-  folder holds: per entry its name's bytes and 16 bytes, per folder 24
-  more (about 3 MB for 100,000 entries, 300 MB for ten million, where
-  `remove_dir_all` holds the depth alone), at most 4 Gi entries and 4
-  GiB of names, more refused before anything is removed ("it holds too
-  many entries to be listed"); the walk as the plan is seen keeps only
-  the depth's handles and the folders it has still to walk. Both walks
-  cost a stat an entry, and are stopped by their token every folder and
-  every 4,096 entries: the apply's by the plan's Cancel (and held by its
-  Pause); the one as the plan is seen, before the proposal is offered,
-  by the app's end alone, as no one can dismiss a proposal not offered
-  yet (`App::propose`). Not stopped once it removes (what is removed
-  never comes back). A removal ahead in a remote's folder
-  (`transfer::remove_ahead`) never takes it; it is looked for ahead with
-  the others (`resolve_ahead`). Two fingerprints are compared, never a
-  time with the clock, and within the process that took them. A user's
-  own Delete removes as it always did (`remove_recursive`).
+  listed is removed, deepest first (`Tree::remove`,
+  `sys::remove_listed`): an entry only as it was listed (looked at once
+  more just before: its file, kind, size, time modified), a folder only
+  the one listed, by a plain `rmdir`, never `remove_dir_all`. On Unix
+  through the descriptor of the folder holding it (a file put under a
+  listed name between that last stat and its removal, microseconds, is
+  removed: a race accepted); on Windows through a handle of its own,
+  opened never through a link with delete access, looked at through it
+  and deleted through it as `remove_dir_all` deletes
+  (`fs::win::delete_held`, `FileDispositionInfoEx`: POSIX semantics, a
+  read-only mark no refusal, no other name of the file touched), and
+  where the volume or the system refuses that (FAT, Wine) by its path, a
+  read-only mark taken off first: a file saved since stays, and the
+  folders holding it, said as a removal in part says it; a folder
+  emptied and then not found to be removed (moved or renamed meanwhile)
+  is said so, never deleted. A retry, or what goes on by itself
+  (ADR-080, 9), compares nothing, as `hold` does not: it removes what
+  its walk lists, finishing what its first run began. What its walk
+  keeps grows with what the folder holds: per entry its name's bytes and
+  16 bytes, per folder 24 more (about 3 MB for 100,000 entries, 300 MB
+  for ten million, where `remove_dir_all` holds the depth alone), at
+  most 4 Gi entries and 4 GiB of names, more refused before anything is
+  removed ("it holds too many entries to be listed"); the walk as the
+  plan is seen keeps only the depth's handles and the folders it has
+  still to walk. Both walks cost a stat an entry, and are stopped by
+  their token every folder and every 4,096 entries: the apply's by the
+  plan's Cancel (and held by its Pause); the one as the plan is seen,
+  before the proposal is offered, by the app's end alone, as no one can
+  dismiss a proposal not offered yet (`App::propose`). Not stopped once
+  it removes (what is removed never comes back). A removal ahead in a
+  remote's folder (`transfer::remove_ahead`) never takes it; it is
+  looked for ahead with the others (`resolve_ahead`). Two fingerprints
+  are compared, never a time with the clock, and within the process that
+  took them. A user's own Delete removes as it always did
+  (`remove_recursive`).
 - **A step may carry a mark** (ADR-095, 3; `op::StepMark`, `op::Marked`,
   `Plan::push_marked`): how sure its maker is (0 to 1) and why, in words.
   Its review lets the user leave a marked step out ("Leave out the
