@@ -75,9 +75,10 @@ pub struct Harvested {
     /// The answers of the keys its indexers asked: `None` where the file
     /// says nothing of one (no text).
     pub fields: Vec<(&'static str, Option<Value>)>,
-    /// Where its text was read as a stream (`keys::TEXT`, then not among
-    /// `fields`): what each indexer's sink made of it, by the indexer's id
-    /// ([`TextSink::finish`]).
+    /// Where its text was read as a stream (`keys::TEXT`, then among
+    /// `fields` only where an indexer takes it whole: its first
+    /// `fields::TEXT_MAX`): what each indexer's sink made of it, by the
+    /// indexer's id ([`TextSink::finish`]).
     pub streamed: Vec<(&'static str, Arc<dyn Any + Send + Sync>)>,
 }
 
@@ -123,13 +124,14 @@ pub trait Indexer: Send + Sync {
     fn index(&self, root: &Path, batch: &[Harvested], cancel: &CancelToken) -> anyhow::Result<()>;
     /// Where it takes the text (`keys::TEXT`) of a file it wants piece by
     /// piece as it is read, rather than whole: a sink for one file, made
-    /// before it is read. A file is read so where every indexer that wants
-    /// its text takes it so and its reader hands it so
-    /// (`FieldProvider::stream_held`: a text file's bytes past their first
-    /// [`crate::preview::HEAD`], to their end, where the text field keeps
-    /// `fields::TEXT_MAX` of them); the indexer is then handed it with
-    /// what its sink made ([`Harvested::streamed`]). `None` (the default):
-    /// its text is handed whole, among [`Harvested::fields`].
+    /// before it is read. A file is read so where an indexer that wants its
+    /// text takes it so and its reader hands it so
+    /// (`FieldProvider::stream_held`: a text file's bytes, to their end,
+    /// where the text field keeps `fields::TEXT_MAX` of them); the indexer
+    /// is then handed it with what its sink made ([`Harvested::streamed`]).
+    /// `None` (the default): its text is handed whole, among
+    /// [`Harvested::fields`]: from the same read where another streams it,
+    /// its first `fields::TEXT_MAX`, as the field holds it.
     fn text_sink(&self) -> Option<Box<dyn TextSink>> {
         None
     }
@@ -1019,13 +1021,13 @@ impl Harvest {
                     State::TooLarge
                 } else {
                     bytes += found.size;
-                    let sinks = sinks_for(&indexers, &path, found.identity.1);
+                    let takers = takers(&indexers, &path, found.identity.1);
                     match read_one(
                         run.fields,
                         &path,
                         found.identity,
                         &keys,
-                        sinks,
+                        takers,
                         &pace,
                         run.cancel,
                     ) {
@@ -1629,28 +1631,37 @@ fn wait_for(
     }
 }
 
-/// The sinks of the indexers that want the text of the file at `path`
-/// (`size` bytes) piece by piece ([`Indexer::text_sink`]): none where one
-/// that wants it takes it whole, or none wants it.
-fn sinks_for(
-    indexers: &[Arc<dyn Indexer>],
-    path: &Path,
-    size: u64,
-) -> Vec<(&'static str, Box<dyn TextSink>)> {
-    let Some(name) = path.file_name() else {
-        return Vec::new();
+/// Who takes a file's text ([`takers`]).
+struct Takers {
+    /// The sinks of the indexers that take it piece by piece.
+    sinks: Vec<(&'static str, Box<dyn TextSink>)>,
+    /// Whether one takes it whole: where it is read as a stream, it is
+    /// handed the first [`crate::fields::TEXT_MAX`] of it, as the field
+    /// holds a text.
+    whole: bool,
+}
+
+/// Who takes the text of the file at `path` (`size` bytes): the sinks of
+/// the indexers that want it piece by piece ([`Indexer::text_sink`]), and
+/// whether one wants it whole.
+fn takers(indexers: &[Arc<dyn Indexer>], path: &Path, size: u64) -> Takers {
+    let mut takers = Takers {
+        sinks: Vec::new(),
+        whole: false,
     };
-    let mut sinks = Vec::new();
+    let Some(name) = path.file_name() else {
+        return takers;
+    };
     for indexer in indexers {
         if !indexer.keys().contains(&crate::entry::keys::TEXT) || !indexer.wants(name, size) {
             continue;
         }
         match indexer.text_sink() {
-            Some(sink) => sinks.push((indexer.id(), sink)),
-            None => return Vec::new(),
+            Some(sink) => takers.sinks.push((indexer.id(), sink)),
+            None => takers.whole = true,
         }
     }
-    sinks
+    takers
 }
 
 /// What [`read_one`] read of a file.
@@ -1663,25 +1674,28 @@ struct Read {
 }
 
 /// Read the facts `keys` of one file: once, what was held handed to every
-/// provider, its text (`keys::TEXT`) handed to `sinks` piece by piece where
-/// its reader reads it so, `pace` asked every [`BATCH_BYTES`] of it, as
-/// between two batches. `Ok(None)` where any answer is missing (a read
-/// that failed, a cancel): read again at the next run. `Err` with the
-/// pace's answer where it ended the run within the file.
+/// provider, its text (`keys::TEXT`) handed to the `takers`' sinks piece by
+/// piece where its reader reads it so, and its first `fields::TEXT_MAX` kept
+/// for those that take it whole, from the same read; `pace` asked every
+/// [`BATCH_BYTES`] of it, as between two batches. `Ok(None)` where any
+/// answer is missing (a read that failed, a cancel): read again at the next
+/// run. `Err` with the pace's answer where it ended the run within the file.
 fn read_one(
     fields: &Fields,
     path: &Path,
     identity: Identity,
     keys: &[&'static str],
-    mut sinks: Vec<(&'static str, Box<dyn TextSink>)>,
+    takers: Takers,
     pace: &dyn Fn() -> Result<(), Paused>,
     cancel: &CancelToken,
 ) -> Result<Option<Read>, Paused> {
     use crate::entry::keys::TEXT;
+    use crate::fields::TEXT_MAX;
     let Ok(held) = Held::open(path, crate::preview::WHOLE) else {
         return Ok(None);
     };
     let held = Arc::new(held);
+    let Takers { mut sinks, whole } = takers;
     if sinks.is_empty() || !keys.contains(&TEXT) {
         let answers = fields.answer_all_held(keys, &held, identity, cancel);
         let fields = keys
@@ -1696,12 +1710,18 @@ fn read_one(
     }
     // Why the pace ended the run within the file; the read stopped then.
     let mut ended = None;
+    // What an indexer that takes the text whole is handed: its first
+    // `TEXT_MAX`, cut at a character's boundary, as `fields::text_of` cuts.
+    let mut kept = String::new();
     let reading = cancel.child();
     let (answers, streamed) = {
         let mut since = 0u64;
         let mut text = |piece: &str| {
             for (_, sink) in &mut sinks {
                 sink.piece(piece);
+            }
+            if whole && kept.len() < TEXT_MAX {
+                kept.push_str(&piece[..piece.floor_char_boundary(TEXT_MAX - kept.len())]);
             }
             since += piece.len() as u64;
             if since >= BATCH_BYTES && ended.is_none() {
@@ -1726,12 +1746,17 @@ fn read_one(
     };
     for (key, answer) in keys.iter().zip(answers) {
         match answer {
-            // Its text, every piece handed: what each sink made of it.
+            // Its text, every piece handed: what each sink made of it, and
+            // its first `TEXT_MAX` for those that take it whole.
             Some(_) if streamed && *key == TEXT => {
                 read.streamed = std::mem::take(&mut sinks)
                     .into_iter()
                     .map(|(id, sink)| (id, sink.finish()))
                     .collect();
+                if whole {
+                    read.fields
+                        .push((key, crate::fields::text_of([std::mem::take(&mut kept)])));
+                }
             }
             // None (blank, what was handed let go of), or read whole.
             answer => read.fields.push((key, answer)),
@@ -3797,17 +3822,46 @@ mod tests {
             (Some("a summer note".into()), None, true)
         );
 
-        // Beside an index that takes its text whole, it is read whole.
+        // Beside an index that takes its text whole, it is read as a
+        // stream still, once: that index is handed its text as the field
+        // holds it.
         let kept = Arc::new(Index::default());
         let h = harvest(&kept);
         h.register("other", Arc::clone(&sinks) as Arc<dyn Indexer>);
         sinks.handed.lock().clear();
         assert!(run(&f, &h, &Always).whole);
+        let streamed = "a streamed text; ".repeat(3);
         assert_eq!(
             sinks.handed.lock()[&f.root.join("streamed.txt")],
-            (Some("on disk".into()), None, true)
+            (Some(streamed.clone()), Some((streamed.clone(), len)), true)
         );
-        assert_eq!(kept.texts.lock()[&f.root.join("streamed.txt")], "on disk");
+        assert_eq!(kept.texts.lock()[&f.root.join("streamed.txt")], streamed);
+    }
+
+    /// An index that takes its text whole, beside one that takes it piece
+    /// by piece, is handed the first `TEXT_MAX` of the stream, cut at a
+    /// character's boundary as the field cuts a text (TX-2).
+    #[test]
+    fn an_index_taking_text_whole_is_handed_what_the_field_holds_of_a_stream() {
+        let piece = "€".repeat(1 << 19);
+        let f = streaming(Streams {
+            piece: piece.clone(),
+            times: 3,
+            handed: Arc::default(),
+            tell: None,
+        });
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        let sinks = Arc::new(Sinks::default());
+        h.register("other", Arc::clone(&sinks) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        let whole = crate::fields::text_of([piece.repeat(3)]).unwrap();
+        let whole = whole.as_str().unwrap();
+        assert!(whole.len() <= crate::fields::TEXT_MAX && whole.len() > (2 << 20) - 3);
+        let path = f.root.join("streamed.txt");
+        assert_eq!(kept.texts.lock()[&path], whole);
+        let made = sinks.handed.lock()[&path].1.clone().unwrap();
+        assert_eq!(made.1, 3 * piece.len() as u64);
     }
 
     /// Ends the run once told to (a window took the harvest over).

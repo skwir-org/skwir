@@ -135,10 +135,10 @@ text field and its readers, the index and fulltext plugins; not yet
   its first NUL), handed piece by piece in whole characters to the sinks
   of the indexes that take it so (`Indexer::text_sink`: the index of
   contents makes its trigrams, length and parts as it comes), never
-  held whole; its hash from the same read. Where an index that wants
-  the file takes its text whole, it is read whole: past
-  `preview::WHOLE`, unread. A smaller text file is read whole, as the
-  field holds all of it.
+  held whole; its hash from the same read. An index that takes its text
+  whole is handed, from the same read, its first `fields::TEXT_MAX`, as
+  the field holds a text (TX-2). A smaller text file is read whole, as
+  the field holds all of it.
 - A document's text is core's field (`keys::TEXT`), answered by the
   plugin that previews the document, for its own types, with the
   preview's reader under the previews' quick bounds; a key's providers
