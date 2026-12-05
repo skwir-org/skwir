@@ -582,6 +582,9 @@ open_not_geo = not a map location
 # Why a link in a document or the terminal is not followed: it is neither a web page nor a mail address.
 open_not_web_or_mail = only web and mail links open from here
 
+# The desktop's opener (xdg-open, gio, a Mac's open) did not open a file or an address it was handed: what an error opening it says after the file. opener: its program's name; ending: how it ended (it ended with status 4).
+open_opener_failed = { $opener }: { $ending }
+
 # The desktop's default application could not be started for a file. path: the file; error: why.
 open_path_failed = open { $path }: { $error }
 

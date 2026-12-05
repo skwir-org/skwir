@@ -2,7 +2,7 @@
 //! here. GPUI enumerates devices at startup, and the loader then maps every
 //! installed ICD (about 40 MB of resident code on a typical Mesa install).
 //! The filter is skwir's alone: a program it starts gets the environment
-//! skwir was started with (`process::set_own_variable`). See ADR-002.
+//! skwir was started with (`process::set_own_variables`). See ADR-002.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -70,13 +70,14 @@ pub fn present_vendors(sys_class_drm: &Path) -> BTreeSet<String> {
     out
 }
 
-/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did. Call before
-/// any Vulkan initialization. Returns what it set, for the caller to log once
-/// logging exists: this runs before the subscriber is installed.
+/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did. Call once,
+/// before any Vulkan initialization. Returns what it set, for the caller to
+/// log once logging exists: this runs before the subscriber is installed.
 ///
 /// Setting an environment variable is unsafe in edition 2024 because other
-/// threads may be reading the environment; this runs first thing in `main`,
-/// before any thread exists, which is the one situation where it is sound.
+/// threads may be reading the environment: `main` calls this before any
+/// thread exists (before a launch is handed over, whose bus connection
+/// starts threads), the one situation where it is sound.
 #[allow(unsafe_code)]
 pub fn restrict_vulkan_drivers() -> Option<String> {
     if std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_some()
@@ -87,8 +88,13 @@ pub fn restrict_vulkan_drivers() -> Option<String> {
     }
     let vendors = present_vendors(Path::new("/sys/class/drm"));
     let value = drivers_to_disable(&vendors)?.join(",");
-    // SAFETY: called from `main` before any thread is spawned.
-    unsafe { skwir_platform::process::set_own_variable("VK_LOADER_DRIVERS_DISABLE", &value) };
+    // SAFETY: `main` calls this once, before any thread exists.
+    unsafe {
+        skwir_platform::process::set_own_variables(&[(
+            "VK_LOADER_DRIVERS_DISABLE",
+            std::ffi::OsStr::new(&value),
+        )]);
+    };
     Some(value)
 }
 

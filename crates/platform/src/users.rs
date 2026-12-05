@@ -70,6 +70,31 @@ pub fn me() -> Option<u64> {
     }
 }
 
+/// The login shell the system's list of users gives the user skwir runs
+/// as ([`me`]; `/etc/passwd`'s last field): what a terminal starts where
+/// `$SHELL` names none, as a login would. `None` where the file does not
+/// list the user (a directory's, LDAP's), names no shell, and on Windows.
+/// Reads a file: call it from a worker.
+pub fn login_shell() -> Option<String> {
+    let me = me()?;
+    shell_in(&std::fs::read_to_string("/etc/passwd").ok()?, me)
+}
+
+/// The shell `passwd`, the text of `/etc/passwd`, gives the user `id`: the
+/// last field of its first line, `None` where it is empty.
+pub(crate) fn shell_in(passwd: &str, id: u64) -> Option<String> {
+    passwd
+        .lines()
+        .find_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            let [_, _, line_id, _, _, _, shell] = fields[..] else {
+                return None;
+            };
+            (line_id.parse::<u64>().ok() == Some(id)).then(|| shell.to_owned())
+        })
+        .filter(|shell| !shell.is_empty())
+}
+
 /// The groups the user is in, the one new files take first: those a file
 /// of theirs can be given to. None on Windows.
 pub fn my_groups() -> Vec<u64> {
@@ -111,5 +136,16 @@ mod tests {
         assert_eq!(mode(0o041_777), "rwxrwxrwt (1777)");
         assert_eq!(mode(0o042_775), "rwxrwsr-x (2775)");
         assert_eq!(mode(0o104_644), "rwSr--r-- (4644)");
+    }
+
+    /// The login shell is the last field of the user's first whole line; a
+    /// line that names none names no shell.
+    #[test]
+    fn the_login_shell_is_the_users_first_lines() {
+        let passwd = "root:x:0:0:root:/root:/bin/bash\n# a note\nbad:line\nada:x:1000:100::/home/ada\nada:x:1000:100::/home/ada:/usr/bin/fish\nalias:x:1000:100::/:/bin/zsh\nnone:x:1001:100::/home/none:\n";
+        assert_eq!(shell_in(passwd, 0).as_deref(), Some("/bin/bash"));
+        assert_eq!(shell_in(passwd, 1000).as_deref(), Some("/usr/bin/fish"));
+        assert_eq!(shell_in(passwd, 1001), None);
+        assert_eq!(shell_in(passwd, 1002), None);
     }
 }

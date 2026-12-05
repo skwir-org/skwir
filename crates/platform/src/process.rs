@@ -32,7 +32,7 @@ use skwir_core::os_path::find_program;
 /// Finder lacks) starts at the path it was found at
 /// (`os_path::found_beyond_path`): what is found installed is what starts.
 /// It gets the environment skwir was started with: what skwir set for
-/// itself alone ([`set_own_variable`]) is left out.
+/// itself alone ([`set_own_variables`]) is left out.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let program = program.as_ref();
     let found = skwir_core::os_path::found_beyond_path(program);
@@ -47,41 +47,59 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 }
 
 /// The variables skwir set for itself alone, which no program it starts
-/// is given.
-static OWN: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
+/// is given: set once, before any thread exists, then only read.
+static OWN: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
 
-/// Set `name` to `value` for skwir alone: a program it starts gets the
-/// environment skwir was started with. ADR-002's driver filter is one: a
-/// game started from skwir's terminal, or opened with a file, would find
-/// its graphics drivers filtered as skwir's are (no software driver to
-/// fall back to, a card skwir did not see left without its driver).
-/// [`command`] leaves these out; what starts a program another way (the
-/// terminal panel's shell, which its crate starts) asks
-/// [`own_variables`].
+/// Set each of `variables`, a name and its value, for skwir alone: a
+/// program it starts gets the environment skwir was started with.
+/// ADR-002's driver filter is one: a game started from skwir's terminal,
+/// or opened with a file, would find its graphics drivers filtered as
+/// skwir's are (no software driver to fall back to, a card skwir did not
+/// see left without its driver). [`command`] leaves these out; what
+/// starts a program another way (the terminal panel's shell, which its
+/// crate starts) asks [`own_variables`].
+///
+/// # Panics
+///
+/// Where called a second time (what is left out is set once, before any
+/// program starts), or given a name no shell can unset (one of letters,
+/// digits and `_`, not first a digit, is).
 ///
 /// # Safety
 ///
 /// As `std::env::set_var`: no other thread may read or write the
-/// environment meanwhile. Call it first thing in `main`, before any thread
-/// exists.
+/// environment meanwhile. Call it once, at the start of `main`, before any
+/// thread exists.
 #[allow(
     unsafe_code,
     reason = "sets the process's environment, sound only before other threads exist, which the caller promises"
 )]
-pub unsafe fn set_own_variable(name: &'static str, value: impl AsRef<std::ffi::OsStr>) {
-    // SAFETY: the caller's promise, above.
-    unsafe { std::env::set_var(name, value) };
-    OWN.write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(name);
+pub unsafe fn set_own_variables(variables: &[(&'static str, &std::ffi::OsStr)]) {
+    let names: Vec<&'static str> = variables.iter().map(|(name, _)| *name).collect();
+    assert!(
+        names.iter().all(|name| is_variable_name(name)),
+        "not a variable's name: {names:?}"
+    );
+    assert!(OWN.set(names).is_ok(), "skwir's own variables are set once");
+    for (name, value) in variables {
+        // SAFETY: the caller's promise, above.
+        unsafe { std::env::set_var(name, value) };
+    }
 }
 
-/// What skwir set for itself alone ([`set_own_variable`]): none unless
+/// Whether `name` is a variable's name as POSIX's shells read one:
+/// letters, digits and `_`, not first a digit.
+fn is_variable_name(name: &str) -> bool {
+    name.bytes()
+        .next()
+        .is_some_and(|first| !first.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// What skwir set for itself alone ([`set_own_variables`]): none unless
 /// it did.
-pub fn own_variables() -> Vec<&'static str> {
-    OWN.read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
+pub fn own_variables() -> &'static [&'static str] {
+    OWN.get().map_or(&[], Vec::as_slice)
 }
 
 /// Keep skwir's own standard handles (input, output, error) from what
@@ -400,8 +418,9 @@ pub fn required(program: &str) -> anyhow::Result<PathBuf> {
 }
 
 /// That `program` is not installed, said: one something needs, or one a
-/// start found nowhere ([`spawn`]).
-fn not_installed_said(program: &str) -> skwir_core::words::Words {
+/// start found nowhere ([`spawn`]), or one a start through another looks
+/// for first (the terminal panel's shell).
+pub fn not_installed_said(program: &str) -> skwir_core::words::Words {
     skwir_core::words!(
         process_not_installed = "{ $program } is not installed",
         program = program,
@@ -2578,8 +2597,12 @@ mod tests {
     )]
     fn a_program_gets_the_environment_skwir_was_started_with() {
         // SAFETY: see the allowance: nothing else reads the environment.
-        unsafe { set_own_variable("SKWIR_TEST_OWN", "skwir's alone") };
+        unsafe {
+            set_own_variables(&[("SKWIR_TEST_OWN", std::ffi::OsStr::new("skwir's alone"))]);
+        };
         assert_eq!(own_variables(), ["SKWIR_TEST_OWN"]);
+        assert!(is_variable_name("_A1") && is_variable_name("VK_LOADER_DRIVERS_DISABLE"));
+        assert!(!is_variable_name("") && !is_variable_name("1A") && !is_variable_name("A=B"));
         let out = command("sh")
             .args(["-c", "echo \"${SKWIR_TEST_OWN-unset} ${PATH:+kept}\""])
             .output()

@@ -228,32 +228,74 @@ fn term_size(size: WindowSize) -> TermSize {
     TermSize::new(usize::from(size.num_cols), usize::from(size.num_lines))
 }
 
-/// What starts the shell: `set`, the setting's, else the crate's own
-/// choice (the user's shell). It gets the environment skwir was started
-/// with, as every program skwir starts does (`process::command`): what
-/// skwir set for itself alone (`process::own_variables`: ADR-002's driver
-/// filter, on Linux alone) is left out. The crate starts the shell itself
-/// and only adds variables, so `env -u` starts it without them: `known`,
-/// the setting's or `$SHELL`, else `sh`.
+/// The shell a terminal starts, as named, and the file it is: `set`, the
+/// setting's, else `$SHELL` (empty, it names none), else the user's login
+/// shell (`users::login_shell`), else `/bin/sh`. Looked for as a start
+/// looks for it: a name on `PATH`, a path with a `/` from `dir`, the folder
+/// it starts in. One that is not there is said so, as a start refused
+/// would be (`NotFound`, `process::not_installed_said`): started through
+/// `/bin/sh` ([`shell_command`]), it would end at once, saying nothing.
 #[cfg(unix)]
-fn shell_command(set: Option<&str>, known: Option<&str>) -> Option<tty::Shell> {
+fn shell_of(set: Option<&str>, dir: &Path) -> std::io::Result<(String, PathBuf)> {
+    let program = set
+        .map(str::to_owned)
+        .or_else(|| {
+            std::env::var("SHELL")
+                .ok()
+                .filter(|shell| !shell.is_empty())
+        })
+        .or_else(skwir_platform::users::login_shell)
+        .unwrap_or_else(|| "/bin/sh".to_owned());
+    let named = Path::new(&program);
+    let at = if named.is_relative() && named.components().count() > 1 {
+        dir.join(named)
+    } else {
+        named.to_path_buf()
+    };
+    match skwir_core::os_path::find_program(&at) {
+        Some(found) => Ok((program, found)),
+        None => Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            skwir_platform::process::not_installed_said(&program),
+        )),
+    }
+}
+
+/// What starts `program`, the shell, found at `found` ([`shell_of`]). It
+/// gets the environment skwir was started with, as every program skwir
+/// starts does (`process::command`): what skwir set for itself alone
+/// (`process::own_variables`: ADR-002's driver filter, on Linux alone) is
+/// left out. The crate starts the shell itself and only adds variables,
+/// so `/bin/sh` unsets them, then becomes the shell (`exec`): no name is
+/// read as anything but a name, whatever it holds. A Mac given no shell
+/// keeps the crate's own start, a login's, of the same shell.
+#[cfg(unix)]
+fn shell_command(set: Option<&str>, program: &str, found: &Path) -> Option<tty::Shell> {
     let own = skwir_platform::process::own_variables();
     if own.is_empty() {
-        return set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()));
+        return if cfg!(target_os = "macos") {
+            set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()))
+        } else {
+            Some(tty::Shell::new(program.to_owned(), Vec::new()))
+        };
     }
-    let mut args = Vec::with_capacity(own.len() * 2 + 1);
-    for name in own {
-        args.extend(["-u".to_owned(), name.to_owned()]);
-    }
-    args.push(known.unwrap_or("/bin/sh").to_owned());
-    Some(tty::Shell::new("env".to_owned(), args))
+    // `$0`, the shell's path, is what runs; the rest, the names unset. A
+    // path that is no text (a folder of `PATH`'s) is the name, which `sh`
+    // looks for as `find_program` did.
+    let mut args = vec![
+        "-c".to_owned(),
+        "unset -v \"$@\"; exec \"$0\"".to_owned(),
+        found.to_str().unwrap_or(program).to_owned(),
+    ];
+    args.extend(own.iter().map(|name| (*name).to_owned()));
+    Some(tty::Shell::new("/bin/sh".to_owned(), args))
 }
 
 /// What starts the shell: `set`, the setting's, else the crate's own
 /// choice. Skwir sets no variable for itself here (ADR-002's filter reads
 /// Linux's sysfs), so none is left out.
 #[cfg(not(unix))]
-fn shell_command(set: Option<&str>, _known: Option<&str>) -> Option<tty::Shell> {
+fn shell_command(set: Option<&str>) -> Option<tty::Shell> {
     set.map(|program| tty::Shell::new(program.to_owned(), Vec::new()))
 }
 
@@ -291,13 +333,24 @@ pub(crate) fn open(
         ("COLORTERM".to_owned(), "truecolor".to_owned()),
         ("TERM_PROGRAM".to_owned(), "skwir".to_owned()),
     ]);
-    let program = options
-        .program
-        .clone()
-        .or_else(|| std::env::var("SHELL").ok());
+    // What starts, and so how it quotes, is the shell found.
+    #[cfg(unix)]
+    let (program, command) = {
+        let (program, found) = shell_of(options.program.as_deref(), &spawn.dir)?;
+        let command = shell_command(options.program.as_deref(), &program, &found);
+        (Some(program), command)
+    };
+    #[cfg(not(unix))]
+    let (program, command) = (
+        options
+            .program
+            .clone()
+            .or_else(|| std::env::var("SHELL").ok()),
+        shell_command(options.program.as_deref()),
+    );
     let pty = tty::new(
         &tty::Options {
-            shell: shell_command(options.program.as_deref(), program.as_deref()),
+            shell: command,
             working_directory: Some(spawn.dir.clone()),
             drain_on_exit: true,
             env,

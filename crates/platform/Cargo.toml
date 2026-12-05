@@ -19,7 +19,6 @@ tracing.workspace = true
 # workbooks; the version and inflater already in the tree.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
-open.workspace = true
 md5.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "qoi", "tga", "pnm", "exr", "dds"] }
 # A picture's size in pixels from its header, no picture decoded (ADR-131).
@@ -102,6 +101,9 @@ oo7 = { version = "0.6", default-features = false, features = ["async-std", "nat
 # (ADR-115), what Windows says of a drive's removal (ADR-149, `devices`),
 # the session's last input (`idle`).
 [target.'cfg(windows)'.dependencies]
+# The shell's opener (`open`): elsewhere skwir starts the desktop's own
+# through `process::command`, which leaves out what skwir set for itself.
+open.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_NetworkManagement_WNet", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # The shell's thumbnails (ADR-041): its COM interfaces, through the
 # version of `windows` gpui already links.

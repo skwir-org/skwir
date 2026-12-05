@@ -44,7 +44,7 @@ pub fn open_address(uri: &str) -> anyhow::Result<()> {
             note = "Why a link in a document or the terminal is not followed: it is neither a web page nor a mail address."
         )
     );
-    open::that_detached(uri).map_err(Into::into)
+    opener::open(OsStr::new(uri))
 }
 
 /// Show a place in the desktop's maps application: a `geo:` URI (RFC 5870)
@@ -57,20 +57,216 @@ pub fn open_geo_uri(uri: &str) -> anyhow::Result<()> {
             note = "Why a position is not shown in the desktop's maps application: it is no geo: address."
         )
     );
-    open::that_detached(uri).map_err(Into::into)
+    opener::open(OsStr::new(uri))
 }
 
 /// Open `path` with the system default application, detached.
 pub fn open_path(path: &Path) -> anyhow::Result<()> {
-    open::that_detached(path).map_err(|e| {
+    opener::open(path.as_os_str()).map_err(|error| {
         words!(
             open_path_failed = "open { $path }: { $error }",
             path = path.display().to_string(),
-            error = anyhow::Error::from(e),
+            error = error,
             note = "The desktop's default application could not be started for a file. path: the file; error: why."
         )
         .into()
     })
+}
+
+/// The desktop's opener, which hands a file or an address to the
+/// application the user chose for its type. It is started as every program
+/// is ([`crate::process::command`]): what Skwir set for itself alone
+/// (ADR-002's driver filter) is not the application's. The `open` crate
+/// starts its programs itself, with all of Skwir's environment, and is
+/// refused elsewhere (`clippy.toml`).
+#[cfg(not(windows))]
+mod opener {
+    use std::ffi::{OsStr, OsString};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use skwir_core::words;
+
+    /// A program the opener may be, tried in order.
+    pub(super) struct Opener<'a> {
+        pub(super) program: &'a str,
+        /// What comes before what it opens (`gio`'s `open`).
+        pub(super) args: &'a [&'a str],
+        /// Whether it reads `--` as the end of its options. Where it does
+        /// not, what starts with `-` is given as `./-…`, so it is never
+        /// taken for an option.
+        pub(super) separator: bool,
+    }
+
+    /// The desktop's `xdg-open`; where it is not installed or fails at
+    /// once, `GLib`'s `gio open`, then KDE's `kde-open` (Plasma 6's, 5's,
+    /// older): the `open` crate's order, less GNOME 2's `gnome-open`.
+    #[cfg(not(target_os = "macos"))]
+    const OPENERS: [Opener<'static>; 5] = [
+        Opener {
+            program: "xdg-open",
+            args: &[],
+            separator: false,
+        },
+        Opener {
+            program: "gio",
+            args: &["open"],
+            separator: false,
+        },
+        Opener {
+            program: "kde-open6",
+            args: &[],
+            separator: true,
+        },
+        Opener {
+            program: "kde-open5",
+            args: &[],
+            separator: true,
+        },
+        Opener {
+            program: "kde-open",
+            args: &[],
+            separator: true,
+        },
+    ];
+
+    /// How long an opener is watched for a failure (the `open` crate's
+    /// time): one fails within milliseconds (a type nothing opens), and one
+    /// still running then has handed the file over, or runs the
+    /// application itself (`xdg-open` outside a desktop it knows), which is
+    /// left to run.
+    #[cfg(not(target_os = "macos"))]
+    const FAILS_WITHIN: Duration = Duration::from_millis(250);
+
+    /// A Mac's `open`, which hands the file to Launch Services and returns.
+    /// Compiled, never run (ADR-035).
+    #[cfg(target_os = "macos")]
+    const OPENERS: [Opener<'static>; 1] = [Opener {
+        program: "/usr/bin/open",
+        args: &[],
+        separator: true,
+    }];
+
+    /// How long `open` is waited for: it returns once Launch Services took
+    /// the file, at once where nothing opens it (as `open -a`, `imp::watched`).
+    #[cfg(target_os = "macos")]
+    const FAILS_WITHIN: Duration = Duration::from_secs(30);
+
+    /// Hand `target`, a path or an address, to the desktop's opener. It
+    /// starts a program and waits for it a moment: call it on a worker.
+    pub(super) fn open(target: &OsStr) -> anyhow::Result<()> {
+        open_with(&OPENERS, target, FAILS_WITHIN)
+    }
+
+    /// Hand `target` to the first of `openers` (never none) that takes it:
+    /// one that is not installed, or ends unsuccessfully `within` its
+    /// start, gives way to the next; one that succeeded, or still runs
+    /// then, took it. Where none did, why the first that ran failed, else
+    /// why the first could not start (`xdg-open is not installed`). One
+    /// that ends unsuccessfully later has nobody to tell but the log.
+    pub(super) fn open_with(
+        openers: &[Opener<'_>],
+        target: &OsStr,
+        within: Duration,
+    ) -> anyhow::Result<()> {
+        let mut failed: Option<anyhow::Error> = None;
+        let mut unstarted: Option<std::io::Error> = None;
+        for opener in openers {
+            let mut command = crate::process::command(opener.program);
+            command.args(opener.args);
+            if opener.separator {
+                command.arg("--").arg(target);
+            } else {
+                command.arg(option_safe(target));
+            }
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let (ended, end) = mpsc::sync_channel(1);
+            let program = opener.program.to_owned();
+            let started = crate::process::spawn_watched(&mut command, move |status| {
+                // Ended after it was left to run: nobody waits to be told.
+                if let Err(mpsc::TrySendError::Disconnected(status)) = ended.try_send(status)
+                    && let Some(why) = status.ok().and_then(crate::process::ended_in_background)
+                {
+                    tracing::debug!(%program, why = %why.english(), "the opener ended");
+                }
+            });
+            if let Err(error) = started {
+                if unstarted.is_none() {
+                    unstarted = Some(error);
+                }
+                continue;
+            }
+            match end.recv_timeout(within) {
+                Ok(Ok(status)) if status.success() => return Ok(()),
+                Ok(Ok(status)) => {
+                    if failed.is_none() {
+                        failed = Some(failure(opener.program, status));
+                    }
+                }
+                // It started: its end unread is no failure to try another
+                // after, which could open the file twice.
+                Ok(Err(error)) => return Err(error.into()),
+                Err(_) => return Ok(()),
+            }
+        }
+        match (failed, unstarted) {
+            (Some(failed), _) => Err(failed),
+            (None, Some(unstarted)) => Err(unstarted.into()),
+            (None, None) => Ok(()),
+        }
+    }
+
+    /// Why the opener `program` did not open what it was handed: how it
+    /// ended.
+    fn failure(program: &str, status: std::process::ExitStatus) -> anyhow::Error {
+        words!(
+            open_opener_failed = "{ $opener }: { $ending }",
+            opener = program,
+            ending = crate::process::ended_said(status, ""),
+            note = "The desktop's opener (xdg-open, gio, a Mac's open) did not open a file or an address it was handed: what an error opening it says after the file. opener: its program's name; ending: how it ended (it ended with status 4)."
+        )
+        .into()
+    }
+
+    /// `target` as an opener without `--` reads it whole: one starting with
+    /// `-` is given as `./-…`, a path from the folder Skwir runs in, as it
+    /// was.
+    pub(super) fn option_safe(target: &OsStr) -> OsString {
+        if target.as_encoded_bytes().first() == Some(&b'-') {
+            let mut safe = OsString::from("./");
+            safe.push(target);
+            safe
+        } else {
+            target.to_owned()
+        }
+    }
+}
+
+/// Windows: the `open` crate's opener, which starts the shell's
+/// (`PowerShell`'s `Start-Process`, `winebrowser` under Wine) without a
+/// console window. It starts it with all of Skwir's environment, which
+/// holds nothing Skwir set for itself there: ADR-002's driver filter is
+/// Linux's.
+#[cfg(windows)]
+mod opener {
+    use std::ffi::OsStr;
+
+    /// Hand `target`, a path or an address, to the shell's opener.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Windows' opener: Skwir sets no variable for itself there, and the crate starts PowerShell without a console"
+    )]
+    pub(super) fn open(target: &OsStr) -> anyhow::Result<()> {
+        debug_assert!(
+            crate::process::own_variables().is_empty(),
+            "the open crate would hand what Skwir set for itself alone to the application"
+        );
+        open::that_detached(target).map_err(Into::into)
+    }
 }
 
 /// Open `files` with the application `app`, a package (ADR-158: files
@@ -1368,5 +1564,112 @@ mod tests {
         for refused in ["mailto:", "mailto:a b@c", "mailto:a@b\n-x", "mail:a@b", ""] {
             assert!(!is_mail_uri(refused), "{refused}");
         }
+    }
+
+    /// The desktop's opener starts as every program does, without what
+    /// Skwir set for itself alone (ADR-002's driver filter), and is handed
+    /// what it opens whole: after `--` where it reads one, else from the
+    /// folder Skwir runs in where it starts with `-`. One not installed,
+    /// or failing at once, gives way to the next; where none opened it,
+    /// the first that failed is said by its name, else the first that was
+    /// not there; one still running took it. Scripts stand in for them.
+    #[cfg(unix)]
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "nextest runs each test in a process of its own, and this one sets its variable before it starts a program"
+    )]
+    fn the_opener_starts_as_every_program_and_gives_way_to_the_next() {
+        use super::opener::{Opener, open_with};
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+        // SAFETY: see the allowance: nothing else reads the environment.
+        unsafe {
+            crate::process::set_own_variables(&[(
+                "SKWIR_TEST_OWN",
+                std::ffi::OsStr::new("skwir's alone"),
+            )]);
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let said = tmp.path().join("said");
+        let script = |name: &str, body: &str| -> String {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let telling = script(
+            "telling",
+            "printf '%s|%s\\n' \"$*\" \"${SKWIR_TEST_OWN-unset}\" >> \"$(dirname \"$0\")/said\"",
+        );
+        let failing = script("failing", "exit 4");
+        let also_failing = script("also failing", "exit 3");
+        let running = script("running", "exec sleep 5");
+        let opener = |program: &str, separator: bool| Opener {
+            program: program.to_owned().leak(),
+            args: &[],
+            separator,
+        };
+        let missing = "skwir-no-such-opener";
+        let long = Duration::from_secs(10);
+        let told = |line: &str| {
+            let deadline = Instant::now() + long;
+            loop {
+                let lines = std::fs::read_to_string(&said).unwrap_or_default();
+                if lines.lines().any(|told| told == line) {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "{line:?} not told: {lines:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+
+        let target = std::ffi::OsStr::new("-it's a file");
+        open_with(
+            &[opener(missing, false), opener(&telling, false)],
+            target,
+            long,
+        )
+        .unwrap();
+        told("./-it's a file|unset");
+        open_with(
+            &[opener(&failing, false), opener(&telling, true)],
+            target,
+            long,
+        )
+        .unwrap();
+        told("-- -it's a file|unset");
+
+        let error = open_with(
+            &[opener(&failing, false), opener(&also_failing, false)],
+            target,
+            long,
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(error, format!("{failing}: it ended with status 4"));
+        let error = open_with(
+            &[opener(missing, false), opener(missing, true)],
+            target,
+            long,
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(error, format!("{missing} is not installed"));
+
+        let begun = Instant::now();
+        open_with(
+            &[opener(&running, false), opener(&telling, false)],
+            std::ffi::OsStr::new("/a file"),
+            Duration::from_millis(100),
+        )
+        .unwrap();
+        assert!(begun.elapsed() < Duration::from_secs(4), "left to run");
+        assert!(
+            !std::fs::read_to_string(&said)
+                .unwrap_or_default()
+                .contains("/a file"),
+            "taken by the first"
+        );
     }
 }

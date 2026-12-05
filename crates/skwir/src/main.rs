@@ -73,6 +73,11 @@ fn main() -> anyhow::Result<()> {
     // What skwir starts inherits none of its standard handles (ADR-074,
     // amended): before any program is started.
     skwir_platform::process::keep_own_handles();
+    // Before any GPU work, and before any thread exists (a launch handed
+    // over below connects to the session's bus, which starts threads): keep
+    // the Vulkan loader from mapping drivers for hardware that is not here
+    // (ADR-002). Logged once logging is set up.
+    let restricted = gpu::restrict_vulkan_drivers();
     // `skwir mcp` and `skwir cmd` (ADR-043), before anything logs: their
     // standard output is the protocol, or the JSON a script reads.
     let program = std::env::args_os().next().unwrap_or_default();
@@ -105,7 +110,7 @@ fn main() -> anyhow::Result<()> {
                 std::process::exit(1);
             }
         }
-        return view(started, viewing);
+        return view(started, viewing, restricted.as_deref());
     }
     if let Some(code) = skwir::cli::run(&args) {
         std::process::exit(code);
@@ -166,9 +171,6 @@ fn main() -> anyhow::Result<()> {
     if windowless.is_none() && skwir_platform::handover::hand_over(&opening) {
         return Ok(());
     }
-    // Before any GPU work: keep the Vulkan loader from mapping drivers for
-    // hardware that is not here (ADR-002).
-    let restricted = gpu::restrict_vulkan_drivers();
     log();
     if let Some(disabled) = restricted {
         tracing::debug!(%disabled, "restricting Vulkan drivers");
@@ -263,10 +265,14 @@ fn log() {
 /// took the files over: no handover either way, the plugins that serve a
 /// viewer alone, none from outside, and not what the file manager starts
 /// (the login shell's variables, the collation's table for typing names).
-/// Ends once its window closes.
-fn view(started: Instant, viewing: skwir_ui::viewer::Viewing) -> anyhow::Result<()> {
+/// Ends once its window closes. `restricted`: the Vulkan drivers `main`
+/// kept from loading (ADR-002), to log.
+fn view(
+    started: Instant,
+    viewing: skwir_ui::viewer::Viewing,
+    restricted: Option<&str>,
+) -> anyhow::Result<()> {
     skwir_platform::handover::keep_apart();
-    let restricted = gpu::restrict_vulkan_drivers();
     log();
     if let Some(disabled) = restricted {
         tracing::debug!(%disabled, "restricting Vulkan drivers");

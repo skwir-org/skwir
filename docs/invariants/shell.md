@@ -2797,11 +2797,21 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
 - The session's threads parse, build screens (at most one per 8 ms) and
   wake the app; the UI thread only compares a revision. The shell starts
   on a worker.
+- The shell is the setting's, else `$SHELL` (an empty one names none),
+  else the login shell the user's line of `/etc/passwd` names, else
+  `/bin/sh`; what starts is that shell, and how it quotes a dropped path
+  is its own (`session::shell_of`; a Mac given none starts it as a login
+  does, the crate's own start). It is looked for before it starts, and
+  one that is not there is said so ("zsh is not installed"): the
+  terminal never opens to close at once, saying nothing.
 - The shell gets the environment Skwir was started with, as every
   program Skwir starts does: what Skwir set for itself alone
   (`process::own_variables`, ADR-002's driver filter) is left out.
-  `alacritty_terminal` starts the shell and only adds variables, so the
-  shell starts through `env -u` (`session::shell_command`).
+  `alacritty_terminal` starts the shell and only adds variables, so
+  where Skwir set one, `/bin/sh` starts first, unsets them and becomes
+  the shell found (`exec "$0"`, the path an argument of its own, which
+  `env` would read as a variable where it holds a `=`)
+  (`session::shell_command`). Elsewhere the shell starts alone.
 - A shell in a folder of a volume about to be let go of goes home, its
   prompt shown, following the pane or not (`Input::Leave`, ADR-149
   amended): its folder would keep the volume busy. Typed as the

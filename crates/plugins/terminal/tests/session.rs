@@ -55,20 +55,7 @@ impl Shell {
             .provider()
             .expect("the plugin provides terminals")
             .open(
-                Spawn {
-                    dir: dir.to_owned(),
-                    size: Size {
-                        cols: 100,
-                        rows: 30,
-                        cell_width: 8,
-                        cell_height: 16,
-                    },
-                    palette: Palette {
-                        ansi: [[0; 3]; 16],
-                        fg: [255; 3],
-                        bg: [0; 3],
-                    },
-                },
+                spawn(dir),
                 Arc::new(move || {
                     let _ = tx.send(());
                 }),
@@ -109,11 +96,34 @@ impl Shell {
     }
 }
 
+/// A terminal of the usual size in `dir`.
+fn spawn(dir: &Path) -> Spawn {
+    Spawn {
+        dir: dir.to_owned(),
+        size: Size {
+            cols: 100,
+            rows: 30,
+            cell_width: 8,
+            cell_height: 16,
+        },
+        palette: Palette {
+            ansi: [[0; 3]; 16],
+            fg: [255; 3],
+            bg: [0; 3],
+        },
+    }
+}
+
 fn app(root: &Path) -> (Arc<App>, Arc<TerminalPlugin>) {
-    let app = App::new(AppConfig::ephemeral(root.join("app"))).expect("app");
     // A shell whose prompt and quoting the test knows, whatever the user's.
+    app_running(root, "/bin/sh")
+}
+
+/// An app whose terminal runs `program`.
+fn app_running(root: &Path, program: &str) -> (Arc<App>, Arc<TerminalPlugin>) {
+    let app = App::new(AppConfig::ephemeral(root.join("app"))).expect("app");
     app.settings
-        .set("terminal.program", toml::Value::String("/bin/sh".into()));
+        .set("terminal.program", toml::Value::String(program.into()));
     let plugin = Arc::new(TerminalPlugin::default());
     app.plugins
         .add(Arc::clone(&plugin) as Arc<dyn Plugin>, &app);
@@ -174,7 +184,8 @@ fn what_is_typed_runs_and_the_shell_and_the_pane_follow_each_other() {
 /// The shell gets the environment skwir was started with, as every program
 /// skwir starts does: what skwir set for itself alone (ADR-002's driver
 /// filter) is not the shell's, though the crate starts it. Started through
-/// `env`, it is still the shell the pane and the shell follow.
+/// `/bin/sh`, it is still the shell the pane and the shell follow, at a
+/// path `env` would take for a variable (`a=b`).
 #[test]
 #[allow(
     unsafe_code,
@@ -182,12 +193,15 @@ fn what_is_typed_runs_and_the_shell_and_the_pane_follow_each_other() {
 )]
 fn the_shell_gets_the_environment_skwir_was_started_with() {
     // SAFETY: see the allowance: nothing else reads the environment yet.
-    unsafe { skwir_platform::process::set_own_variable("SKWIR_TEST_OWN", "skwir's alone") };
+    unsafe { own_variable() };
     let tmp = home_tempdir();
     let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
     let other = root.join("it's elsewhere");
     std::fs::create_dir_all(&other).unwrap();
-    let (app, _plugin) = app(&root);
+    let bin = root.join("a=b");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink("/bin/sh", bin.join("sh")).unwrap();
+    let (app, _plugin) = app_running(&root, bin.join("sh").to_str().unwrap());
     let shell = Shell::open(&app, &root);
     shell.type_line("echo \"own=${SKWIR_TEST_OWN-unset} path=${PATH:+kept}\"");
     shell.until("the shell's environment told", |s| {
@@ -203,6 +217,66 @@ fn the_shell_gets_the_environment_skwir_was_started_with() {
     });
     assert_eq!(screen.moved, 1);
     drop(app);
+}
+
+/// Set a variable for skwir alone, as ADR-002's driver filter is.
+///
+/// # Safety
+///
+/// As `process::set_own_variables`: before the test starts a thread.
+#[allow(
+    unsafe_code,
+    reason = "the caller's promise: nextest runs each test in a process of its own"
+)]
+unsafe fn own_variable() {
+    // SAFETY: the caller's promise.
+    unsafe {
+        skwir_platform::process::set_own_variables(&[(
+            "SKWIR_TEST_OWN",
+            std::ffi::OsStr::new("skwir's alone"),
+        )]);
+    }
+}
+
+/// A shell that is not there is said so as the terminal starts, though
+/// what skwir set for itself alone makes it start through another: the
+/// terminal does not open to close at once, saying nothing. A name not on
+/// `PATH`, a path to nothing.
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "nextest runs each test in a process of its own, and this one sets its variable before the app starts a thread"
+)]
+fn a_shell_not_installed_is_said_so() {
+    // SAFETY: see the allowance: nothing else reads the environment yet.
+    unsafe { own_variable() };
+    let tmp = home_tempdir();
+    let root = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let gone = root.join("gone").join("zsh");
+    for (at, missing) in [
+        ("named", "skwir-no-such-shell"),
+        ("path", gone.to_str().unwrap()),
+    ] {
+        let place = root.join(at);
+        std::fs::create_dir_all(&place).unwrap();
+        let (app, _plugin) = app_running(&place, missing);
+        let refused = app
+            .terminals
+            .provider()
+            .expect("the plugin provides terminals")
+            .open(spawn(&place), Arc::new(|| {}))
+            .err()
+            .expect("no shell starts");
+        assert_eq!(refused.to_string(), format!("{missing} is not installed"));
+        assert_eq!(
+            refused
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::NotFound),
+            "as a start refused"
+        );
+        drop(app);
+    }
 }
 
 /// A shell in a folder of a volume about to be let go of leaves it for the
