@@ -94,6 +94,10 @@ struct ActedOn {
     /// Where they placed, renamed, took away or made something: at one of
     /// these, or under one. What a copy or a link read is none of it.
     paths: HashSet<PathBuf>,
+    /// Each of those, and of the files whose fields they wrote, with every
+    /// folder above it: what a step acting at one of these finds touched
+    /// by the run ([`ActedOn::touches`]).
+    holding: HashSet<PathBuf>,
     /// What they wrote of a file, by field: that file alone (a folder's
     /// tag says nothing of what is in it), under whichever of its names.
     written: HashSet<(Written, String)>,
@@ -121,9 +125,32 @@ impl ActedOn {
             Change::Metadata { path, field, .. } => {
                 self.written
                     .insert((Written::of(step, path), field.clone()));
+                self.hold(path);
             }
-            _ => self.paths.extend(change.acts_at().map(Path::to_path_buf)),
+            _ => {
+                for at in change.acts_at() {
+                    self.paths.insert(at.to_path_buf());
+                    self.hold(at);
+                }
+            }
         }
+    }
+
+    /// `at`, and each folder above it: up to the first held already, whose
+    /// own are.
+    fn hold(&mut self, at: &Path) {
+        for above in at.ancestors() {
+            if !self.holding.insert(above.to_path_buf()) {
+                break;
+            }
+        }
+    }
+
+    /// Whether a step of the run applied before acted at or below what
+    /// `change` acts at: a folder a move took a file out of, a file
+    /// whose tags it wrote. One look a path.
+    fn touches(&self, change: &Change) -> bool {
+        change.acts_at().any(|at| self.holding.contains(at))
     }
 
     /// Whether what `step` found done is what the run's steps did.
@@ -811,6 +838,9 @@ struct Ran<'a> {
     origin: PlanId,
     partial: Option<super::staging::Partial>,
     left_out: &'a super::seen::LeftOut,
+    /// Whether it is the plan's first run, held to what its review saw
+    /// (`op::seen`): not a retry, nor what goes on by itself.
+    first: bool,
 }
 
 /// How often the server a stopped plan waits for is asked whether it
@@ -4336,6 +4366,7 @@ impl Executor {
                     origin: run.origin,
                     partial,
                     left_out: &left_out,
+                    first: first.is_none(),
                 };
                 self.run_execute(&plan, cancel, &run, ran, &waits, shown)
             }
@@ -4855,6 +4886,7 @@ impl Executor {
             origin: id,
             partial: None,
             left_out: &super::seen::LeftOut::default(),
+            first: false,
         };
         let mut r = self.apply_plan(&run, cancel, shown, ran, |r, back, _, _| {
             let back = back.map(|p| p.steps).unwrap_or_default();
@@ -5006,6 +5038,7 @@ impl Executor {
             origin,
             partial,
             left_out,
+            first: first_run,
         } = ran;
         let total = plan.steps.len();
         // Sized before it begins where the room check did not size it (an
@@ -5128,7 +5161,14 @@ impl Executor {
                 // Left out as the run began, it is never met here; were it,
                 // it would do nothing, and fail nothing.
                 StepStatus::LeftOut { .. } => {}
-                StepStatus::Pending { .. } => match super::guarded(|| step.apply(&ctx)) {
+                StepStatus::Pending { .. } => match super::guarded(|| {
+                    // What its review saw stands on the plan's first run,
+                    // where no step before it acted at or below it.
+                    if step.seen().is_some() {
+                        ctx.set_seen_stands(first_run && !acted_on.touches(&change));
+                    }
+                    step.apply(&ctx)
+                }) {
                     Ok(Some(inv)) => {
                         applied += 1;
                         holds = true;

@@ -588,3 +588,76 @@ fn a_deletion_applied_as_asked_is_not_held() {
     assert_eq!((done.applied, done.left_out), (1, 0));
     assert!(!folder.exists());
 }
+
+/// What the plan's own steps did before is no change since its review: a
+/// file moved out of a folder that a later step of the plan deletes for
+/// good leaves the folder to be deleted, as reviewed.
+#[test]
+fn a_folder_a_step_before_emptied_in_part_is_deleted() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("sorted ‘out’");
+    let deep = deep_folder(&folder);
+    let kept = tmp.path().join("kept");
+    std::fs::create_dir_all(&kept).unwrap();
+    let mut plan = Plan::new(Words::as_written("keep one, delete the rest"));
+    plan.push(skwir_core::op::Move::new(
+        EntryRef::from_path(&deep).unwrap(),
+        kept.clone(),
+    ));
+    plan.push(skwir_core::op::Delete {
+        entry: EntryRef::from_path(&folder).unwrap(),
+    });
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed");
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        matches!(
+            verdict,
+            Verdict::Applied {
+                applied: 2,
+                error: None,
+                ..
+            }
+        ),
+        "{verdict:?}"
+    );
+    assert!(said(&verdict).is_empty(), "{:?}", said(&verdict));
+    assert!(!folder.exists());
+    assert_eq!(
+        std::fs::read(kept.join("notes  .txt")).unwrap(),
+        b"as reviewed"
+    );
+}
+
+/// A reviewed deletion that failed partway (a folder in it its user may
+/// not change) removed what it could; its Retry, once the folder may be
+/// changed, continues it and finishes, held to nothing seen.
+#[cfg(unix)]
+#[test]
+fn a_retry_finishes_a_folder_deleted_in_part() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("in part");
+    let deep = deep_folder(&folder);
+    let locked = deep.parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let verdict = app.propose_awaiting(deletes(std::slice::from_ref(&folder)));
+    let plan = app.take_proposals().pop().expect("proposed");
+    let id = plan.id;
+    let first = app.executor.execute_blocking(&plan, app.lifetime());
+    drop(verdict);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(first.error.is_some(), "stopped by what it could not remove");
+    assert_eq!(first.left_out, 0);
+    assert!(deep.exists() && !folder.join("top.txt").exists());
+    let retried = app
+        .executor
+        .retry_blocking(id, app.lifetime())
+        .expect("kept for Retry");
+    assert_eq!(retried.error, None);
+    assert_eq!((retried.applied, retried.left_out), (1, 0));
+    assert!(!folder.exists());
+}

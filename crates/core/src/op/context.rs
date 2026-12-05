@@ -888,6 +888,9 @@ pub struct StepContext {
     resolved_until: std::cell::Cell<usize>,
     /// The step under way ([`Self::step_begins`]).
     step: std::cell::Cell<usize>,
+    /// Whether what the plan's review saw still stands for the step under
+    /// way ([`Self::seen_stands`]).
+    seen_stands: std::cell::Cell<bool>,
     /// A dry run's: whether a name is in a remote's folder is read from
     /// the folder's names, listed once ([`StepContext::listing_remotes`]).
     lists_remotes: bool,
@@ -1246,6 +1249,7 @@ impl StepContext {
             resolved: RefCell::default(),
             resolved_until: std::cell::Cell::new(0),
             step: std::cell::Cell::new(0),
+            seen_stands: std::cell::Cell::new(true),
             lists_remotes: false,
             listed: RefCell::default(),
             known: RefCell::default(),
@@ -1427,8 +1431,27 @@ impl StepContext {
     /// own, and the trees the last one applied to may have changed. Past
     /// the steps a look ahead found references for, where it found them is
     /// let go of: the steps since may have put another file there (a swap).
+    /// Whether what the plan's review saw of what the step under way acts
+    /// on still stands (`op::seen`): its run is the plan's first, and no
+    /// step of it applied before acted at or below what this one acts on
+    /// (`Executor`'s say, as each step begins). A step held to what was
+    /// seen compares it only then; else it does its work on what is there
+    /// now, as a retry continues what was applied (ADR-080, 9) and what
+    /// the plan's own steps changed was reviewed with it. True outside a
+    /// run.
+    pub(super) fn seen_stands(&self) -> bool {
+        self.seen_stands.get()
+    }
+
+    /// Say whether what was seen stands for the step under way
+    /// ([`Self::seen_stands`]).
+    pub(super) fn set_seen_stands(&self, stands: bool) {
+        self.seen_stands.set(stands);
+    }
+
     pub(super) fn step_begins(&self, step: usize) {
         self.step.set(step);
+        self.seen_stands.set(true);
         self.checked.borrow_mut().take();
         self.said.borrow_mut().clear();
         self.states.borrow_mut().clear();

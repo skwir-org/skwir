@@ -53,7 +53,10 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   the step applies (`Delete::apply_as_seen`), the folder is walked once,
   opened from the folder holding it, each folder below opened from its
   own, never through a link, checked to be the one its listing stat-ed
-  (`below::Tree`), and that walk is its deletion's listing: another
+  (`below::Tree`), and that walk is its deletion's listing. On the
+  plan's first run, where no step of it applied before acted at or below
+  the folder (`StepContext::seen_stands`, from the executor's `ActedOn`:
+  what the plan's own steps did was reviewed with it), another
   fingerprint than the one seen leaves the step out as it applies
   (`seen::ChangedSince`), nothing of it deleted, counted, said and told
   whoever waits with what `hold` left out (`ExecResult::left_out`,
@@ -66,8 +69,10 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   holding it (`sys::remove_at`; Windows unmarks what is read-only, as
   `remove_dir_all` removes it), never `remove_dir_all`: a file saved
   since stays, and the folders holding it, said as a removal in part
-  says it. Not stopped once it removes (what is removed never comes
-  back); its walk is. A removal ahead in a remote's folder
+  says it. A retry, or what goes on by itself (ADR-080, 9), compares
+  nothing, as `hold` does not: it removes what its walk lists, finishing
+  what its first run began. Not stopped once it removes (what is removed
+  never comes back); its walk is. A removal ahead in a remote's folder
   (`transfer::remove_ahead`) never takes it. Two fingerprints are
   compared, never a time with the clock, and within the process that
   took them. A user's own Delete removes as it always did

@@ -4831,8 +4831,10 @@ impl Delete {
     /// What the step does as a plan reviewed before it applied asks it
     /// (`seen::AsSeen`), of a folder `below` says what was below when the
     /// plan was seen (ADR-095, amended 2026-12-05): the folder walked once
-    /// (`below::Tree`, its deletion's own listing), and where what is
-    /// below it now is not what was seen, nothing deleted and the step
+    /// (`below::Tree`, its deletion's own listing), and where what was
+    /// seen still stands (`StepContext::seen_stands`: the plan's first run,
+    /// no step of it before having acted at or below the folder) and what
+    /// is below it now is not what was seen, nothing deleted and the step
     /// left out (`seen::ChangedSince`); else exactly what that walk listed
     /// removed, deepest first, and the folder last (`Tree::remove`): what
     /// came since stays, and what holds it, said as a removal in part
@@ -4856,7 +4858,9 @@ impl Delete {
         let holding = crate::fs::Dir::open(parent).couldnt(couldnt)?;
         let stop = || ctx.check_cancelled().is_err();
         let tree = match Tree::walk(&holding, &src, name, &stop).couldnt(couldnt)? {
-            Walked::Listed(now, tree) if now == *below => tree,
+            // A retry, what goes on by itself, or a folder the plan's own
+            // steps changed: what is there now, as listed.
+            Walked::Listed(now, tree) if now == *below || !ctx.seen_stands() => tree,
             Walked::Listed(..) | Walked::NoFolder => {
                 return Err(super::seen::ChangedSince(super::seen::changed(&src)).into());
             }
