@@ -115,29 +115,33 @@ text field and its readers, the index and fulltext plugins; not yet
   never stat-ed): one index and one record wherever and as whatever
   device it is mounted, two drives taking turns at one mount point two.
   One keyed otherwise (by a device number, before; or with no identity)
-  is an old copy, let go of. One keyed so goes on Skwir's own word
-  alone: kept or forgotten through Skwir (its question, its menu, the
-  Index page, a command), the later word of every Skwir of the user
-  standing (the skwird plugin's state file), never because skwird's
-  answer lacks it (an engine that could not read its saved list answers
-  none, and no answer drops a drive's label); where Skwir's word and
-  skwird's answer disagree, it stays, and the Index page lists it, not
-  indexed by skwird, to keep again or forget. A drive Skwir has no word on stands
-  by its label, which only Skwir's forget lets go of. Skwir's word not
-  known (the state file unreadable, a later Skwir's, never saved over;
-  or holding no word and no label): nothing is said of what is kept, and
-  nothing goes; nor with the plugin off, whose late answers ask nothing.
-  Other Skwirs' words reach this one as it saves, and the harvest is told
-  again then. A drive is read only
-  while skwird says it is indexed and mounted, never away, let go of
-  before an eject, or a twin. A drive the settings also name is the
-  settings' root, keyed by its folder. A drive forgotten during a run is
-  not read after (its turn skipped, each batch checked), its index let
-  go of writing nothing more (no merge makes its folder again). At once
-  when skwird forgets it (`Harvest::forget_asked`: withdrawn from what
-  is asked first, every folder and record of it under any key, a root
-  the settings name excepted, and no run makes it again before the next
-  begins).
+  is an old copy, let go of. One keyed so goes only on a forget: Skwir's
+  own word forgot it (kept or forgotten through Skwir: its question, its
+  menu, the Index page, a command; the later word of every Skwir of the
+  user standing, in the skwird plugin's state file, read in as each run
+  begins), unless a later keep, a label taken since, or skwird's answer
+  keeps it; or at once when skwird forgets it (`Harvest::forget_asked`:
+  withdrawn from what is asked first, every folder and record of it
+  under any key, a root the settings name excepted, and no run makes it
+  again before the next begins). Never because something lacks it:
+  skwird's answer (an engine that could not read its saved list answers
+  none, and no answer drops a drive's label), a state file that cannot
+  be read (a later Skwir's: never saved over either) or holds nothing, a
+  view not merged yet. A drive forgotten outside Skwir keeps its index
+  until it is forgotten in Skwir; where Skwir keeps a drive skwird's
+  answer lacks, the Index page lists it, not indexed by skwird, to keep
+  again or forget. A drive is read only while skwird says it is indexed
+  and mounted, never away, let go of before an eject, or a twin; a drive
+  another Skwir forgot after the answer that asked it is read no more.
+  A drive the settings also name is the settings' root, keyed by its
+  folder. A drive forgotten during a run, or another put at its mount
+  point, is not read after (its turn skipped, each batch checked: its
+  path and its identity both), its index let go of writing nothing more
+  (no merge makes its folder again); a run's folder is the one the run's
+  key names, and only the folder a drive's identity names says it is
+  that drive's. Where the drive at a path goes or is another, what was
+  known of the path goes (its proof, what plans changed under it, the
+  index open of it).
   One that says nothing (made by 0.9.0) goes where its root is not in
   scope and its index is of a layout before or empty, built again from
   every file anyway (an away drive's included, rebuilt when plugged in

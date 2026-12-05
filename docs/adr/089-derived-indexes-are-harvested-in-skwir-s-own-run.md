@@ -26,7 +26,7 @@ user's choices, it walks a root at least once a day by the wall clock,
 and whenever the scope's fingerprint moved (it holds the indexes'
 versions, the field providers' and Skwir's own), and an index lets go
 of the folder of a root no longer indexed as a run begins, a drive's
-when skwird keeps it no more, never because skwird stops naming it
+only when it is forgotten in Skwir, never because skwird stops naming it
 ("Scope"); since 0.9.1 a drive's index and record are keyed by its
 identity, one wherever it is mounted.
 
