@@ -28505,3 +28505,31 @@ of the user's.
   the window's offer (`Shell::carry_out`), as a link beside it already
   was (`App::step_here`). Checked on Xvfb: a viewer of `start.md`
   followed its link to `other/far.md`, and ← brought it back.
+
+## 2026-12-06: the review of the review's fixes (R8F)
+
+- **What draws in software is remembered for its display** (R8F-1,
+  ADR-002 amended): the marker's key adds the display the window was
+  shown on (`WAYLAND_DISPLAY`, `DISPLAY`), the kernel's release and
+  NVIDIA's module loaded (upgraded before a reboot, the drivers on disk
+  are already the new ones); none is written from another machine's
+  display (`SSH_CONNECTION`, an X display named with a host: `ssh -X`'s
+  `localhost:10.0`), where a GPU that draws here may not; set to `0`,
+  `SKWIR_SOFTWARE_RENDERING` keeps software out and the marker unread,
+  the user's value staying in what Skwir starts. One info line says
+  Skwir draws in software, why, and which file remembers it
+  (`gpu::say_software`).
+- **A link's written path is tested too** (R8F-2): strictly below `/etc`
+  and read nowhere else, beside its real path, so bubblewrap is never
+  asked to mount on a link the sandbox already shows (a link chained
+  through the installation's own, or through `/etc/alternatives`), which
+  it refuses, failing every conversion.
+- **Patch 0097 keeps whether the renderer drew on the CPU**
+  (`drew_on_the_cpu`, R8F-3): a recovery that failed left it `Released`,
+  and the next try rejected software again.
+- `rendering::asked_by_user`, which nothing called, is gone (R8F-4).
+- **Checked**: `a_display_elsewhere_is_told_apart`,
+  `the_machine_is_said_the_same_each_time`, the sandbox's test with a
+  chained link (not bound; the link it chains to is); clippy for Linux,
+  Windows and macOS; patch 0097 reverse-applies to the vendored tree.
+  Not tried: a start over `ssh -X`, a lost device.

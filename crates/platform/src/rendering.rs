@@ -7,10 +7,13 @@
 //! any thread exists, so on Linux a window that could not open starts
 //! Skwir again, once, the same way, asking for software ([`SOFTWARE`] set
 //! to [`RESTARTED`]); once its window drew, the cache remembers this
-//! machine as it is ([`remember`]), so later starts draw in software at
-//! once ([`REMEMBERED`]) and only the very first one ever starts twice. A
-//! user may ask for it too, on Linux, by setting [`SOFTWARE`]: theirs, it
-//! stays in what Skwir starts; Skwir's own values do not.
+//! machine as it is, on this display ([`remember`]: never from a display
+//! of another machine, where the GPU may not draw what it would here), so
+//! later starts draw in software at once ([`REMEMBERED`]) and only the
+//! very first one ever starts twice. A user may ask for it too, on Linux,
+//! by setting [`SOFTWARE`], or keep it from being remembered by setting it
+//! to `0`: theirs, it stays in what Skwir starts; Skwir's own values do
+//! not.
 
 /// The variable that asks Skwir to draw in software: set to [`RESTARTED`]
 /// or [`REMEMBERED`] by Skwir, or to anything else by the user.
@@ -32,13 +35,6 @@ pub fn in_software() -> bool {
 /// Whether this process started again in place to draw in software.
 pub fn restarted() -> bool {
     std::env::var_os(SOFTWARE).is_some_and(|value| value == RESTARTED)
-}
-
-/// Whether the user asked for software ([`SOFTWARE`] set to a value of
-/// theirs), which what Skwir starts keeps.
-pub fn asked_by_user() -> bool {
-    in_software()
-        && std::env::var_os(SOFTWARE).is_some_and(|value| value != RESTARTED && value != REMEMBERED)
 }
 
 /// Start this program again in place, with the same name and arguments,
@@ -121,19 +117,74 @@ fn machine() -> String {
             ));
         }
     }
+    // What draws here: the display it is shown on (another one, a
+    // virtual X server, may take no GPU's drawing), the kernel and
+    // NVIDIA's module loaded (upgraded, before a reboot, the drivers on
+    // disk are already the new ones).
+    for variable in ["WAYLAND_DISPLAY", "DISPLAY"] {
+        if let Some(value) = std::env::var_os(variable) {
+            said.push(format!("display {variable} {}", value.to_string_lossy()));
+        }
+    }
+    for (what, file) in [
+        ("kernel", "/proc/sys/kernel/osrelease"),
+        ("nvidia", "/sys/module/nvidia/version"),
+    ] {
+        if let Ok(version) = std::fs::read_to_string(file) {
+            said.push(format!("{what} {}", version.trim()));
+        }
+    }
     said.sort();
     said.dedup();
     said.join("\n")
 }
 
-/// Whether the cache remembers that this machine, as it is, draws only in
-/// software. Reads a few small files: `main` asks before any thread exists.
-pub fn remembered() -> bool {
+/// Whether the window is shown on another machine's display: over SSH, or
+/// an X display named with a host (`host:10.0`, ssh's forwarding's
+/// `localhost:10.0`), where what draws is not what would draw here.
+#[cfg(target_os = "linux")]
+fn display_elsewhere() -> bool {
+    elsewhere(
+        std::env::var_os("SSH_CONNECTION").is_some(),
+        std::env::var("DISPLAY").ok().as_deref(),
+    )
+}
+
+/// [`display_elsewhere`] of what the session says: over SSH, and its X
+/// display's name.
+#[cfg(target_os = "linux")]
+fn elsewhere(ssh: bool, display: Option<&str>) -> bool {
+    ssh || display.is_some_and(|display| {
+        display
+            .split_once(':')
+            .is_some_and(|(host, _)| !host.is_empty() && host != "unix")
+    })
+}
+
+/// Where the cache remembers that this machine draws in software, for
+/// the log to say.
+pub fn kept_at() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "linux")]
     {
         kept()
-            .and_then(|kept| std::fs::read_to_string(kept).ok())
-            .is_some_and(|kept| kept == machine())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Whether the cache remembers that this machine, as it is, on this
+/// display, draws only in software; never where the user set [`SOFTWARE`]
+/// (`0` keeps software out). Reads a few small files: `main` asks before
+/// any thread exists.
+pub fn remembered() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os(SOFTWARE).is_none()
+            && kept()
+                .and_then(|kept| std::fs::read_to_string(kept).ok())
+                .is_some_and(|kept| kept == machine())
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -141,12 +192,17 @@ pub fn remembered() -> bool {
     }
 }
 
-/// Remember that this machine, as it is now, draws only in software: its
-/// window drew once Skwir started again in place ([`restarted`]). Writes
-/// a file: call from a worker.
+/// Remember that this machine, as it is now, on this display, draws only
+/// in software: its window drew once Skwir started again in place
+/// ([`restarted`]). Not from another machine's display (`ssh -X`), where
+/// what fails says nothing of this one's. Writes a file: call from a
+/// worker.
 pub fn remember() -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
+        if display_elsewhere() {
+            return Ok(());
+        }
         let Some(kept) = kept() else {
             return Ok(());
         };
@@ -163,15 +219,30 @@ pub fn remember() -> std::io::Result<()> {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    /// The machine as remembered says its cards and its drivers, the same
-    /// each time it is read.
+    /// Another machine's display is never remembered from: over SSH, or an
+    /// X display named with a host; this machine's own are.
+    #[test]
+    fn a_display_elsewhere_is_told_apart() {
+        use super::elsewhere;
+        assert!(elsewhere(true, Some(":0")), "over SSH");
+        assert!(elsewhere(false, Some("localhost:10.0")), "ssh -X's");
+        assert!(elsewhere(false, Some("example.org:0")));
+        assert!(!elsewhere(false, Some(":0")));
+        assert!(!elsewhere(false, Some(":1.0")));
+        assert!(!elsewhere(false, Some("unix:0")));
+        assert!(!elsewhere(false, None), "Wayland alone");
+    }
+
+    /// The machine as remembered says its cards, its drivers, its display,
+    /// its kernel and NVIDIA's module, the same each time it is read.
     #[test]
     fn the_machine_is_said_the_same_each_time() {
         let said = super::machine();
         assert_eq!(said, super::machine());
-        assert!(
-            said.lines()
-                .all(|line| line.starts_with("card ") || line.starts_with("driver "))
-        );
+        assert!(said.lines().all(|line| {
+            ["card ", "driver ", "display ", "kernel ", "nvidia "]
+                .iter()
+                .any(|start| line.starts_with(start))
+        }));
     }
 }

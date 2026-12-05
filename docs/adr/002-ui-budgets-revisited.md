@@ -58,10 +58,14 @@ render take about 40 ms.
    filter then keeps lavapipe, and `LIBGL_ALWAYS_SOFTWARE` gives OpenGL
    llvmpipe, both Skwir's own variables, as is the request Skwir made
    (a user's own stays in what Skwir starts). Once that window drew, the
-   cache remembers the machine as it is (its cards and its Vulkan
-   drivers), and later starts draw in software at once: only the very
-   first start ever starts twice, which loses what it was asked by the
-   bus (a dialog, a Show in Folder) that once. A window that still cannot
+   cache remembers the machine as it is, on that display (its cards, its
+   Vulkan drivers, the display it was shown on, its kernel and NVIDIA's
+   module), never from another machine's display (over SSH, an X display
+   named with a host), and later starts draw in software at once: only
+   the very first start ever starts twice, which loses what it was asked
+   by the bus (a dialog, a Show in Folder) that once. Set to `0`, the
+   variable keeps software out, and the info log says when Skwir draws
+   in software, why, and which file remembers it. A window that still cannot
    open is said as before.
 3. **The first frame is split.** Total on the reference machine: 150 ms until
    the toolkit loads fonts lazily (tracked upstream), then 100 ms again. Our

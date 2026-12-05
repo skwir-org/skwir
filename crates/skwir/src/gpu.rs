@@ -127,6 +127,29 @@ pub fn restrict_vulkan_drivers() -> Option<String> {
     filter
 }
 
+/// Say once, at the info level, that skwir draws in software and why:
+/// started again as no GPU drew its first window, the cache remembering
+/// this machine (and where: removed, the GPU is tried again), or the user
+/// asking. Call once logging is set up.
+pub fn say_software() {
+    use skwir_platform::rendering;
+    if !rendering::in_software() {
+        return;
+    }
+    let value = std::env::var(rendering::SOFTWARE).unwrap_or_default();
+    let why = match value.as_str() {
+        rendering::RESTARTED => "no GPU drew the first window; started again",
+        rendering::REMEMBERED => {
+            "the cache remembers that no GPU draws here; remove it to try one again"
+        }
+        _ => "asked by SKWIR_SOFTWARE_RENDERING",
+    };
+    let kept = rendering::kept_at()
+        .map(|kept| kept.display().to_string())
+        .unwrap_or_default();
+    tracing::info!(why, kept, "drawing in software");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

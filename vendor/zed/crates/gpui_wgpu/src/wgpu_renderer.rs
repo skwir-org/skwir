@@ -268,6 +268,10 @@ pub struct WgpuRenderer {
     observed_error_generation: u64,
     last_surface_error: Option<String>,
     needs_redraw: bool,
+    /// SKWIR: whether its context draws on the CPU, where no GPU could:
+    /// kept while a recovery that failed left it `Released`, so the next
+    /// try still recovers on the CPU.
+    drew_on_the_cpu: bool,
 }
 
 impl WgpuRenderer {
@@ -479,6 +483,7 @@ impl WgpuRenderer {
             observed_error_generation: 0,
             last_surface_error: None,
             needs_redraw: false,
+            drew_on_the_cpu: context.adapter.get_info().device_type == wgpu::DeviceType::Cpu,
         })
     }
 }
@@ -2247,9 +2252,7 @@ impl WgpuRenderer {
             // recovers on the CPU too: rejecting software renderers there
             // fails again at every frame, each try sleeping on the
             // window's thread.
-            let drew_on_the_cpu = self
-                .core()
-                .is_some_and(|core| core.adapter_info.device_type == wgpu::DeviceType::Cpu);
+            let drew_on_the_cpu = self.drew_on_the_cpu;
 
             // Drop old resources to release Arc<Device>/Arc<Queue> and GPU resources
             self.state = RendererState::Released;

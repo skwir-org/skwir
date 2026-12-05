@@ -83,10 +83,11 @@ once a run (`sandbox::configuration_linked`), and the folder itself
 where no system folder holds it (`/opt/libreoffice25.8`). Debian, Ubuntu
 and Mint keep LibreOffice's configuration in `/etc/libreoffice`, linked
 from `share/registry`; without it every conversion ended as LibreOffice
-started ("Unspecified Application Error"). A link's target counts where
-it really is, links followed: only what is strictly below `/etc` is
-bound, where the link says, never `/etc` itself nor a user's file a
-path there leads to; bound only where present when the sandbox starts
+started ("Unspecified Application Error"). A link's target counts both
+as written and where it really is, links followed: only what is strictly
+below `/etc` both ways, and read nowhere else, is bound, where the link
+says, never `/etc` itself, a user's file a path there leads to, nor a
+link the sandbox already shows (bubblewrap refuses to mount on one); bound only where present when the sandbox starts
 (`--ro-bind-try`), so a file an upgrade removed stops no conversion.
 
 ## Consequences

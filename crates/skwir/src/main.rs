@@ -175,6 +175,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(disabled) = restricted {
         tracing::debug!(%disabled, "restricting Vulkan drivers");
     }
+    gpu::say_software();
     speak();
     let app = App::new(AppConfig::default())?;
     // Type-to-find's table for the collation, made on a worker before a
@@ -277,6 +278,7 @@ fn view(
     if let Some(disabled) = restricted {
         tracing::debug!(%disabled, "restricting Vulkan drivers");
     }
+    gpu::say_software();
     speak();
     let app = App::new(AppConfig::default())?;
     // What a later version added is on or off as in the window (ADR-153).

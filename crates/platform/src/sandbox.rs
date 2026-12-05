@@ -469,11 +469,15 @@ fn installation(real: &Path) -> Option<PathBuf> {
 /// `LibreOffice`, whose `share/registry` is `/etc/libreoffice/registry`:
 /// without it `LibreOffice` ends as it starts). Each as a pair: where it
 /// really is, links followed, to be bound where the link says. Only what
-/// is really strictly below `/etc`: a link to `/etc` itself, or to a path
-/// there that leads elsewhere (a user's file), is never made readable.
+/// is strictly below `/etc` both as written and really, and read nowhere
+/// else: a link to `/etc` itself, or to a path there that leads elsewhere
+/// (a user's file), is never made readable; and none is bound where the
+/// link writes another link (through the installation's own, or
+/// `/etc/alternatives`), which bubblewrap refuses to mount on.
 #[cfg(target_os = "linux")]
 fn configuration_linked(installation: &Path, etc: &Path) -> Vec<(PathBuf, PathBuf)> {
     let unread = |path: &Path| !SYSTEM.iter().any(|system| path.starts_with(system));
+    let etc_written = lexical(etc);
     let etc = std::fs::canonicalize(etc).unwrap_or_else(|_| etc.to_path_buf());
     let mut found: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut folders = vec![(installation.to_path_buf(), 0)];
@@ -499,7 +503,10 @@ fn configuration_linked(installation: &Path, etc: &Path) -> Vec<(PathBuf, PathBu
                 let Ok(real) = std::fs::canonicalize(&written) else {
                     continue;
                 };
-                if real.starts_with(&etc)
+                if written.starts_with(&etc_written)
+                    && written != etc_written
+                    && unread(&written)
+                    && real.starts_with(&etc)
                     && real != etc
                     && unread(&real)
                     && !found.iter().any(|(_, at)| *at == written)
@@ -1110,6 +1117,10 @@ mod tests {
         symlink(&etc, installed.join("program/etc")).unwrap();
         symlink(tmp.path().join("home/example"), etc.join("office/user")).unwrap();
         symlink(etc.join("office/user"), installed.join("program/user")).unwrap();
+        // Chained through the installation's own link (bubblewrap would be
+        // asked to mount on that link): the link it chains to is bound,
+        // not this one.
+        symlink("../share/registry", installed.join("program/registry")).unwrap();
         let mut found = configuration_linked(&installed, &etc);
         found.sort();
         let real = |path: &str| std::fs::canonicalize(etc.join(path)).unwrap();
