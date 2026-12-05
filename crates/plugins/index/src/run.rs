@@ -555,7 +555,8 @@ pub(crate) fn declare(app: &App) {
             ),
         ),
         16,
-        (1, 128),
+        // As far as a search reads a file (`CONTENT_LIMIT`, the query's).
+        (1, i64::try_from(skwir_core::preview::WHOLE_FULL >> 20).unwrap_or(128)),
     )));
     app.settings.declare(on_page(SettingSpec::integer(
         ROOM_MB,

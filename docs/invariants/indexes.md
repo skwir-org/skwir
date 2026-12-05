@@ -49,7 +49,10 @@ text field and its readers, the index and fulltext plugins; not yet
   reconcile; never an empty answer, never evidence of absence.
 - The scan is the correctness reference for `content:`; a test runs the
   bench's queries through the index and the scan and compares. Each file
-  an index of contents names is matched by the search itself.
+  an index of contents names is matched by the search itself, which
+  reads a file as far as the harvest may (`preview::WHOLE_FULL`, the top
+  of `index.max_mb`), a line up to what a quick preview holds whole
+  (`preview::WHOLE`; past it, what came before matches).
 - As built, one known gap: under a root an index of contents proves, a
   file the index does not read by type (a picture, sound, video, an
   archive) is not searched by content, where the walk would match its

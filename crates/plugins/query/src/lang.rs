@@ -2272,8 +2272,16 @@ impl Expr {
     }
 }
 
-/// Files larger than this are not content-searched.
-pub const CONTENT_LIMIT: u64 = 8 << 20;
+/// Files larger than this are not content-searched: the largest the index
+/// of contents reads (`index.max_mb` goes no further, as far as Full
+/// preview holds a file whole), so a search reads every file an index may
+/// name, and a walk as far (IX-13).
+pub const CONTENT_LIMIT: u64 = skwir_core::preview::WHOLE_FULL;
+
+/// A line longer than this is not searched (its file matches only by what
+/// came before it): what a search holds of a file at once, whatever its
+/// length, is what a quick preview holds whole.
+const LINE_LIMIT: u64 = skwir_core::preview::WHOLE;
 
 /// Does the file's content match? Binary files (NUL byte), large files and
 /// anything that is not a regular file once opened (a FIFO would block) never do.
@@ -2287,6 +2295,7 @@ pub fn content_matches(path: &Path, pat: &ContentPat) -> bool {
     }
     let mut searcher = SearcherBuilder::new()
         .binary_detection(BinaryDetection::quit(b'\x00'))
+        .heap_limit(usize::try_from(LINE_LIMIT).ok())
         .build();
     let mut found = false;
     let r = searcher.search_file(
@@ -3536,6 +3545,35 @@ mod tests {
         assert!(!content_matches(
             &b,
             &ContentPat::text("Hello", false).unwrap()
+        ));
+    }
+
+    /// A text file is read as far as the index of contents reads one, a
+    /// word near the end of 12 MB found; a line longer than a quick
+    /// preview holds is not searched, what came before it is.
+    #[test]
+    fn content_matching_reads_large_files_line_by_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("l'été journal.log");
+        let mut text = "rien à signaler\n".repeat(12_000_000 / 17).into_bytes();
+        text.extend(b"zeppelin\n");
+        std::fs::write(&p, &text).unwrap();
+        assert!(content_matches(
+            &p,
+            &ContentPat::text("zeppelin", false).unwrap()
+        ));
+        let line = tmp.path().join("one line.txt");
+        let mut text = b"before\n".to_vec();
+        text.resize(text.len() + usize::try_from(LINE_LIMIT).unwrap() + 1, b'w');
+        text.extend(b" zeppelin\n");
+        std::fs::write(&line, &text).unwrap();
+        assert!(content_matches(
+            &line,
+            &ContentPat::text("before", false).unwrap()
+        ));
+        assert!(!content_matches(
+            &line,
+            &ContentPat::text("zeppelin", false).unwrap()
         ));
     }
 

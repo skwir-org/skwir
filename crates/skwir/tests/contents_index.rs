@@ -168,10 +168,11 @@ fn peak_kib() -> u64 {
         .unwrap()
 }
 
-/// A text file past what the text field holds is read as a stream to its
-/// end (IX-13): a word near its end, past the 2 MiB the field keeps, is
-/// found through the index, as the walk finds it, and it is not counted
-/// unread; one past the largest file read is.
+/// A text file past what the text field holds, and past what a preview
+/// holds whole, is read as a stream to its end (IX-13): a word near its
+/// end, past the 2 MiB the field keeps, is found through the index, as the
+/// walk finds it, and it is not counted unread; one past the largest file
+/// read is.
 #[test]
 fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
     let tmp = tempfile::tempdir().unwrap();
@@ -179,19 +180,19 @@ fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
         .unwrap()
         .join("l'été journaux");
     std::fs::create_dir_all(&root).unwrap();
-    // 6 MB of lines, a word nothing else holds near the end.
-    let mut journal = Vec::with_capacity(6_000_100);
+    // 20 MB of lines, a word nothing else holds near the end.
+    let mut journal = Vec::with_capacity(20_000_100);
     let mut i = 0;
-    while journal.len() < 6_000_000 {
+    while journal.len() < 20_000_000 {
         journal.extend(format!("ligne {i} : « été », rien à signaler\n").as_bytes());
         i += 1;
     }
     journal.extend(b"zeppelin\nfin\n");
     std::fs::write(root.join("journal.log"), &journal).unwrap();
     std::fs::write(root.join("petit.txt"), "a zeppelin too").unwrap();
-    // Past the largest file read (7 MB, below): not read. Sparse.
+    // Past the largest file read (21 MB, below): not read. Sparse.
     let huge = std::fs::File::create(root.join("huge.log")).unwrap();
-    huge.set_len(8 << 20).unwrap();
+    huge.set_len(22 << 20).unwrap();
     drop(huge);
 
     let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
@@ -206,7 +207,7 @@ fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
         "index.roots",
         toml::Value::Array(vec![toml::Value::String(root.display().to_string())]),
     );
-    app.settings.set("index.max_mb", toml::Value::Integer(7));
+    app.settings.set("index.max_mb", toml::Value::Integer(21));
 
     let walked = search(&app, "hidden:no content:zeppelin", &root);
     assert_eq!(
