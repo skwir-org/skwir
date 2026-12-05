@@ -831,6 +831,7 @@ fn shape_phase(index: &Index) {
         "phase": "shape", "segments": shapes.len(), "docs": sum(|s| s.docs),
         "text_bytes": sum(|s| s.text), "table_bytes": sum(|s| s.table),
         "trigrams": sum(|s| s.trigrams), "directory_bytes": directory, "list_bytes": lists,
+        "summary_bytes": sum(|s| s.summary),
         "directory_share": round(directory as f64 / (directory + lists).max(1) as f64),
         "share_min": each.first().copied().map(round),
         "share_median": each.get(each.len() / 2).copied().map(round),
@@ -878,6 +879,7 @@ fn first_search_phase(at: &Path, patterns: &[(String, Pattern)]) {
             "all_again_ms": ms(again_took), "all_again_candidates": again,
             "rss_before_kb": rss_before, "first_peak_kb": first_peak,
             "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
+            "kept_bytes": index.kept_bytes(),
         }));
         drop(index);
     }

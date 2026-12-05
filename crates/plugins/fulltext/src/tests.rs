@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use skwir_core::CancelToken;
 
+use crate::segment::HEADER;
 use crate::{Candidates, Doc, Index, MAX_SEGMENTS, Pattern, Version, Why, merge_apart};
 
 /// A small, seeded generator: the same texts on every run.
@@ -224,14 +225,22 @@ fn check_never_short(index: &Index, texts: &[Vec<u8>], at: &str) -> usize {
     narrowed
 }
 
+/// Blocks of a few bytes of lists and a few trigrams of the directory:
+/// lists across many blocks, and many blocks a search reads.
+const SMALL_BLOCKS: [(u32, u32); 3] = [(1, 1), (5, 2), (64, 7)];
+
 #[test]
 fn planning_is_never_short() {
     let dir = tempfile::tempdir().unwrap();
-    for seed in [1u64, 0x5eed, 0xdead_beef, 42_4242] {
+    let blocks = [None, Some(SMALL_BLOCKS[0]), Some(SMALL_BLOCKS[1]), None];
+    for (seed, blocks) in [1u64, 0x5eed, 0xdead_beef, 42_4242].into_iter().zip(blocks) {
         let mut rng = Rng(seed);
         let texts: Vec<Vec<u8>> = (0..300).map(|_| text(&mut rng)).collect();
         let at = dir.path().join(format!("{seed}"));
         let mut index = Index::open(&at);
+        if let Some((list, trigrams)) = blocks {
+            index.blocks_of(list, trigrams);
+        }
         for (i, t) in texts.iter().enumerate() {
             let path = file(i);
             index.add(doc(&path, format!("1:{i}").as_bytes(), t));
@@ -386,16 +395,22 @@ fn a_segment_cut_short_opens_empty() {
 fn a_damaged_table_opens_empty() {
     let (dir, seg) = written();
     // Past the header, in the table.
-    edit(&seg, |b| b[130] ^= 0x40);
+    edit(&seg, |b| b[HEADER + 2] ^= 0x40);
     let index = Index::open(dir.path());
     assert!(index.is_empty());
     assert_eq!(index.rebuild_because(), Some(Why::Damaged));
 }
 
+/// A segment of layout 1 (its posting lists hashed as one), or of a later
+/// layout, is read as none: the index is built again.
 #[test]
 fn a_segment_of_another_layout_opens_empty() {
     let (dir, seg) = written();
-    edit(&seg, |b| b[8..12].copy_from_slice(&2u32.to_le_bytes()));
+    edit(&seg, |b| b[8..12].copy_from_slice(&1u32.to_le_bytes()));
+    let index = Index::open(dir.path());
+    assert!(index.is_empty());
+    assert_eq!(index.rebuild_because(), Some(Why::Other));
+    edit(&seg, |b| b[8..12].copy_from_slice(&3u32.to_le_bytes()));
     let index = Index::open(dir.path());
     assert!(index.is_empty());
     assert_eq!(index.rebuild_because(), Some(Why::Other));
@@ -406,10 +421,10 @@ fn a_list_of_another_layout_or_damaged_opens_empty() {
     let (dir, _) = written();
     let list = dir.path().join("index");
     let good = std::fs::read(&list).unwrap();
-    // Another version's, whole: its hash is right.
+    // Layout 1's, whole: its hash is right.
     edit(&list, |b| {
         b.truncate(b.len() - 32);
-        b[8..12].copy_from_slice(&2u32.to_le_bytes());
+        b[8..12].copy_from_slice(&1u32.to_le_bytes());
         let sum = *blake3::hash(b).as_bytes();
         b.extend_from_slice(&sum);
     });
@@ -568,8 +583,17 @@ fn answers(index: &Index) -> Vec<HashSet<PathBuf>> {
 
 #[test]
 fn merges_keep_the_answers() {
+    for blocks in [None, Some(SMALL_BLOCKS[1]), Some(SMALL_BLOCKS[2])] {
+        merges_keep_the_answers_in(blocks);
+    }
+}
+
+fn merges_keep_the_answers_in(blocks: Option<(u32, u32)>) {
     let dir = tempfile::tempdir().unwrap();
     let mut index = Index::open(dir.path());
+    if let Some((list, trigrams)) = blocks {
+        index.blocks_of(list, trigrams);
+    }
     let mut rng = Rng(77);
     let cancel = CancelToken::new();
     // More segments than are kept, and one with many of its files gone.
@@ -943,4 +967,140 @@ fn a_cleared_index_is_written_empty() {
     let index = Index::open(dir.path());
     assert!(index.is_empty());
     assert_eq!(index.rebuild_because(), None);
+}
+
+/// Where a segment's sections begin in its file, from its shape: its
+/// summary, its directory and its lists.
+fn sections(index: &Index) -> (usize, usize, usize) {
+    let shape = index.shapes()[0];
+    let summary = HEADER + shape.table as usize;
+    let directory = summary + shape.summary as usize;
+    (summary, directory, directory + shape.directory as usize)
+}
+
+/// A block of lists or of the directory not as written is found when a
+/// search reads it, and makes its segment name every file of it, the
+/// index to be built again; a search that reads other blocks only answers
+/// as written. Damage in the summary is found by any search.
+#[test]
+fn a_damaged_block_is_found_where_it_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut index = Index::open(dir.path());
+    // A byte a block of lists, two trigrams a block of the directory.
+    index.blocks_of(1, 2);
+    index.add(doc(&file(0), b"1:0", b"aaaa first"));
+    index.add(doc(&file(1), b"1:1", b"zzzz last"));
+    index.add(doc(&file(2), b"1:2", b"mmmm middle"));
+    index.flush().unwrap();
+    let (summary, directory, lists) = sections(&index);
+    let len = index.shapes()[0].lists as usize;
+    drop(index);
+    let seg = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "seg"))
+        .unwrap();
+    assert_eq!(std::fs::metadata(&seg).unwrap().len() as usize, lists + len);
+    let good = std::fs::read(&seg).unwrap();
+    let cancel = CancelToken::new();
+    let named =
+        |index: &Index, src: &str| names(&index.candidates(&Pattern::new(src, true), &cancel));
+    let every: HashSet<PathBuf> = (0..3).map(file).collect();
+
+    // The last byte: the list of the highest trigram, `zzz`.
+    edit(&seg, |b| {
+        let last = b.len() - 1;
+        b[last] ^= 0x01;
+    });
+    let index = Index::open(dir.path());
+    assert_eq!(named(&index, "aaaa"), HashSet::from([file(0)]));
+    assert_eq!(named(&index, "mmmm"), HashSet::from([file(2)]));
+    assert_eq!(index.rebuild_because(), None);
+    assert_eq!(named(&index, "zzzz"), every);
+    assert_eq!(index.rebuild_because(), Some(Why::Damaged));
+
+    // The first directory block: the lowest trigrams, ` fi` among them.
+    std::fs::write(&seg, &good).unwrap();
+    edit(&seg, |b| b[directory] ^= 0x01);
+    let index = Index::open(dir.path());
+    assert_eq!(named(&index, "zzzz"), HashSet::from([file(1)]));
+    assert_eq!(index.rebuild_because(), None);
+    assert_eq!(named(&index, " first"), every);
+    assert_eq!(index.rebuild_because(), Some(Why::Damaged));
+
+    // The summary: any search.
+    std::fs::write(&seg, &good).unwrap();
+    edit(&seg, |b| b[summary + 1] ^= 0x01);
+    let index = Index::open(dir.path());
+    assert_eq!(index.len(), 3);
+    assert_eq!(index.rebuild_because(), None);
+    assert_eq!(named(&index, "zzzz"), every);
+    assert_eq!(index.rebuild_because(), Some(Why::Damaged));
+
+    // As written, every search answers as it should.
+    std::fs::write(&seg, &good).unwrap();
+    let index = Index::open(dir.path());
+    for (word, i) in [("aaaa", 0), ("zzzz", 1), ("mmmm", 2), (" first", 0)] {
+        assert_eq!(named(&index, word), HashSet::from([file(i)]), "{word}");
+    }
+    assert!(named(&index, "qqqq").is_empty());
+    assert_eq!(index.rebuild_because(), None);
+}
+
+/// A merge reads its segments' lists block by block: one not as written
+/// makes it fail, the index as it was.
+#[test]
+fn a_merge_fails_on_a_damaged_block() {
+    let (dir, mut index, _) = even_segments(MAX_SEGMENTS + 4);
+    index.flush().unwrap();
+    let segments = index.segments();
+    drop(index);
+    let seg = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "seg"))
+        .unwrap();
+    edit(&seg, |b| {
+        let last = b.len() - 1;
+        b[last] ^= 0x01;
+    });
+    let mut index = Index::open(dir.path());
+    let error = index.merge(&CancelToken::new()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(index.segments(), segments);
+}
+
+/// What a search read is kept while the index is open, a bounded share:
+/// asked again, it is not read again (here, its file gone). A merge lets
+/// go of what was kept of the segments it merged.
+#[test]
+fn blocks_read_are_kept_while_the_index_is_open() {
+    let (dir, seg) = written();
+    let index = Index::open(dir.path());
+    assert_eq!(index.kept_bytes(), 0);
+    let cancel = CancelToken::new();
+    let alpha = Pattern::new("alpha", true);
+    assert_eq!(
+        names(&index.candidates(&alpha, &cancel)),
+        HashSet::from([file(0)])
+    );
+    assert!(index.kept_bytes() > 0);
+    std::fs::remove_file(&seg).unwrap();
+    assert_eq!(
+        names(&index.candidates(&alpha, &cancel)),
+        HashSet::from([file(0)])
+    );
+    assert_eq!(index.rebuild_because(), None);
+
+    let (_dir, mut index, _) = even_segments(MAX_SEGMENTS + 4);
+    let before = answers(&index);
+    let kept = index.kept_bytes();
+    assert!(kept > 0 && kept <= crate::segment::KEPT_BYTES);
+    assert_eq!(answers(&index), before);
+    assert_eq!(index.kept_bytes(), kept);
+    assert!(index.merge(&cancel).unwrap());
+    assert_eq!(index.kept_bytes(), 0);
+    assert_eq!(answers(&index), before);
 }

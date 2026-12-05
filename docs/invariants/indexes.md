@@ -199,7 +199,16 @@ text field and its readers, the index and fulltext plugins; not yet
 - Trigram segments: about 32 MB of text each, a document table, the
   segment's trigrams sorted with a posting list each, tombstones;
   queries planned from the regex's HIR (`crates/bench/src/trigram.rs`
-  is the reference).
+  is the reference). Layout 2: the posting lists in blocks of 64 KiB
+  and the directory (each trigram, where its list starts) in blocks of
+  512 trigrams, every block hashed in a summary the header hashes. A
+  search reads by offset only the summary (once) and the blocks holding
+  the trigrams it asks, and checks each against its hash; what the
+  searches read is kept while the index is open, 16 MiB at most. A merge
+  reads its segments a block at a time and keeps none. A block not as
+  written damages its segment: its files are named, never fewer, and
+  the index is built again. Not memory-mapped (no mmap dependency, no
+  unsafe).
 - Vector segments: per root and model; a file table, a chunk table with
   byte ranges into the text field, int8 vectors with a scale each,
   tombstones; the model's id, version and dimension in the header, so

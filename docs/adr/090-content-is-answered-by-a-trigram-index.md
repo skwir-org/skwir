@@ -88,7 +88,12 @@ while it is away): the room counts what stays.
   before. The harvest makes it rare where the user turned indexing on.
 - `skwir-bench trigram` gains documents' text and the segment format;
   budgets `trigram_segment_us` and `trigram_query_us`.
-- The `fulltext` plugin costs nothing idle: segments are memory-mapped
-  when a search needs them and let go of after minutes unused, as the
-  tags index's pieces are.
+- The `fulltext` plugin costs nothing idle: a search reads of a segment
+  only the blocks it needs, by offset, and the index is let go of after
+  minutes unused, as the tags index's pieces are. Not memory-mapped (no
+  mmap dependency, and no unsafe): layout 2 (2026-12-05, the user's
+  choice) keeps the posting lists and the directory in hashed blocks;
+  layout 1 hashed the lists as one, so that the first search after an
+  index opened read every list whole. An index of layout 1 opens empty
+  and is built again once.
 - ADR-003's status line names this record.

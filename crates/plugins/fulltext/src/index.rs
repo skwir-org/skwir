@@ -12,8 +12,9 @@
 //! it, or the smallest past [`MAX_SEGMENTS`], at most [`MERGE_BYTES`] of
 //! text at once, into a new one in the background. Nothing is
 //! global: an index is opened when a search or the harvest needs it and
-//! let go of after, its posting lists read when a search first needs
-//! them. One writer at a time: the Skwir whose harvest runs holds the
+//! let go of after; a search reads of each segment only the blocks of its
+//! directory and of its posting lists that it needs (`segment`). One
+//! writer at a time: the Skwir whose harvest runs holds the
 //! user's lock while it writes, and another, whose index in memory is then
 //! behind, opens it again when the list on disk changed
 //! ([`Index::reopen_if_changed`]).
@@ -30,7 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use skwir_core::CancelToken;
 
 use crate::plan::{self, Pattern, Tq};
-use crate::segment::{self, DocEntry, List, Listed, Postings, Segment, Version, Why};
+use crate::segment::{self, Blocks, DocEntry, Kept, List, Listed, Lists, Segment, Version, Why};
 
 /// A segment holds about this much text: it bounds what building one
 /// holds at once, and few segments keep the trigram tables each repeats
@@ -242,6 +243,10 @@ pub struct Index {
     damaged: AtomicBool,
     /// [`MERGE_BYTES`], but in a test or a measurement.
     merge_bytes: u64,
+    /// The sizes of the blocks its segments are written in.
+    blocks: Blocks,
+    /// The blocks its searches read, kept while it is open.
+    kept: Kept,
     /// The stamp of the list on disk as it last read or wrote it
     /// (`segment::list_stamp`): `None` where there was none.
     stamp: Option<[u8; 32]>,
@@ -275,6 +280,8 @@ impl Index {
             opened: None,
             damaged: AtomicBool::new(false),
             merge_bytes: MERGE_BYTES,
+            blocks: Blocks::default(),
+            kept: Kept::default(),
             stamp: None,
             since_saved: Vec::new(),
         }
@@ -285,6 +292,14 @@ impl Index {
     #[doc(hidden)]
     pub fn merge_at_most(&mut self, bytes: u64) {
         self.merge_bytes = bytes;
+    }
+
+    /// Write its segments in blocks of `list` bytes of posting lists and
+    /// `dir` trigrams of the directory, in place of the layout's: for a
+    /// test, which reads lists across many blocks.
+    #[doc(hidden)]
+    pub fn blocks_of(&mut self, list: u32, dir: u32) {
+        self.blocks = Blocks::of(list, dir);
     }
 
     /// The index kept in `dir`: empty where there is none, and where it
@@ -380,6 +395,16 @@ impl Index {
         Ok(Some(index))
     }
 
+    /// Write the list of the index kept in `dir` again as layout `layout`
+    /// says it: an index another release wrote, for a test.
+    ///
+    /// # Errors
+    /// When the list cannot be read or written.
+    #[doc(hidden)]
+    pub fn relabel(dir: &Path, layout: u32) -> io::Result<()> {
+        segment::relabel_list(dir, layout)
+    }
+
     /// Why the index must be built again: it opened empty for this, or a
     /// segment's posting lists were found damaged since (a search then
     /// named every file of that segment). `None` for an index as written,
@@ -397,6 +422,7 @@ impl Index {
         self.dropped
             .extend(self.segments.values().map(|l| l.seg.file.clone()));
         self.segments.clear();
+        self.kept = Kept::default();
         self.pending = Pending::default();
         self.paths.clear();
         self.identities.clear();
@@ -426,6 +452,7 @@ impl Index {
         }
         let mut fresh = Index::open(&self.dir);
         fresh.merge_bytes = self.merge_bytes;
+        fresh.blocks = self.blocks;
         fresh.replay_ops(std::mem::take(&mut self.since_saved));
         fresh.adopt(std::mem::take(&mut self.pending));
         *self = fresh;
@@ -757,6 +784,13 @@ impl Index {
         self.segments.values().map(|l| l.seg.shape()).collect()
     }
 
+    /// The bytes of the blocks its searches read that it keeps: for a
+    /// measurement.
+    #[doc(hidden)]
+    pub fn kept_bytes(&self) -> usize {
+        self.kept.bytes()
+    }
+
     /// What it takes: its files on disk, and what the buffer will.
     pub fn bytes(&self) -> u64 {
         let stored: u64 = self.segments.values().map(|l| l.seg.file_bytes).sum();
@@ -778,10 +812,11 @@ impl Index {
 
     /// The files under the root that can match `pattern`: every file
     /// indexed whose text can hold a match, those it cannot told apart
-    /// by their trigrams. [`Candidates::All`] when the pattern narrows
-    /// nothing, or when `cancel` is cancelled. A segment whose posting
-    /// lists cannot be read names all of its files (and one damaged is
-    /// told by [`Index::rebuild_because`]): never fewer than match.
+    /// by their trigrams, each segment's lists read by block as the plan
+    /// needs them. [`Candidates::All`] when the pattern narrows nothing,
+    /// or when `cancel` is cancelled. A segment whose posting lists cannot
+    /// be read as written names all of its files (and one damaged is told
+    /// by [`Index::rebuild_because`]): never fewer than match.
     pub fn candidates(&self, pattern: &Pattern, cancel: &CancelToken) -> Candidates {
         let tq = pattern.query();
         if *tq == Tq::All {
@@ -792,8 +827,12 @@ impl Index {
             if cancel.is_cancelled() {
                 return Candidates::All;
             }
-            let docs = match live.seg.postings() {
-                Ok(p) => eval(p, tq),
+            let docs = match live
+                .seg
+                .lists(&self.kept)
+                .and_then(|mut lists| eval(&mut lists, tq))
+            {
+                Ok(docs) => docs,
                 Err(why) => {
                     tracing::debug!(?why, "a text index segment's lists");
                     if why == Why::Damaged {
@@ -847,7 +886,13 @@ impl Index {
             );
             docs.push(p.entry.clone());
         }
-        let seg = segment::write(&self.dir, number, docs, segment::postings(pairs)?)?;
+        let seg = segment::write(
+            &self.dir,
+            number,
+            docs,
+            segment::postings(pairs)?,
+            self.blocks,
+        )?;
         let file = seg.file.clone();
         self.segments.insert(number, Live::new(Arc::new(seg)));
         self.next = number + 1;
@@ -949,6 +994,7 @@ impl Index {
         Some(Merge {
             dir: self.dir.clone(),
             number,
+            blocks: self.blocks,
             sources: group
                 .iter()
                 .map(|n| {
@@ -983,6 +1029,7 @@ impl Index {
             let Some(old) = self.segments.remove(n) else {
                 continue;
             };
+            self.kept.forget(*n);
             self.dropped.push(old.seg.file.clone());
             for (d, &new) in map.iter().enumerate() {
                 let Some(fresh) = fresh.as_mut().filter(|_| new != u32::MAX) else {
@@ -1090,6 +1137,7 @@ struct Source {
 pub struct Merge {
     dir: PathBuf,
     number: u64,
+    blocks: Blocks,
     sources: Vec<Source>,
 }
 
@@ -1115,10 +1163,10 @@ impl Merged {
 
 impl Merge {
     /// Write the merged segment, its documents those that live, their
-    /// trigrams the sources' posting lists, read again where they were
-    /// let go of: no text is read. `None` when `cancel` was cancelled
-    /// first; an error when a source cannot be read (one damaged: the
-    /// index is to be built again).
+    /// trigrams the sources' posting lists, read block by block: no text
+    /// is read. `None` when `cancel` was cancelled first; an error when a
+    /// source cannot be read (one damaged: the index is to be built
+    /// again).
     pub fn run(self, cancel: &CancelToken) -> io::Result<Option<Merged>> {
         if cancel.is_cancelled() {
             return Ok(None);
@@ -1153,49 +1201,47 @@ impl Merge {
                 sources,
             }));
         }
-        let lists: Vec<&Postings> = self
-            .sources
-            .iter()
-            .map(|s| {
-                s.seg.postings().map_err(|why| match why {
-                    Why::Unreadable(kind) => io::Error::from(kind),
-                    _ => io::Error::new(io::ErrorKind::InvalidData, "a damaged text index segment"),
-                })
-            })
-            .collect::<io::Result<_>>()?;
-        let mut keys: Vec<u32> = lists
-            .iter()
-            .flat_map(|p| p.keys().iter().copied())
-            .collect();
-        keys.sort_unstable();
-        keys.dedup();
-        let mut at = vec![0usize; lists.len()];
+        // Each source's lists one after the other, a block of each held at
+        // a time: the union of their trigrams in order, each trigram's
+        // documents from each source in turn, numbered anew.
+        let mut heads = Vec::with_capacity(self.sources.len());
+        for (s, (_, map)) in self.sources.iter().zip(&sources) {
+            let mut stream = s.seg.stream().map_err(unread)?;
+            let mut list = Vec::new();
+            let key = stream.next(&mut list).map_err(unread)?;
+            heads.push(Head {
+                stream,
+                list,
+                key,
+                map,
+            });
+        }
         let mut w = segment::ListWriter::default();
-        for (n, &key) in keys.iter().enumerate() {
-            if n % 4096 == 0 && cancel.is_cancelled() {
+        let mut n = 0usize;
+        while let Some(key) = heads.iter().filter_map(|h| h.key).min() {
+            if n.is_multiple_of(4096) && cancel.is_cancelled() {
                 return Ok(None);
             }
+            n += 1;
             w.start(key);
-            for (i, p) in lists.iter().enumerate() {
-                if p.keys().get(at[i]) != Some(&key) {
-                    continue;
-                }
-                for d in segment::decode_list(p.list_at(at[i])) {
-                    if let Some(&new) = sources[i].1.get(d as usize)
+            for head in heads.iter_mut().filter(|h| h.key == Some(key)) {
+                for d in segment::list_docs(&head.list) {
+                    if let Some(&new) = head.map.get(d as usize)
                         && new != u32::MAX
                     {
                         w.push(new);
                     }
                 }
-                at[i] += 1;
+                head.key = head.stream.next(&mut head.list).map_err(unread)?;
             }
             w.end();
         }
+        drop(heads);
         let postings = w.finish()?;
         if cancel.is_cancelled() {
             return Ok(None);
         }
-        let segment = segment::write(&self.dir, self.number, docs, postings)?;
+        let segment = segment::write(&self.dir, self.number, docs, postings, self.blocks)?;
         Ok(Some(Merged {
             number: self.number,
             segment: Some(segment),
@@ -1204,18 +1250,39 @@ impl Merge {
     }
 }
 
-/// The documents of a segment `tq` names: `None` for all of them.
-fn eval(p: &Postings, tq: &Tq) -> Option<Vec<u32>> {
-    match tq {
+/// A source of a merge as it is read: its lists one after the other, the
+/// list of its trigram now, and its documents' numbers in the merge.
+struct Head<'a> {
+    stream: segment::Stream<'a>,
+    list: Vec<u8>,
+    key: Option<u32>,
+    map: &'a [u32],
+}
+
+/// A source that cannot be read as written, as a merge says it.
+fn unread(why: Why) -> io::Error {
+    match why {
+        Why::Unreadable(kind) => io::Error::from(kind),
+        _ => io::Error::new(io::ErrorKind::InvalidData, "a damaged text index segment"),
+    }
+}
+
+/// The documents of a segment `tq` names: `None` for all of them. Its
+/// lists are read as asked, the shortest first.
+fn eval(lists: &mut Lists<'_>, tq: &Tq) -> Result<Option<Vec<u32>>, Why> {
+    Ok(match tq {
         Tq::All => None,
-        Tq::Tri(t) => Some(p.docs(*t)),
+        Tq::Tri(t) => Some(lists.docs(*t)?),
         Tq::And(v) => {
             // The shortest lists first: each intersection is no longer.
-            let mut v: Vec<&Tq> = v.iter().collect();
-            v.sort_by_cached_key(|q| cost(p, q));
-            let mut acc: Option<Vec<u32>> = None;
+            let mut costed = Vec::with_capacity(v.len());
             for q in v {
-                if let Some(list) = eval(p, q) {
+                costed.push((cost(lists, q)?, q));
+            }
+            costed.sort_by_key(|(c, _)| *c);
+            let mut acc: Option<Vec<u32>> = None;
+            for (_, q) in costed {
+                if let Some(list) = eval(lists, q)? {
                     let next = match acc {
                         None => list,
                         Some(a) => intersect(&a, &list),
@@ -1232,23 +1299,38 @@ fn eval(p: &Postings, tq: &Tq) -> Option<Vec<u32>> {
         Tq::Or(v) => {
             let mut out = Vec::new();
             for q in v {
-                out.extend(eval(p, q)?);
+                let Some(docs) = eval(lists, q)? else {
+                    return Ok(None);
+                };
+                out.extend(docs);
             }
             out.sort_unstable();
             out.dedup();
             Some(out)
         }
-    }
+    })
 }
 
 /// What reading `tq`'s lists costs, in bytes.
-fn cost(p: &Postings, tq: &Tq) -> usize {
-    match tq {
-        Tq::All => usize::MAX,
-        Tq::Tri(t) => p.list(*t).len(),
-        Tq::And(v) => v.iter().map(|q| cost(p, q)).min().unwrap_or(usize::MAX),
-        Tq::Or(v) => v.iter().map(|q| cost(p, q)).fold(0, usize::saturating_add),
-    }
+fn cost(lists: &mut Lists<'_>, tq: &Tq) -> Result<u64, Why> {
+    Ok(match tq {
+        Tq::All => u64::MAX,
+        Tq::Tri(t) => lists.cost(*t)?,
+        Tq::And(v) => {
+            let mut least = u64::MAX;
+            for q in v {
+                least = least.min(cost(lists, q)?);
+            }
+            least
+        }
+        Tq::Or(v) => {
+            let mut sum = 0u64;
+            for q in v {
+                sum = sum.saturating_add(cost(lists, q)?);
+            }
+            sum
+        }
+    })
 }
 
 fn intersect(a: &[u32], b: &[u32]) -> Vec<u32> {

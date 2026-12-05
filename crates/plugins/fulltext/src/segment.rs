@@ -2,16 +2,31 @@
 //! segments, each written once, and the list of them, written whole each
 //! time it changes.
 //!
-//! A segment (`<number>.seg`) is a header, its document table, then its
-//! trigrams sorted (`u32` each), the offsets of their posting lists (`u32`
-//! each, one more than the trigrams) and the lists, each the documents
-//! holding the trigram in ascending order as delta varints. The header
-//! holds the layout's version, every array's width, the sections' lengths
-//! and a hash of each (BLAKE3): a segment of another layout, cut short or
-//! damaged is never read as one. Its table is read when the index opens;
-//! its posting lists when a search first needs them, read from the file
-//! (memory-mapping would spare the copy: there is no mmap dependency in
-//! the tree yet).
+//! A segment (`<number>.seg`, layout 2) is a header, its document table,
+//! its summary, its directory and its posting lists:
+//!
+//! - the lists, each the documents holding a trigram in ascending order as
+//!   delta varints, one after the other in their trigrams' order, cut in
+//!   blocks of [`LIST_BLOCK`] bytes (a list may span several);
+//! - the directory, each trigram (`u32`, ascending) with where its list
+//!   starts (`u32`), in blocks of [`DIR_BLOCK`] trigrams;
+//! - the summary: each directory block's first trigram, where its first
+//!   list starts and its hash, then each list block's hash (BLAKE3);
+//! - the header: the layout's version, every array's width, the blocks'
+//!   sizes, the sections' lengths, the hashes of the table and of the
+//!   summary, and a check of itself.
+//!
+//! A segment of another layout, cut short or damaged is never read as
+//! one. Its table is read when the index opens; its summary when a search
+//! or a merge first needs it, and kept while the index is open. A search
+//! reads from the file, by offset, only the directory blocks and the list
+//! blocks holding the trigrams it asks, and checks each against its hash
+//! (the index keeps what its searches read, [`KEPT_BYTES`] at most): a
+//! block not as written makes the segment damaged ([`Why::Damaged`]: a
+//! search then names every file of it, and the index is built again). A
+//! merge reads its segments' blocks one after the other, a block of each
+//! at a time, and keeps none. Nothing is memory-mapped (no mmap
+//! dependency, and no unsafe).
 //!
 //! The list (`index`) names the segments, each with its length and its
 //! table's hash, and keeps their tombstones (documents removed or
@@ -21,17 +36,29 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub(crate) const SEGMENT_MAGIC: &[u8; 8] = b"skwirtri";
 pub(crate) const LIST_MAGIC: &[u8; 8] = b"skwirtrl";
-/// The layout's version: a file of another is not read.
-pub(crate) const LAYOUT: u32 = 1;
+/// The layout's version: a file of another is not read. Layout 2
+/// (2026-12-05) keeps the posting lists and the directory in hashed
+/// blocks, read by offset; layout 1 hashed the lists as one.
+pub(crate) const LAYOUT: u32 = 2;
 /// The width in bytes of each fixed-width array or field: a trigram, a
 /// posting list's offset, a document's number (in tombstones), a file's
 /// size, its modification time, its text's length, a segment's number.
 pub(crate) const WIDTHS: [u8; 8] = [4, 4, 4, 8, 8, 8, 8, 0];
+/// The bytes of a block of posting lists: what a search reads at least of
+/// a list, checked whole.
+pub(crate) const LIST_BLOCK: u32 = 64 << 10;
+/// The trigrams of a block of the directory, eight bytes each (4 KiB):
+/// what a search reads to find one trigram's list.
+pub(crate) const DIR_BLOCK: u32 = 512;
+/// The most bytes a block may hold, as a header says: what one read holds
+/// at most.
+const BLOCK_MAX: u32 = 16 << 20;
 /// The list's name in the index's folder.
 pub(crate) const LIST: &str = "index";
 /// A segment file's extension.
@@ -39,9 +66,12 @@ pub(crate) const SEGMENT_EXT: &str = "seg";
 /// What a file written beside its place is named first.
 pub(crate) const STAGED: &str = ".tmp-";
 /// A header's bytes: magic, layout, widths, documents, trigrams, the
-/// table's and the lists' lengths, the text's, two hashes and the
-/// header's own check.
-const HEADER: usize = 8 + 4 + 8 + 4 + 4 + 8 + 8 + 8 + 32 + 32 + 8;
+/// blocks' sizes, the table's, the summary's, the directory's, the lists'
+/// and the text's lengths, two hashes and the header's own check.
+pub(crate) const HEADER: usize = 8 + 4 + 8 + 4 * 4 + 8 * 5 + 32 * 2 + 8;
+/// A directory block's line in the summary: its first trigram, where its
+/// first list starts, its hash.
+const SUMMARY_LINE: u64 = 4 + 4 + 32;
 /// The most the list may be read as.
 const LIST_MAX: u64 = 1 << 30;
 
@@ -89,7 +119,38 @@ pub(crate) struct DocEntry {
     pub parts: Box<[u8]>,
 }
 
-/// A segment's trigrams and their posting lists.
+/// The sizes of the blocks a segment is written in: [`LIST_BLOCK`] and
+/// [`DIR_BLOCK`], but in a test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Blocks {
+    /// The bytes of a block of posting lists.
+    pub list: u32,
+    /// The trigrams of a block of the directory.
+    pub dir: u32,
+}
+
+impl Default for Blocks {
+    fn default() -> Blocks {
+        Blocks {
+            list: LIST_BLOCK,
+            dir: DIR_BLOCK,
+        }
+    }
+}
+
+impl Blocks {
+    /// Blocks of these sizes, each at least one and at most what a header
+    /// may say.
+    pub fn of(list: u32, dir: u32) -> Blocks {
+        Blocks {
+            list: list.clamp(1, BLOCK_MAX),
+            dir: dir.clamp(1, BLOCK_MAX / 8),
+        }
+    }
+}
+
+/// A segment's trigrams and their posting lists, as a segment is built
+/// before it is written.
 #[derive(Debug, Default)]
 pub(crate) struct Postings {
     keys: Vec<u32>,
@@ -97,45 +158,16 @@ pub(crate) struct Postings {
     post: Vec<u8>,
 }
 
-impl Postings {
-    /// The posting list of `tri`, encoded: empty where no document holds it.
-    pub fn list(&self, tri: u32) -> &[u8] {
-        match self.keys.binary_search(&tri) {
-            Ok(k) => &self.post[self.offs[k] as usize..self.offs[k + 1] as usize],
-            Err(_) => &[],
-        }
-    }
-
-    /// The documents holding `tri`, ascending.
-    pub fn docs(&self, tri: u32) -> Vec<u32> {
-        decode_list(self.list(tri))
-    }
-
-    pub fn keys(&self) -> &[u32] {
-        &self.keys
-    }
-
-    /// The list of the `k`th trigram.
-    pub fn list_at(&self, k: usize) -> &[u8] {
-        &self.post[self.offs[k] as usize..self.offs[k + 1] as usize]
-    }
-
-    pub fn bytes(&self) -> usize {
-        self.keys.len() * 4 + self.offs.len() * 4 + self.post.len()
-    }
-}
-
 /// The documents of an encoded posting list, ascending; a list cut short
 /// ends where it can be read.
-pub(crate) fn decode_list(mut bytes: &[u8]) -> Vec<u32> {
-    let mut out = Vec::new();
+pub(crate) fn list_docs(mut bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
     let mut last = 0u32;
-    while let Some((v, n)) = varint(bytes) {
+    std::iter::from_fn(move || {
+        let (v, n) = varint(bytes)?;
         bytes = &bytes[n..];
         last = last.saturating_add(v as u32);
-        out.push(last);
-    }
-    out
+        Some(last)
+    })
 }
 
 /// Builds posting lists from (trigram, document) pairs given in any order.
@@ -280,7 +312,7 @@ fn hash(bytes: &[u8]) -> [u8; 32] {
 }
 
 /// What a segment's file holds, as the index keeps it: its table read,
-/// its posting lists read when first needed.
+/// its summary read when first needed, its blocks read when asked.
 #[derive(Debug)]
 pub(crate) struct Segment {
     pub number: u64,
@@ -291,10 +323,25 @@ pub(crate) struct Segment {
     pub text: u64,
     pub table_hash: [u8; 32],
     keys: u32,
+    blocks: Blocks,
+    summary_at: u64,
+    summary_len: u64,
+    summary_hash: [u8; 32],
+    dir_at: u64,
     lists_at: u64,
     lists_len: u64,
-    lists_hash: [u8; 32],
-    postings: std::sync::OnceLock<Postings>,
+    summary: OnceLock<Summary>,
+}
+
+/// What finds a segment's blocks, and checks them: read when first
+/// needed.
+#[derive(Debug)]
+struct Summary {
+    /// Each directory block's first trigram, and where its first list
+    /// starts.
+    firsts: Vec<(u32, u32)>,
+    dir_hashes: Vec<[u8; 32]>,
+    list_hashes: Vec<[u8; 32]>,
 }
 
 /// What a segment's file holds, counted: for a measurement.
@@ -310,72 +357,424 @@ pub struct Shape {
     /// The bytes that find a trigram's list: the trigrams and their lists'
     /// offsets.
     pub directory: u64,
+    /// The bytes a search reads of it before any of its directory or its
+    /// lists: its blocks' first trigrams and hashes.
+    pub summary: u64,
     /// The bytes of the posting lists themselves.
     pub lists: u64,
 }
 
+/// Read `len` bytes of `file` at `at`.
+fn read_at(file: &mut File, at: u64, len: u64) -> Result<Vec<u8>, Why> {
+    let mut buf = vec![0; usize::try_from(len).map_err(|_| Why::Damaged)?];
+    file.seek(SeekFrom::Start(at))
+        .and_then(|_| file.read_exact(&mut buf))
+        .map_err(|e| Why::of(&e))?;
+    Ok(buf)
+}
+
 impl Segment {
     pub fn shape(&self) -> Shape {
-        let directory = (u64::from(self.keys) * 2 + 1) * 4;
         Shape {
             docs: self.docs.len() as u64,
             trigrams: u64::from(self.keys),
             text: self.text,
-            table: self.lists_at - HEADER as u64,
-            directory,
-            lists: self.lists_len - directory,
+            table: self.summary_at - HEADER as u64,
+            directory: self.lists_at - self.dir_at,
+            summary: self.summary_len,
+            lists: self.lists_len,
         }
     }
 
-    /// Its posting lists, read and checked the first time: an error when
-    /// they cannot be read (not kept: a later call reads again) or are not
-    /// as written ([`Why::Damaged`]).
-    pub fn postings(&self) -> Result<&Postings, Why> {
-        if let Some(p) = self.postings.get() {
-            return Ok(p);
+    fn dir_blocks(&self) -> usize {
+        (self.keys as usize).div_ceil(self.blocks.dir as usize)
+    }
+
+    fn list_blocks(&self) -> usize {
+        usize::try_from(self.lists_len.div_ceil(u64::from(self.blocks.list))).unwrap_or(usize::MAX)
+    }
+
+    /// Its summary, read and checked the first time: an error when it
+    /// cannot be read (not kept: a later call reads again) or is not as
+    /// written ([`Why::Damaged`]).
+    fn summary(&self, file: &mut File) -> Result<&Summary, Why> {
+        if let Some(summary) = self.summary.get() {
+            return Ok(summary);
         }
-        let read = || -> io::Result<Vec<u8>> {
-            let mut file = skwir_core::fs::file::open_regular(&self.file)?;
-            file.seek(SeekFrom::Start(self.lists_at))?;
-            let mut buf = vec![0; usize::try_from(self.lists_len).map_err(io::Error::other)?];
-            file.read_exact(&mut buf)?;
-            Ok(buf)
-        };
-        let bytes = read().map_err(|e| Why::of(&e))?;
-        if hash(&bytes) != self.lists_hash {
+        let bytes = read_at(file, self.summary_at, self.summary_len)?;
+        if hash(&bytes) != self.summary_hash {
             return Err(Why::Damaged);
         }
-        let p = decode_postings(&bytes, self.keys as usize).ok_or(Why::Damaged)?;
-        Ok(self.postings.get_or_init(|| p))
+        let summary = decode_summary(
+            &bytes,
+            self.dir_blocks(),
+            self.list_blocks(),
+            self.lists_len,
+        )
+        .ok_or(Why::Damaged)?;
+        Ok(self.summary.get_or_init(|| summary))
+    }
+
+    fn open_file(&self) -> Result<File, Why> {
+        skwir_core::fs::file::open_regular(&self.file).map_err(|e| Why::of(&e))
+    }
+
+    /// Its posting lists, looked up trigram by trigram: what a search
+    /// reads, the blocks it reads kept in `kept`.
+    pub fn lists<'a>(&'a self, kept: &'a Kept) -> Result<Lists<'a>, Why> {
+        let mut file = None;
+        let summary = match self.summary.get() {
+            Some(summary) => summary,
+            None => self.summary(file.insert(self.open_file()?))?,
+        };
+        Ok(Lists {
+            seg: self,
+            summary,
+            kept,
+            file,
+        })
+    }
+
+    /// Its posting lists one after the other, in their trigrams' order,
+    /// each block read once and none kept: what a merge reads.
+    pub fn stream(&self) -> Result<Stream<'_>, Why> {
+        let mut file = self.open_file()?;
+        let summary = self.summary(&mut file)?;
+        Ok(Stream {
+            seg: self,
+            summary,
+            file,
+            dir: Vec::new(),
+            next_dir: 0,
+            at: 0,
+            block: Vec::new(),
+            block_at: None,
+        })
+    }
+
+    /// Where the lists of directory block `j` end: where the next block's
+    /// begin, or the lists' end.
+    fn dir_end(&self, summary: &Summary, j: usize) -> u64 {
+        summary
+            .firsts
+            .get(j + 1)
+            .map_or(self.lists_len, |f| u64::from(f.1))
+    }
+
+    /// Directory block `j`, read and checked: its trigrams and where their
+    /// lists start, eight bytes each ([`entry`]). What a lookup relies on
+    /// is checked again (trigrams ascending, from the summary's first to
+    /// below the next block's, starts ascending within the block's
+    /// lists), so that nothing read can make a search panic.
+    fn read_dir(&self, summary: &Summary, file: &mut File, j: usize) -> Result<Vec<u8>, Why> {
+        let per = self.blocks.dir as usize;
+        let first = j * per;
+        let n = per.min((self.keys as usize).saturating_sub(first));
+        let bytes = read_at(file, self.dir_at + first as u64 * 8, n as u64 * 8)?;
+        if summary.dir_hashes.get(j) != Some(&hash(&bytes)) {
+            return Err(Why::Damaged);
+        }
+        let n = bytes.len() / 8;
+        let next = summary.firsts.get(j + 1).map(|f| f.0);
+        let ordered = n > 0
+            && Some(&entry(&bytes, 0)) == summary.firsts.get(j)
+            && (1..n).all(|i| {
+                let (a, b) = (entry(&bytes, i - 1), entry(&bytes, i));
+                a.0 < b.0 && a.1 <= b.1
+            })
+            && {
+                let last = entry(&bytes, n - 1);
+                u64::from(last.1) <= self.dir_end(summary, j) && next.is_none_or(|k| last.0 < k)
+            };
+        if ordered {
+            Ok(bytes)
+        } else {
+            Err(Why::Damaged)
+        }
+    }
+
+    /// List block `i`, read and checked.
+    fn read_list_block(&self, summary: &Summary, file: &mut File, i: u64) -> Result<Vec<u8>, Why> {
+        let size = u64::from(self.blocks.list);
+        let start = i * size;
+        let len = size.min(self.lists_len.saturating_sub(start));
+        let bytes = read_at(file, self.lists_at + start, len)?;
+        let expected = usize::try_from(i)
+            .ok()
+            .and_then(|i| summary.list_hashes.get(i));
+        if expected == Some(&hash(&bytes)) {
+            Ok(bytes)
+        } else {
+            Err(Why::Damaged)
+        }
     }
 }
 
-/// The posting lists of a segment, whose hash was checked: what a search
-/// relies on is checked again (trigrams ascending, offsets ascending
-/// within the lists), and a document past the table is skipped where it
-/// is read, so that nothing read can make a search panic.
-fn decode_postings(bytes: &[u8], keys: usize) -> Option<Postings> {
+/// The `i`th trigram of a directory block, and where its list starts.
+fn entry(block: &[u8], i: usize) -> (u32, u32) {
+    let e = &block[i * 8..i * 8 + 8];
+    (
+        u32::from_le_bytes([e[0], e[1], e[2], e[3]]),
+        u32::from_le_bytes([e[4], e[5], e[6], e[7]]),
+    )
+}
+
+/// A segment's summary, whose hash was checked: what a lookup relies on
+/// is checked again (directory blocks' first trigrams ascending, where
+/// their lists start ascending, from the lists' start to at most their
+/// end).
+fn decode_summary(bytes: &[u8], dirs: usize, lists: usize, lists_len: u64) -> Option<Summary> {
     let mut r = Reader { bytes };
-    let keys_bytes = r.take(keys.checked_mul(4)?)?;
-    let offs_bytes = r.take(keys.checked_add(1)?.checked_mul(4)?)?;
-    let post = r.bytes.to_vec();
-    let keys: Vec<u32> = keys_bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| u32::from_le_bytes(*b))
-        .collect();
-    let offs: Vec<u32> = offs_bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| u32::from_le_bytes(*b))
-        .collect();
-    let ordered = keys.windows(2).all(|w| w[0] < w[1])
-        && offs.windows(2).all(|w| w[0] <= w[1])
-        && offs.first() == Some(&0)
-        && offs.last().map(|&o| o as usize) == Some(post.len());
-    ordered.then_some(Postings { keys, offs, post })
+    let mut firsts = Vec::with_capacity(dirs.min(bytes.len() / 40));
+    let mut dir_hashes = Vec::with_capacity(firsts.capacity());
+    for _ in 0..dirs {
+        firsts.push((r.u32()?, r.u32()?));
+        dir_hashes.push(r.array::<32>()?);
+    }
+    let list_hashes = (0..lists)
+        .map(|_| r.array::<32>())
+        .collect::<Option<Vec<_>>>()?;
+    let ordered = r.bytes.is_empty()
+        && firsts.first().is_none_or(|f| f.1 == 0)
+        && firsts
+            .windows(2)
+            .all(|w| w[0].0 < w[1].0 && w[0].1 <= w[1].1)
+        && firsts.last().is_none_or(|f| u64::from(f.1) <= lists_len);
+    ordered.then_some(Summary {
+        firsts,
+        dir_hashes,
+        list_hashes,
+    })
+}
+
+/// A block of a segment, by its kind and number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Block {
+    Dir(usize),
+    List(u64),
+}
+
+/// The blocks an index's searches read, checked, kept while the index is
+/// open: [`KEPT_BYTES`] at most, the first kept let go of first. A search
+/// typed letter by letter asks the same lists again, and reads none of
+/// them twice; a merge keeps none.
+#[derive(Default)]
+pub(crate) struct Kept {
+    held: parking_lot::Mutex<Held>,
+}
+
+impl std::fmt::Debug for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let held = self.held.lock();
+        f.debug_struct("Kept")
+            .field("blocks", &held.blocks.len())
+            .field("bytes", &held.bytes)
+            .finish()
+    }
+}
+
+#[derive(Default)]
+struct Held {
+    blocks: std::collections::HashMap<(u64, Block), Arc<[u8]>>,
+    order: std::collections::VecDeque<(u64, Block)>,
+    bytes: usize,
+}
+
+/// What [`Kept`] holds at most of an index's blocks.
+pub(crate) const KEPT_BYTES: usize = 16 << 20;
+
+impl Kept {
+    fn get(&self, segment: u64, block: Block) -> Option<Arc<[u8]>> {
+        self.held.lock().blocks.get(&(segment, block)).cloned()
+    }
+
+    fn put(&self, segment: u64, block: Block, bytes: Arc<[u8]>) {
+        let mut held = self.held.lock();
+        let len = bytes.len();
+        if held.blocks.insert((segment, block), bytes).is_none() {
+            held.order.push_back((segment, block));
+            held.bytes += len;
+        }
+        while held.bytes > KEPT_BYTES {
+            let Some(first) = held.order.pop_front() else {
+                break;
+            };
+            if let Some(gone) = held.blocks.remove(&first) {
+                held.bytes -= gone.len();
+            }
+        }
+    }
+
+    /// Let go of what is kept of `segment`: merged away.
+    pub fn forget(&self, segment: u64) {
+        let mut held = self.held.lock();
+        let Held {
+            blocks,
+            order,
+            bytes,
+        } = &mut *held;
+        blocks.retain(|(s, _), b| {
+            if *s == segment {
+                *bytes -= b.len();
+            }
+            *s != segment
+        });
+        order.retain(|(s, _)| *s != segment);
+    }
+
+    /// The bytes it holds.
+    pub fn bytes(&self) -> usize {
+        self.held.lock().bytes
+    }
+}
+
+/// A segment's posting lists, looked up trigram by trigram for one
+/// search: its file opened only where a block is not kept.
+pub(crate) struct Lists<'a> {
+    seg: &'a Segment,
+    summary: &'a Summary,
+    kept: &'a Kept,
+    file: Option<File>,
+}
+
+impl Lists<'_> {
+    /// Block `block` of the segment: kept, or read, checked and kept.
+    fn block(&mut self, block: Block) -> Result<Arc<[u8]>, Why> {
+        if let Some(bytes) = self.kept.get(self.seg.number, block) {
+            return Ok(bytes);
+        }
+        let file = match &mut self.file {
+            Some(file) => file,
+            None => self.file.insert(self.seg.open_file()?),
+        };
+        let bytes: Arc<[u8]> = match block {
+            Block::Dir(j) => self.seg.read_dir(self.summary, file, j)?,
+            Block::List(i) => self.seg.read_list_block(self.summary, file, i)?,
+        }
+        .into();
+        self.kept.put(self.seg.number, block, Arc::clone(&bytes));
+        Ok(bytes)
+    }
+
+    /// Where `tri`'s list lies among the lists: `None` where no document
+    /// holds it.
+    fn range(&mut self, tri: u32) -> Result<Option<Range<u64>>, Why> {
+        let summary = self.summary;
+        let Some(j) = summary
+            .firsts
+            .partition_point(|f| f.0 <= tri)
+            .checked_sub(1)
+        else {
+            return Ok(None);
+        };
+        let block = self.block(Block::Dir(j))?;
+        let n = block.len() / 8;
+        let (mut e, mut past) = (0, n);
+        while e < past {
+            let mid = e + (past - e) / 2;
+            if entry(&block, mid).0 < tri {
+                e = mid + 1;
+            } else {
+                past = mid;
+            }
+        }
+        if e == n || entry(&block, e).0 != tri {
+            return Ok(None);
+        }
+        let end = if e + 1 < n {
+            u64::from(entry(&block, e + 1).1)
+        } else {
+            self.seg.dir_end(summary, j)
+        };
+        Ok(Some(u64::from(entry(&block, e).1)..end))
+    }
+
+    /// What reading `tri`'s list costs, in bytes: none where no document
+    /// holds it.
+    pub fn cost(&mut self, tri: u32) -> Result<u64, Why> {
+        Ok(self.range(tri)?.map_or(0, |r| r.end - r.start))
+    }
+
+    /// The documents holding `tri`, ascending.
+    pub fn docs(&mut self, tri: u32) -> Result<Vec<u32>, Why> {
+        let Some(range) = self.range(tri)? else {
+            return Ok(Vec::new());
+        };
+        let size = u64::from(self.seg.blocks.list);
+        let mut bytes = Vec::with_capacity(usize::try_from(range.end - range.start).unwrap_or(0));
+        let mut at = range.start;
+        while at < range.end {
+            let i = at / size;
+            let block = self.block(Block::List(i))?;
+            let base = i * size;
+            let to = range.end.min(base + block.len() as u64);
+            if to <= at {
+                return Err(Why::Damaged);
+            }
+            bytes.extend_from_slice(&block[(at - base) as usize..(to - base) as usize]);
+            at = to;
+        }
+        Ok(list_docs(&bytes).collect())
+    }
+}
+
+/// A segment's posting lists one after the other, in their trigrams'
+/// order: a directory block and a list block held at a time.
+pub(crate) struct Stream<'a> {
+    seg: &'a Segment,
+    summary: &'a Summary,
+    file: File,
+    /// The directory block read.
+    dir: Vec<u8>,
+    /// The number of the next directory block to read.
+    next_dir: usize,
+    /// The next trigram of `dir`.
+    at: usize,
+    /// The list block last read, and its number.
+    block: Vec<u8>,
+    block_at: Option<u64>,
+}
+
+impl Stream<'_> {
+    /// The next trigram, its list's bytes put in `list`: `None` past the
+    /// last.
+    pub fn next(&mut self, list: &mut Vec<u8>) -> Result<Option<u32>, Why> {
+        while self.at >= self.dir.len() / 8 {
+            if self.next_dir >= self.summary.firsts.len() {
+                return Ok(None);
+            }
+            self.dir = self
+                .seg
+                .read_dir(self.summary, &mut self.file, self.next_dir)?;
+            self.next_dir += 1;
+            self.at = 0;
+        }
+        let (key, start) = entry(&self.dir, self.at);
+        let end = if (self.at + 1) * 8 < self.dir.len() {
+            u64::from(entry(&self.dir, self.at + 1).1)
+        } else {
+            self.seg.dir_end(self.summary, self.next_dir - 1)
+        };
+        self.at += 1;
+        list.clear();
+        let size = u64::from(self.seg.blocks.list);
+        let mut at = u64::from(start);
+        while at < end {
+            let i = at / size;
+            if self.block_at != Some(i) {
+                self.block = self.seg.read_list_block(self.summary, &mut self.file, i)?;
+                self.block_at = Some(i);
+            }
+            let base = i * size;
+            let to = end.min(base + self.block.len() as u64);
+            if to <= at {
+                return Err(Why::Damaged);
+            }
+            list.extend_from_slice(&self.block[(at - base) as usize..(to - base) as usize]);
+            at = to;
+        }
+        Ok(Some(key))
+    }
 }
 
 /// The path of segment `number` in `dir`.
@@ -433,24 +832,38 @@ fn write_beside(dir: &Path, name: &Path, parts: &[&[u8]]) -> io::Result<()> {
     skwir_core::fs::file::take_place(tmp, name)
 }
 
-/// Write segment `number` of `docs` and `postings` into `dir`.
+/// Write segment `number` of `docs` and `postings` into `dir`, in blocks
+/// of `blocks`' sizes.
 pub(crate) fn write(
     dir: &Path,
     number: u64,
     docs: Vec<DocEntry>,
     postings: Postings,
+    blocks: Blocks,
 ) -> io::Result<Segment> {
     let table = encode_table(&docs);
-    let mut lists = Vec::with_capacity(postings.bytes());
-    for k in &postings.keys {
-        lists.extend_from_slice(&k.to_le_bytes());
+    let Postings { keys, offs, post } = postings;
+    let per = blocks.dir as usize;
+    let mut directory = Vec::with_capacity(keys.len() * 8);
+    let mut summary = Vec::with_capacity(
+        keys.len().div_ceil(per) * SUMMARY_LINE as usize
+            + post.len().div_ceil(blocks.list as usize) * 32,
+    );
+    for (j, chunk) in keys.chunks(per).enumerate() {
+        let at = directory.len();
+        for (k, key) in chunk.iter().enumerate() {
+            directory.extend_from_slice(&key.to_le_bytes());
+            directory.extend_from_slice(&offs[j * per + k].to_le_bytes());
+        }
+        summary.extend_from_slice(&chunk[0].to_le_bytes());
+        summary.extend_from_slice(&offs[j * per].to_le_bytes());
+        summary.extend_from_slice(&hash(&directory[at..]));
     }
-    for o in &postings.offs {
-        lists.extend_from_slice(&o.to_le_bytes());
+    for block in post.chunks(blocks.list as usize) {
+        summary.extend_from_slice(&hash(block));
     }
-    lists.extend_from_slice(&postings.post);
     let text: u64 = docs.iter().map(|d| d.text).sum();
-    let (table_hash, lists_hash) = (hash(&table), hash(&lists));
+    let (table_hash, summary_hash) = (hash(&table), hash(&summary));
     let mut head = Vec::with_capacity(HEADER);
     head.extend_from_slice(SEGMENT_MAGIC);
     head.extend_from_slice(&LAYOUT.to_le_bytes());
@@ -460,35 +873,42 @@ pub(crate) fn write(
             .map_err(io::Error::other)?
             .to_le_bytes(),
     );
-    head.extend_from_slice(&(postings.keys.len() as u32).to_le_bytes());
-    head.extend_from_slice(&(table.len() as u64).to_le_bytes());
-    head.extend_from_slice(&(lists.len() as u64).to_le_bytes());
+    head.extend_from_slice(&(keys.len() as u32).to_le_bytes());
+    head.extend_from_slice(&blocks.list.to_le_bytes());
+    head.extend_from_slice(&blocks.dir.to_le_bytes());
+    for len in [table.len(), summary.len(), directory.len(), post.len()] {
+        head.extend_from_slice(&(len as u64).to_le_bytes());
+    }
     head.extend_from_slice(&text.to_le_bytes());
     head.extend_from_slice(&table_hash);
-    head.extend_from_slice(&lists_hash);
+    head.extend_from_slice(&summary_hash);
     let check = hash(&head);
     head.extend_from_slice(&check[..8]);
     debug_assert_eq!(head.len(), HEADER);
     let file = segment_path(dir, number);
-    write_beside(dir, &file, &[&head, &table, &lists])?;
-    let file_bytes = (HEADER + table.len() + lists.len()) as u64;
-    let segment = Segment {
+    write_beside(dir, &file, &[&head, &table, &summary, &directory, &post])?;
+    let summary_at = (HEADER + table.len()) as u64;
+    let dir_at = summary_at + summary.len() as u64;
+    let lists_at = dir_at + directory.len() as u64;
+    Ok(Segment {
         number,
         file,
-        file_bytes,
+        file_bytes: lists_at + post.len() as u64,
         docs,
         text,
         table_hash,
-        keys: postings.keys.len() as u32,
-        lists_at: (HEADER + table.len()) as u64,
-        lists_len: lists.len() as u64,
-        lists_hash,
-        postings: std::sync::OnceLock::new(),
-    };
-    // Not kept: read again when a search or a merge needs them, so that
-    // what a run writes is not held for as long as the index is open.
-    drop(postings);
-    Ok(segment)
+        keys: keys.len() as u32,
+        blocks,
+        summary_at,
+        summary_len: summary.len() as u64,
+        summary_hash,
+        dir_at,
+        lists_at,
+        lists_len: post.len() as u64,
+        // Read again when a search or a merge needs it, as for a segment
+        // opened.
+        summary: OnceLock::new(),
+    })
 }
 
 /// Read segment `number` of `dir`'s header and table: it must be
@@ -515,29 +935,44 @@ pub(crate) fn read(
         return Err(Why::Other);
     }
     let fields = (|| {
-        Some((
-            r.u32()?,
-            r.u32()?,
-            r.u64()?,
-            r.u64()?,
-            r.u64()?,
-            r.array::<32>()?,
-            r.array::<32>()?,
-            r.array::<8>()?,
-        ))
+        let counts = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+        let lengths = (r.u64()?, r.u64()?, r.u64()?, r.u64()?, r.u64()?);
+        let hashes = (r.array::<32>()?, r.array::<32>()?, r.array::<8>()?);
+        Some((counts, lengths, hashes))
     })();
-    let Some((docs, keys, table_len, lists_len, text, table_hash_read, lists_hash, check)) = fields
+    let Some((
+        (docs, keys, list_block, dir_block),
+        (table_len, summary_len, dir_len, lists_len, text),
+        (table_hash_read, summary_hash, check),
+    )) = fields
     else {
         return Err(Why::Damaged);
     };
     if hash(&head[..HEADER - 8])[..8] != check || table_hash_read != table_hash {
         return Err(Why::Damaged);
     }
-    let lists_min = (u64::from(keys) * 2 + 1) * 4;
-    let whole = (HEADER as u64)
-        .checked_add(table_len)
-        .and_then(|n| n.checked_add(lists_len));
-    if whole != Some(len) || lists_len < lists_min {
+    let blocks_said =
+        (1..=BLOCK_MAX).contains(&list_block) && (1..=BLOCK_MAX / 8).contains(&dir_block);
+    if !blocks_said {
+        return Err(Why::Damaged);
+    }
+    let blocks = Blocks {
+        list: list_block,
+        dir: dir_block,
+    };
+    // Every list holds a document at least, a byte; none past 4 GiB, as
+    // the directory says where each starts in a `u32`.
+    let sized = dir_len == u64::from(keys) * 8
+        && summary_len
+            == u64::from(keys.div_ceil(dir_block)) * SUMMARY_LINE
+                + lists_len.div_ceil(u64::from(list_block)) * 32
+        && lists_len >= u64::from(keys)
+        && (keys > 0 || lists_len == 0)
+        && u32::try_from(lists_len).is_ok();
+    let whole = [table_len, summary_len, dir_len, lists_len]
+        .into_iter()
+        .try_fold(HEADER as u64, u64::checked_add);
+    if !sized || whole != Some(len) {
         return Err(Why::Damaged);
     }
     let mut table = vec![0; usize::try_from(table_len).map_err(|_| Why::Damaged)?];
@@ -549,6 +984,8 @@ pub(crate) fn read(
     if docs.iter().map(|d| d.text).sum::<u64>() != text {
         return Err(Why::Damaged);
     }
+    let summary_at = HEADER as u64 + table_len;
+    let dir_at = summary_at + summary_len;
     Ok(Segment {
         number,
         file: path,
@@ -557,10 +994,14 @@ pub(crate) fn read(
         text,
         table_hash,
         keys,
-        lists_at: HEADER as u64 + table_len,
+        blocks,
+        summary_at,
+        summary_len,
+        summary_hash,
+        dir_at,
+        lists_at: dir_at + dir_len,
         lists_len,
-        lists_hash,
-        postings: std::sync::OnceLock::new(),
+        summary: OnceLock::new(),
     })
 }
 
@@ -672,6 +1113,22 @@ pub(crate) fn write_list(dir: &Path, list: &List) -> io::Result<(u64, [u8; 32])>
     write_beside(dir, &dir.join(LIST), &[&bytes])?;
     let stamp = bytes.last_chunk::<32>().copied().unwrap_or_default();
     Ok((bytes.len() as u64, stamp))
+}
+
+/// The list of `dir` written again as layout `layout` says it, its hash
+/// made again: what an older or later release's list reads as, the list's
+/// own format being the same (for a test).
+pub(crate) fn relabel_list(dir: &Path, layout: u32) -> io::Result<()> {
+    let path = dir.join(LIST);
+    let mut bytes = std::fs::read(&path)?;
+    if bytes.len() < LIST_MAGIC.len() + 4 + 32 {
+        return Err(io::Error::from(io::ErrorKind::InvalidData));
+    }
+    bytes.truncate(bytes.len() - 32);
+    bytes[8..12].copy_from_slice(&layout.to_le_bytes());
+    let sum = hash(&bytes);
+    bytes.extend_from_slice(&sum);
+    write_beside(dir, &path, &[&bytes])
 }
 
 /// What tells one list of `dir` from another: the hash that ends it, read

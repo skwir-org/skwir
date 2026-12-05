@@ -66,6 +66,71 @@ fn rests_on(app: &App) -> Option<Proof> {
         .map(|r| r.proof)
 }
 
+/// An index of contents written by another layout of Skwir's (an older
+/// release's) opens empty: no search rests on it, and the next run reads
+/// every file of the folder again, which a search then finds through it.
+#[test]
+fn an_index_of_another_layout_is_read_again_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = skwir_core::os_path::canonical(tmp.path())
+        .unwrap()
+        .join("indexed");
+    for (rel, text) in [
+        ("notes.txt", "the quarterly figures of the cooperative"),
+        ("sub/plan.md", "Cooperative plans, figures later"),
+        ("sub/other.txt", "nothing to see here"),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    for plugin in [
+        Arc::new(skwir_plugin_query::QueryPlugin::default()) as Arc<dyn skwir_core::plugin::Plugin>,
+        Arc::new(skwir_plugin_index::IndexPlugin::default()),
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
+    ] {
+        app.plugins.add(plugin, &app);
+    }
+    app.settings.set(
+        "index.roots",
+        toml::Value::Array(vec![toml::Value::String(root.display().to_string())]),
+    );
+    let expect = BTreeSet::from(["notes.txt".into(), "sub/plan.md".into()]);
+    build(&app, &root);
+    assert_eq!(search(&app, "content:cooperative", &root), expect);
+    assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
+
+    // Its list made another layout's, as an older release wrote it: the
+    // version it says changed, its hash made again.
+    let roots = app
+        .cache
+        .namespace(skwir_plugin_fulltext::ID)
+        .folder("roots");
+    let folders: Vec<PathBuf> = std::fs::read_dir(&roots)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(folders.len(), 1);
+    skwir_plugin_fulltext::Index::relabel(&folders[0], 1).unwrap();
+
+    // Walked: nothing rests on an index it cannot read.
+    assert_eq!(search(&app, "hidden:no content:cooperative", &root), expect);
+    assert_eq!(rests_on(&app), None);
+    // The next run reads every file again: the index answers again, and
+    // whole (it would find nothing had the run taken the files as read).
+    // Each search written apart: a pane shows again the listing of a
+    // search it showed.
+    build(&app, &root);
+    assert_eq!(search(&app, "depth:9 content:cooperative", &root), expect);
+    assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
+    assert_eq!(
+        search(&app, "content:quarterly", &root),
+        BTreeSet::from(["notes.txt".into()])
+    );
+}
+
 /// Read the indexed folders now, and wait for `root` to be checked by
 /// this run (later than any check before it).
 fn build(app: &App, root: &Path) {
