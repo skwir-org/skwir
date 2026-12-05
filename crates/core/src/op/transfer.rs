@@ -588,24 +588,30 @@ pub(super) fn removed_unclaimed(step: &dyn Operation, ctx: &StepContext) -> bool
     // A removal ahead takes only what its hint places on a remote
     // (`remove_ahead`), already resolved: a step elsewhere is not
     // looked for again, which for one done would list its folder.
-    removal(step)
+    taken_ahead(step)
         .filter(|entry| crate::fs::reach::of(&entry.path).is_some())
         .and_then(|entry| ctx.resolve(entry).ok())
         .is_some_and(|path| ctx.was_removed_ahead(&path))
 }
 
-/// What a step removes, where a removal ahead may take it: a deletion for
-/// good, or a copy taken back where its volume keeps no trash. Not a
-/// folder a reviewed plan deletes, held to what was below it by the walk
-/// that lists what its own deletion removes (`Delete::apply_as_seen`).
+/// What a step removes: a deletion for good, or a copy taken back where
+/// its volume keeps no trash.
 fn removal(step: &dyn Operation) -> Option<&super::EntryRef> {
-    if step.seen().is_some_and(|seen| seen.below().is_some()) {
-        return None;
-    }
     let any = step.as_any()?;
     any.downcast_ref::<Delete>()
         .map(|d| &d.entry)
         .or_else(|| any.downcast_ref::<Uncopy>().map(|u| &u.entry))
+}
+
+/// What a removal ahead may take of `step` ([`removal`]): not a folder a
+/// reviewed plan deletes, held to what was below it by the walk that
+/// lists what its own deletion removes (`Delete::apply_as_seen`). Looked
+/// for ahead all the same ([`resolve_ahead`]).
+fn taken_ahead(step: &dyn Operation) -> Option<&super::EntryRef> {
+    if step.seen().is_some_and(|seen| seen.below().is_some()) {
+        return None;
+    }
+    removal(step)
 }
 
 /// The companions `step`, a [`removal`] of what is at `path`, removes with
@@ -652,13 +658,13 @@ pub(super) fn remove_ahead(
     i: usize,
     ctx: &StepContext,
 ) -> Result<(), Cancelled> {
-    if i < ctx.removed_until() || steps.get(i).and_then(|s| removal(s.as_ref())).is_none() {
+    if i < ctx.removed_until() || steps.get(i).and_then(|s| taken_ahead(s.as_ref())).is_none() {
         return Ok(());
     }
     let run: Vec<&dyn Operation> = steps[i..]
         .iter()
         .map(AsRef::as_ref)
-        .take_while(|step| removal(*step).is_some())
+        .take_while(|step| taken_ahead(*step).is_some())
         .collect();
     ctx.removed_up_to(i + run.len());
     ctx.looking_ahead(i + run.len());
@@ -667,17 +673,19 @@ pub(super) fn remove_ahead(
     };
     let remote: Vec<&dyn Operation> = run
         .into_iter()
-        .filter(|step| removal(*step).is_some_and(|e| crate::fs::reach::of(&e.path).is_some()))
+        .filter(|step| taken_ahead(*step).is_some_and(|e| crate::fs::reach::of(&e.path).is_some()))
         .collect();
     if remote.is_empty() {
         return Ok(());
     }
-    let entries: Vec<&super::EntryRef> = remote.iter().filter_map(|s| removal(*s)).collect();
+    let entries: Vec<&super::EntryRef> = remote.iter().filter_map(|s| taken_ahead(*s)).collect();
     resolve_all(&entries, ctx);
     let mut folders: BTreeMap<PathBuf, Vec<(&super::EntryRef, &dyn Operation, PathBuf)>> =
         BTreeMap::new();
     for step in remote {
-        let Some(entry) = removal(step) else { continue };
+        let Some(entry) = taken_ahead(step) else {
+            continue;
+        };
         if let Ok(path) = ctx.resolve(entry)
             && let Some(folder) = path.parent()
             && transfers.remove_in(folder)

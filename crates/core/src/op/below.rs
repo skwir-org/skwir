@@ -12,9 +12,11 @@
 //!
 //! A walk follows no link (a link is its own entry), opens each folder
 //! from the one holding it, never through a link, checked to be the
-//! folder its listing stat-ed, and goes into no mount (one below the
-//! folder is not walked at all: its deletion is refused, as
-//! `builtin::mounted_there` says). Two fingerprints are compared, never a
+//! folder its listing stat-ed where file numbers last, and goes into no
+//! mount: a folder on another device than the one walked is folded as
+//! one and never entered ([`Tree::crossing`]: its deletion is refused),
+//! and a folder the mount table says holds one is not walked at all
+//! (`builtin::mounted_there`). Two fingerprints are compared, never a
 //! time with the clock. They are compared within the process that took
 //! them: what they hash with is the process's own.
 
@@ -87,6 +89,9 @@ enum Mark {
     Unlisted,
     /// Another folder than the one its listing stat-ed.
     Another,
+    /// A folder on another device than the one walked: a mount, never
+    /// entered.
+    Elsewhere,
 }
 
 /// A time as a hash takes it: before the epoch, after it, or none.
@@ -136,6 +141,11 @@ struct Walk {
     /// Whether the volume's file numbers last (`FileId::lasts`): not a
     /// FUSE program's, which makes them up.
     lasts: bool,
+    /// The device the folder walked is on: a folder below it on another
+    /// is a mount, never entered.
+    device: Option<u64>,
+    /// The first such folder met, by its path below the one walked.
+    crossing: Option<std::path::PathBuf>,
     /// Whether its change times are the files' own (not a mount's that
     /// makes them up: `Remote::makes_up_change_times`).
     changes: bool,
@@ -179,6 +189,8 @@ struct Sub {
     name: OsString,
     id: FileId,
     folder: u32,
+    /// On another device than the folder walked: a mount, never entered.
+    elsewhere: bool,
 }
 
 /// Why a walk stopped before its end.
@@ -197,6 +209,8 @@ impl Walk {
     fn new(keep: bool, lasts: bool, changes: bool) -> Walk {
         Walk {
             lasts,
+            device: None,
+            crossing: None,
             changes,
             below: Below { entries: 0, sum: 0 },
             kept: keep.then(Kept::default),
@@ -278,13 +292,24 @@ impl Walk {
             };
             let stated = own(dir, &listed.name);
             self.entry(path, &listed.name, stated.as_ref());
+            let mut look = stated
+                .as_ref()
+                .map_or(UNREAD, |own| as_listed(self.lasts, own));
             let folder = match &stated {
                 Some(own) if own.kind == EntryKind::Directory => {
-                    let at = self.keep_folder(own.id)?;
+                    let elsewhere = self.device.is_some_and(|device| device != own.id.dev);
+                    let at = if elsewhere {
+                        // Never touched.
+                        look = UNREAD;
+                        NOT_FOLDER
+                    } else {
+                        self.keep_folder(own.id)?
+                    };
                     subs.push(Sub {
                         name: listed.name.clone(),
                         id: own.id,
                         folder: at,
+                        elsewhere,
                     });
                     at
                 }
@@ -293,9 +318,7 @@ impl Walk {
             if let Some(kept) = &mut self.kept {
                 kept.names.extend_from_slice(listed.name.as_encoded_bytes());
                 kept.items.push(Item {
-                    look: stated
-                        .as_ref()
-                        .map_or(UNREAD, |own| as_listed(self.lasts, own)),
+                    look,
                     name_end: index(kept.names.len())?,
                     folder,
                 });
@@ -351,12 +374,25 @@ fn path_of(parent: u64, entry: &OsStr) -> u64 {
     hasher.finish()
 }
 
-/// A folder the walk is in: its handle, the path it hashes to, and the
-/// folders it holds still to walk.
+/// A folder the walk is in: its handle, its name, the path it hashes to,
+/// and the folders it holds still to walk.
 struct Frame {
     dir: Dir,
+    name: OsString,
     path: u64,
     subs: Vec<Sub>,
+}
+
+/// The folder `name` of `dir`, as its listing stat-ed it (`id`): opened
+/// never through a link and, where file numbers last, checked to be that
+/// folder (`sys::access::open_folder`); a FUSE program that makes them up
+/// may number it anew.
+fn open_listed(dir: &Dir, name: &OsStr, id: FileId, lasts: bool) -> io::Result<Dir> {
+    if lasts {
+        super::sys::access::open_folder(dir, name, id)
+    } else {
+        dir.open_folder(name)
+    }
 }
 
 /// Walk what `root`, the folder at `path`, holds, at every depth, folding
@@ -372,6 +408,7 @@ fn walk(
     let lasts = id.is_some_and(FileId::lasts);
     let changes = crate::fs::reach::of(path).is_none_or(|remote| !remote.makes_up_change_times());
     let mut walk = Walk::new(keep, lasts, changes);
+    walk.device = id.map(|id| id.dev);
     walk.root(id);
     if let Some(id) = id {
         walk.keep_folder(id)?;
@@ -379,6 +416,7 @@ fn walk(
     let subs = walk.list(&root, 0, 0, stop)?;
     let mut stack = vec![Frame {
         dir: root,
+        name: OsString::new(),
         path: 0,
         subs,
     }];
@@ -395,17 +433,36 @@ fn walk(
             return Err(Stopped::Asked);
         }
         let path = path_of(frame.path, &sub.name);
-        match frame.dir.open_folder(&sub.name) {
-            Ok(dir) if dir.identity().ok() == Some(sub.id) => {
-                let subs = walk.list(&dir, path, sub.folder, stop)?;
-                stack.push(Frame { dir, path, subs });
+        if sub.elsewhere {
+            walk.mark(path, Mark::Elsewhere);
+            if walk.crossing.is_none() {
+                let mut at: std::path::PathBuf = stack.iter().skip(1).map(|f| &f.name).collect();
+                at.push(&sub.name);
+                walk.crossing = Some(at);
             }
-            Ok(_) => walk.mark(path, Mark::Another),
+            continue;
+        }
+        match open_listed(&frame.dir, &sub.name, sub.id, lasts) {
+            Ok(dir) => {
+                let subs = walk.list(&dir, path, sub.folder, stop)?;
+                stack.push(Frame {
+                    dir,
+                    name: sub.name,
+                    path,
+                    subs,
+                });
+            }
+            Err(error) if super::sys::access::is_gone(&error) => walk.mark(path, Mark::Another),
             Err(_) => walk.mark(path, Mark::Unopened),
         }
     }
     let tree = match (walk.kept, walked_root, id) {
-        (Some(kept), Some(root), Some(_)) => Some(Tree { root, lasts, kept }),
+        (Some(kept), Some(root), Some(_)) => Some(Tree {
+            root,
+            lasts,
+            kept,
+            crossing: walk.crossing,
+        }),
         _ => None,
     };
     Ok((walk.below, tree))
@@ -428,9 +485,20 @@ pub(crate) struct Tree {
     root: Dir,
     lasts: bool,
     kept: Kept,
+    /// The first folder below on another device, by its path below the
+    /// one walked ([`Tree::crossing`]).
+    crossing: Option<std::path::PathBuf>,
 }
 
 impl Tree {
+    /// The first folder below the one walked that is on another device
+    /// (a drive or a remote mounted there, reached where the mount table
+    /// could not tell: through a link above it), by its path below the
+    /// one walked: never entered, and the folder not to be deleted.
+    pub(crate) fn crossing(&self) -> Option<&Path> {
+        self.crossing.as_deref()
+    }
+
     /// Walk the folder `path` once, the entry `name` of `parent` (the
     /// folder holding it, open), opened from it never through a link:
     /// what is below it ([`Below`]) and its listing ([`Walked`]).
@@ -469,8 +537,9 @@ impl Tree {
     /// is not as it was listed stays (a file saved under a listed name),
     /// what was not listed too (a file saved since), and the folders that
     /// hold either, which then refuse their removal. Not stopped once
-    /// begun: nothing removed comes back. The first error met, if any
-    /// (what is gone already is none).
+    /// begun: nothing removed comes back. The first error met, if any:
+    /// an entry gone already is none, a folder emptied and then not found
+    /// to be removed (renamed or moved meanwhile) is (`NotFound`).
     pub(crate) fn remove(self, parent: &Dir, name: &OsStr) -> Option<io::Error> {
         struct Open {
             dir: Dir,
@@ -479,7 +548,9 @@ impl Tree {
             next: usize,
             end: usize,
         }
-        let Tree { root, lasts, kept } = self;
+        let Tree {
+            root, lasts, kept, ..
+        } = self;
         let Kept {
             names,
             items,
@@ -496,9 +567,7 @@ impl Tree {
         };
         let mut failed: Option<io::Error> = None;
         let mut fail = |error: io::Error| {
-            if error.kind() != io::ErrorKind::NotFound {
-                failed.get_or_insert(error);
-            }
+            failed.get_or_insert(error);
         };
         let root_folder = folders.first().copied();
         let mut stack = vec![Open {
@@ -536,8 +605,11 @@ impl Tree {
                 // (saved since) or the same written since stays.
                 match own(&open.dir, &entry) {
                     Some(now) if item.look != UNREAD && as_listed(lasts, &now) == item.look => {
-                        if let Err(error) = super::sys::remove_at(&open.dir, &entry, false) {
-                            fail(error);
+                        match super::sys::remove_at(&open.dir, &entry, false) {
+                            // Gone already.
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                            Err(error) => fail(error),
+                            Ok(()) => {}
                         }
                     }
                     _ => {}
@@ -547,16 +619,17 @@ impl Tree {
             let Some(folder) = folders.get(item.folder as usize).copied() else {
                 continue;
             };
-            match open.dir.open_folder(&entry) {
-                Ok(dir) if dir.identity().ok() == Some(folder.id) => stack.push(Open {
+            match open_listed(&open.dir, &entry, folder.id, lasts) {
+                Ok(dir) => stack.push(Open {
                     dir,
                     item: Some(at),
                     next: folder.first as usize,
                     end: folder.end as usize,
                 }),
-                // Another folder under its name, or a file or a link: it
-                // stays, and the folder holding it.
-                Ok(_) => {}
+                // Gone already, or another folder under its name, a file
+                // or a link: what is there stays, and the folder holding
+                // it, which says so.
+                Err(error) if super::sys::access::is_gone(&error) => {}
                 Err(error) => fail(error),
             }
         }
@@ -808,6 +881,86 @@ mod tests {
             .apply(&StepContext::detached())
             .expect_err("refused");
         assert!(format!("{error:#}").contains("eject"), "{error:#}");
+    }
+
+    /// A drive mounted below the folder, reached where the mount table
+    /// cannot tell (through a link above the folder): the walk folds it
+    /// and never enters it, and the deletion is refused before anything
+    /// is removed, saying where. A pseudo-filesystem's mount below `/sys`
+    /// (`/sys/fs/cgroup`), which no one may delete from anyway.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_below_reached_through_a_link_is_never_entered() {
+        use crate::op::{Delete, EntryRef, Plan, StepContext};
+        let points: Vec<PathBuf> =
+            crate::fs::volume::mountinfo(&std::fs::read("/proc/self/mountinfo").unwrap())
+                .into_iter()
+                .map(|m| m.point)
+                .collect();
+        let held = |holder: &Path| {
+            holder.starts_with("/sys")
+                && !points.iter().any(|p| p == holder)
+                && points.iter().any(|p| p.parent() == Some(holder))
+        };
+        let Some(holder) = [Path::new("/sys/fs"), Path::new("/sys/kernel")]
+            .into_iter()
+            .find(|holder| held(holder))
+        else {
+            eprintln!("no mount below /sys/fs or /sys/kernel here: nothing to try");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let via = tmp.path().join("via ‘a link’");
+        std::os::unix::fs::symlink(holder.parent().unwrap(), &via).unwrap();
+        let folder = via.join(holder.file_name().unwrap());
+        assert!(
+            crate::fs::volume::mounted_within(&folder).is_empty(),
+            "the mount table does not tell it by the path"
+        );
+        let parent = Dir::open(&via).unwrap();
+        let name = folder.file_name().unwrap();
+        let seen = Below::of(&parent, &folder, name, &never).unwrap();
+        let Walked::Listed(now, tree) = Tree::walk(&parent, &folder, name, &never).unwrap() else {
+            panic!("a folder");
+        };
+        assert_eq!(now, seen);
+        let crossing = tree.crossing().expect("a mount below").to_path_buf();
+        assert!(points.contains(&holder.join(&crossing)), "{crossing:?}");
+
+        let mut plan = Plan::new(crate::words::Words::as_written("delete it"));
+        plan.push(Delete {
+            entry: EntryRef::from_path(&folder).unwrap(),
+        });
+        let plan = crate::op::seen::see(plan, &crate::cancel::CancelToken::new());
+        assert!(plan.steps[0].seen().and_then(|s| s.below()).is_some());
+        let error = plan.steps[0]
+            .apply(&StepContext::detached())
+            .expect_err("refused");
+        let error = format!("{error:#}");
+        assert!(
+            error.contains("holds") && error.contains("eject"),
+            "{error}"
+        );
+        assert!(holder.join(&crossing).exists());
+    }
+
+    /// A folder renamed while its files are removed is not said deleted:
+    /// what its walk listed goes through the handles held, and its own
+    /// removal, not found under its name, says so.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_renamed_meanwhile_is_not_said_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("renamed meanwhile");
+        tree(&root);
+        let (parent, tree) = listed(&root, below(&root));
+        let elsewhere = tmp.path().join("now here");
+        std::fs::rename(&root, &elsewhere).unwrap();
+        let error = tree
+            .remove(&parent, root.file_name().unwrap())
+            .expect("not said removed");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
+        assert!(elsewhere.exists());
     }
 
     /// Asked to stop, a walk stops.

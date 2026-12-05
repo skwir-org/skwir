@@ -3268,20 +3268,20 @@ fn mounted_there(path: &Path) -> Option<Words> {
             note = "Why a folder is not deleted or put in the trash: a drive or a server's files are shown there."
         )
     } else {
-        words!(
-            op_holds_mount_point =
-                "{ $name } holds { $point }, where a drive or a remote is mounted: eject it first",
-            name = name_of(path),
-            point = crate::words::Arg::Path(
-                point
-                    .strip_prefix(path)
-                    .unwrap_or(point)
-                    .display()
-                    .to_string()
-            ),
-            note = "Why a folder is not deleted or put in the trash: a drive or a server's files are shown in a folder inside it. point: that folder's path from it."
-        )
+        holds_mount_point(path, point.strip_prefix(path).unwrap_or(point))
     })
+}
+
+/// Why `path` may not be removed whole: it holds the folder `point` (its
+/// path below it), where a drive or a remote is mounted.
+fn holds_mount_point(path: &Path, point: &Path) -> Words {
+    words!(
+        op_holds_mount_point =
+            "{ $name } holds { $point }, where a drive or a remote is mounted: eject it first",
+        name = name_of(path),
+        point = crate::words::Arg::Path(point.display().to_string()),
+        note = "Why a folder is not deleted or put in the trash: a drive or a server's files are shown in a folder inside it. point: that folder's path from it."
+    )
 }
 
 /// What a removal of `dir` that stopped left behind, links not followed:
@@ -4872,8 +4872,22 @@ impl Delete {
                 .couldnt(couldnt);
             }
         };
-        if let Some(error) = tree.remove(&holding, name) {
-            return Err(left_after(&src, error)).couldnt(couldnt);
+        // A drive or a remote mounted below, reached where the mount
+        // table could not tell (through a link above it): never entered.
+        if let Some(point) = tree.crossing() {
+            return Err(anyhow::Error::new(holds_mount_point(&src, point))).couldnt(couldnt);
+        }
+        match tree.remove(&holding, name) {
+            None => {}
+            // A folder it emptied, not found to be removed.
+            Some(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(anyhow::Error::new(words!(
+                    op_moved_while_deleted = "it was moved or renamed while it was being deleted",
+                    note = "Why a folder a reviewed plan deleted for good was not all deleted: it, or a folder in it, was moved or renamed by another program while its files were being removed. Begins in lower case: said after the step's own words."
+                )))
+                .couldnt(couldnt);
+            }
+            Some(error) => return Err(left_after(&src, error)).couldnt(couldnt),
         }
         forget_trashed(&src);
         for companion in companions {

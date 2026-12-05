@@ -396,14 +396,40 @@ fn acts_on(step: &dyn Operation) -> Vec<PathBuf> {
     }
 }
 
-/// Whether a step of `plan` has not been seen yet ([`see`] has work).
+/// Whether a step of `plan` has not been seen yet ([`see`] has work): a
+/// deletion for good its maker saw counts, as what is below a folder it
+/// deletes is seen as the plan is proposed. Reads nothing.
 pub fn unseen(plan: &Plan) -> bool {
-    plan.steps.iter().any(|step| step.seen().is_none())
+    plan.steps.iter().any(|step| match step.seen() {
+        None => true,
+        Some(seen) => seen.below.is_none() && matches!(step.describe(), Change::Delete { .. }),
+    })
+}
+
+/// What is below the folder `step` deletes for good now
+/// ([`Looks::below`]): `None` where it deletes no folder (a file, a link,
+/// nothing there); stopped once `cancel` is.
+fn below_deleted(
+    looks: &mut Looks,
+    step: &dyn Operation,
+    cancel: &CancelToken,
+) -> Result<Option<Below>, super::below::Stopped> {
+    let Change::Delete { path } = step.describe() else {
+        return Ok(None);
+    };
+    match looks.now_as(&path) {
+        (Now::Seen(_), crate::entry::EntryKind::Directory) => looks
+            .below(&path, cancel)
+            .map(Some)
+            .ok_or(super::below::Stopped::Asked),
+        _ => Ok(None),
+    }
 }
 
 /// `plan` with each of its steps not seen yet keeping what is seen now of
 /// the files it acts on ([`AsSeen`]): what a plan proposed for review is
-/// held to when it is applied. A stat a file, one folder kept open at a
+/// held to when it is applied. A deletion for good its maker saw keeps
+/// what its maker saw, and what is below the folder it deletes besides. A stat a file, one folder kept open at a
 /// time ([`Looks`]): linear in its steps. A folder deleted for good (a
 /// package too, deleted with what it holds; never a link, its own entry)
 /// is walked once besides, what is below it folded ([`Below`]): linear in
@@ -415,10 +441,29 @@ pub fn see(mut plan: Plan, cancel: &CancelToken) -> Plan {
     plan.steps = std::mem::take(&mut plan.steps)
         .into_iter()
         .map(|step| {
-            if step.seen().is_some() || cancel.is_cancelled() {
+            if cancel.is_cancelled() {
                 return step;
             }
             let deletes = matches!(step.describe(), Change::Delete { .. });
+            match step.seen() {
+                // Seen by its maker as it read the files, a folder it
+                // deletes for good: what is below it is seen now, beside.
+                Some(seen) if deletes && seen.below.is_none() => {
+                    let made = seen.clone();
+                    return match below_deleted(&mut looks, step.as_ref(), cancel) {
+                        Ok(Some(below)) => Box::new(AsSeen::boxed(
+                            step,
+                            Seen {
+                                below: Some(below),
+                                ..made
+                            },
+                        )) as Box<dyn Operation>,
+                        _ => step,
+                    };
+                }
+                Some(_) => return step,
+                None => {}
+            }
             let mut seen = Seen::new();
             for path in acts_on(step.as_ref()) {
                 let (Now::Seen(look), kind) = looks.now_as(&path) else {

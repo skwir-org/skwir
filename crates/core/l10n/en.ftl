@@ -1751,6 +1751,9 @@ op_moved_into_itself = a folder cannot be moved into itself
 # Said after why a move to a removable drive could not be written out: the originals were not removed.
 op_moved_stays = what was moved stays where it was
 
+# Why a folder a reviewed plan deleted for good was not all deleted: it, or a folder in it, was moved or renamed by another program while its files were being removed. Begins in lower case: said after the step's own words.
+op_moved_while_deleted = it was moved or renamed while it was being deleted
+
 # Why a step that moves or stages files in a folder failed: the device it is on (a camera) does not move files between its folders.
 op_moves_nothing = this device (a camera) cannot move files between its folders: only copies can be made there
 

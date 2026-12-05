@@ -661,3 +661,38 @@ fn a_retry_finishes_a_folder_deleted_in_part() {
     assert_eq!((retried.applied, retried.left_out), (1, 0));
     assert!(!folder.exists());
 }
+
+/// A deletion for good its maker saw (its folder's own look alone) is held
+/// to what is below the folder too, seen as the plan is proposed.
+#[test]
+fn a_folder_its_maker_saw_is_held_to_what_is_below_it() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let folder = tmp.path().join("made ‘seen’");
+    let deep = deep_folder(&folder);
+    let look = skwir_core::fs::stat_path(&folder)
+        .as_ref()
+        .and_then(skwir_core::op::Look::of)
+        .expect("a look");
+    let mut plan = Plan::new(Words::as_written("delete it for good"));
+    plan.push_seen(
+        skwir_core::op::Delete {
+            entry: EntryRef::from_path(&folder).unwrap(),
+        },
+        skwir_core::op::Seen::new().with(&folder, look),
+    );
+    assert!(
+        skwir_core::op::seen::unseen(&plan),
+        "what is below it is not"
+    );
+    let verdict = app.propose_awaiting(plan);
+    let plan = app.take_proposals().pop().expect("proposed");
+    std::fs::write(deep.with_file_name("saved since.txt"), b"x").unwrap();
+    app.apply_whole(plan);
+    let verdict = verdict.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(
+        said(&verdict),
+        ["Left out: “made ‘seen’” changed since the plan was made"]
+    );
+    assert!(deep.exists());
+}
