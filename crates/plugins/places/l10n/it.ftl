@@ -96,9 +96,6 @@ places_move_bookmark = Sposta segnalibro
 places_move_bookmark_description = Mette un segnalibro (di una cartella, o di una cartella remota tramite il suo indirizzo) prima di un altro nella barra laterale, oppure per ultimo
 
 # draft
-places_needs_udisksctl = Smontare i volumi rimovibili dalla barra laterale
-
-# draft
 places_no_passphrase_kept = Skwir non conserva alcuna passphrase per questo volume
 
 # draft

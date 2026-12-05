@@ -854,11 +854,18 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   most; where the system asks itself (`places::SYSTEM_ASKS`: Windows'
   BitLocker), it opens the system's own dialog instead and keeps
   nothing. `places.unlock` takes a passphrase given and keeps none.
+  udisks is asked over the system bus (`places::udisks`, Linux), never
+  forbidding the system to ask for a password: an internal disk's
+  partition wants an administrator's (polkit's `*-system` actions),
+  which the desktop's authentication agent asks for, as for Dolphin or
+  Nautilus (issue #32). A dismissed dialog is the user's cancel, said
+  nowhere (`places::is_dismissed`); no agent to ask is said so. The
+  same holds for unmounting and locking.
   Opened in a tab
   (`sidebar::open_in_tab`), the command gets `tab`, and the volume opens
   in a background tab.
-- **The passphrase** reaches udisks (`diskutil` on a Mac) on standard
-  input; it is never logged or put on a command line, and its argument
+- **The passphrase** reaches udisks over the system bus (`diskutil` on
+  a Mac on standard input); it is never logged or put on a command line, and its argument
   struct has no `Debug`. It is kept only in the desktop's keyring, keyed
   by the container's UUID, once it unlocked the volume and only when the
   user turned Remember on; one refused is asked again, and Skwir's own
@@ -938,8 +945,9 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
 - On FUSE (ntfs-3g), the write-out itself is the wait, on its own thread,
   a second of writing apart, since each one rewrites the new files'
   records.
-- Test volumes with fake `lsblk`/`udisksctl` scripts first on `PATH`,
-  never on a real drive.
+- Test volumes with a fake `lsblk` script first on `PATH` and a udisks
+  of the test's own (on a pair of sockets, or on a system bus of its own,
+  `DBUS_SYSTEM_BUS_ADDRESS`), never on a real drive.
 
 ## The trash
 

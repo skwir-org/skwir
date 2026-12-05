@@ -267,34 +267,15 @@ pub fn parse_lsblk(json: &str) -> Vec<Volume> {
         .collect()
 }
 
-/// The encrypted device under a cleartext one (`/dev/sdb2` for
-/// `/dev/mapper/luks-…`), to lock it after unmounting. The kernel may name
-/// the cleartext device `/dev/dm-3`; both spellings resolve to the same node.
-pub fn container_of(json: &str, cleartext: &str) -> Option<String> {
-    let listing = serde_json::from_str::<BlockDevices>(json).ok()?;
-    let resolved = std::fs::canonicalize(cleartext).ok();
-    let device = listing.blockdevices.iter().find(|device| {
-        device.path == cleartext
-            || resolved.as_deref().is_some_and(|path| {
-                std::fs::canonicalize(&device.path).ok().as_deref() == Some(path)
-            })
-    })?;
-    let parent = device.pkname.as_ref()?;
-    listing
-        .blockdevices
-        .iter()
-        .find(|other| device_name(&other.path) == parent)
-        .filter(|other| other.fstype.as_deref() == Some("crypto_LUKS"))
-        .map(|other| other.path.clone())
-}
-
 /// How long `lsblk` may take: it reads sysfs and udev's database, which
 /// answer at once unless something is badly wrong.
 const LSBLK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How long udisks may take to mount, unmount, lock or unlock: a key
-/// derivation takes seconds, flushing a slow stick before unmounting longer.
+/// How long udisks (`diskutil` on a Mac) may take to mount, unmount, lock
+/// or unlock: a key derivation takes seconds, flushing a slow stick before
+/// unmounting longer, and the system's password dialog waits for the user.
 /// A drive that has not answered by then is not going to.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const UDISKS_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Run `lsblk` and return its JSON. Spawns a process: call from a worker.
@@ -333,58 +314,249 @@ pub fn unmounted_volumes() -> Vec<Volume> {
     }
 }
 
-/// Run `udisksctl <verb> --block-device <device>`, with `input` on its
-/// standard input, and return what it printed.
-fn udisks(
-    verb: &str,
-    device: &str,
-    extra: &[&str],
-    input: Option<&[u8]>,
-) -> anyhow::Result<String> {
-    let mut command = crate::process::command("udisksctl");
-    command
-        .arg(verb)
-        .arg("--block-device")
-        .arg(device)
-        .arg("--no-user-interaction")
-        .args(extra);
-    let finished =
-        crate::process::run_to_exit(&mut command, input, &CancelToken::new(), UDISKS_TIMEOUT)
-            .map_err(|error| {
-                anyhow::Error::from(words!(
-                    places_udisks_unrun = "udisksctl could not be run: { $error }",
-                    error = error,
-                    note = "udisksctl is the program that mounts and unlocks volumes (a name). error: why it could not be run."
-                ))
-            })?;
-    // udisks says what went wrong on standard error, in the user's words.
-    anyhow::ensure!(finished.status.success(), "{}", finished.stderr);
-    Ok(String::from_utf8_lossy(&finished.stdout).into_owned())
-}
+/// udisks, asked over the system bus (Linux): what mounts, unlocks,
+/// unmounts and locks a volume. Each is the user's own action, so nothing
+/// forbids the system to ask the user: udisks's rules want an
+/// administrator's password for a volume of the system (an internal
+/// disk's partition, `filesystem-mount-system`), which polkit asks for
+/// through the desktop's authentication agent, as for Dolphin or Nautilus
+/// (issue #32: `udisksctl --no-user-interaction` forbade it, and mounting
+/// such a partition failed). Skwir is the caller polkit asks about. A call
+/// may wait for the user's answer, so each is made on a connection of its
+/// own, given up on after `UDISKS_TIMEOUT`: the shared connections have no
+/// timeout.
+#[cfg(target_os = "linux")]
+mod udisks {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
 
-/// `Mounted /dev/sdb1 at /run/media/example/USB stick` gives the mount point.
-/// Older udisks end the sentence with a period, newer ones do not; a label
-/// may end with one too, so the period goes only when the path without it is
-/// the directory that exists.
-pub fn mount_point_of(message: &str) -> Option<PathBuf> {
-    let (_, path) = message.trim().split_once(" at ")?;
-    let exact = PathBuf::from(path);
-    match path.strip_suffix('.') {
-        Some(shorter) if !exact.is_dir() && Path::new(shorter).is_dir() => {
-            Some(PathBuf::from(shorter))
+    use skwir_core::words;
+    use zbus::blocking::Connection;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+    const SERVICE: &str = "org.freedesktop.UDisks2";
+    const BLOCK: &str = "org.freedesktop.UDisks2.Block";
+    const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
+    const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
+
+    /// A connection to the system bus of its own, its calls given up on
+    /// after `UDISKS_TIMEOUT`.
+    pub(super) fn bus() -> anyhow::Result<Connection> {
+        zbus::blocking::connection::Builder::system()
+            .and_then(|builder| builder.method_timeout(super::UDISKS_TIMEOUT).build())
+            .map_err(unreached)
+    }
+
+    /// No options: no `auth.no_user_interaction`, so polkit may ask.
+    fn asking() -> HashMap<&'static str, Value<'static>> {
+        HashMap::new()
+    }
+
+    /// Mount `device` and answer where.
+    pub(super) fn mount(bus: &Connection, device: &str) -> anyhow::Result<PathBuf> {
+        let object = object(bus, device)?;
+        let point: String = call(bus, &object, FILESYSTEM, "Mount", &(asking(),))?;
+        Ok(PathBuf::from(point))
+    }
+
+    /// Unlock `device` and answer its cleartext device (`/dev/dm-3`).
+    pub(super) fn unlock(
+        bus: &Connection,
+        device: &str,
+        passphrase: &str,
+    ) -> anyhow::Result<String> {
+        let object = object(bus, device)?;
+        let cleartext: OwnedObjectPath =
+            call(bus, &object, ENCRYPTED, "Unlock", &(passphrase, asking())).map_err(|error| {
+                // A passphrase cryptsetup refused, which udisks hands on as a
+                // failure like any other, in libblockdev's words.
+                let text = error.to_string();
+                if text.contains("Failed to activate") || text.contains("No key available") {
+                    anyhow::Error::new(super::Refused)
+                } else {
+                    error
+                }
+            })?;
+        let device: Vec<u8> = property(bus, &cleartext, BLOCK, "Device")?;
+        // A path udisks gives with its terminating NUL.
+        let device = device.strip_suffix(&[0]).unwrap_or(&device);
+        Ok(String::from_utf8_lossy(device).into_owned())
+    }
+
+    /// Unmount `source`, then lock the container it was unlocked from, if
+    /// any, so the volume is safe to unplug and asks for its passphrase
+    /// next time.
+    pub(super) fn unmount(bus: &Connection, source: &str) -> anyhow::Result<()> {
+        let object = object(bus, source)?;
+        // `/` where it was unlocked from nothing.
+        let container = property::<OwnedObjectPath>(bus, &object, BLOCK, "CryptoBackingDevice")
+            .ok()
+            .filter(|container| container.as_str() != "/");
+        call::<()>(bus, &object, FILESYSTEM, "Unmount", &(asking(),))?;
+        if let Some(container) = container {
+            call::<()>(bus, &container, ENCRYPTED, "Lock", &(asking(),))?;
         }
-        _ => Some(exact),
+        Ok(())
+    }
+
+    /// Whether udisks runs, or the bus starts it when asked.
+    pub(super) fn present(bus: &Connection) -> bool {
+        let Ok(names) = zbus::blocking::fdo::DBusProxy::new(bus) else {
+            return false;
+        };
+        let Ok(service) = zbus::names::BusName::from_static_str(SERVICE) else {
+            return false;
+        };
+        names.name_has_owner(service).unwrap_or(false)
+            || names
+                .list_activatable_names()
+                .is_ok_and(|names| names.iter().any(|name| name.as_str() == SERVICE))
+    }
+
+    /// The object udisks shows `device` as (any of its names: `/dev/dm-3`,
+    /// `/dev/mapper/luks-…`).
+    fn object(bus: &Connection, device: &str) -> anyhow::Result<OwnedObjectPath> {
+        let spec = HashMap::from([("path", Value::from(device))]);
+        let found: Vec<OwnedObjectPath> = call(
+            bus,
+            "/org/freedesktop/UDisks2/Manager",
+            "org.freedesktop.UDisks2.Manager",
+            "ResolveDevice",
+            &(spec, asking()),
+        )?;
+        found.into_iter().next().ok_or_else(|| {
+            words!(
+                places_device_gone = "{ $device } is no longer there",
+                device = device,
+                note = "Why a volume was not mounted, unlocked or unmounted: the system no longer has the device the sidebar showed. device: its path (/dev/sdb1)."
+            )
+            .into()
+        })
+    }
+
+    fn call<T>(
+        bus: &Connection,
+        object: &str,
+        interface: &str,
+        method: &str,
+        arguments: &(impl serde::Serialize + zbus::zvariant::DynamicType),
+    ) -> anyhow::Result<T>
+    where
+        T: for<'d> serde::Deserialize<'d> + zbus::zvariant::Type,
+    {
+        let reply = bus
+            .call_method(Some(SERVICE), object, Some(interface), method, arguments)
+            .map_err(said)?;
+        reply.body().deserialize().map_err(unreached)
+    }
+
+    fn property<T>(bus: &Connection, object: &str, interface: &str, name: &str) -> anyhow::Result<T>
+    where
+        T: TryFrom<OwnedValue>,
+        T::Error: Into<zbus::Error>,
+    {
+        let value: OwnedValue = call(
+            bus,
+            object,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            &(interface, name),
+        )?;
+        T::try_from(value).map_err(|error| unreached(error.into()))
+    }
+
+    /// What udisks answered, as Skwir tells it: the user's own cancel, a
+    /// volume something uses, a password no program is there to ask, or
+    /// udisks's own words.
+    fn said(error: zbus::Error) -> anyhow::Error {
+        let zbus::Error::MethodError(name, message, _) = &error else {
+            return unreached(error);
+        };
+        let message = message.clone().unwrap_or_else(|| name.to_string());
+        match name.as_str() {
+            "org.freedesktop.UDisks2.Error.NotAuthorizedDismissed" => {
+                anyhow::Error::new(super::Dismissed(message))
+            }
+            // polkit would have taken a password, and no authentication
+            // agent was there to ask it.
+            "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain" => words!(
+                places_password_unasked = "a password is needed, and no program is running to ask for it (a polkit authentication agent)",
+                note = "Why a volume was not mounted, unlocked or unmounted: the system wants the user's or an administrator's password, and the desktop runs no program that asks for it. polkit is a name."
+            )
+            .into(),
+            "org.freedesktop.UDisks2.Error.DeviceBusy" => {
+                anyhow::Error::new(super::Busy(message))
+            }
+            "org.freedesktop.DBus.Error.ServiceUnknown"
+            | "org.freedesktop.DBus.Error.NameHasNoOwner"
+            | "org.freedesktop.DBus.Error.NoReply"
+            | "org.freedesktop.DBus.Error.Timeout" => unreached(error),
+            // An older udisks says a busy volume in its words alone.
+            _ if message.contains("target is busy") => anyhow::Error::new(super::Busy(message)),
+            // udisks says what went wrong.
+            _ => anyhow::Error::msg(message),
+        }
+    }
+
+    fn unreached(error: zbus::Error) -> anyhow::Error {
+        words!(
+            places_udisks_unreached = "udisks could not be reached: { $error }",
+            error = anyhow::Error::from(error),
+            note = "udisks is the system's service that mounts and unlocks volumes (a name). error: why, as the system said it."
+        )
+        .into()
     }
 }
 
-/// `Unlocked /dev/sdb2 as /dev/dm-3.` gives the cleartext device.
-pub fn cleartext_of(message: &str) -> Option<String> {
-    let (_, device) = message.trim().split_once(" as ")?;
-    Some(device.strip_suffix('.').unwrap_or(device).to_owned())
+/// Whether udisks, which mounts, unlocks and unmounts volumes on Linux, is
+/// there to ask: running, or started by the system bus when asked. Asks
+/// the bus: call from a worker.
+pub fn udisks_present() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        udisks::bus().is_ok_and(|bus| udisks::present(&bus))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
+/// The user dismissed the system's password dialog (polkit's) for a
+/// volume: a cancel, said nowhere ([`is_dismissed`]).
+#[derive(Debug)]
+pub struct Dismissed(String);
+
+impl std::fmt::Display for Dismissed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Dismissed {}
+
+/// Whether [`mount`], [`unlock`] or [`unmount`] stopped as the user
+/// dismissed the system's password dialog: the user's cancel, no error.
+pub fn is_dismissed(error: &anyhow::Error) -> bool {
+    error.is::<Dismissed>()
+}
+
+/// Something still uses the volume, so udisks did not unmount it
+/// ([`is_busy`]); udisks's words.
+#[derive(Debug)]
+pub struct Busy(String);
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Busy {}
+
 /// Mount through udisks (`diskutil` on a Mac) and return the mount point.
-/// Blocks: worker only.
+/// The system may ask for a password first ([`is_dismissed`] when the
+/// user cancels it). Blocks: worker only.
 pub fn mount(device: &str) -> anyhow::Result<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -400,16 +572,9 @@ pub fn mount(device: &str) -> anyhow::Result<PathBuf> {
         ))
         .into())
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
     {
-        let message = udisks("mount", device, &[], None)?;
-        mount_point_of(&message).ok_or_else(|| {
-            words!(
-                places_udisks_no_mount_point = "udisksctl did not say where it mounted the volume",
-                note = "udisksctl is the program that mounts volumes (a name)."
-            )
-            .into()
-        })
+        udisks::mount(&udisks::bus()?, device)
     }
 }
 
@@ -440,9 +605,11 @@ pub fn is_refused(error: &anyhow::Error) -> bool {
 }
 
 /// Unlock an encrypted volume and return its cleartext device (a Mac's
-/// APFS volume is its own, mounted by then). The passphrase travels on the
-/// child's standard input, never on a command line, and is not kept here.
-/// Windows asks for it itself ([`SYSTEM_ASKS`]). Blocks: worker only.
+/// APFS volume is its own, mounted by then). The passphrase travels to
+/// udisks over the system bus (on a Mac on `diskutil`'s standard input),
+/// never on a command line, and is not kept here. The system may ask for
+/// a password too ([`is_dismissed`] when the user cancels it). Windows
+/// asks for it itself ([`SYSTEM_ASKS`]). Blocks: worker only.
 pub fn unlock(device: &str, passphrase: &str) -> anyhow::Result<String> {
     #[cfg(target_os = "macos")]
     {
@@ -457,37 +624,10 @@ pub fn unlock(device: &str, passphrase: &str) -> anyhow::Result<String> {
             note = "BitLocker is Windows' encryption of drives (a name)."
         ))
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
     {
-        unlock_luks(device, passphrase)
+        udisks::unlock(&udisks::bus()?, device, passphrase)
     }
-}
-
-/// [`unlock`] through udisks.
-#[cfg(not(any(target_os = "macos", windows)))]
-fn unlock_luks(device: &str, passphrase: &str) -> anyhow::Result<String> {
-    // No trailing newline: a key file is taken byte for byte.
-    let message = udisks(
-        "unlock",
-        device,
-        &["--key-file", "/dev/stdin"],
-        Some(passphrase.as_bytes()),
-    )
-    .map_err(|error| {
-        let text = error.to_string();
-        if text.contains("Failed to activate") || text.contains("No key available") {
-            anyhow::Error::new(Refused)
-        } else {
-            error
-        }
-    })?;
-    cleartext_of(&message).ok_or_else(|| {
-        words!(
-            places_udisks_no_device = "udisksctl did not name the unlocked device",
-            note = "udisksctl is the program that unlocks encrypted volumes (a name)."
-        )
-        .into()
-    })
 }
 
 /// Whether the system asks for a locked volume's passphrase itself, in a
@@ -514,11 +654,10 @@ pub fn unlock_by_system(device: &str, cancel: &CancelToken) -> anyhow::Result<Op
     }
 }
 
-/// Whether udisks refused because something still uses the volume
-/// (`DeviceBusy`, "target is busy").
+/// Whether udisks refused to unmount because something still uses the
+/// volume ([`Busy`]).
 pub fn is_busy(error: &anyhow::Error) -> bool {
-    let text = error.to_string();
-    text.contains("DeviceBusy") || text.contains("target is busy")
+    error.is::<Busy>()
 }
 
 /// Write to the drive what the filesystem mounted at `path` still holds in
@@ -860,15 +999,26 @@ fn made_of(sys: &Path, name: &std::ffi::OsStr, block: &str, layers: u8) -> bool 
     })
 }
 
-/// Unmount, then lock the container under it if there is one, so the volume
-/// is safe to unplug and asks for its passphrase next time. Blocks: worker only.
+/// Unmount through udisks, then lock the container under it if there is
+/// one, so the volume is safe to unplug and asks for its passphrase next
+/// time. The system may ask for a password first ([`is_dismissed`]).
+/// Linux alone: no mount of a Mac or Windows is udisks's
+/// ([`Mount::udisks`]). Blocks: worker only.
 pub fn unmount(source: &str) -> anyhow::Result<()> {
-    let container = lsblk().and_then(|json| container_of(&json, source));
-    udisks("unmount", source, &[], None)?;
-    if let Some(container) = container {
-        udisks("lock", &container, &[], None)?;
+    #[cfg(target_os = "linux")]
+    {
+        udisks::unmount(&udisks::bus()?, source)
     }
-    Ok(())
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = source;
+        Err(skwir_core::system::not_yet_words(skwir_core::words!(
+            places_unmount_not_yet = "Unmounting a volume is not available on { $system } yet",
+            system = skwir_core::system::named(),
+            note = "Why a volume was not unmounted. system: the system's name (Windows)."
+        ))
+        .into())
+    }
 }
 
 pub fn home() -> Option<PathBuf> {
@@ -2147,21 +2297,287 @@ mod tests {
         assert_eq!(super::identity("not a device"), super::Identity::default());
     }
 
-    #[test]
-    fn a_cleartext_device_names_its_container_and_udisks_messages_are_read() {
-        assert_eq!(
-            super::container_of(LSBLK, "/dev/mapper/luks-example").as_deref(),
-            Some("/dev/sdb2")
-        );
-        assert_eq!(super::container_of(LSBLK, "/dev/sda3"), None);
-        assert_eq!(
-            super::mount_point_of("Mounted /dev/sdb1 at /run/media/example/USB stick\n"),
-            Some(std::path::PathBuf::from("/run/media/example/USB stick"))
-        );
-        assert_eq!(
-            super::cleartext_of("Unlocked /dev/sdb2 as /dev/dm-3.\n").as_deref(),
-            Some("/dev/dm-3")
-        );
+    /// A udisks of the tests' own, over a pair of sockets: an internal
+    /// partition that wants a password no agent asks (`nvme0n1p3`, issue
+    /// #32), one whose password dialog the user dismissed and that is busy
+    /// (`sdc1`), a stick (`sdb1`), and an encrypted volume (`sdd2`) whose
+    /// cleartext is `dm-3`.
+    #[cfg(target_os = "linux")]
+    mod fake_udisks {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+
+        use zbus::blocking::Connection;
+        use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+        const ROOT: &str = "/org/freedesktop/UDisks2/block_devices/";
+
+        /// What each call asked: the method, the object's name, and whether
+        /// its options let polkit ask the user.
+        type Asked = Arc<Mutex<Vec<(&'static str, &'static str, bool)>>>;
+
+        #[derive(zbus::DBusError, Debug)]
+        #[zbus(prefix = "org.freedesktop.UDisks2.Error")]
+        enum Refusal {
+            #[zbus(error)]
+            ZBus(zbus::Error),
+            Failed(String),
+            NotAuthorizedCanObtain(String),
+            NotAuthorizedDismissed(String),
+            DeviceBusy(String),
+        }
+
+        fn object(name: &str) -> OwnedObjectPath {
+            OwnedObjectPath::try_from(format!("{ROOT}{name}")).unwrap()
+        }
+
+        fn note(
+            asked: &Asked,
+            method: &'static str,
+            name: &'static str,
+            options: &HashMap<String, OwnedValue>,
+        ) {
+            let leave = !options.contains_key("auth.no_user_interaction");
+            asked.lock().unwrap().push((method, name, leave));
+        }
+
+        struct Manager;
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Manager")]
+        #[allow(clippy::needless_pass_by_value)] // zbus hands its arguments by value.
+        impl Manager {
+            #[allow(clippy::unused_self)] // zbus serves a method of an object.
+            fn resolve_device(
+                &self,
+                devspec: HashMap<String, OwnedValue>,
+                options: HashMap<String, OwnedValue>,
+            ) -> Vec<OwnedObjectPath> {
+                let _ = options;
+                let path = devspec
+                    .get("path")
+                    .and_then(|path| <&str>::try_from(path).ok())
+                    .unwrap_or_default();
+                match path {
+                    "/dev/sdb1" => vec![object("sdb1")],
+                    "/dev/sdc1" => vec![object("sdc1")],
+                    "/dev/nvme0n1p3" => vec![object("nvme0n1p3")],
+                    "/dev/sdd2" => vec![object("sdd2")],
+                    "/dev/dm-3" | "/dev/mapper/luks-example" => vec![object("dm_2d3")],
+                    _ => Vec::new(),
+                }
+            }
+        }
+
+        struct Block {
+            device: &'static str,
+            backing: &'static str,
+        }
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Block")]
+        impl Block {
+            #[zbus(property)]
+            fn device(&self) -> Vec<u8> {
+                [self.device.as_bytes(), &[0]].concat()
+            }
+
+            #[zbus(property)]
+            fn crypto_backing_device(&self) -> OwnedObjectPath {
+                OwnedObjectPath::try_from(self.backing).unwrap()
+            }
+        }
+
+        struct Filesystem {
+            name: &'static str,
+            asked: Asked,
+        }
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
+        #[allow(clippy::needless_pass_by_value)] // zbus hands its arguments by value.
+        impl Filesystem {
+            fn mount(&self, options: HashMap<String, OwnedValue>) -> Result<String, Refusal> {
+                note(&self.asked, "Mount", self.name, &options);
+                match self.name {
+                    "nvme0n1p3" => Err(Refusal::NotAuthorizedCanObtain(
+                        "Not authorized to perform operation".into(),
+                    )),
+                    "sdc1" => Err(Refusal::NotAuthorizedDismissed(
+                        "The authentication dialog was dismissed".into(),
+                    )),
+                    name => Ok(format!("/run/media/example/{name}")),
+                }
+            }
+
+            fn unmount(&self, options: HashMap<String, OwnedValue>) -> Result<(), Refusal> {
+                note(&self.asked, "Unmount", self.name, &options);
+                if self.name == "sdc1" {
+                    return Err(Refusal::DeviceBusy(
+                        "Error unmounting /dev/sdc1: target is busy".into(),
+                    ));
+                }
+                Ok(())
+            }
+        }
+
+        struct Encrypted {
+            asked: Asked,
+        }
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Encrypted")]
+        #[allow(clippy::needless_pass_by_value)] // zbus hands its arguments by value.
+        impl Encrypted {
+            fn unlock(
+                &self,
+                passphrase: String,
+                options: HashMap<String, OwnedValue>,
+            ) -> Result<OwnedObjectPath, Refusal> {
+                note(&self.asked, "Unlock", "sdd2", &options);
+                if passphrase == "example words" {
+                    Ok(object("dm_2d3"))
+                } else {
+                    Err(Refusal::Failed(
+                        "Error unlocking /dev/sdd2: Failed to activate device: Operation not permitted"
+                            .into(),
+                    ))
+                }
+            }
+
+            fn lock(&self, options: HashMap<String, OwnedValue>) {
+                note(&self.asked, "Lock", "sdd2", &options);
+            }
+        }
+
+        /// The test's end of a udisks served on the other, and what it is
+        /// asked.
+        fn served() -> (Connection, Connection, Asked) {
+            let asked = Asked::default();
+            let (theirs, ours) = std::os::unix::net::UnixStream::pair().unwrap();
+            let server = {
+                let asked = Arc::clone(&asked);
+                std::thread::spawn(move || {
+                    let mut builder =
+                        zbus::blocking::connection::Builder::async_io_unix_stream(theirs)
+                            .server(zbus::Guid::generate())
+                            .unwrap()
+                            .p2p()
+                            .serve_at("/org/freedesktop/UDisks2/Manager", Manager)
+                            .unwrap();
+                    for (name, device, backing) in [
+                        ("sdb1", "/dev/sdb1", "/"),
+                        ("sdc1", "/dev/sdc1", "/"),
+                        ("nvme0n1p3", "/dev/nvme0n1p3", "/"),
+                        (
+                            "dm_2d3",
+                            "/dev/dm-3",
+                            "/org/freedesktop/UDisks2/block_devices/sdd2",
+                        ),
+                    ] {
+                        let path = format!("{ROOT}{name}");
+                        builder = builder
+                            .serve_at(path.clone(), Block { device, backing })
+                            .unwrap()
+                            .serve_at(
+                                path,
+                                Filesystem {
+                                    name,
+                                    asked: Arc::clone(&asked),
+                                },
+                            )
+                            .unwrap();
+                    }
+                    builder
+                        .serve_at(
+                            format!("{ROOT}sdd2"),
+                            Block {
+                                device: "/dev/sdd2",
+                                backing: "/",
+                            },
+                        )
+                        .unwrap()
+                        .serve_at(
+                            format!("{ROOT}sdd2"),
+                            Encrypted {
+                                asked: Arc::clone(&asked),
+                            },
+                        )
+                        .unwrap()
+                        .build()
+                        .unwrap()
+                })
+            };
+            let client = zbus::blocking::connection::Builder::async_io_unix_stream(ours)
+                .p2p()
+                .build()
+                .unwrap();
+            (client, server.join().unwrap(), asked)
+        }
+
+        /// Every action lets the system ask for a password (issue #32): a
+        /// password no agent is there to ask is said so, a dismissed dialog
+        /// is the user's cancel, a refused passphrase is told apart, a
+        /// volume in use is busy, and a cleartext volume's container is
+        /// locked once it is unmounted.
+        #[test]
+        fn udisks_is_asked_with_leave_to_ask_for_a_password() {
+            let (bus, _server, asked) = served();
+            assert_eq!(
+                super::super::udisks::mount(&bus, "/dev/sdb1").unwrap(),
+                std::path::Path::new("/run/media/example/sdb1")
+            );
+
+            let unasked = super::super::udisks::mount(&bus, "/dev/nvme0n1p3").unwrap_err();
+            assert!(!super::super::is_dismissed(&unasked));
+            assert!(
+                unasked
+                    .to_string()
+                    .contains("no program is running to ask for it"),
+                "{unasked}"
+            );
+
+            let dismissed = super::super::udisks::mount(&bus, "/dev/sdc1").unwrap_err();
+            assert!(super::super::is_dismissed(&dismissed), "{dismissed}");
+
+            let gone = super::super::udisks::mount(&bus, "/dev/sdx9").unwrap_err();
+            assert!(gone.to_string().contains("/dev/sdx9"), "{gone}");
+
+            let refused =
+                super::super::udisks::unlock(&bus, "/dev/sdd2", "other words").unwrap_err();
+            assert!(super::super::is_refused(&refused), "{refused}");
+            assert_eq!(
+                super::super::udisks::unlock(&bus, "/dev/sdd2", "example words").unwrap(),
+                "/dev/dm-3",
+                "the cleartext device, without the NUL udisks ends it with"
+            );
+
+            let busy = super::super::udisks::unmount(&bus, "/dev/sdc1").unwrap_err();
+            assert!(super::super::is_busy(&busy), "{busy}");
+            assert!(!super::super::is_dismissed(&busy));
+            super::super::udisks::unmount(&bus, "/dev/sdb1").unwrap();
+            super::super::udisks::unmount(&bus, "/dev/mapper/luks-example").unwrap();
+
+            let asked = asked.lock().unwrap().clone();
+            assert_eq!(
+                asked
+                    .iter()
+                    .map(|(method, name, _)| (*method, *name))
+                    .collect::<Vec<_>>(),
+                [
+                    ("Mount", "sdb1"),
+                    ("Mount", "nvme0n1p3"),
+                    ("Mount", "sdc1"),
+                    ("Unlock", "sdd2"),
+                    ("Unlock", "sdd2"),
+                    ("Unmount", "sdc1"),
+                    ("Unmount", "sdb1"),
+                    ("Unmount", "dm_2d3"),
+                    ("Lock", "sdd2"),
+                ],
+                "a stick and a busy volume lock nothing; a cleartext one's container is locked"
+            );
+            assert!(
+                asked.iter().all(|(_, _, leave)| *leave),
+                "no call forbids the system to ask for a password: {asked:?}"
+            );
+        }
     }
 
     // GTK's bookmarks (step F, ADR-035).
@@ -2590,7 +3006,7 @@ mod tests {
     // Linux's mounts.
     #[cfg(target_os = "linux")]
     #[test]
-    fn mount_points_keep_their_own_bytes_and_periods() {
+    fn mount_points_keep_their_own_bytes() {
         let mounts = parse_mountinfo(
             "26 23 0:30 / /run/media/u/Cl\\303\\251\\040A rw - vfat /dev/sdb1 rw\n",
         );
@@ -2605,18 +3021,51 @@ mod tests {
             mounts[1].path.as_os_str().as_encoded_bytes(),
             b"/mnt/caf\xe9"
         );
-        let dir = tempfile::tempdir().unwrap();
-        let label = dir.path().join("Backup.");
-        std::fs::create_dir(&label).unwrap();
-        let old = |path: &Path| format!("Mounted /dev/sdb1 at {}.\n", path.display());
-        let new = |path: &Path| format!("Mounted /dev/sdb1 at {}\n", path.display());
-        assert_eq!(mount_point_of(&old(&label)), Some(label.clone()));
-        assert_eq!(mount_point_of(&new(&label)), Some(label));
-        let other = tempfile::tempdir().unwrap();
-        let plain = other.path().join("Backup");
-        std::fs::create_dir(&plain).unwrap();
-        assert_eq!(mount_point_of(&old(&plain)), Some(plain.clone()));
-        assert_eq!(mount_point_of(&new(&plain)), Some(plain));
+    }
+
+    /// The machine's udisks (`--run-ignored only`), on loop devices the
+    /// user set up (`udisksctl loop-setup -f <image>`), which it mounts,
+    /// unlocks and locks without asking a password: a filesystem's
+    /// (`SKWIR_UDISKS_LOOP`) mounted and unmounted; an encrypted one's
+    /// (`SKWIR_UDISKS_LUKS_LOOP`, its passphrase in
+    /// `SKWIR_UDISKS_LUKS_PASSPHRASE`) refused a wrong passphrase, unlocked,
+    /// mounted, and unmounted by its mount's source as Eject does, which
+    /// locks it again.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs loop devices set up through udisks"]
+    fn the_machines_udisks_mounts_unlocks_and_unmounts_loop_devices() {
+        let mounted = |point: &Path| mounts().iter().any(|m| m.path == point);
+        assert!(super::udisks_present());
+        if let Ok(device) = std::env::var("SKWIR_UDISKS_LOOP") {
+            let point = super::mount(&device).unwrap();
+            assert!(mounted(&point), "{}", point.display());
+            super::unmount(&device).unwrap();
+            assert!(!mounted(&point));
+        }
+        if let Ok(device) = std::env::var("SKWIR_UDISKS_LUKS_LOOP") {
+            let passphrase = std::env::var("SKWIR_UDISKS_LUKS_PASSPHRASE").unwrap();
+            let refused = super::unlock(&device, "not the passphrase").unwrap_err();
+            assert!(super::is_refused(&refused), "{refused:#}");
+            let cleartext = super::unlock(&device, &passphrase).unwrap();
+            assert!(cleartext.starts_with("/dev/dm-"), "{cleartext}");
+            let point = super::mount(&cleartext).unwrap();
+            let source = mounts()
+                .into_iter()
+                .find(|m| m.path == point)
+                .map(|m| m.source)
+                .unwrap();
+            super::unmount(&source).unwrap();
+            assert!(!mounted(&point));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while Path::new(&cleartext).exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{cleartext} not locked"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
     }
 
     /// Windows' drives are the devices, each named with its letter.

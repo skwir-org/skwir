@@ -628,15 +628,6 @@ places_root = 根目录
 places_system_asks_not = 此系统不会自行询问卷的密码短语
 
 # draft
-places_udisks_no_device = udisksctl 未给出已解锁设备的名称
-
-# draft
-places_udisks_no_mount_point = udisksctl 未说明将卷挂载到了何处
-
-# draft
-places_udisks_unrun = 无法运行 udisksctl：{ $error }
-
-# draft
 portals_changed_since = 自 Skwir 写入后该文件已被修改，因此保持原样
 
 # draft

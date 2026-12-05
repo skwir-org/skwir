@@ -247,9 +247,6 @@ places_passphrase_refused = A frase-passe não foi aceite
 places_system_asks_not = Este sistema não pede a frase-passe de um volume por conta própria
 
 # draft
-places_udisks_unrun = o udisksctl não pôde ser executado: { $error }
-
-# draft
 portals_changed_since = o ficheiro mudou desde que o Skwir o gravou, e fica como está
 
 # draft

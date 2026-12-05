@@ -80,8 +80,8 @@ places_move_bookmark = Move bookmark
 
 places_move_bookmark_description = Put a bookmark (a folder's, or a remote folder's by its address) before another in the sidebar, or last
 
-# What stops working without the program udisksctl.
-places_needs_udisksctl = Unmounting removable volumes from the sidebar
+# What stops working without udisks, the system's service that mounts volumes (a name).
+places_needs_udisks = Mounting, unlocking and unmounting volumes from the sidebar
 
 places_no_passphrase_kept = Skwir keeps no passphrase for this volume
 

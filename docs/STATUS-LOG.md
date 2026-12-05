@@ -28196,3 +28196,66 @@ track ran a skwir on the session.
   under Wine for the deletion. Not run: a window (nothing of it drawn
   anew but the terminal's message), a real drive or skwird for the
   sweep, a real Mac or Windows.
+
+## 2026-12-05: udisks asked over the system bus, and allowed to ask for a password
+
+Issue #32 (CachyOS, Plasma): mounting an internal NVMe partition from
+the sidebar failed with "Error creating textual authentication agent …
+NotAuthorizedCanObtain", where Dolphin asks for the administrator's
+password. Skwir ran `udisksctl mount --no-user-interaction`, which tells
+udisks not to let polkit ask: udisks's rules want an administrator's
+password for a volume of the system (`filesystem-mount-system`,
+`encrypted-unlock-system`, `filesystem-unmount-others`: `auth_admin_keep`
+for an active session, read in udisks's policy file), so polkit said no,
+and udisksctl's own fallback, a prompt on a terminal, found none
+(`udisksctl.c` tries it whatever the flag). A stick or an encrypted
+stick (`filesystem-mount`, `encrypted-unlock`: `yes`) never asked, so
+the loop devices and sticks it was tried on had mounted.
+
+- **udisks over D-Bus** (`places::udisks`, Linux): `Manager.ResolveDevice`
+  finds a device's object (any of its names), then `Filesystem.Mount` and
+  `Unmount`, `Encrypted.Unlock` (the passphrase as its argument, which
+  udisks takes as it took the key file's bytes for LUKS and BitLocker)
+  and `Lock`, with no `auth.no_user_interaction`: polkit asks through the
+  desktop's agent, Skwir being the caller. Each call on a connection of
+  its own, given up on after 120 s (`UDISKS_TIMEOUT`, as before). The
+  unlocked device is read from the object udisks answers (`Block.Device`),
+  the mount point is its answer, and the container to lock after an
+  unmount is the cleartext's `CryptoBackingDevice` (was `lsblk`'s parent).
+  What was parsed out of udisksctl's sentences (the mount point and its
+  trailing period, the cleartext device) is gone, with `container_of`.
+- **Its answers told apart by their names**: `NotAuthorizedDismissed`
+  (the user cancelled the dialog) is a cancel, said nowhere
+  (`places::is_dismissed`, the mount's and Eject's notices);
+  `NotAuthorizedCanObtain` (no agent to ask) says "a password is needed,
+  and no program is running to ask for it (a polkit authentication
+  agent)"; `DeviceBusy` is `places::Busy` (was a match on the text); a
+  refused passphrase is still told by libblockdev's words in udisks's
+  `Failed` message. An internal encrypted partition now asks Skwir's
+  passphrase question, then the system's password once: mounting what
+  the user unlocked is theirs (`udisks_daemon_util_setup_by_user`).
+- **The requirement** is `udisks2`, there when its name has an owner or
+  can be activated on the system bus (`places::udisks_present`), on Linux
+  alone: a Mac and Windows listed a missing `udisksctl`.
+- **Not done** (a decision of its own, ADR to come if wanted): Skwir as
+  polkit's fallback agent (`RegisterAuthenticationAgentWithOptions`,
+  `fallback`), for a session with no agent at all.
+- **Checked**: `fake_udisks::udisks_is_asked_with_leave_to_ask_for_a_password`
+  (platform: a udisks of the test's own on a pair of sockets; a mount, a
+  password no agent asks, a dismissed dialog, a device gone, a refused
+  then accepted passphrase, a busy unmount, a cleartext's unmount locking
+  its container, and no call carrying `auth.no_user_interaction`); the
+  places plugin's two volume tests moved from a `udisksctl` script to a
+  udisks on a system bus of the test's own (`dbus-daemon`, skipped
+  without it); the platform's places tests (21) and the places plugin's
+  (21) passing; clippy (`-D warnings`) on both crates for Linux, Windows
+  and macOS. Against this machine's udisks,
+  `the_machines_udisks_mounts_unlocks_and_unmounts_loop_devices`
+  (`--run-ignored only`, loop devices the user set up, which ask no
+  password: `SKWIR_UDISKS_LOOP`, `SKWIR_UDISKS_LUKS_LOOP` and its
+  passphrase): a FAT image mounted and unmounted; a LUKS2 one (FAT
+  inside, encrypted offline by `cryptsetup reencrypt --encrypt`) refused
+  a wrong passphrase, unlocked, mounted, and unmounted by its mount's
+  source, which locked it. Not tried: a volume that asks for a password,
+  so neither a polkit agent's dialog nor its Cancel, nor a session with
+  no agent.

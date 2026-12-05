@@ -638,15 +638,6 @@ places_root = Raiz
 places_system_asks_not = Este sistema não pede a frase secreta de um volume por conta própria
 
 # draft
-places_udisks_no_device = o udisksctl não nomeou o dispositivo desbloqueado
-
-# draft
-places_udisks_no_mount_point = o udisksctl não disse onde montou o volume
-
-# draft
-places_udisks_unrun = o udisksctl não pôde ser rodado: { $error }
-
-# draft
 portals_changed_since = o arquivo mudou desde que o Skwir o gravou, e fica como está
 
 # draft

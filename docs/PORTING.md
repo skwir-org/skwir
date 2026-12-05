@@ -266,7 +266,8 @@ Left:
   **(c)**, absent elsewhere. On Windows a drive plugged in appears at the
   next rescan, not at once (`WM_DEVICECHANGE` not heard).
 - Linux's own: `core/fs/volume.rs` (sysfs, mountinfo),
-  `platform/places.rs` (udev, `lsblk`, `udisksctl`, `flush`'s `syncfs`).
+  `platform/places.rs` (udev, `lsblk`, udisks on the system bus,
+  `flush`'s `syncfs`).
 - `vim/lib.rs`, `jump/xbel.rs` **(c)**.
 - Remote folders (ADR-077): `fs::reach` reads `getfsstat`'s `MNT_LOCAL`
   on a Mac and a share's path or a mapped drive (`GetDriveTypeW`) on

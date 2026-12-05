@@ -22,5 +22,9 @@ tracing.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+# A udisks of the tests' own on a system bus of their own.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = "5"
+
 [lints]
 workspace = true

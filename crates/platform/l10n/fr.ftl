@@ -638,15 +638,6 @@ places_root = Racine
 places_system_asks_not = Ce système ne demande pas lui-même la phrase secrète d’un volume
 
 # draft
-places_udisks_no_device = udisksctl n’a pas nommé le périphérique déverrouillé
-
-# draft
-places_udisks_no_mount_point = udisksctl n’a pas indiqué où il a monté le volume
-
-# draft
-places_udisks_unrun = udisksctl n’a pas pu être lancé : { $error }
-
-# draft
 portals_changed_since = le fichier a été modifié depuis que Skwir l’a écrit, et il est gardé tel quel
 
 # draft

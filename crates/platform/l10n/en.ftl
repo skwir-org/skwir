@@ -606,6 +606,9 @@ places_bitlocker_asks = Windows asks for a BitLocker drive's password itself: op
 # Why a bookmark was not kept: the desktop's bookmarks file is a link to a file that cannot be written, as a configuration managed elsewhere (Nix's Home Manager) makes it.
 places_bookmarks_read_only = the bookmarks file is read-only; change it where it is managed
 
+# Why a volume was not mounted, unlocked or unmounted: the system no longer has the device the sidebar showed. device: its path (/dev/sdb1).
+places_device_gone = { $device } is no longer there
+
 # diskutil is the program that mounts a Mac's volumes (a name).
 places_diskutil_no_mount_point = diskutil did not say where it mounted the volume
 
@@ -627,6 +630,9 @@ places_no_config_dir = no configuration directory
 # Why an encrypted volume was not unlocked: the passphrase was typed wrong, or has changed.
 places_passphrase_refused = The passphrase was not accepted
 
+# Why a volume was not mounted, unlocked or unmounted: the system wants the user's or an administrator's password, and the desktop runs no program that asks for it. polkit is a name.
+places_password_unasked = a password is needed, and no program is running to ask for it (a polkit authentication agent)
+
 # The name of the volume the system runs from (/), in the sidebar's Devices.
 # noun
 places_root = Root
@@ -634,14 +640,11 @@ places_root = Root
 # Skwir asks for an encrypted volume's passphrase on this system; the system has no dialog of its own for it.
 places_system_asks_not = This system does not ask for a volume's passphrase itself
 
-# udisksctl is the program that unlocks encrypted volumes (a name).
-places_udisks_no_device = udisksctl did not name the unlocked device
+# udisks is the system's service that mounts and unlocks volumes (a name). error: why, as the system said it.
+places_udisks_unreached = udisks could not be reached: { $error }
 
-# udisksctl is the program that mounts volumes (a name).
-places_udisks_no_mount_point = udisksctl did not say where it mounted the volume
-
-# udisksctl is the program that mounts and unlocks volumes (a name). error: why it could not be run.
-places_udisks_unrun = udisksctl could not be run: { $error }
+# Why a volume was not unmounted. system: the system's name (Windows).
+places_unmount_not_yet = Unmounting a volume is not available on { $system } yet
 
 # Why Undo of a choice of what answers other programs' Open and Save dialogs did nothing: the portal's configuration file was edited after the choice. Begins in lower case: said after other words.
 portals_changed_since = the file was changed since Skwir wrote it, and is kept as it is

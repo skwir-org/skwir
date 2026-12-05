@@ -96,9 +96,6 @@ places_move_bookmark = Mover marcador
 places_move_bookmark_description = Colocar um marcador (de uma pasta, ou de uma pasta remota pelo endereço) antes de outro na barra lateral, ou por último
 
 # draft
-places_needs_udisksctl = Desmontar volumes removíveis pela barra lateral
-
-# draft
 places_no_passphrase_kept = O Skwir não guarda nenhuma senha para este volume
 
 # draft

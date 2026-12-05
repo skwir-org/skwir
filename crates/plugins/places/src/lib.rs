@@ -1398,6 +1398,8 @@ fn attach(places: &Places, app: &App, device: String, unlock: Unlock, opened: Op
                     Err(error) => app.notify(NotifyLevel::Error, Words::of_error(error)),
                 }
             }
+            // The user cancelled the system's password dialog.
+            Err(error) if skwir_platform::places::is_dismissed(&error) => {}
             Err(error) => app.notify(
                 NotifyLevel::Error,
                 words!(
@@ -2136,12 +2138,18 @@ impl Plugin for PlacesPlugin {
     }
 
     fn requirements(&self) -> Vec<skwir_core::plugin::Requirement> {
-        vec![skwir_core::plugin::Requirement::program(
-            "udisksctl",
+        // udisks mounts on Linux alone: a Mac's `diskutil` and Windows are
+        // the system's own.
+        if !cfg!(target_os = "linux") {
+            return Vec::new();
+        }
+        vec![skwir_core::plugin::Requirement::new(
+            "udisks2",
             words!(
-                places_needs_udisksctl = "Unmounting removable volumes from the sidebar",
-                note = "What stops working without the program udisksctl."
+                places_needs_udisks = "Mounting, unlocking and unmounting volumes from the sidebar",
+                note = "What stops working without udisks, the system's service that mounts volumes (a name)."
             ),
+            skwir_platform::places::udisks_present,
         )]
     }
 
@@ -2504,6 +2512,8 @@ impl Plugin for PlacesPlugin {
                                 note = "The volume's label."
                             ),
                         ),
+                        // The user cancelled the system's password dialog.
+                        Err(error) if skwir_platform::places::is_dismissed(&error) => {}
                         Err(error) => app.notify(NotifyLevel::Error, not_unmounted(named(), error)),
                     }
                 });
@@ -3220,9 +3230,9 @@ mod tests {
     /// accepted one takes it away, without waiting for `lsblk` to run
     /// again. Between the unlock and the mount, a rescan (udev announces
     /// the new device) lists the container as its cleartext volume, which
-    /// is still being attached. `lsblk` and `udisksctl` are fakes first on
-    /// PATH, never a real drive; udisks holds the unlock and the mount
-    /// until the test lets them answer. Asked for a tab (a middle click),
+    /// is still being attached. `lsblk` is a fake first on PATH, and udisks
+    /// one on a system bus of the test's own, never a real drive; udisks
+    /// holds the unlock and the mount until the test lets them answer. Asked for a tab (a middle click),
     /// the volume opens in one behind the tab shown, the pane left where
     /// it was.
     #[cfg(target_os = "linux")]
@@ -3267,32 +3277,39 @@ mod tests {
                 unlocked = unlocked.display(),
             ),
         );
-        script(
-            "udisksctl",
-            format!(
-                "case \"$1\" in\n\
-                 unlock) cat > /dev/null\n\
-                   while [ ! -e '{gate}' ]; do sleep 0.02; done\n\
-                   if [ -e '{refuse}' ]; then echo 'No key available with this passphrase' >&2; exit 1; fi\n\
-                   touch '{unlocked}'; echo 'Unlocked /dev/sdz as /dev/dm-9.';;\n\
-                 mount) while [ ! -e '{mount_gate}' ]; do sleep 0.02; done\n\
-                   touch '{mounted}'; echo 'Mounted /dev/dm-9 at {mnt}';;\n\
-                 *) exit 1;;\n\
-                 esac\n",
-                gate = gate.display(),
-                refuse = refuse.display(),
-                unlocked = unlocked.display(),
-                mount_gate = mount_gate.display(),
-                mounted = mounted.display(),
-                mnt = mnt.display(),
-            ),
-        );
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut paths = vec![bin.clone()];
         paths.extend(std::env::split_paths(&path));
         // SAFETY: one test per process under nextest, set before the app
         // starts any thread.
         unsafe { std::env::set_var("PATH", std::env::join_paths(paths).unwrap()) };
+        let udisks = {
+            let (gate, refuse, unlocked) = (gate.clone(), refuse.clone(), unlocked.clone());
+            let (mount_gate, mounted, mnt) = (mount_gate.clone(), mounted.clone(), mnt.clone());
+            fake_udisks::start(
+                tmp.path(),
+                move |_| {
+                    fake_udisks::until(&gate);
+                    if refuse.exists() {
+                        return Err(
+                            "Error unlocking /dev/sdz: No key available with this passphrase"
+                                .into(),
+                        );
+                    }
+                    std::fs::write(&unlocked, b"").unwrap();
+                    Ok(())
+                },
+                move || {
+                    fake_udisks::until(&mount_gate);
+                    std::fs::write(&mounted, b"").unwrap();
+                    mnt.display().to_string()
+                },
+            )
+        };
+        let Some(_udisks) = udisks else {
+            eprintln!("skipped: dbus-daemon is not installed");
+            return;
+        };
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
         app.plugins.add(Arc::new(PlacesPlugin::default()), &app);
         let place = |location: &str| {
@@ -3387,6 +3404,180 @@ mod tests {
         assert!(volume().is_none() && opened().is_none());
     }
 
+    /// A udisks of the tests' own on a system bus of their own, never the
+    /// machine's: it shows `/dev/sdz`, an encrypted container, and
+    /// `/dev/dm-9`, its cleartext, and answers an unlock and a mount as
+    /// the test says.
+    #[cfg(target_os = "linux")]
+    mod fake_udisks {
+        use std::collections::HashMap;
+        use std::io::BufRead;
+        use std::path::Path;
+        use std::sync::Arc;
+
+        use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+        type Unlock = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+        type Mount = Arc<dyn Fn() -> String + Send + Sync>;
+
+        const CONTAINER: &str = "/org/freedesktop/UDisks2/block_devices/sdz";
+        const CLEARTEXT: &str = "/org/freedesktop/UDisks2/block_devices/dm_2d9";
+
+        #[derive(zbus::DBusError, Debug)]
+        #[zbus(prefix = "org.freedesktop.UDisks2.Error")]
+        enum Refusal {
+            #[zbus(error)]
+            ZBus(zbus::Error),
+            Failed(String),
+        }
+
+        struct Manager;
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Manager")]
+        #[allow(clippy::needless_pass_by_value)] // zbus hands its arguments by value.
+        impl Manager {
+            #[allow(clippy::unused_self)] // zbus serves a method of an object.
+            fn resolve_device(
+                &self,
+                devspec: HashMap<String, OwnedValue>,
+                options: HashMap<String, OwnedValue>,
+            ) -> Vec<OwnedObjectPath> {
+                let _ = options;
+                let object = match devspec
+                    .get("path")
+                    .and_then(|path| <&str>::try_from(path).ok())
+                {
+                    Some("/dev/sdz") => CONTAINER,
+                    Some("/dev/dm-9") => CLEARTEXT,
+                    _ => return Vec::new(),
+                };
+                vec![OwnedObjectPath::try_from(object).unwrap()]
+            }
+        }
+
+        struct Encrypted(Unlock);
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Encrypted")]
+        #[allow(clippy::needless_pass_by_value)] // zbus hands its arguments by value.
+        impl Encrypted {
+            fn unlock(
+                &self,
+                passphrase: String,
+                options: HashMap<String, OwnedValue>,
+            ) -> Result<OwnedObjectPath, Refusal> {
+                let _ = options;
+                (self.0)(&passphrase).map_err(Refusal::Failed)?;
+                Ok(OwnedObjectPath::try_from(CLEARTEXT).unwrap())
+            }
+        }
+
+        struct Block;
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Block")]
+        impl Block {
+            #[zbus(property)]
+            #[allow(clippy::unused_self)] // zbus serves a property of an object.
+            fn device(&self) -> Vec<u8> {
+                b"/dev/dm-9\0".to_vec()
+            }
+        }
+
+        struct Filesystem(Mount);
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
+        #[allow(clippy::needless_pass_by_value)] // zbus hands its arguments by value.
+        impl Filesystem {
+            fn mount(&self, options: HashMap<String, OwnedValue>) -> String {
+                let _ = options;
+                (self.0)()
+            }
+        }
+
+        /// The bus and its udisks, for as long as the test holds it.
+        pub(super) struct Udisks {
+            daemon: std::process::Child,
+            _served: zbus::blocking::Connection,
+        }
+
+        impl Drop for Udisks {
+            fn drop(&mut self) {
+                let _ = self.daemon.kill();
+                let _ = self.daemon.wait();
+            }
+        }
+
+        /// Wait for the test to make `gate`.
+        pub(super) fn until(gate: &Path) {
+            while !gate.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+
+        /// Start the bus in `runtime` and make it this process's system bus,
+        /// before the test starts any thread. `None` without `dbus-daemon`.
+        #[allow(unsafe_code)]
+        #[allow(clippy::disallowed_methods)] // A test's own bus daemon.
+        pub(super) fn start(
+            runtime: &Path,
+            unlock: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
+            mount: impl Fn() -> String + Send + Sync + 'static,
+        ) -> Option<Udisks> {
+            let config = runtime.join("bus.conf");
+            std::fs::write(
+                &config,
+                format!(
+                    r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:dir={}</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+"#,
+                    runtime.display()
+                ),
+            )
+            .unwrap();
+            let mut daemon = std::process::Command::new("dbus-daemon")
+                .arg(format!("--config-file={}", config.display()))
+                .args(["--nofork", "--print-address=1"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok()?;
+            let mut address = String::new();
+            std::io::BufReader::new(daemon.stdout.take().unwrap())
+                .read_line(&mut address)
+                .unwrap();
+            let address = address.trim();
+            // SAFETY: one test per process under nextest, set before the
+            // connection below starts the first thread.
+            unsafe { std::env::set_var("DBUS_SYSTEM_BUS_ADDRESS", address) };
+            let served = zbus::blocking::connection::Builder::address(address)
+                .unwrap()
+                .name("org.freedesktop.UDisks2")
+                .unwrap()
+                .serve_at("/org/freedesktop/UDisks2/Manager", Manager)
+                .unwrap()
+                .serve_at(CONTAINER, Encrypted(Arc::new(unlock)))
+                .unwrap()
+                .serve_at(CLEARTEXT, Block)
+                .unwrap()
+                .serve_at(CLEARTEXT, Filesystem(Arc::new(mount)))
+                .unwrap()
+                .build()
+                .unwrap();
+            Some(Udisks {
+                daemon,
+                _served: served,
+            })
+        }
+    }
+
     /// A keyring in memory: Skwir's own passphrases, and the desktop's
     /// (GVfs's) the test puts there.
     #[cfg(target_os = "linux")]
@@ -3421,8 +3612,8 @@ mod tests {
     /// next time without a question; once refused (changed since) the
     /// question says so, and the one that served without Remember makes
     /// Skwir forget its own. GVfs's opens it, read only. Cancel leaves it
-    /// locked, unsaid; three refusals leave it locked, said. udisks and
-    /// lsblk are scripts that take one passphrase, read from their input.
+    /// locked, unsaid; three refusals leave it locked, said. lsblk is a
+    /// script, and udisks one of the test's own that takes one passphrase.
     #[cfg(target_os = "linux")]
     #[test]
     #[allow(unsafe_code)]
@@ -3457,28 +3648,37 @@ mod tests {
                 mounted = mounted.display(),
             ),
         );
-        script(
-            "udisksctl",
-            format!(
-                "case \"$1\" in\n\
-                 unlock) given=$(cat)\n\
-                   if [ \"$given\" != \"$(cat '{right}')\" ]; then echo 'No key available with this passphrase' >&2; exit 1; fi\n\
-                   touch '{unlocked}'; echo 'Unlocked /dev/sdz as /dev/dm-9.';;\n\
-                 mount) touch '{mounted}'; echo 'Mounted /dev/dm-9 at {mnt}';;\n\
-                 *) exit 1;;\n\
-                 esac\n",
-                right = right.display(),
-                unlocked = unlocked.display(),
-                mounted = mounted.display(),
-                mnt = mnt.display(),
-            ),
-        );
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut paths = vec![bin.clone()];
         paths.extend(std::env::split_paths(&path));
         // SAFETY: one test per process under nextest, set before the app
         // starts any thread.
         unsafe { std::env::set_var("PATH", std::env::join_paths(paths).unwrap()) };
+        let udisks = {
+            let (right, unlocked) = (right.clone(), unlocked.clone());
+            let (mounted, mnt) = (mounted.clone(), mnt.clone());
+            fake_udisks::start(
+                tmp.path(),
+                move |given| {
+                    if given != std::fs::read_to_string(&right).unwrap() {
+                        return Err(
+                            "Error unlocking /dev/sdz: No key available with this passphrase"
+                                .into(),
+                        );
+                    }
+                    std::fs::write(&unlocked, b"").unwrap();
+                    Ok(())
+                },
+                move || {
+                    std::fs::write(&mounted, b"").unwrap();
+                    mnt.display().to_string()
+                },
+            )
+        };
+        let Some(_udisks) = udisks else {
+            eprintln!("skipped: dbus-daemon is not installed");
+            return;
+        };
         let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
         app.set_window_shown();
         let keyring = Arc::new(Memory::default());

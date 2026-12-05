@@ -639,15 +639,6 @@ places_root = Radice
 places_system_asks_not = Questo sistema non chiede da sé la passphrase di un volume
 
 # draft
-places_udisks_no_device = udisksctl non ha indicato il dispositivo sbloccato
-
-# draft
-places_udisks_no_mount_point = udisksctl non ha indicato dove ha montato il volume
-
-# draft
-places_udisks_unrun = impossibile eseguire udisksctl: { $error }
-
-# draft
 portals_changed_since = il file è stato modificato dopo che Skwir lo ha scritto, e resta com’è
 
 # draft
