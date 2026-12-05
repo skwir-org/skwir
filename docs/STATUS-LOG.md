@@ -28124,11 +28124,34 @@ track ran a skwir on the session.
   and its fixes): each index folder says its root and who asked it
   (`harvest::KeptFor`, written as the folder is made); as a run begins,
   under the user's lock, a folder or record whose root is out of scope,
-  or under another computable key, is renamed aside and removed; a
-  drive's only as skwird's latest answer in this Skwir no longer keeps
-  it, when it is indexed again under another key (an old copy) or below
-  an indexed folder, or when it is forgotten; never one a settings root
-  names. 0.9.0's folders without a root go where their index is of the
+  or under another computable key, is renamed aside and removed. A kept
+  drive's index and record are keyed by skwird's identity of the drive,
+  hashed (60677574, the user's choice of 2026-12-05 after the night's
+  reviews kept finding a drive's index lost or doubled under dev:ino
+  keys: SW-1, R2I-1, R3I-2): read only while indexed and mounted (never
+  away, released or a twin); removed only when forgotten through Skwir
+  (Skwir's own word on each drive, in its state file, merged across
+  Skwirs by the later word: d602112a, after 60677574 had let one empty
+  answer from skwird drop every drive's) and skwird keeps it no more, or
+  at once on Forget; one keyed by a device number is an old copy,
+  removed; never one a settings root names. A state of Skwir's that
+  cannot be read says nothing of what is kept and is never saved over;
+  the harvest refuses a closed owner's ask; Settings › Index lists a
+  drive Skwir keeps that skwird no longer indexes, with Keep Again and
+  Forget (eb3d846d, 7c7fe632, after a fourth reading, R4P and R4K); a
+  drive's index goes on a forget alone, the harvest handed the ids Skwir
+  forgot, another Skwir's forget read in at each run's start; a root is
+  read no more once its drive is withdrawn or another stands at its path
+  (path and identity, each turn and batch), and a path whose drive
+  changed loses its proof and open index (b3b3f53b); a drive is handed
+  with the mount it was at as skwird was asked (fs::reach's mount id), and
+  one whose mount is another or gone is withdrawn for runs and searches;
+  a run is checked after its walk, before each batch and before saving
+  (c81bbb53, after a fifth reading, R5D). Checked against a real engine
+  (skwird 8bcefbd, `just skwird-check`): the skwird_engine tests passed;
+  its window stopped at "the Index page shows Kept live's groups", as
+  0.9.0's binary does on this machine in the same run (not this night's;
+  its cause not found, the machine's own drives mounted and listed). 0.9.0's folders without a root go where their index is of the
   old layout. Each root's record keeps when it was last walked (SKWHRV07
   with its root and its providers' versions): skwird's journal stands for
   a walk within a day; the scope's fingerprint holds the indexes' and
@@ -28143,6 +28166,10 @@ track ran a skwir on the session.
   starts the one found, and with no setting the crate's own start again.
   The note of 2026-12-04 above saying Skwir called none of gpui's openers
   stands; the `open` crate, which it did call, was another.
+- **The skwird engine** a search starts is told to leave out Skwir's own
+  variables too (skwird-client's `Find::leave_out`, made in skwird as
+  8bcefbd by the skwird session at the user's word, copied by
+  tools/vendor-client: 42fbf825).
 - **The review**: five readers made 39 findings on the first round (DL
   10, TX 7, FM 7, SW 9, PL 6), one high (SW-1: a kept drive's index
   removed once skwird had ended and the drive came back); three readers
@@ -28153,7 +28180,12 @@ track ran a skwir on the session.
   user's own Delete for good of a folder reached through a link went
   into a mount below it, the mount table asked by the path's text; now
   by the folder's real path, and a folder that is itself a mount
-  refused). All are fixed but what PLAN's "What is left" names.
+  refused). After the user's choice at midday to key a drive's index by
+  its identity, two readers made 16 more (R4P 7, R4K 9, one high found
+  by both: an empty answer from skwird, or a state file reset, dropping
+  every drive's index) and a last one 6 (R5D, one high: another card at
+  a drive's mount point, while skwird was not running, read into the
+  first's index). All are fixed but what PLAN's "What is left" names.
 - Dependencies: compatible updates (a5517f44: Wasmtime 48.0.11, cc
   1.13), pdfium-render's optional `windows` kept at 0.62.2; the night's
   three new messages drafted in every language (1cb94cec).

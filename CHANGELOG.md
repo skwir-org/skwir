@@ -70,11 +70,19 @@ happens](docs/HELP-WANTED.md).
 - **Indexes of folders no longer indexed** are removed at the next run,
   with the record of what was read in them, and so are those 0.9.0 left
   behind; a folder indexed on its own, then inside a folder chosen since,
-  loses its own. A drive's index stays while skwird keeps the drive,
-  plugged in or not, and goes once skwird keeps it no more; a copy made
-  when the drive was seen as another device goes once skwird answers
-  while the drive is mounted; a drive also among the indexed folders
-  keeps its index when skwird forgets it.
+  loses its own.
+- **A drive's index of contents follows the drive**: it is kept by the
+  drive's own identity, as skwird knows it, rather than by where and as
+  what device the drive was mounted, so a stick plugged into another
+  port is not read whole again, and two sticks taking turns in one port
+  keep an index each. It stays while the drive is kept, plugged in or
+  not, and goes only when you forget the drive in Skwir, never because
+  skwird's list happens to lack it; a drive also among the indexed
+  folders keeps its index then. A copy of a drive's whole contents
+  (skwird's twin) is not read, nor another card put where a drive was
+  while skwird is not running. Settings › Index lists a drive Skwir keeps
+  that skwird no longer indexes (skwird lost its list, or it was
+  forgotten elsewhere), with Keep Again and Forget.
 - **Indexing walks each indexed folder at least once a day**, rather than
   trusting skwird's journal alone, and again after Skwir, an index or a
   reader of files is updated; a reader's new version reads every file
@@ -106,8 +114,8 @@ happens](docs/HELP-WANTED.md).
   (xdg-open, `gio open`, KDE's, a Mac's `open`), started as every
   program Skwir starts, without the Vulkan driver filter Skwir sets for
   itself, which could leave a game or a 3D program opened from Skwir
-  without the driver of its card. Skwir sets it before anything else
-  starts.
+  without the driver of its card; so does the skwird engine a search
+  starts. Skwir sets the filter before anything else starts.
 - **The terminal panel** says when its shell is not installed, instead
   of opening and closing at once; a shell chosen in Settings starts
   where it was found (a Mac's Homebrew too), and with none, your own

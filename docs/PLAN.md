@@ -1741,14 +1741,21 @@ window open leaving the while-closed entry to the next window's look
 (IX-5's way); the check's table of folders (ADR-089, 5) not built, the
 journal sparing what it would.
 
-**The review before 0.9.1** (2026-12-05). Indexes: a drive's root is
-keyed by `dev:ino`, not its volume's id, so a drive seen under another
-device number is read whole again, its old copy going only once skwird
-answers while the drive is mounted (an answer stamped with the mount
-table it was asked under); a drive skwird keeps no more stays indexed
-until this Skwir hears from skwird, and an answer older than an index's
-last write leaves it (a `skwir index` that never gets one leaves it to
-a window's run); `Index::let_go` has no test of its own; a
+**The review before 0.9.1** (2026-12-05). Indexes: a kept drive's
+index is keyed by skwird's identity of it, which a reformat changes (the
+old one kept, away, until forgotten) and two sticks copied whole share
+(read as one, the second a twin); a drive forgotten outside Skwir
+(skwird's own commands, another client) keeps its index until forgotten
+in Skwir (Settings › Index shows it, not indexed by skwird, with
+Forget); `just skwird-check`'s window stops at the Index page's Kept
+live groups on the user's machine, 0.9.0's binary too (cause not found);
+a drive's unwritten plan changes survive a swap at its mount
+point only in this process's memory; a drive plugged in again while
+skwird is not running waits for skwird's next answer to be read (the
+mount it was asked at is gone), and on a Mac the same disk remounted at
+the same `/Volumes` name is not told apart from another by its mount; no
+real drive, skwird answer or
+change of device number tried; `Index::let_go` has no test of its own; a
 provider's new version reads every file again, whatever its type
 (`FieldProvider::accepts` would spare the rest); the walk says nothing
 of the files it could not read (past 128 MiB, unreadable, a line past
@@ -1768,9 +1775,10 @@ shell on a noexec mount closes the panel unsaid. Taken by
 recommendation, the user to confirm: `content:` reads text files to
 128 MiB (was 8 MiB), so the index's whole range is searched; under a
 root the index proves, the files it could not read are grepped as the
-walk would; a drive's index goes when skwird's latest answer keeps the
-drive no more, when it is indexed under another key or below an indexed
-folder, or when forgotten, never a settings root's; 0.9.0's index
+walk would; a drive's index goes once Skwir's list of drives kept (or
+skwird's answer) keeps it no more, or when forgotten, never a settings
+root's, and an index of a drive keyed by its device number goes (the
+key by identity is the user's choice); 0.9.0's index
 folders without a root go where their index is of the old layout; a
 former root below a root loses its own index; a reviewed folder
 deletion compares on each step that never began its removal, unless a
