@@ -2011,6 +2011,14 @@ impl<'a> Candidate<'a> {
                         .is_some_and(|text| text_matches(text, p));
                 }
                 skwir_core::fields::Read::Declined => {}
+                // Its reader could not read it (encrypted, damaged,
+                // denied): not read, as a file the grep cannot read.
+                skwir_core::fields::Read::Unanswered => {
+                    if let Some(unread) = late.unread {
+                        unread.note(self.path);
+                    }
+                    return false;
+                }
             }
         }
         let never = skwir_core::CancelToken::new();

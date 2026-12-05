@@ -96,6 +96,11 @@ pub enum Read {
     Answered(Option<Value>),
     /// The reader of its name read it and found it not of its kind.
     Declined,
+    /// No answer: the file could not be read (a read that failed, one
+    /// that could not be opened, a cancel), or nothing answers the key.
+    /// Never "it says nothing": a search by content says it did not read
+    /// it (R3I-1).
+    Unanswered,
 }
 
 /// Answers remembered in memory; beyond, the cache on disk answers.
@@ -520,10 +525,12 @@ impl Fields {
             .answer(&[key], path, None, None, Some(&mut declined), cancel)
             .pop()
             .flatten();
-        if declined.is_empty() {
-            Read::Answered(answer.flatten())
-        } else {
-            Read::Declined
+        if !declined.is_empty() {
+            return Read::Declined;
+        }
+        match answer {
+            Some(value) => Read::Answered(value),
+            None => Read::Unanswered,
         }
     }
 
@@ -1660,6 +1667,16 @@ mod tests {
             fields.get_read(TEXT, &book, &cancel),
             Read::Answered(Some(Value::Text("a Palm book".into())))
         );
+        // Its reader cannot read it (no one may open it): no answer, never
+        // "nothing" (R3I-1).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let locked = tmp.path().join("locked.pdb");
+            std::fs::write(&locked, "PALM locked").unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            assert_eq!(fields.get_read(TEXT, &locked, &cancel), Read::Unanswered);
+        }
     }
 
     #[test]

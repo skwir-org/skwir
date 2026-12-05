@@ -207,8 +207,12 @@ fn a_large_text_file_is_read_to_its_end_and_found_through_the_index() {
         let denied = root.join("denied.txt");
         std::fs::write(&denied, "a zeppelin kept away").unwrap();
         std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // A document its reader cannot read either (R3I-1).
+        let report = root.join("rapport chiffré.pdf");
+        std::fs::write(&report, "%PDF-1.7 a zeppelin locked away").unwrap();
+        std::fs::set_permissions(&report, std::fs::Permissions::from_mode(0o000)).unwrap();
     }
-    let not_read = if cfg!(unix) { 2 } else { 1 };
+    let not_read = if cfg!(unix) { 3 } else { 1 };
 
     let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
     for plugin in [

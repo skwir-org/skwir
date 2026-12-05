@@ -2471,8 +2471,9 @@ impl Shared {
         // Each may be read whole (a file the index could not read, up to
         // 128 MiB): on threads as the walk reads a tree here, bounded as
         // its walker is; a remote's on this job's thread, in its lane
-        // (R2T-3).
-        let threads = if self.lane().is_shared() {
+        // (R2T-3), and a search for its first match alone, as the walk
+        // reads it (R3I-8).
+        let threads = if self.lane().is_shared() && self.first.is_none() {
             std::thread::available_parallelism()
                 .map_or(1, std::num::NonZero::get)
                 .min(HINTED_THREADS)
