@@ -19,9 +19,10 @@ text field and its readers, the index and fulltext plugins; not yet
   the background, never rewritten whole. Its header records the layout
   version and every array's width; a mismatch rebuilds. A save that
   fails keeps what was in memory and its "as of".
-- An index is memory-mapped when a search needs it and let go of after
-  minutes unused; nothing is loaded before the first frame or kept for
-  the window's lifetime.
+- An index is read when a search needs it (the index of contents by
+  offset, only the blocks the search asks) and let go of after minutes
+  unused; nothing is loaded before the first frame or kept for the
+  window's lifetime.
 
 ## Coverage is never overstated
 

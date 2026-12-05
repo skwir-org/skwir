@@ -8,7 +8,7 @@
 //! `harvest::root_key`, which says what root it is of, `harvest::KeptFor`:
 //! a folder whose root is no longer indexed is removed as a run begins,
 //! `InScope::lets_go`), and let go of a few minutes after its last use,
-//! its posting lists with it ([`IDLE`]). Every use first opens it again
+//! the lists its searches read with it ([`IDLE`]). Every use first opens it again
 //! where another Skwir wrote it since (`Index::reopen_if_changed`). What
 //! it holds of
 //! a root is proved by a mark beside it, written once a run over the root
@@ -52,8 +52,9 @@ const GIVES_WAY_PAST: usize = 10;
 /// they are: an answer naming no more never gives way.
 const NAMED_AT_LEAST: usize = 1_000;
 
-/// How long an index stays open unused: let go of after, and its posting
-/// lists with it (ADR-090), as the tags index lets go of its pieces.
+/// How long an index stays open unused: let go of after, and the lists
+/// its searches read with it (ADR-090), as the tags index lets go of its
+/// pieces.
 const IDLE: Duration = Duration::from_secs(180);
 
 /// The plugin: the indexes of the roots, opened as needed.
@@ -1001,24 +1002,34 @@ impl HintProvider for Hints {
             if !self.indexes.marked(&index_root) {
                 continue;
             }
-            let Some(index) = self.indexes.existing(&index_root) else {
+            let Some(shared) = self.indexes.existing(&index_root) else {
                 continue;
             };
             // Written by another Skwir since: read again, so that no file
             // it named is looked for in a segment it let go of.
-            if index.read().changed_on_disk() {
-                index.write().reopen_if_changed();
+            if shared.read().changed_on_disk() {
+                shared.write().reopen_if_changed();
             }
-            let index = index.read();
+            let index = shared.read();
             // Again under the lock, under which the mark is taken away.
             if !self.indexes.marked(&index_root) || index.rebuild_because().is_some() {
                 continue;
             }
-            match index.candidates(&pattern, cancel) {
+            let answer = index.candidates(&pattern, cancel);
+            let (len, damaged) = (index.len(), index.rebuild_because().is_some());
+            drop(index);
+            if damaged {
+                // A segment found damaged (its files named, never fewer):
+                // unmarked under its lock, so that the next run builds it
+                // again, even once it is let go of.
+                let _held = shared.write();
+                self.indexes.mark(&index_root, false);
+            }
+            match answer {
                 Candidates::All => return None,
                 // So many that the walk answers sooner: nothing said.
                 Candidates::Some(paths)
-                    if paths.len() > (index.len() / GIVES_WAY_PAST).max(NAMED_AT_LEAST) =>
+                    if paths.len() > (len / GIVES_WAY_PAST).max(NAMED_AT_LEAST) =>
                 {
                     return None;
                 }
@@ -1207,6 +1218,43 @@ mod tests {
         assert!(indexes.holds(&root));
         assert_eq!(index.read().segments(), 1);
         assert_eq!(index.read().len(), MAX_SEGMENTS_PAST * 10);
+    }
+
+    /// Damage a search finds unmarks the index: the next run builds it
+    /// again, even once the index was let go of in between.
+    #[test]
+    fn damage_a_search_finds_unmarks_the_index() {
+        let (tmp, indexes, root) = indexes();
+        fill(&indexes.of(&root).unwrap(), 0, 1);
+        indexes.ended(&root);
+        assert!(indexes.holds(&root));
+        let folder = indexes.folder_of(&root).unwrap();
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|x| x == "seg") {
+                // The last byte is in its posting lists.
+                let mut bytes = std::fs::read(&path).unwrap();
+                let last = bytes.len() - 1;
+                bytes[last] ^= 0x01;
+                std::fs::write(&path, bytes).unwrap();
+            }
+        }
+        let harvest = Arc::new(Harvest::gated(Arc::new(
+            skwir_core::registry::OwnerGate::default(),
+        )));
+        let cache = skwir_core::cache::Cache::new(tmp.path().join("harvest"));
+        harvest.read_back(std::slice::from_ref(&root), &cache.namespace("harvest"));
+        let hints = Hints {
+            indexes: Arc::clone(&indexes),
+            harvest,
+        };
+        let named = hints
+            .candidates(CONTENT, "needle", &root, &CancelToken::new())
+            .unwrap();
+        assert_eq!(named.len(), 10, "every file of the segment");
+        assert!(!indexes.marked(&root));
+        indexes.open.lock().clear();
+        assert!(!indexes.holds(&root));
     }
 
     /// Turned off, the plugin lets go of a merge under way: the index

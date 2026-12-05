@@ -839,9 +839,13 @@ impl Harvest {
         let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
         ids.sort_unstable();
         let providers = providers_of(run.fields, indexers);
+        // Every index asked, never skipped for another reason to read anew:
+        // one that no longer holds what it was handed empties itself as it
+        // answers, which a run must find done.
+        let held: Vec<bool> = indexers.iter().map(|i| i.holds(root)).collect();
         let anew = record.indexers != ids
             || answers_otherwise(record.providers.as_deref(), &providers)
-            || indexers.iter().any(|i| !i.holds(root));
+            || held.contains(&false);
         if anew {
             record.files.clear();
             record.checked = None;
@@ -3317,6 +3321,60 @@ mod tests {
         fn holds(&self, _: &Path) -> bool {
             !self.lost.load(Ordering::SeqCst)
         }
+    }
+
+    /// Counts the times it is asked whether it holds what it was handed.
+    struct Asked {
+        index: Arc<Index>,
+        asked: AtomicUsize,
+    }
+    impl Indexer for Asked {
+        fn id(&self) -> &'static str {
+            "asked"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn wants(&self, name: &OsStr, size: u64) -> bool {
+            self.index.wants(name, size)
+        }
+        fn index(
+            &self,
+            root: &Path,
+            batch: &[Harvested],
+            cancel: &CancelToken,
+        ) -> anyhow::Result<()> {
+            self.index.index(root, batch, cancel)
+        }
+        fn forget(&self, root: &Path, paths: &[PathBuf]) {
+            self.index.forget(root, paths);
+        }
+        fn holds(&self, _: &Path) -> bool {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            true
+        }
+    }
+
+    /// Every index is asked as a run starts whether it holds what it was
+    /// handed, even where the run reads every file anyway (an index came
+    /// since): one that does not empties itself as it answers.
+    #[test]
+    fn every_index_is_asked_whether_it_holds() {
+        let f = fixture();
+        let first = Arc::new(Index::default());
+        let h = harvest(&first);
+        let asked = Arc::new(Asked {
+            index: Arc::new(Index::default()),
+            asked: AtomicUsize::new(0),
+        });
+        h.register("asked", Arc::clone(&asked) as Arc<dyn Indexer>);
+        run(&f, &h, &Always);
+        assert_eq!(asked.asked.load(Ordering::SeqCst), 1);
+        h.register("third", Arc::new(Index::default()) as Arc<dyn Indexer>);
+        run(&f, &h, &Always);
+        assert_eq!(asked.asked.load(Ordering::SeqCst), 2);
+        run(&f, &h, &Always);
+        assert_eq!(asked.asked.load(Ordering::SeqCst), 3);
     }
 
     #[test]
