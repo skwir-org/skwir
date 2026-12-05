@@ -523,30 +523,15 @@ impl Decoder {
     }
 }
 
-/// The text of a file's bytes, as grep reads them for `content:`.
+/// The text of a file's bytes, as grep reads them for `content:`: what the
+/// [`Decoder`] hands of them in one piece, as it hands a stream's.
 fn decode(bytes: &[u8]) -> String {
-    let utf16 = |rest: &[u8], le: bool| {
-        let units = rest.as_chunks::<2>().0.iter().map(|pair| {
-            if le {
-                u16::from_le_bytes([pair[0], pair[1]])
-            } else {
-                u16::from_be_bytes([pair[0], pair[1]])
-            }
-        });
-        char::decode_utf16(units)
-            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .take_while(|&c| c != '\0')
-            .collect()
-    };
-    match bytes {
-        [0xFF, 0xFE, rest @ ..] => utf16(rest, true),
-        [0xFE, 0xFF, rest @ ..] => utf16(rest, false),
-        _ => {
-            let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            String::from_utf8_lossy(&bytes[..end]).into_owned()
-        }
-    }
+    let mut text = String::with_capacity(bytes.len());
+    let mut out = |piece: &str| text.push_str(piece);
+    let mut decoder = Decoder::default();
+    decoder.feed(bytes, &mut out);
+    decoder.finish(&mut out);
+    text
 }
 
 /// A file's BLAKE3, lowercase hex: from what was held where it was held
@@ -725,6 +710,33 @@ mod tests {
         }
     }
 
+    /// A text file's bytes as grep reads them, decoded whole another way
+    /// than the [`Decoder`]: what it is held to.
+    fn reference(bytes: &[u8]) -> String {
+        let utf16 = |rest: &[u8], le: bool| {
+            let units = rest.as_chunks::<2>().0.iter().map(|pair| {
+                if le {
+                    u16::from_le_bytes([pair[0], pair[1]])
+                } else {
+                    u16::from_be_bytes([pair[0], pair[1]])
+                }
+            });
+            char::decode_utf16(units)
+                .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+                .take_while(|&c| c != '\0')
+                .collect()
+        };
+        match bytes {
+            [0xFF, 0xFE, rest @ ..] => utf16(rest, true),
+            [0xFE, 0xFF, rest @ ..] => utf16(rest, false),
+            _ => {
+                let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+                let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                String::from_utf8_lossy(&bytes[..end]).into_owned()
+            }
+        }
+    }
+
     /// What a [`Decoder`] hands of `bytes` cut at `cuts` (in order), joined.
     fn decoded_in_pieces(bytes: &[u8], cuts: &[usize]) -> String {
         let mut decoder = Decoder::default();
@@ -794,7 +806,8 @@ mod tests {
         ends_high.push(0xDE);
         cases.push(ends_high);
         for bytes in &cases {
-            let whole = decode(bytes);
+            let whole = reference(bytes);
+            assert_eq!(decode(bytes), whole, "{bytes:x?} whole");
             for a in 0..=bytes.len() {
                 assert_eq!(
                     decoded_in_pieces(bytes, &[a]),
@@ -837,7 +850,7 @@ mod tests {
             cuts.sort_unstable();
             assert_eq!(
                 decoded_in_pieces(&bytes, &cuts),
-                decode(&bytes),
+                reference(&bytes),
                 "{bytes:x?} cut at {cuts:?}"
             );
         }
@@ -882,7 +895,7 @@ mod tests {
 
         let (pieces, answers) = streamed(&path, &cancel).unwrap();
         let text = pieces.concat();
-        assert_eq!(text, decode(&bytes));
+        assert_eq!(text, reference(&bytes));
         assert!(text.ends_with("😀\nzeppelin"));
         assert!(pieces.len() > 3, "read a chunk at a time: {}", pieces.len());
         assert!(pieces.iter().all(|piece| piece.len() <= 3 * CHUNK));
@@ -956,7 +969,7 @@ mod tests {
         let path = tmp.path().join("utf16 le.txt");
         std::fs::write(&path, &le).unwrap();
         let (pieces, answers) = streamed(&path, &cancel).unwrap();
-        assert_eq!(pieces.concat(), decode(&le));
+        assert_eq!(pieces.concat(), reference(&le));
         assert_eq!(pieces.concat(), text);
         assert_eq!(answers[1], Some(hash(&le)));
         let be = utf16(&text, false);
@@ -972,7 +985,7 @@ mod tests {
         let path = tmp.path().join("nul.txt");
         std::fs::write(&path, &bytes).unwrap();
         let (pieces, answers) = streamed(&path, &cancel).unwrap();
-        assert_eq!(pieces.concat(), decode(&bytes));
+        assert_eq!(pieces.concat(), reference(&bytes));
         assert_eq!(pieces.concat().len(), at);
         assert_eq!(answers[0], Some(Value::UInt(at as u64)));
         assert_eq!(answers[1], Some(hash(&bytes)));

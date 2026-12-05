@@ -96,19 +96,12 @@ impl Streaming {
     /// The next piece of the text.
     pub(crate) fn piece(&mut self, text: &[u8]) {
         self.tris.feed(text);
-        // As `segment::parts_of` says them, within the first `TEXT_MAX`, as
-        // much as a document's text holds: bounded whatever the text's
-        // length (a file of form feeds).
-        if self.len < PARTS_WITHIN {
-            for at in memchr::memchr_iter(plan::PART, text) {
-                if self.len + at as u64 >= PARTS_WITHIN {
-                    break;
-                }
-                let start = self.len + at as u64 + 1;
-                segment::put_varint(&mut self.parts, start - self.last);
-                self.last = start;
-            }
-        }
+        // Its parts within the first `TEXT_MAX`, as much as a document's
+        // text holds: bounded whatever the text's length (a file of form
+        // feeds).
+        let within = usize::try_from(PARTS_WITHIN.saturating_sub(self.len))
+            .map_or(text.len(), |within| within.min(text.len()));
+        segment::parts_into(&text[..within], self.len, &mut self.last, &mut self.parts);
         self.len += text.len() as u64;
     }
 
@@ -656,41 +649,21 @@ impl Index {
     /// [`Index::flush`] writes it, once [`Index::flush_due`] says so or
     /// when the caller chooses.
     pub fn add(&mut self, doc: Doc<'_>) {
-        let path: Arc<[u8]> = bytes_of(doc.path).into();
-        if let Some(slot) = self.paths.remove(&*path) {
-            // Done again where the document added is let go of unwritten.
-            let seen = self.seen(&path, slot);
-            self.since_saved.push(Op::Kill(vec![seen]));
-            self.kill(slot);
-        }
         let seen = self
             .pending
             .seen
             .get_or_insert_with(|| vec![0; plan::SEEN_WORDS].into_boxed_slice());
         let start = self.pending.tris.len();
         plan::trigrams_into(doc.text, seen, &mut self.pending.tris);
-        let identity: Arc<[u8]> = match self.identities.get_key_value(doc.identity) {
-            Some((kept, _)) => kept.clone(),
-            None => doc.identity.into(),
-        };
-        let slot = Slot::Pending(self.pending.docs.len() as u32);
-        self.identities
-            .entry(identity.clone())
-            .or_default()
-            .push(slot);
-        self.paths.insert(path.clone(), slot);
-        self.pending.text += doc.text.len() as u64;
-        self.pending.docs.push(PendingDoc {
-            entry: DocEntry {
-                path,
-                identity,
-                version: doc.version,
-                text: doc.text.len() as u64,
-                parts: segment::parts_of(doc.text),
-            },
-            tris: start..self.pending.tris.len(),
-            dead: false,
-        });
+        let parts = segment::parts_of(doc.text);
+        self.push_doc(
+            doc.path,
+            doc.identity,
+            doc.version,
+            doc.text.len() as u64,
+            parts,
+            start,
+        );
     }
 
     /// [`Index::add`] of a text read piece by piece ([`Streaming`]): the
@@ -707,18 +680,35 @@ impl Index {
         let Some(text) = text.0.lock().take() else {
             return;
         };
-        // As `add` does, but for the trigrams, found as the text was read.
-        let path: Arc<[u8]> = bytes_of(path).into();
-        if let Some(slot) = self.paths.remove(&*path) {
-            let seen = self.seen(&path, slot);
-            self.since_saved.push(Op::Kill(vec![seen]));
-            self.kill(slot);
-        }
+        // Its trigrams, found as it was read: moved, not copied, where the
+        // buffer holds none.
         let start = self.pending.tris.len();
         if start == 0 {
             self.pending.tris = text.tris;
         } else {
             self.pending.tris.extend_from_slice(&text.tris);
+        }
+        self.push_doc(path, identity, version, text.len, text.parts, start);
+    }
+
+    /// Buffer the document at `path`, replacing what was indexed there: its
+    /// text's length and parts, its trigrams those the buffer holds from
+    /// `start`.
+    fn push_doc(
+        &mut self,
+        path: &Path,
+        identity: &[u8],
+        version: Version,
+        len: u64,
+        parts: Box<[u8]>,
+        start: usize,
+    ) {
+        let path: Arc<[u8]> = bytes_of(path).into();
+        if let Some(slot) = self.paths.remove(&*path) {
+            // Done again where the document added is let go of unwritten.
+            let seen = self.seen(&path, slot);
+            self.since_saved.push(Op::Kill(vec![seen]));
+            self.kill(slot);
         }
         let identity: Arc<[u8]> = match self.identities.get_key_value(identity) {
             Some((kept, _)) => kept.clone(),
@@ -730,14 +720,14 @@ impl Index {
             .or_default()
             .push(slot);
         self.paths.insert(path.clone(), slot);
-        self.pending.text += text.len;
+        self.pending.text += len;
         self.pending.docs.push(PendingDoc {
             entry: DocEntry {
                 path,
                 identity,
                 version,
-                text: text.len,
-                parts: text.parts,
+                text: len,
+                parts,
             },
             tris: start..self.pending.tris.len(),
             dead: false,

@@ -44,7 +44,21 @@ pub(crate) const SEEN_WORDS: usize = (1 << 24) / 64;
 /// ([`SEEN_WORDS`] words), all clear, and left so.
 pub(crate) fn trigrams_into(text: &[u8], seen: &mut [u64], out: &mut Vec<u32>) {
     let start = out.len();
-    let (mut t, mut run) = (0u32, 0u8);
+    scan(text, &mut (0, 0), seen, out);
+    for &t in &out[start..] {
+        seen[(t >> 6) as usize] = 0;
+    }
+    out[start..].sort_unstable();
+}
+
+/// Append to `out` the trigrams of `text` not marked in `seen`, marking
+/// them: what [`trigrams_into`] and [`Trigrams`] read a text with. `state`
+/// is the last bytes read, folded, and how many of them a trigram may
+/// take (a form feed takes none), so a text read in pieces is read as
+/// joined.
+#[inline]
+fn scan(text: &[u8], state: &mut (u32, u8), seen: &mut [u64], out: &mut Vec<u32>) {
+    let (mut t, mut run) = *state;
     for &b in text {
         if b == PART {
             run = 0;
@@ -61,10 +75,7 @@ pub(crate) fn trigrams_into(text: &[u8], seen: &mut [u64], out: &mut Vec<u32>) {
             out.push(t);
         }
     }
-    for &t in &out[start..] {
-        seen[(t >> 6) as usize] = 0;
-    }
-    out[start..].sort_unstable();
+    *state = (t, run);
 }
 
 /// [`trigrams_into`] of a text handed piece by piece: once every piece is
@@ -72,8 +83,7 @@ pub(crate) fn trigrams_into(text: &[u8], seen: &mut [u64], out: &mut Vec<u32>) {
 /// pieces among them. Holds a map of every trigram ([`SEEN_WORDS`] words)
 /// and what it found, whatever the text's length.
 pub(crate) struct Trigrams {
-    t: u32,
-    run: u8,
+    state: (u32, u8),
     seen: Box<[u64]>,
     out: Vec<u32>,
 }
@@ -82,8 +92,7 @@ impl Trigrams {
     /// Nothing held until it is fed.
     pub(crate) fn new() -> Trigrams {
         Trigrams {
-            t: 0,
-            run: 0,
+            state: (0, 0),
             seen: Box::default(),
             out: Vec::new(),
         }
@@ -94,24 +103,7 @@ impl Trigrams {
         if self.seen.is_empty() {
             self.seen = vec![0; SEEN_WORDS].into_boxed_slice();
         }
-        let (mut t, mut run) = (self.t, self.run);
-        for &b in text {
-            if b == PART {
-                run = 0;
-                continue;
-            }
-            t = ((t << 8) | u32::from(fold(b))) & 0xFF_FFFF;
-            if run < 2 {
-                run += 1;
-                continue;
-            }
-            let (w, bit) = ((t >> 6) as usize, 1u64 << (t & 63));
-            if self.seen[w] & bit == 0 {
-                self.seen[w] |= bit;
-                self.out.push(t);
-            }
-        }
-        (self.t, self.run) = (t, run);
+        scan(text, &mut self.state, &mut self.seen, &mut self.out);
     }
 
     /// The distinct trigrams fed, sorted.

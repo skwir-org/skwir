@@ -256,13 +256,19 @@ pub(crate) fn put_varint(out: &mut Vec<u8>, mut v: u64) {
 /// Where each part of `text` after the first begins, as delta varints.
 pub(crate) fn parts_of(text: &[u8]) -> Box<[u8]> {
     let mut out = Vec::new();
-    let mut last = 0u64;
-    for at in memchr::memchr_iter(crate::plan::PART, text) {
-        let start = at as u64 + 1;
-        put_varint(&mut out, start - last);
-        last = start;
-    }
+    parts_into(text, 0, &mut 0, &mut out);
     out.into_boxed_slice()
+}
+
+/// [`parts_of`] of `text`, `from` bytes into a text whose last part began at
+/// `last`: what it appends to `out`, `last` moved on. A text read in pieces
+/// is said as joined.
+pub(crate) fn parts_into(text: &[u8], from: u64, last: &mut u64, out: &mut Vec<u8>) {
+    for at in memchr::memchr_iter(crate::plan::PART, text) {
+        let start = from + at as u64 + 1;
+        put_varint(out, start - *last);
+        *last = start;
+    }
 }
 
 /// Bytes read in order, every read checked: `None` past the end.
