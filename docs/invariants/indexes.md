@@ -77,6 +77,23 @@ text field and its readers, the index and fulltext plugins; not yet
 - A remote is never read unasked (`docs/invariants/remote.md`); a
   removable volume is asked once per volume, and the answer kept by its
   UUID.
+- An index keeps a folder per root, named by the root's key
+  (`harvest::root_key`, which needs the root stat-ed), and says in it
+  what root it is of and who asked it (`harvest::KeptFor`, written once
+  a run told the roots, when the index opens or first writes). As a run
+  begins, under the user's lock, every index is told the roots in scope
+  (`Indexer::roots`: the settings' and the drives asked, for the whole
+  scope even where one folder is read now) and removes the folder of a
+  root no longer indexed (`InScope::lets_go`): one whose root is out of
+  scope (no root, nor below one), or in scope with a key that can be
+  computed and differs. Never one whose root cannot be stat-ed while in
+  scope (a folder on a drive unplugged), nor a drive's that cannot be
+  stat-ed or holds another folder out of scope (its owner names only
+  the drives mounted); a drive mounted under its key that its owner no
+  longer asks goes once that owner answered in this Skwir. Never one
+  that says nothing (made by 0.9.0: it says once its root's index
+  opens), nor one open and held or writing (one open and idle is let go
+  of first). The room counts what stays.
 - A file past `index.max_mb` (the previews' quick bound,
   `preview::WHOLE`), a special file or a link's own entry is not read; a
   link's target is read under its own name only.
@@ -136,9 +153,11 @@ text field and its readers, the index and fulltext plugins; not yet
   (`changes {root, since}`, through the names seam: `Session::changes`,
   as the tags index does since ADR-150, 15) from the mark the root's
   last whole run took before it read anything, kept in the root's
-  record with the scope's fingerprint (the index exclusions' and
-  privacy's rules, hidden entries, the largest file, the field
-  providers), in place of a walk: the folder holding each change is
+  record with the scope's fingerprint (what decides what a walk reads
+  and no journal tells: the index exclusions' and privacy's rules,
+  hidden entries, the largest file, the field providers and their
+  versions, the indexes fed and theirs, `Indexer::version`, and Skwir's
+  own version), in place of a walk: the folder holding each change is
   listed, a folder made, moved in, entered anew or not covered is
   walked whole, what the record holds below a folder gone or left out
   is let go of, and the files the last runs could not read are looked
@@ -149,8 +168,12 @@ text field and its readers, the index and fulltext plugins; not yet
   instead where the barrier fails, the journal is not every change
   (`Journal::complete`) or tells more than 20,000, the root itself (or
   a folder above it) came, went or is not covered, the scope's
-  fingerprint changed, the last run was not whole, or the indexes are
-  not those it fed (01a1bd7b, 9c66e764). The proof is the same:
+  fingerprint changed, the last run was not whole, the indexes are
+  not those it fed (01a1bd7b, 9c66e764), or the root's last walk (kept
+  in its record) is a day old or more by the wall clock, or ahead of
+  it (a clock gone back): a walk a day at least, for what neither the
+  journal nor the fingerprint tells (the type database updated). A
+  record of a layout before says no walk. The proof is the same:
   checked when the run began, the journal's mark taken after.
 - The check, where no journal serves: every folder in scope is listed
   and every file stat-ed, and re-read where its version moved. No table

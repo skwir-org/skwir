@@ -5,7 +5,9 @@
 //!
 //! An index is opened when the harvest or a search first needs it, from
 //! the plugin's corner of the cache (a folder per root,
-//! `harvest::root_key`), and let go of a few minutes after its last use,
+//! `harvest::root_key`, which says what root it is of, `harvest::KeptFor`:
+//! a folder whose root is no longer indexed is removed as a run begins,
+//! `InScope::lets_go`), and let go of a few minutes after its last use,
 //! its posting lists with it ([`IDLE`]). Every use first opens it again
 //! where another Skwir wrote it since (`Index::reopen_if_changed`). What
 //! it holds of
@@ -27,7 +29,7 @@ use skwir_core::cancel::CancelToken;
 use skwir_core::coverage::{Coverage, Proof};
 use skwir_core::entry::{Value, keys};
 use skwir_core::fields::Fields;
-use skwir_core::harvest::{Harvest, Harvested, Indexer, Status};
+use skwir_core::harvest::{Harvest, Harvested, InScope, Indexer, KeptFor, Status};
 use skwir_core::hints::{CONTENT, HintProvider};
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::settings::{SettingSpec, page, section};
@@ -64,6 +66,11 @@ pub struct FulltextPlugin {
 struct Open {
     index: Arc<RwLock<Index>>,
     used: Instant,
+    /// Its folder: never removed while it is open.
+    folder: PathBuf,
+    /// Whether its folder says what root it is of, as the scope says now
+    /// ([`Indexes::record`]).
+    recorded: bool,
 }
 
 /// The indexes of the roots the harvest reads, each behind its own lock.
@@ -85,6 +92,10 @@ struct Indexes {
     /// write (a plan's renames and removals), by root: given back to each
     /// opened again, written by the next run.
     kept: Mutex<HashMap<PathBuf, crate::index::Unwritten>>,
+    /// The roots in scope, as the last run told them (`Indexer::roots`):
+    /// what a folder records of its root. Before any run, nothing is
+    /// recorded (a drive's would be taken for the settings').
+    scope: Mutex<Option<Arc<InScope>>>,
 }
 
 impl Indexes {
@@ -117,10 +128,12 @@ impl Indexes {
         }
         let folder = self.folder_of(root)?;
         let mut fresh = Index::open(&folder);
-        let index = {
+        let (index, opened) = {
             let mut open = self.open.lock();
             match open.entry(root.to_owned()) {
-                std::collections::hash_map::Entry::Occupied(open) => Arc::clone(&open.get().index),
+                std::collections::hash_map::Entry::Occupied(open) => {
+                    (Arc::clone(&open.get().index), false)
+                }
                 std::collections::hash_map::Entry::Vacant(vacant) => {
                     // What it was told before it was let go of, under the
                     // lock it was kept under.
@@ -131,13 +144,103 @@ impl Indexes {
                     vacant.insert(Open {
                         index: Arc::clone(&index),
                         used: Instant::now(),
+                        folder,
+                        recorded: false,
                     });
-                    index
+                    (index, true)
                 }
             }
         };
+        if opened {
+            // One written by 0.9.0 says what root it is of from now on.
+            self.record(root);
+        }
         self.let_go_later();
         Some(index)
+    }
+
+    /// Make the folder of `root`'s index, open, say what root it is of
+    /// (`KeptFor`), as the scope the last run told says it: once while it
+    /// is open, where its folder is on disk.
+    fn record(&self, root: &Path) {
+        let Some(scope) = self.scope.lock().clone() else {
+            return;
+        };
+        let folder = match self.open.lock().get(root) {
+            Some(open) if !open.recorded => open.folder.clone(),
+            _ => return,
+        };
+        if !folder.is_dir() {
+            return;
+        }
+        let kept = scope.kept_for(root);
+        if KeptFor::read(&folder).as_ref() != Some(&kept)
+            && let Err(error) = kept.write(&folder)
+        {
+            tracing::debug!(%error, "an index of contents does not say its root");
+            return;
+        }
+        if let Some(open) = self.open.lock().get_mut(root) {
+            open.recorded = true;
+        }
+    }
+
+    /// The roots in scope as a run begins, under the user's lock: kept to
+    /// be recorded, and every folder whose root is no longer indexed
+    /// removed (`InScope::lets_go`). Its index, where it is open, is let go
+    /// of first, unwritten, unless held (a search) or writing: then it
+    /// stays until the next run.
+    fn sweep(&self, scope: &InScope) {
+        *self.scope.lock() = Some(Arc::new(scope.clone()));
+        let Some(folder) = self.folder.lock().clone() else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            let path = entry.path();
+            let kept = KeptFor::read(&path);
+            if !scope.lets_go(&entry.file_name().to_string_lossy(), kept.as_ref()) {
+                continue;
+            }
+            // Under the open indexes' lock: none is opened there meanwhile.
+            let mut open = self.open.lock();
+            let opened = open
+                .iter()
+                .find(|(_, open)| open.folder == path)
+                .map(|(root, open)| {
+                    let idle = Arc::strong_count(&open.index) == 1
+                        && open
+                            .index
+                            .try_write()
+                            .is_some_and(|index| !index.has_buffered());
+                    (root.clone(), idle)
+                });
+            match opened {
+                Some((_, false)) => continue,
+                Some((root, true)) => {
+                    open.remove(&root);
+                }
+                None => {}
+            }
+            match std::fs::remove_dir_all(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    // Another program holds it (Windows): the next run.
+                    tracing::debug!(%error, "an index of contents of a folder no longer indexed not removed");
+                    continue;
+                }
+            }
+            drop(open);
+            if let Some(kept) = kept {
+                self.kept.lock().remove(&kept.path);
+            }
+        }
     }
 
     /// `root` no longer indexed, or its index forgotten: let go of
@@ -327,6 +430,7 @@ impl Indexes {
                 return;
             }
         }
+        self.record(root);
         let cancel = self.lifetime.lock().clone();
         if let Err(error) = crate::merge_apart(|| index.write(), &cancel) {
             tracing::debug!(%error, "an index of contents not merged: to be built again");
@@ -447,6 +551,8 @@ impl Plugin for FulltextPlugin {
         // run the next run finds again. Written here, outside the user's
         // lock, it could write over what another Skwir's run wrote.
         self.indexes.open.lock().clear();
+        // Told again by the next run once it is back.
+        self.indexes.scope.lock().take();
     }
 }
 
@@ -469,6 +575,12 @@ struct Contents {
 impl Indexer for Contents {
     fn id(&self) -> &'static str {
         ID
+    }
+
+    /// Its segments' layout: another, and the next run walks (the index,
+    /// of another layout, is built again from every file anyway).
+    fn version(&self) -> u32 {
+        crate::segment::LAYOUT
     }
 
     fn keys(&self) -> &'static [&'static str] {
@@ -528,6 +640,9 @@ impl Indexer for Contents {
                 index.flush()?;
             }
         }
+        drop(index);
+        // Its folder made by a write: it says what root it is of.
+        self.indexes.record(root);
         Ok(())
     }
 
@@ -594,6 +709,14 @@ impl Indexer for Contents {
     /// Saved, marked as holding what was read, and merged where due.
     fn ended(&self, root: &Path, _status: &Status) {
         self.indexes.ended(root);
+    }
+
+    /// The folders of roots no longer indexed removed, under the user's
+    /// lock the run holds; nothing while the plugin is off.
+    fn roots(&self, scope: &InScope) {
+        if self.indexes.is_on() {
+            self.indexes.sweep(scope);
+        }
     }
 
     /// Asked as a run starts, under the user's lock: what another Skwir
@@ -1058,5 +1181,223 @@ mod tests {
         assert!(open > 0);
         indexes.open.lock().clear();
         assert_eq!(indexes.bytes(), open);
+    }
+
+    /// The harvest's side of `indexes`, as a run tells it the roots.
+    fn contents(indexes: &Arc<Indexes>, tmp: &Path) -> Contents {
+        Contents {
+            indexes: Arc::clone(indexes),
+            fields: Arc::new(Fields::new(
+                skwir_core::cache::Cache::new(tmp.join("fields")).namespace("fields"),
+            )),
+        }
+    }
+
+    /// The scope of the settings' `roots` alone, nothing asked.
+    fn settings(roots: &[&Path]) -> InScope {
+        let roots: Vec<PathBuf> = roots.iter().map(|r| r.to_path_buf()).collect();
+        InScope::new(&roots, Vec::new(), Vec::new())
+    }
+
+    /// A run's index of `root`: written, marked, let go of.
+    fn indexed(indexes: &Arc<Indexes>, root: &Path) -> PathBuf {
+        fill(&indexes.of(root).unwrap(), 0, 1);
+        indexes.ended(root);
+        indexes.open.lock().remove(root);
+        indexes.folder_of(root).unwrap()
+    }
+
+    /// A folder of the cache as though an index of `kept`'s root had been
+    /// kept there under `key`: what a root that cannot be stat-ed now left.
+    fn left_by(indexes: &Indexes, key: &str, kept: Option<&KeptFor>) -> PathBuf {
+        let folder = indexes.folder.lock().clone().unwrap().join(key);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("1.seg"), b"synthetic").unwrap();
+        if let Some(kept) = kept {
+            kept.write(&folder).unwrap();
+        }
+        folder
+    }
+
+    /// A root taken out of the indexed folders: its index's folder is
+    /// removed as the next run begins, never while it is open, and the
+    /// room counts only what stays.
+    #[test]
+    fn a_root_no_longer_indexed_loses_its_folder_at_the_next_run() {
+        let (tmp, indexes, root) = indexes();
+        let other = tmp.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let contents = contents(&indexes, tmp.path());
+        contents.roots(&settings(&[&root, &other]));
+        let kept = indexed(&indexes, &root);
+        let gone = indexed(&indexes, &other);
+        assert_eq!(
+            KeptFor::read(&gone),
+            Some(KeptFor {
+                path: other.clone(),
+                asked_by: None
+            })
+        );
+        let both = indexes.bytes();
+        // Taken out while a search holds its index: kept until let go of.
+        let held = indexes.of(&other).unwrap();
+        contents.roots(&settings(&[&root]));
+        assert!(gone.is_dir());
+        // Unheld, it is let go of first.
+        drop(held);
+        contents.roots(&settings(&[&root]));
+        assert!(!gone.exists());
+        assert!(indexes.opened(&other).is_none());
+        assert!(kept.is_dir());
+        assert!(indexes.bytes() < both);
+        assert_eq!(indexes.of(&root).unwrap().read().len(), 10);
+        // Turned off, nothing is removed.
+        indexes.open.lock().clear();
+        indexes.on.store(false, Ordering::Release);
+        contents.roots(&settings(&[]));
+        assert!(kept.is_dir());
+    }
+
+    /// A root that cannot be stat-ed now (a drive unplugged, a folder on
+    /// one) keeps its index while it is in scope, and a drive's while it
+    /// is away, which its owner does not name; a root out of scope that
+    /// cannot be stat-ed is removed all the same.
+    #[test]
+    fn a_root_that_cannot_be_stat_ed_keeps_its_folder_while_in_scope() {
+        let (tmp, indexes, root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let stick = tmp.path().join("STICK");
+        let on_stick = stick.join("Documents");
+        let drive = KeptFor {
+            path: stick.clone(),
+            asked_by: Some("skwird".into()),
+        };
+        let folder = KeptFor {
+            path: on_stick.clone(),
+            asked_by: None,
+        };
+        let drives = left_by(&indexes, "0123456789abcdef0123456789abcdef", Some(&drive));
+        let folders = left_by(&indexes, "fedcba9876543210fedcba9876543210", Some(&folder));
+        let asked = |roots: Vec<PathBuf>| {
+            InScope::new(
+                std::slice::from_ref(&root),
+                vec![("skwird".into(), roots)],
+                vec!["skwird".into()],
+            )
+        };
+        // Asked while mounted, unplugged since: in scope, kept, as a folder
+        // on it the settings name.
+        contents.roots(&asked(vec![stick.clone()]));
+        assert!(drives.is_dir() && folders.is_dir());
+        // Away: its owner names it no more, as it names only those mounted.
+        contents.roots(&InScope::new(
+            &[root.clone(), on_stick.clone()],
+            Vec::new(),
+            vec!["skwird".into()],
+        ));
+        assert!(drives.is_dir() && folders.is_dir());
+        // The folder on it out of the settings: removed, stat-ed or not.
+        contents.roots(&settings(&[&root]));
+        assert!(drives.is_dir());
+        assert!(!folders.exists());
+        // Plugged in again, under another key (another device number): the
+        // old index is let go of.
+        std::fs::create_dir_all(&on_stick).unwrap();
+        contents.roots(&asked(vec![stick.clone()]));
+        assert!(!drives.exists());
+    }
+
+    /// A folder that says its root is one still indexed, now another folder
+    /// (a key that can be computed and differs), is removed.
+    #[test]
+    fn a_folder_of_a_root_in_scope_under_another_key_is_removed() {
+        let (tmp, indexes, root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let before = left_by(
+            &indexes,
+            "00000000000000000000000000000000",
+            Some(&KeptFor {
+                path: root.clone(),
+                asked_by: None,
+            }),
+        );
+        let below = root.join("sub");
+        std::fs::create_dir(&below).unwrap();
+        let below_key = skwir_core::harvest::root_key(&below).unwrap();
+        let below_kept = left_by(
+            &indexes,
+            &below_key,
+            Some(&KeptFor {
+                path: below.clone(),
+                asked_by: None,
+            }),
+        );
+        contents.roots(&settings(&[&root]));
+        assert!(!before.exists());
+        // Below a root, under its own key: in scope, kept (ADR-089).
+        assert!(below_kept.is_dir());
+    }
+
+    /// A folder written by 0.9.0 says nothing of its root: kept, and it
+    /// says so once its root's index opens after a run told the roots.
+    #[test]
+    fn a_folder_that_says_no_root_says_one_once_opened() {
+        let (tmp, indexes, root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        // Written before any run told the roots: nothing said.
+        let folder = indexed(&indexes, &root);
+        assert_eq!(KeptFor::read(&folder), None);
+        let never = left_by(&indexes, "11111111111111111111111111111111", None);
+        contents.roots(&settings(&[]));
+        assert!(folder.is_dir() && never.is_dir());
+        contents.roots(&settings(&[&root]));
+        assert_eq!(KeptFor::read(&folder), None);
+        assert!(contents.holds(&root));
+        assert_eq!(
+            KeptFor::read(&folder),
+            Some(KeptFor {
+                path: root.clone(),
+                asked_by: None
+            })
+        );
+        // One never opened stays.
+        contents.roots(&settings(&[&root]));
+        assert!(never.is_dir());
+    }
+
+    /// A drive mounted that its owner no longer asks, under the key its
+    /// index was kept by: removed once the owner said what it asks, never
+    /// before.
+    #[test]
+    fn a_drive_no_longer_kept_loses_its_index_once_its_owner_said_so() {
+        let (tmp, indexes, _root) = indexes();
+        let contents = contents(&indexes, tmp.path());
+        let stick = tmp.path().join("STICK");
+        std::fs::create_dir(&stick).unwrap();
+        contents.roots(&InScope::new(
+            &[],
+            vec![("skwird".into(), vec![stick.clone()])],
+            vec!["skwird".into()],
+        ));
+        let folder = indexed(&indexes, &stick);
+        assert_eq!(
+            KeptFor::read(&folder).and_then(|kept| kept.asked_by),
+            Some("skwird".to_owned())
+        );
+        // A Skwir whose owner has not answered yet: kept.
+        contents.roots(&InScope::new(&[], Vec::new(), Vec::new()));
+        assert!(folder.is_dir());
+        contents.roots(&InScope::new(&[], Vec::new(), vec!["skwird".into()]));
+        assert!(!folder.exists());
+    }
+
+    /// Its version is its segments' layout.
+    #[test]
+    fn its_version_is_its_layout() {
+        let (tmp, indexes, _root) = indexes();
+        assert_eq!(
+            contents(&indexes, tmp.path()).version(),
+            crate::segment::LAYOUT
+        );
     }
 }

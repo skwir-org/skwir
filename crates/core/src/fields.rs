@@ -344,6 +344,16 @@ impl Fields {
         self.providers.read().iter().map(|(_, p)| p.id()).collect()
     }
 
+    /// The ids of the providers and their versions: what the harvest's
+    /// scope says it read with (`harvest`'s fingerprint).
+    pub fn versions(&self) -> Vec<(&'static str, u32)> {
+        self.providers
+            .read()
+            .iter()
+            .map(|(_, p)| (p.id(), p.version()))
+            .collect()
+    }
+
     /// Whether some provider answers `key`.
     pub fn knows(&self, key: &str) -> bool {
         self.providers

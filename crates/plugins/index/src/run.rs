@@ -159,7 +159,9 @@ impl Runner {
     /// # Errors
     /// `only` is not among the folders indexed, or no thread could start.
     fn build_now(self: &Arc<Self>, app: &App, only: Option<&Path>) -> anyhow::Result<()> {
-        let mut scope = scope(app);
+        // The whole scope, even for one folder: what the indexes keep for
+        // the others stays theirs (`Indexer::roots`).
+        let scope = scope(app);
         if let Some(only) = only {
             anyhow::ensure!(
                 scope.roots.iter().any(|root| root == only),
@@ -169,8 +171,8 @@ impl Runner {
                     note = "Said to an agent or a script that asked to index one folder now. folder: the folder as it was given."
                 )
             );
-            scope.roots.retain(|root| root == only);
         }
+        let only = only.map(Path::to_path_buf);
         if let Some(background) = self.background.lock().take() {
             background.cancel();
         }
@@ -192,6 +194,7 @@ impl Runner {
                     pace: &Always,
                     cancel: &cancel,
                     names: Some(&app.names),
+                    only: only.as_deref(),
                 });
                 runner.folders.source.changed();
                 app.wake();
@@ -326,6 +329,7 @@ pub(crate) fn run_now(app: &App, pace: &dyn Pace, cancel: &CancelToken) -> Summa
         pace,
         cancel,
         names: Some(&app.names),
+        only: None,
     });
     app.wake();
     summary

@@ -19,7 +19,14 @@ so there a run read nothing, until the display's own idle notice
 (2026-12-04, below); macOS and Windows compiled only. The
 switch was folded with the page's other settings, twenty essentials at
 most (`docs/invariants/settings.md`); it is essential as point 3 says
-since 2026-12-04, two others folded for it (below).
+since 2026-12-04, two others folded for it (below). Since 2026-12-04 a
+run reads skwird's journal of a root in place of a walk where it serves
+(`docs/invariants/indexes.md`, "Freshness"); since 2026-12-05, the
+user's choices, it walks a root at least once a day by the wall clock,
+and whenever the scope's fingerprint moved (it holds the indexes'
+versions, the field providers' and Skwir's own), and an index lets go
+of the folder of a root no longer indexed as a run begins, never a
+drive's while it is away ("Scope").
 
 ## Context
 

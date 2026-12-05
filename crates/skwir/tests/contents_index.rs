@@ -184,3 +184,55 @@ fn a_content_search_in_an_indexed_folder_is_answered_from_the_index() {
     );
     assert!(matches!(rests_on(&app), Some(Proof::Checked { .. })));
 }
+
+/// A folder taken out of the indexed folders loses its index of contents
+/// at the next run, the one still indexed keeps its own, and each says
+/// what folder it is of (R2B-4).
+#[test]
+fn a_folder_no_longer_indexed_loses_its_index_at_the_next_run() {
+    use skwir_core::harvest::{KeptFor, root_key};
+    let tmp = tempfile::tempdir().unwrap();
+    let real = skwir_core::os_path::canonical(tmp.path()).unwrap();
+    let kept = real.join("l'été documents");
+    let gone = real.join("photos d'antan");
+    for (root, text) in [(&kept, "a cooperative"), (&gone, "a caption")] {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join("notes.txt"), text).unwrap();
+    }
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    for plugin in [
+        Arc::new(skwir_plugin_index::IndexPlugin::default()) as Arc<dyn skwir_core::plugin::Plugin>,
+        Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
+    ] {
+        app.plugins.add(plugin, &app);
+    }
+    let roots = |roots: &[&Path]| {
+        app.settings.set(
+            "index.roots",
+            toml::Value::Array(
+                roots
+                    .iter()
+                    .map(|root| toml::Value::String(root.display().to_string()))
+                    .collect(),
+            ),
+        );
+    };
+    roots(&[&kept, &gone]);
+    build(&app, &kept);
+    build(&app, &gone);
+    let folders = app.cache.namespace("fulltext").folder("roots");
+    let folder_of = |root: &Path| folders.join(root_key(root).unwrap());
+    for root in [&kept, &gone] {
+        assert_eq!(
+            KeptFor::read(&folder_of(root)),
+            Some(KeptFor {
+                path: root.clone(),
+                asked_by: None
+            })
+        );
+    }
+    roots(&[&kept]);
+    build(&app, &kept);
+    assert!(!folder_of(&gone).exists());
+    assert!(folder_of(&kept).is_dir());
+}
