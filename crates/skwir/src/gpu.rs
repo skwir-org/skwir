@@ -3,6 +3,10 @@
 //! installed ICD (about 40 MB of resident code on a typical Mesa install).
 //! The filter is skwir's alone: a program it starts gets the environment
 //! skwir was started with (`process::set_own_variables`). See ADR-002.
+//!
+//! Asked to draw in software (`rendering::SOFTWARE`: a window no GPU could
+//! draw started skwir again, issue #34), it keeps Mesa's software
+//! renderers: lavapipe among the drivers, and llvmpipe for OpenGL.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -27,15 +31,18 @@ const NEVER_HERE: &[&str] = &[
 
 /// Given the vendors present, the ICD manifests to disable. `None` if no
 /// hardware GPU was found, in which case nothing is restricted so the
-/// software rasterizer stays available.
-pub fn drivers_to_disable(vendors: &BTreeSet<String>) -> Option<Vec<&'static str>> {
+/// software rasterizer stays available; it stays too in `software`.
+pub fn drivers_to_disable(vendors: &BTreeSet<String>, software: bool) -> Option<Vec<&'static str>> {
     let has = |v: &str| vendors.contains(v);
     if !(has(NVIDIA) || has(INTEL) || has(AMD) || has(VIRTIO)) {
         return None;
     }
     let mut out: Vec<&'static str> = NEVER_HERE.to_vec();
-    // A hardware GPU is present: the software rasterizer is only weight.
-    out.push("lvp_icd*");
+    // A hardware GPU is present: the software rasterizer is only weight,
+    // unless none of them could draw.
+    if !software {
+        out.push("lvp_icd*");
+    }
     if !has(NVIDIA) {
         out.extend(["nvidia_icd*", "nouveau_icd*"]);
     }
@@ -70,9 +77,13 @@ pub fn present_vendors(sys_class_drm: &Path) -> BTreeSet<String> {
     out
 }
 
-/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did. Call once,
-/// before any Vulkan initialization. Returns what it set, for the caller to
-/// log once logging exists: this runs before the subscriber is installed.
+/// Set `VK_LOADER_DRIVERS_DISABLE` unless the user already did; asked to
+/// draw in software (`rendering::SOFTWARE`), keep lavapipe and set
+/// `LIBGL_ALWAYS_SOFTWARE` unless the user did, and keep the request from
+/// what skwir starts. All are skwir's own (`set_own_variables`, set once).
+/// Call once, before any Vulkan or OpenGL initialization. Returns the
+/// filter it set, for the caller to log once logging exists: this runs
+/// before the subscriber is installed.
 ///
 /// Setting an environment variable is unsafe in edition 2024 because other
 /// threads may be reading the environment: `main` calls this before any
@@ -80,22 +91,30 @@ pub fn present_vendors(sys_class_drm: &Path) -> BTreeSet<String> {
 /// starts threads), the one situation where it is sound.
 #[allow(unsafe_code)]
 pub fn restrict_vulkan_drivers() -> Option<String> {
-    if std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_some()
+    use std::ffi::OsStr;
+    let software = skwir_platform::rendering::in_software();
+    let chosen = std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_some()
         || std::env::var_os("VK_DRIVER_FILES").is_some()
-        || std::env::var_os("VK_ICD_FILENAMES").is_some()
-    {
-        return None;
+        || std::env::var_os("VK_ICD_FILENAMES").is_some();
+    let filter = (!chosen)
+        .then(|| drivers_to_disable(&present_vendors(Path::new("/sys/class/drm")), software))
+        .flatten()
+        .map(|disabled| disabled.join(","));
+    let mut own: Vec<(&'static str, &OsStr)> = Vec::new();
+    if let Some(filter) = &filter {
+        own.push(("VK_LOADER_DRIVERS_DISABLE", OsStr::new(filter)));
     }
-    let vendors = present_vendors(Path::new("/sys/class/drm"));
-    let value = drivers_to_disable(&vendors)?.join(",");
-    // SAFETY: `main` calls this once, before any thread exists.
-    unsafe {
-        skwir_platform::process::set_own_variables(&[(
-            "VK_LOADER_DRIVERS_DISABLE",
-            std::ffi::OsStr::new(&value),
-        )]);
-    };
-    Some(value)
+    if software {
+        own.push((skwir_platform::rendering::SOFTWARE, OsStr::new("1")));
+        if std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none() {
+            own.push(("LIBGL_ALWAYS_SOFTWARE", OsStr::new("1")));
+        }
+    }
+    if !own.is_empty() {
+        // SAFETY: `main` calls this once, before any thread exists.
+        unsafe { skwir_platform::process::set_own_variables(&own) };
+    }
+    filter
 }
 
 #[cfg(test)]
@@ -108,7 +127,7 @@ mod tests {
 
     #[test]
     fn keeps_present_vendors_and_drops_the_rest() {
-        let d = drivers_to_disable(&set(&[NVIDIA, INTEL])).unwrap();
+        let d = drivers_to_disable(&set(&[NVIDIA, INTEL]), false).unwrap();
         assert!(
             d.contains(&"lvp_icd*") && d.contains(&"radeon_icd*") && d.contains(&"virtio_icd*")
         );
@@ -118,15 +137,25 @@ mod tests {
         );
     }
 
+    /// Asked to draw in software (a GPU none could draw with, issue #34),
+    /// lavapipe stays, and the other vendors' drivers still go.
+    #[test]
+    fn software_keeps_the_software_rasterizer() {
+        let d = drivers_to_disable(&set(&[INTEL]), true).unwrap();
+        assert!(!d.contains(&"lvp_icd*"));
+        assert!(d.contains(&"nvidia_icd*") && d.contains(&"radeon_icd*"));
+        assert!(!d.iter().any(|g| g.starts_with("intel")));
+    }
+
     #[test]
     fn no_hardware_means_no_restriction() {
-        assert!(drivers_to_disable(&set(&[])).is_none());
-        assert!(drivers_to_disable(&set(&["0xdead"])).is_none());
+        assert!(drivers_to_disable(&set(&[]), false).is_none());
+        assert!(drivers_to_disable(&set(&["0xdead"]), false).is_none());
     }
 
     #[test]
     fn virtio_keeps_its_driver() {
-        let d = drivers_to_disable(&set(&[VIRTIO])).unwrap();
+        let d = drivers_to_disable(&set(&[VIRTIO]), false).unwrap();
         assert!(!d.contains(&"virtio_icd*"));
         assert!(d.contains(&"nvidia_icd*"));
     }

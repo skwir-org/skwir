@@ -3913,6 +3913,14 @@ so a link swapped in between its check and its change is followed
 only; on Windows, undoing a trash restores the latest item from its path
 (2026-10-11).
 
+**A GPU too old for gpui** (issue #34, 2026-12-05): such a machine draws
+in software (`rendering`, ADR-002 amended), started again once after
+the first window failed. Its own OpenGL could draw instead where it
+lacks only storage buffers and compute (Intel's HD Graphics 2000, GL
+3.3): gpui's WebGL shader set, used in a browser alone, natively there,
+with WebGL2's limits; an upstream change, to try on that hardware. Not
+tried on it either way.
+
 ---
 
 ## Phase 0: Foundations and toolkit spike

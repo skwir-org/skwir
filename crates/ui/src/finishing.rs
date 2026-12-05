@@ -2882,6 +2882,15 @@ fn open_window(
         Ok(window) => window,
         // At start, nothing can go on without it.
         Err(error) if cx.global::<Finishing>().opened == Opened::Never => {
+            // No GPU could draw it (one too old for what gpui asks, issue
+            // #34): once, Skwir starts again in place, drawing in software
+            // (`rendering`). What failed then is said as before.
+            #[cfg(target_os = "linux")]
+            if !skwir_platform::rendering::in_software() {
+                tracing::warn!("the window could not open ({error:#}): starting again in software");
+                let failed = skwir_platform::rendering::start_again_in_software();
+                tracing::error!("could not start again in software: {failed}");
+            }
             panic!("open window: {error:#}")
         }
         Err(error) => {

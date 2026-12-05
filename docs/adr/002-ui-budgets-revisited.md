@@ -49,7 +49,15 @@ render take about 40 ms.
    of `main`, before any thread exists. The `skwird` engine a search
    starts is told to leave it out too (`skwird-client`'s
    `Find::leave_out`, skwird 8bcefbd). One start keeps it: what gpui's
-   own opener starts, which Skwir does not call.
+   own opener starts, which Skwir does not call. Where no GPU can draw
+   the first window (amended 2026-12-05, issue #34: Intel's HD Graphics
+   2000 has no Vulkan driver, and its OpenGL lacks the compute limits
+   gpui asks for, so lavapipe, filtered out, was the one renderer that
+   could), Skwir starts again in place, once, asking to draw in software
+   (`rendering::SOFTWARE`, which a user may set too): the filter then
+   keeps lavapipe, and `LIBGL_ALWAYS_SOFTWARE` gives OpenGL llvmpipe,
+   both Skwir's own variables. A window that still cannot open is said as
+   before.
 3. **The first frame is split.** Total on the reference machine: 150 ms until
    the toolkit loads fonts lazily (tracked upstream), then 100 ms again. Our
    share, from the GPUI callback to the first painted frame: under 50 ms.

@@ -107,6 +107,7 @@ pub mod program;
 mod qt_palette;
 pub mod raw;
 pub mod recent;
+pub mod rendering;
 pub mod sandbox;
 pub mod service_entry;
 pub mod shell_environment;
