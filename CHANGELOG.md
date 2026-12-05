@@ -3,8 +3,7 @@
 ## 0.9.1 (2026-12-05)
 
 Skwir 0.9.1 makes the index of contents answer at once after a pause,
-reads large text files to their end, and keeps the indexes of folders
-you stopped indexing off your disk.
+reads large text files to their end, and fixes five issues you reported.
 
 [Installation instructions](README.md#installing)
 
@@ -18,16 +17,25 @@ you stopped indexing off your disk.
 - **Indexes of folders you no longer index are removed** at the next
   run, with what was read in them; a drive keeps its index until you
   forget it, plugged in or not.
-- **An agent's or a script's plan that deletes a folder for good** leaves
-  it alone when a file was saved in it after you reviewed the plan, and
-  says so.
-- **Deleting for good never reaches into a drive** mounted below the
-  folder, even when the folder is reached through a link.
-- **Programs opened from Skwir get your session's graphics drivers**:
-  files, links and the terminal no longer pass on Skwir's own Vulkan
-  driver filter, which could leave a game or a 3D program without one.
-- **The terminal panel says when its shell is not installed**, and
-  starts your login shell where `$SHELL` is not set.
+- **Deleting a folder for good is safer**: a plan you reviewed leaves the
+  folder alone when a file was saved in it since, and no deletion
+  reaches into a drive mounted below the folder, even through a link.
+- **Mounting a drive that asks for a password** opens the desktop's own
+  password dialog rather than failing: thanks to @craciu25yt for it
+  (#32).
+- **Older graphics start in software**: where no graphics driver can
+  draw Skwir's window (Intel's HD Graphics 2000), Skwir starts again,
+  drawn in software: thanks to @TataruDev for it (#34).
+- **LibreOffice previews work on Debian, Ubuntu and Mint** again:
+  thanks to @TataruDev for it (#17).
+- **The preview's header can be hidden**, in the panel, in peek and in
+  the file viewer: thanks to @TataruDev for it (#33).
+- **Back and Forward in the file viewer** (`skw`), after following a
+  document's link: thanks to @vbmithr for it (#31).
+- **Programs opened from Skwir get your session's graphics drivers**, not
+  Skwir's own driver filter.
+- **The terminal panel says when its shell is missing**, and starts your
+  login shell where `$SHELL` is unset.
 
 **Changed from 0.9.0**: the index of contents is built again once after
 the update, in the background (its format changed); indexing walks each
@@ -120,7 +128,33 @@ happens](docs/HELP-WANTED.md).
   of opening and closing at once; a shell chosen in Settings starts
   where it was found (a Mac's Homebrew too), and with none, your own
   shell starts, as before 0.9.0.
-- **Translations**: the release's three new messages drafted in French,
+- **Drives that ask for a password** (#32): mounting, unlocking,
+  unmounting or locking a volume the system keeps for an administrator
+  (an internal disk's partition) asks udisks itself, so the desktop's
+  authentication dialog asks for the password, and waits for it ten
+  minutes; Cancel there cancels; where no program runs to ask, Skwir
+  says so, and an encrypted volume unmounted but left unlocked says that
+  too. Thanks to @craciu25yt for it.
+- **Software rendering where no graphics driver can draw** (#34, ADR-002):
+  the first window that cannot open starts Skwir again in place, once,
+  drawn in software (lavapipe, kept through Skwir's driver filter);
+  `SKWIR_SOFTWARE_RENDERING=1` asks for it from the start. Thanks to
+  @TataruDev for it.
+- **LibreOffice in the sandbox** (#17, ADR-031): what a program's own
+  installation folder links to in `/etc` is readable to it, so
+  LibreOffice's previews (spreadsheets, and Pages for Word and
+  OpenDocument texts) convert again where the distribution keeps its
+  configuration there (Debian, Ubuntu, Mint). Thanks to @TataruDev for
+  it.
+- **The preview's header** (#33): Folders and views › Previews has two
+  settings, Header above the preview and Header in peek and the file
+  viewer, each with its command; a right-click on the header hides it.
+  Hidden, Properties starts with the file's name and type. Thanks to
+  @TataruDev for it.
+- **Back and Forward in the file viewer** (#31, ADR-151): Alt+Left and
+  Alt+Right, the keyboard's and the mouse's own keys, and buttons in its
+  top row once it has gone somewhere. Thanks to @vbmithr for it.
+- **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 - **Dependencies**: compatible updates, Wasmtime 48.0.11 among them.
 
