@@ -5689,7 +5689,10 @@ mod builtin {
             );
             // Steps through the history: a key held down goes on.
             step.repeats(crate::command::always);
-            step.shows();
+            // The one way a viewer's window goes places (ADR-151, 5,
+            // issue #31): back to the file a document's link was followed
+            // from, its pane's history holding the files it showed so.
+            step.in_viewer().shows();
         }
 
         let up = c.register::<PaneArg, _>(

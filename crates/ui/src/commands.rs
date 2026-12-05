@@ -887,6 +887,8 @@ const KEEPS: &[&str] = &[
     "ui.media_continue",
     "ui.slideshow_pace",
     "ui.toggle_folders",
+    "ui.preview_header",
+    "ui.peek_header",
 ];
 
 /// The window's commands an agent's call runs only once the user allows
@@ -3617,6 +3619,31 @@ pub fn declare_all(app: &App) {
     declare::<On>(
         app,
         Topic::Preview,
+        "ui.preview_header",
+        words!(
+            commands_preview_header = "Header above the preview",
+            note = "An action's name: show or hide the preview panel's header, the file's icon, name and facts (issue #33)."
+        ),
+        words!(
+            commands_preview_header_description = "Show or hide the file's icon, name, type, size, date, rating and tags above the preview panel"
+        ),
+    );
+    declare::<On>(
+        app,
+        Topic::Preview,
+        "ui.peek_header",
+        words!(
+            commands_peek_header = "Header in peek and the file viewer",
+            note = "An action's name: show or hide the header of peek (the preview over the window) and of the file viewer (skwir view), with its buttons."
+        ),
+        words!(
+            commands_peek_header_description =
+                "Show or hide the header of peek and of the file viewer, with the buttons it holds"
+        ),
+    );
+    declare::<On>(
+        app,
+        Topic::Preview,
         "ui.wrap_lines",
         words!(commands_wrap_lines = "Wrap lines"),
         words!(
@@ -4488,8 +4515,17 @@ mod tests {
             "ui.accept",
             "ui.dismiss",
             "ui.media_control",
+            "ui.peek_header",
         ] {
             assert!(offered(name, &none), "{name}");
+        }
+        // It goes back to the file a link was followed from, and forward
+        // again (issue #31): the one way it goes places.
+        for name in ["back", "forward"] {
+            assert!(offered(name, &none), "{name}");
+        }
+        for name in ["up", "navigate", "ui.history_menu"] {
+            assert!(!app.in_viewer(name, &none).runs(), "{name}");
         }
         for name in [
             "ui.focus_next_part",

@@ -411,6 +411,11 @@ pub struct Preferences {
     /// `ui.folders_follow`: under the places, the files followed under a
     /// folded place too (ADR-155, 7).
     pub folders_follow: bool,
+    /// `ui.preview_header`: the preview panel's header is drawn.
+    pub preview_header: bool,
+    /// `ui.peek_header`: peek's and a viewer's header is drawn, with its
+    /// buttons (ADR-151, 3).
+    pub peek_header: bool,
 }
 
 impl Default for Preferences {
@@ -437,6 +442,8 @@ impl Default for Preferences {
             title_bar: crate::title_bar::TitleBar::Automatic,
             folders: crate::sidebar::FoldersWay::Off,
             folders_follow: false,
+            preview_header: true,
+            peek_header: true,
         }
     }
 }
@@ -4750,6 +4757,27 @@ impl Shell {
                 cx.notify();
                 crate::settings::remember(self, crate::settings::UP_BUTTON_KEY, on.to_string(), cx);
             }
+            "preview_header" | "peek_header" => {
+                let panel = name == "preview_header";
+                let shown = if panel {
+                    self.prefs.preview_header
+                } else {
+                    self.prefs.peek_header
+                };
+                let on = args
+                    .get("on")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(!shown);
+                let key = if panel {
+                    self.prefs.preview_header = on;
+                    crate::settings::PREVIEW_HEADER_KEY
+                } else {
+                    self.prefs.peek_header = on;
+                    crate::settings::PEEK_HEADER_KEY
+                };
+                cx.notify();
+                crate::settings::remember(self, key, on.to_string(), cx);
+            }
             "grid_fill" => self.toggle_grid_fill(cx),
             "quick_filters" => self.toggle_quick_filters(cx),
             "full_width" => self.toggle_full_width(cx),
@@ -5340,6 +5368,8 @@ impl Shell {
                 smooth: self.switch(crate::settings::MODEL_SMOOTH_KEY, false),
             };
             self.prefs.contents_pinned = self.switch(crate::settings::CONTENTS_PINNED_KEY, false);
+            self.prefs.preview_header = self.switch(crate::settings::PREVIEW_HEADER_KEY, true);
+            self.prefs.peek_header = self.switch(crate::settings::PEEK_HEADER_KEY, true);
             self.folder_stand_ins = self
                 .switch(crate::settings::FOLDER_PREVIEW_FILE_KEY, true)
                 .then(|| {
@@ -6371,6 +6401,20 @@ impl Shell {
                 this.presses += 1;
                 this.app.note_input();
             }))
+            // The mouse's side buttons go back to the file a link was
+            // followed from, and forward again (ADR-151, 4, issue #31).
+            .on_mouse_down(
+                gpui::MouseButton::Navigate(gpui::NavigationDirection::Back),
+                cx.listener(|this, _, window, cx| {
+                    this.navigate_history(None, "back", window, cx);
+                }),
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward),
+                cx.listener(|this, _, window, cx| {
+                    this.navigate_history(None, "forward", window, cx);
+                }),
+            )
             .relative()
             .size_full()
             .flex()

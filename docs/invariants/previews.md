@@ -1251,6 +1251,17 @@ is still to come are in `docs/preview-frame.md`.
   name (a trail inside a container) and one line of type, size and date.
   It names what the panel shows: under a container's view kept above a
   member, the container (the member's bar names the member).
+- **It may be hidden** (issue #33), each by a setting of its own
+  (Settings › Folders and views › Previews): the panel's
+  (`ui.preview_header`) and peek's with a viewer's (`ui.peek_header`,
+  ADR-151, 3), each with its command (`ui.preview_header`,
+  `ui.peek_header`), and a right-click on its card, whose one item hides
+  it. Hidden, it goes with all it holds (peek's Properties button and ×,
+  a viewer's Back and Forward and, in its top row, the window's buttons),
+  and Properties, while shown, starts its General with the Name and Type
+  rows it otherwise leaves to the header (`properties::header_said`):
+  every other fact of the header is a row already. Nothing else reads
+  whether it shows.
 - While a store keeps notes, its stars and its tags as every view draws
   them (`preview::notes_items`, all of them: the file is shown whole)
   follow the facts on their wrapping line, where they fit, else on a line
@@ -1294,7 +1305,7 @@ is still to come are in `docs/preview-frame.md`.
     and the card is not a button: one control per switch.
 - **Properties** (`properties.rs`) is a section of the frame, not a kind of
   preview: everything known that the header does not say (no Name or
-  Type row).
+  Type row, while the header shows).
   - Shown while its switch is on, whatever is shown. With nothing to
     preview (a folder, an unknown file, an error), as tall as its
     content, the toolbar (a file's: a folder has none) and the content's

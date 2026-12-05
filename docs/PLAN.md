@@ -1979,6 +1979,9 @@ first frame 26 ms from the launch against 85). Left:
 - in a 300 px viewer More's menu runs off the window's edge; opening a
   viewer wakes the folders of windows asleep (`resume_shown`, VW-21),
   and the active window may be recorded wrongly (VW-23);
+- a viewer's top row on macOS with its header hidden
+  (`ui.peek_header` off, issue #33): where the traffic lights go, which
+  the header placed (`title_bar::lights_over`); not tried on a Mac;
 - Stop and quit with a viewer up: an action waiting for its server may
   still go on if the server answers at that very moment (ad302bfd
   narrowed it);

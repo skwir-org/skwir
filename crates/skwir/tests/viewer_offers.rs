@@ -43,6 +43,10 @@ fn none() -> serde_json::Value {
 #[test]
 fn a_viewer_offers_beyond_its_topics_only_what_says_so() {
     const BEYOND: &[&str] = &[
+        // Back to the file a document's link was followed from, and
+        // forward again (issue #31, ADR-151, 5).
+        "back",
+        "forward",
         "open",
         "open_with",
         "open_with.choices",

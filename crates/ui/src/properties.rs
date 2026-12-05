@@ -2594,6 +2594,48 @@ pub fn room(shell: &Shell, previews: bool, wide: bool) -> Room {
     }
 }
 
+/// The entry's groups (`groups`) with what the header says that none of
+/// their rows does, for the header hidden (issue #33): the file's name and
+/// its type, first in General, a General of their own where it has none.
+fn header_said(shell: &Shell, groups: &[Group]) -> Vec<Group> {
+    let info = &shell.preview.info;
+    named_in_general(groups, &info.name, crate::preview::type_label(shell, info))
+}
+
+/// `groups` with the rows of a file's `name` and its `kind` first in
+/// General (`header_said`).
+fn named_in_general(groups: &[Group], name: &str, kind: Option<String>) -> Vec<Group> {
+    let mut said = vec![Row::new(
+        words!(
+            properties_name = "Name",
+            note = "A row's label in Properties, while the preview's header is hidden: the file's name."
+        )
+        .say(),
+        name.to_owned(),
+    )];
+    said.extend(kind.map(|kind| {
+        Row::new(
+            words!(
+                properties_type = "Type",
+                note = "A row's label in Properties, while the preview's header is hidden: what kind of file it is (PDF document, Folder)."
+            )
+            .say(),
+            kind,
+        )
+    }));
+    let mut groups = groups.to_vec();
+    match groups
+        .iter_mut()
+        .find(|group| group.key.as_ref() == group_keys::GENERAL)
+    {
+        Some(general) => {
+            general.rows.splice(0..0, said);
+        }
+        None => groups.insert(0, Group::new(group_keys::GENERAL, said)),
+    }
+    groups
+}
+
 /// What a row's links are a group of: the pointer on the row shows them.
 const ROW: &str = "properties-row";
 
@@ -2637,7 +2679,11 @@ fn label_width<'a>(
 /// it there, and nothing else draws it), in the `room` it is given, while
 /// its switch is on (`PreviewState::properties_on`), whatever is shown. It
 /// scrolls past its room. The card holds the name, type, size and date, so
-/// the groups here repeat none of those.
+/// the groups here repeat none of those while it is `headed`; with the
+/// header hidden (`ui.preview_header`, `ui.peek_header`, issue #33), the
+/// entry's General starts with the name and the type, which no other row
+/// says (`header_said`): its size, its dates, its rating and its tags are
+/// rows already.
 ///
 /// Each group's heading folds it (`ui.properties_fold`), as the user left
 /// it or as it ships (`Group::folded`), and while folded says at its right
@@ -2650,6 +2696,7 @@ pub fn render(
     theme: &Theme,
     room: Room,
     grounds: crate::theme::Grounds,
+    headed: bool,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     let preview = &shell.preview;
@@ -2690,6 +2737,11 @@ pub fn render(
     };
     let several = !preview.selection_summary.is_empty();
     let count = preview.count.as_ref().map(|c| (c.now, c.running));
+    let entry = if headed {
+        std::borrow::Cow::Borrowed(preview.properties.as_slice())
+    } else {
+        std::borrow::Cow::Owned(header_said(shell, &preview.properties))
+    };
     // The selection's groups, then the entry's under the cursor: each says
     // what its own drives allow.
     let groups = preview
@@ -2697,8 +2749,7 @@ pub fn render(
         .iter()
         .map(|group| (true, group))
         .chain(
-            preview
-                .properties
+            entry
                 .iter()
                 .chain(preview.volume.iter())
                 .map(|group| (false, group)),
@@ -3529,6 +3580,51 @@ mod tests {
                 .any(|row| row.show == Show::Count { selection: true }),
             "a package among them is counted when asked"
         );
+    }
+
+    /// With the preview's header hidden (issue #33), Properties says what
+    /// only it said, the name and the type, first in General, before the
+    /// size it says anyway; a General of their own where there is none;
+    /// the groups as they were otherwise.
+    #[test]
+    fn a_hidden_header_s_name_and_type_open_general() {
+        let path = std::path::Path::new("/example/l'été 100%.pdf");
+        let mut file = Entry::new(
+            EntryId {
+                file: skwir_core::FileId::new(1, 5),
+                at: 0,
+            },
+            "l'été 100%.pdf",
+            EntryKind::File,
+        );
+        file.metadata
+            .set(keys::SIZE, Value::UInt(171_008), Provenance::Filesystem);
+        let groups = entry_groups(&file, path, None, &User::default());
+        let named = named_in_general(&groups, "l'été 100%.pdf", Some("PDF document".into()));
+        assert_eq!(named.len(), groups.len(), "no group added");
+        let general = named
+            .iter()
+            .find(|g| g.key.as_ref() == group_keys::GENERAL)
+            .unwrap();
+        let rows: Vec<(&str, &str)> = general
+            .rows
+            .iter()
+            .map(|row| (row.label.as_ref(), row.value.as_ref()))
+            .collect();
+        assert_eq!(rows[0], ("Name", "l'été 100%.pdf"));
+        assert_eq!(rows[1], ("Type", "PDF document"));
+        assert_eq!(rows[2].0, "Size", "the size it says anyway, after them");
+        // Nothing general known (a place's entry): a General of its own,
+        // first; no type known, the name alone.
+        let without: Vec<Group> = groups
+            .iter()
+            .filter(|g| g.key.as_ref() != group_keys::GENERAL)
+            .cloned()
+            .collect();
+        let named = named_in_general(&without, "Example", None);
+        assert_eq!(named[0].key.as_ref(), group_keys::GENERAL);
+        assert_eq!(named[0].rows.len(), 1);
+        assert_eq!(named[1..].len(), without.len());
     }
 
     fn entry(ino: u64, name: &str, kind: EntryKind, uid: u64, mode: Option<u64>) -> Entry {

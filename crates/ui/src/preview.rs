@@ -7403,13 +7403,17 @@ fn shown_types(
 fn under_card(
     shell: &Shell,
     theme: &Theme,
-    previews: bool,
-    interactive: bool,
-    wide: bool,
+    under: Under,
     grounds: crate::theme::Grounds,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     use crate::properties::Room;
+    let Under {
+        previews,
+        interactive,
+        wide,
+        headed,
+    } = under;
     let kept = interactive && shell.preview.parked().is_some();
     // Properties, while its switch is on: over the preview or above kept
     // rows; with nothing to preview (a folder, an unknown file, an error)
@@ -7420,7 +7424,7 @@ fn under_card(
     let room = crate::properties::room(shell, previews, wide);
     let details = Some(())
         .filter(|()| interactive || matches!(room, Room::Panel | Room::Whole))
-        .and_then(|()| crate::properties::render(shell, theme, room, grounds, cx));
+        .and_then(|()| crate::properties::render(shell, theme, room, grounds, headed, cx));
     if !previews {
         // Properties fills the panel (`Room::Panel`) on its own ground;
         // with nothing to say, the room is painted instead. Once either
@@ -7462,12 +7466,29 @@ fn under_card(
         .into_any_element()
 }
 
+/// What `under_card` draws under the header: whether the preview is drawn
+/// beside Properties (the panel's Preview switch, or peek), whether it
+/// takes the keyboard (the panel is only a picture while peek shows),
+/// whether the room is wider than tall, and whether the header above it is
+/// drawn (`ui.preview_header`, `ui.peek_header`): hidden, Properties says
+/// what it said.
+#[derive(Clone, Copy)]
+// Independent facts of the room, not states of one thing.
+#[allow(clippy::struct_excessive_bools)]
+struct Under {
+    previews: bool,
+    interactive: bool,
+    wide: bool,
+    headed: bool,
+}
+
 /// What `under_card` holds, as cards on the frame (`Theme::cards`, ADR-123),
-/// the header (`heading`) heading the first: Properties' (the header
-/// with it), the preview's (its toolbar and content), or a container's kept
-/// rows and its member's (`members::split`). Each pair is apart by a
-/// gutter that is the edge between them; with nothing to preview, Properties
-/// as tall as it says and the reason under it, apart by a gutter alone.
+/// the header (`heading`, none while it is hidden) heading the first:
+/// Properties' (the header with it), the preview's (its toolbar and
+/// content), or a container's kept rows and its member's (`members::split`).
+/// Each pair is apart by a gutter that is the edge between them; with
+/// nothing to preview, Properties as tall as it says and the reason under
+/// it, apart by a gutter alone.
 #[allow(clippy::too_many_arguments)] // `under_card`'s, and the header
 fn cards_under(
     shell: &Shell,
@@ -7476,7 +7497,7 @@ fn cards_under(
     interactive: bool,
     wide: bool,
     grounds: crate::theme::Grounds,
-    heading: AnyElement,
+    heading: Option<AnyElement>,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     use crate::properties::Room;
@@ -7487,11 +7508,13 @@ fn cards_under(
         Room::Panel | Room::Beside => Room::Panel,
         Room::Whole | Room::Above => Room::Whole,
     };
+    let headed = heading.is_some();
     let details = Some(())
         .filter(|()| interactive || matches!(room, Room::Panel | Room::Whole))
-        .and_then(|()| crate::properties::render(shell, theme, inner, grounds, cx));
+        .and_then(|()| crate::properties::render(shell, theme, inner, grounds, headed, cx));
     // A card's header or toolbar is a band of the chrome, what it holds at
-    // the preview's opacity.
+    // the preview's opacity; Properties' card without the header is what it
+    // holds from its top.
     let (chrome, read) = (theme.opacity.interface, theme.opacity.preview);
     let banded = gpui::Corners {
         top_left: chrome,
@@ -7499,26 +7522,32 @@ fn cards_under(
         bottom_right: read,
         bottom_left: read,
     };
+    let properties_banded = if headed {
+        banded
+    } else {
+        gpui::Corners::all(read)
+    };
     let column = || div().min_h_0().min_w_0().flex().flex_col();
     if !previews {
-        let card = column().flex_1().child(heading);
+        let card = column().flex_1().children(heading);
         let card = match details {
             Some(details) => card.child(details),
             None => card.child(div().flex_1().bg(grounds.read)),
         };
-        return crate::elements::frame::card(&shell.frame_cards, banded, card).into_any_element();
+        return crate::elements::frame::card(&shell.frame_cards, properties_banded, card)
+            .into_any_element();
     }
     let body = body(shell, theme, interactive, grounds, cx);
     let Some(details) = details else {
         return if kept {
-            crate::members::split(body, wide, Some(heading), shell, grounds, cx)
+            crate::members::split(body, wide, heading, shell, grounds, cx)
         } else {
-            let card = column().flex_1().child(heading).child(body);
+            let card = column().flex_1().children(heading).child(body);
             crate::elements::frame::card(&shell.frame_cards, banded, card).into_any_element()
         };
     };
     let share = shell.preview.properties_share.get(room == Room::Beside);
-    let top = column().child(heading).child(details);
+    let top = column().children(heading).child(details);
     let top = match room {
         Room::Above => top.flex_initial().max_h(gpui::relative(share)),
         Room::Beside => top.flex_none().h_full().w(gpui::relative(share)),
@@ -7551,7 +7580,7 @@ fn cards_under(
         })
         .child(crate::elements::frame::card(
             &shell.frame_cards,
-            banded,
+            properties_banded,
             top,
         ))
         .child(between)
@@ -8323,12 +8352,43 @@ fn header(
                 also,
             )
         });
+    // A right-click on it offers to hide it (issue #33): the panel's, or
+    // peek's and a viewer's, each by its own setting, which shows it again.
+    // In a viewer's top row only the card takes it: the row's empty parts
+    // keep the window's menu.
+    let hides = if heads == Heads::Panel {
+        "ui.preview_header"
+    } else {
+        "ui.peek_header"
+    };
     // Known by the file shown: its trail and facts within it.
     let card = div()
         .id(crate::elements::known_by(
             "preview-info",
             shell.preview.shown(),
         ))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                // The menu takes the keyboard; nothing under it takes it back.
+                window.prevent_default();
+                let hide = skwir_core::registry::MenuItem::new(
+                    "preview-header",
+                    words!(
+                        preview_hide_header = "Hide Header",
+                        note = "The item of a right-click on the preview's header (the file's icon, name and facts): hide it. A setting shows it again."
+                    ),
+                    "eye-off",
+                    0,
+                    skwir_core::command::Invocation::with_args(
+                        hides,
+                        &serde_json::json!({ "on": false }),
+                    ),
+                );
+                this.open_menu(event.position, vec![hide], window, cx);
+            }),
+        )
         .flex_1()
         .min_w_0()
         .flex()
@@ -8397,6 +8457,11 @@ fn header(
         .items_center()
         .gap_1()
         .children(start)
+        .children(
+            (heads == Heads::Viewer)
+                .then(|| viewer_history(shell, cx))
+                .flatten(),
+        )
         .child(card)
         .when(heads != Heads::Panel, |d| {
             d.child(
@@ -8426,6 +8491,43 @@ fn header(
         })
         .children(end)
         .into_any_element()
+}
+
+/// A viewer's Back and Forward (ADR-151, 3, issue #31), before the file's
+/// icon once its pane's history holds more than the file it opened on: a
+/// document's link followed to another file (beside it or elsewhere), or a
+/// step to another folder. Each says the command's own name, enabled as
+/// the history goes that way; none before, as a viewer seldom goes places.
+fn viewer_history(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let (back, forward) = {
+        let ws = shell.app.workspace.read();
+        let pane = ws.pane(shell.pane)?;
+        if pane.history.len() < 2 {
+            return None;
+        }
+        (
+            pane.history_pos > 0,
+            pane.history_pos + 1 < pane.history.len(),
+        )
+    };
+    let mut buttons = Vec::with_capacity(2);
+    for (command, enabled) in [("back", back), ("forward", forward)] {
+        let title = shell.app.commands.get(command)?.title;
+        buttons.push(
+            crate::toolbar::Button::new(command, command, title, command)
+                .enabled(enabled)
+                .render(shell, cx)
+                .into_any_element(),
+        );
+    }
+    Some(
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .children(buttons)
+            .into_any_element(),
+    )
 }
 
 /// The header's icon: two lines of text tall.
@@ -8645,7 +8747,7 @@ fn dated(shell: &Shell, t: SystemTime) -> String {
     }
 }
 
-fn type_label(shell: &Shell, info: &Info) -> Option<String> {
+pub(crate) fn type_label(shell: &Shell, info: &Info) -> Option<String> {
     if info.is_dir {
         return Some(crate::typenames::folder().say());
     }
@@ -9432,7 +9534,10 @@ pub fn render_panel(
     // While peek shows the preview, the panel is only a picture of it: the
     // kept rows, which take the keyboard, are drawn in peek alone.
     let interactive = !shell.preview.peek;
-    let heading = header(shell, &theme, Heads::Panel, Some(theme.window_bar()), cx);
+    // Hidden (`ui.preview_header`, issue #33), Properties says what it
+    // said (`properties::render`).
+    let headed = shell.prefs.preview_header;
+    let heading = headed.then(|| header(shell, &theme, Heads::Panel, Some(theme.window_bar()), cx));
     // As cards, what it holds is cards of their own, the header heading the
     // first (`cards_under`).
     let content = if theme.cards {
@@ -9450,16 +9555,19 @@ pub fn render_panel(
         let body = under_card(
             shell,
             &theme,
-            shell.preview.preview_on,
-            interactive,
-            bottom,
+            Under {
+                previews: shell.preview.preview_on,
+                interactive,
+                wide: bottom,
+                headed,
+            },
             theme.preview_grounds(),
             cx,
         );
         div()
             .flex()
             .flex_col()
-            .child(heading)
+            .children(heading)
             .child(body)
             .flex_1()
             .min_h_0()
@@ -9724,13 +9832,20 @@ pub fn render_peek(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement>
                     .bg(theme.surface)
                     .shadow_lg()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(header(shell, &theme, Heads::Peek, None, cx))
+                    // Hidden (`ui.peek_header`, issue #33) with its
+                    // Properties and ×: Escape and Space close peek.
+                    .when(shell.prefs.peek_header, |d| {
+                        d.child(header(shell, &theme, Heads::Peek, None, cx))
+                    })
                     .child(under_card(
                         shell,
                         &theme,
-                        true,
-                        true,
-                        true,
+                        Under {
+                            previews: true,
+                            interactive: true,
+                            wide: true,
+                            headed: shell.prefs.peek_header,
+                        },
                         theme.grounds(),
                         cx,
                     ))
@@ -9822,13 +9937,20 @@ pub(crate) fn render_viewed(shell: &Shell, cx: &mut Context<Shell>) -> AnyElemen
         .flex()
         .flex_col()
         .bg(theme.surface)
-        .child(header(shell, &theme, Heads::Viewer, None, cx))
+        // Hidden (`ui.peek_header`, issue #33) with what it holds: in the
+        // top row, the window's buttons too; Escape closes the window.
+        .when(shell.prefs.peek_header, |d| {
+            d.child(header(shell, &theme, Heads::Viewer, None, cx))
+        })
         .child(under_card(
             shell,
             &theme,
-            true,
-            true,
-            true,
+            Under {
+                previews: true,
+                interactive: true,
+                wide: true,
+                headed: shell.prefs.peek_header,
+            },
             theme.grounds(),
             cx,
         ))

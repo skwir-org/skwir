@@ -218,6 +218,14 @@ pub const SLIDESHOW_KEY: &str = "reading.slideshow";
 /// Whether the picture the next step shows is decoded ahead
 /// (`Shell::read_ahead_next`).
 pub const READ_AHEAD_KEY: &str = "reading.read_ahead";
+/// Whether the preview panel draws its header above what it shows: the
+/// file's icon, name, facts, rating and tags (`preview::header`, issue
+/// #33). Off, Properties says what it said (`properties::render`).
+pub const PREVIEW_HEADER_KEY: &str = "ui.preview_header";
+/// The same for peek's card and a viewer's window (ADR-151, 3), with the
+/// buttons the header holds there: Properties, peek's ×, and a viewer's
+/// window buttons where the header is its top row.
+pub const PEEK_HEADER_KEY: &str = "ui.peek_header";
 /// Whether a folder's preview shows the file that stands for it, its
 /// README or its cover (`preview::StandIns`).
 pub const FOLDER_PREVIEW_FILE_KEY: &str = "ui.folder_preview_file";
@@ -2706,6 +2714,42 @@ pub fn declare(app: &App) {
         )
         .page(page::MEDIA)
         .section(section::PICTURES),
+    );
+    app.settings.declare(
+        SettingSpec::toggle(
+            PREVIEW_HEADER_KEY,
+            words!(settings_preview_header = "Header above the preview"),
+            (
+                words!(
+                    settings_preview_header_description = "In the preview panel, show the file's icon, name, type, size, date, rating and tags above what it shows."
+                ),
+                words!(
+                    settings_preview_header_description_more = "Off, the preview starts with the file itself, and Properties, while it shows, says the name and the type too. A right-click on the header hides it as well.",
+                    note = "What a setting's description says after its first sentence, in its tooltip. Properties is the name of a panel."
+                ),
+            ),
+            true,
+        )
+        .page(page::VIEWS)
+        .section(section::PREVIEWS),
+    );
+    app.settings.declare(
+        SettingSpec::toggle(
+            PEEK_HEADER_KEY,
+            words!(settings_peek_header = "Header in peek and the file viewer"),
+            (
+                words!(
+                    settings_peek_header_description = "In peek and in the file viewer (skw), show the same header above the file, with the buttons it holds."
+                ),
+                words!(
+                    settings_peek_header_description_more = "Off, they show the file alone, and the header's buttons go with it: Properties, peek's close button, and the file viewer's window buttons where the header is its title bar. Escape closes either.",
+                    note = "What a setting's description says after its first sentence, in its tooltip. Peek is the preview over the window; the file viewer is skwir view, which skw starts; Properties is the name of a panel."
+                ),
+            ),
+            true,
+        )
+        .page(page::VIEWS)
+        .section(section::PREVIEWS),
     );
     app.settings.declare(
         SettingSpec::toggle(

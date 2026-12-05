@@ -1733,6 +1733,11 @@ commands_peek_close_description = Close the large preview
 
 commands_peek_description = Look at the file under the cursor in a large preview, which closes when this runs again, or when its key, held, is let go
 
+# An action's name: show or hide the header of peek (the preview over the window) and of the file viewer (skwir view), with its buttons.
+commands_peek_header = Header in peek and the file viewer
+
+commands_peek_header_description = Show or hide the header of peek and of the file viewer, with the buttons it holds
+
 # A window command's title: let go of the plan being worked out for what was asked.
 commands_plan_cancel = Stop working out
 
@@ -1779,6 +1784,11 @@ commands_preview_fullscreen_description = Show the preview on the whole screen (
 commands_preview_goto = Preview: go to page or chapter…
 
 commands_preview_goto_description = Type the page to show, or a book's chapter
+
+# An action's name: show or hide the preview panel's header, the file's icon, name and facts (issue #33).
+commands_preview_header = Header above the preview
+
+commands_preview_header_description = Show or hide the file's icon, name, type, size, date, rating and tags above the preview panel
 
 commands_preview_invoke = Preview: run with what is shown
 
@@ -5290,6 +5300,9 @@ preview_go_to_page = Go to page
 # A preview's menu row: show the file's bytes in hexadecimal.
 preview_hex = View as hex
 
+# The item of a right-click on the preview's header (the file's icon, name and facts): hide it. A setting shows it again.
+preview_hide_header = Hide Header
+
 # Why a preview shows nothing: the picture made of the file cannot be drawn.
 preview_invalid_image = Invalid preview image
 
@@ -5886,6 +5899,9 @@ properties_modified_folder_tip = When a name in it was last added, removed or re
 # Pointing at a file's Modified in Properties.
 properties_modified_tip = When its contents last changed. A copy, or a file unpacked, may keep the original's.
 
+# A row's label in Properties, while the preview's header is hidden: the file's name.
+properties_name = Name
+
 # A user or a group in Properties: its name, then its number (alice (1000)).
 properties_named_id = { $name } ({ $id })
 
@@ -6038,6 +6054,9 @@ properties_total_size = Total size
 
 # A row's label in Properties: a track's title, as its tags say it.
 properties_track_title = Title
+
+# A row's label in Properties, while the preview's header is hidden: what kind of file it is (PDF document, Folder).
+properties_type = Type
 
 # A row's label in Properties: what of a folder could not be told a file or a folder.
 properties_unknown = Unknown
@@ -7344,6 +7363,13 @@ settings_pages = Pages
 # What a setting's path field shows while empty.
 settings_path_not_set = Not set
 
+settings_peek_header = Header in peek and the file viewer
+
+settings_peek_header_description = In peek and in the file viewer (skw), show the same header above the file, with the buttons it holds.
+
+# What a setting's description says after its first sentence, in its tooltip. Peek is the preview over the window; the file viewer is skwir view, which skw starts; Properties is the name of a panel.
+settings_peek_header_description_more = Off, they show the file alone, and the header's buttons go with it: Properties, peek's close button, and the file viewer's window buttons where the header is its title bar. Escape closes either.
+
 # Said on a plugin's page when skwir was built without it.
 settings_plugin_absent = This plugin is not part of this build.
 
@@ -7415,6 +7441,13 @@ settings_plugins_new = New
 
 # A heading above the plugins someone added to Skwir, apart from its groups, on the Plugins page.
 settings_plugins_outside = From outside Skwir
+
+settings_preview_header = Header above the preview
+
+settings_preview_header_description = In the preview panel, show the file's icon, name, type, size, date, rating and tags above what it shows.
+
+# What a setting's description says after its first sentence, in its tooltip. Properties is the name of a panel.
+settings_preview_header_description_more = Off, the preview starts with the file itself, and Properties, while it shows, says the name and the type too. A right-click on the header hides it as well.
 
 settings_preview_opacity = Preview background opacity
 

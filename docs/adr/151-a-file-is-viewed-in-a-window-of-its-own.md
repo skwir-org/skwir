@@ -27,7 +27,12 @@ it says is drawn over its card (3). Amended the same day, on the user's
 answers before 0.7.1 was published: the Open With entry is named "skwir
 view" and declares `application/octet-stream` alone (8). Amended
 2026-12-03, on the user's question: the card has no × of its own, its
-window's buttons being the main window's (3, 4).
+window's buttons being the main window's (3, 4). Amended 2026-12-05, on
+issues #31 and #33 and the user's choices: a viewer goes back to the file
+a document's link was followed from, and forward again, by Alt+← and
+Alt+→, the mouse's side buttons and Back and Forward in its header (3, 4,
+5); its header may be hidden, with what it holds, by a setting of its own
+shared with peek (3).
 
 ## Context
 
@@ -189,6 +194,20 @@ window's buttons being the main window's (3, 4).
      has none either (amended 2026-12-03, on the user's question: peek's
      × had stayed where the system frames the window, a second Close
      under KDE's, Windows' and macOS's title bars).
+   - Once its pane's history holds more than the file it opened on (a
+     document's link followed, beside it or elsewhere; a step to another
+     folder), Back and Forward stand in the header before the file's
+     icon, each enabled as the history goes that way; none before
+     (amended 2026-12-05, issue #31).
+   - The header shows unless `ui.peek_header` is off (Settings › Folders
+     and views › Previews, "Header in peek and the file viewer"; peek's
+     too, a setting apart from the panel's `ui.preview_header`). Off, it
+     goes with what it holds: Properties' button, Back and Forward, and,
+     in the top row, the window's buttons and the room that moves the
+     window; Escape and Ctrl+W still close it, the system's frame where
+     it has one. A right-click on the header's card hides it as well, the
+     row's empty parts keeping the window's menu (amended 2026-12-05,
+     issue #33, the user choosing that the buttons go with it).
 4. **Its keys.**
    - Peek's: the arrows step, F goes to the whole screen.
    - Escape, Ctrl+W, Quit (Ctrl+Q) and the window's Close close the
@@ -213,6 +232,13 @@ window's buttons being the main window's (3, 4).
    - Steps go through the folder, in the order that folder is shown in
      (ADR-132), as peek's do. With several files given, they go through
      those alone, in the order given.
+   - Back and Forward (Alt+← and Alt+→, the keyboard's own Back and
+     Forward keys, the mouse's side buttons) go through its pane's
+     history, as the file manager's do: a document's link followed to a
+     file beside the one shown is a step there too (`App::step_here`), so
+     Back shows the document it was followed from, selected. Its own
+     program binds them for the window (`keymap::VIEWER`), no plugin of
+     the file manager's being there (amended 2026-12-05, issue #31).
 5. **What it offers** (ADR-144's one answer, with a third kind of
    window: `App::in_viewer`, which every way to run a command there asks
    through `Shell::in_window`: keys, menus and More's rows, buttons,
@@ -265,9 +291,13 @@ window's buttons being the main window's (3, 4).
      the user's own on the folder, the file selected; Skwir started on
      its own, in a process group of its own, as the program it is, never
      the `skw` link (amended 2026-11-26, from a review: no row ran it).
+   - Back and Forward (`back`, `forward`, `Declared::in_viewer`), the
+     one way it goes places: to the files it showed (amended 2026-12-05,
+     issue #31).
    - Nothing that changes files, nor tabs, the split, the terminal,
      selecting by hand (Select all, a pane's cursor keys), going places
-     or the palette's other commands, nor a plugin from outside's
+     otherwise (Up, an address, the history's menu) or the palette's
+     other commands, nor a plugin from outside's
      command, which the host cannot tell is fit for it. It views. Its own
      steps move its pane's cursor (`select`, offered there): through the
      folder, on the whole screen, in a slideshow, to the next track; each

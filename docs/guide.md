@@ -775,6 +775,15 @@ PDFs and office documents, books, comics, e-mail, notebooks, pictures,
 audio and video, fonts, 3D models, circuit boards, maps and tracks,
 archives, and the bytes of any file.
 
+Above the preview, a header names the file: its icon, its name, its
+type, size and date, its rating and tags. To give the preview its room,
+right-click the header and choose **Hide Header**; **Settings › Folders
+and views › Header above the preview** shows it again. Properties then
+starts with the file's name and type. Peek and the file viewer (`skw`)
+have a setting of their own beside it, **Header in peek and the file
+viewer**, which takes their buttons away with the header: `Escape`
+still closes them.
+
 - **Pictures** are drawn at the size they are shown, as sharp as the
   screen allows, however large the picture: zoomed in, a photo stays
   sharp. Stepping through photos is quick: the next one is read ahead and
@@ -949,6 +958,10 @@ none: run `skwir.exe view` from the folder Skwir is installed in.
 - **Stepping:** the arrows go to the next file of its folder, in the
   order Skwir shows that folder in. Given several files
   (`skw *.jpg`), they go through those.
+- **Back and Forward:** a link in a document to another file shows that
+  file there; `Alt+←` goes back to the one you came from, and `Alt+→`
+  forward again, as do the mouse's side buttons and the arrows that then
+  stand at the start of its bar.
 - **Keys:** `F` shows the preview on the whole screen; `Ctrl+P` prints
   it; `Escape`, `Ctrl+Q` and the × close the window; `F1` lists the
   rest.

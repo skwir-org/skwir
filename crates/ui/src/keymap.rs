@@ -365,6 +365,13 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     // A viewer's window closes as a dialog does (ADR-151, 4).
     ("escape", "ui.close_window", Some("viewer")),
     ("secondary-w", "ui.close_window", Some("viewer")),
+    // It goes back to the file a document's link was followed from, and
+    // forward again, by the file manager's keys: its own program has no
+    // plugin binding them there (ADR-151, 4, issue #31).
+    ("alt-left", "back", Some("viewer")),
+    ("alt-right", "forward", Some("viewer")),
+    ("back", "back", Some("viewer")),
+    ("forward", "forward", Some("viewer")),
     ("secondary-shift-d", "ui.split", None),
     ("tab", "ui.focus_other_pane", Some("pane split")),
     ("shift-tab", "ui.focus_other_pane", Some("pane split")),
