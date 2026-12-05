@@ -21,11 +21,12 @@
 //! or a merge first needs it, and kept while the index is open. A search
 //! reads from the file, by offset, only the directory blocks and the list
 //! blocks holding the trigrams it asks, and checks each against its hash
-//! (the index keeps what its searches read, [`KEPT_BYTES`] at most): a
+//! (the index keeps what its searches read, [`RECENT_BYTES`] at most): a
 //! block not as written makes the segment damaged ([`Why::Damaged`]: a
 //! search then names every file of it, and the index is built again). A
 //! merge reads its segments' blocks one after the other, a block of each
-//! at a time, and keeps none. Nothing is memory-mapped (no mmap
+//! at a time, its file opened for each read and closed after it (a merge
+//! of many segments holds no more files open), and keeps none. Nothing is memory-mapped (no mmap
 //! dependency, and no unsafe).
 //!
 //! The list (`index`) names the segments, each with its length and its
@@ -420,8 +421,8 @@ impl Segment {
     }
 
     /// Its posting lists, looked up trigram by trigram: what a search
-    /// reads, the blocks it reads kept in `kept`.
-    pub fn lists<'a>(&'a self, kept: &'a Kept) -> Result<Lists<'a>, Why> {
+    /// reads, the blocks it reads kept in `recent`.
+    pub fn lists<'a>(&'a self, recent: &'a Recent) -> Result<Lists<'a>, Why> {
         let mut file = None;
         let summary = match self.summary.get() {
             Some(summary) => summary,
@@ -430,25 +431,27 @@ impl Segment {
         Ok(Lists {
             seg: self,
             summary,
-            kept,
+            recent,
             file,
         })
     }
 
     /// Its posting lists one after the other, in their trigrams' order,
-    /// each block read once and none kept: what a merge reads.
+    /// each block read once and none kept: what a merge reads. Its file is
+    /// opened for each read and closed after it, so that a merge of
+    /// however many segments holds one file open at most.
     pub fn stream(&self) -> Result<Stream<'_>, Why> {
-        let mut file = self.open_file()?;
-        let summary = self.summary(&mut file)?;
+        let summary = match self.summary.get() {
+            Some(summary) => summary,
+            None => self.summary(&mut self.open_file()?)?,
+        };
         Ok(Stream {
             seg: self,
             summary,
-            file,
             dir: Vec::new(),
             next_dir: 0,
             at: 0,
-            block: Vec::new(),
-            block_at: None,
+            last: LastBlock::default(),
         })
     }
 
@@ -554,19 +557,19 @@ enum Block {
     List(u64),
 }
 
-/// The blocks an index's searches read, checked, kept while the index is
-/// open: [`KEPT_BYTES`] at most, the first kept let go of first. A search
-/// typed letter by letter asks the same lists again, and reads none of
-/// them twice; a merge keeps none.
+/// The blocks an index's searches read lately, checked, kept while the
+/// index is open: [`RECENT_BYTES`] at most, the first kept let go of
+/// first. A search typed letter by letter asks the same lists again, and
+/// reads none of them twice; a merge keeps none.
 #[derive(Default)]
-pub(crate) struct Kept {
-    held: parking_lot::Mutex<Held>,
+pub(crate) struct Recent {
+    held: parking_lot::Mutex<RecentBlocks>,
 }
 
-impl std::fmt::Debug for Kept {
+impl std::fmt::Debug for Recent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let held = self.held.lock();
-        f.debug_struct("Kept")
+        f.debug_struct("Recent")
             .field("blocks", &held.blocks.len())
             .field("bytes", &held.bytes)
             .finish()
@@ -574,16 +577,16 @@ impl std::fmt::Debug for Kept {
 }
 
 #[derive(Default)]
-struct Held {
+struct RecentBlocks {
     blocks: std::collections::HashMap<(u64, Block), Arc<[u8]>>,
     order: std::collections::VecDeque<(u64, Block)>,
     bytes: usize,
 }
 
-/// What [`Kept`] holds at most of an index's blocks.
-pub(crate) const KEPT_BYTES: usize = 16 << 20;
+/// What [`Recent`] holds at most of an index's blocks.
+pub(crate) const RECENT_BYTES: usize = 16 << 20;
 
-impl Kept {
+impl Recent {
     fn get(&self, segment: u64, block: Block) -> Option<Arc<[u8]>> {
         self.held.lock().blocks.get(&(segment, block)).cloned()
     }
@@ -595,7 +598,7 @@ impl Kept {
             held.order.push_back((segment, block));
             held.bytes += len;
         }
-        while held.bytes > KEPT_BYTES {
+        while held.bytes > RECENT_BYTES {
             let Some(first) = held.order.pop_front() else {
                 break;
             };
@@ -608,7 +611,7 @@ impl Kept {
     /// Let go of what is kept of `segment`: merged away.
     pub fn forget(&self, segment: u64) {
         let mut held = self.held.lock();
-        let Held {
+        let RecentBlocks {
             blocks,
             order,
             bytes,
@@ -628,19 +631,54 @@ impl Kept {
     }
 }
 
+/// The list block last read, by its number: read again only for another.
+#[derive(Default)]
+struct LastBlock {
+    number: Option<u64>,
+    bytes: Arc<[u8]>,
+}
+
+/// Append to `out` the bytes of the lists at `range`, from the list blocks
+/// of `size` bytes holding them: `last` the block last read, `read` reads
+/// list block `i` and checks it.
+fn gather(
+    range: Range<u64>,
+    size: u64,
+    last: &mut LastBlock,
+    out: &mut Vec<u8>,
+    mut read: impl FnMut(u64) -> Result<Arc<[u8]>, Why>,
+) -> Result<(), Why> {
+    let mut at = range.start;
+    while at < range.end {
+        let i = at / size;
+        if last.number != Some(i) {
+            last.bytes = read(i)?;
+            last.number = Some(i);
+        }
+        let base = i * size;
+        let to = range.end.min(base + last.bytes.len() as u64);
+        if to <= at {
+            return Err(Why::Damaged);
+        }
+        out.extend_from_slice(&last.bytes[(at - base) as usize..(to - base) as usize]);
+        at = to;
+    }
+    Ok(())
+}
+
 /// A segment's posting lists, looked up trigram by trigram for one
 /// search: its file opened only where a block is not kept.
 pub(crate) struct Lists<'a> {
     seg: &'a Segment,
     summary: &'a Summary,
-    kept: &'a Kept,
+    recent: &'a Recent,
     file: Option<File>,
 }
 
 impl Lists<'_> {
     /// Block `block` of the segment: kept, or read, checked and kept.
     fn block(&mut self, block: Block) -> Result<Arc<[u8]>, Why> {
-        if let Some(bytes) = self.kept.get(self.seg.number, block) {
+        if let Some(bytes) = self.recent.get(self.seg.number, block) {
             return Ok(bytes);
         }
         let file = match &mut self.file {
@@ -652,7 +690,7 @@ impl Lists<'_> {
             Block::List(i) => self.seg.read_list_block(self.summary, file, i)?,
         }
         .into();
-        self.kept.put(self.seg.number, block, Arc::clone(&bytes));
+        self.recent.put(self.seg.number, block, Arc::clone(&bytes));
         Ok(bytes)
     }
 
@@ -702,37 +740,25 @@ impl Lists<'_> {
         };
         let size = u64::from(self.seg.blocks.list);
         let mut bytes = Vec::with_capacity(usize::try_from(range.end - range.start).unwrap_or(0));
-        let mut at = range.start;
-        while at < range.end {
-            let i = at / size;
-            let block = self.block(Block::List(i))?;
-            let base = i * size;
-            let to = range.end.min(base + block.len() as u64);
-            if to <= at {
-                return Err(Why::Damaged);
-            }
-            bytes.extend_from_slice(&block[(at - base) as usize..(to - base) as usize]);
-            at = to;
-        }
+        gather(range, size, &mut LastBlock::default(), &mut bytes, |i| {
+            self.block(Block::List(i))
+        })?;
         Ok(list_docs(&bytes).collect())
     }
 }
 
 /// A segment's posting lists one after the other, in their trigrams'
-/// order: a directory block and a list block held at a time.
+/// order: a directory block and a list block held at a time, and no file.
 pub(crate) struct Stream<'a> {
     seg: &'a Segment,
     summary: &'a Summary,
-    file: File,
     /// The directory block read.
     dir: Vec<u8>,
     /// The number of the next directory block to read.
     next_dir: usize,
     /// The next trigram of `dir`.
     at: usize,
-    /// The list block last read, and its number.
-    block: Vec<u8>,
-    block_at: Option<u64>,
+    last: LastBlock,
 }
 
 impl Stream<'_> {
@@ -743,9 +769,9 @@ impl Stream<'_> {
             if self.next_dir >= self.summary.firsts.len() {
                 return Ok(None);
             }
-            self.dir = self
-                .seg
-                .read_dir(self.summary, &mut self.file, self.next_dir)?;
+            self.dir =
+                self.seg
+                    .read_dir(self.summary, &mut self.seg.open_file()?, self.next_dir)?;
             self.next_dir += 1;
             self.at = 0;
         }
@@ -757,22 +783,13 @@ impl Stream<'_> {
         };
         self.at += 1;
         list.clear();
-        let size = u64::from(self.seg.blocks.list);
-        let mut at = u64::from(start);
-        while at < end {
-            let i = at / size;
-            if self.block_at != Some(i) {
-                self.block = self.seg.read_list_block(self.summary, &mut self.file, i)?;
-                self.block_at = Some(i);
-            }
-            let base = i * size;
-            let to = end.min(base + self.block.len() as u64);
-            if to <= at {
-                return Err(Why::Damaged);
-            }
-            list.extend_from_slice(&self.block[(at - base) as usize..(to - base) as usize]);
-            at = to;
-        }
+        let (seg, summary) = (self.seg, self.summary);
+        let size = u64::from(seg.blocks.list);
+        gather(u64::from(start)..end, size, &mut self.last, list, |i| {
+            Ok(seg
+                .read_list_block(summary, &mut seg.open_file()?, i)?
+                .into())
+        })?;
         Ok(Some(key))
     }
 }

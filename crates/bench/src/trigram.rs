@@ -879,7 +879,7 @@ fn first_search_phase(at: &Path, patterns: &[(String, Pattern)]) {
             "all_again_ms": ms(again_took), "all_again_candidates": again,
             "rss_before_kb": rss_before, "first_peak_kb": first_peak,
             "peak_kb": status_kb("VmHWM:"), "rss_after_kb": status_kb("VmRSS:"),
-            "kept_bytes": index.kept_bytes(),
+            "recent_bytes": index.recent_bytes(),
         }));
         drop(index);
     }

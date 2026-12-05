@@ -606,6 +606,10 @@ fn merges_keep_the_answers_in(blocks: Option<(u32, u32)>) {
     for i in 0..5 {
         index.remove(&file(i));
     }
+    // A whole segment's files: a merge does not read it.
+    for i in 30..40 {
+        index.remove(&file(i));
+    }
     index.rename(&file(20), Path::new("moved/f020.txt"));
     index.flush().unwrap();
     assert!(index.merge_due());
@@ -1079,14 +1083,14 @@ fn a_merge_fails_on_a_damaged_block() {
 fn blocks_read_are_kept_while_the_index_is_open() {
     let (dir, seg) = written();
     let index = Index::open(dir.path());
-    assert_eq!(index.kept_bytes(), 0);
+    assert_eq!(index.recent_bytes(), 0);
     let cancel = CancelToken::new();
     let alpha = Pattern::new("alpha", true);
     assert_eq!(
         names(&index.candidates(&alpha, &cancel)),
         HashSet::from([file(0)])
     );
-    assert!(index.kept_bytes() > 0);
+    assert!(index.recent_bytes() > 0);
     std::fs::remove_file(&seg).unwrap();
     assert_eq!(
         names(&index.candidates(&alpha, &cancel)),
@@ -1096,11 +1100,11 @@ fn blocks_read_are_kept_while_the_index_is_open() {
 
     let (_dir, mut index, _) = even_segments(MAX_SEGMENTS + 4);
     let before = answers(&index);
-    let kept = index.kept_bytes();
-    assert!(kept > 0 && kept <= crate::segment::KEPT_BYTES);
+    let kept = index.recent_bytes();
+    assert!(kept > 0 && kept <= crate::segment::RECENT_BYTES);
     assert_eq!(answers(&index), before);
-    assert_eq!(index.kept_bytes(), kept);
+    assert_eq!(index.recent_bytes(), kept);
     assert!(index.merge(&cancel).unwrap());
-    assert_eq!(index.kept_bytes(), 0);
+    assert_eq!(index.recent_bytes(), 0);
     assert_eq!(answers(&index), before);
 }

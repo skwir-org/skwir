@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use skwir_core::CancelToken;
 
 use crate::plan::{self, Pattern, Tq};
-use crate::segment::{self, Blocks, DocEntry, Kept, List, Listed, Lists, Segment, Version, Why};
+use crate::segment::{self, Blocks, DocEntry, List, Listed, Lists, Recent, Segment, Version, Why};
 
 /// A segment holds about this much text: it bounds what building one
 /// holds at once, and few segments keep the trigram tables each repeats
@@ -44,9 +44,10 @@ const PENDING_TRIGRAMS: usize = 8 << 20;
 /// Segments past which the smallest are merged.
 pub const MAX_SEGMENTS: usize = 16;
 /// The text one merge of the smallest segments holds at most. A merge
-/// holds its sources' posting lists and builds the new ones in memory,
-/// so this bounds what it holds, and how long the index's lock is held
-/// to hand it back. Measured on a home of 10.6 GB of text in 311
+/// reads its sources' posting lists a block of each at a time and builds
+/// the new ones in memory, so this bounds what it holds, and how long the
+/// index's lock is held to hand it back. Measured with layout 1 (which
+/// read the sources' lists whole) on a home of 10.6 GB of text in 311
 /// segments (2026-12-04): 21 merges in 25 s, 0.25 GB above the index
 /// open, the lock held 0.26 s at most; all of them in one merge, 22 s,
 /// 3.6 GB, the lock held 1.8 s. A root of more text than
@@ -298,8 +299,8 @@ pub struct Index {
     merge_bytes: u64,
     /// The sizes of the blocks its segments are written in.
     blocks: Blocks,
-    /// The blocks its searches read, kept while it is open.
-    kept: Kept,
+    /// The blocks its searches read lately, kept while it is open.
+    recent: Recent,
     /// The stamp of the list on disk as it last read or wrote it
     /// (`segment::list_stamp`): `None` where there was none.
     stamp: Option<[u8; 32]>,
@@ -334,7 +335,7 @@ impl Index {
             damaged: AtomicBool::new(false),
             merge_bytes: MERGE_BYTES,
             blocks: Blocks::default(),
-            kept: Kept::default(),
+            recent: Recent::default(),
             stamp: None,
             since_saved: Vec::new(),
         }
@@ -475,7 +476,7 @@ impl Index {
         self.dropped
             .extend(self.segments.values().map(|l| l.seg.file.clone()));
         self.segments.clear();
-        self.kept = Kept::default();
+        self.recent = Recent::default();
         self.pending = Pending::default();
         self.paths.clear();
         self.identities.clear();
@@ -883,8 +884,8 @@ impl Index {
     /// The bytes of the blocks its searches read that it keeps: for a
     /// measurement.
     #[doc(hidden)]
-    pub fn kept_bytes(&self) -> usize {
-        self.kept.bytes()
+    pub fn recent_bytes(&self) -> usize {
+        self.recent.bytes()
     }
 
     /// What it takes: its files on disk, and what the buffer will.
@@ -925,7 +926,7 @@ impl Index {
             }
             let docs = match live
                 .seg
-                .lists(&self.kept)
+                .lists(&self.recent)
                 .and_then(|mut lists| eval(&mut lists, tq))
             {
                 Ok(docs) => docs,
@@ -1125,7 +1126,7 @@ impl Index {
             let Some(old) = self.segments.remove(n) else {
                 continue;
             };
-            self.kept.forget(*n);
+            self.recent.forget(*n);
             self.dropped.push(old.seg.file.clone());
             for (d, &new) in map.iter().enumerate() {
                 let Some(fresh) = fresh.as_mut().filter(|_| new != u32::MAX) else {
@@ -1195,8 +1196,10 @@ impl Index {
 /// `cancel` is, a merge written then let go of.
 ///
 /// # Errors
-/// When a segment merged cannot be read (one damaged: the index is to be
-/// built again), or the list is not written.
+/// When a segment merged cannot be read (`InvalidData` where one is
+/// damaged: the index is to be built again; another kind where the
+/// system refused, the index kept as it is), or the merged segment or the
+/// list is not written.
 pub fn merge_apart<G>(lock: impl Fn() -> G, cancel: &CancelToken) -> io::Result<usize>
 where
     G: std::ops::DerefMut<Target = Index>,
@@ -1298,29 +1301,41 @@ impl Merge {
             }));
         }
         // Each source's lists one after the other, a block of each held at
-        // a time: the union of their trigrams in order, each trigram's
-        // documents from each source in turn, numbered anew.
+        // a time and no file: the union of their trigrams in order (the
+        // least of the heads first), each trigram's documents from each
+        // source in turn, numbered anew. A source none of whose documents
+        // lives is not read.
         let mut heads = Vec::with_capacity(self.sources.len());
         for (s, (_, map)) in self.sources.iter().zip(&sources) {
-            let mut stream = s.seg.stream().map_err(unread)?;
-            let mut list = Vec::new();
-            let key = stream.next(&mut list).map_err(unread)?;
+            if map.iter().all(|&new| new == u32::MAX) {
+                continue;
+            }
             heads.push(Head {
-                stream,
-                list,
-                key,
+                stream: s.seg.stream().map_err(unread)?,
+                list: Vec::new(),
                 map,
             });
         }
+        let mut next = std::collections::BinaryHeap::with_capacity(heads.len());
+        for (i, head) in heads.iter_mut().enumerate() {
+            if let Some(key) = head.stream.next(&mut head.list).map_err(unread)? {
+                next.push(std::cmp::Reverse((key, i)));
+            }
+        }
         let mut w = segment::ListWriter::default();
         let mut n = 0usize;
-        while let Some(key) = heads.iter().filter_map(|h| h.key).min() {
+        while let Some(&std::cmp::Reverse((key, _))) = next.peek() {
             if n.is_multiple_of(4096) && cancel.is_cancelled() {
                 return Ok(None);
             }
             n += 1;
             w.start(key);
-            for head in heads.iter_mut().filter(|h| h.key == Some(key)) {
+            // The sources holding it, in their order.
+            while let Some(&std::cmp::Reverse((k, i))) = next.peek()
+                && k == key
+            {
+                next.pop();
+                let head = &mut heads[i];
                 for d in segment::list_docs(&head.list) {
                     if let Some(&new) = head.map.get(d as usize)
                         && new != u32::MAX
@@ -1328,7 +1343,9 @@ impl Merge {
                         w.push(new);
                     }
                 }
-                head.key = head.stream.next(&mut head.list).map_err(unread)?;
+                if let Some(key) = head.stream.next(&mut head.list).map_err(unread)? {
+                    next.push(std::cmp::Reverse((key, i)));
+                }
             }
             w.end();
         }
@@ -1347,11 +1364,11 @@ impl Merge {
 }
 
 /// A source of a merge as it is read: its lists one after the other, the
-/// list of its trigram now, and its documents' numbers in the merge.
+/// list of its least trigram not merged yet, and its documents' numbers
+/// in the merge.
 struct Head<'a> {
     stream: segment::Stream<'a>,
     list: Vec<u8>,
-    key: Option<u32>,
     map: &'a [u32],
 }
 

@@ -432,13 +432,22 @@ impl Indexes {
         }
         self.record(root);
         let cancel = self.lifetime.lock().clone();
-        if let Err(error) = crate::merge_apart(|| index.write(), &cancel) {
-            tracing::debug!(%error, "an index of contents not merged: to be built again");
-            let mut index = index.write();
-            self.mark(root, false);
-            index.clear();
-            if let Err(error) = index.flush() {
-                tracing::debug!(%error, "an index of contents not emptied");
+        match crate::merge_apart(|| index.write(), &cancel) {
+            Ok(_) => {}
+            // A segment found damaged: built again.
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                tracing::debug!(%error, "an index of contents not merged: to be built again");
+                let mut index = index.write();
+                self.mark(root, false);
+                index.clear();
+                if let Err(error) = index.flush() {
+                    tracing::debug!(%error, "an index of contents not emptied");
+                }
+            }
+            // The system refused (no room, too many files open, a
+            // permission): what it holds stands, merged at the next run.
+            Err(error) => {
+                tracing::debug!(%error, "an index of contents not merged: merged at the next run");
             }
         }
     }
@@ -990,6 +999,44 @@ mod tests {
             .count();
         assert_eq!(segs, 0);
         assert!(Index::open(&folder).is_empty());
+    }
+
+    /// A merge the system refuses (here a segment it may not read) keeps
+    /// the index as it is, marked: merged at the next run, never read again
+    /// whole. Not where permissions are not asked (root).
+    #[cfg(unix)]
+    #[test]
+    fn a_merge_refused_keeps_the_index() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, indexes, root) = indexes();
+        let index = indexes.of(&root).unwrap();
+        fill(&index, 0, MAX_SEGMENTS_PAST);
+        let folder = indexes.folder_of(&root).unwrap();
+        let seg = std::fs::read_dir(&folder)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "seg"))
+            .unwrap();
+        let mode = |mode| std::fs::set_permissions(&seg, std::fs::Permissions::from_mode(mode));
+        // Once the index is open: one opened from a segment it may not
+        // read opens empty, to be built again.
+        mode(0o000).unwrap();
+        if std::fs::read(&seg).is_ok() {
+            mode(0o644).unwrap();
+            return;
+        }
+        indexes.ended(&root);
+        mode(0o644).unwrap();
+        assert!(indexes.holds(&root));
+        assert_eq!(index.read().len(), MAX_SEGMENTS_PAST * 10);
+        assert_eq!(index.read().segments(), MAX_SEGMENTS_PAST);
+        assert!(index.read().merge_due());
+        // The next run's end merges it.
+        indexes.ended(&root);
+        assert!(indexes.holds(&root));
+        assert_eq!(index.read().segments(), 1);
+        assert_eq!(index.read().len(), MAX_SEGMENTS_PAST * 10);
     }
 
     /// Turned off, the plugin lets go of a merge under way: the index
