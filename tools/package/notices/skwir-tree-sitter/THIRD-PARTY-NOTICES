@@ -7,7 +7,7 @@ each under the licence it is listed with, whose text follows.
 ------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 
-Used by: blake3 1.8.9, constant_time_eq 0.6.2, cranelift-assembler-x64 0.135.10, cranelift-bitset 0.135.10, pulley-interpreter 48.0.10, pulley-macros 48.0.10, wasmtime-c-api-impl 48.0.10, wasmtime-internal-c-api-macros 48.0.10, wasmtime-internal-component-util 48.0.10, wasmtime-internal-core 48.0.10, wasmtime-internal-jit-icache-coherence 48.0.10, wasmtime-internal-versioned-export-macros 48.0.10
+Used by: blake3 1.8.9, constant_time_eq 0.6.2, cranelift-assembler-x64 0.135.11, cranelift-bitset 0.135.11, pulley-interpreter 48.0.11, pulley-macros 48.0.11, wasmtime-c-api-impl 48.0.11, wasmtime-internal-c-api-macros 48.0.11, wasmtime-internal-component-util 48.0.11, wasmtime-internal-core 48.0.11, wasmtime-internal-jit-icache-coherence 48.0.11, wasmtime-internal-versioned-export-macros 48.0.11
 
 Apache License
 Version 2.0, January 2004
@@ -293,7 +293,7 @@ Apache License
 ------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
 
-Used by: cranelift-bforest 0.135.10, cranelift-codegen 0.135.10, cranelift-codegen-shared 0.135.10, cranelift-control 0.135.10, cranelift-entity 0.135.10, cranelift-frontend 0.135.10, cranelift-native 0.135.10, regalloc2 0.15.4, target-lexicon 0.13.6, wasmtime 48.0.10, wasmtime-environ 48.0.10, wasmtime-internal-cache 48.0.10, wasmtime-internal-cranelift 48.0.10, wasmtime-internal-unwinder 48.0.10
+Used by: cranelift-bforest 0.135.11, cranelift-codegen 0.135.11, cranelift-codegen-shared 0.135.11, cranelift-control 0.135.11, cranelift-entity 0.135.11, cranelift-frontend 0.135.11, cranelift-native 0.135.11, regalloc2 0.15.4, target-lexicon 0.13.6, wasmtime 48.0.11, wasmtime-environ 48.0.11, wasmtime-internal-cache 48.0.11, wasmtime-internal-cranelift 48.0.11, wasmtime-internal-unwinder 48.0.11
 
 Apache License
                            Version 2.0, January 2004
@@ -726,7 +726,7 @@ THE SOFTWARE.
 ------------------------------------------------------------------------
 MIT License (MIT)
 
-Used by: allocator-api2 0.2.22, anyhow 1.0.105, async-trait 0.1.92, displaydoc 0.2.7, dyn-clone 1.0.20, fastrand 2.5.0, itoa 1.0.19, leb128fmt 0.1.0, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.3, rustix 1.1.6, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.30.0, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, wasm-encoder 0.254.2, wasmparser 0.254.2, wasmprinter 0.254.2, zmij 1.0.23
+Used by: allocator-api2 0.2.22, anyhow 1.0.105, async-trait 0.1.92, displaydoc 0.2.7, dyn-clone 1.0.20, fastrand 2.5.0, itoa 1.0.19, leb128fmt 0.1.0, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.4, rustix 1.1.6, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.30.0, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, wasm-encoder 0.254.2, wasmparser 0.254.2, wasmprinter 0.254.2, zmij 1.0.23
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
