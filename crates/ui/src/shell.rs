@@ -866,7 +866,11 @@ impl Shell {
             first_frame,
             placed,
         } = start;
-        let theme = Theme::resolve(&app, window.appearance(), cx.text_system());
+        let theme = Theme::resolve(
+            &app,
+            crate::desktop_style::appearance(window.appearance()),
+            cx.text_system(),
+        );
         tracing::info!(
             ui = %theme.font,
             reading = %theme.reading_font,
@@ -5152,7 +5156,11 @@ impl Shell {
         // no second pass (`theme_inputs_of`).
         let current = self.theme_revision == theme_inputs_of(&self.app);
         let was = (cx.global::<Theme>().families(), cx.global::<Theme>().sizes);
-        let theme = Theme::resolve(&self.app, window.appearance(), cx.text_system());
+        let theme = Theme::resolve(
+            &self.app,
+            crate::desktop_style::appearance(window.appearance()),
+            cx.text_system(),
+        );
         let now = (theme.families(), theme.sizes);
         // Icons in KDE's color scheme drawn in other colors go once no
         // palette is shown before it is taken.
@@ -6719,7 +6727,7 @@ fn theme_inputs_of(app: &App) -> u64 {
 fn show_resolved(app: &Arc<App>, cx: &gpui::App) -> u64 {
     let theme = cx.global::<Theme>();
     let hundreds = crate::sizes::Part::ALL.map(|part| theme.sizes.hundred(part));
-    let appearance = cx.window_appearance();
+    let appearance = crate::desktop_style::appearance(cx.window_appearance());
     let shown = crate::settings::Shown {
         automatic: crate::fonts::automatic(app, cx.text_system()),
         hundreds,

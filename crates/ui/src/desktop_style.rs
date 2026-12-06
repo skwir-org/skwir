@@ -36,14 +36,7 @@ pub fn start(app: &Arc<App>) {
     if !COLORS && !FONTS {
         return;
     }
-    if let Some(kept) = app
-        .cache
-        .namespace("ui")
-        .get(KEPT)
-        .and_then(|bytes| serde_json::from_slice::<DesktopStyle>(&bytes).ok())
-    {
-        set(kept);
-    }
+    take_kept(app);
     // Not followed (macOS), read as it is read again: in turn.
     if !skwir_platform::desktop_style::FOLLOWED {
         read_again(app);
@@ -58,6 +51,20 @@ pub fn start(app: &Arc<App>) {
         },
         app.lifetime().child(),
     );
+}
+
+/// What the desktop said when skwir last ran, from the cache: what the
+/// first frame wears, its look included (`appearance`), until it says it
+/// again.
+fn take_kept(app: &App) {
+    if let Some(kept) = app
+        .cache
+        .namespace("ui")
+        .get(KEPT)
+        .and_then(|bytes| serde_json::from_slice::<DesktopStyle>(&bytes).ok())
+    {
+        set(kept);
+    }
 }
 
 /// The readings asked (`read_again`), and the last one worn: one asked
@@ -431,6 +438,21 @@ pub fn keep_own_colors(settings: &Settings) {
     settings.rename(DESKTOP_COLORS_KEY, COLORS_FROM_KEY);
 }
 
+/// The look the system prefers, as the theme's Automatic follows it: what
+/// the desktop said, kept from the last run until it says it again (the
+/// portal's `color-scheme`, `DesktopStyle::dark`), else the window's
+/// `appearance` as gpui reads it. On Linux gpui says Light until its own
+/// reading of the portal answers, after the first frame: the look kept is
+/// what lets the first frame be dark (ADR-071, 8, amended 2026-12-06).
+/// Whatever Colors from says: the look is not the desktop's colors.
+pub fn appearance(window: gpui::WindowAppearance) -> gpui::WindowAppearance {
+    match said().and_then(|said| said.dark) {
+        Some(true) => gpui::WindowAppearance::Dark,
+        Some(false) => gpui::WindowAppearance::Light,
+        None => window,
+    }
+}
+
 /// Where the colors were read while Colors from is Automatic (`Plasma`,
 /// `GTK`): what its Automatic comes to (`settings::show_resolved`).
 pub fn colors_source() -> Option<Read> {
@@ -634,6 +656,36 @@ mod tests {
         assert!(Theme::look(None, &both, Dark));
         assert!(!Theme::look(None, &both, Light));
         assert_eq!(Theme::of(true, both).bg, hsla(night.bg));
+    }
+
+    #[test]
+    fn the_look_the_desktop_said_last_is_the_first_frame_s() {
+        use gpui::WindowAppearance::{Dark, Light};
+        let (_tmp, app) = app();
+        // Nothing said yet: the window's appearance, as gpui reads it.
+        assert_eq!(appearance(Light), Light);
+        // Said dark when skwir last ran: dark from the first frame, though
+        // gpui says Light until its own reading of the portal answers.
+        let bytes = serde_json::to_vec(&DesktopStyle {
+            dark: Some(true),
+            ..DesktopStyle::default()
+        })
+        .unwrap();
+        app.cache.namespace("ui").put(KEPT, &bytes).unwrap();
+        take_kept(&app);
+        assert_eq!(appearance(Light), Dark);
+        assert!(Theme::look(None, &colors(&app.settings), appearance(Light)));
+        // Whatever Colors from says: the look is not the desktop's colors.
+        app.settings.set(COLORS_FROM_KEY, OWN.into());
+        assert!(Theme::look(None, &colors(&app.settings), appearance(Light)));
+        // Then light said; no preference leaves it to the window.
+        set(DesktopStyle {
+            dark: Some(false),
+            ..DesktopStyle::default()
+        });
+        assert_eq!(appearance(Dark), Light);
+        set(DesktopStyle::default());
+        assert_eq!(appearance(Dark), Dark);
     }
 
     #[test]

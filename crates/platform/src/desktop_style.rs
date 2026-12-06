@@ -128,6 +128,15 @@ pub struct DesktopStyle {
     /// them its way (`skwir_core::locale::set_hours`).
     #[serde(default)]
     pub hours: Option<skwir_core::locale::Hours>,
+    /// The look the desktop prefers, where it says one: the portal's
+    /// `color-scheme` (1 dark, 2 light; 0, no preference, says none). It is
+    /// the window system's own answer, which gpui learns on Linux only
+    /// after a window's first frame: kept with the rest, it lets the next
+    /// start draw its first frame in the look the desktop prefers (ADR-071,
+    /// 8, amended 2026-12-06, issue #35). `None` on macOS and Windows,
+    /// whose look gpui reads as the window opens.
+    #[serde(default)]
+    pub dark: Option<bool>,
 }
 
 /// The hours a time format of Windows writes (`HH:mm`, `h:mm tt`): its
@@ -577,6 +586,8 @@ mod imp {
     const PATH: &str = "/org/freedesktop/portal/desktop";
     const SETTINGS: &str = "org.freedesktop.portal.Settings";
     const APPEARANCE: &str = "org.freedesktop.appearance";
+    /// The look the desktop prefers, of `APPEARANCE` (`DesktopStyle::dark`).
+    const COLOR_SCHEME: &str = "color-scheme";
     const INTERFACE: &str = "org.gnome.desktop.interface";
     /// How long Plasma's writes of `kdeglobals` are let settle before it
     /// is read again: choosing a scheme writes it more than once.
@@ -1061,6 +1072,19 @@ mod imp {
             gtk_colors: gtk_colors.apart(),
             qt_colors: qt_colors.apart(),
             hours,
+            dark: appearance(COLOR_SCHEME)
+                .and_then(|value| u32::try_from(value).ok())
+                .and_then(prefers_dark),
+        }
+    }
+
+    /// The portal's `color-scheme`: 1 prefers dark, 2 light; 0 (no
+    /// preference) and what it does not define say nothing.
+    fn prefers_dark(scheme: u32) -> Option<bool> {
+        match scheme {
+            1 => Some(true),
+            2 => Some(false),
+            _ => None,
         }
     }
 
@@ -1385,7 +1409,7 @@ mod imp {
                 return;
             };
             let read = match key.as_str() {
-                "accent-color" | "contrast" => namespace == APPEARANCE,
+                "accent-color" | "contrast" | COLOR_SCHEME => namespace == APPEARANCE,
                 key if FONT_KEYS.contains(&key) || INTERFACE_KEYS.contains(&key) => {
                     namespace.ends_with(".interface")
                 }
@@ -2420,6 +2444,7 @@ mod tests {
                     qt_colors: None,
                     text_scaling: None,
                     hours: None,
+                    dark: None,
                 }
             );
             // The desktop's own settings name a font before the portal.
@@ -2918,12 +2943,14 @@ general=@Variant(\0\0\0@\0\0\0\x12\0N\0o\0t\0o\0 \0S\0\x61\0n\0s@$\0\0\0\0\0\0\x
                 &Value::from((0.2_f64, 0.4, 0.6)),
             );
             set(&values, APPEARANCE, "contrast", &Value::from(1_u32));
+            set(&values, APPEARANCE, "color-scheme", &Value::from(2_u32));
             let (bus, _server) = serve(OldPortal {
                 values: Arc::clone(&values),
             });
             let style = imp::read_from(Some(&bus), &*Fixed::fonts(nothing_named));
             assert_eq!(style.accent, Some([0.2, 0.4, 0.6]));
             assert!(style.more_contrast);
+            assert_eq!(style.dark, Some(false), "light preferred");
         }
 
         #[test]
@@ -2973,7 +3000,7 @@ general=@Variant(\0\0\0@\0\0\0\x12\0N\0o\0t\0o\0 \0S\0\x61\0n\0s@$\0\0\0\0\0\0\x
 
             // A setting it does not read, and one that says what it said:
             // nothing. Then the accent and the contrast change.
-            say(&server, APPEARANCE, "color-scheme", Value::from(1_u32));
+            say(&server, APPEARANCE, "reduced-motion", Value::from(1_u32));
             say(
                 &server,
                 APPEARANCE,
@@ -2993,6 +3020,15 @@ general=@Variant(\0\0\0@\0\0\0\x12\0N\0o\0t\0o\0 \0S\0\x61\0n\0s@$\0\0\0\0\0\0\x
             assert_eq!(changed.accent, Some([0.9, 0.5, 0.1]));
             assert!(changed.more_contrast);
             assert!(got.recv_timeout(Duration::from_millis(300)).is_err());
+
+            // The look the desktop prefers, kept for the next start's first
+            // frame (issue #35): dark, then no preference, which says none.
+            set(&values, APPEARANCE, "color-scheme", &Value::from(1_u32));
+            say(&server, APPEARANCE, "color-scheme", Value::from(1_u32));
+            assert_eq!(next().dark, Some(true));
+            set(&values, APPEARANCE, "color-scheme", &Value::from(0_u32));
+            say(&server, APPEARANCE, "color-scheme", Value::from(0_u32));
+            assert_eq!(next().dark, None);
 
             // A font the desktop names for code, followed as the rest is.
             set(

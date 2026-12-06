@@ -19,7 +19,8 @@ asked); 2026-11-07 (the user's own GTK sheet over the theme, the Qt
 platform themes after qt6ct, Omarchy's theme: the desktop shells of
 Hyprland and its kind); 2026-11-08 (a GTK sheet's own sidebar color the
 frame the cards lie on, ADR-123; the files followed before they are
-read).
+read); 2026-12-06 (the look the desktop prefers kept with the rest,
+issue #35).
 
 ## Context
 
@@ -176,7 +177,9 @@ read).
    the cache (`skwir_core::cache`), from which the next start draws its
    first frame. An answer that differs from what is drawn replaces it
    and wakes the window. With the cache deleted, the first frames are
-   Skwir's own until the answer arrives. The fonts are tokens of the
+   Skwir's own until the answer arrives. The look the desktop prefers
+   (the portal's `color-scheme`) is among the answers kept (amended
+   2026-12-06): Automatic follows it, else the window's appearance. The fonts are tokens of the
    theme (ADR-073): what was read last, resolved against the text
    system with the rest of the look, Skwir's candidates taking over when
    it does not load (`AGENTS.md`: always an explicit family), and
@@ -698,3 +701,22 @@ read).
     `qt5ct` named and nothing of qt5ct's written, nothing read and
     nothing told. Not checked: a real Mandara session, a Qt application
     beside Skwir with plasma-integration installed.
+- 2026-12-06, **the look kept for the first frame** (issue #35). On a
+  desktop whose dark look is the portal's `color-scheme` alone (no
+  scheme of one look read: GNOME's Adwaita, a portal of its own), every
+  start drew a light first frame, then dark about a third of a second
+  later: gpui's Linux platform starts each window Light and reads the
+  portal on a task of its own, whose answer comes after the first frame,
+  and point 8's cache kept the colors and fonts but not the look. The
+  portal's `color-scheme` is read now with the accent and the contrast
+  (`DesktopStyle::dark`: 1 dark, 2 light, 0 none), followed by the same
+  `SettingChanged`, and kept in the cache; the theme's Automatic takes
+  it before the window's appearance (`desktop_style::appearance`),
+  whatever Colors from says, as the look is not the desktop's colors.
+  macOS and Windows say none: gpui reads theirs as the window opens. The
+  first start after the cache is deleted, or after this change, still
+  draws its first frame light; holding the first frame for the portal's
+  answer was not chosen (principle 1, and point 8 as written). Checked:
+  the portal's tests (read, followed, no preference saying none), and
+  the kept look worn by the first frame
+  (`the_look_the_desktop_said_last_is_the_first_frame_s`).
