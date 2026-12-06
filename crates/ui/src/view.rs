@@ -227,6 +227,13 @@ pub trait PaneView {
     /// F5 (`refresh`), besides listing the location again: a lens gathers
     /// its own data again (Usage measures).
     fn refresh(&mut self, _shell: &mut Shell, _cx: &mut Context<Shell>) {}
+    /// The size its rows' icons are looked up at (`Icons::for_entry`) and
+    /// the side they are drawn at: what the window waits for in the first
+    /// rows of a folder gone to before it draws it (`Shell::settle`,
+    /// ADR-163). None where it draws no entry's icon.
+    fn icon_sizes(&self, _shell: &Shell) -> Option<(u16, f32)> {
+        None
+    }
     /// Whether it draws its own empty, failed and gathering states, so the
     /// pane's placeholder (`placeholder.rs`) stays out of its way.
     fn draws_empty(&self) -> bool {

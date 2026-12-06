@@ -253,16 +253,11 @@ impl Shell {
                 .all(|id| all.contains(id) && pool.contains_key(id));
         if hold {
             self.presented = Some(on_screen.iter().filter_map(|id| pool.remove(id)).collect());
-            // The wait counts from the last tab asked for, and ends by the
-            // deadline whatever happens.
+            // In the window's hold, which ends by its deadline whatever
+            // happens: the tab shown drawn with the rest of what changes
+            // (`Shell::settle`, ADR-163).
             self.held_since = Some(std::time::Instant::now());
-            self.hold_timer = Some(cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(HOLD).await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.sync(window, cx);
-                    cx.notify();
-                });
-            }));
+            self.hold_until(window, cx);
         }
         for (id, mut ui) in pool {
             if all.contains(&id) {
@@ -336,7 +331,6 @@ impl Shell {
                 "tab drawn"
             );
         }
-        self.hold_timer = None;
         let had_focus = left
             .iter()
             .flatten()

@@ -1193,15 +1193,34 @@ is still to come are in `docs/preview-frame.md`.
   quicker one shows nothing in between. Each request (generation) has
   its own grace. Nothing draws from the phase directly.
 - **A switch to another file shows nothing in between** (the user's
-  choice, 2026-12-06). What the file left shows (its header, its bars,
-  its content, its reader, player, inspection and members) is set aside
-  whole (`preview::Showing`), the state left as `cancel_preview` leaves
-  it for the next file to be asked for as ever, and drawn until the next
-  file's preview is whole (`Shell::next_whole`: its content, its type
-  read, its icon's pixels read, asked for out of sight) or `tabs::HOLD`
-  (150 ms, a folder's) has passed; then all of it changes in one frame.
-  Past the hold, the usual wait, whose signal comes later
-  (`BUSY_AFTER`).
+  choice, 2026-12-06; ADR-163). What the file left shows (its header, its
+  bars, its content, its reader, player, inspection and members) is set
+  aside whole (`preview::Showing`), the state left as `cancel_preview`
+  leaves it for the next file to be asked for as ever, and drawn until
+  the window changes as one (`Shell::settle`): the next file's preview
+  whole (`Shell::next_whole`: its content, its type read, its icon's
+  pixels read, asked for out of sight; `Pending::whole`) and the rest of
+  the window ready (a folder gone to filled, a tab shown placed), or the
+  window's hold due (`tabs::HOLD` from the action); then all of it
+  changes in one frame, the pane's with it. Past the hold, the next
+  file's wait is said at once ("Loading…", or the desktop's thumbnail
+  standing for it: `finish_switch`): an empty body is never drawn
+  between two files.
+  - **What the preview is to show is an entry, nothing, or not known
+    yet** (`preview::Target`). Not known yet: a link's or a plan's file
+    about to be selected (`Shell::selects_soon`), the cursor's entry not
+    listed while the listing fills, nothing selected while the folder
+    fills (Back's, Up's cursor put back once listed), the folder gone to
+    not read yet (`Shell::here`). It keeps what is drawn untouched, for
+    the window's hold once per listing (`Unsure`); past it, the folder as
+    it fills, else nothing. Only nothing (a search with nothing selected,
+    a volume let go of, the panel closed) lets go at once
+    (`show_nothing`). Never compute "nothing" for a pane on its way.
+  - **The same file is the same preview, however it is reached.** A
+    folder selected in its parent and the folder entered have one key and
+    one version (no size, no grammars for a folder); its name is said as
+    reached (`Info::here`). An entry not stat-ed yet says nothing of its
+    version (unknown, not changed: `Metadata::is_hydrated`).
   - What follows the selection follows the next file: each sync runs on
     its state (its type, its ways, its icon, its members), the file left
     drawn between syncs alone (`Shell::sync_preview`, `after_sync`).

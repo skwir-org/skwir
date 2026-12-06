@@ -103,6 +103,28 @@ a11y-check *args:
         --atspi "$atspi" --dbus "$(nixpkgs dbus.out)" \
         --xdotool "$(nixpkgs xdotool)/bin/xdotool" {{args}}
 
+# What each frame of the real window draws, step by step
+# (tools/test/frames.py): a window changes in one frame, never through a
+# state between two (no empty preview, no other file, pane and preview
+# together, nothing read again, no row without its icon), and the look a
+# desktop prefers drawn from the first frame; a display, a session bus and
+# a settings portal of its own. `--only <words>` runs some, `--report` fails none.
+frames-check *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    nixpkgs() { nix build --no-link --print-out-paths --inputs-from 'git+file://{{justfile_directory()}}' "nixpkgs#$1"; }
+    case " {{args}} " in *" --skwir "*) ;; *) cargo build --release -p skwir ;; esac
+    python=$(python3 -c 'import sys; print(f"python{sys.version_info[0]}.{sys.version_info[1]}")')
+    export PYTHONPATH="$(nixpkgs python3Packages.pygobject3)/lib/$python/site-packages"
+    export GI_TYPELIB_PATH="$(nixpkgs glib.out)/lib/girepository-1.0:$(nixpkgs gobject-introspection.out)/lib/girepository-1.0"
+    types=$(sh tools/test/types.sh "$HOME/.cache/skwir-tests/xdg")
+    [ -z "$types" ] || export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$types"
+    tools/test/frames.py \
+        --xvfb "$(nixpkgs xorg.xorgserver)/bin/Xvfb" \
+        --icd "$(nixpkgs mesa)/share/vulkan/icd.d/lvp_icd.x86_64.json" \
+        --dbus "$(nixpkgs dbus.out)" \
+        --xdotool "$(nixpkgs xdotool)/bin/xdotool" {{args}}
+
 # skwird's plugin against a real engine (ADR-150, 11): its tests, each
 # starting an engine on a fixture of its own (crates/skwir/tests/skwird_engine.rs),
 # then a search in the release window heard over AT-SPI

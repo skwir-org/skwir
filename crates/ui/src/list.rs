@@ -398,10 +398,13 @@ pub struct ListState {
     /// When the timer set to draw what arrives again fires (`arrival_timer`).
     arriving_timer: Option<Instant>,
     /// Since when the files of the folder left are drawn while the one
-    /// gone to is filled elsewhere (ADR-120, amended: `holds_left`), and
-    /// whether a command ended that.
+    /// gone to gets ready (ADR-120, amended; ADR-163: `holds_left`), and
+    /// whether the window ended that (`Shell::settle`) or a command did.
     held_since: Option<std::time::Instant>,
     hold_ended: bool,
+    /// Whether the listing gone to is filled, while the folder left is drawn:
+    /// ready for the window to change (`Shell::settle`).
+    next_filled: bool,
     sorted_at: Option<(u64, u64, SortSpec, (u64, u64))>,
     /// Where each of `sorted` is, made the first time it is asked for after
     /// the order changed (`index_of`): a card or a cursor found its place by
@@ -488,6 +491,7 @@ impl Default for ListState {
             arriving_timer: None,
             held_since: None,
             hold_ended: false,
+            next_filled: false,
             sorted_at: None,
             positions: std::cell::OnceCell::new(),
             pending_hydrate: HashMap::new(),
@@ -588,21 +592,27 @@ impl ListState {
         self.sorted_at.map(|(v, _, _, _)| v)
     }
 
-    /// Whether the files of the folder left stay drawn (ADR-120, amended):
-    /// `listing`, the one gone to, is filled elsewhere and holds nothing
-    /// yet, and it was gone to less than `tabs::HOLD` ago, as a tab left
-    /// stays drawn while the one shown gets ready, no command having ended
-    /// that. Then the window goes from one folder to the next with no
-    /// empty frame between, the address and the trail having changed at
-    /// once; past it, the folder gone to is shown empty, "Loading…" said
-    /// in time. Starts the wait.
+    /// Whether the files of the folder left stay drawn (ADR-120, amended;
+    /// ADR-163): there are some, and the window has not changed yet
+    /// (`Shell::settle`: once `listing`, the one gone to, is filled and
+    /// every other part of the window is ready, the preview with it, or the
+    /// window's hold is due), no command having ended that. Then the window
+    /// goes from one folder to the next in one frame, its preview with it,
+    /// the address and the trail having changed at once; past the hold, the
+    /// folder gone to is shown as it stands, "Loading…" said in time.
     fn holds_left(&mut self, listing: &skwir_core::location::Listing) -> bool {
-        if !listing.is_held() || self.listing.is_none() || self.sorted.is_empty() || self.hold_ended
-        {
+        if self.listing.is_none() || self.sorted.is_empty() || self.hold_ended {
             return false;
         }
-        let since = *self.held_since.get_or_insert_with(std::time::Instant::now);
-        since.elapsed() < crate::tabs::HOLD
+        self.held_since.get_or_insert_with(std::time::Instant::now);
+        self.next_filled = !listing.is_held();
+        true
+    }
+
+    /// Whether the listing gone to is filled while the folder left is drawn
+    /// (`holds_left`).
+    pub fn next_filled(&self) -> bool {
+        self.next_filled
     }
 
     /// Whether it draws the files of the folder left (`holds_left`).
@@ -635,6 +645,7 @@ impl ListState {
         self.arriving_landed.clear();
         self.held_since = None;
         self.hold_ended = false;
+        self.next_filled = false;
         self.sorted_at = None;
         self.positions = std::cell::OnceCell::new();
         self.pending_hydrate.clear();

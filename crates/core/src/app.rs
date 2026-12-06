@@ -2337,6 +2337,14 @@ impl App {
         Ok(())
     }
 
+    /// The window draws the folder `pane` went to (ADR-163): the files of
+    /// the folder left, drawn until then (`Pane::drawn_entry`), go.
+    pub fn let_left_go(&self, pane: PaneId) {
+        if let Some(p) = self.workspace.write().pane_mut(pane) {
+            p.let_left_go();
+        }
+    }
+
     /// Keep `wanted` open beside what `pane` shows, listed and current, and
     /// nothing else: what the pane's view shows aside (the columns of the
     /// folders above). The location just left stays if wanted. Opening only

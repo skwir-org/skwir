@@ -51,6 +51,14 @@ pub fn nothing_selected() -> Words {
 
 /// UI state of one pane: focus, address bar, cached order, views.
 pub struct PaneUi {
+    /// A file revealed while the files of the folder left were drawn
+    /// (`take_reveal`): brought into view once its folder's show.
+    pub(crate) scroll_once_shown: bool,
+    /// The icons of the first rows of the folder gone to whose pixels are
+    /// not read yet, at the side drawn, while the files of the folder left
+    /// are: drawn out of sight so they are read, the window woken once they
+    /// are (`Shell::next_icons_ready`).
+    pub(crate) next_icons: Vec<(crate::icons::Pic, f32)>,
     pub id: PaneId,
     pub focus: FocusHandle,
     pub address: Entity<TextInput>,
@@ -506,13 +514,16 @@ pub struct Shell {
     /// ready (`Shell::present`), and which tab they are.
     pub(crate) presented: Option<Vec<PaneUi>>,
     pub(crate) presented_tab: Option<skwir_core::workspace::TabId>,
-    /// When the tab shown started waiting to be drawn, and the wake at its
-    /// deadline.
+    /// When the tab shown started waiting to be drawn, and whether it is
+    /// ready (placed: `place_pane`), as the last sync found it.
     pub(crate) held_since: Option<Instant>,
-    pub(crate) hold_timer: Option<gpui::Task<()>>,
-    /// Syncs once `tabs::HOLD` has passed while a pane draws the files of
-    /// the folder it left (`ListState::holds_left`).
-    files_hold: Option<gpui::Task<()>>,
+    pub(crate) tab_ready: bool,
+    /// The hold the window is in while what one action changes gets ready:
+    /// the tab shown, a pane's files, the preview, which change together
+    /// (`Shell::settle`, ADR-163), and whether the last one ended past its
+    /// time, each part drawn as it stood (until the next one begins).
+    pub(crate) hold: Option<crate::hold::WindowHold>,
+    pub(crate) settled_due: bool,
     pub key_hints: keymap::Hints,
     /// What `key_hints` and GPUI's bindings were built from.
     pub(crate) keys: Installed,
@@ -1015,8 +1026,9 @@ impl Shell {
             presented: None,
             presented_tab: None,
             held_since: None,
-            hold_timer: None,
-            files_hold: None,
+            tab_ready: false,
+            hold: None,
+            settled_due: false,
             key_hints: keymap::Hints::new(keymap.hints),
             keys: Installed {
                 stamp: keymap.stamp,
@@ -1493,6 +1505,8 @@ impl Shell {
             &self.app.registry.views.all(),
         );
         PaneUi {
+            scroll_once_shown: false,
+            next_icons: Vec::new(),
             id,
             focus: cx.focus_handle(),
             address,
@@ -2162,6 +2176,15 @@ impl Shell {
     /// Select what `reveal_path` or a plan's end is waiting for, as the
     /// listing has it: those listed so far, then all once all are, unless
     /// something else was selected in between.
+    /// Whether a file is about to be selected in `pane`: a link's, a plan's
+    /// (`reveal`), waiting for its folder to be listed. What `pane` shows
+    /// until then is not what it is going to show (`preview::Target`).
+    pub(crate) fn selects_soon(&self, pane: PaneId) -> bool {
+        self.reveal
+            .as_ref()
+            .is_some_and(|reveal| reveal.pane == pane && reveal.how == Revealing::Select)
+    }
+
     fn take_reveal(&mut self, cx: &mut Context<Self>) {
         let Some(pane) = self.reveal.as_ref().map(|reveal| reveal.pane) else {
             return;
@@ -2284,8 +2307,12 @@ impl Shell {
                 reveal.answer = joined.or(reveal.answer);
             }
         }
+        // Brought into view: now, or once the files of the folder left, drawn
+        // until the window changes as one (ADR-163), give way to its own.
         self.with_pane(pane, |shell| {
-            if let Some(index) = shell.cursor_index() {
+            if shell.ui().list.holding() {
+                shell.ui_mut().scroll_once_shown = true;
+            } else if let Some(index) = shell.cursor_index() {
                 shell.with_view(|view, _| view.scroll_to(index));
             }
         });
@@ -5561,48 +5588,11 @@ impl Shell {
             if let Some(wanted) = wanted {
                 app.keep_locations(id, &wanted);
             }
-            let (location, resorted, replaced, due) = {
-                let ws = app.workspace.read();
-                let Some(pane) = ws.pane(id) else { continue };
-                let location = pane.location().map(ToString::to_string).unwrap_or_default();
-                let list = &mut self.ui_mut().list;
-                let before = list.listing();
-                let resorted = list.sync(pane);
-                // What plans bring into its folder, among its rows (ADR-135).
-                let now = std::time::Instant::now();
-                let (_, due) = list.sync_arriving(pane, &app.executor, now);
-                let due = list.arrival_timer(due, now);
-                (location, resorted, list.listing() != before, due)
+            let Some((location, resorted, placed)) = self.sync_list(id, window, cx) else {
+                continue;
             };
-            // What arrives once it lasted, shown then, and what landed let
-            // go of: one timer for the pane, waking its window alone.
-            if let Some(due) = due {
-                crate::work::wake_at(due, app.pane_waker(id), cx);
-            }
             resorted_any |= resorted;
-            // The files of the folder left drawn while the one gone to is
-            // filled: shown as it is once the wait is over, whatever wakes.
-            if self.ui().list.holding() && self.files_hold.is_none() {
-                self.files_hold = Some(cx.spawn_in(window, async move |this, cx| {
-                    cx.background_executor().timer(crate::tabs::HOLD).await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.files_hold = None;
-                        this.sync(window, cx);
-                        cx.notify();
-                    });
-                }));
-            }
-            if replaced {
-                for v in self.ui_mut().views.values_mut() {
-                    v.reset();
-                }
-            }
-            ready &= self.place_pane();
-            // After the place a tab shown again restores: what was typed
-            // is the cursor to show.
-            if resorted {
-                self.seek_typed_again(cx);
-            }
+            ready &= placed;
             if location != self.ui().address_shown {
                 self.ui_mut().address_shown.clone_from(&location);
                 // The field typed in keeps what is typed: what the words
@@ -5616,14 +5606,9 @@ impl Shell {
             }
         }
         self.pane = saved;
-        if self.presented.is_some()
-            && (ready
-                || self
-                    .held_since
-                    .is_none_or(|since| since.elapsed() >= crate::tabs::HOLD))
-        {
-            self.present(ready, window, cx);
-        }
+        // The tab shown drawn once it is ready with the rest of the window
+        // (`settle`), or past the hold.
+        self.tab_ready = ready;
         self.take_reveal(cx);
         self.sync_loading(cx);
         if applied > 0 || resorted_any {
@@ -5666,6 +5651,83 @@ impl Shell {
         self.sync_timelines(cx);
         self.sync_tallies(cx);
         self.sync_terminal(window, cx);
+        // What waits for the window to change as one changes now, together,
+        // once all of it is ready or the hold is due (ADR-163).
+        self.settle(window, cx);
+    }
+
+    /// The icons of the folders the panes go to whose pixels are not read
+    /// yet (`PaneUi::next_icons`), drawn where nothing shows them: read,
+    /// they wake the window, which then draws the folder whole.
+    fn next_icons_out_of_sight(&self, theme: &Theme) -> Option<gpui::Div> {
+        let unread: Vec<_> = self
+            .panes
+            .iter()
+            .flat_map(|ui| ui.next_icons.iter())
+            .map(|(pic, side)| {
+                crate::icons::element(pic, *side, crate::icons::Ink::beside(theme, false))
+            })
+            .collect();
+        (!unread.is_empty()).then(|| div().absolute().size_0().overflow_hidden().children(unread))
+    }
+
+    /// The pane `id`'s files as its listing has them (`ListState::sync`),
+    /// `self.pane` being `id`: the folder gone to adopted, unless the files
+    /// of the folder left stay drawn until the window changes as one
+    /// (`settle`). Its location, whether its order moved, and whether it is
+    /// placed (`place_pane`); `None` where the workspace has no such pane.
+    pub(crate) fn sync_list(
+        &mut self,
+        id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, bool, bool)> {
+        let app = Arc::clone(&self.app);
+        let (location, resorted, replaced, due) = {
+            let ws = app.workspace.read();
+            let pane = ws.pane(id)?;
+            let location = pane.location().map(ToString::to_string).unwrap_or_default();
+            let list = &mut self.ui_mut().list;
+            let before = list.listing();
+            let resorted = list.sync(pane);
+            // What plans bring into its folder, among its rows (ADR-135).
+            let now = std::time::Instant::now();
+            let (_, due) = list.sync_arriving(pane, &app.executor, now);
+            let due = list.arrival_timer(due, now);
+            (location, resorted, list.listing() != before, due)
+        };
+        // What arrives once it lasted, shown then, and what landed let
+        // go of: one timer for the pane, waking its window alone.
+        if let Some(due) = due {
+            crate::work::wake_at(due, app.pane_waker(id), cx);
+        }
+        // The files of the folder left drawn while the one gone to gets
+        // ready: in the window's hold, whose wake settles it, whatever wakes.
+        if self.ui().list.holding() {
+            self.hold_until(window, cx);
+        }
+        if replaced {
+            for v in self.ui_mut().views.values_mut() {
+                v.reset();
+            }
+            // The folder gone to drawn: the files of the one left go.
+            app.let_left_go(id);
+        }
+        // A file revealed while the folder left was drawn, brought into view
+        // as its folder shows.
+        if !self.ui().list.holding()
+            && std::mem::take(&mut self.ui_mut().scroll_once_shown)
+            && let Some(index) = self.cursor_index()
+        {
+            self.with_view(|view, _| view.scroll_to(index));
+        }
+        let placed = self.place_pane();
+        // After the place a tab shown again restores: what was typed
+        // is the cursor to show.
+        if resorted {
+            self.seek_typed_again(cx);
+        }
+        Some((location, resorted, placed))
     }
 
     /// The window says where it is, as a file manager's does: the
@@ -6079,6 +6141,8 @@ impl Render for Shell {
         }
         self.a11y = window.is_a11y_active();
         self.draws_meshes = turns_models(window);
+        let recorded = crate::frames::traced();
+        crate::frames::begin(recorded);
         self.sync(window, cx);
         // What of the title bar skwir draws, read before anything is
         // built: the rows that hold the window's tools hold its buttons
@@ -6355,7 +6419,14 @@ impl Render for Shell {
             .children(toast_over)
             .children(settings)
             .children(shortcuts)
-            .child(div().h(px(0.)));
+            .child(div().h(px(0.)))
+            // The icons of a folder gone to, read out of sight while the
+            // folder left is drawn (`next_icons_ready`): woken once read.
+            .children(self.next_icons_out_of_sight(&theme))
+            // Said as it paints, last: what this frame draws (`frames`).
+            .children(
+                recorded.then(|| crate::frames::painted(self.frame_drawn(held.is_some(), cx))),
+            );
         // Icons the panels and the sidebar missed while building this frame;
         // the views ask for theirs as their rows are built.
         let app = Arc::clone(&self.app);

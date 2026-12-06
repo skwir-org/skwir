@@ -1,0 +1,124 @@
+# ADR-163: A window changes in one frame
+
+Status: accepted 2026-12-06, on the user's ask: flashes left after the
+preview held its file left (the same day, `preview::Showing`) when going
+Back and Forward after a link, following a README's link to a file, and
+entering a folder whose README was shown already (a flash, and the same
+README read again), with "avoid once and for all the flashes in these
+situations (changing folders, previews, links…), and not fix them one by
+one". The user chose that the pane and the preview change together (the
+pane waiting up to the hold for the preview), and that the last four
+previews, of any kind, be kept sixty seconds for Back and Forward (5,
+not built yet). Built on Linux and checked there on Xvfb
+(`just frames-check`); no code of one system. Amends ADR-120 (the files
+of the folder left are drawn until the window changes, not until the
+folder gone to is filled) and the held preview of 2026-12-06
+(`docs/invariants/previews.md`).
+
+## Context
+
+- **Three holds, each its own.** A tab left was drawn while the tab shown
+  got ready (`Shell::presented`, its timer), the files of a folder left
+  while the one gone to was filled (`ListState::holds_left`, its timer),
+  the preview's file left while the next one's preview was made
+  (`Pending`, its timer). Each ended on its own: the pane drew the folder
+  gone to a frame or more before its preview changed.
+- **The preview's hold covered one path.** Only a step from one file to
+  another began it. What the preview was to show was found at each sync
+  from the pane as it stood, and while the pane moved (a folder gone to
+  not read yet, a listing filling, a link's file waiting for its folder
+  to be listed, Back's cursor put back once listed) it found nothing,
+  and nothing let go of what was drawn at once (`cancel_preview`): a
+  frame with an empty body, then the next file. Every path that did not
+  go through the switch's two calls in order flashed.
+- **The same folder reached two ways was two previews.** Selected in its
+  parent, a folder's version held its size and the grammars' generation;
+  entered, neither: the README standing for it was read again.
+- **Past the hold, an empty body.** The wait was said 200 ms after a
+  request (`BUSY_AFTER`), the hold lasted 150 ms: a preview slower than
+  the hold (a debug build, a long document) drew 50 ms of nothing.
+- **Icons arrived after their rows.** A folder gone to drew each row with
+  a stand-in square while its type's icon was looked up on a worker, then
+  nothing while its pixels were read, then the icon: three looks in a
+  second, in the reporter's video of issue #35 too.
+- **What a frame draws could not be checked.** The window checks read
+  what the window says (AT-SPI) or its pixels once settled, never the
+  frames between.
+
+## Decision
+
+1. **What one action changes changes in one frame** (`hold.rs`). The
+   window has one hold (`Shell::hold_until`): begun by the first part
+   that waits (a tab shown, a folder gone to, a file switched to, a pane
+   moved to what is not known yet), it lasts `tabs::HOLD` (150 ms, the
+   user's bound) from then; actions quicker than it keep it counting.
+   No part changes what it draws on its own: `Shell::settle`, at the end
+   of each sync, changes all that wait together once each is ready (the
+   tab shown placed, each folder gone to filled and its first rows'
+   icons readable, the next file's preview whole), or all of them as
+   they stand once the hold is due. Its wake settles it drawn or not.
+2. **"Not known yet" is not "nothing"** (`preview::Target`). What the
+   preview is to show is an entry, nothing (a search with nothing
+   selected, a volume let go of), or not known yet: a link's or a plan's
+   file about to be selected (`Shell::selects_soon`), the cursor's entry
+   not listed yet while the listing fills, nothing selected while the
+   folder fills, the folder gone to not read yet. Not known yet keeps
+   what is drawn untouched, for the hold's time once per listing; past
+   it, the folder as it fills, else nothing. Only "nothing" lets go at
+   once.
+3. **The same thing is the same preview.** A folder's version is the
+   same however it is reached (no size, no grammars); the same key is no
+   switch, nothing read again, its name said as reached
+   (`Info::here`: the location's title or the entry's name).
+4. **Past the hold, the wait is said at once.** A switch made at the
+   hold's end with the next file not whole shows "Loading…" (or the
+   desktop's thumbnail standing for it) from that frame: it lasted the
+   hold already. An empty body is never drawn between two files.
+5. **Recently shown previews kept** (the user's choice: four, of any
+   kind, each let go sixty seconds unseen), so that Back and Forward show
+   at once. Not built yet: Back and Forward pass the frames check
+   without it (the file left held until the next is whole); it is about
+   speed, and it is listed in PLAN.md's "What is left".
+6. **The files of the folder left stay drawable until the window draws
+   the folder gone to** (`Pane::drawn_entry`): the core keeps them, their
+   location closed, whether the folder gone to is filled or not, until
+   the window lets them go (`App::let_left_go`, as its list adopts the
+   new listing), 300 ms at most whatever the window does (`LEFT_DRAWN`:
+   twice the hold, which begins after the pane moved).
+7. **A folder's icons before its rows.** A view says the size it looks
+   its icons up at and draws them at (`PaneView::icon_sizes`); a folder
+   gone to is ready once the icons of its first 96 rows are known and
+   their pixels read (`Shell::next_icons_ready`), those not read drawn
+   out of sight so that they are, and wake the window.
+8. **Frames are checked** (`just frames-check`, `tools/test/frames.py`).
+   With `RUST_LOG=skwir_ui::frames=trace`, the window says what each
+   frame draws as it paints (`frames.rs`: the look, the tab held, each
+   pane's rows and first row, the preview's file, header and body, the
+   icons drawn unknown or unread), and when a preview is asked for. The
+   check drives a window on a display of its own through `skwir cmd`
+   and fails a step whose frames draw anything but what was drawn before
+   it and what is drawn after, whose pane and preview change in
+   different frames, which reads again a file shown before and after, or
+   which draws a folder's rows without their icons. The look at a start
+   is checked against a settings portal of its own (ADR-071 amended
+   2026-12-06).
+
+## Consequences
+
+- No flash in the steps checked: a file to the next, a document's link
+  to a file beside it and to another folder, Back and Forward, a folder
+  entered whose README was shown, a README's link, Up, a folder of many
+  kinds of files. Up to 150 ms more before a folder ready sooner shows,
+  where its preview is slower (the user's choice).
+- A command still ends the hold first (`Shell::admit_here`): what it
+  acts on is what is gone to, drawn as it stands.
+- A tab shown and its preview change in two steps: the preview follows
+  the tab drawn (`drawn_pane`), so its switch begins once the tab is
+  shown, and holds the file left beside the new tab up to the hold. No
+  frame of neither; left for later.
+- The first frame of a window draws its sidebar and files without the
+  icons not read yet: nothing was drawn before it to hold.
+
+## Checked
+
+See STATUS-LOG.md, 2026-12-06.

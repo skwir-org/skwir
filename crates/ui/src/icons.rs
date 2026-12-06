@@ -1702,7 +1702,7 @@ pub fn element(pic: &Pic, size: f32, ink: Ink) -> AnyElement {
             img(ImageSource::Custom(Arc::new(
                 move |window: &mut Window, cx: &mut gpui::App| {
                     let pixels = raster_side(size * window.scale_factor());
-                    window.use_asset::<SystemPicture>(&(Arc::clone(&icon), pixels), cx)
+                    counted(window.use_asset::<SystemPicture>(&(Arc::clone(&icon), pixels), cx))
                 },
             )))
             .size(px(size))
@@ -1742,6 +1742,15 @@ pub fn ready(pic: &Pic, size: f32, ink: Ink, window: &mut Window, cx: &mut gpui:
     }
 }
 
+/// What an icon's loader got, an icon not read yet counted for the
+/// frame's record (`frames`).
+fn counted<T>(got: Option<T>) -> Option<T> {
+    if got.is_none() {
+        crate::frames::icon_waiting();
+    }
+    got
+}
+
 /// A theme's icon file at `size` px, in full color (`svg()` would render a
 /// monochrome mask). An SVG is rasterized for the side it is drawn at
 /// (`SizedSvg`); any other picture is decoded by `img()` as it is.
@@ -1750,7 +1759,7 @@ fn file_element(path: &Path, size: f32) -> AnyElement {
         let path: Arc<Path> = path.into();
         ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut gpui::App| {
             let pixels = raster_side(size * window.scale_factor());
-            window.use_asset::<SizedSvg>(&(Arc::clone(&path), pixels), cx)
+            counted(window.use_asset::<SizedSvg>(&(Arc::clone(&path), pixels), cx))
         }))
     } else {
         path.to_path_buf().into()
@@ -1765,7 +1774,7 @@ fn picture_element(picture: &Arc<Picture>, size: f32) -> AnyElement {
     img(ImageSource::Custom(Arc::new(
         move |window: &mut Window, cx: &mut gpui::App| {
             let pixels = raster_side(size * window.scale_factor());
-            window.use_asset::<SizedPicture>(&(Arc::clone(&picture), pixels), cx)
+            counted(window.use_asset::<SizedPicture>(&(Arc::clone(&picture), pixels), cx))
         },
     )))
     .size(px(size))
@@ -1824,7 +1833,7 @@ fn scheme_image(
     cx: &mut gpui::App,
 ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
     let pixels = raster_side(size * window.scale_factor());
-    match window.use_asset::<SchemeSvg>(&(Arc::clone(path), pixels, ink), cx) {
+    match counted(window.use_asset::<SchemeSvg>(&(Arc::clone(path), pixels, ink), cx)) {
         Some(Ok(image)) => {
             // Drawn in the colors now: what was drawn there before it,
             // given back, leaves the atlas.
@@ -2555,9 +2564,11 @@ pub fn entry_picture(
     chosen: bool,
     theme: &crate::theme::Theme,
 ) -> AnyElement {
-    let picture = match icon {
-        Some(icon) => element(icon, size, Ink::beside(theme, chosen)),
-        None => div()
+    let picture = if let Some(icon) = icon {
+        element(icon, size, Ink::beside(theme, chosen))
+    } else {
+        crate::frames::icon_unknown();
+        div()
             .size(px(size))
             .flex_none()
             .rounded_sm()
@@ -2568,7 +2579,7 @@ pub fn entry_picture(
             } else {
                 theme.text_muted
             })
-            .into_any_element(),
+            .into_any_element()
     };
     marked(picture, size, marks, theme)
 }

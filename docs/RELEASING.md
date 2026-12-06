@@ -157,7 +157,8 @@ them with the languages offered, `just words --release`), `deny`,
 in `tools/package/notices` are current, ADR-063), `test-all`,
 `test-windows` (the Windows build's tests under Wine, every crate's,
 one at a time: ADR-053 amended), `smoke`,
-`a11y-check` (what a screen reader hears, ADR-065), `poppler-check`, `mupdf-check`, `djvu-check`, `bench-check` and
+`a11y-check` (what a screen reader hears, ADR-065), `frames-check`
+(no frame between two states, ADR-163), `poppler-check`, `mupdf-check`, `djvu-check`, `bench-check` and
 `release-tools-check`. These checks are also useful before committing a
 change; `release-check` itself does not require a tag or a clean tree.
 

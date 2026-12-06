@@ -28739,3 +28739,51 @@ them, are the user's to push.
   serves them, while its API still said 0.9.0 at 11:27 UTC, as it lagged
   for 0.9.0.
 - **Branches**: `check/ci-fixes-12` deleted on GitHub (main alone left).
+
+## 2026-12-06: a window changes in one frame (ADR-163, issue #35)
+
+Asked by issue #35 (a light flash at each start on a dark desktop) and by
+the user the same day, after 0.9.1: Back and Forward after a link, a
+README's link, a folder entered whose README was shown (a flash, then the
+same README read again), "and not fix them one by one". The user chose
+that the pane and the preview change together, and the last four
+previews kept sixty seconds (not built, PLAN.md says why).
+
+- **The look at a start** (ADR-071 amended). gpui's Linux platform starts
+  every window Light and reads the portal's `color-scheme` on a task of
+  its own; the desktop's style kept in the cache had the colors and fonts
+  but not the look. The reporter's video (synthetic names only kept
+  here): one light frame drawn, then dark 330 ms later. Read now with the
+  accent and the contrast, followed, kept, and worn first
+  (`desktop_style::appearance`).
+- **Measured before** (`just frames-check --report`, release build, the
+  tree at 6f9a5fc7 with the recorder and the look's fix): a folder entered whose
+  README was shown drew an empty body for a frame, the pane a frame
+  before the preview, and read the README again; a README's link to
+  another folder an empty body; Up read the README again; a folder of
+  many kinds an empty body and its rows' icons as stand-ins (9), then
+  unread (18), then drawn. A file to the next, a document's link beside
+  it, Back and Forward passed in the release build: their flash is the
+  debug build's (past the 150 ms hold, 50 ms of empty body before
+  `BUSY_AFTER`).
+- **Built** (ADR-163): the window's one hold and `Shell::settle`; the
+  preview's `Target` (not known yet holds); one preview for a folder
+  however reached, an entry not stat-ed an unknown version; the wait
+  said at once past the hold; the core keeping the folder left's files
+  drawable until the window lets them go (`App::let_left_go`, 300 ms at
+  most); a folder's first 96 rows' icons read before it is drawn
+  (`PaneView::icon_sizes`, drawn out of sight meanwhile); a revealed file
+  brought into view once its folder shows; `frames.rs` and
+  `tools/test/frames.py`, in `release-check` and the full workflow.
+- **Checked:** `just frames-check` on the release build and on the debug
+  build: the look (a second start draws every frame dark; a first start
+  0 to 3 light frames before the stand-in portal answers, by load) and
+  the eleven steps pass, none past the hold in either. `cargo nextest run
+  -p skwir-ui -p skwir-platform -p skwir-core`: 2879 passed, among them
+  the portal's look read, followed and kept, the first frame's look from
+  the cache, and the core's folder left drawn until let go. `cargo
+  clippy -D warnings` for core, platform and UI with tests;
+  `release-tools-check`'s release tests; `cargo fmt --all --check`.
+- **Not run:** `check-cross`, `release-check`, `a11y-check`, `idle-pss`,
+  the binary's own tests (`-p skwir`), a real compositor. Not checked in
+  a window: peek, a viewer, the whole screen, a tab switch.

@@ -1264,6 +1264,11 @@ impl PaneView for GridView {
         crate::view::Zooms::Tiles
     }
 
+    fn icon_sizes(&self, shell: &Shell) -> Option<(u16, f32)> {
+        let (drawn, asked) = GridView::icon(shell.zoom);
+        Some((asked, drawn))
+    }
+
     fn role(&self) -> gpui::Role {
         gpui::Role::ListBox
     }

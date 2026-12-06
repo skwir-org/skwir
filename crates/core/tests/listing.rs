@@ -342,13 +342,14 @@ fn pending_opens_report_errors_asynchronously_and_can_be_replaced() {
     );
 }
 
-/// While the folder gone to is filled elsewhere (ADR-120), a view may
-/// draw the files of the one left (`Pane::drawn_entry`, ADR-120 amended):
-/// its listing stays once the view lets the folder go, its location
-/// closed; no command finds those files (`Pane::entry`), and they go once
-/// the folder gone to is whole.
+/// While the window gets the folder gone to ready (ADR-120, ADR-163), a
+/// view may draw the files of the one left (`Pane::drawn_entry`): its
+/// listing stays once the view lets the folder go, its location closed; no
+/// command finds those files (`Pane::entry`). They stay drawable once the
+/// folder gone to is whole (the window may wait for its preview), until the
+/// window lets them go (`App::let_left_go`), or past their bound.
 #[test]
-fn the_folder_left_is_drawn_until_the_one_gone_to_is_whole() {
+fn the_folder_left_is_drawn_until_the_window_lets_it_go() {
     use skwir_core::{App, app::AppConfig, cancel::CancelToken, command::Invocation};
     let tmp = tempfile::tempdir().unwrap();
     let (left, gone_to) = (tmp.path().join("folder left"), tmp.path().join("gone to"));
@@ -383,6 +384,14 @@ fn the_folder_left_is_drawn_until_the_one_gone_to_is_whole() {
         .next()
         .unwrap()
         .id;
+    let drawn = |app: &App| {
+        app.workspace
+            .read()
+            .pane(pane)
+            .unwrap()
+            .drawn_entry(id)
+            .map(|e| e.name_str().into_owned())
+    };
     let (entered, ready) = std::sync::mpsc::channel();
     let (release, blocked) = std::sync::mpsc::channel::<()>();
     app.scheduler.spawn(
@@ -409,36 +418,39 @@ fn the_folder_left_is_drawn_until_the_one_gone_to_is_whole() {
             p.entry(id).is_none(),
             "no command finds the folder left's files"
         );
-        assert_eq!(
-            p.drawn_entry(id).map(|e| e.name_str().into_owned()),
-            Some("it's here.txt".to_owned()),
-            "a view still draws them"
-        );
     }
-    // Past the bound, the folder gone to still waiting: drawn no more, and
-    // let go of at the next sync.
-    std::thread::sleep(skwir_core::workspace::HOLD + Duration::from_millis(20));
-    {
-        let ws = app.workspace.read();
-        let p = ws.pane(pane).unwrap();
-        assert!(p.listing.is_held());
-        assert!(p.drawn_entry(id).is_none(), "drawn for the bound at most");
-    }
+    assert_eq!(
+        drawn(&app),
+        Some("it's here.txt".to_owned()),
+        "a view still draws them"
+    );
+    // The folder gone to whole: still drawable, until the window draws it.
+    release.send(()).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
     app.keep_locations(pane, &[]);
+    assert_eq!(
+        drawn(&app),
+        Some("it's here.txt".to_owned()),
+        "the window may wait for the rest of what changes"
+    );
+    app.let_left_go(pane);
+    assert_eq!(drawn(&app), None, "gone once the window draws the folder");
+    assert!(!app.workspace.read().pane(pane).unwrap().keeps_any());
+
+    // Never let go by the window: past their bound, drawn no more, and let
+    // go of at the next sync.
+    go(&left);
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    go(&gone_to);
+    app.keep_locations(pane, &[]);
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    std::thread::sleep(Duration::from_millis(320));
+    app.keep_locations(pane, &[]);
+    assert_eq!(drawn(&app), None, "drawn for the bound at most");
     assert!(
         !app.workspace.read().pane(pane).unwrap().keeps_any(),
         "let go of"
     );
-    release.send(()).unwrap();
-    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
-    app.keep_locations(pane, &[]);
-    let ws = app.workspace.read();
-    let p = ws.pane(pane).unwrap();
-    assert!(
-        p.drawn_entry(id).is_none(),
-        "gone once the folder gone to is whole"
-    );
-    assert!(!p.keeps_any());
 }
 
 /// Sorted by what a stat finds, a folder is read whole before it is shown:

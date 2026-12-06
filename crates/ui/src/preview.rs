@@ -332,10 +332,10 @@ struct Switching {
     key: Option<PreviewKey>,
 }
 
-/// A switch waiting for the next file's preview to be whole: what it
-/// shows, as its sync makes it, while what the file left showed stays
-/// drawn, until `until` at the latest (`HOLD`), when the wake does the
-/// switch.
+/// A switch waiting: what the next file shows, as its sync makes it, while
+/// what the file left showed stays drawn, until the window changes as one
+/// (`Shell::settle`, ADR-163): once the next is whole and every other part
+/// of the window is ready, or at `until` at the latest (the window's hold).
 struct Pending {
     next: Box<Showing>,
     until: std::time::Instant,
@@ -343,7 +343,43 @@ struct Pending {
     /// (`PreviewState::drawn_key`): its elements are known by it, so its
     /// scroll and places stay as they were.
     key: Option<PreviewKey>,
-    _wake: gpui::Task<()>,
+    /// The next file's preview is whole: it waits for the rest of the
+    /// window alone.
+    whole: bool,
+}
+
+/// What the preview is to show, as the pane stands (`Shell::sync_preview_now`).
+#[allow(
+    clippy::large_enum_variant,
+    reason = "made once a sync and taken apart at once, never kept"
+)]
+enum Target {
+    /// This entry: what `seen` counts of it moving, its key and version.
+    Shown(u64, PreviewKey, Version, skwir_core::entry::Entry),
+    /// Nothing: the panel shows the location (a search, the shelf), or the
+    /// volume is let go of.
+    Nothing,
+    /// Not known yet: the pane is moving (its listing filling, the folder
+    /// gone to not read yet, a link's file about to be selected). What is
+    /// drawn stays as it is until the hold's time: a pane on its way is no
+    /// state of its own to draw (the user's rule, 2026-12-06).
+    NotYet,
+}
+
+/// The pane moved and what it will show is not known yet: until when what
+/// is drawn stays (the window's hold, whose wake lets it go then), for the
+/// listing the pane moved to. Past it, it stays as said for that listing:
+/// a folder that fills for long, or a search that streams, with nothing
+/// selected, holds once, not again at each sync.
+struct Unsure {
+    until: std::time::Instant,
+    listing: Option<u64>,
+}
+
+impl Unsure {
+    fn holds(&self) -> bool {
+        std::time::Instant::now() < self.until
+    }
 }
 
 /// What a sync does about a switch, once it ran on the next file's state
@@ -353,9 +389,12 @@ enum AfterSync {
     /// Another switch while one waited: the file shown before both stays
     /// held, its time counting; the next asked before goes.
     Chain,
-    /// Nothing to show any more (the panel closed, nothing selected), or
-    /// the next file whole: the file held goes.
+    /// Nothing to show any more (the panel closed, nothing selected): the
+    /// file held goes.
     LetGo,
+    /// The next file whole: it waits for the rest of the window
+    /// (`Shell::settle`).
+    Whole,
     /// The switch waits on.
     Wait,
     /// A switch began: held or done (`holds`).
@@ -374,7 +413,8 @@ fn after_sync(
 ) -> AfterSync {
     match (waiting, began) {
         (true, true) => AfterSync::Chain,
-        (true, false) if cancelled || whole() => AfterSync::LetGo,
+        (true, false) if cancelled => AfterSync::LetGo,
+        (true, false) if whole() => AfterSync::Whole,
         (true, false) => AfterSync::Wait,
         (false, true) => AfterSync::Begin,
         (false, false) => AfterSync::Nothing,
@@ -400,12 +440,14 @@ pub(crate) fn switches_first(
     !steps && topic.is_none_or(|topic| matches!(topic, Topic::Preview | Topic::Player))
 }
 
-/// Whether a switch begun holds the file left: it shows something, and
-/// the next file is not whole yet but `coming` (its request out, or a
-/// content shown at once, a picture kept, whose type or icon is still
-/// read).
+/// Whether a switch begun keeps the file left drawn until the window
+/// changes as one (`Shell::settle`): it shows something, and the next file
+/// is whole already (a picture kept: it changes with the rest of the
+/// window) or `coming` (its request out, or a content shown at once whose
+/// type or icon is still read). Else the switch is made at once: nothing
+/// drawn to keep, or nothing coming to wait for.
 fn holds(left_shows: bool, next_whole: bool, coming: bool) -> bool {
-    left_shows && !next_whole && coming
+    left_shows && (next_whole || coming)
 }
 
 /// A picture shown before, kept as it was shown, fitted in its room
@@ -600,6 +642,10 @@ pub enum Typing {
 }
 
 #[derive(Clone, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "what the header says of the file, each a fact read once"
+)]
 pub struct Info {
     /// What the header names it by, as it is drawn: its name with its
     /// controls shown (`DrawnName`), or the location's title, said.
@@ -624,6 +670,10 @@ pub struct Info {
     pub picture: bool,
     pub icon: Option<icons::Pic>,
     pub link: icons::Link,
+    /// Named as where the pane is (nothing selected: the location's
+    /// title), not as an entry selected: the same folder reached either
+    /// way is one preview, its name said again as it is reached.
+    pub here: bool,
 }
 
 /// How deep the panel follows containers: a file in an archive in an archive.
@@ -1118,12 +1168,20 @@ fn shown_entry(
                 .metadata
                 .value(keys::MODIFIED)
                 .and_then(skwir_core::Value::as_time),
+            // A folder's as where the pane is makes it (`Shell::here`): its
+            // size and the grammars are no part of what its preview shows,
+            // and the same folder reached either way is one preview.
             size: entry
                 .metadata
                 .value(keys::SIZE)
-                .and_then(skwir_core::Value::as_u64),
+                .and_then(skwir_core::Value::as_u64)
+                .filter(|_| !entry.is_dir()),
             code: code.clone(),
-            grammars: skwir_platform::grammars::generation(),
+            grammars: if entry.is_dir() {
+                0
+            } else {
+                skwir_platform::grammars::generation()
+            },
         },
         entry.clone(),
     ))
@@ -1330,6 +1388,10 @@ pub struct PreviewState {
     /// The next file's preview waited for while the file left stays drawn
     /// (`Showing`).
     pending: Option<Pending>,
+    /// Since the pane moved and what it will show is not known yet
+    /// (`Target::NotYet`): what is drawn stays, untouched, until this
+    /// says, then nothing is (`Shell::sync_preview_now`).
+    unsure: Option<Unsure>,
     /// The request in flight reads the shown file again after it changed:
     /// what it brings keeps the folds, the selection and the place.
     pub(crate) refresh: bool,
@@ -1794,6 +1856,7 @@ impl Default for PreviewState {
             switching: None,
             cancels: 0,
             pending: None,
+            unsure: None,
             refresh: false,
             page: 1,
             seconds: None,
@@ -1922,6 +1985,20 @@ impl PreviewState {
     /// preview comes (`Showing`): seen, never pointed at.
     pub(crate) fn holds_left(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// Whether the preview waits for the window to change as one
+    /// (`Shell::settle`): a switch waiting, or the pane moved and what it
+    /// will show not known yet.
+    pub(crate) fn waits(&self) -> bool {
+        self.pending.is_some() || self.unsure.as_ref().is_some_and(Unsure::holds)
+    }
+
+    /// Whether what it waits for is ready: the next file's preview whole,
+    /// and nothing still unknown.
+    pub(crate) fn ready(&self) -> bool {
+        !self.unsure.as_ref().is_some_and(Unsure::holds)
+            && self.pending.as_ref().is_none_or(|pending| pending.whole)
     }
 
     /// The key of the file what is drawn is of: the file left's while it
@@ -2055,6 +2132,33 @@ impl PreviewState {
     /// a link that leads nowhere and a special file, which are never read.
     pub(crate) fn shown_content(&self) -> Option<&EntryRef> {
         self.key.as_ref()?.content.as_ref()
+    }
+
+    /// What the preview draws, for the frame's record (`frames`): the
+    /// file left's while it is held, as all that draws reads it.
+    pub(crate) fn drawn(&self) -> crate::frames::Preview {
+        let body = match &self.content {
+            Some(PreviewContent::Inspection(_)) => "inspection",
+            Some(PreviewContent::Image { .. }) => "image",
+            Some(PreviewContent::Dir { .. }) => "dir",
+            Some(PreviewContent::Generic) => "generic",
+            Some(PreviewContent::Error(_)) => "error",
+            Some(PreviewContent::TooLarge(_)) => "too_large",
+            None if self.placeholder.is_some() => "placeholder",
+            None if self.busy => "loading",
+            None => "empty",
+        };
+        crate::frames::Preview {
+            open: self.panel_open() || self.peek,
+            file: self.drawn_key().and_then(|key| {
+                key.path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            }),
+            header: self.info.name.clone(),
+            body,
+            held: self.holds_left(),
+        }
     }
 
     /// Whether the panel is on screen: while either of its switches is on,
@@ -3367,8 +3471,14 @@ impl Shell {
                 pending.next.swap(&mut self.preview);
                 cx.notify();
             }
+            (AfterSync::Whole, Some(mut pending), _) => {
+                pending.next.swap(&mut self.preview);
+                pending.whole = true;
+                self.preview.pending = Some(pending);
+            }
             (AfterSync::Wait, Some(mut pending), _) => {
                 pending.next.swap(&mut self.preview);
+                pending.whole = false;
                 self.preview.pending = Some(pending);
             }
             (AfterSync::Begin, _, Some(switching)) => self.hold_or_switch(switching, window, cx),
@@ -3401,15 +3511,38 @@ impl Shell {
         left.swap(&mut self.preview);
         self.preview.switching = Some(Switching {
             left,
-            until: None,
+            // The pane moved before the file was known: the hold counts
+            // from then.
+            until: self.preview.unsure.take().map(|unsure| unsure.until),
             key,
         });
     }
 
-    /// The switch begun in this sync: held while the next file's preview
-    /// is not whole yet (`next_whole`) and the file left shows something;
-    /// else done at once (a picture kept or read ahead, shown already, its
-    /// type and icon known).
+    /// The pane moved and what it will show is not known yet
+    /// (`Target::NotYet`): whether what is drawn stays, untouched, the
+    /// window's hold not due. It counts from the action that moved the pane
+    /// (`Shell::hold_until`), whose wake settles it then, drawn or not.
+    fn unsure_holds(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let listing = self
+            .app
+            .workspace
+            .read()
+            .pane(self.pane)
+            .map(|pane| pane.listing.id());
+        match &self.preview.unsure {
+            Some(unsure) if unsure.listing == listing => unsure.holds(),
+            _ => {
+                let until = self.hold_until(window, cx);
+                self.preview.unsure = Some(Unsure { until, listing });
+                std::time::Instant::now() < until
+            }
+        }
+    }
+
+    /// The switch begun in this sync: the file left stays drawn while it
+    /// shows something and the next is coming or whole, until the window
+    /// changes as one (`Shell::settle`); else done at once (nothing drawn to
+    /// keep, or nothing coming).
     fn hold_or_switch(
         &mut self,
         switching: Switching,
@@ -3421,44 +3554,44 @@ impl Shell {
             until,
             key,
         } = switching;
+        let whole = self.next_whole(window, cx);
         let held = holds(
             left.content.is_some(),
-            self.next_whole(window, cx),
+            whole,
             self.preview.phase == PreviewPhase::Loading || self.preview.content.is_some(),
         );
         // What is shown, the file left's again; `left`, the next file's.
         left.swap(&mut self.preview);
-        let until = until.unwrap_or_else(|| std::time::Instant::now() + crate::tabs::HOLD);
-        // Its time up, the switch is made where the wake comes, drawn or
-        // not (a window not shown never draws): what the file left held
-        // goes then, never at the next draw.
-        let wake = if held {
-            cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor()
-                    .timer(until.saturating_duration_since(std::time::Instant::now()))
-                    .await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if this
-                        .preview
-                        .pending
-                        .as_ref()
-                        .is_some_and(PreviewState::switch_due)
-                    {
-                        this.finish_switch(window, cx);
-                    }
-                });
-            })
-        } else {
-            gpui::Task::ready(())
-        };
+        // The window's hold, whose wake settles it then, drawn or not (a
+        // window not shown never draws): what the file left held goes then,
+        // never at the next draw.
+        let until = until.unwrap_or_else(|| self.hold_until(window, cx));
         self.preview.pending = Some(Pending {
             next: left,
             until,
             key,
-            _wake: wake,
+            whole,
         });
         if !held {
             self.finish_switch(window, cx);
+        }
+    }
+
+    /// The window changes as one (`Shell::settle`, ADR-163): the switch
+    /// waiting is made, the next file shown whole, or as it stands once the
+    /// hold is `due`; what was not known yet when the pane moved, still not
+    /// known past it, shows nothing.
+    pub(crate) fn settle_preview(
+        &mut self,
+        due: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.preview.pending.is_some() {
+            self.finish_switch(window, cx);
+        }
+        if due && self.preview.unsure.is_some() {
+            self.sync_preview(window, cx);
         }
     }
 
@@ -3489,6 +3622,13 @@ impl Shell {
         let mut next = pending.next;
         self.let_held_go(window, cx);
         next.swap(&mut self.preview);
+        // Past the hold, the next file's wait is said at once: it lasted the
+        // hold already, and an empty body between the file left and the
+        // next would be a frame of neither (`BUSY_AFTER` is a wait's grace
+        // where nothing was drawn before it).
+        if self.preview.content.is_none() && self.preview.phase != PreviewPhase::Idle {
+            self.preview.busy = true;
+        }
         cx.notify();
     }
 
@@ -3578,13 +3718,25 @@ impl Shell {
             }
             _ => cx.global::<Theme>().code.clone(),
         };
-        // Nothing selected: where the pane is (`here`).
+        // Nothing selected: where the pane is (`here`). A link's file about
+        // to be selected, or an entry not listed yet, is not known yet.
         let cursor = self.cursor_id();
-        let current = if let Some(id) = cursor {
+        let current = if self.selects_soon(self.pane) {
+            Target::NotYet
+        } else if let Some(id) = cursor {
             let ws = self.app.workspace.read();
-            ws.pane(self.pane).and_then(|pane| {
-                let (key, version, e) =
-                    shown_entry(pane, self.pane, id, self.app.previews.revision(), &code)?;
+            ws.pane(self.pane).map_or(Target::Nothing, |pane| {
+                let Some((key, version, e)) =
+                    shown_entry(pane, self.pane, id, self.app.previews.revision(), &code)
+                else {
+                    // The listing fills: the entry may come (Back, its
+                    // folder listed again).
+                    return if pane.listing.is_complete() {
+                        Target::Nothing
+                    } else {
+                        Target::NotYet
+                    };
+                };
                 // What Properties and the neighbouring tracks were collected
                 // for: the listing's names, in the order shown (a new sort
                 // is a new order), and what is selected; the entry itself
@@ -3606,10 +3758,20 @@ impl Shell {
                     // the words move.
                     .wrapping_mul(31)
                     .wrapping_add(skwir_core::words::revision());
-                Some((seen, key, version, e))
+                Target::Shown(seen, key, version, e)
             })
+        } else if self
+            .app
+            .workspace
+            .read()
+            .pane(self.pane)
+            .is_some_and(|pane| !pane.listing.is_complete())
+        {
+            // Nothing selected while the folder fills: what it will select
+            // is not known yet (Back's, Up's cursor, put back once listed).
+            Target::NotYet
         } else {
-            self.here(code, window, cx)
+            self.here(code.clone(), window, cx)
         };
         // On a volume about to be let go of: nothing of it is read
         // meanwhile, and what was read lets go (a document's helper, what
@@ -3617,7 +3779,7 @@ impl Shell {
         // again once that ends where the volume stays.
         // What is read counts, not only its name: a link here to a file
         // there is read there.
-        let letting = current.as_ref().is_some_and(|(_, key, ..)| {
+        let letting = matches!(&current, Target::Shown(_, key, ..) if {
             self.app.letting_go(&key.path)
                 || key
                     .content
@@ -3626,37 +3788,104 @@ impl Shell {
         });
         let current = if letting {
             self.let_ahead_go(window, cx);
-            None
+            Target::Nothing
         } else {
             current
         };
-        let Some((seen, key, version, entry)) = current else {
-            self.exit_fullscreen(window, cx);
-            self.cancel_preview(window, cx);
-            self.preview.let_go_of_held();
-            // Nothing shown, nothing counted: a search, Recent or the shelf
-            // shows no Properties, and a count of the folder left goes.
-            if let Some(count) = self.preview.count.take() {
-                count.cancel.cancel();
+        // Past the hold with nothing selected yet, the folder as it fills.
+        let current = match current {
+            Target::NotYet if cursor.is_none() && !self.unsure_holds(window, cx) => {
+                self.here(code, window, cx)
             }
-            // A count asked waits for the folder shown to be read; where no
-            // folder is shown, selecting something later is not asking.
-            let waits = count_waits(
-                cursor,
-                self.app
-                    .workspace
-                    .read()
-                    .pane(self.pane)
-                    .and_then(skwir_core::workspace::Pane::location),
-            );
-            if !waits {
-                self.preview.count_wanted = false;
-            }
-            if cursor.is_none() {
-                self.name_location();
-            }
-            return;
+            current => current,
         };
+        let (seen, key, version, entry) = match current {
+            Target::Shown(seen, key, version, entry) => (seen, key, version, entry),
+            // What is drawn stays as it is while the pane moves.
+            Target::NotYet if self.unsure_holds(window, cx) => return,
+            // Past the hold, what the pane goes to still not known (a slow
+            // folder's own stat): its wait said at once, never an empty
+            // body between two previews (ADR-163, 4).
+            Target::NotYet => {
+                self.show_nothing(cursor, window, cx);
+                self.preview.phase = PreviewPhase::Queued;
+                self.preview.busy = true;
+                return;
+            }
+            Target::Nothing => {
+                self.show_nothing(cursor, window, cx);
+                return;
+            }
+        };
+        self.sync_shown(cursor, seen, key, version, entry, window, cx);
+    }
+
+    /// The header's name for `entry`, as it is reached: where the pane is
+    /// reads as the sidebar and the tabs name it; an entry selected, by its
+    /// name as drawn.
+    fn name_as_reached(&mut self, here: bool, entry: &skwir_core::entry::Entry, key: &PreviewKey) {
+        self.preview.info.here = here;
+        self.preview.info.name = if here {
+            self.app
+                .location_title(&skwir_core::Location::from_path(&key.path))
+                .say()
+        } else {
+            crate::views::entry::DrawnName::of(&entry.name).to_string()
+        };
+    }
+
+    /// Nothing to show (`Target::Nothing`, or not known past the hold): what
+    /// was shown goes, the location named where nothing is selected.
+    fn show_nothing(
+        &mut self,
+        cursor: Option<EntryId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.exit_fullscreen(window, cx);
+        self.cancel_preview(window, cx);
+        self.preview.let_go_of_held();
+        // Nothing shown, nothing counted: a search, Recent or the shelf
+        // shows no Properties, and a count of the folder left goes.
+        if let Some(count) = self.preview.count.take() {
+            count.cancel.cancel();
+        }
+        // A count asked waits for the folder shown to be read; where no
+        // folder is shown, selecting something later is not asking.
+        let waits = count_waits(
+            cursor,
+            self.app
+                .workspace
+                .read()
+                .pane(self.pane)
+                .and_then(skwir_core::workspace::Pane::location),
+        );
+        if !waits {
+            self.preview.count_wanted = false;
+        }
+        if cursor.is_none() {
+            self.name_location();
+        }
+    }
+
+    /// What the preview is to show is `entry` (`Target::Shown`), `seen`
+    /// counting what moves of it: the same file stays as drawn, followed
+    /// where it moved (ADR-162); another begins a switch (`Showing`).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the target found, taken apart once by its one caller"
+    )]
+    fn sync_shown(
+        &mut self,
+        cursor: Option<EntryId>,
+        seen: u64,
+        key: PreviewKey,
+        version: Version,
+        entry: skwir_core::entry::Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let previews = self.preview.previews();
         let here = cursor.is_none();
         if here || entry.is_dir() {
             self.exit_fullscreen(window, cx);
@@ -3666,12 +3895,17 @@ impl Shell {
         // a newly selected file, a changed file, or a different pane. Inside a
         // container, a changed container is another preview: what was
         // extracted from it is stale.
-        let changed = self.preview.version.as_ref() != Some(&version);
-        let rewritten = self
-            .preview
-            .version
-            .as_ref()
-            .is_some_and(|before| before.rewritten(&version));
+        // An entry not stat-ed yet (a folder's listing names it first) says
+        // nothing of its version: unknown, not changed (the same folder
+        // gone back up to from inside it is read once).
+        let changed = self.preview.version.as_ref() != Some(&version)
+            && (entry.metadata.is_hydrated() || self.preview.version.is_none());
+        let rewritten = changed
+            && self
+                .preview
+                .version
+                .as_ref()
+                .is_some_and(|before| before.rewritten(&version));
         // Not the file standing for a folder alone, which is no member
         // written out of it: the folder changed is read again, its file
         // found again, and the same one read again in place
@@ -3760,14 +3994,9 @@ impl Shell {
                 picture,
                 icon: self.icons.for_entry(&entry, || Some(key.path.clone()), 48),
                 link: icons::Link::of(&entry),
+                here: false,
             };
-            // Where the pane is reads as the sidebar and the tabs name it.
-            if here {
-                self.preview.info.name = self
-                    .app
-                    .location_title(&skwir_core::Location::from_path(&key.path))
-                    .say();
-            }
+            self.name_as_reached(here, &entry, &key);
             // Play on selection is the wish a step makes, made by the
             // selection: the track plays once shown, and the dock of what
             // it replaces stays aside meanwhile (`dock_shown`). Not with
@@ -3793,6 +4022,15 @@ impl Shell {
             let before = self.preview.version.replace(version.clone());
             self.describe_version(&version, entry.is_dir());
             self.preview_changed(before, &version, window, cx);
+        }
+        // Known now: the same file stays as drawn, nothing to wait for (a
+        // switch begun took the time counted since the pane moved).
+        self.preview.unsure = None;
+        // The same folder reached the other way (entered from its parent,
+        // where it was selected, or the parent gone back up to): one
+        // preview, which stays as drawn, but for its name.
+        if self.preview.info.here != here {
+            self.name_as_reached(here, &entry, &key);
         }
         // An icon not known when the entry was shown is asked for again
         // until it is (the theme is read on a worker, `icons.request`).
@@ -4020,16 +4258,16 @@ impl Shell {
         code: crate::code_preview::CodeTheme,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(u64, PreviewKey, Version, skwir_core::entry::Entry)> {
+    ) -> Target {
         let pane = self.pane;
-        let (location, path, stamp_version, listing_version, itself) = {
+        let read = || {
             let ws = self.app.workspace.read();
             let p = ws.pane(pane)?;
             let location = p.location()?;
             let listing = &p.listing;
             // What the folder's Properties read: what it holds (its names),
             // not each batch of its entries' metadata.
-            (
+            Some((
                 location.to_string(),
                 location.path()?,
                 if listing.is_complete() {
@@ -4039,7 +4277,11 @@ impl Shell {
                 },
                 listing.names_version(),
                 listing.itself_version(),
-            )
+            ))
+        };
+        // No folder (a search, the shelf): nothing, the location named.
+        let Some((location, path, stamp_version, listing_version, itself)) = read() else {
+            return Target::Nothing;
         };
         let stamp = (pane, location, stamp_version, itself);
         if self.preview.here.as_ref().map(|h| &h.stamp) != Some(&stamp) {
@@ -4082,8 +4324,13 @@ impl Shell {
                 cx,
             );
         }
-        let here = self.preview.here.as_ref()?;
-        let entry = here.entry.clone()?;
+        let Some(here) = self.preview.here.as_ref() else {
+            return Target::Nothing;
+        };
+        // Gone to and not read yet: not known.
+        let Some(entry) = here.entry.clone() else {
+            return Target::NotYet;
+        };
         let seen = listing_version
             .wrapping_mul(31)
             .wrapping_add(here.answers)
@@ -4091,7 +4338,7 @@ impl Shell {
             .wrapping_add(u64::from(here.volume.is_some()))
             .wrapping_mul(2)
             .wrapping_add(u64::from(skwir_platform::users::loaded()));
-        Some((
+        Target::Shown(
             seen,
             PreviewKey {
                 pane,
@@ -4111,7 +4358,7 @@ impl Shell {
                 grammars: 0,
             },
             entry,
-        ))
+        )
     }
 
     /// Nothing selected where there is no folder (a search, the shelf,
@@ -4603,6 +4850,9 @@ impl Shell {
         self.preview.cancel = Some(cancel.clone());
         self.preview.phase = PreviewPhase::Loading;
         let generation = self.preview.generation;
+        if let Some(name) = key.path.file_name() {
+            crate::frames::asked(&name.to_string_lossy());
+        }
         // What is read: a link's target, named by its own path.
         let Some(content) = key.content.clone() else {
             // Nothing is: a link that leads nowhere says so, not as the
@@ -10650,7 +10900,7 @@ mod tests {
             next: left,
             until: std::time::Instant::now() + crate::tabs::HOLD,
             key: held_key,
-            _wake: gpui::Task::ready(()),
+            whole: false,
         });
         assert!(state.holds_left());
         assert_eq!(
@@ -10681,8 +10931,9 @@ mod tests {
 
     /// What a sync does about a switch, by what it found: a switch begun
     /// while one waited keeps the first file held; one waiting goes once
-    /// nothing is to be shown or the next file is whole, and waits on
-    /// otherwise, whether it is whole asked only then.
+    /// nothing is to be shown, waits for the rest of the window once the
+    /// next file is whole, and waits on otherwise, whether it is whole asked
+    /// only then.
     #[test]
     fn a_sync_holds_on_lets_go_or_chains() {
         use super::{AfterSync, after_sync};
@@ -10690,16 +10941,17 @@ mod tests {
         assert_eq!(after_sync(true, true, false, unasked), AfterSync::Chain);
         assert_eq!(after_sync(true, true, true, unasked), AfterSync::Chain);
         assert_eq!(after_sync(true, false, true, unasked), AfterSync::LetGo);
-        assert_eq!(after_sync(true, false, false, || true), AfterSync::LetGo);
+        assert_eq!(after_sync(true, false, false, || true), AfterSync::Whole);
         assert_eq!(after_sync(true, false, false, || false), AfterSync::Wait);
         assert_eq!(after_sync(false, true, false, unasked), AfterSync::Begin);
         assert_eq!(after_sync(false, false, true, unasked), AfterSync::Nothing);
     }
 
-    /// A switch holds the file left only where it shows something and the
-    /// next file is coming, not whole yet; a file left showing nothing (a
-    /// quick step past the hold), or a next file whole at once (a picture
-    /// kept), is switched to at once.
+    /// A switch keeps the file left drawn where it shows something and the
+    /// next file is coming, or whole at once (a picture kept), which changes
+    /// with the rest of the window (ADR-163); a file left showing nothing (a
+    /// quick step past the hold), or a next file with nothing coming, is
+    /// switched to at once.
     #[test]
     fn a_switch_holds_only_what_shows_for_what_comes() {
         use super::holds;
@@ -10708,7 +10960,7 @@ mod tests {
             "its request out, or its icon read"
         );
         assert!(!holds(false, false, true), "nothing to hold");
-        assert!(!holds(true, true, true), "whole at once");
+        assert!(holds(true, true, true), "whole at once, with the window");
         assert!(!holds(true, false, false), "nothing coming");
     }
 

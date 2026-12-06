@@ -1,0 +1,165 @@
+//! What each frame of a window draws, one line a frame, for the check that
+//! no frame draws a state between two (`just frames-check`,
+//! `tools/test/frames.py`): the look, whether the tab left is drawn, each
+//! pane's files, the preview's file, its header and its body, and the
+//! icons drawn with no picture yet. Read from what is drawn, never from
+//! what is asked; said only while `skwir_ui::frames` is traced
+//! (`RUST_LOG=skwir_ui::frames=trace`), which a frame asks once
+//! (`Shell::render`): otherwise it costs a flag read per icon drawn.
+//!
+//! A frame's line is said as it paints, after everything else in it
+//! (`painted`, the window's last child): the icons counted are those its
+//! layout found without pixels.
+
+use std::cell::Cell;
+
+use gpui::Styled as _;
+
+thread_local! {
+    /// Whether the frame being built is recorded.
+    static ON: Cell<bool> = const { Cell::new(false) };
+    /// Entries drawn with no icon known yet (their stand-in), and icons
+    /// whose pixels were not read yet (drawn as nothing), this frame.
+    static UNKNOWN: Cell<u32> = const { Cell::new(0) };
+    static WAITING: Cell<u32> = const { Cell::new(0) };
+    /// Frames recorded so far.
+    static FRAME: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Whether frames are recorded: asked once a frame.
+pub(crate) fn traced() -> bool {
+    tracing::enabled!(target: "skwir_ui::frames", tracing::Level::TRACE)
+}
+
+/// A frame begins: recorded or not, its counts from nothing.
+pub(crate) fn begin(on: bool) {
+    ON.set(on);
+    UNKNOWN.set(0);
+    WAITING.set(0);
+}
+
+/// An entry drawn with its stand-in, its icon not known yet.
+pub(crate) fn icon_unknown() {
+    if ON.get() {
+        UNKNOWN.set(UNKNOWN.get() + 1);
+    }
+}
+
+/// An icon whose pixels are not read yet, drawn as nothing this frame.
+pub(crate) fn icon_waiting() {
+    if ON.get() {
+        WAITING.set(WAITING.get() + 1);
+    }
+}
+
+/// A preview asked for (a request sent for `name`): what the check reads
+/// to tell a preview kept from one read again.
+pub(crate) fn asked(name: &str) {
+    if traced() {
+        tracing::trace!(
+            target: "skwir_ui::frames",
+            "{}",
+            serde_json::json!({ "asked": name })
+        );
+    }
+}
+
+/// What a pane draws.
+#[derive(serde::Serialize)]
+pub(crate) struct Pane {
+    pub id: u64,
+    /// The rows drawn, and the first one's name: whose files they are.
+    pub rows: usize,
+    pub first: Option<String>,
+    /// The files of the folder left, drawn while the one gone to fills.
+    pub held: bool,
+    /// The trail's location.
+    pub at: String,
+}
+
+/// What the preview draws.
+#[derive(serde::Serialize)]
+pub(crate) struct Preview {
+    pub open: bool,
+    /// The file what is drawn is of, by its name.
+    pub file: Option<String>,
+    pub header: String,
+    /// `inspection`, `image`, `dir`, `generic`, `error`, `too_large`, or
+    /// with no content: `placeholder`, `loading`, `empty`.
+    pub body: &'static str,
+    /// The file left, drawn while the next one's preview comes.
+    pub held: bool,
+}
+
+/// What a frame draws, but for what its layout counts.
+#[derive(serde::Serialize)]
+pub(crate) struct Frame {
+    pub window: u64,
+    pub dark: bool,
+    /// The tab left, drawn while the tab shown gets ready.
+    pub tab_held: bool,
+    /// The window's last hold ended past its time: what each part had was
+    /// drawn, its wait said (not a flash: a wait).
+    pub past_hold: bool,
+    pub panes: Vec<Pane>,
+    pub preview: Preview,
+}
+
+/// The element that says `frame` as it paints, the window's last: by
+/// then its layout has counted its icons.
+pub(crate) fn painted(frame: Frame) -> impl gpui::IntoElement {
+    let mut frame = Some(frame);
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, (), _, _| {
+            let Some(frame) = frame.take() else { return };
+            let number = FRAME.get() + 1;
+            FRAME.set(number);
+            let mut said = serde_json::to_value(&frame).unwrap_or_default();
+            if let Some(said) = said.as_object_mut() {
+                said.insert("frame".into(), number.into());
+                said.insert(
+                    "icons".into(),
+                    serde_json::json!({ "unknown": UNKNOWN.get(), "waiting": WAITING.get() }),
+                );
+            }
+            tracing::trace!(target: "skwir_ui::frames", "{said}");
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
+impl crate::shell::Shell {
+    /// What this frame draws (`Frame`), its panes as `render` holds them:
+    /// the tab left's while it is drawn (`tab_held`).
+    pub(crate) fn frame_drawn(&self, tab_held: bool, cx: &gpui::App) -> Frame {
+        let panes = {
+            let ws = self.app.workspace.read();
+            self.panes
+                .iter()
+                .map(|ui| {
+                    let first = ui.list.sorted.first().and_then(|id| {
+                        let pane = ws.pane(ui.id)?;
+                        Some(pane.drawn_entry(*id)?.name.to_string_lossy().into_owned())
+                    });
+                    Pane {
+                        id: u64::from(ui.id.0),
+                        rows: ui.list.sorted.len(),
+                        first,
+                        held: ui.list.holding(),
+                        at: ui.address_shown.clone(),
+                    }
+                })
+                .collect()
+        };
+        Frame {
+            window: u64::from(self.window_id.0),
+            dark: cx.global::<crate::theme::Theme>().is_dark,
+            tab_held,
+            past_hold: self.settled_due,
+            panes,
+            preview: self.preview.drawn(),
+        }
+    }
+}

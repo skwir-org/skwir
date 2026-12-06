@@ -29,8 +29,9 @@ if args == ['release-check']:
 if args == ['test-windows'] and 'SKWIR_WINE_CRATES' in os.environ:
     sys.exit('test-windows: only ' + os.environ['SKWIR_WINE_CRATES'])
 if len(args) == 1 and args[0] in ['lint-all', 'deny', 'notices-check', 'test-all', 'test-windows',
-                                 'smoke', 'a11y-check', 'poppler-check', 'mupdf-check', 'djvu-check',
-                                 'bench-check', 'release-tools-check']:
+                                 'smoke', 'a11y-check', 'frames-check', 'poppler-check',
+                                 'mupdf-check', 'djvu-check', 'bench-check',
+                                 'release-tools-check']:
     sys.exit(1 if os.getenv('FAIL_RECIPE') == args[0] else 0)
 out = pathlib.Path(os.environ['SKWIR_PACKAGE_OUT'])
 if args == ['package-appimage']:
@@ -581,16 +582,16 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.cli("check", tag=None)
         self.assertEqual(self.calls("just"), [[r] for r in
                          ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke",
-                          "a11y-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
-                          "release-tools-check"]])
+                          "a11y-check", "frames-check", "poppler-check", "mupdf-check",
+                          "djvu-check", "bench-check", "release-tools-check"]])
 
     def test_the_gate_leaves_out_the_bench_alone_when_asked(self):
         (self.root / "target").mkdir()
         self.cli("check", tag=None, SKWIR_RELEASE_SKIP="bench-check")
         self.assertEqual(self.calls("just"), [[r] for r in
                          ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke",
-                          "a11y-check", "poppler-check", "mupdf-check", "djvu-check",
-                          "release-tools-check"]])
+                          "a11y-check", "frames-check", "poppler-check", "mupdf-check",
+                          "djvu-check", "release-tools-check"]])
         (self.root / "target/just-calls").unlink()
         said = self.cli("check", ok=False, tag=None, SKWIR_RELEASE_SKIP="bench-check, test-all")
         self.assertIn("test-all is not left out of a release", said)

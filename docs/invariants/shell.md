@@ -1555,14 +1555,18 @@ asks the direction.
   (`LocationProvider::streams`: a search, the Trash, Nearby) shows as it
   comes. A refresh reads into the listing shown and never empties the
   view. Navigating, the address and the trail change at once and the
-  files of the folder left stay drawn while the one gone to is filled
-  (ADR-120, amended: `ListState::holds_left`), `tabs::HOLD` at most, as
-  a tab left is: a folder ready within it takes their place with no empty
-  frame between, one that is not shows empty, "Loading…" said in time.
-  Any command ends the wait first (`Shell::admit_here`): what it acts on
-  is the folder gone to. Their entries are the pane's to draw only
-  (`Pane::drawn_entry`: the folder left's listing kept, its location
-  closed, `Pane::drawn_left`), never what a command finds
+  files of the folder left stay drawn until the window changes as one
+  (ADR-120, amended; ADR-163: `ListState::holds_left`, `Shell::settle`):
+  once the folder gone to is filled, the icons of its first rows read
+  (`Shell::next_icons_ready`, at the view's `icon_sizes`) and the
+  preview ready, all in one frame, or as they stand once the window's
+  hold is due (`tabs::HOLD` from the action), "Loading…" said in time.
+  A file revealed meanwhile is brought into view as its folder shows
+  (`PaneUi::scroll_once_shown`). Any command ends the wait first
+  (`Shell::admit_here`): what it acts on is the folder gone to. Their
+  entries are the pane's to draw only (`Pane::drawn_entry`: the folder
+  left's listing kept, its location closed, `Pane::drawn_left`, until
+  the window lets it go, `App::let_left_go`), never what a command finds
   (`Pane::entry`). Whatever draws a row or a tile reads them so, its
   picture included (`Shell::thumb`: one made already is shown, none is
   asked for, its path being no location's now).
@@ -2313,7 +2317,8 @@ listing them on a worker (`choose.rs`; `option` adds a flag such as
   Showing it reopens them through `App::show`. `core.sleep_hidden_tabs`
   off keeps every tab listed (`App::apply_tabs_sleep`).
 - While the tab shown gets ready (`Shell::place_pane`), the window keeps
-  drawing the old one for at most `tabs::HOLD`; the core keeps it open
+  drawing the old one until it changes as one (ADR-163: `Shell::settle`,
+  the window's hold, `tabs::HOLD` at most); the core keeps it open
   until `App::settle_tabs`. A user command first draws the tab shown
   (`Shell::present`).
 - The shell never creates or drops a `PaneUi`: it changes the workspace

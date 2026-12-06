@@ -22,7 +22,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKS = ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke", "a11y-check",
-          "poppler-check", "mupdf-check", "djvu-check", "bench-check", "release-tools-check"]
+          "frames-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
+          "release-tools-check"]
 # What runs a part of a check, which the gate leaves out of its environment
 # (tools/cross/test-windows-each.sh), and what asks the gate itself to leave
 # a check out (below): no check runs told to narrow itself.

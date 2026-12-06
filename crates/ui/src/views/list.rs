@@ -1726,6 +1726,11 @@ impl PaneView for ListView {
         crate::view::Zooms::Rows
     }
 
+    fn icon_sizes(&self, shell: &Shell) -> Option<(u16, f32)> {
+        let side = u16::try_from(shell.row_zoom).unwrap_or(u16::MAX);
+        Some((side, f32::from(side)))
+    }
+
     fn role(&self) -> gpui::Role {
         if self.tree {
             gpui::Role::Tree

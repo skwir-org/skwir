@@ -479,8 +479,8 @@ working in an area, also read that area's rules (see
   while the pump hands what the location sends to short jobs
   (`fill_job`, `PumpReport::fills`), and takes it whole and sorted once
   complete, failed or redirected; "Loading…" says how many were read.
-  Meanwhile the view draws the files of the folder left, `tabs::HOLD` at
-  most (`Pane::drawn_entry`, never what a command finds). For a pane
+  Meanwhile the view draws the files of the folder left until the window
+  changes as one (`Pane::drawn_entry`, never what a command finds). For a pane
   whose order reads a stat or the metadata providers, the folder
   provider reads every entry as far as the order needs (a stat alone, or
   the providers' pass too) before the listing completes
@@ -499,6 +499,17 @@ working in an area, also read that area's rules (see
   arrivals in the cached order (ranks kept while the listing streams, a
   quarter of the order at a time); any other change sorts again. Never
   loop on a channel until it is empty while its producer runs.
+- **A window changes in one frame (ADR-163).** What one action changes
+  (the tab shown, a pane's files, the preview) is drawn from what each
+  part holds, never from what is asked: each keeps the old drawn while
+  the new gets ready, and none changes on its own; `Shell::settle`, at
+  the end of a sync, changes them together once each is ready, or as they
+  stand once the window's hold is due (`tabs::HOLD` from the action,
+  `Shell::hold_until`). A pane on its way is no state to draw: "not known
+  yet" keeps what is drawn (`preview::Target::NotYet`), only "nothing"
+  lets go at once. A part that can wait joins the window's hold and
+  says its readiness to `settle`; `just frames-check` checks the frames
+  between two states, step by step.
 - **The session bus is one connection** for the whole program
   (`skwir_platform::bus::session`, Linux): the desktop's style, the media
   controls, the devices the remote plugin follows. Nothing closes it;
@@ -769,6 +780,7 @@ just idle-pss              idle memory and first frame of the `dist` build on th
 just startup-order         what a start runs, in order, for `dist` builds to lay out together (ADR-128); before tagging
 just smoke                 the release window on an X display of its own (CI)
 just a11y-check            what a screen reader hears of it, read over AT-SPI
+just frames-check          what each frame draws, step by step: no flash (ADR-163)
 just remote-check          remote folders against servers on this machine (sshfs, GVfs, KIO, rclone from nixpkgs; NFS and AFP in namespaces; AFC against a stand-in iPhone; servers found nearby on a network of its own)
 just mtp-check             a phone plugged in over MTP, through a GVfs of its own (writes a folder there, removed after)
 just screenshots           the README's screenshots, made again (docs/images)
@@ -786,8 +798,8 @@ just run [dir] / dist / flame [dir]   run the release build; build for packaging
 - **Done means the full checks are green:** `just release-check` runs
   `lint-all`, `deny`, `notices-check`, `test-all`, `test-windows` (every
   crate's tests under Wine, one crate at a time), `smoke`, `a11y-check`,
-  `poppler-check`, `mupdf-check`, `djvu-check`, `bench-check` and
-  `release-tools-check`.
+  `frames-check`, `poppler-check`, `mupdf-check`, `djvu-check`,
+  `bench-check` and `release-tools-check`.
   Routine GitHub CI runs only `ci-check`; the full suite and Linux
   packaging are also manual workflows (ADR-053). A green routine CI alone
   is not the full gate. The native workers are outside `default-members`,

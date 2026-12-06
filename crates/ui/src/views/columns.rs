@@ -887,6 +887,11 @@ impl PaneView for ColumnsView {
         crate::view::Zooms::Rows
     }
 
+    fn icon_sizes(&self, shell: &Shell) -> Option<(u16, f32)> {
+        let side = u16::try_from(shell.row_zoom).unwrap_or(u16::MAX);
+        Some((side, f32::from(side)))
+    }
+
     fn id(&self) -> &'static str {
         crate::view::COLUMNS
     }

@@ -809,13 +809,21 @@ fn fold_key(group: Option<&crate::grouping::Group>) -> FoldKey {
 }
 
 /// The longest the window holds what it showed while what replaces it is
-/// made (ADR-120, amended): the files of the folder left while the one
-/// gone to is filled elsewhere (`Pane::drawn_entry`), a tab left while
-/// the one shown is made (skwir-ui's `tabs::HOLD`). The user's bound.
+/// made (ADR-120, amended; ADR-163): the files of the folder left while the
+/// one gone to gets ready (`Pane::drawn_entry`), a tab left while the one
+/// shown is made, the file left in the preview (skwir-ui's `tabs::HOLD`),
+/// all changing together. The user's bound.
 pub const HOLD: std::time::Duration = std::time::Duration::from_millis(150);
 
-/// The folder left, drawn while the one gone to is filled elsewhere
-/// (`Pane::drawn_left`), until `until`.
+/// How long the files of the folder left stay drawable at most
+/// (`DrawnLeft`): the window's hold begins after the pane moved, at its
+/// first sync, and lasts `HOLD`; twice that bounds it whatever the window
+/// does, which lets them go as it draws the folder gone to
+/// (`App::let_left_go`).
+const LEFT_DRAWN: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The folder left, drawn while the window gets the folder gone to ready
+/// (`Pane::drawn_left`), until `until` or until the window lets it go.
 #[derive(Debug)]
 struct DrawnLeft {
     listing: Listing,
@@ -1107,10 +1115,11 @@ pub struct Pane {
     /// The location navigation just left, until the view says whether it
     /// keeps it: entering a folder makes the one left a column beside it.
     left: Option<Kept>,
-    /// The entries of the folder left, while the one gone to is filled
-    /// elsewhere (ADR-120, amended), for the view to draw meanwhile
-    /// (`drawn_entry`): its listing alone, its location closed, [`HOLD`]
-    /// at most, let go of at the first sync after.
+    /// The entries of the folder left, while the window gets the one gone
+    /// to ready (ADR-120, amended; ADR-163), for the view to draw meanwhile
+    /// (`drawn_entry`): its listing alone, its location closed, until the
+    /// window lets it go (`let_left_go`), [`LEFT_DRAWN`] at most, let go
+    /// of at the first sync after.
     drawn_left: Option<DrawnLeft>,
     pub selection: Selection,
     /// Sort and hidden-file settings, as asked; views render
@@ -3715,21 +3724,22 @@ impl Pane {
         let before = self.kept.len();
         match self.left.take() {
             Some(left) if wanted.contains(&left.location) => self.kept.push(left),
-            // While the folder gone to is filled elsewhere (ADR-120), the
-            // view may draw the files of the one left until it is whole
-            // (`Pane::drawn_entry`): its listing stays, its location is
-            // closed, so nothing of it is read or sent any more.
-            Some(left) if self.listing.is_held() => {
+            // While the window gets the folder gone to ready (ADR-120,
+            // ADR-163: filled, the preview with it), the view may draw the
+            // files of the one left (`Pane::drawn_entry`): its listing
+            // stays, its location is closed, so nothing of it is read or
+            // sent any more.
+            Some(left) => {
                 let (open, listing) = left.into_shown();
                 open.close();
                 self.drawn_left = Some(DrawnLeft {
                     listing,
-                    until: std::time::Instant::now() + HOLD,
+                    until: std::time::Instant::now() + LEFT_DRAWN,
                 });
             }
-            _ => {}
+            None => {}
         }
-        if !self.listing.is_held() || self.drawn_left.as_ref().is_some_and(DrawnLeft::over) {
+        if self.drawn_left.as_ref().is_some_and(DrawnLeft::over) {
             self.drawn_left = None;
         }
         let pushed = self.kept.len() > before;
@@ -3819,6 +3829,12 @@ impl Pane {
         }
         self.kept.push(Kept::new(open, listing, order));
         self.opened_moved();
+    }
+
+    /// The window draws the folder gone to: the files of the folder left go
+    /// (`drawn_entry`).
+    pub fn let_left_go(&mut self) {
+        self.drawn_left = None;
     }
 
     /// Whether anything is kept or waiting to be: `keep_only` has work.
@@ -5107,15 +5123,12 @@ impl Pane {
     }
 
     /// An entry as a view draws it: one the pane holds (`entry`), or, while
-    /// the folder gone to is filled elsewhere (ADR-120), one of the folder
-    /// left, whose files the view may still draw until the new one is
-    /// whole (ADR-120, amended). Never what a command acts on: the pane's
+    /// the window gets the folder gone to ready (ADR-120, ADR-163), one of
+    /// the folder left, whose files the view may still draw until the
+    /// window changes as one. Never what a command acts on: the pane's
     /// order and selection are the folder gone to's.
     pub fn drawn_entry(&self, id: EntryId) -> Option<&Entry> {
         self.entry(id).or_else(|| {
-            if !self.listing.is_held() {
-                return None;
-            }
             self.left
                 .as_ref()
                 .map(|left| &left.listing)

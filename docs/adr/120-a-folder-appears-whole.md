@@ -5,6 +5,9 @@ compiled only. Amends ADR-000 (principle 1: listings stream). Built in
 three steps the same day: a folder held back, streaming past a second;
 its one sort on a worker; then the whole folder filled on a worker, and
 the streaming past a second removed (this record says the last).
+Amended by ADR-163 (2026-12-06): the files of the folder left are drawn
+until the window changes as one, its preview with it, not until the
+folder gone to is filled.
 
 ## Context
 

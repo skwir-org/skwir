@@ -1658,6 +1658,29 @@ to the search's type terms; files dropped on an application open with
 it. Built on Linux with a test standing for macOS's; the macOS calls
 compiled only but the `UTType` tests, run on a Mac.
 
+## A window changes in one frame (ADR-163, 2026-12-06)
+
+From issue #35 (a light first frame on a dark desktop) and the user's own
+flashes the same day (Back and Forward after a link, a README's link, a
+folder entered whose README was shown, read again), with "avoid once and
+for all the flashes … not fix them one by one". Built: one hold for the
+window (`hold.rs`: `Shell::hold_until`, `Shell::settle`), which the tab
+shown, a pane's files and the preview join, changing together once each
+is ready or as they stand past `tabs::HOLD` (the user chose that the pane
+wait for its preview); what the preview is to show an entry, nothing or
+not known yet (`preview::Target`), not known yet keeping what is drawn;
+the same folder however reached one preview, an entry not stat-ed yet an
+unknown version; past the hold the wait said at once; the files of the
+folder left drawable until the window lets them go (`App::let_left_go`);
+a folder gone to drawn once its first rows' icons are read
+(`PaneView::icon_sizes`); the look the desktop prefers kept for the first
+frame (ADR-071 amended); each frame recorded (`skwir_ui::frames`) and
+checked step by step (`just frames-check`, in `release-check` and the
+full workflow). Checked: `frames-check` on the release and the debug
+build, every step passing; the UI's, core's and platform's tests;
+clippy. Not built: the last four previews kept (ADR-163, 5, the user's
+choice), below.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1802,6 +1825,23 @@ Bridge hardware of #34 (only a no-GPU stand-in on Xvfb), with a device
 lost while drawing in software, nor a viewer dragged by its title bar
 under a real window manager; idle memory and the first frame when drawn
 in software not measured.
+
+**A window changes in one frame** (ADR-163, 2026-12-06). Not built:
+the last four previews kept sixty seconds for Back and Forward (5, the
+user's choice): a text or code preview is read where it is shown (its
+text view, `held`), a document's keeps a helper and its pages, a film or
+a track a player, so its content alone, as a picture's is kept
+(`KeptPicture`), would come back without them; Back and Forward pass the
+frames check without it, the file left held until the next is whole. A
+tab shown and its preview change in two steps (the preview follows the
+tab drawn, `drawn_pane`): no frame of neither, but up to the hold apart.
+A window's first frame draws the sidebar's and the files' icons not read
+yet as nothing. `frames-check` drives the panel alone: peek, a viewer
+(`skw`, whose frames are not recorded: `render_viewer`), the whole screen
+and a tab switch are not in its steps; nor are pictures' thumbnails,
+which arrive after their folder by design. Not run: `check-cross`,
+`release-check`, `idle-pss` (the window's hold adds no allocation kept;
+the folder left stays drawable up to 300 ms longer than before).
 
 **The preview switches whole** (2026-12-06, for 0.9.1, the user's
 choice): the file left is held, header, bars and content, until the
