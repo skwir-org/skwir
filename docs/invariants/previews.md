@@ -1163,6 +1163,30 @@ is still to come are in `docs/preview-frame.md`.
   "Loading…" in the body and caption, and the bar under the toolbar; a
   quicker one shows nothing in between. Each request (generation) has
   its own grace. Nothing draws from the phase directly.
+- **A switch to another file shows nothing in between** (the user's
+  choice, 2026-12-06). What the file left shows (its header, its bars,
+  its content, its reader, player, inspection and members) is set aside
+  whole (`preview::Showing`), the state left as `cancel_preview` leaves
+  it for the next file to be asked for as ever, and drawn until the next
+  file's preview is whole (`Shell::next_whole`: its content, its type
+  read, its icon's pixels read, asked for out of sight) or `tabs::HOLD`
+  (150 ms, a folder's) has passed; then all of it changes in one frame.
+  Past the hold, the usual wait, whose signal comes later
+  (`BUSY_AFTER`).
+  - What follows the selection follows the next file: each sync runs on
+    its state (its type, its ways, its icon, its members), the file left
+    drawn between syncs alone (`Shell::sync_preview`). Steps quicker
+    than the hold keep the first file held, its time counting; what was
+    asked in between is let go of.
+  - Held, the file left is drawn as its own elements (`PreviewState::shown`
+    is its id: its scroll stays), and never pointed at (a cover takes the
+    pointer); whatever acts on the preview switches first (`Shell::run`),
+    so nothing acts on what is only held.
+  - Every field of what a file shows is a field of `Showing`: one kept
+    elsewhere would show the next file's beside the file left's. What
+    asks for the next file (its key, version, generation, request) is
+    never held, nor what follows the selection rather than the preview
+    (Properties, a viewer's ← and →).
 - A preview on its way is not "nothing to preview": Properties fills the
   body only when the phase is idle (`properties::alone`), never for the
   instant before a picture arrives.

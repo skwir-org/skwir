@@ -208,6 +208,141 @@ enum Media {
     NoPlayer,
 }
 
+/// What the preview shows of the file it shows, held whole while the
+/// next file's preview is on its way (ADR-120's hold, the user's 2026-12-06
+/// choice): its header, its bars and its content switch together, in one
+/// frame, once the next one's is whole (its content, its type, its icon
+/// drawn: `Shell::next_whole`), or after `HOLD`, as it stands then. A
+/// switch never shows a frame with the next file's name over no content
+/// and an empty toolbar. What asks for the next file (its key, its
+/// version, its request, its generation) is never held: only what is
+/// drawn. See `Shell::sync_preview`.
+pub(crate) struct Showing {
+    info: Info,
+    content: Option<PreviewContent>,
+    placeholder: Option<PreviewContent>,
+    placeholder_page: bool,
+    detail: Option<Detail>,
+    detail_asked: crate::latest::Latest<anyhow::Result<Detail>>,
+    detail_wanted: Option<([u32; 4], u32)>,
+    media: crate::media::MediaState,
+    reader: crate::reader::ReaderState,
+    inspection: crate::inspector::State,
+    nested: Vec<Arc<Nested>>,
+    containers: Vec<Option<crate::members::Parked>>,
+    page: u32,
+    seconds: Option<f64>,
+    zoom: Option<f32>,
+    fit_width: bool,
+    picture_scroll: gpui::ScrollHandle,
+    picture_side: u32,
+    exact: bool,
+    settle: Option<gpui::Task<()>>,
+    settled: u32,
+    text_percent: Option<u32>,
+    map: crate::map_preview::MapState,
+    model: crate::model_preview::ModelState,
+    shown: skwir_core::inspection::InspectRequest,
+    closed_links: Option<Words>,
+    picture_source: Option<String>,
+    ways: Vec<(&'static str, skwir_core::preview::Way)>,
+}
+
+impl Showing {
+    /// What `cancel_preview` leaves: nothing shown yet, `reader` the
+    /// window's reader as its settings make it.
+    fn fresh(reader: crate::reader::ReaderState) -> Self {
+        Self {
+            info: Info::default(),
+            content: None,
+            placeholder: None,
+            placeholder_page: false,
+            detail: None,
+            detail_asked: crate::latest::Latest::default(),
+            detail_wanted: None,
+            media: crate::media::MediaState::default(),
+            reader,
+            inspection: crate::inspector::State::default(),
+            nested: Vec::new(),
+            containers: Vec::new(),
+            page: 1,
+            seconds: None,
+            zoom: None,
+            fit_width: false,
+            picture_scroll: gpui::ScrollHandle::new(),
+            picture_side: 0,
+            exact: false,
+            settle: None,
+            settled: 0,
+            text_percent: None,
+            map: crate::map_preview::MapState::default(),
+            model: crate::model_preview::ModelState::default(),
+            shown: skwir_core::inspection::InspectRequest::default(),
+            closed_links: None,
+            picture_source: None,
+            ways: Vec::new(),
+        }
+    }
+
+    /// Trade what `state` shows for this.
+    fn swap(&mut self, state: &mut PreviewState) {
+        use std::mem::swap;
+        swap(&mut self.info, &mut state.info);
+        swap(&mut self.content, &mut state.content);
+        swap(&mut self.placeholder, &mut state.placeholder);
+        swap(&mut self.placeholder_page, &mut state.placeholder_page);
+        swap(&mut self.detail, &mut state.detail);
+        swap(&mut self.detail_asked, &mut state.detail_asked);
+        swap(&mut self.detail_wanted, &mut state.detail_wanted);
+        swap(&mut self.media, &mut state.media);
+        swap(&mut self.reader, &mut state.reader);
+        swap(&mut self.inspection, &mut state.inspection);
+        swap(&mut self.nested, &mut state.nested);
+        swap(&mut self.containers, &mut state.containers);
+        swap(&mut self.page, &mut state.page);
+        swap(&mut self.seconds, &mut state.seconds);
+        swap(&mut self.zoom, &mut state.zoom);
+        swap(&mut self.fit_width, &mut state.fit_width);
+        swap(&mut self.picture_scroll, &mut state.picture_scroll);
+        swap(&mut self.picture_side, &mut state.picture_side);
+        swap(&mut self.exact, &mut state.exact);
+        swap(&mut self.settle, &mut state.settle);
+        swap(&mut self.settled, &mut state.settled);
+        swap(&mut self.text_percent, &mut state.text_percent);
+        swap(&mut self.map, &mut state.map);
+        swap(&mut self.model, &mut state.model);
+        swap(&mut self.shown, &mut state.shown);
+        swap(&mut self.closed_links, &mut state.closed_links);
+        swap(&mut self.picture_source, &mut state.picture_source);
+        swap(&mut self.ways, &mut state.ways);
+    }
+}
+
+/// A switch to another file that has begun (`Shell::sync_preview`): what
+/// the file left showed, set aside while the next file is asked for, and
+/// how long it may still be shown where a switch waited already (its
+/// time kept: stepping through files quickly holds none past `HOLD`).
+struct Switching {
+    left: Box<Showing>,
+    until: Option<std::time::Instant>,
+    /// What the file left's elements are known by (`PreviewState::shown`),
+    /// as it was before the next file was asked for.
+    known: u64,
+}
+
+/// A switch waiting for the next file's preview to be whole: what it
+/// shows, as its sync makes it, while what the file left showed stays
+/// drawn, until `until` at the latest (`HOLD`), when the wake does the
+/// switch.
+struct Pending {
+    next: Box<Showing>,
+    until: std::time::Instant,
+    /// What the elements drawn are known by while the file left is held:
+    /// its own, so its scroll and places stay as they were.
+    known: u64,
+    _wake: gpui::Task<()>,
+}
+
 /// A picture shown before, kept as it was shown, fitted in its room
 /// (ADR-146, 7): a step back shows it at once. `KEPT_PICTURES` at most,
 /// each let go `KEPT_FOR` unseen; its GPU copy goes as it is kept and is
@@ -1122,6 +1257,14 @@ pub struct PreviewState {
     /// What is read of the file shown, as it was at its time modified
     /// (ADR-101): every request about it shares the slot.
     held: Option<(EntryRef, Option<SystemTime>, HeldSlot)>,
+    /// A switch to another file begun in this sync (`Shell::sync_preview`).
+    switching: Option<Switching>,
+    /// How many times what was shown was let go of (`cancel_preview`): a
+    /// sync that did tells a switch waiting that nothing is to be shown.
+    cancels: u64,
+    /// The next file's preview waited for while the file left stays drawn
+    /// (`Showing`).
+    pending: Option<Pending>,
     /// The request in flight reads the shown file again after it changed:
     /// what it brings keeps the folds, the selection and the place.
     pub(crate) refresh: bool,
@@ -1580,6 +1723,9 @@ impl Default for PreviewState {
             version: None,
             named: None,
             held: None,
+            switching: None,
+            cancels: 0,
+            pending: None,
             refresh: false,
             page: 1,
             seconds: None,
@@ -1688,6 +1834,27 @@ impl Default for PreviewState {
 }
 
 impl PreviewState {
+    /// Whether the switch waiting is due by its time: past it, the next
+    /// file is shown as it stands. Before, its sync takes in what answers
+    /// it, and the switch is made once it is whole (`next_whole`).
+    fn switch_due(pending: &Pending) -> bool {
+        std::time::Instant::now() >= pending.until
+    }
+
+    /// Whether the next file's preview is whole as far as the state says:
+    /// its content come, its type read, its icon known. Asked of what the
+    /// sync runs on (`Shell::sync_preview`); `Shell::next_whole` asks its
+    /// icon's pixels too.
+    fn next_whole(&self) -> bool {
+        self.content.is_some() && self.info.typing != Typing::Unsettled && self.info.icon.is_some()
+    }
+
+    /// Whether what is drawn is the file left's, held while the next one's
+    /// preview comes (`Showing`): seen, never pointed at.
+    pub(crate) fn holds_left(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// What is read of `content`, the file to show, as it is at `modified`
     /// (ADR-101): the same file at the same version keeps what was read;
     /// the file shown before is kept a minute (`held_before`) and taken
@@ -1790,6 +1957,11 @@ impl PreviewState {
     /// given the tooltips, presses and places of the one before; the same
     /// file read again, or renamed, keeps them.
     pub(crate) fn shown(&self) -> u64 {
+        // The file left, held while the next one's comes (`Showing`), is
+        // drawn as its own elements still.
+        if let Some(pending) = &self.pending {
+            return pending.known;
+        }
         let file = self.key.as_ref().map(|key| {
             let file = key
                 .content
@@ -3078,8 +3250,200 @@ impl Shell {
         }));
     }
 
-    /// Called on UI wake. Only a changed request schedules worker work.
+    /// Called on UI wake. Only a changed request schedules worker work. A
+    /// switch to another file holds what the file left shows (`Showing`)
+    /// until the next one's first answer, or `HOLD`: header, bars and
+    /// content then change in one frame.
     pub fn sync_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .preview
+            .pending
+            .as_ref()
+            .is_some_and(PreviewState::switch_due)
+        {
+            self.finish_switch(window, cx);
+        }
+        // While a switch waits, what follows the selection follows the next
+        // file: the sync runs on its state (its type, its ways, its icon,
+        // what it asks), the file left drawn between syncs alone.
+        let waiting = self.preview.pending.take().map(|mut pending| {
+            pending.next.swap(&mut self.preview);
+            pending
+        });
+        let cancels = self.preview.cancels;
+        self.sync_preview_now(window, cx);
+        match (waiting, self.preview.switching.take()) {
+            // Another switch while one waited: what is held stays the file
+            // shown before both, its time counting; the next asked before,
+            // of which nothing was shown, goes.
+            (Some(pending), Some(mut switching)) => {
+                let mut asked = std::mem::replace(&mut switching.left, pending.next);
+                asked.swap(&mut self.preview);
+                self.let_held_go(window, cx);
+                asked.swap(&mut self.preview);
+                switching.until = Some(pending.until);
+                switching.known = pending.known;
+                self.hold_or_switch(switching, window, cx);
+            }
+            // Nothing to show any more (the panel closed, nothing selected),
+            // or the next file's preview whole as its sync ran: the file
+            // held goes.
+            (Some(mut pending), None)
+                if self.preview.cancels != cancels || self.next_whole(window, cx) =>
+            {
+                pending.next.swap(&mut self.preview);
+                self.let_held_go(window, cx);
+                pending.next.swap(&mut self.preview);
+                cx.notify();
+            }
+            (Some(mut pending), None) => {
+                pending.next.swap(&mut self.preview);
+                self.preview.pending = Some(pending);
+            }
+            (None, Some(switching)) => self.hold_or_switch(switching, window, cx),
+            (None, None) => {}
+        }
+    }
+
+    /// A switch to another file begins: what is shown is set aside
+    /// (`Switching`), and the preview as `cancel_preview` leaves it takes
+    /// its place, for the next file to be asked for as ever. The contents
+    /// pinned stay open for it (`contents_kept`); a picture shown is kept
+    /// for a step back to it, under its own key, as it stays drawn.
+    fn begin_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let known = self.preview.shown();
+        self.keep_shown_picture_too(window, cx);
+        let mut left = Box::new(Showing::fresh(crate::reader::ReaderState::new(
+            crate::settings::reader_mode(self),
+            crate::settings::reader_drags(self),
+        )));
+        left.reader.outlines = self.preview.reader.outlines;
+        left.inspection.outline = self.preview.inspection.outline;
+        left.swap(&mut self.preview);
+        self.preview.switching = Some(Switching {
+            left,
+            until: None,
+            known,
+        });
+    }
+
+    /// The switch begun in this sync: held while the next file's preview
+    /// is not whole yet (`next_whole`) and the file left shows something;
+    /// else done at once (a picture kept or read ahead, shown already, its
+    /// type and icon known).
+    fn hold_or_switch(
+        &mut self,
+        switching: Switching,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Switching {
+            mut left,
+            until,
+            known,
+        } = switching;
+        // Something to hold, and something coming to replace it: the
+        // request out, or a content shown at once (a picture kept) whose
+        // type or icon is still read.
+        let held = left.content.is_some()
+            && !self.next_whole(window, cx)
+            && (self.preview.phase == PreviewPhase::Loading || self.preview.content.is_some());
+        // What is shown, the file left's again; `left`, the next file's.
+        left.swap(&mut self.preview);
+        let until = until.unwrap_or_else(|| std::time::Instant::now() + crate::tabs::HOLD);
+        let wake = if held {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(until.saturating_duration_since(std::time::Instant::now()))
+                    .await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+        } else {
+            gpui::Task::ready(())
+        };
+        self.preview.pending = Some(Pending {
+            next: left,
+            until,
+            known,
+            _wake: wake,
+        });
+        if !held {
+            self.finish_switch(window, cx);
+        }
+    }
+
+    /// Whether the next file's preview can be shown whole now
+    /// (`PreviewState::next_whole`), its icon's pixels read for the
+    /// header's size: asked for where they are not, the window woken once
+    /// they are.
+    fn next_whole(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.preview.next_whole() {
+            return false;
+        }
+        let ink = icons::Ink::of(cx.global::<Theme>(), cx.global::<Theme>().text_muted);
+        self.preview
+            .info
+            .icon
+            .clone()
+            .is_none_or(|icon| icons::ready(&icon, ICON, ink, window, cx))
+    }
+
+    /// The switch waiting done: what the file left showed goes as
+    /// `cancel_preview` lets it go, and the next file's preview is shown.
+    /// What acts on the preview (a key, a button, a command) does it first,
+    /// so it never acts on what is only held.
+    pub(crate) fn finish_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pending) = self.preview.pending.take() else {
+            return;
+        };
+        let mut next = pending.next;
+        self.let_held_go(window, cx);
+        next.swap(&mut self.preview);
+        cx.notify();
+    }
+
+    /// What the file left showed, let go of as `cancel_preview` lets it go:
+    /// the keyboard back to peek or the pane where it was in it, its
+    /// pictures out of the atlas, its document's pages and helper, its
+    /// player, what was written out of its containers. Nothing of what
+    /// asks for the next file is touched (whether its request reads it
+    /// again, `refresh`, which letting content go takes).
+    fn let_held_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let refresh = self.preview.refresh;
+        let held = self.preview.reader.holds_focus(window, cx)
+            || self.preview.inspection.holds_focus(window, cx)
+            || self.split_has_keyboard(window, cx)
+            || [&self.preview.media.focus, &self.preview.image_focus]
+                .into_iter()
+                .flatten()
+                .any(|focus| focus.contains_focused(window, cx));
+        if held {
+            match self
+                .preview
+                .peek_focus
+                .as_ref()
+                .filter(|_| self.preview.peek)
+            {
+                Some(peek) => window.focus(peek, cx),
+                None => window.focus(&self.ui().focus, cx),
+            }
+        }
+        self.replace_preview_content(None, window, cx);
+        self.preview.media = crate::media::MediaState::default();
+        self.let_reader_go(window, cx);
+        self.preview.inspection = crate::inspector::State::default();
+        let nested = std::mem::take(&mut self.preview.nested);
+        self.discard_nested(nested);
+        for parked in std::mem::take(&mut self.preview.containers)
+            .into_iter()
+            .flatten()
+        {
+            discard_parked(parked, window, cx);
+        }
+        self.preview.refresh = refresh;
+    }
+
+    fn sync_preview_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let previews = self.preview.previews();
         if !previews || !self.prefs.read_ahead {
             self.let_ahead_go(window, cx);
@@ -3252,6 +3616,7 @@ impl Shell {
             {
                 self.preview.autoplay = None;
             }
+            self.begin_switch(window, cx);
             self.cancel_preview(window, cx);
             self.preview.key = Some(key.clone());
             self.preview.phase = PreviewPhase::Queued;
@@ -5183,6 +5548,57 @@ impl Shell {
         if let PreviewContent::Image { image, .. } = &content {
             cx.drop_image(Arc::clone(image), Some(window));
         }
+        self.keep_picture(key, version, content, window, cx);
+    }
+
+    /// `keep_shown_picture` for a switch that holds what is shown
+    /// (`Showing`): a copy of the picture is kept for a step back to it, under
+    /// its own key, while the picture stays drawn until the next file's
+    /// comes; it leaves the atlas then (`let_held_go`), as one kept does.
+    fn keep_shown_picture_too(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(key), Some(version)) = (self.preview.key.clone(), self.preview.version.clone())
+        else {
+            return;
+        };
+        if self.preview.picture_side != 0 || !self.preview.nested.is_empty() {
+            return;
+        }
+        let Some(PreviewContent::Image {
+            image,
+            width,
+            height,
+            detail: None,
+            document: None,
+            facts,
+            pixels: pixels @ (Pixels::Own | Pixels::Any),
+            ink,
+        }) = &self.preview.content
+        else {
+            return;
+        };
+        let content = PreviewContent::Image {
+            image: Arc::clone(image),
+            width: *width,
+            height: *height,
+            detail: None,
+            document: None,
+            facts: facts.clone(),
+            pixels: *pixels,
+            ink: *ink,
+        };
+        self.keep_picture(key, version, content, window, cx);
+    }
+
+    /// Keep `content`, the picture of `key` as it was at `version`, for a
+    /// step back to it (`take_kept`), `KEPT_FOR` at most.
+    fn keep_picture(
+        &mut self,
+        key: PreviewKey,
+        version: Version,
+        content: PreviewContent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let serial = self.preview.kept_serial;
         self.preview.kept_serial += 1;
         let expiry = cx.spawn_in(window, async move |this, cx| {
@@ -5736,6 +6152,10 @@ impl Shell {
     }
 
     pub(crate) fn cancel_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A switch waiting for its next file is dropped with it: what is
+        // drawn, the file left's, goes below as any shown preview does.
+        self.preview.pending = None;
+        self.preview.cancels = self.preview.cancels.wrapping_add(1);
         let contents = self.contents_kept();
         self.cancel_pending_preview();
         // Everything that can hold the keyboard goes with the preview: its
@@ -7775,6 +8195,11 @@ pub(crate) fn content_area(
             },
         )
         .child(inner)
+        // Held while the next file's preview comes (`Showing`): drawn, never
+        // pointed at, a click or a wheel acting on nothing of the file left.
+        .when(shell.preview.holds_left(), |d| {
+            d.relative().child(div().absolute().inset_0().occlude())
+        })
         // Measured where it is used (the panel, peek or the whole screen,
         // not the copy drawn behind peek), as laid out for what a picture,
         // a page or a film is shown in: its own bounds, never what its
@@ -8385,6 +8810,24 @@ fn header(
                 this.open_menu(event.position, vec![hide], window, cx);
         })
     });
+    // While the file left is held (`Showing`), the next file's icon drawn
+    // out of sight, so its pixels are read and the window woken once they
+    // are: the switch shows it with the rest (`icons::ready`).
+    let next_icon = preview
+        .pending
+        .as_ref()
+        .and_then(|pending| pending.next.info.icon.as_ref())
+        .map(|icon| {
+            div()
+                .absolute()
+                .size_0()
+                .overflow_hidden()
+                .child(icons::element(
+                    icon,
+                    ICON,
+                    icons::Ink::of(theme, theme.text_muted),
+                ))
+        });
     // Known by the file shown: its trail and facts within it.
     let card = div()
         .id(crate::elements::known_by(
@@ -8418,7 +8861,8 @@ fn header(
                             icons::Mark::Link(info.link),
                             theme,
                         )
-                    })),
+                    }))
+                    .children(next_icon),
             )
         })
         .child(
@@ -9967,6 +10411,69 @@ mod tests {
         zoomed_offset,
     };
     use skwir_core::workspace::{PaneId, Selection};
+
+    /// A switch to another file holds what the file left shows
+    /// (`Showing`): traded out of the state and back whole, its elements
+    /// known as its own while held (their scroll and places kept), and the
+    /// next file switched to only once its content, its type and its icon
+    /// are there, or once its time is up.
+    #[test]
+    fn a_file_left_is_held_whole_until_the_next_is() {
+        use super::{Pending, PreviewContent, Showing, Typing};
+        let mut state = super::PreviewState::default();
+        state.page = 7;
+        state.text_percent = Some(150);
+        state.content = Some(PreviewContent::Generic);
+        let known = state.shown();
+        // What the file left shows set aside, the state as fresh as a
+        // cancel leaves it...
+        let mut left = Box::new(Showing::fresh(crate::reader::ReaderState::new(
+            false, false,
+        )));
+        left.swap(&mut state);
+        assert_eq!((state.page, state.text_percent), (1, None));
+        assert!(state.content.is_none());
+        // ...for the next file, now asked for: whole once all is there.
+        assert!(!state.next_whole());
+        state.content = Some(PreviewContent::Dir {
+            items: 2,
+            folders: 1,
+        });
+        assert!(!state.next_whole(), "its type not read yet");
+        state.info.typing = Typing::Settled;
+        assert!(!state.next_whole(), "its icon not known yet");
+        state.info.icon = Some(crate::icons::Pic::Shape(
+            std::path::Path::new("x.svg").into(),
+        ));
+        assert!(state.next_whole());
+        // Held, the file left is drawn as itself, whatever is asked.
+        left.swap(&mut state);
+        assert_eq!((state.page, state.text_percent), (7, Some(150)));
+        assert!(matches!(&state.content, Some(PreviewContent::Generic)));
+        assert!(matches!(
+            &left.content,
+            Some(PreviewContent::Dir { items: 2, .. })
+        ));
+        state.pending = Some(Pending {
+            next: left,
+            until: std::time::Instant::now() + crate::tabs::HOLD,
+            known: known ^ 1,
+            _wake: gpui::Task::ready(()),
+        });
+        assert!(state.holds_left());
+        assert_eq!(state.shown(), known ^ 1);
+        let pending = state.pending.take().expect("waiting");
+        assert!(
+            !super::PreviewState::switch_due(&pending),
+            "its time not up"
+        );
+        let late = Pending {
+            until: std::time::Instant::now(),
+            ..pending
+        };
+        assert!(super::PreviewState::switch_due(&late));
+        assert_eq!(state.shown(), known, "switched, known by the file shown");
+    }
 
     /// A book laid out by its engine is sized as an inspection is: a
     /// percentage of Reading's 100 %, else Reading's setting (ADR-117).

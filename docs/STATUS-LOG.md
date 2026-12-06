@@ -28533,3 +28533,54 @@ of the user's.
   chained link (not bound; the link it chains to is); clippy for Linux,
   Windows and macOS; patch 0097 reverse-applies to the vendored tree.
   Not tried: a start over `ssh -X`, a lost device.
+
+## 2026-12-06: the preview switches whole
+
+- **Asked by the user** for 0.9.1: a frame with the next file's name
+  over an empty toolbar and no content showed at every change of the
+  selected file. The cause: `cancel_preview` let go of what was shown the
+  moment the next file was asked for, and the header was drawn from the
+  new key before anything of the file had come. The user chose to hold
+  the whole frame, header, bars and content, until the next file is
+  ready, at most as long as a folder's hold (`tabs::HOLD`, 150 ms), then
+  switch in one frame; past it, the usual wait.
+- **Built**: what a file shows is one struct (`preview::Showing`: info,
+  content, placeholder, detail, reader, player, inspection, members,
+  page, zoom, scroll, map, model, ways…), traded out of the state whole
+  when a switch begins (`begin_switch`, before `cancel_preview`) and
+  back once the next file's request is out (`hold_or_switch`), so the
+  file left is drawn while the next one's state waits in `Pending`. Each
+  sync runs on the next file's state (`Shell::sync_preview`: its type,
+  its ways, its icon, its members as they come), and switches once it is
+  whole (`Shell::next_whole`: content, type read, the icon's pixels read
+  through `icons::ready`, asked for by the icon drawn out of sight in the
+  header), or at `HOLD` by a timer's wake. Held, the file left keeps its
+  own element ids (`PreviewState::shown` answers `Pending::known`), so a
+  scrolled text stays where it was; a cover takes the pointer; any
+  command switches first (`Shell::run`). A switch while another waits
+  keeps the first file held, its time counting, and lets go of what was
+  asked in between. `let_held_go` lets go of what was held as
+  `cancel_preview` would, without touching the next file's request
+  (`refresh` kept). A picture shown is kept for a step back as before,
+  as a copy, while it stays drawn (`keep_shown_picture_too`).
+- **Decided overnight** (closest to the rules, recorded for the user):
+  - The switch waits for the icon too, not only the content: on Xvfb the
+    first hold ended with the next file's header iconless for a frame,
+    then its picture's type ("Fichier PNG" before "Image PNG").
+  - What follows the selection rather than the preview is not held:
+    Properties, and a viewer's ← and →, which follow the pane's history
+    as the window's own buttons do.
+  - Past the hold, the usual wait as it was (the empty bar until the
+    preview comes, "Loading…" after `BUSY_AFTER`), as the user chose.
+- **Checked** on Xvfb, every frame of each step captured (60 `xwd`
+  frames, the distinct ones kept): in the panel, Markdown → text → PNG →
+  CSV → Rust, two frames each (the file left whole, the next whole); a
+  400-line text scrolled to line 46 held there until the switch; four
+  steps 40 ms apart held the first file 150 ms, then the usual wait; a
+  folder, a PDF (page 1 drawn at the switch, page 2 after), an archive
+  (its rows' icons a frame after), a film (its player started past the
+  hold: the usual wait), a 3D model ("Loading…" for its first frame, its
+  shape sent to the graphics card once drawn); peek, Markdown → text →
+  PNG; a viewer following a link to another folder and back (Alt+←).
+  `a_file_left_is_held_whole_until_the_next_is`; the UI's 930 tests;
+  clippy for Linux and Windows. Not tried on a real compositor.

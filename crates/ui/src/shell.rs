@@ -3566,6 +3566,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A preview held while the next file's comes (`preview::Showing`) is
+        // switched first: what runs acts on what is selected.
+        self.finish_switch(window, cx);
         if self.asked_from_folders(name, &mut args, window, cx) {
             return;
         }

@@ -1804,6 +1804,16 @@ lost while drawing in software, nor a viewer dragged by its title bar
 under a real window manager; idle memory and the first frame when drawn
 in software not measured.
 
+**The preview switches whole** (2026-12-06, for 0.9.1, the user's
+choice): the file left is held, header, bars and content, until the
+next one's preview is whole or 150 ms have passed. Checked on Xvfb, frame
+by frame, in the panel (text, code, Markdown, CSV, a picture, a folder, a
+PDF, an archive, a film, a 3D model), peek and a viewer; not on a real
+compositor. Left: a 3D model's view says "Loading…" for its first frame
+(its shape is sent to the graphics card only once drawn); an archive's
+rows get their icons a frame after the switch; a film whose player
+starts past the hold shows the usual wait.
+
 **The review before 0.9.0, elsewhere** (2026-12-04): a rename of a
 name's case alone on a Linux volume that ignores case (vfat, exFAT,
 ext4's casefold, ntfs3) still lists two rows until the folder is read

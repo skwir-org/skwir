@@ -1712,6 +1712,36 @@ pub fn element(pic: &Pic, size: f32, ink: Ink) -> AnyElement {
     }
 }
 
+/// Whether `pic` can be drawn at `size` px as [`element`] draws it: its
+/// pixels read already (gpui's assets, read on a worker the first time
+/// they are drawn at a size). Where they are not, they are asked for, and
+/// what shows an icon with something else (a preview's header switching,
+/// `preview::Showing`) waits for it rather than draw its place empty for
+/// a frame; drawn meanwhile out of sight ([`element`] in a place of no
+/// size), it wakes the window once read. Asks no view to be woken: callable
+/// outside drawing. A shape is drawn at once.
+pub fn ready(pic: &Pic, size: f32, ink: Ink, window: &mut Window, cx: &mut gpui::App) -> bool {
+    let pixels = raster_side(size * window.scale_factor());
+    match pic {
+        Pic::Theme(path) if is_svg(path) => window
+            .get_asset::<SizedSvg>(&(Arc::clone(path), pixels), cx)
+            .is_some(),
+        Pic::Theme(path) => window
+            .get_asset::<gpui::ImgResourceLoader>(&gpui::Resource::Path(Arc::clone(path)), cx)
+            .is_some(),
+        Pic::Picture(picture) => window
+            .get_asset::<SizedPicture>(&(Arc::clone(picture), pixels), cx)
+            .is_some(),
+        Pic::Scheme(path) => window
+            .get_asset::<SchemeSvg>(&(Arc::clone(path), pixels, ink), cx)
+            .is_some(),
+        Pic::Shape(_) => true,
+        Pic::System(icon) => window
+            .get_asset::<SystemPicture>(&(Arc::clone(icon), pixels), cx)
+            .is_some(),
+    }
+}
+
 /// A theme's icon file at `size` px, in full color (`svg()` would render a
 /// monochrome mask). An SVG is rasterized for the side it is drawn at
 /// (`SizedSvg`); any other picture is decoded by `img()` as it is.
