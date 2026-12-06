@@ -703,6 +703,10 @@ fn side_column(
                 let chosen = banded
                     .as_ref()
                     .map_or(is_on_path, |banded| banded.contains(&row.id));
+                // Another part holding the keyboard: chosen quietly, in the
+                // row's own colors (`keys_shown`, issue #36).
+                let quiet = chosen && this.chosen_quietly();
+                let on_selection = chosen && !quiet;
                 let mark = icons::Marks {
                     mark: icons::Mark::of(
                         row.link,
@@ -717,7 +721,7 @@ fn side_column(
                     row.is_dir,
                     f32::from(icon_px),
                     mark,
-                    chosen,
+                    on_selection,
                     &theme,
                 );
                 // Where a press goes: from a column above, where a folder
@@ -762,7 +766,8 @@ fn side_column(
                     .items_center()
                     .gap_2()
                     .px_2()
-                    .when(chosen, |d| d.chosen(&theme))
+                    .when(on_selection, |d| d.chosen(&theme))
+                    .when(quiet, |d| d.bg(theme.highlight))
                     .when(!chosen, |d| d.hover(|s| s.bg(theme.hover)))
                     // Cut, it is dimmed here as in the pane's own column.
                     .when(

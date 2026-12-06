@@ -258,6 +258,31 @@ const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     ("escape", "ui.focus_pane", Some("sidebar")),
     ("escape", "ui.focus_pane", Some("timeline")),
     ("escape", "ui.focus_pane", Some("activity")),
+    // Back to the files from every part of the window (issue #36): the
+    // preview's, the pinned player's. Not in peek, a viewer, the whole
+    // screen or another program's dialog, whose Escape closes them (a
+    // place left out is named by its context: `!Peek`).
+    ("escape", "ui.focus_pane", Some("player")),
+    (
+        "escape",
+        "ui.focus_pane",
+        Some("preview !Peek !Viewer !Fullscreen !choosing"),
+    ),
+    (
+        "escape",
+        "ui.focus_pane",
+        Some("image !Peek !Viewer !Fullscreen !choosing"),
+    ),
+    (
+        "escape",
+        "ui.focus_pane",
+        Some("map !Peek !Viewer !Fullscreen !choosing"),
+    ),
+    (
+        "escape",
+        "ui.focus_pane",
+        Some("model !Peek !Viewer !Fullscreen !choosing"),
+    ),
     ("enter", "ui.timeline_list", Some("timeline")),
     ("tab", "ui.toolbar_next", None),
     ("shift-tab", "ui.toolbar_prev", None),
@@ -1577,6 +1602,27 @@ const TERMINAL_KEYS: &[(&str, &str, &str, Option<&str>)] = &[(
     r#"{"from":"primary"}"#,
     Some("terminal"),
 )];
+/// The keyboard to a part of the window, anywhere in it (issue #36):
+/// Alt and a letter, as a browser's Alt+D goes to its address; pressed in
+/// that part, back to the files. In the terminal they are its programs'
+/// (only `TERMINAL_PASSTHROUGH` reaches the window from it), and a
+/// dialog's own Alt+A wins inside it.
+#[cfg(not(target_os = "macos"))]
+const GO_TO_KEYS: &[(&str, &str, Option<&str>)] = &[
+    ("alt-f", "ui.focus_pane", None),
+    ("alt-s", "ui.focus_sidebar", None),
+    ("alt-p", "ui.focus_preview", None),
+    ("alt-m", "ui.focus_player", None),
+    ("alt-t", "ui.focus_timeline", None),
+    ("alt-a", "ui.activity", None),
+    ("alt-d", "ui.focus_address", None),
+];
+/// None on a Mac: Option and a letter types a character there (ß, π,
+/// µ) and Control with Option is VoiceOver's. The commands are offered,
+/// for keys of one's own.
+#[cfg(target_os = "macos")]
+const GO_TO_KEYS: &[(&str, &str, Option<&str>)] = &[];
+
 /// A Mac's terminals copy and paste with Cmd, which a program never gets.
 #[cfg(target_os = "macos")]
 const TERMINAL_KEYS: &[(&str, &str, &str, Option<&str>)] = &[
@@ -1618,6 +1664,7 @@ const ZOOMS: [(&str, &str, Option<&str>); 6] = [
 pub(crate) fn shell_invocations() -> Vec<(String, serde_json::Value)> {
     BUILTIN
         .iter()
+        .chain(GO_TO_KEYS)
         .map(|(_, command, _)| ((*command).to_owned(), serde_json::json!({})))
         .chain(BUILTIN_ARGS.iter().map(|(_, command, args, _)| {
             (
@@ -2975,6 +3022,7 @@ fn specs(app: &App, user: &[UserBinding]) -> Vec<Spec> {
     };
     let shell = BUILTIN
         .iter()
+        .chain(GO_TO_KEYS)
         .map(|(keys, command, when)| (*keys, *command, serde_json::json!({}), *when))
         .chain(
             BUILTIN_ARGS

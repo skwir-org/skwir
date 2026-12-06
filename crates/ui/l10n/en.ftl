@@ -1196,9 +1196,21 @@ commands_focus_pane = Focus file list
 
 commands_focus_pane_description = Give the keyboard to the active pane
 
+commands_focus_player = Focus player
+
+commands_focus_player_description = Give the keyboard to the pinned player, else to the preview's; from there, back to the files
+
+commands_focus_preview = Focus preview
+
+commands_focus_preview_description = Give the keyboard to the preview, turned on if it is off; from the preview, back to the files
+
 commands_focus_sidebar = Focus sidebar
 
 commands_focus_sidebar_description = Give the keyboard to the sidebar
+
+commands_focus_timeline = Focus timeline
+
+commands_focus_timeline_description = Give the keyboard to the timeline, opened if it is closed; from the timeline, back to the files
 
 # An item of the menu of a root of the Folders pane (Home, a drive, a server): stop showing it in that tree (ADR-154).
 commands_folders_hide = Hide from Folders
@@ -1475,6 +1487,10 @@ commands_key_preview_down = Preview: scroll down
 
 commands_key_preview_left = Preview: scroll left, or the previous page or picture
 
+commands_key_preview_next_track = Preview: next track
+
+commands_key_preview_previous_track = Preview: previous track
+
 commands_key_preview_right = Preview: scroll right, or the next page or picture
 
 commands_key_preview_up = Preview: scroll up
@@ -1616,7 +1632,7 @@ commands_media_control_description = Play, pause, seek or set the volume of what
 # A window command's title: leave full screen, else close the preview.
 commands_media_escape = Player: leave
 
-commands_media_escape_description = Leave full screen, else close the preview
+commands_media_escape_files_description = Leave full screen, else go back to the files
 
 commands_media_keep_playing = Player: keep playing while you browse
 
@@ -1747,7 +1763,7 @@ commands_plan_cancel_description = Let go of the plan being worked out for what 
 commands_player = Player
 
 # Read by agents and in F1's list of actions. What is in backquotes is written as it is: the command's argument and the values it takes.
-commands_player_description = Ask the pinned player what `request` says: `play`, `pause`, `next`, `stop`, `seek_by` some seconds…
+commands_player_description = Ask what plays, the pinned player else the preview's, what `request` says: `play`, `pause`, `play_pause`, `next`, `previous`, `stop`, `seek_by` some seconds…
 
 commands_player_volume = Player: volume
 
@@ -3883,6 +3899,9 @@ keymap_view = { $view } view
 
 # A row of the list of shortcuts holding the keys of every view (list, grid, columns).
 keymap_views = Views
+
+# A check in the Keyboard page's bar while new keys are taken for an action: they work wherever the keyboard is, not only where the action's keys work.
+keys_add_anywhere = Anywhere in the window
 
 # The tooltip of a row's + on the Keyboard page: more keys for its action.
 keys_add_tip = Add keys
@@ -7772,6 +7791,9 @@ shell_new_folder_title = New folder
 # Said where Shift+F5 or Shift+F6 gives the selection to the other pane and the window is not split.
 shell_no_other_pane = There is no other pane: split the window first
 
+# Said where the keyboard is asked to go to the player (Alt+M) and neither the pinned player nor the preview has one.
+shell_no_player = Nothing is playing or ready to play
+
 # Said where ui.text_size names a part that is none; part: as given (files, reading).
 shell_no_such_part = No part of the window is called { $part }
 
@@ -7789,6 +7811,9 @@ shell_nothing_selected = Select a file or folder first
 
 # What a screen reader hears of what a pane shows in place of its files: what it says, then more of it (This folder is empty. Drop files here).
 shell_placeholder_said = { $title }. { $detail }
+
+# Said where the keyboard is asked to go to the preview (Alt+P) and what it shows has no keys of its own: a folder, Properties.
+shell_preview_takes_no_keys = What the preview shows takes no keys
 
 # What Quit asks while an operation waits for its server to go on.
 shell_quit_one_waits_for_server = An operation waits for its server to answer again, to go on by itself. Skwir can wait for it without its window, then quit. Or stop now: it does not go on, and what it finished stays.

@@ -663,6 +663,11 @@ working in an area, also read that area's rules (see
 - What the pointer does has a key: the middle button's background tab is
   Ctrl+Enter; the right button's menu is the Menu key and Shift+F10;
   Ctrl+click is Ctrl+arrows then Ctrl+Space.
+- A part of the window that takes the keyboard (ADR-164) joins F6's
+  round, gives it back to the files on Escape, has a Focus command with
+  an Alt+letter (`keymap::GO_TO_KEYS`, none on a Mac), and shows that it
+  holds it (`keys_shown::Part`, its outline). A digit with Ctrl and Shift
+  cannot be bound: gpui leaves out the Shift a digit takes.
 - **Commit messages** follow Conventional Commits (since 2026-11-17;
   what came before keeps its sentences): `type(scope): what it does`,
   in the imperative, begun in lowercase (a name keeps its capital), no

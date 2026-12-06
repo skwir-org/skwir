@@ -492,6 +492,18 @@ commands_focus_next_part_description = Dar o teclado à próxima parte da janela
 commands_focus_pane = Focar a lista de ficheiros
 
 # draft
+commands_focus_player = Focar o leitor
+
+# draft
+commands_focus_player_description = Dar o teclado ao leitor fixado, senão ao da pré-visualização; a partir do leitor, voltar aos ficheiros
+
+# draft
+commands_focus_preview_description = Dar o teclado à pré-visualização, ligada se estiver desligada; a partir dela, voltar aos ficheiros
+
+# draft
+commands_focus_timeline_description = Dar o teclado à linha do tempo, aberta se estiver fechada; a partir dela, voltar aos ficheiros
+
+# draft
 commands_form_complete_description = Completar a pasta escrita no Guardar como de um diálogo: a pasta acesa na sua lista, senão o começo que as pastas que a completam partilham, senão a primeira delas, mantendo o nome
 
 # draft
@@ -702,7 +714,7 @@ commands_media_control_description = Reproduzir, pausar, procurar uma posição 
 commands_media_escape = Leitor: sair
 
 # draft
-commands_media_escape_description = Sair do ecrã inteiro, senão fechar a pré-visualização
+commands_media_escape_files_description = Sair do ecrã inteiro, senão voltar aos ficheiros
 
 # draft
 commands_media_keep_playing = Leitor: continuar a reproduzir enquanto navega
@@ -783,7 +795,7 @@ commands_plan_cancel_description = Abandonar o plano que está a ser calculado p
 commands_player = Leitor
 
 # draft
-commands_player_description = Pedir ao leitor fixado o que `request` diz: `play`, `pause`, `next`, `stop`, `seek_by` alguns segundos…
+commands_player_description = Pedir ao que toca, o leitor fixado senão o da pré-visualização, o que `request` diz: `play`, `pause`, `play_pause`, `next`, `previous`, `stop`, `seek_by` alguns segundos…
 
 # draft
 commands_player_volume = Leitor: volume
@@ -3285,6 +3297,9 @@ shell_new_file_placeholder = Nome de ficheiro, ou um nome de pasta terminado em 
 
 # draft
 shell_new_file_title = Novo ficheiro
+
+# draft
+shell_no_player = Nada está a tocar nem pronto para tocar
 
 # draft
 shell_no_view = nenhuma vista registada

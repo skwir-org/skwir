@@ -201,6 +201,10 @@ pub(crate) struct KeyEditor {
     pub refused: Option<Words>,
     /// Where the keyboard is while strokes are taken.
     pub focus: FocusHandle,
+    /// New keys for an action that work anywhere in the window, not only
+    /// where its first key works (issue #36: a player's keys from the
+    /// files).
+    pub anywhere: bool,
     intercept: Option<Subscription>,
     /// What its typed keys' field says, while it is open.
     subscriptions: Vec<Subscription>,
@@ -1108,6 +1112,7 @@ impl SettingsView {
             error: None,
             refused: None,
             focus,
+            anywhere: false,
             intercept: None,
             subscriptions: Vec::new(),
             judged: RefCell::default(),
@@ -1256,7 +1261,7 @@ impl SettingsView {
         let (action, context, chip) = match &editor.target {
             Target::Add(id) => {
                 let action = self.keys.keyboard.find(id)?.clone();
-                let context = action.context();
+                let context = added_context(&action, editor.anywhere);
                 (action, context, None)
             }
             Target::Change(id, chip) | Target::Restore(id, chip) => (
@@ -1381,10 +1386,15 @@ impl SettingsView {
             .action()
             .and_then(|id| self.keys.keyboard.find(id))
             .cloned();
+        let anywhere = self
+            .keys
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.anywhere);
         let saved = match (&target, action) {
             (Target::Add(_), Some(action)) => self.save_keys(
                 &Edit::Add {
-                    context: action.context(),
+                    context: added_context(&action, anywhere),
                     action: &action,
                     keys,
                 },
@@ -1889,6 +1899,7 @@ impl SettingsView {
             return None;
         }
         let target = editor.target.clone();
+        let anywhere_on = editor.anywhere;
         let action = target
             .action()
             .and_then(|id| self.keys.keyboard.find(id))
@@ -1902,7 +1913,11 @@ impl SettingsView {
             (Target::Add(_), Some(action)) => words!(
                 keys_heading_add = "New keys for { $action } · { $place }",
                 action = skwir_core::words::Named(action.title_words.clone()),
-                place = action.place.clone(),
+                place = if anywhere_on {
+                    crate::settings_keys_new::anywhere()
+                } else {
+                    action.place.clone()
+                },
                 note = "The heading of the Keyboard page's bar: new keys for action (Quit), working in place (Anywhere, File list)."
             )
             .say(),
@@ -1978,6 +1993,35 @@ impl SettingsView {
                     .child(self.key_notes(theme, cx));
             }
             _ => {
+                // An action whose keys work in a place may be given keys
+                // that work anywhere in the window.
+                if let (Target::Add(_), Some(action)) = (&target, &action)
+                    && action.context() != keymap::ROOT
+                {
+                    let anywhere = self.handle("keys-anywhere", cx);
+                    self.stop(&anywhere, None, None);
+                    bar = bar.child(
+                        div().flex().child(
+                            controls::check(
+                                "keys-anywhere",
+                                words!(
+                                    keys_add_anywhere = "Anywhere in the window",
+                                    note = "A check in the Keyboard page's bar while new keys are taken for an action: they work wherever the keyboard is, not only where the action's keys work."
+                                )
+                                .say(),
+                                anywhere_on,
+                                &anywhere,
+                                theme,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(editor) = this.keys.editor.as_mut() {
+                                    editor.anywhere = !editor.anywhere;
+                                }
+                                cx.notify();
+                            })),
+                        ),
+                    );
+                }
                 bar = bar.child(self.key_recorder(theme, window, cx));
                 bar = bar.child(self.key_notes(theme, cx));
             }
@@ -2204,5 +2248,15 @@ impl UniformListDecoration for Sticky {
                     .child(place),
             )
             .into_any_element()
+    }
+}
+
+/// Where new keys for `action` work: where its first key does, or anywhere
+/// in the window where the bar says so (`KeyEditor::anywhere`).
+fn added_context(action: &Action, anywhere: bool) -> String {
+    if anywhere {
+        keymap::ROOT.to_owned()
+    } else {
+        action.context()
     }
 }

@@ -10447,6 +10447,21 @@ pub fn render_panel(
             .w_full()
             .into_any_element()
     };
+    // Outlined while what it shows holds the keyboard a key moved here
+    // (issue #36): over the preview, not the pinned player under it.
+    let content = match shell.keys_outline(crate::keys_shown::Part::Preview, &theme) {
+        Some(outline) => div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(content)
+            .child(outline)
+            .into_any_element(),
+        None => content,
+    };
     // At the right, the panel's own bar mirrors the sidebar's header: as
     // tall as a pane's row, their edges meeting, with Split, Properties and
     // Preview at the window's edge (`Shell::toggles_at`), saying their

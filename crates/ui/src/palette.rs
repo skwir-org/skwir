@@ -340,14 +340,16 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
             r#"{"request":"stop"}"#,
             words!(palette_player_stop = "Player: stop and let go"),
         ),
+        // What plays steps, the pinned player's else the panel's
+        // (`Shell::player_step`), wherever the keyboard is.
         (
-            "ui.media_step",
-            r#"{"delta":1}"#,
+            "ui.player",
+            r#"{"request":"next"}"#,
             words!(palette_media_next = "Player: next track"),
         ),
         (
-            "ui.media_step",
-            r#"{"delta":-1}"#,
+            "ui.player",
+            r#"{"request":"previous"}"#,
             words!(palette_media_previous = "Player: previous track"),
         ),
         (

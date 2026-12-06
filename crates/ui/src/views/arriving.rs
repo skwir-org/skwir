@@ -298,6 +298,7 @@ impl Shell {
             name: crate::views::entry::DrawnName::of(&e.name),
             is_dir: e.is_dir(),
             selected: false,
+            quiet: false,
             cursor: false,
             cut: false,
             only_leads: false,

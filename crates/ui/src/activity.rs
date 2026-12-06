@@ -997,7 +997,10 @@ impl Shell {
 /// `then` once the next frame is drawn, with what it draws anew (Activity
 /// opened, its buttons) in the window's Tab order: what is asked for the
 /// next frame runs before it is drawn.
-fn once_drawn(window: &Window, then: impl FnOnce(&mut Window, &mut gpui::App) + 'static) {
+pub(crate) fn once_drawn(
+    window: &Window,
+    then: impl FnOnce(&mut Window, &mut gpui::App) + 'static,
+) {
     window.on_next_frame(move |window, _| window.on_next_frame(then));
 }
 

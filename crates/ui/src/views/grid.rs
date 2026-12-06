@@ -801,7 +801,7 @@ fn cell(
             look.is_dir,
             icon_px,
             icons::Mark::None,
-            look.selected,
+            look.on_selection(),
             theme,
         ),
     };
@@ -1026,7 +1026,7 @@ fn caption_lines(
                     crate::views::entry::tags(
                         look,
                         crate::tags::StripOn::Row {
-                            selected: look.selected,
+                            selected: look.on_selection(),
                         },
                         theme,
                         Some(act.clone()),

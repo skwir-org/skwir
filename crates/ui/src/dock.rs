@@ -334,6 +334,9 @@ pub fn render(shell: &Shell, limit: f32, cx: &mut Context<Shell>) -> Option<AnyE
             .child(transport)
             .children(menu)
             .when(theme.lines(), |d| d.child(handle))
+            // Outlined while it holds the keyboard a key moved here (issue
+            // #36).
+            .children(shell.keys_outline(crate::keys_shown::Part::Player, &theme))
             .into_any_element(),
     )
 }

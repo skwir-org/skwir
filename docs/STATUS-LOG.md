@@ -28817,3 +28817,36 @@ previews kept sixty seconds (not built, PLAN.md says why).
   test_nix.
 - **Not tried:** skwir-bin's and skwir-git's updates, paru's or yay's
   reasons, signed rpms, package-nix-check, release-check.
+
+## 2026-12-06: the keyboard reaches every part (ADR-164, issue #36)
+
+Asked by issue #36 and the user's answers the same day (toggles stay
+pure, Escape back to the files, the quiet selection and the outline,
+Alt+letters for the parts, no default keys for the player's commands).
+
+- **Found:** `ui.player` already went to the pin else the preview's
+  sound; the palette's previous and next went to the preview alone
+  (`ui.media_step`); Alt+1–9 already showed tabs (`ops-basic`); the New
+  Shortcut form already offered Anywhere, a row's + did not; a
+  Ctrl+Shift+digit cannot be bound (gpui leaves the Shift out: `ctrl-!`
+  on US, and AZERTY's Ctrl+Shift+& is `ctrl-1`).
+- **Built:** what plays includes a film in the preview; the palette's
+  steps go to what plays; `KeyEditor::anywhere`; the pinned player in
+  F6's round; Escape to the files from the preview's places and the
+  player (`!Peek !Viewer !Fullscreen !choosing`: a place left out is named
+  by its context, a token there never matches); `ui.focus_preview`,
+  `ui.focus_player`, `ui.focus_timeline`; `GO_TO_KEYS`; `keys_shown.rs`
+  (the part holding the keyboard once a frame, `Look::quiet`, the
+  outline); each new message drafted in fr, it, pt-BR, pt-PT (where
+  Portugal says otherwise) and zh-Hans.
+- **Checked:** `just frames-check` on the debug build: the look, the
+  eleven steps of ADR-163 and eleven keys steps pressed with xdotool
+  (Alt+P, Escape, Alt+S and again, Alt+T, Escape, F6 four times round,
+  Alt+M with nothing to play), each ending in the part wanted, outlined;
+  screenshots on Xvfb of the outline over the preview and the pane and
+  of the quiet selection (not kept: the sidebar lists the machine's
+  drives). `cargo nextest run -p skwir-ui`: 936 passed (the viewer's
+  keys test learned that a key leaving viewers out is not theirs);
+  clippy for the UI crate; `just words --check`.
+- **Not run:** the pinned player and the preview's player in a window
+  (no track played in the check), `check-cross`, `release-check`.

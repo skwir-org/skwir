@@ -774,6 +774,9 @@ const SHOWS: &[&str] = &[
     "ui.focus_pane",
     "ui.focus_other_pane",
     "ui.focus_sidebar",
+    "ui.focus_preview",
+    "ui.focus_player",
+    "ui.focus_timeline",
     "ui.focus_next_part",
     "ui.toggle_sidebar",
     "ui.toolbar_menu",
@@ -1186,6 +1189,14 @@ const KEY_FORMS: &[(&str, &str, fn() -> Words)] = &[
         r#"{"action":"volume_by","value":-0.05}"#,
         || words!(commands_key_media_volume_down = "Volume down"),
     ),
+    // The panel's own steps, while its player has the keyboard; the
+    // palette's steps go to what plays (`ui.player`).
+    ("ui.media_step", r#"{"delta":1}"#, || {
+        words!(commands_key_preview_next_track = "Preview: next track")
+    }),
+    ("ui.media_step", r#"{"delta":-1}"#, || {
+        words!(commands_key_preview_previous_track = "Preview: previous track")
+    }),
     ("ui.player", r#"{"request":{"seek_by":-5.0}}"#, || {
         words!(commands_key_player_back = "Player: back five seconds")
     }),
@@ -1555,6 +1566,9 @@ const NOT_IN_VIEWER: &[&str] = &[
     "ui.context_menu",
     "ui.focus_pane",
     "ui.focus_sidebar",
+    "ui.focus_preview",
+    "ui.focus_player",
+    "ui.focus_timeline",
     "ui.focus_next_part",
     "ui.sidebar_key",
     "ui.settings_key",
@@ -2937,6 +2951,32 @@ pub fn declare_all(app: &App) {
         words!(commands_focus_sidebar = "Focus sidebar"),
         words!(commands_focus_sidebar_description = "Give the keyboard to the sidebar"),
     );
+    // The keyboard to a part of the window, shown first where it is not;
+    // pressed there, back to the files (issue #36).
+    none(
+        Topic::Window,
+        "ui.focus_preview",
+        words!(commands_focus_preview = "Focus preview"),
+        words!(
+            commands_focus_preview_description = "Give the keyboard to the preview, turned on if it is off; from the preview, back to the files"
+        ),
+    );
+    none(
+        Topic::Window,
+        "ui.focus_player",
+        words!(commands_focus_player = "Focus player"),
+        words!(
+            commands_focus_player_description = "Give the keyboard to the pinned player, else to the preview's; from there, back to the files"
+        ),
+    );
+    none(
+        Topic::Window,
+        "ui.focus_timeline",
+        words!(commands_focus_timeline = "Focus timeline"),
+        words!(
+            commands_focus_timeline_description = "Give the keyboard to the timeline, opened if it is closed; from the timeline, back to the files"
+        ),
+    );
     none(
         Topic::Window,
         "ui.focus_next_part",
@@ -3879,7 +3919,10 @@ pub fn declare_all(app: &App) {
             commands_media_escape = "Player: leave",
             note = "A window command's title: leave full screen, else close the preview."
         ),
-        words!(commands_media_escape_description = "Leave full screen, else close the preview"),
+        words!(
+            commands_media_escape_files_description =
+                "Leave full screen, else go back to the files"
+        ),
     );
     none(
         Topic::Preview,
@@ -3952,7 +3995,7 @@ pub fn declare_all(app: &App) {
             note = "A window command's title: the player pinned at the foot of the side panel."
         ),
         words!(
-            commands_player_description = "Ask the pinned player what `request` says: `play`, `pause`, `next`, `stop`, `seek_by` some seconds…",
+            commands_player_description = "Ask what plays, the pinned player else the preview's, what `request` says: `play`, `pause`, `play_pause`, `next`, `previous`, `stop`, `seek_by` some seconds…",
             note = "Read by agents and in F1's list of actions. What is in backquotes is written as it is: the command's argument and the values it takes."
         ),
     );
@@ -4468,10 +4511,13 @@ mod tests {
             crate::keymap::MEDIA,
             crate::keymap::VOLUME,
         ];
+        // A key of those places that leaves a viewer out (`!Viewer`) is
+        // not a viewer's.
         let held = |context: &str| {
-            context
-                .split(|c: char| !c.is_alphanumeric() && c != '_')
-                .any(|token| places.contains(&token))
+            !context.contains("!Viewer")
+                && context
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|token| places.contains(&token))
         };
         let mut bound = 0;
         for key in crate::keymap::bindings(&app, &[]) {

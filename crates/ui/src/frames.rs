@@ -93,6 +93,10 @@ pub(crate) struct Preview {
 
 /// What a frame draws, but for what its layout counts.
 #[derive(serde::Serialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "a record said as JSON, each a fact of the frame"
+)]
 pub(crate) struct Frame {
     pub window: u64,
     pub dark: bool,
@@ -101,6 +105,10 @@ pub(crate) struct Frame {
     /// The window's last hold ended past its time: what each part had was
     /// drawn, its wait said (not a flash: a wait).
     pub past_hold: bool,
+    /// The part holding the keyboard (`keys_shown::Part`), and whether it
+    /// is outlined, a key having moved it there.
+    pub keys: String,
+    pub outlined: bool,
     pub panes: Vec<Pane>,
     pub preview: Preview,
 }
@@ -158,6 +166,11 @@ impl crate::shell::Shell {
             dark: cx.global::<crate::theme::Theme>().is_dark,
             tab_held,
             past_hold: self.settled_due,
+            keys: match self.keys_at {
+                crate::keys_shown::Part::Files(_) => "files".into(),
+                part => format!("{part:?}").to_lowercase(),
+            },
+            outlined: self.keys_by_key,
             panes,
             preview: self.preview.drawn(),
         }

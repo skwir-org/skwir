@@ -1973,6 +1973,8 @@ pub fn render(
         // Where a menu the keys opened hangs when its row is not drawn:
         // outside the scrolled column, whose height it would add to.
         .children(shell.host_area_marker(MenuHost::Sidebar))
+        // Outlined while it holds the keyboard a key moved here (issue #36).
+        .children(shell.keys_outline(crate::keys_shown::Part::Sidebar, &theme))
         .into_any_element()
 }
 

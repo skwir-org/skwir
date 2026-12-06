@@ -1318,10 +1318,28 @@ commands_focus_pane = Aller à la liste des fichiers
 commands_focus_pane_description = Donner le clavier au panneau actif
 
 # draft
+commands_focus_player = Aller au lecteur
+
+# draft
+commands_focus_player_description = Donner le clavier au lecteur épinglé, sinon à celui de l’aperçu ; depuis le lecteur, revenir aux fichiers
+
+# draft
+commands_focus_preview = Aller à l’aperçu
+
+# draft
+commands_focus_preview_description = Donner le clavier à l’aperçu, activé s’il ne l’est pas ; depuis l’aperçu, revenir aux fichiers
+
+# draft
 commands_focus_sidebar = Aller à la barre latérale
 
 # draft
 commands_focus_sidebar_description = Donner le clavier à la barre latérale
+
+# draft
+commands_focus_timeline = Aller à la chronologie
+
+# draft
+commands_focus_timeline_description = Donner le clavier à la chronologie, ouverte si elle est fermée ; depuis la chronologie, revenir aux fichiers
 
 # draft
 commands_folders_hide = Masquer dans Dossiers
@@ -1699,6 +1717,12 @@ commands_key_preview_down = Aperçu : défiler vers le bas
 commands_key_preview_left = Aperçu : défiler vers la gauche, ou page ou image précédente
 
 # draft
+commands_key_preview_next_track = Aperçu : piste suivante
+
+# draft
+commands_key_preview_previous_track = Aperçu : piste précédente
+
+# draft
 commands_key_preview_right = Aperçu : défiler vers la droite, ou page ou image suivante
 
 # draft
@@ -1906,7 +1930,7 @@ commands_media_control_description = Lire, mettre en pause, déplacer la positio
 commands_media_escape = Lecteur : quitter
 
 # draft
-commands_media_escape_description = Quitter le plein écran, sinon fermer l’aperçu
+commands_media_escape_files_description = Quitter le plein écran, sinon revenir aux fichiers
 
 # draft
 commands_media_keep_playing = Lecteur : continuer la lecture pendant la navigation
@@ -2086,7 +2110,7 @@ commands_plan_cancel_description = Abandonner le plan en préparation pour ce qu
 commands_player = Lecteur
 
 # draft
-commands_player_description = Demander au lecteur épinglé ce que dit `request` : `play`, `pause`, `next`, `stop`, `seek_by` quelques secondes…
+commands_player_description = Demander à ce qui joue, le lecteur épinglé sinon celui de l’aperçu, ce que dit `request` : `play`, `pause`, `play_pause`, `next`, `previous`, `stop`, `seek_by` quelques secondes…
 
 # draft
 commands_player_volume = Lecteur : volume
@@ -4470,6 +4494,9 @@ keymap_view = Vue { $view }
 
 # draft
 keymap_views = Vues
+
+# draft
+keys_add_anywhere = Partout dans la fenêtre
 
 # draft
 keys_add_tip = Ajouter un raccourci
@@ -8630,6 +8657,9 @@ shell_new_folder_title = Nouveau dossier
 shell_no_other_pane = Il n’y a pas d’autre panneau : divisez d’abord la vue
 
 # draft
+shell_no_player = Rien ne joue ni n’est prêt à jouer
+
+# draft
 shell_no_such_part = Aucune partie de la fenêtre ne s’appelle { $part }
 
 # draft
@@ -8646,6 +8676,9 @@ shell_nothing_selected = Sélectionnez d’abord un fichier ou un dossier
 
 # draft
 shell_placeholder_said = { $title }. { $detail }
+
+# draft
+shell_preview_takes_no_keys = Ce que montre l’aperçu ne prend aucune touche
 
 # draft
 shell_quit_one_waits_for_server = Une opération attend que son serveur réponde de nouveau pour reprendre d’elle-même. Skwir peut l’attendre sans sa fenêtre, puis quitter. Vous pouvez aussi l’arrêter maintenant : elle ne reprendra pas, et ce qu’elle a déjà fait reste en place.

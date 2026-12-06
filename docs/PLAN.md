@@ -1681,6 +1681,23 @@ build, every step passing; the UI's, core's and platform's tests;
 clippy. Not built: the last four previews kept (ADR-163, 5, the user's
 choice), below.
 
+## The keyboard reaches every part (ADR-164, 2026-12-06)
+
+From issue #36 (the players' keys only inside them, F6 passing the
+pinned player, nothing showing where the keyboard is), with the user's
+choices. Built: one "what plays" for `ui.player`, the palette's Player
+rows and the desktop's media keys (the pin, else the preview's player, a
+film included); Anywhere in the window for a row's + on the Keyboard
+page; the pinned player in F6's round; Escape back to the files from
+every part but peek, a viewer, the whole screen and a dialog; Focus
+preview, player and timeline, and Alt+F, S, P, M, T, A, D (none on a
+Mac); the files' selection quiet while another part holds the keyboard,
+the part a key reached outlined. Tabs by number (Alt+1–9) were bound
+already; views stay Ctrl+1–3. Checked: `frames-check`'s keys steps on
+Xvfb (Alt+P, Alt+S twice, Alt+T, Escape, F6's round, Alt+M with nothing
+to play), a screenshot of the outline and the quiet selection; the UI's
+tests; clippy; the catalogs' check.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1837,6 +1854,16 @@ README says to mark it explicit before removing `skwir-minimal`); a
 so `aur-prepare` publishes it from the tag; the site's download page
 names `skwir-minimal`; the next release's changelog thanks @l7v2uj for
 #35 (the rename and the light first frame).
+
+**The keyboard reaches every part** (ADR-164, 2026-12-06). Not tried in
+a window: the pinned player's keys (F6 to it, Alt+M, its Escape), the
+preview's player's Escape, play or pause on a film in the preview from
+the files, the Keyboard page's Anywhere check (its record's `when` is
+tested only through `added_context`); on a Mac and Windows, not
+compiled. In the light look the quiet selection is close to the chosen
+one; the outline carries most of it. Activity is not outlined (its rows
+show the keyboard). The next release's changelog thanks @bulatwhu for
+#36.
 
 **A window changes in one frame** (ADR-163, 2026-12-06). Not built:
 the last four previews kept sixty seconds for Back and Forward (5, the

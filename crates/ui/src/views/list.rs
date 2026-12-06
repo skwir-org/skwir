@@ -1453,7 +1453,7 @@ fn row_in(
             d.child(crate::views::entry::tags(
                 look,
                 crate::tags::StripOn::Row {
-                    selected: look.selected,
+                    selected: look.on_selection(),
                 },
                 theme,
                 Some(Shell::tag_act(shell.pane, Some(look.id), false, cx)),

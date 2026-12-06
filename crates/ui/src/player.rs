@@ -2456,15 +2456,16 @@ impl Shell {
         cx.notify();
     }
 
-    /// The session requests go to, and its state: the pin's, else the panel's
-    /// when it plays audio.
+    /// What plays, which requests go to (`ui.player`, the palette's Player
+    /// rows, the desktop's media keys), and its state: the pin's, else the
+    /// panel's, a film's as a track's (issue #36). What the desktop is told
+    /// plays is the panel's track alone (`publish_now_playing`).
     fn playing(&self) -> Option<(Arc<dyn MediaSession>, &Playback)> {
         if let Some(pinned) = &self.player.pinned {
             return Some((Arc::clone(&pinned.session), &pinned.state));
         }
         let session = self.preview.media.session.as_ref()?;
-        self.media_is_audio()
-            .then(|| (Arc::clone(session), &self.preview.media.state))
+        Some((Arc::clone(session), &self.preview.media.state))
     }
 
     pub fn player_request(

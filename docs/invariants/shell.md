@@ -1772,11 +1772,29 @@ asks the direction.
 - Rename… (`Place::rename`, F2) and Remove From Sidebar
   (`Place::forget`) are the sidebar's own items, never the owner's.
 - F6 (`ui.focus_next_part`) goes round the parts of the window shown,
-  as in other applications: the sidebar, the files, the preview (what it
-  shows takes the keys, `Shell::shown_focus`), a part not shown passed.
+  as in other applications: the sidebar, the files, the timeline, the
+  preview (what it shows takes the keys, `Shell::shown_focus`), the
+  pinned player (ADR-164), a part not shown passed.
   Forward only: Shift+F6 is the split's. The terminal is not one of them:
   its programs have F6, and F4 takes the keyboard in and out of it.
   `ui.focus_sidebar` (the palette's) brings a sidebar put away back.
+- **Each part has its key** (ADR-164): Alt+F the files, Alt+S the
+  sidebar, Alt+P the preview, Alt+M the player, Alt+T the timeline, Alt+A
+  Activity, Alt+D the address (`keymap::GO_TO_KEYS`, none on a Mac); each
+  shows its part where it is hidden and, pressed there, gives the
+  keyboard back to the files. Escape goes back to the files from every
+  part (in peek, a viewer, the whole screen and another program's dialog
+  it closes them, as before). The panels' own keys (F9, F11, F7) stay
+  toggles; a new part that takes the keyboard joins F6's round, Escape
+  and a key of this family.
+- **Where the keyboard is shows** (ADR-164, `keys_shown.rs`): read once a
+  frame (`Shell::keys_at`), never from what is asked. While another part
+  holds it, the files' selection is drawn quietly (`Look::quiet`, on
+  `highlight` in their own colors: never derive another); a menu, a
+  dialog or a field holds it for nobody. The part a key moved it to is
+  outlined (`Shell::keys_outline`, laid over the part, which is
+  `relative`) until a press of the pointer. A part that can hold the
+  keyboard draws the outline and is one of `keys_shown::Part`.
 - In the sidebar (`Sidebar` context, `ui.sidebar_key`): arrows walk,
   Enter opens and returns the keyboard, Menu, Alt+arrows move, F2,
   Delete, Escape goes back to the files. A click never takes the

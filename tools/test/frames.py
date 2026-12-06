@@ -318,6 +318,18 @@ class Window:
                 fail(f"`skwir cmd select {name}`: {run.stderr.strip() or run.stdout.strip()}")
             time.sleep(0.2)
 
+    def press(self, key):
+        """A key pressed in the window, as a user presses it (xdotool): the
+        window given the keyboard first, there being no window manager."""
+        env = self.env()
+        xdotool = self.args.xdotool
+        wid = subprocess.run([xdotool, "search", "--name", "skwir$"], env=env,
+                             capture_output=True, text=True).stdout.split()
+        if not wid:
+            fail("no window to press keys in")
+        subprocess.run([xdotool, "windowfocus", "--sync", wid[0]], env=env, check=True)
+        subprocess.run([xdotool, "key", "--window", wid[0], key], env=env, check=True)
+
     def cmd(self, command, args=None):
         argv = [self.args.skwir, "cmd", command]
         if args is not None:
@@ -528,6 +540,35 @@ def run_steps(w, f1, f2, far, kinds):
     return steps
 
 
+def keys_steps(w):
+    """Where the keyboard goes, pressed as a user presses (issue #36): each
+    part's Alt key, Escape back to the files, F6's round; outlined after a
+    key. Each step says where the keyboard ended and whether outlined."""
+    results = []
+    w.select("a.md")
+    w.settled()
+
+    def step(name, key, part, outlined=True):
+        w.press(key)
+        w.settled()
+        last = w.frames[-1]
+        got = (last.get("keys"), last.get("outlined"))
+        results.append((name, got == (part, outlined), f"{got}, wanted {(part, outlined)}"))
+
+    step("Alt+P: the preview", "alt+p", "preview")
+    step("Escape: back to the files", "Escape", "files")
+    step("Alt+S: the sidebar", "alt+s", "sidebar")
+    step("Alt+S again: back to the files", "alt+s", "files")
+    step("Alt+T: the timeline, opened", "alt+t", "timeline")
+    step("Escape from the timeline", "Escape", "files")
+    step("F6 from the files: the timeline", "F6", "timeline")
+    step("F6: the preview", "F6", "preview")
+    step("F6: the sidebar", "F6", "sidebar")
+    step("F6: the files again", "F6", "files")
+    step("Alt+M with nothing to play: stays", "alt+m", "files")
+    return results
+
+
 def look(args, base, display):
     """The look at a start: the portal says dark, a second late. Nothing
     kept, the first frames are light until it answers (said); kept, every
@@ -597,16 +638,23 @@ def main():
         try:
             w.start_bus()
             w.start(f1)
-            for step in run_steps(w, f1, f2, far, kinds):
-                if only and not any(word in step.name for word in only):
-                    continue
-                said = "PASS" if not step.faults else "FAIL"
-                print(f"{said}  {step.name}  ({len(step.frames)} frames)")
-                for fault in step.faults:
-                    print(f"      {fault}")
-                for note in step.notes:
-                    print(f"      note: {note}")
-                faults += bool(step.faults)
+            if not only or any(word != "keys" for word in only):
+                for step in run_steps(w, f1, f2, far, kinds):
+                    if only and not any(word in step.name for word in only):
+                        continue
+                    said = "PASS" if not step.faults else "FAIL"
+                    print(f"{said}  {step.name}  ({len(step.frames)} frames)")
+                    for fault in step.faults:
+                        print(f"      {fault}")
+                    for note in step.notes:
+                        print(f"      note: {note}")
+                    faults += bool(step.faults)
+            if not only or "keys" in only:
+                w.cmd("navigate", {"location": str(f1)})
+                w.settled()
+                for name, passed, said in keys_steps(w):
+                    print(f"{'PASS' if passed else 'FAIL'}  keys: {name}  ({said})")
+                    faults += not passed
         finally:
             if args.keep:
                 print(f"kept: {root} on {display}")

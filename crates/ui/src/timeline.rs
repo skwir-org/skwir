@@ -1553,6 +1553,7 @@ pub fn render(
             // Each pane draws its own: its controls and bars are told
             // apart by its id.
             .id(("timeline", pane.0 as usize))
+            .relative()
             .w_full()
             .flex_none()
             .flex()
@@ -1563,6 +1564,13 @@ pub fn render(
             .child(controls)
             .child(chart_area)
             .children(dates_popup(shell, &theme, cx).filter(|_| active))
+            // Outlined while it holds the keyboard a key moved here (issue
+            // #36), in the active pane's strip.
+            .children(
+                shell
+                    .keys_outline(crate::keys_shown::Part::Timeline, &theme)
+                    .filter(|_| active),
+            )
             .into_any_element(),
     )
 }

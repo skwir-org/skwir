@@ -100,6 +100,10 @@ pub struct Look {
     pub name: DrawnName,
     pub is_dir: bool,
     pub selected: bool,
+    /// Selected while another part of the window holds the keyboard: drawn
+    /// on the quieter `highlight`, in its own colors (`keys_shown`, issue
+    /// #36). Said selected all the same.
+    pub quiet: bool,
     pub cursor: bool,
     /// Cut, waiting for a paste: drawn dimmed, as the file is on its way out.
     pub cut: bool,
@@ -159,9 +163,15 @@ impl Look {
             self.is_dir,
             size,
             self.mark(),
-            self.selected,
+            self.on_selection(),
             theme,
         )
+    }
+
+    /// Whether it is drawn on the selection's ground, in its ink: selected
+    /// where the files hold the keyboard (`quiet` otherwise).
+    pub fn on_selection(&self) -> bool {
+        self.selected && !self.quiet
     }
 }
 
@@ -187,6 +197,7 @@ impl Shell {
             name: DrawnName::of(&e.name),
             is_dir: e.is_dir(),
             selected: pane.selection.contains(id),
+            quiet: self.chosen_quietly(),
             // While the keys are on a heading, no entry is where they are.
             cursor: pane.selection.cursor == Some(id) && self.ui().list.heading.is_none(),
             cut: self.pending.cut && self.pending.holds(e.file(), &e.name),
@@ -233,12 +244,15 @@ pub fn highlight(el: Stateful<Div>, look: &Look, theme: &Theme) -> Stateful<Div>
     el.border_1()
         // The cursor's ring is a mark: on the selection, in its text.
         .border_color(match (look.cursor, look.ring) {
-            (true, _) if look.selected => theme.selection_text,
+            (true, _) if look.on_selection() => theme.selection_text,
             (true, _) => theme.accent,
             (false, Some(ring)) => theme.tag(ring),
             (false, None) => gpui::transparent_black(),
         })
-        .when(look.selected, |d| d.chosen(theme))
+        .when(look.on_selection(), |d| d.chosen(theme))
+        // Selected while another part holds the keyboard: quieter, in the
+        // entry's own colors.
+        .when(look.selected && look.quiet, |d| d.bg(theme.highlight))
         .when_some(look.ring.filter(|_| !look.selected), |d, ring| {
             d.bg(theme.tag_fill(ring))
         })
@@ -493,6 +507,7 @@ mod tests {
             name: super::DrawnName::of_str("desktop.ini"),
             is_dir: false,
             selected: false,
+            quiet: false,
             cursor: false,
             cut: false,
             only_leads: false,

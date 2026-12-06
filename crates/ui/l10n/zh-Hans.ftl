@@ -1265,10 +1265,28 @@ commands_focus_pane = 聚焦文件列表
 commands_focus_pane_description = 将键盘焦点交给活动窗格
 
 # draft
+commands_focus_player = 聚焦播放器
+
+# draft
+commands_focus_player_description = 将键盘焦点交给固定播放器，否则交给预览中的播放器；在播放器中则交回文件列表
+
+# draft
+commands_focus_preview = 聚焦预览
+
+# draft
+commands_focus_preview_description = 将键盘焦点交给预览（未开启时先开启）；在预览中则交回文件列表
+
+# draft
 commands_focus_sidebar = 聚焦侧边栏
 
 # draft
 commands_focus_sidebar_description = 将键盘焦点交给侧边栏
+
+# draft
+commands_focus_timeline = 聚焦时间线
+
+# draft
+commands_focus_timeline_description = 将键盘焦点交给时间线（未打开时先打开）；在时间线中则交回文件列表
 
 # draft
 commands_folders_hide = 从“文件夹”中隐藏
@@ -1646,6 +1664,12 @@ commands_key_preview_down = 预览：向下滚动
 commands_key_preview_left = 预览：向左滚动，或上一页、上一张图片
 
 # draft
+commands_key_preview_next_track = 预览：下一个曲目
+
+# draft
+commands_key_preview_previous_track = 预览：上一个曲目
+
+# draft
 commands_key_preview_right = 预览：向右滚动，或下一页、下一张图片
 
 # draft
@@ -1853,7 +1877,7 @@ commands_media_control_description = 播放、暂停、跳转或设置预览所�
 commands_media_escape = 播放器：退出
 
 # draft
-commands_media_escape_description = 退出全屏，否则关闭预览
+commands_media_escape_files_description = 退出全屏，否则回到文件列表
 
 # draft
 commands_media_keep_playing = 播放器：浏览时继续播放
@@ -2033,7 +2057,7 @@ commands_plan_cancel_description = 放弃正在为所请求的操作制定的计
 commands_player = 播放器
 
 # draft
-commands_player_description = 让固定的播放器执行 `request` 所指示的操作：`play`、`pause`、`next`、`stop`、`seek_by` 若干秒…
+commands_player_description = 请正在播放的内容（固定播放器，否则为预览中的播放器）执行 `request` 所述操作：`play`、`pause`、`play_pause`、`next`、`previous`、`stop`、`seek_by` 若干秒……
 
 # draft
 commands_player_volume = 播放器：音量
@@ -4309,6 +4333,9 @@ keymap_view = { $view }视图
 
 # draft
 keymap_views = 视图
+
+# draft
+keys_add_anywhere = 窗口中任意位置
 
 # draft
 keys_add_tip = 添加按键
@@ -8336,6 +8363,9 @@ shell_new_folder_title = 新建文件夹
 shell_no_other_pane = 没有另一个窗格：请先分屏
 
 # draft
+shell_no_player = 没有正在播放或可以播放的内容
+
+# draft
 shell_no_such_part = 窗口中没有名为 { $part } 的部分
 
 # draft
@@ -8352,6 +8382,9 @@ shell_nothing_selected = 请先选择一个文件或文件夹
 
 # draft
 shell_placeholder_said = { $title }。{ $detail }
+
+# draft
+shell_preview_takes_no_keys = 预览显示的内容不接受按键
 
 # draft
 shell_quit_one_waits_for_server = 有一个操作正在等待其服务器再次响应，以便自动继续。Skwir 可以在没有窗口的情况下等待它，然后退出。也可以立即停止：它不会继续，已完成的部分会保留。

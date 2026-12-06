@@ -1341,10 +1341,28 @@ commands_focus_pane = Focar a lista de arquivos
 commands_focus_pane_description = Dar o teclado ao painel ativo
 
 # draft
+commands_focus_player = Focar o reprodutor
+
+# draft
+commands_focus_player_description = Dar o teclado ao reprodutor fixado, senão ao da pré-visualização; a partir do reprodutor, voltar aos arquivos
+
+# draft
+commands_focus_preview = Focar a pré-visualização
+
+# draft
+commands_focus_preview_description = Dar o teclado à pré-visualização, ligada se estiver desligada; a partir dela, voltar aos arquivos
+
+# draft
 commands_focus_sidebar = Focar a barra lateral
 
 # draft
 commands_focus_sidebar_description = Dar o teclado à barra lateral
+
+# draft
+commands_focus_timeline = Focar a linha do tempo
+
+# draft
+commands_focus_timeline_description = Dar o teclado à linha do tempo, aberta se estiver fechada; a partir dela, voltar aos arquivos
 
 # draft
 commands_folders_hide = Ocultar das Pastas
@@ -1722,6 +1740,12 @@ commands_key_preview_down = Pré-visualização: rolar para baixo
 commands_key_preview_left = Pré-visualização: rolar para a esquerda, ou a página ou imagem anterior
 
 # draft
+commands_key_preview_next_track = Pré-visualização: próxima faixa
+
+# draft
+commands_key_preview_previous_track = Pré-visualização: faixa anterior
+
+# draft
 commands_key_preview_right = Pré-visualização: rolar para a direita, ou a próxima página ou imagem
 
 # draft
@@ -1929,7 +1953,7 @@ commands_media_control_description = Reproduzir, pausar, buscar ou definir o vol
 commands_media_escape = Reprodutor: sair
 
 # draft
-commands_media_escape_description = Sair da tela cheia, senão fechar a pré-visualização
+commands_media_escape_files_description = Sair da tela cheia, senão voltar aos arquivos
 
 # draft
 commands_media_keep_playing = Reprodutor: continuar tocando enquanto você navega
@@ -2109,7 +2133,7 @@ commands_plan_cancel_description = Abandonar o plano sendo calculado para o que 
 commands_player = Reprodutor
 
 # draft
-commands_player_description = Pedir ao reprodutor fixado o que `request` diz: `play`, `pause`, `next`, `stop`, `seek_by` alguns segundos…
+commands_player_description = Pedir ao que toca, o reprodutor fixado senão o da pré-visualização, o que `request` diz: `play`, `pause`, `play_pause`, `next`, `previous`, `stop`, `seek_by` alguns segundos…
 
 # draft
 commands_player_volume = Reprodutor: volume
@@ -4488,6 +4512,9 @@ keymap_view = Visualização de { $view }
 
 # draft
 keymap_views = Visualizações
+
+# draft
+keys_add_anywhere = Em qualquer lugar da janela
 
 # draft
 keys_add_tip = Adicionar teclas
@@ -8642,6 +8669,9 @@ shell_new_folder_title = Nova pasta
 shell_no_other_pane = Não há outro painel: divida a janela primeiro
 
 # draft
+shell_no_player = Nada está tocando nem pronto para tocar
+
+# draft
 shell_no_such_part = Nenhuma parte da janela se chama { $part }
 
 # draft
@@ -8658,6 +8688,9 @@ shell_nothing_selected = Selecione um arquivo ou uma pasta primeiro
 
 # draft
 shell_placeholder_said = { $title }. { $detail }
+
+# draft
+shell_preview_takes_no_keys = O que a pré-visualização mostra não usa teclas
 
 # draft
 shell_quit_one_waits_for_server = Uma operação espera que seu servidor responda de novo, para continuar sozinha. O Skwir pode esperar por ela sem sua janela, e então sair. Ou parar agora: ela não continua, e o que terminou permanece.

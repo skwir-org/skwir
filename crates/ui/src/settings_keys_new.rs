@@ -186,7 +186,7 @@ fn places() -> Vec<(Option<&'static str>, String)> {
 }
 
 /// Where keys work in every place.
-fn anywhere() -> String {
+pub(crate) fn anywhere() -> String {
     words!(
         keys_anywhere = "Anywhere",
         note = "Where a new shortcut's keys work: in every place of the window."

@@ -870,15 +870,17 @@ fn card_element(
         .rounded_md()
         .border_1()
         .border_color(match (look.cursor, look.ring) {
-            (true, _) if look.selected => theme.selection_text,
+            (true, _) if look.on_selection() => theme.selection_text,
             (true, _) => theme.accent,
             (false, Some(ring)) => theme.tag(ring),
             (false, None) => theme.border,
         })
-        .map(|d| match (look.selected, look.ring) {
-            (true, _) => d.chosen(theme),
-            (false, Some(ring)) => d.bg(theme.tag_fill(ring)),
-            (false, None) => d.bg(theme.surface),
+        .map(|d| match (look.selected, look.quiet, look.ring) {
+            (true, false, _) => d.chosen(theme),
+            // Another part holds the keyboard: quieter (`keys_shown`).
+            (true, true, _) => d.bg(theme.highlight),
+            (false, _, Some(ring)) => d.bg(theme.tag_fill(ring)),
+            (false, _, None) => d.bg(theme.surface),
         })
         .when(!look.selected, |d| d.hover(|s| s.bg(theme.hover)))
         .child(picture)
@@ -916,7 +918,7 @@ fn card_element(
                             .child(crate::views::entry::tags(
                                 look,
                                 crate::tags::StripOn::Row {
-                                    selected: look.selected,
+                                    selected: look.on_selection(),
                                 },
                                 theme,
                                 act,

@@ -531,6 +531,12 @@ binding, like `AGENTS.md`. Measurements and checks: `docs/video-playback.md`.
   surfaces). The wake itself takes it (`Shell::sync`), not the frame it asks
   for: an off-screen window is never drawn, and a media key or a track ending
   must act at once. Nothing calls into the UI from another thread.
+- **A request goes to what plays** (ADR-164, `Shell::playing`): the pin,
+  else the preview's player, a film's as a track's, whatever has the
+  keyboard: the palette's Player rows, a key bound anywhere and the
+  desktop's media keys alike. Previous and next step what plays
+  (`player_step`); the preview's own Shift+←/→ step its tracks
+  (`ui.media_step`). What is announced stays the pin or the preview's sound.
 - Selecting a song is not playing it. The preview's track is announced when
   it starts to play, and no longer after Stop or when the selection moves on.
   A pin is announced while it lasts.
