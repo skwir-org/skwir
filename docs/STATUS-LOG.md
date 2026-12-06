@@ -28685,3 +28685,57 @@ of the user's.
   whole in a viewer, its host cut at its start in the panel; the pointer
   out of the window: none; a step to another file: none. The UI's 936
   tests; clippy for Linux and Windows.
+
+## 2026-12-06: 0.9.1 released
+
+On the user's stop point of the night ("up to the GitHub draft"), the
+work of another session and its reviews included before the build at
+their word; then, awake, the draft published by them (10:35:01 UTC) and
+their go for the rest: the repositories, the cask, the AUR, the branches
+and this record by the agent. The site's commits, its repositories with
+them, are the user's to push.
+
+- **Nine `release-build` runs.** Run 1 stopped by the agent for the
+  `windows` crate the PDF helper's Windows build could not compile
+  (34289dc2); run 2 on a test fixture Wine takes for the NUL device
+  (8198f65f); run 3 at `bench-check` alone, four timings over budget under
+  the build's own load and well within measured alone, six alternate
+  rounds against c0278281 within noise (+1.8 % to +3.8 % in the medians),
+  so the bench left out at the user's word, as for 0.9.0; run 4 stopped
+  in packaging for a kept drive's index keyed by its volume (the user's
+  call, 60677574..c81bbb53); run 5 on a test's 60 s deadline under load
+  (a 300 s hang guard, 60a43900); run 6, every check and three Linux
+  roots passed, stopped for issue #32's fix; run 7 stopped while another
+  session edited the tree it compiled; run 8 stopped for R12's three
+  small fixes (54531f3d). Run 9 (02:41–05:32, on 54531f3d) passed:
+  release-check but the bench (Linux's 5,014 tests; every crate's under
+  Wine, three passing on a second try, a different test than run 6's
+  one, all passing natively at once: not looked into), the AppImage and
+  the tarball, every tier and the update from 0.9.0 in Debian's,
+  Ubuntu's, Fedora's (signed) and Arch's roots, Windows' under Wine, the
+  Mac's looked over. `release-verify` agreed (80 files, the same set as
+  0.9.0's).
+- **The full workflow** whole on every system on 34289dc2 (47496392813),
+  c94e6eaf (47575820215) and 0b042e45 (47592943706); 54531f3d adds R12's
+  fixes alone, which the release's own checks ran.
+- **Pushed** main (6825932f..54531f3d; 84 commits since 0.9.0) and the
+  tag over HTTPS with `gh`'s credential. One draft (80 assets), published
+  by the user.
+- **The site**: its session offered 0.9.1 (the bundle's manifest, each
+  asset's size and digest the release's), synced the notes and the
+  languages, wrote the guide for #31, #32, #33, #34, the link's label
+  and drive indexes by identity, and set `importantSince` to 0.9.1 on
+  its own commit: 0.9.1 fixes a loss of data (a folder deleted for good
+  through a link reached into a drive mounted below it), which RELEASING
+  says tells every older copy at once. The repositories (`just
+  repositories v0.9.1`, skwir-site 4786cd0): both apt suites list the 17
+  `.deb`s at 0.9.1-1 with skwird 0.3.0, Fedora's the 14 `.rpm`s, every
+  signature good against `skwir.asc` alone. Not pushed: the user's.
+- **Homebrew's tap**: the 0.9.1 cask on `cask/skwir` (67cfd4a, the zip's
+  SHA-256 the manifest's and GitHub's), its job green on its first
+  attempt (47643387650), the tap's main fast-forwarded to it.
+- **The AUR**: skwir 05dc860, skwir-bin 96012a2, skwir-git b7dd55e
+  (`0.9.1.r0.g54531f3`), each changing only versions and sums; its git
+  serves them, while its API still said 0.9.0 at 11:27 UTC, as it lagged
+  for 0.9.0.
+- **Branches**: `check/ci-fixes-12` deleted on GitHub (main alone left).
