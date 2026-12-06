@@ -656,6 +656,13 @@ pub fn part(
     // one is said where it leads. Every move is read, as the text's own
     // hover says nothing when the pointer comes back to the character it
     // left from.
+    // While the corner says where a link leads, the frame confirms it: the
+    // written link of this text the pointer is over, drawn (`links::Under`).
+    let confirms = style
+        .link_under
+        .clone()
+        .filter(|_| !written.is_empty())
+        .map(|under| (under, written.clone(), told.clone(), element.clone()));
     let hovered = (!found.is_empty() || !written.is_empty())
         .then(|| (element.clone(), entity.clone(), !found.is_empty()));
     let pointed = hovered.clone().map(|(element, weak, finds)| {
@@ -666,13 +673,13 @@ pub fn part(
             }
             let index = layout.index_for_position(event.position).ok();
             let found = under(&found, index).map(|link| link.block.clone());
-            let written = under(&written, index).map(|link| link.target.clone());
+            let written = under(&written, index).map(|link| link.target.as_str());
             let held = crate::keymap::secondary(&event.modifiers);
             let _ = weak.update(cx, |s, cx| {
                 if finds {
                     s.hover_link(&element, found, held, cx);
                 }
-                s.point_link(&element, written.as_deref(), cx);
+                s.point_link(&element, written, cx);
             });
         }
     });
@@ -715,6 +722,28 @@ pub fn part(
                 )
                 .absolute()
                 .size_0(),
+            )
+        })
+        .when_some(confirms, |d, (under, written, laid, element)| {
+            d.child(
+                gpui::canvas(
+                    |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+                    move |_, hitbox, window, _| {
+                        if !hitbox.is_hovered(window) {
+                            return;
+                        }
+                        let index = laid.index_for_position(window.mouse_position()).ok();
+                        if let Some(link) = index.and_then(|index| {
+                            written.iter().find(|link| link.shown.contains(&index))
+                        }) {
+                            under.replace(Some((element, link.target.clone())));
+                        }
+                    },
+                )
+                // Over the text itself: an absolute element with no inset
+                // lies where it would in the flow, after it.
+                .absolute()
+                .inset_0(),
             )
         })
         .when_some(hovered, |d, (element, weak, _)| {

@@ -76,6 +76,10 @@ pub struct MarkdownStyle {
     /// it is drawn in and its range there, drawn and followed as a link
     /// this frame (`links.rs`).
     pub armed_link: Option<(gpui::ElementId, std::ops::Range<usize>)>,
+    /// While the preview's corner says where a link leads: where each text
+    /// drawn writes its written link under the pointer, for the frame to
+    /// confirm it (`links::Under`).
+    pub link_under: Option<crate::links::Under>,
     /// While the links in view are labelled: by block, each label at the
     /// start of its link (`links.rs`).
     pub labels: Option<std::rc::Rc<std::collections::HashMap<usize, Vec<(usize, SharedString)>>>>,
@@ -194,6 +198,7 @@ impl MarkdownStyle {
             reading,
             font: None,
             armed_link: None,
+            link_under: None,
             labels: None,
             label_fill: theme.accent,
             label_text: theme.on_accent,
@@ -215,6 +220,7 @@ impl MarkdownStyle {
         Self {
             measure: self.measure,
             armed_link: self.armed_link.clone(),
+            link_under: self.link_under.clone(),
             labels: self.labels.clone(),
             sought: self.sought.clone(),
             lines: self.lines.clone(),

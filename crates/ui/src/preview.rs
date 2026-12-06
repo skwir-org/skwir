@@ -381,15 +381,29 @@ fn after_sync(
     }
 }
 
-/// Whether a command named `topic` (none: not registered) makes a switch
-/// waiting first (`Shell::run`): what acts on the preview, or on what it
-/// plays, acts on the file selected, never on the file held. What moves
-/// the selection or goes elsewhere leaves the hold to the next sync, which
-/// holds the first file on through quick steps; what acts on the files
-/// themselves names them by the selection, not by what is drawn.
-pub(crate) fn switches_first(topic: Option<skwir_core::command::Topic>) -> bool {
+/// Whether command `name`, of `topic` (none: not registered), makes a
+/// switch waiting first (`Shell::run`): what acts on the preview, or on
+/// what it plays, acts on the file selected, never on the file held. What
+/// moves to another file leaves the hold to the next sync, which holds the
+/// first file on through quick steps: the selection, going elsewhere, and
+/// the preview's own steps, a viewer's and the whole screen's through
+/// pictures (`walks_pictures`, else it turns a page of what is shown).
+/// What acts on the files themselves names them by the selection, not by
+/// what is drawn.
+pub(crate) fn switches_first(
+    name: &str,
+    topic: Option<skwir_core::command::Topic>,
+    walks_pictures: bool,
+) -> bool {
     use skwir_core::command::Topic;
-    topic.is_none_or(|topic| matches!(topic, Topic::Preview | Topic::Player))
+    let steps = name == "ui.viewer_step" || name == "ui.fullscreen_step" && walks_pictures;
+    !steps && topic.is_none_or(|topic| matches!(topic, Topic::Preview | Topic::Player))
+}
+
+/// Whether a switch beginning pauses what the file left plays: a session
+/// of its own, never one pinned, which plays on whatever is shown.
+fn pauses_left(plays: bool, pinned: bool) -> bool {
+    plays && !pinned
 }
 
 /// Whether a switch begun holds the file left: it shows something, and
@@ -3377,8 +3391,11 @@ impl Shell {
         let key = self.preview.key.clone();
         self.keep_shown_picture_too(window, cx);
         // A film or a track left is still while held, as it stopped at once
-        // before (a pinned one is the player's, not here).
-        if let Some(session) = &self.preview.media.session {
+        // before; never a pinned one, which the preview shows but the
+        // player plays on (Keep playing pins each track as it starts).
+        if let Some(session) = &self.preview.media.session
+            && pauses_left(true, self.preview_is_pinned())
+        {
             let _ = session.control(skwir_core::media::Control::Play(false));
         }
         let mut left = Box::new(Showing::fresh(crate::reader::ReaderState::new(
@@ -8235,6 +8252,41 @@ pub(crate) fn controls(
     )
 }
 
+/// What confirms, as a frame is drawn, the link whose leading the corner
+/// says (`links::Under`): emptied before the texts and pages paint, which
+/// write the link of theirs the pointer is over, and read after; a frame
+/// that drew no such link there, or the pointer leaving the window, lets
+/// it go (`Shell::link_not_drawn`), after the frame.
+fn link_confirmed(
+    link: (gpui::ElementId, String),
+    under: crate::links::Under,
+    shell: gpui::WeakEntity<Shell>,
+) -> impl IntoElement {
+    let emptied = std::rc::Rc::clone(&under);
+    gpui::canvas(
+        move |_, _, _| {
+            emptied.replace(None);
+        },
+        move |_, (), window, cx| {
+            let drawn = under.borrow().as_ref() == Some(&link);
+            if !drawn {
+                let (shell, link) = (shell.clone(), link.clone());
+                window.defer(cx, move |_, cx| {
+                    let _ = shell.update(cx, |shell, cx| shell.link_not_drawn(&link, cx));
+                });
+                return;
+            }
+            window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Bubble {
+                    let _ = shell.update(cx, |shell, cx| shell.link_not_drawn(&link, cx));
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
 /// Where `inner`, the content, is shown: on paper for what is read (a
 /// code view's own, where its theme brings one: `own_paper`), on the
 /// letterbox for what is looked at (`grounds`: the panel's, Peek's, the
@@ -8285,30 +8337,50 @@ pub(crate) fn content_area(
         })
         // Where the link the pointer rests on leads (`Shell::point_link`),
         // in a corner as a browser says it, away from the pointer
-        // (`elements::corner`), as wide as the area at most; cut in its
-        // middle, where it says least (an address's host, a file's name
+        // (`elements::corner`), as wide as the area at most: an address's
+        // scheme and host whole, cut at their start where they cannot be
+        // (its domain is last), the rest cut in its middle (a file's name
         // kept).
-        .when_some(shell.pointed_link().filter(|_| interactive), |d, said| {
-            let theme = cx.global::<Theme>();
-            d.relative().child(crate::elements::corner::corner(
-                div()
-                    .max_w_full()
+        .when_some(
+            shell.pointed_link().filter(|_| interactive),
+            |d, (said, link, under)| {
+                let theme = cx.global::<Theme>();
+                let host = said.host.as_ref().map(|host| {
+                    div()
+                        .flex_none()
+                        .max_w_full()
+                        .overflow_hidden()
+                        .text_overflow(gpui::TextOverflow::TruncateStart("…".into()))
+                        .child(host.say())
+                });
+                let rest = div()
+                    .min_w_0()
                     .overflow_hidden()
-                    .whitespace_nowrap()
                     .text_ellipsis_middle()
-                    .font_family(theme.font.clone())
-                    .text_body()
-                    .text_color(theme.text)
-                    .bg(theme.surface)
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded_md()
-                    .shadow_sm()
-                    .px_2()
-                    .py_0p5()
-                    .child(said.say()),
-            ))
-        })
+                    .child(said.rest.say());
+                d.relative()
+                    .child(crate::elements::corner::corner(
+                        div()
+                            .flex()
+                            .max_w_full()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .font_family(theme.font.clone())
+                            .text_body()
+                            .text_color(theme.text)
+                            .bg(theme.surface)
+                            .border_1()
+                            .border_color(theme.border)
+                            .rounded_lg()
+                            .shadow_md()
+                            .px_2()
+                            .py_0p5()
+                            .children(host)
+                            .child(rest),
+                    ))
+                    .child(link_confirmed(link, under, cx.entity().downgrade()))
+            },
+        )
         // Measured where it is used (the panel, peek or the whole screen,
         // not the copy drawn behind peek), as laid out for what a picture,
         // a page or a film is shown in: its own bounds, never what its
@@ -10654,9 +10726,14 @@ mod tests {
     fn a_step_by_key_leaves_the_hold_on() {
         use super::switches_first;
         use skwir_core::command::Topic;
-        assert!(switches_first(Some(Topic::Preview)));
-        assert!(switches_first(Some(Topic::Player)));
-        assert!(switches_first(None));
+        let preview = Some(Topic::Preview);
+        assert!(switches_first("ui.preview_zoom", preview, false));
+        assert!(switches_first(
+            "ui.media_toggle",
+            Some(Topic::Player),
+            false
+        ));
+        assert!(switches_first("plugin.unknown", None, false));
         for topic in [
             Topic::Select,
             Topic::Go,
@@ -10664,8 +10741,28 @@ mod tests {
             Topic::View,
             Topic::Tabs,
         ] {
-            assert!(!switches_first(Some(topic)), "{topic:?}");
+            assert!(
+                !switches_first("ui.cursor", Some(topic), false),
+                "{topic:?}"
+            );
         }
+        // The preview's own steps to another file: a viewer's, the whole
+        // screen's through pictures; through a document's pages, a step
+        // acts on what is shown.
+        assert!(!switches_first("ui.viewer_step", preview, false));
+        assert!(!switches_first("ui.fullscreen_step", preview, true));
+        assert!(switches_first("ui.fullscreen_step", preview, false));
+    }
+
+    /// A switch pauses what the file left plays, never a session pinned
+    /// (Keep playing): moving the selection, or the pin going on to its
+    /// next track, never stops the music.
+    #[test]
+    fn a_switch_never_pauses_what_plays_on() {
+        use super::pauses_left;
+        assert!(pauses_left(true, false));
+        assert!(!pauses_left(true, true), "pinned: it plays on");
+        assert!(!pauses_left(false, false));
     }
 
     /// A book laid out by its engine is sized as an inspection is: a

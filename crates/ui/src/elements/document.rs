@@ -58,6 +58,10 @@ pub struct DocumentElement {
     /// Told the link the pointer rests on, for the preview to say where it
     /// leads (`Shell::point_page_link`).
     pub on_link: LinkPointer,
+    /// While the preview says where a link leads: where the page writes
+    /// its link under the pointer as it is drawn, for the frame to confirm
+    /// it (`links::Under`).
+    pub under: Option<crate::links::Under>,
     pub report: Option<Report>,
     /// What of the page shows, said in prepaint (`Seen`).
     pub visible: Option<Visible>,
@@ -567,6 +571,12 @@ impl Element for DocumentElement {
             }
         };
         let pointed = link_under(window.mouse_position(), window);
+        if let (Some(under), Some(index)) = (&self.under, pointed) {
+            under.replace(Some((
+                ElementId::from(("reader-page-link", self.page.page as usize)),
+                crate::links::page_link_written(&self.page.links[index].destination),
+            )));
+        }
         window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
             let _ = window.paint_image(
                 image_bounds,

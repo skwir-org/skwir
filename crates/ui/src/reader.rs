@@ -835,6 +835,7 @@ pub(crate) fn page_surface(
         report,
         (&shell.preview.grab, shell.preview.reader.drag_moves),
         (visible, part),
+        shell.link_under(),
     )
 }
 
@@ -860,6 +861,8 @@ pub(crate) fn surface(
         Option<crate::elements::document::Visible>,
         Option<(Arc<RenderImage>, skwir_core::document::Part)>,
     ),
+    // Where it confirms the link under the pointer (`links::Under`).
+    under: Option<crate::links::Under>,
 ) -> AnyElement {
     let number = page.page;
     let drags = drags(drag_moves, &page);
@@ -889,6 +892,7 @@ pub(crate) fn surface(
         colors: (theme.page_match, theme.page_selection),
         grab: grab.clone(),
         drags,
+        under,
         on_link: {
             let entity = entity.clone();
             Rc::new(move |destination, cx| {

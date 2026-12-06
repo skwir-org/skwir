@@ -693,10 +693,13 @@ A text document is read as its structure, or laid out as pages.
   lies at the end too; never a tooltip, which waits. Every written link
   of a document read as a page (Markdown, HTML's reading mode, EPUB,
   mail: `inspector_text::part`) and a PDF's (`DocumentElement::on_link`)
-  says it through `Shell::point_link`, kept by the text or page it is in
-  and let go when that text is left; a found address, drawn as one only
-  under Ctrl, and a note's reference, which opens the note there, say
-  nothing.
+  says it through `Shell::point_link`, and every frame confirms it
+  (`links::Under`): each text and page writes, as it paints, its link
+  under the pointer, and what no frame drew there is let go (its text
+  scrolled out of the list, a page wheeled away, another file, the
+  labels on, the pointer out of the window). A found address, drawn as
+  one only under Ctrl, a note's reference, which opens the note there,
+  and a link written to nowhere (`[text]()`) say nothing.
   - What it says is `links::link_said`, read from where
     `follow_document_link` reads it: a file of the document's folder or
     below it from that folder (`other/far.md`), any other from `~`
@@ -706,9 +709,12 @@ A text document is read as its structure, or laid out as pages.
     the link names, decoded. Drawn alone (`Words::name_alone`): its
     bidirectional controls shown, never obeyed, so no link reads as
     leading elsewhere.
-  - As wide as the area at most, cut in its middle (an address's host,
-    a file's name kept); drawn where the content is interactive only,
-    never on the copy behind peek; it takes no pointer.
+  - As wide as the area at most: an address's scheme and host drawn
+    whole, cut at their start where they cannot be (the domain that owns
+    it is last, never cut away: `…secure-login.attacker.example`), the
+    rest cut in its middle (a file's name kept); a popover's look
+    (`rounded_lg`, `shadow_md`); drawn where the content is interactive
+    only, never on the copy behind peek; it takes no pointer.
 
 ## HTML, EPUB and mail
 
@@ -1208,10 +1214,12 @@ is still to come are in `docs/preview-frame.md`.
     for nothing (no `Sharpen`). A command acting on the preview or its
     player switches first (`Shell::run`, `switches_first`: topics
     Preview and Player), so it never acts on what is only held; a step
-    to another file leaves the hold on. `cancel_preview` switches first
-    too, so whatever lets go of the preview (the player taking it) lets
-    go of each file's state as its own. A film or a track left is paused
-    as the hold begins.
+    to another file leaves the hold on: the selection's, and the
+    preview's own (a viewer's, the whole screen's through pictures).
+    `cancel_preview` switches first too, so whatever lets go of the
+    preview (the player taking it) lets go of each file's state as its
+    own. A film or a track left is paused as the hold begins, never a
+    session pinned (Keep playing), which plays on.
   - The time up, the switch is made where its wake comes, drawn or not
     (a window not shown never draws): what the file left held (its
     helper, its pages, its player) goes then.

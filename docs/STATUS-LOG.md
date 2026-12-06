@@ -28647,3 +28647,39 @@ of the user's.
   `the_label_moves_from_where_the_pointer_is`, the UI's 935 tests,
   `just words --check` and the catalogs' tests; clippy for Linux and
   Windows. EPUB and mail not tried (the same text element).
+
+## 2026-12-06: the hold and the label reviewed again (R11, R11L)
+
+- **The hold** (R11, the release session's review of 53e7ecac):
+  - A switch paused the pinned session (R11-1, high): the pin and the
+    preview share it, and Keep playing, on by default, pins every
+    track, so moving the selection stopped the music, and a pinned
+    playlist stopped at every track. Only a session of the file left's
+    own is paused (`preview::pauses_left`, with a test).
+  - A viewer's steps and the whole screen's through pictures are of the
+    Preview topic but go to another file (R11-2): they leave the hold on
+    (`switches_first` reads the name too). Checked on Xvfb: three steps
+    40 ms apart in a viewer, each file whole.
+- **The label** (R11L, the review of 7151a5f8):
+  - It could stay where its link was gone (R11L-1): set by moves of the
+    pointer, it was let go only by the text that set it. Every frame
+    confirms it now (`links::Under`): while a label shows, each text and
+    page writes, as it paints, its link under the pointer (gpui's hit
+    test is the frame's own by then), and a check drawn after them lets
+    go of what none drew (`Shell::link_not_drawn`, deferred); the
+    pointer leaving the window lets it go; another file shown says none
+    (`PreviewState::shown` kept with it). The text's check first lay a
+    line below its text: an absolute element with no inset lies where it
+    would in the flow (`inset_0`).
+  - An address's scheme and host are said apart (R11L-2): whole, cut at
+    their start where they cannot be, so the domain that owns it stays
+    (in the 360 px panel, `…k.example.secure-login.attacker.example`);
+    the rest cut in its middle.
+  - A popover's look (R11L-3, `rounded_lg`, `shadow_md`); a link
+    written to nowhere says nothing (R11L-4); no target copied at each
+    move of the pointer.
+- **Checked** on Xvfb: a PDF's link rested on, wheeled away, then the
+  pointer moved: no label; Markdown's empty link: none; the lookalike
+  whole in a viewer, its host cut at its start in the panel; the pointer
+  out of the window: none; a step to another file: none. The UI's 936
+  tests; clippy for Linux and Windows.

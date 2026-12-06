@@ -3571,7 +3571,11 @@ impl Shell {
         // file selected; a step to another file leaves it held, for the
         // next sync to hold on through (`preview::switches_first`).
         if self.preview.holds_left()
-            && crate::preview::switches_first(self.app.commands.get(name).map(|spec| spec.topic))
+            && crate::preview::switches_first(
+                name,
+                self.app.commands.get(name).map(|spec| spec.topic),
+                self.walks_pictures(),
+            )
         {
             self.finish_switch(window, cx);
         }

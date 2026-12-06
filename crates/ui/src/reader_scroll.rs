@@ -1989,6 +1989,7 @@ pub fn continuous_element(
     let fit_width = shell.preview.fit_width;
     let selection_page = reader.selection_page;
     let selection = reader.selection;
+    let under = shell.link_under();
     let hit = reader.active_hit.and_then(|i| reader.hits.get(i)).cloned();
     let theme = cx.global::<Theme>().clone();
     let viewport = crate::elements::document::DocumentViewport {
@@ -2073,6 +2074,7 @@ pub fn continuous_element(
                                     Some((cached.image.clone(), cached.part?))
                                 }),
                             ),
+                            under.clone(),
                         ),
                     ));
                 } else {

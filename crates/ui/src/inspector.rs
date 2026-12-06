@@ -4169,6 +4169,7 @@ pub fn content(
         .then(|| crate::note_popover::popover(shell, &list_style, theme, cx))
         .flatten();
     list_style.armed_link = shell.armed_link();
+    list_style.link_under = shell.link_under();
     if !display.tables.is_empty() {
         list_style.tables = Some((display.tables.clone(), state.tables.clone()));
     }
