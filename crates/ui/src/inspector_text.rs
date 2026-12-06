@@ -604,6 +604,13 @@ pub fn part(
         .cloned()
         .collect();
     let ranges = followed.iter().map(|link| link.shown.clone()).collect();
+    // Where a written link leads is said while the pointer rests on it
+    // (`Shell::point_link`); a reference to a note opens the note there.
+    let written: Vec<Link> = links
+        .iter()
+        .filter(|link| !link.found && !link.note)
+        .cloned()
+        .collect();
     let found: Vec<Link> = links.into_iter().filter(|link| link.found).collect();
     let clicked = down.clone();
     let weak = entity.clone();
@@ -645,24 +652,28 @@ pub fn part(
             });
         });
     // A found link under the pointer becomes one while Ctrl is held: the
-    // shell keeps which, and draws it so (`Shell::armed_link`). Every move
-    // is read, as the text's own hover says nothing when the pointer comes
-    // back to the character it left from.
-    let hovered = (!found.is_empty()).then(|| (element.clone(), entity.clone()));
-    let pointed = hovered.clone().map(|(element, weak)| {
+    // shell keeps which, and draws it so (`Shell::armed_link`); a written
+    // one is said where it leads. Every move is read, as the text's own
+    // hover says nothing when the pointer comes back to the character it
+    // left from.
+    let hovered = (!found.is_empty() || !written.is_empty())
+        .then(|| (element.clone(), entity.clone(), !found.is_empty()));
+    let pointed = hovered.clone().map(|(element, weak, finds)| {
         let layout = moved.clone();
         move |event: &gpui::MouseMoveEvent, cx: &mut gpui::App| {
-            let under = layout
-                .index_for_position(event.position)
-                .ok()
-                .and_then(|index| {
-                    found
-                        .iter()
-                        .find(|link| link.shown.contains(&index))
-                        .map(|link| link.block.clone())
-                });
+            fn under(links: &[Link], index: Option<usize>) -> Option<&Link> {
+                index.and_then(|index| links.iter().find(|link| link.shown.contains(&index)))
+            }
+            let index = layout.index_for_position(event.position).ok();
+            let found = under(&found, index).map(|link| link.block.clone());
+            let written = under(&written, index).map(|link| link.target.clone());
             let held = crate::keymap::secondary(&event.modifiers);
-            let _ = weak.update(cx, |s, cx| s.hover_link(&element, under, held, cx));
+            let _ = weak.update(cx, |s, cx| {
+                if finds {
+                    s.hover_link(&element, found, held, cx);
+                }
+                s.point_link(&element, written.as_deref(), cx);
+            });
         }
     });
     let press = entity.clone();
@@ -706,10 +717,13 @@ pub fn part(
                 .size_0(),
             )
         })
-        .when_some(hovered, |d, (element, weak)| {
+        .when_some(hovered, |d, (element, weak, _)| {
             d.on_hover(move |inside, _, cx| {
                 if !*inside {
-                    let _ = weak.update(cx, |s, cx| s.leave_link(&element, cx));
+                    let _ = weak.update(cx, |s, cx| {
+                        s.leave_link(&element, cx);
+                        s.point_link(&element, None, cx);
+                    });
                 }
             })
         })

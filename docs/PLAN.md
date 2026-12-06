@@ -1818,6 +1818,14 @@ the hold shows the usual wait; `Shell::sync_preview`'s arms and
 `holds`, `switches_first`) and on Xvfb: the UI crate has no gpui test
 context.
 
+**Where a link leads is said** (2026-12-06, for 0.9.1, the user's
+choice): a label in the preview's corner while the pointer rests on a
+document's link (Markdown, HTML's reading mode, EPUB, mail, PDF), in the
+panel, peek and a viewer. Checked on Xvfb for Markdown, HTML and a PDF;
+EPUB and mail draw their links through the same text element, not
+tried. Left: the label is not said to a screen reader (a link's own
+name is).
+
 **The review before 0.9.0, elsewhere** (2026-12-04): a rename of a
 name's case alone on a Linux volume that ignores case (vfat, exFAT,
 ext4's casefold, ntfs3) still lists two rows until the folder is read

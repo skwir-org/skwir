@@ -686,6 +686,29 @@ A text document is read as its structure, or laid out as pages.
   it.
 - Every address, written or found, and the map's attribution reach the
   desktop through `ui.open_url`.
+- **Where a link leads is said while the pointer rests on it** (the
+  user's choice, 2026-12-06), as a browser says it: a label in a bottom
+  corner of the preview's content (`elements::corner`), at the start,
+  at the end while the pointer is where it lies, at the top where it
+  lies at the end too; never a tooltip, which waits. Every written link
+  of a document read as a page (Markdown, HTML's reading mode, EPUB,
+  mail: `inspector_text::part`) and a PDF's (`DocumentElement::on_link`)
+  says it through `Shell::point_link`, kept by the text or page it is in
+  and let go when that text is left; a found address, drawn as one only
+  under Ctrl, and a note's reference, which opens the note there, say
+  nothing.
+  - What it says is `links::link_said`, read from where
+    `follow_document_link` reads it: a file of the document's folder or
+    below it from that folder (`other/far.md`), any other from `~`
+    (`os_path::from_home`), the place it names after it (`#setup`); a
+    place of the document itself, `#setup`; an address as written; a
+    page of the same PDF, "Page 2"; inside a book or a container, what
+    the link names, decoded. Drawn alone (`Words::name_alone`): its
+    bidirectional controls shown, never obeyed, so no link reads as
+    leading elsewhere.
+  - As wide as the area at most, cut in its middle (an address's host,
+    a file's name kept); drawn where the content is interactive only,
+    never on the copy behind peek; it takes no pointer.
 
 ## HTML, EPUB and mail
 

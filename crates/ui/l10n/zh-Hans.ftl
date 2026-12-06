@@ -4607,6 +4607,9 @@ links_only_addresses = 此处只能打开网页链接和邮件链接
 links_open_failed = 无法打开链接：{ $error }
 
 # draft
+links_to_page = 第 { $page } 页
+
+# draft
 list_column_accessed_description = 显示每个项目上次被读取的时间（由系统记录）。
 
 # draft

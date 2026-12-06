@@ -4789,6 +4789,9 @@ links_only_addresses = Só links da web e de e-mail abrem daqui
 links_open_failed = Não foi possível abrir o link: { $error }
 
 # draft
+links_to_page = Página { $page }
+
+# draft
 list_column_accessed_description = Mostrar quando cada item foi lido por último, conforme o sistema guarda.
 
 # draft

@@ -4178,6 +4178,9 @@ links_only_addresses = Only web and mail links open from here
 # error: why the desktop could not open a web or mail address.
 links_open_failed = Could not open the link: { $error }
 
+# Where a link of a document (a PDF) leads, said in the preview's corner while the pointer rests on it: a page of the same document.
+links_to_page = Page { $page }
+
 # A setting's description: whether the list has the Accessed column.
 list_column_accessed_description = Show when each item was last read, as the system keeps it.
 

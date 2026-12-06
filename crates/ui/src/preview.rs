@@ -8283,6 +8283,32 @@ pub(crate) fn content_area(
         .when(shell.preview.holds_left(), |d| {
             d.relative().child(div().absolute().inset_0().occlude())
         })
+        // Where the link the pointer rests on leads (`Shell::point_link`),
+        // in a corner as a browser says it, away from the pointer
+        // (`elements::corner`), as wide as the area at most; cut in its
+        // middle, where it says least (an address's host, a file's name
+        // kept).
+        .when_some(shell.pointed_link().filter(|_| interactive), |d, said| {
+            let theme = cx.global::<Theme>();
+            d.relative().child(crate::elements::corner::corner(
+                div()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_middle()
+                    .font_family(theme.font.clone())
+                    .text_body()
+                    .text_color(theme.text)
+                    .bg(theme.surface)
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded_md()
+                    .shadow_sm()
+                    .px_2()
+                    .py_0p5()
+                    .child(said.say()),
+            ))
+        })
         // Measured where it is used (the panel, peek or the whole screen,
         // not the copy drawn behind peek), as laid out for what a picture,
         // a page or a film is shown in: its own bounds, never what its

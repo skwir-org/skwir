@@ -4772,6 +4772,9 @@ links_only_addresses = Seuls les liens web et de courriel s’ouvrent d’ici
 links_open_failed = Impossible d’ouvrir le lien : { $error }
 
 # draft
+links_to_page = Page { $page }
+
+# draft
 list_column_accessed_description = Afficher la date du dernier accès à chaque élément, telle que le système la garde.
 
 # draft

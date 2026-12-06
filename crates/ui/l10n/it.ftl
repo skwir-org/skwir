@@ -4780,6 +4780,9 @@ links_only_addresses = Da qui si aprono solo i collegamenti web e di posta
 links_open_failed = Impossibile aprire il collegamento: { $error }
 
 # draft
+links_to_page = Pagina { $page }
+
+# draft
 list_column_accessed_description = Mostra quando ogni elemento è stato letto l’ultima volta, come lo conserva il sistema.
 
 # draft

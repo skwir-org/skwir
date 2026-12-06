@@ -36,8 +36,20 @@ pub struct LinkState {
     pub(crate) hover: Option<(ElementId, Range<usize>)>,
     /// Ctrl (Cmd) is held, as the last event said.
     pub(crate) held: bool,
+    /// The document's link the pointer rests on, where it leads said in
+    /// the preview's corner (`Shell::point_link`).
+    pointed: Option<Pointed>,
     /// A place to show once the preview of its file arrives.
     goto: Option<Goto>,
+}
+
+/// A document's link under the pointer: the text or the page it is drawn
+/// in, what it was written as (a page, for a document's own), and where it
+/// leads as the preview's corner says it (`link_said`).
+struct Pointed {
+    element: ElementId,
+    written: String,
+    said: Words,
 }
 
 struct Goto {
@@ -183,6 +195,115 @@ impl Shell {
             self.links.held = held;
             cx.notify();
         }
+    }
+
+    /// Where the document's link the pointer rests on leads, as the
+    /// preview's corner says it (`elements::corner`), or nothing.
+    pub(crate) fn pointed_link(&self) -> Option<&Words> {
+        self.links.pointed.as_ref().map(|pointed| &pointed.said)
+    }
+
+    /// The pointer rests on a document's link written `href`, in the text
+    /// or the page drawn as `element`, or on none of its links (`None`):
+    /// where it leads is said in the preview's corner while it rests there
+    /// (the user's choice, 2026-12-06), as a browser says it. A link of
+    /// another text is left by that text.
+    pub(crate) fn point_link(
+        &mut self,
+        element: &ElementId,
+        href: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(href) = href else {
+            if self
+                .links
+                .pointed
+                .as_ref()
+                .is_some_and(|pointed| pointed.element == *element)
+            {
+                self.links.pointed = None;
+                cx.notify();
+            }
+            return;
+        };
+        if self
+            .links
+            .pointed
+            .as_ref()
+            .is_some_and(|pointed| pointed.element == *element && pointed.written == href)
+        {
+            return;
+        }
+        let said = self.document_link_said(href);
+        self.links.pointed = Some(Pointed {
+            element: element.clone(),
+            written: href.to_owned(),
+            said,
+        });
+        cx.notify();
+    }
+
+    /// `point_link` for a link of a document's page `page` (a PDF's): its
+    /// destination, a page of the same document or an address.
+    pub(crate) fn point_page_link(
+        &mut self,
+        page: u32,
+        destination: Option<&skwir_core::document::Destination>,
+        cx: &mut Context<Self>,
+    ) {
+        use skwir_core::document::Destination;
+        let element = ElementId::from(("reader-page-link", page as usize));
+        match destination {
+            None => self.point_link(&element, None, cx),
+            Some(Destination::Uri(uri)) => self.point_link(&element, Some(uri), cx),
+            Some(Destination::Page(number)) => {
+                let written = format!("page {number}");
+                if self
+                    .links
+                    .pointed
+                    .as_ref()
+                    .is_some_and(|pointed| pointed.element == element && pointed.written == written)
+                {
+                    return;
+                }
+                self.links.pointed = Some(Pointed {
+                    element,
+                    written,
+                    said: words!(
+                        links_to_page = "Page { $page }",
+                        page = *number,
+                        note = "Where a link of a document (a PDF) leads, said in the preview's corner while the pointer rests on it: a page of the same document."
+                    ),
+                });
+                cx.notify();
+            }
+        }
+    }
+
+    /// Where a document's link `href` leads, as the preview's corner says
+    /// it: read from where `follow_document_link` reads it (the document
+    /// shown, a track's own file), a link of a book or of a document
+    /// written out of its container named as written, inside it.
+    fn document_link_said(&self, href: &str) -> Words {
+        let member = self.preview.nested.last();
+        let book = matches!(
+            &self.preview.content,
+            Some(crate::preview::PreviewContent::Inspection(display))
+                if display.data.kind == skwir_core::inspection::InspectionKind::Book
+        );
+        let inside = book
+            || member.is_some_and(|member| member.extracted())
+                && !href.starts_with('/')
+                && !href.starts_with("file:");
+        let from = match member {
+            Some(member) if !member.extracted() => Some(member.path().to_path_buf()),
+            _ => self.preview.path().map(std::path::Path::to_path_buf),
+        };
+        link_said(
+            from.as_deref().filter(|_| !inside),
+            href,
+            skwir_core::os_path::home().as_deref(),
+        )
     }
 
     /// The pointer left a text: a link of it is no longer under it.
@@ -680,6 +801,61 @@ pub(crate) fn said(target: &Target) -> String {
     }
 }
 
+/// Where a document's link `href` leads, as the preview's corner says it
+/// (the user's choice, 2026-12-06): an address as written; a file of the
+/// document's folder or below it (`from`, the document, read where its
+/// author wrote it) from that folder (`other/far.md`), any other from the
+/// home folder `~` (`os_path::from_home`), the place it names after it
+/// (`#setup`); a place of the document itself, `#setup`. With no document
+/// to read it from (a link of a book, inside it), what it names, decoded.
+/// Drawn alone: its bidirectional controls shown as tags, never obeyed, so
+/// no link reads as leading where it does not.
+pub(crate) fn link_said(
+    from: Option<&std::path::Path>,
+    href: &str,
+    home: Option<&std::path::Path>,
+) -> Words {
+    let decoded =
+        || String::from_utf8_lossy(&skwir_platform::uri::percent_decode(href)).into_owned();
+    if is_address(href) || has_scheme(href) && !href.starts_with("file:") {
+        return Words::name_alone(href.to_owned());
+    }
+    if href.starts_with('#') {
+        return Words::name_alone(decoded());
+    }
+    let resolved = from.and_then(|from| {
+        let folder = from.parent()?;
+        let (path, fragment) = document_link(from, href)?;
+        Some((folder, path, fragment))
+    });
+    let Some((folder, path, fragment)) = resolved else {
+        return Words::name_alone(decoded());
+    };
+    // The place it names, after the file's name.
+    let with_place = |written: std::ffi::OsString| {
+        let mut written = written;
+        if let Some(fragment) = &fragment {
+            written.push("#");
+            written.push(fragment);
+        }
+        PathBuf::from(written)
+    };
+    match path
+        .strip_prefix(folder)
+        .ok()
+        .filter(|below| !below.as_os_str().is_empty())
+    {
+        Some(below) => Words::name_alone(
+            with_place(below.as_os_str().to_owned())
+                .display()
+                .to_string(),
+        ),
+        None => {
+            skwir_core::os_path::from_home_given(&with_place(path.into_os_string()), home).alone()
+        }
+    }
+}
+
 /// `said`, short enough for a menu's item: a long one keeps its start
 /// and its end, where an address's host and a path's name are.
 pub(crate) fn shortened(target: &Target) -> String {
@@ -774,6 +950,47 @@ mod tests {
             column: Some(5),
         };
         assert_eq!(said(&at), "/tmp/src/main.rs:12");
+    }
+
+    /// Where a link leads is said from the document's folder when it is
+    /// there or below, else from home, else whole, with the place it names;
+    /// an address as written, a place of the document itself as `#name`,
+    /// and what cannot be read from a document as written, decoded; never
+    /// with a control that reorders it obeyed.
+    #[test]
+    fn a_link_is_said_from_its_document_s_folder() {
+        let home = std::path::Path::new("/home/someone");
+        let from = home.join("notes").join("start.md");
+        let said = |href: &str| link_said(Some(&from), href, Some(home)).say_plain();
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(said("beside.md"), "beside.md");
+        assert_eq!(
+            said("other/far%20away.md#setup"),
+            format!("other{sep}far away.md#setup")
+        );
+        assert_eq!(said("../plans/list.md"), format!("~{sep}plans{sep}list.md"));
+        assert_eq!(
+            said("/srv/shared/plan.md"),
+            format!("{sep}srv{sep}shared{sep}plan.md")
+        );
+        assert_eq!(said("#setup"), "#setup");
+        let long = "https://example.org/a/very/long/path?q=1#top";
+        assert_eq!(said(long), long);
+        assert_eq!(
+            said("mailto:someone@example.invalid"),
+            "mailto:someone@example.invalid"
+        );
+        assert_eq!(
+            said("file://elsewhere/share/x.md"),
+            "file://elsewhere/share/x.md"
+        );
+        // A link of a book, inside it: what it names.
+        assert_eq!(
+            link_said(None, "../Text/part%202.xhtml#p3", Some(home)).say_plain(),
+            "../Text/part 2.xhtml#p3"
+        );
+        // Its controls shown, never obeyed.
+        assert_eq!(said("a\u{202e}gpj.exe"), "a⟨RLO⟩gpj.exe");
     }
 
     #[test]

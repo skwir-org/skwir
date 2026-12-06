@@ -28614,3 +28614,36 @@ of the user's.
     has no gpui test context.
 - **Checked**: the UI's tests, clippy for Linux and Windows; on Xvfb as
   above.
+
+## 2026-12-06: where a link leads
+
+- **Asked by the user** for 0.9.1, built as they chose: a label in a
+  bottom corner of the preview's content while the pointer rests on a
+  document's written link, in the panel, peek and a viewer (`Shell::
+  point_link`, `elements::corner`, `links::link_said`). Below the
+  document's folder from it, else from `~`, with `#place`; an address as
+  written; a PDF's own page "Page 2" (`links_to_page`, drafted in French,
+  Italian, Brazilian Portuguese and Simplified Chinese).
+- **Decided overnight** (recorded for the user):
+  - The label is as wide as the area at most, cut in its middle, not
+    half of it: half of the panel's 360 px said "https://exa…#top".
+    Where it lies at the start and at the end (a label as wide as the
+    area), it goes to the top while the pointer is at the bottom.
+  - A found address (drawn as a link only under Ctrl) and a note's
+    reference say nothing: the address is the text itself, and the note
+    opens where it is.
+  - A link of a book, or of a document inside a container, says what it
+    names inside, decoded, not a path on disk.
+  - Drawn alone (`Words::name_alone`): a link's bidirectional controls
+    are shown as tags, so `a⟨RLO⟩gpj.exe` never reads as a picture.
+- **Checked** on Xvfb: a viewer of a Markdown file with each kind of
+  link (`beside.md`, `other/far.md#setup`, a path above it whole and cut
+  in its middle, `~/notes/plan.md`, a long address cut in its middle,
+  `#setup`, a mail address; nothing off the links); the last link at the
+  bottom, its label moved to the other corner; the wheel turned under
+  the pointer took the label away; an HTML page in reading mode; a PDF
+  (Page 2, its address); the panel (the long address readable) and
+  peek. `a_link_is_said_from_its_document_s_folder`,
+  `the_label_moves_from_where_the_pointer_is`, the UI's 935 tests,
+  `just words --check` and the catalogs' tests; clippy for Linux and
+  Windows. EPUB and mail not tried (the same text element).

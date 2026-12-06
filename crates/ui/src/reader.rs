@@ -889,6 +889,16 @@ pub(crate) fn surface(
         colors: (theme.page_match, theme.page_selection),
         grab: grab.clone(),
         drags,
+        on_link: {
+            let entity = entity.clone();
+            Rc::new(move |destination, cx| {
+                if let Some(entity) = entity.upgrade() {
+                    entity.update(cx, |shell, cx| {
+                        shell.point_page_link(number, destination, cx);
+                    });
+                }
+            })
+        },
         on_pointer: Rc::new(move |phase, x, y, window, cx| {
             if let Some(entity) = entity.upgrade() {
                 entity.update(cx, |shell, cx| {

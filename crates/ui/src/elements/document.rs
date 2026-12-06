@@ -14,6 +14,10 @@ use skwir_core::document::{PageContent, Part, Rect};
 
 type Pointer = Rc<dyn Fn(&str, f32, f32, &mut Window, &mut App)>;
 
+/// Told the link of the page the pointer rests on, as it moves onto one,
+/// onto another or off them (`None`).
+pub type LinkPointer = Rc<dyn Fn(Option<&skwir_core::document::Destination>, &mut App)>;
+
 /// What pages cover on screen, reported by their elements in prepaint: the
 /// most device pixels any covers on its longer side, and the scale it is
 /// shown at (its size on screen over its own). The reader renders pages at
@@ -51,6 +55,9 @@ pub struct DocumentElement {
     pub zoom: Option<f32>,
     pub fit_width: bool,
     pub on_pointer: Pointer,
+    /// Told the link the pointer rests on, for the preview to say where it
+    /// leads (`Shell::point_page_link`).
+    pub on_link: LinkPointer,
     pub report: Option<Report>,
     /// What of the page shows, said in prepaint (`Seen`).
     pub visible: Option<Visible>,
@@ -545,6 +552,21 @@ impl Element for DocumentElement {
         if let Some(cursor) = cursor {
             window.set_cursor_style(cursor, &prepaint.hitbox);
         }
+        // The link the pointer rests on, as this frame shows it.
+        let link_under = {
+            let page = self.page.clone();
+            let hitbox = prepaint.hitbox.clone();
+            move |at: gpui::Point<Pixels>, window: &Window| {
+                if !hitbox.is_hovered(window) || !image_bounds.contains(&at) {
+                    return None;
+                }
+                let (x, y) = share(image_bounds, at);
+                page.links
+                    .iter()
+                    .position(|link| link.bounds.contains(x, y))
+            }
+        };
+        let pointed = link_under(window.mouse_position(), window);
         window.with_content_mask(Some(ContentMask::new(bounds)), |window| {
             let _ = window.paint_image(
                 image_bounds,
@@ -617,10 +639,16 @@ impl Element for DocumentElement {
         );
         let callback = self.on_pointer.clone();
         let (grab, page) = (self.grab.clone(), self.page.clone());
+        let on_link = self.on_link.clone();
         window.on_mouse_event(
             move |ev: &MouseMoveEvent, phase: DispatchPhase, window, cx| {
                 if !phase.bubble() {
                     return;
+                }
+                // Onto a link, another or off them: told once a move.
+                let under = link_under(ev.position, window);
+                if under != pointed {
+                    on_link(under.map(|index| &page.links[index].destination), cx);
                 }
                 // A drag that moves the pages is the layer's: the page has
                 // nothing to select as it goes.
