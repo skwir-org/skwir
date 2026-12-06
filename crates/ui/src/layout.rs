@@ -57,9 +57,10 @@ pub enum Panes {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CloseSplit {
     /// The other one: the active pane stays.
-    #[default]
     Other,
-    /// The active one: the other pane stays.
+    /// The active one: the other pane stays. The default: a split made
+    /// is active (Dolphin's way), so F3 twice puts back what was there.
+    #[default]
     Active,
     /// The right one, the lower one stacked, whichever is active.
     Right,
@@ -69,9 +70,9 @@ impl CloseSplit {
     /// The setting's value; anything else is the default.
     pub fn read(value: Option<&str>) -> Self {
         match value {
-            Some("active") => Self::Active,
+            Some("other") => Self::Other,
             Some("right") => Self::Right,
-            _ => Self::Other,
+            _ => Self::Active,
         }
     }
 
@@ -430,9 +431,9 @@ mod tests {
         assert_eq!(CloseSplit::Right.pane(&panes, left), Some(right));
         assert_eq!(CloseSplit::Right.pane(&panes, right), Some(right));
         assert_eq!(CloseSplit::Active.pane(&[left], left), None, "not split");
-        assert_eq!(CloseSplit::read(Some("active")), CloseSplit::Active);
+        assert_eq!(CloseSplit::read(Some("other")), CloseSplit::Other);
         assert_eq!(CloseSplit::read(Some("right")), CloseSplit::Right);
-        assert_eq!(CloseSplit::read(None), CloseSplit::Other);
+        assert_eq!(CloseSplit::read(None), CloseSplit::Active);
     }
 
     #[test]

@@ -443,7 +443,7 @@ impl Default for Preferences {
             drag_image: crate::dragicon::Layout::Fan,
             model_look: crate::elements::model::Look::default(),
             contents_pinned: false,
-            close_split: crate::layout::CloseSplit::Other,
+            close_split: crate::layout::CloseSplit::Active,
             player: crate::player::PlayerPrefs::default(),
             notify_desktop: true,
             keep_awake: true,
@@ -1373,7 +1373,7 @@ impl Shell {
             && self.app.workspace.read().window(self.window_id).is_some()
         {
             let (split, share) = (self.layout.split, self.split_share);
-            self.toggle_split(window, cx);
+            self.open_split(window, cx);
             self.layout.split = split;
             self.split_share = share;
         }
@@ -2822,6 +2822,21 @@ impl Shell {
             cx.notify();
             return;
         }
+        // The pane made is the one the keys and the commands then act on,
+        // as in Dolphin: closing it again (Active, the default) puts the
+        // window back as it was.
+        let id = self.open_split(window, cx);
+        self.activate_pane(id, cx);
+        window.focus(&self.ui().focus, cx);
+        self.remember_session();
+        cx.notify();
+    }
+
+    /// The other pane of a split, made from the active one, which stays
+    /// active: a split put back from the session keeps its pane.
+    fn open_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
+        // Put back at the start, before the first pane shows anything:
+        // `finishing::show` takes both to the folder asked.
         let here = {
             let ws = self.app.workspace.read();
             ws.pane(self.pane).and_then(|p| p.location().cloned())
@@ -2835,8 +2850,7 @@ impl Shell {
         {
             self.set_status(Words::of_error(e), true, cx);
         }
-        self.remember_session();
-        cx.notify();
+        id
     }
 
     fn focus_other_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {

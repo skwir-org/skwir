@@ -528,8 +528,14 @@ draws none, Compact; below).
   preview default to Automatic, decided in `Shell::render` from the
   window's size (`layout.rs`). Shift+F3 splits the other way, for that
   split only.
-- Closing a split closes the pane `core.close_split` names
-  (`layout::CloseSplit`); Split's tooltip says which.
+- A split made is the active pane, its files holding the keyboard, as
+  in Dolphin (`Shell::toggle_split`); one put back from the session
+  leaves the active pane as it was (`open_split`), and is made before
+  the first pane opens: `finishing::show` takes both to the folder the
+  window opens on. Closing a split closes
+  the pane `core.close_split` names (`layout::CloseSplit`): by default the
+  active one, so F3 twice puts the window back; Split's tooltip says
+  which.
 - **Cards (ADR-123, `ui.cards`).** Each pane, the preview panel and the
   terminal are cards on the window's frame, each wrapped in `frame::card`,
   which keeps what it holds within its corners (a rounded content mask,

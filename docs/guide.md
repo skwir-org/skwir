@@ -40,10 +40,12 @@ work where the keyboard is, by topic.
   Buttons…) to choose which views have one, to put them all away behind
   one button that opens the View menu (the switch in their heading), or
   to add Up after Forward (Navigation buttons › Up; both also in General
-  › Address). `F3` (or `Ctrl+Shift+D`) splits the window or joins it, `Shift+F3` splits the other way, `Tab`
+  › Address). `F3` (or `Ctrl+Shift+D`) splits the window, the new pane
+  taking the keys, or joins it, `Shift+F3` splits the other way, `Tab`
   switches pane. Drag the line between the panes to give either more
   room: brought near the middle, it stays there, and a double click
-  shares evenly again. General says which pane closing the split closes.
+  shares evenly again. Closing the split closes the pane you are in;
+  General can close the other one, or always the right one, instead.
 - **Tabs.** `Ctrl+T` opens one, `Ctrl+W` closes it, `Ctrl+Shift+T`
   reopens the last closed. `Ctrl+Tab` and `Ctrl+Shift+Tab` (or
   `Ctrl+PageDown`, `Ctrl+PageUp`) switch tabs, `Ctrl+Shift+PageDown` and

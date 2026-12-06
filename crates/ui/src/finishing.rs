@@ -762,14 +762,30 @@ fn show(
     app.hold_tabs(true);
     let mut shown = None;
     if let Some(location) = initial {
-        let pane = {
+        // The split put back as the window was left (`Shell::open_split`)
+        // was made while its first pane showed nothing yet: its pane
+        // showing nothing shows the folder asked too.
+        let (pane, empty) = {
             let ws = app.workspace.read();
-            ws.window(active)
-                .map_or_else(|| ws.active_id(), |w| w.shown().active)
+            let tab = ws.window(active).map(WindowTabs::shown);
+            let pane = tab.map_or_else(|| ws.active_id(), |tab| tab.active);
+            let empty: Vec<PaneId> = tab.map_or_else(Vec::new, |tab| {
+                tab.panes
+                    .iter()
+                    .copied()
+                    .filter(|p| *p != pane && ws.pane(*p).is_some_and(|p| p.shown().is_none()))
+                    .collect()
+            });
+            (pane, empty)
         };
         match app.navigate(pane, &location) {
             Ok(()) => shown = Some(pane),
             Err(error) => say_in_active(cx, Words::of_error(error)),
+        }
+        for other in empty {
+            if let Err(error) = app.navigate(other, &location) {
+                say_in_active(cx, Words::of_error(error));
+            }
         }
     }
     // Tabs restored, or asleep while no window was up, open the one each

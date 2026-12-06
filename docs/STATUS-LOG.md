@@ -28903,3 +28903,36 @@ press on one beside does), they took the first answer of each.
 - **Not run:** `check-cross`, `test-windows`, `release-check`; what a
   copy brings into a column beside, in a window.
 
+
+## 2026-12-06: a split made is active; closing it closes the pane you are in
+
+Asked by the user: when splitting, focus the new pane by default, as
+Dolphin does, and make closing the split close the current pane rather
+than the other.
+
+- **Built:** `Shell::toggle_split` activates the pane it makes and gives
+  its files the keyboard; the split itself is made by `open_split`, which
+  the session's restore calls alone, so a split put back at the start
+  leaves the active pane as it was. `core.close_split` defaults to
+  Active (`layout::CloseSplit`, the setting's declared default and the
+  shell's own), so F3 twice puts the window back; Other and Right are
+  still offered in General. Who chose Other once keeps it.
+- **Found and fixed:** a split put back at the start (the session's
+  `split`, a window opening on a folder) was made before its first pane
+  opened, so its second pane showed nothing, its address field empty.
+  `finishing::show` now takes every pane of the tab shown that shows
+  nothing to the folder asked, beside the active one.
+- **Checked:** a window on Xvfb :86 (debug build, scratch XDG folders,
+  its own bus): F3 made pane 1 active (`tab.list`, the underline), Down
+  chose in it, F3 again closed it and left pane 0 with its selection;
+  quit split, started again: both panes in Home, pane 0 active (before
+  the fix, pane 1 had no location). `just a11y-check --skwir
+  target/debug/skwir`: passed, with a new step (the pane a split makes is
+  the active one, by `tab.list`; the harness's `cmd` returns what the
+  command answered). skwir-ui's whole suite (937), core's settings tests
+  (25; one, `a_settings_file_that_cannot_be_written_decides_in_memory_at_each_start`,
+  failed once in 12 s under the build's load and passed alone and twice
+  again), clippy `-D warnings` for skwir-ui, skwir-core and skwir, `cargo
+  fmt --all --check`.
+- **Not run:** `frames-check` (no step splits), `check-cross`,
+  `test-windows`, `release-check`.

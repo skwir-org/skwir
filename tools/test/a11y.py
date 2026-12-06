@@ -206,6 +206,10 @@ class Window:
         run = subprocess.run(argv, env=self.env(), capture_output=True, text=True, timeout=60)
         if run.returncode != 0:
             fail(f"`skwir cmd {command}`: {run.stderr.strip() or run.stdout.strip()}")
+        try:
+            return json.loads(run.stdout)
+        except json.JSONDecodeError:
+            return run.stdout
 
     def keys(self, *keys):
         """Keys pressed in the window, as a user presses them."""
@@ -920,6 +924,11 @@ def run(w):
     # A second tab brings the tabs; split, a tab is said by both its panes.
     w.cmd("tab.new")
     w.cmd("ui.split")
+
+    def made_is_active():
+        shown = [tab for tab in w.cmd("tab.list") if tab["shown"]]
+        return len(shown[0]["panes"]) == 2 and shown[0]["active"] == shown[0]["panes"][1]["id"]
+    check("the pane a split makes is the active one", until(made_is_active))
     check("a split tab, in the strip, is named by both its panes",
           until(lambda: "files and files" in names_of(w))
           or print("  tabs:", children_of(w, "page tab list", "Tabs")))

@@ -2570,7 +2570,7 @@ pub(crate) fn register(app: &crate::App) {
                     note = "Split is a command's name; Other, Active and Right are the setting's choices."
                 ),
             ),
-            "other",
+            "active",
             vec![
                 (
                     "other",
