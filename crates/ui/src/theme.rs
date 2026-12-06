@@ -130,9 +130,10 @@
 //! laid on `bg` and on `surface`), `accent_text` there and on `term`, the
 //! accent at 3:1 on `bg` and `surface` (7:1 and 4.5:1 when the desktop
 //! asks for more, `Contrast::More`), a color that does not moved in
-//! lightness, its hue kept (`color::readable`); a fill under text (the
-//! accent, the selection) gives way when no lightness of its text reads
-//! on it. A new
+//! lightness, its hue kept (`color::readable`); text on a fill (the
+//! accent, the selection) keeps its side of it, and the fill gives way
+//! when no lightness of the text on that side reads (`color::readable_on`):
+//! a desktop's white on its middle blue stays white. A new
 //! token is derived here, or kept (`Kept`) when no desktop's colors
 //! change what it means; never a literal beside the others.
 
@@ -237,7 +238,9 @@ pub struct Theme {
     /// `highlight`.
     pub drop_target: Hsla,
     /// Text and glyphs on an `accent` fill: white, or dark on a light
-    /// accent.
+    /// accent, the one that reads, else the one that stands out more
+    /// (`color::ink_on`); the accent deepens under white rather than the
+    /// ink turn dark gray, unless that hides it as a mark (`on_mark`).
     pub on_accent: Hsla,
     /// What is written on a block of the Usage map, over any of its fills
     /// (`block`, `block_age`, `block_kind`).
@@ -251,8 +254,8 @@ pub struct Theme {
     /// what is read.
     pub lanes: [Hsla; 8],
     /// A glyph drawn on each of `tags` (the check in a swatch chosen):
-    /// white, or the darkest of the look where that reads better, guarded
-    /// as a mark is (`Theme::on_tag`).
+    /// white, or the darkest of the look, chosen as `on_accent` is
+    /// (`color::ink_on`), guarded as a mark is (`Theme::on_tag`).
     pub on_tags: [Hsla; 8],
     /// A rating's stars.
     pub rating: Hsla,
@@ -887,6 +890,26 @@ fn guarded(name: &str, fg: Hsla, grounds: &[Hsla], ratio: f32) -> Hsla {
     fg
 }
 
+/// The ink on a fill that is also a mark on `grounds` (the accent: a
+/// focus ring, a switch that is on), and the fill: the ink kept on its
+/// side, the fill giving way (`color::readable_on`), unless the fill moved
+/// would no longer stand out on `grounds` at `mark` (a middle blue
+/// deepened for white, on a dark chrome); then the fill stays, and the ink
+/// takes the lightness nearest its own that reads on it, whichever side
+/// (`color::readable`), the fill giving way only where none does.
+fn on_mark(ink: Hsla, fill: Hsla, grounds: &[Hsla], text: f32, mark: f32) -> (Hsla, Hsla) {
+    let (on, moved) = color::readable_on(ink, fill, text);
+    if moved == fill || color::reads(moved, grounds, mark) || !color::reads(fill, grounds, mark) {
+        return (on, moved);
+    }
+    let on = color::readable(ink, &[fill], text);
+    if color::reads(on, &[fill], text) {
+        (on, fill)
+    } else {
+        (on, color::readable(fill, &[on], text))
+    }
+}
+
 /// `bg` as see-through as `text` still reads on it at `ratio` whatever is
 /// under it, in twentieths, else whole (`Theme::over_picture`). What lies
 /// under it lays it between `bg` over black and `bg` over white, each
@@ -940,27 +963,21 @@ impl Theme {
         let surface = color::readable(base.surface, &[bg], CHROME);
         // The accent marks `bg` and `surface` (a focus ring, a switch that
         // is on) and is a fill under `on_accent`: white, or the darkest of
-        // the look where that reads better.
+        // the look, the one that reads, else the one that stands out more
+        // (`color::ink_on`: white on a middle blue), the accent giving way
+        // to it.
         let accent = guarded("accent", base.accent, &[bg, surface], mark_ratio);
         let darkest = if color::luminance(base.text) < color::luminance(bg) {
             base.text
         } else {
             bg
         };
-        let on = if color::ratio(gpui::white(), accent) >= color::ratio(darkest, accent) {
-            gpui::white()
-        } else {
-            darkest
-        };
-        let (on_accent, accent) = color::readable_on(on, accent, text_ratio);
+        let on = color::ink_on(accent, gpui::white(), darkest, text_ratio);
+        let (on_accent, accent) = on_mark(on, accent, &[bg, surface], text_ratio, mark_ratio);
         // A glyph on a tag's color, which no desktop changes, is chosen the
         // same way, and read as a mark.
         let on_tags = kept.tags.map(|tag| {
-            let on = if color::ratio(gpui::white(), tag) >= color::ratio(darkest, tag) {
-                gpui::white()
-            } else {
-                darkest
-            };
+            let on = color::ink_on(tag, gpui::white(), darkest, mark_ratio);
             guarded("on_tag", on, &[tag], mark_ratio)
         });
 
@@ -980,6 +997,8 @@ impl Theme {
         let (selection_bg, selection_text) = base
             .selection
             .unwrap_or_else(|| (step(steps.selection_bg), step(steps.selection_text)));
+        // The desktop's text stays on its side: Mint's and Breeze's white
+        // on their blue, which reads at 3:1 and 2.5:1, deepens the blue.
         let (selection_text, selection_bg) =
             color::readable_on(selection_text, selection_bg, text_ratio);
         let grounds = [
@@ -1466,7 +1485,8 @@ impl Theme {
         let new = [self.frame, self.bar, self.sunken_bar, self.sunken_bg];
         let on_new = [[self.bg, self.surface].as_slice(), new.as_slice()].concat();
         let accent = guarded("accent", self.accent, &on_new, mark_ratio);
-        (self.on_accent, self.accent) = color::readable_on(self.on_accent, accent, text_ratio);
+        (self.on_accent, self.accent) =
+            on_mark(self.on_accent, accent, &on_new, text_ratio, mark_ratio);
         let termed = [
             grounds.as_slice(),
             &new.map(|ground| ground.blend(hover)),
@@ -2051,10 +2071,12 @@ mod tests {
     #[test]
     fn real_schemes_read_in_either_contrast() {
         // As read 2026-10-20 from Breeze 6.7.5's schemes, adw-gtk3 6.5 and
-        // Materia 20210322 (`kde_scheme`, `gtk_theme`): bg, surface, text,
-        // text_muted, zebra, border, accent, selection, error, warning,
-        // success; 0 where the scheme says none.
-        let schemes: [(&str, [u32; 12]); 6] = [
+        // Materia 20210322, and 2026-12-07 from Linux Mint 22.3's Mint-Y-Aqua
+        // (`kde_scheme`, `gtk_theme`): bg, surface, text, text_muted, zebra,
+        // border, accent, selection, error, warning, success; 0 where the
+        // scheme says none. Each reads, and the selection's text stays on
+        // its side of the selection.
+        let schemes: [(&str, [u32; 12]); 8] = [
             (
                 "Breeze Light",
                 [
@@ -2095,6 +2117,20 @@ mod tests {
                 [
                     0x1e1e1e, 0x121212, 0xe2e2e2, 0, 0, 0x393939, 0x8ab4f8, 0x8ab4f8, 0x000000,
                     0xf28b82, 0xfdd663, 0x81c995,
+                ],
+            ),
+            (
+                "Mint-Y-Aqua",
+                [
+                    0xffffff, 0xf8f8f9, 0x303030, 0, 0, 0xc8c8ce, 0x1f9ede, 0x1f9ede, 0xffffff,
+                    0xfc4138, 0xf27835, 0x73d216,
+                ],
+            ),
+            (
+                "Mint-Y-Dark-Aqua",
+                [
+                    0x2e2e33, 0x2e2e33, 0xdadada, 0, 0, 0x202023, 0x1f9ede, 0x1f9ede, 0xffffff,
+                    0xfc4138, 0xf27835, 0x73d216,
                 ],
             ),
         ];
@@ -2143,6 +2179,13 @@ mod tests {
                         g.name
                     );
                 }
+                let lighter =
+                    |text: Hsla, ground: Hsla| color::luminance(text) > color::luminance(ground);
+                assert_eq!(
+                    lighter(theme.selection_text, theme.selection_bg),
+                    lighter(color(sel_text), color(sel_bg)),
+                    "the selection's text of {name}, {contrast:?}"
+                );
             }
         }
     }
@@ -2193,8 +2236,11 @@ mod tests {
         // little at the contrast most ask for: one it rewrites is no
         // longer that palette. Solarized's text, 4.13:1 on its light
         // ground and less on its chrome under a hover, moves the most
-        // (0.063 in Oklab's lightness).
+        // (0.063 in Oklab's lightness). An accent neither ink reads on
+        // deepens under white instead of taking dark gray (ADR-071, point
+        // 5, amended 2026-12-07): Everforest's light olive, 0.109.
         const MOST: f32 = 0.07;
+        const FILL: f32 = 0.11;
         for palette in &crate::palettes::PALETTES {
             for dark in [false, true] {
                 let Some(base) = palette.base(dark) else {
@@ -2208,8 +2254,9 @@ mod tests {
                     ("accent", base.accent, theme.accent),
                 ] {
                     let moved = (Oklab::of(drawn).l - Oklab::of(written).l).abs();
+                    let most = if name == "accent" { FILL } else { MOST };
                     assert!(
-                        moved <= MOST,
+                        moved <= most,
                         "{name} of {}, dark: {dark}, moved {moved:.3}",
                         palette.name().english()
                     );
@@ -2219,6 +2266,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A desktop's white on its middle blue (Linux Mint's Mint-Y, 3:1;
+    /// KDE's Breeze, 2.5:1) stays white, the blue deepened under it, its
+    /// hue kept: WCAG 2's ratio alone made it dark gray, which reads
+    /// poorly to the eye. Mint's accent, which no ink reads on, takes
+    /// white too.
+    #[test]
+    fn white_on_a_desktop_s_middle_blue_stays_white() {
+        let color = |value: u32| Hsla::from(rgb(value));
+        let hue = |c: Hsla| {
+            let lab = Oklab::of(c);
+            lab.b.atan2(lab.a)
+        };
+        for (name, bg, text, blue) in [
+            ("Mint-Y", 0xffffff, 0x303030, 0x1f9ede),
+            ("Breeze", 0xeff0f1, 0x232629, 0x3daee9),
+        ] {
+            let base = Base {
+                bg: color(bg),
+                surface: color(bg),
+                text: color(text),
+                accent: color(blue),
+                selection: Some((color(blue), gpui::white())),
+                ..Base::own(false)
+            };
+            for contrast in [Contrast::Normal, Contrast::More] {
+                let theme = Theme::derive(&base, contrast);
+                let (ratio, _) = contrast.ratios();
+                let fill = theme.selection_bg;
+                assert_eq!(theme.selection_text, gpui::white(), "{name}");
+                assert!(color::reads(gpui::white(), &[fill], ratio), "{name}");
+                assert!(color::luminance(fill) < color::luminance(color(blue)));
+                assert!((hue(fill) - hue(color(blue))).abs() < 0.02, "{name}");
+            }
+        }
+        let mint = Base {
+            text: color(0x303030),
+            accent: color(0x1f9ede),
+            ..Base::own(false)
+        };
+        let theme = Theme::derive(&mint, Contrast::Normal);
+        assert_eq!(theme.on_accent, gpui::white());
+        assert!(color::reads(theme.on_accent, &[theme.accent], 4.5));
     }
 
     #[test]

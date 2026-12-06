@@ -590,9 +590,11 @@ mod tests {
         assert_eq!(theme.text, hsla(scheme.text));
         assert_eq!(theme.zebra, hsla(scheme.zebra.unwrap()));
         // Breeze's selection, white on its blue, reads at 2.4:1: the fill
-        // gives way. Its muted text, its warning, its accent likewise.
+        // gives way, its text staying white (ADR-071, point 5). Its muted
+        // text, its warning, its accent likewise.
         let ratio = crate::color::ratio;
         assert!(ratio(theme.selection_text, theme.selection_bg) >= 4.5);
+        assert_eq!(theme.selection_text, gpui::white());
         for (name, fg) in [
             ("text", theme.text),
             ("text_muted", theme.text_muted),

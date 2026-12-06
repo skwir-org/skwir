@@ -20,7 +20,7 @@ platform themes after qt6ct, Omarchy's theme: the desktop shells of
 Hyprland and its kind); 2026-11-08 (a GTK sheet's own sidebar color the
 frame the cards lie on, ADR-123; the files followed before they are
 read); 2026-12-06 (the look the desktop prefers kept with the rest,
-issue #35).
+issue #35); 2026-12-07 (text keeps its side of a fill).
 
 ## Context
 
@@ -143,8 +143,15 @@ issue #35).
    `surface` reaches 3:1 (a focus ring, a switch that is on). A
    foreground that falls short is moved in lightness, its hue kept, to
    the nearest lightness that passes (`color::readable`); a ground is
-   never moved, but a fill under text (the accent, the selection) gives
-   way when no lightness of its text reads on it (`color::readable_on`).
+   never moved. Text on a fill (the accent, the selection) keeps its
+   side of it, moved in lightness on that side, and the fill gives way
+   when even that side's end, white or black, falls short
+   (`color::readable_on`); the ink Skwir chooses for a fill (on the
+   accent, on a tag) is the one of white and the look's darkest that
+   reads, else the one APCA's lightness contrast rates higher
+   (`color::ink_on`); and the accent, a mark too, stays where deepening
+   it would hide it on the chrome, its ink then moved as any foreground
+   (`theme::on_mark`; amended 2026-12-07).
    Text on grounds of middle gray, where neither black nor white reaches
    the ratio, takes the better of the two, and a debug log line names
    the token. Skwir's own palettes pass the same check, asserted by a
@@ -720,3 +727,50 @@ issue #35).
   the portal's tests (read, followed, no preference saying none), and
   the kept look worn by the first frame
   (`the_look_the_desktop_said_last_is_the_first_frame_s`).
+- 2026-12-07, **text keeps its side of a fill.** Linux Mint's
+  Mint-Y-Aqua draws its selection white on `#1f9ede`, 3.0:1 by WCAG 2's
+  ratio. Point 5 moved the white to the nearest lightness that reads at
+  4.5:1, a dark gray (`#2f2f2f`, 4.47:1), which a user found hard to
+  read: APCA's lightness contrast (the W3C Silver drafts' 0.0.98G),
+  which knows which color is the text, rates white there Lc −61.5 and
+  the gray 41.7, under what it asks of large text. WCAG 2's ratio rates
+  dark text on a middle blue or orange above white, which the eye does
+  not. KDE's Breeze was in the same case (white on `#3daee9`, 2.5:1),
+  and Mint's accent drew its glyphs dark too (its text `#303030`, 4.4:1
+  on the blue).
+  - **Decided:** text on a fill keeps its side: moved in lightness on
+    that side, its hue kept, and where white or black falls short the
+    fill moves away from it, its hue kept (Mint's selection drawn white
+    on `#007eb5`, 4.51:1, Lc −76.2). Where Skwir chooses the ink (on the
+    accent, on a tag), WCAG 2 still says what reads and APCA only which
+    side: the one of white and the look's darkest that reads, else, both
+    reading or neither, the one with the greater lightness contrast
+    (`color::ink_on`). No threshold of APCA's is adopted. The accent is
+    also a mark: where deepening it for white would hide it on the
+    chrome (a middle blue on a dark one: Solarized's dark look,
+    adw-gtk3's dark at more contrast), it stays, and its ink is moved
+    to whichever side reads, as before (`theme::on_mark`).
+  - **Not chosen:** the side by APCA alone. It turned Gruvbox's,
+    Dracula's, Tokyo Night's and Solarized's dark accents to white ink,
+    where it rates both inks about alike and the dark one reads, and
+    would have deepened their bright accents far. Nor the desktop's pair
+    worn unguarded: some themes' pairs do not read at all.
+  - **Consequences:** a desktop's selection white on a middle color is
+    drawn a shade deeper than its other applications draw it (Mint's,
+    Breeze's). Five light palettes whose accent no ink read on (dark
+    gray drawn there) now draw white on it, deepened in Oklab's
+    lightness by 0.049 (Solarized), 0.027 (Nord), 0.042 (Rosé Pine),
+    0.029 (Tokyo Night) and 0.109 (Everforest, its olive `#8da101` drawn
+    `#6e7e00`); the palettes' test allows an accent 0.11. The dark
+    looks' accent inks stay dark. The check on a tag's swatch is white on the
+    orange, green and teal where both inks read, and dark on the gold
+    where a palette's text is a middle gray.
+  - **Checked:** `color`'s tests (APCA's figures for black on white and
+    white on black; the side kept, the fill deepened no further than it
+    needs, its hue kept; the ink chosen), the real schemes' test with
+    Mint-Y-Aqua's two looks as Mint 22.3 ships them (each reads, the
+    selection's text on its side), Breeze's selection white, every
+    palette in either contrast, and the random schemes; skwir-ui's 941
+    tests. In a window on a display of its own, Mint-Y-Aqua named in
+    `settings.ini`: the selected file's name white on `#007eb5`, the
+    view's buttons white on it too.

@@ -28936,3 +28936,38 @@ than the other.
   fmt --all --check`.
 - **Not run:** `frames-check` (no step splits), `check-cross`,
   `test-windows`, `release-check`.
+
+## 2026-12-07: text keeps its side of a fill (ADR-071 amended)
+
+Asked by the user: on Linux Mint, the selection's text on its blue was
+hard to read. Mint-Y-Aqua draws it white on `#1f9ede` (3.0:1 by WCAG 2);
+the guard moved the white to the dark gray that reads at 4.5:1
+(`#2f2f2f`), which APCA's lightness contrast rates Lc 41.7 against
+white's −61.5. KDE's Breeze was in the same case, and Mint's accent
+drew its glyphs dark too.
+
+- **Built:** `color::readable_on` keeps text on its side of its fill and
+  moves the fill when white or black falls short; `color::ink_on`
+  chooses white or the look's darkest by what reads, else by
+  `color::lightness_contrast` (APCA's, used for the side alone), for
+  `on_accent` and `on_tags`; `theme::on_mark` keeps the accent where
+  deepening it would hide it as a mark, its ink moved as before. ADR-071's
+  point 5 amended.
+- **Changed looks:** a desktop's white selection on a middle color is a
+  shade deeper (Mint's `#007eb5`, 4.51:1, Lc −76.2). Five light
+  palettes' accents, which drew dark gray ink, draw white on themselves
+  deepened (Oklab lightness: Solarized 0.049, Nord 0.027, Rosé Pine
+  0.042, Tokyo Night 0.029, Everforest 0.109); the dark looks keep their
+  dark ink. Some tag swatches' checks change side (white on orange,
+  green, teal; dark on gold where the text is a middle gray).
+- **Checked:** new tests in `color` (APCA's figures, the side kept, the
+  ink chosen) and `theme` (Mint-Y and Breeze white kept, Mint-Y-Aqua's two
+  looks as Mint 22.3 ships them in the real schemes' test, read from
+  its ISO); skwir-ui's whole suite (941), clippy `-D warnings` for
+  skwir-ui, `cargo fmt --all --check`. A window on Xvfb :86 with
+  Mint-Y-Aqua named in a scratch `settings.ini`: the selected file's name
+  white on `#007eb5`, the view's buttons white on it (pixels sampled).
+- **Not run:** `frames-check`, `a11y-check` (no colors read),
+  `check-cross`, `test-windows`, `release-check`; the README's
+  screenshots were not made again (Skwir's own light look changes only
+  the orange tag's check).

@@ -1,9 +1,10 @@
 //! Colors as they are seen: Oklab (Björn Ottosson's), where a step of
-//! lightness looks the same size in every hue, and WCAG 2's contrast of
-//! two colors. The theme derives its tokens in Oklab and guards their
-//! contrast with `readable` and `readable_on` (ADR-071), its hover an
-//! `overlay`; a picture's backdrop asks `contrast` too
-//! (`backdrop::behind`).
+//! lightness looks the same size in every hue, WCAG 2's contrast of two
+//! colors, which says what reads, and APCA's lightness contrast, which
+//! says on which side of a fill its ink goes (`ink_on`). The theme
+//! derives its tokens in Oklab and guards their contrast with `readable`
+//! and `readable_on` (ADR-071), its hover an `overlay`; a picture's
+//! backdrop asks `contrast` too (`backdrop::behind`).
 
 use gpui::{Hsla, Rgba};
 
@@ -46,6 +47,60 @@ pub fn contrast(a: f32, b: f32) -> f32 {
 /// The contrast of two colors, from 1 to 21.
 pub fn ratio(a: Hsla, b: Hsla) -> f32 {
     contrast(luminance(a), luminance(b))
+}
+
+/// How far `text` stands out from the `ground` it is drawn on, as the
+/// lightness contrast of APCA (the W3C Silver drafts' 0.0.98G): about 106
+/// for black on white, −108 for white on black, its sign the side the text
+/// is on. WCAG 2's ratio, which says what reads (`reads`), knows no side,
+/// and rates dark text on a middle blue or orange above white, which the
+/// eye does not: this tells which side an ink goes to (`ink_on`), never
+/// whether it reads.
+pub fn lightness_contrast(text: Hsla, ground: Hsla) -> f32 {
+    // Luminance as APCA estimates a screen's, a soft clamp near black.
+    let y = |color: Hsla| {
+        let rgb = color.to_rgb();
+        let y = 0.212_672_9 * rgb.r.clamp(0., 1.).powf(2.4)
+            + 0.715_152_2 * rgb.g.clamp(0., 1.).powf(2.4)
+            + 0.072_175 * rgb.b.clamp(0., 1.).powf(2.4);
+        if y < 0.022 {
+            y + (0.022 - y).powf(1.414)
+        } else {
+            y
+        }
+    };
+    let (text, ground) = (y(text), y(ground));
+    if (ground - text).abs() < 0.0005 {
+        return 0.;
+    }
+    let contrast = if ground > text {
+        let s = (ground.powf(0.56) - text.powf(0.57)) * 1.14;
+        if s < 0.1 { 0. } else { s - 0.027 }
+    } else {
+        let s = (ground.powf(0.65) - text.powf(0.62)) * 1.14;
+        if s > -0.1 { 0. } else { s + 0.027 }
+    };
+    contrast * 100.
+}
+
+/// The ink to draw on `fill`, of `light` (white) and `dark` (a look's
+/// darkest), where no one has said which: the one that reads there at
+/// `ratio` when only one does; else, both reading or neither, the one
+/// that stands out more to the eye (`lightness_contrast`), its fill then
+/// giving way if it must (`readable_on`). White, not black, on a middle
+/// blue (ADR-071, point 5).
+pub fn ink_on(fill: Hsla, light: Hsla, dark: Hsla, ratio: f32) -> Hsla {
+    match (reads(light, &[fill], ratio), reads(dark, &[fill], ratio)) {
+        (true, false) => light,
+        (false, true) => dark,
+        _ => {
+            if lightness_contrast(light, fill).abs() >= lightness_contrast(dark, fill).abs() {
+                light
+            } else {
+                dark
+            }
+        }
+    }
 }
 
 /// A color in Oklab: `l` its lightness (0 black, 1 white), `a` and `b`
@@ -225,16 +280,43 @@ pub fn along(from: Hsla, to: Hsla, ratio: f32) -> Hsla {
 }
 
 /// `fg` made to read at `ratio` on the fill `ground`, and the fill: `fg`
-/// moved as `readable` moves it, and when even black or white falls
-/// short (a fill of middle lightness), the fill moved away from it until
-/// it reads.
+/// kept on its side of the fill, lighter or darker, as its desktop or
+/// `ink_on` chose it, and moved there in lightness, its hue kept, as
+/// little as reads; when even that side's end (white, black) falls short,
+/// `fg` is that end and the fill moves away from it until it reads. Text
+/// never crosses to the other side (ADR-071, point 5, amended 2026-12-07):
+/// a desktop's white on its middle blue made dark gray reads at 4.5:1 by
+/// WCAG 2's ratio, and poorly to the eye.
 pub fn readable_on(fg: Hsla, ground: Hsla, ratio: f32) -> (Hsla, Hsla) {
-    let fg = readable(fg, &[ground], ratio);
     if reads(fg, &[ground], ratio) {
-        (fg, ground)
-    } else {
-        (fg, readable(ground, &[fg], ratio))
+        return (fg, ground);
     }
+    let (y, under) = (luminance(fg), luminance(ground));
+    let lighter = if (y - under).abs() > f32::EPSILON {
+        y > under
+    } else {
+        ink_on(ground, gpui::white(), gpui::black(), ratio) == gpui::white()
+    };
+    // Aim a little past the ratio, so rounding back to a color keeps it.
+    let aim = ratio * 1.002;
+    let lab = Oklab::of(fg);
+    let moved = if lighter {
+        let over = (under + 0.05) * aim - 0.05;
+        (over <= 1.).then(|| at_luminance(lab, fg.a, over, true))
+    } else {
+        let below = (under + 0.05) / aim - 0.05;
+        (below >= 0.).then(|| at_luminance(lab, fg.a, below, false))
+    };
+    if let Some(fg) = moved.filter(|fg| reads(*fg, &[ground], ratio)) {
+        return (fg, ground);
+    }
+    let end = if lighter {
+        gpui::white()
+    } else {
+        gpui::black()
+    }
+    .opacity(fg.a);
+    (end, readable(ground, &[end], ratio))
 }
 
 /// The translucent color that, laid over `ground` (as gpui lays one, in
@@ -432,5 +514,70 @@ mod tests {
         assert!(!reads(gpui::white(), &[fill], 7.) && !reads(gpui::black(), &[fill], 7.));
         let (on, fill) = readable_on(gpui::white(), fill, 7.);
         assert!(ratio(on, fill) >= 7., "{}", ratio(on, fill));
+    }
+
+    fn hue(color: Hsla) -> f32 {
+        let lab = Oklab::of(color);
+        lab.b.atan2(lab.a)
+    }
+
+    #[test]
+    fn a_text_keeps_its_side_and_the_fill_gives_way() {
+        // Linux Mint's selection, white on its blue (3:1): the dark gray
+        // that reads at 4.5:1 reads poorly to the eye. The text stays
+        // white; the blue deepens, its hue kept, no further than it needs.
+        let (blue, white) = (hex(0x1f9ede), gpui::white());
+        assert!(reads(hex(0x2f2f2f), &[blue], 4.4));
+        let (on, fill) = readable_on(white, blue, 4.5);
+        assert_eq!(on, white);
+        assert!((4.5..4.6).contains(&ratio(on, fill)), "{}", ratio(on, fill));
+        assert!(luminance(fill) < luminance(blue));
+        assert!((hue(fill) - hue(blue)).abs() < 0.02);
+        // A dark text darkens before its fill moves, and stays dark.
+        let (gray, pale) = (hex(0x606060), hex(0xc8dcf0));
+        let (on, fill) = readable_on(gray, pale, 4.5);
+        assert_eq!(fill, pale);
+        assert!(luminance(on) < luminance(gray) && ratio(on, fill) >= 4.5);
+        // A light gray goes as far as white, then the fill gives way.
+        let (on, fill) = readable_on(hex(0xdddddd), blue, 4.5);
+        assert_eq!(on, white);
+        assert!(ratio(on, fill) >= 4.5 && luminance(fill) < luminance(blue));
+        // What reads is left as it is.
+        let black = hex(0x000000);
+        assert_eq!(readable_on(black, blue, 4.5), (black, blue));
+    }
+
+    #[test]
+    fn lightness_contrast_is_apca_s() {
+        // APCA's own figures for black on white and white on black.
+        let (black, white) = (gpui::black(), gpui::white());
+        assert!((lightness_contrast(black, white) - 106.04).abs() < 0.05);
+        assert!((lightness_contrast(white, black) + 107.88).abs() < 0.05);
+        assert!(lightness_contrast(white, white).abs() < f32::EPSILON);
+        // On a middle blue white stands out more than dark gray, which
+        // WCAG 2's ratio says the other way round (3.0 against 4.4).
+        let blue = hex(0x1f9ede);
+        assert!((lightness_contrast(white, blue) + 61.5).abs() < 0.2);
+        assert!((lightness_contrast(hex(0x303030), blue) - 41.4).abs() < 0.2);
+        assert!(ratio(white, blue) < ratio(hex(0x303030), blue));
+    }
+
+    #[test]
+    fn an_ink_is_the_one_that_reads_else_the_one_that_stands_out() {
+        let (white, dark) = (gpui::white(), hex(0x1f1f1f));
+        // Neither reads at 4.5:1 on Mint's blue, white nor Mint-Y's text:
+        // white stands out more. A darker text reads there: it.
+        let blue = hex(0x1f9ede);
+        assert_eq!(ink_on(blue, white, hex(0x303030), 4.5), white);
+        assert_eq!(ink_on(blue, white, dark, 4.5), dark);
+        // Only the dark one reads on Gruvbox's bright orange: it.
+        assert_eq!(
+            ink_on(hex(0xfe8019), white, hex(0x282828), 4.5),
+            hex(0x282828)
+        );
+        // Only white reads on a deep blue.
+        assert_eq!(ink_on(hex(0x2f6feb), white, dark, 4.5), white);
+        // Both read on a pale yellow: the dark one stands out more.
+        assert_eq!(ink_on(hex(0xfff3b0), white, dark, 1.), dark);
     }
 }
