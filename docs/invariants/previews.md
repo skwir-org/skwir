@@ -1175,18 +1175,29 @@ is still to come are in `docs/preview-frame.md`.
   (`BUSY_AFTER`).
   - What follows the selection follows the next file: each sync runs on
     its state (its type, its ways, its icon, its members), the file left
-    drawn between syncs alone (`Shell::sync_preview`). Steps quicker
-    than the hold keep the first file held, its time counting; what was
-    asked in between is let go of.
-  - Held, the file left is drawn as its own elements (`PreviewState::shown`
-    is its id: its scroll stays), and never pointed at (a cover takes the
-    pointer); whatever acts on the preview switches first (`Shell::run`),
-    so nothing acts on what is only held.
-  - Every field of what a file shows is a field of `Showing`: one kept
-    elsewhere would show the next file's beside the file left's. What
-    asks for the next file (its key, version, generation, request) is
-    never held, nor what follows the selection rather than the preview
-    (Properties, a viewer's ← and →).
+    drawn between syncs alone (`Shell::sync_preview`, `after_sync`).
+    Steps quicker than the hold (keys held down) keep the first file
+    held, its time counting; what was asked in between is let go of.
+  - Held, the file left is drawn under its own key
+    (`PreviewState::drawn_key`, which all that draws reads, never `key`):
+    its elements keep their ids (`shown`: its scroll stays), and never
+    pointed at (a cover takes the pointer); a picture held is measured
+    for nothing (no `Sharpen`). A command acting on the preview or its
+    player switches first (`Shell::run`, `switches_first`: topics
+    Preview and Player), so it never acts on what is only held; a step
+    to another file leaves the hold on. `cancel_preview` switches first
+    too, so whatever lets go of the preview (the player taking it) lets
+    go of each file's state as its own. A film or a track left is paused
+    as the hold begins.
+  - The time up, the switch is made where its wake comes, drawn or not
+    (a window not shown never draws): what the file left held (its
+    helper, its pages, its player) goes then.
+  - Every field of what a file shows is a field of `Showing` (the
+    header's tags and rating its own entry, `noted`): one kept elsewhere
+    would show the next file's beside the file left's. What asks for the
+    next file (its key, version, generation, request) is never held, nor
+    what follows the selection rather than the preview (Properties, a
+    viewer's ← and →).
 - A preview on its way is not "nothing to preview": Properties fills the
   body only when the phase is idle (`properties::alone`), never for the
   instant before a picture arrives.

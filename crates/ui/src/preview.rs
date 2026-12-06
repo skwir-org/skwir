@@ -246,6 +246,7 @@ pub(crate) struct Showing {
     closed_links: Option<Words>,
     picture_source: Option<String>,
     ways: Vec<(&'static str, skwir_core::preview::Way)>,
+    noted: Option<skwir_core::entry::Entry>,
 }
 
 impl Showing {
@@ -281,6 +282,7 @@ impl Showing {
             closed_links: None,
             picture_source: None,
             ways: Vec::new(),
+            noted: None,
         }
     }
 
@@ -315,6 +317,7 @@ impl Showing {
         swap(&mut self.closed_links, &mut state.closed_links);
         swap(&mut self.picture_source, &mut state.picture_source);
         swap(&mut self.ways, &mut state.ways);
+        swap(&mut self.noted, &mut state.noted);
     }
 }
 
@@ -325,9 +328,8 @@ impl Showing {
 struct Switching {
     left: Box<Showing>,
     until: Option<std::time::Instant>,
-    /// What the file left's elements are known by (`PreviewState::shown`),
-    /// as it was before the next file was asked for.
-    known: u64,
+    /// The file left's key, as it was before the next file was asked for.
+    key: Option<PreviewKey>,
 }
 
 /// A switch waiting for the next file's preview to be whole: what it
@@ -337,10 +339,65 @@ struct Switching {
 struct Pending {
     next: Box<Showing>,
     until: std::time::Instant,
-    /// What the elements drawn are known by while the file left is held:
-    /// its own, so its scroll and places stay as they were.
-    known: u64,
+    /// The key of the file held, which what is drawn is of
+    /// (`PreviewState::drawn_key`): its elements are known by it, so its
+    /// scroll and places stay as they were.
+    key: Option<PreviewKey>,
     _wake: gpui::Task<()>,
+}
+
+/// What a sync does about a switch, once it ran on the next file's state
+/// (`Shell::sync_preview`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterSync {
+    /// Another switch while one waited: the file shown before both stays
+    /// held, its time counting; the next asked before goes.
+    Chain,
+    /// Nothing to show any more (the panel closed, nothing selected), or
+    /// the next file whole: the file held goes.
+    LetGo,
+    /// The switch waits on.
+    Wait,
+    /// A switch began: held or done (`holds`).
+    Begin,
+    Nothing,
+}
+
+/// [`AfterSync`] for a sync that ran while a switch was `waiting` or not,
+/// `began` one, `cancelled` what was shown, and found the next file whole
+/// (asked only where it matters: it reads the icon's pixels).
+fn after_sync(
+    waiting: bool,
+    began: bool,
+    cancelled: bool,
+    whole: impl FnOnce() -> bool,
+) -> AfterSync {
+    match (waiting, began) {
+        (true, true) => AfterSync::Chain,
+        (true, false) if cancelled || whole() => AfterSync::LetGo,
+        (true, false) => AfterSync::Wait,
+        (false, true) => AfterSync::Begin,
+        (false, false) => AfterSync::Nothing,
+    }
+}
+
+/// Whether a command named `topic` (none: not registered) makes a switch
+/// waiting first (`Shell::run`): what acts on the preview, or on what it
+/// plays, acts on the file selected, never on the file held. What moves
+/// the selection or goes elsewhere leaves the hold to the next sync, which
+/// holds the first file on through quick steps; what acts on the files
+/// themselves names them by the selection, not by what is drawn.
+pub(crate) fn switches_first(topic: Option<skwir_core::command::Topic>) -> bool {
+    use skwir_core::command::Topic;
+    topic.is_none_or(|topic| matches!(topic, Topic::Preview | Topic::Player))
+}
+
+/// Whether a switch begun holds the file left: it shows something, and
+/// the next file is not whole yet but `coming` (its request out, or a
+/// content shown at once, a picture kept, whose type or icon is still
+/// read).
+fn holds(left_shows: bool, next_whole: bool, coming: bool) -> bool {
+    left_shows && !next_whole && coming
 }
 
 /// A picture shown before, kept as it was shown, fitted in its room
@@ -1487,6 +1544,9 @@ pub struct PreviewState {
     /// The entry Properties was collected for: collected again when it
     /// changes, whatever else the listing does.
     properties_entry: Option<skwir_core::entry::Entry>,
+    /// The entry whose tags and rating the header says, as
+    /// `properties_entry`: the file shown's, held with it (`Showing`).
+    noted: Option<skwir_core::entry::Entry>,
     /// What the entry says about itself, collected when it or its listing
     /// changes (`properties_at`), never while painting.
     pub properties: Vec<crate::properties::Group>,
@@ -1811,6 +1871,7 @@ impl Default for PreviewState {
             fields_said: 0,
             fields_cancel: None,
             properties_entry: None,
+            noted: None,
             properties: Vec::new(),
             properties_at: None,
             selection_summary: Vec::new(),
@@ -1853,6 +1914,16 @@ impl PreviewState {
     /// preview comes (`Showing`): seen, never pointed at.
     pub(crate) fn holds_left(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// The key of the file what is drawn is of: the file left's while it
+    /// is held (`Showing`), else the file asked for. What draws reads this,
+    /// never `key`, which is the next file's from the moment it is asked.
+    fn drawn_key(&self) -> Option<&PreviewKey> {
+        match &self.pending {
+            Some(pending) => pending.key.as_ref(),
+            None => self.key.as_ref(),
+        }
     }
 
     /// What is read of `content`, the file to show, as it is at `modified`
@@ -1957,12 +2028,7 @@ impl PreviewState {
     /// given the tooltips, presses and places of the one before; the same
     /// file read again, or renamed, keeps them.
     pub(crate) fn shown(&self) -> u64 {
-        // The file left, held while the next one's comes (`Showing`), is
-        // drawn as its own elements still.
-        if let Some(pending) = &self.pending {
-            return pending.known;
-        }
-        let file = self.key.as_ref().map(|key| {
+        let file = self.drawn_key().map(|key| {
             let file = key
                 .content
                 .as_ref()
@@ -3272,36 +3338,33 @@ impl Shell {
         });
         let cancels = self.preview.cancels;
         self.sync_preview_now(window, cx);
-        match (waiting, self.preview.switching.take()) {
-            // Another switch while one waited: what is held stays the file
-            // shown before both, its time counting; the next asked before,
-            // of which nothing was shown, goes.
-            (Some(pending), Some(mut switching)) => {
+        let switching = self.preview.switching.take();
+        let cancelled = self.preview.cancels != cancels;
+        let after = after_sync(waiting.is_some(), switching.is_some(), cancelled, || {
+            self.next_whole(window, cx)
+        });
+        match (after, waiting, switching) {
+            (AfterSync::Chain, Some(pending), Some(mut switching)) => {
                 let mut asked = std::mem::replace(&mut switching.left, pending.next);
                 asked.swap(&mut self.preview);
                 self.let_held_go(window, cx);
                 asked.swap(&mut self.preview);
                 switching.until = Some(pending.until);
-                switching.known = pending.known;
+                switching.key = pending.key;
                 self.hold_or_switch(switching, window, cx);
             }
-            // Nothing to show any more (the panel closed, nothing selected),
-            // or the next file's preview whole as its sync ran: the file
-            // held goes.
-            (Some(mut pending), None)
-                if self.preview.cancels != cancels || self.next_whole(window, cx) =>
-            {
+            (AfterSync::LetGo, Some(mut pending), _) => {
                 pending.next.swap(&mut self.preview);
                 self.let_held_go(window, cx);
                 pending.next.swap(&mut self.preview);
                 cx.notify();
             }
-            (Some(mut pending), None) => {
+            (AfterSync::Wait, Some(mut pending), _) => {
                 pending.next.swap(&mut self.preview);
                 self.preview.pending = Some(pending);
             }
-            (None, Some(switching)) => self.hold_or_switch(switching, window, cx),
-            (None, None) => {}
+            (AfterSync::Begin, _, Some(switching)) => self.hold_or_switch(switching, window, cx),
+            _ => {}
         }
     }
 
@@ -3311,8 +3374,13 @@ impl Shell {
     /// pinned stay open for it (`contents_kept`); a picture shown is kept
     /// for a step back to it, under its own key, as it stays drawn.
     fn begin_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let known = self.preview.shown();
+        let key = self.preview.key.clone();
         self.keep_shown_picture_too(window, cx);
+        // A film or a track left is still while held, as it stopped at once
+        // before (a pinned one is the player's, not here).
+        if let Some(session) = &self.preview.media.session {
+            let _ = session.control(skwir_core::media::Control::Play(false));
+        }
         let mut left = Box::new(Showing::fresh(crate::reader::ReaderState::new(
             crate::settings::reader_mode(self),
             crate::settings::reader_drags(self),
@@ -3323,7 +3391,7 @@ impl Shell {
         self.preview.switching = Some(Switching {
             left,
             until: None,
-            known,
+            key,
         });
     }
 
@@ -3340,23 +3408,34 @@ impl Shell {
         let Switching {
             mut left,
             until,
-            known,
+            key,
         } = switching;
-        // Something to hold, and something coming to replace it: the
-        // request out, or a content shown at once (a picture kept) whose
-        // type or icon is still read.
-        let held = left.content.is_some()
-            && !self.next_whole(window, cx)
-            && (self.preview.phase == PreviewPhase::Loading || self.preview.content.is_some());
+        let held = holds(
+            left.content.is_some(),
+            self.next_whole(window, cx),
+            self.preview.phase == PreviewPhase::Loading || self.preview.content.is_some(),
+        );
         // What is shown, the file left's again; `left`, the next file's.
         left.swap(&mut self.preview);
         let until = until.unwrap_or_else(|| std::time::Instant::now() + crate::tabs::HOLD);
+        // Its time up, the switch is made where the wake comes, drawn or
+        // not (a window not shown never draws): what the file left held
+        // goes then, never at the next draw.
         let wake = if held {
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor()
                     .timer(until.saturating_duration_since(std::time::Instant::now()))
                     .await;
-                let _ = this.update(cx, |_, cx| cx.notify());
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this
+                        .preview
+                        .pending
+                        .as_ref()
+                        .is_some_and(PreviewState::switch_due)
+                    {
+                        this.finish_switch(window, cx);
+                    }
+                });
             })
         } else {
             gpui::Task::ready(())
@@ -3364,7 +3443,7 @@ impl Shell {
         self.preview.pending = Some(Pending {
             next: left,
             until,
-            known,
+            key,
             _wake: wake,
         });
         if !held {
@@ -3714,6 +3793,7 @@ impl Shell {
         {
             self.preview.properties_at = Some(seen);
             self.preview.properties_entry = Some(entry.clone());
+            self.preview.noted = Some(entry.clone());
             // Notes while a store keeps some (`NoteStores::held`).
             let held = self.app.notes.held();
             let notes = held.tags || held.rating || held.comment;
@@ -4052,6 +4132,7 @@ impl Shell {
         self.preview.properties.clear();
         self.preview.properties_at = None;
         self.preview.properties_entry = None;
+        self.preview.noted = None;
     }
 
     /// The header's size and date, from the listing's metadata.
@@ -4061,6 +4142,7 @@ impl Shell {
         self.preview.info.modified = version.modified;
         self.preview.properties_at = None;
         self.preview.properties_entry = None;
+        self.preview.noted = None;
     }
 
     /// The shown file changed, or the theme did: read it again without
@@ -6152,9 +6234,10 @@ impl Shell {
     }
 
     pub(crate) fn cancel_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A switch waiting for its next file is dropped with it: what is
-        // drawn, the file left's, goes below as any shown preview does.
-        self.preview.pending = None;
+        // A switch waiting is made first (`Showing`): what follows lets go
+        // of the next file's state, under its own key, the file held let
+        // go of as a switch lets it go.
+        self.finish_switch(window, cx);
         self.preview.cancels = self.preview.cancels.wrapping_add(1);
         let contents = self.contents_kept();
         self.cancel_pending_preview();
@@ -8111,7 +8194,7 @@ pub(crate) fn controls(
     grounds: crate::theme::Grounds,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    if shell.preview.info.name.is_empty() || shell.preview.key.is_none() {
+    if shell.preview.info.name.is_empty() || shell.preview.drawn_key().is_none() {
         return None;
     }
     // Unless another way of looking at it is offered (its history), or
@@ -8508,7 +8591,9 @@ pub(crate) fn content(
                     // is held with more than `PICTURE_HELD` (ADR-146). Only
                     // the one shown asks: the panel behind peek and the
                     // whole screen draws it too, at another size.
-                    interactive.then(|| Sharpen {
+                    // Nothing measured of a picture held (`Showing`): what
+                    // it asks would be asked of the next file.
+                    (interactive && !p.holds_left()).then(|| Sharpen {
                         shell: cx.entity().downgrade(),
                         asked: p.picture_side.max(p.settled),
                         region: p
@@ -8517,7 +8602,7 @@ pub(crate) fn content(
                         detail: p
                             .detail
                             .as_ref()
-                            .filter(|detail| p.key.as_ref() == Some(&detail.key))
+                            .filter(|detail| p.drawn_key() == Some(&detail.key))
                             .map(|detail| (Arc::clone(&detail.image), detail.region)),
                         // Only a raster is decoded short while stepping: a
                         // drawing is drawn at its room's side.
@@ -8849,7 +8934,7 @@ fn header(
         // entry shown (`icons.request`): the name and the facts beside it
         // wrap the same before it comes and after, and nothing under the
         // card moves.
-        .when(info.icon.is_some() || preview.key.is_some(), |d| {
+        .when(info.icon.is_some() || preview.drawn_key().is_some(), |d| {
             d.child(
                 div()
                     .flex_none()
@@ -8993,7 +9078,7 @@ const STAND_IN: f32 = 64.;
 /// context menu's Tags…, Ctrl+Shift+G, Properties' Tags row do).
 fn notes_items(shell: &Shell, theme: &Theme, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let preview = &shell.preview;
-    let Some(entry) = preview.properties_entry.as_ref() else {
+    let Some(entry) = preview.noted.as_ref() else {
         return Vec::new();
     };
     let held = shell.app.notes.held();
@@ -9007,7 +9092,7 @@ fn notes_items(shell: &Shell, theme: &Theme, cx: &mut Context<Shell>) -> Vec<Any
         .value(skwir_core::entry::keys::RATING)
         .and_then(skwir_core::Value::as_u64)
         .filter(|stars| held.rating && *stars > 0);
-    let pane = preview.key.as_ref().map_or(shell.pane, |key| key.pane);
+    let pane = preview.drawn_key().map_or(shell.pane, |key| key.pane);
     let act = Shell::tag_act(pane, None, true, cx);
     let strip = (!tags.is_empty()).then(|| {
         crate::tags::strip_acting(
@@ -10413,27 +10498,39 @@ mod tests {
     use skwir_core::workspace::{PaneId, Selection};
 
     /// A switch to another file holds what the file left shows
-    /// (`Showing`): traded out of the state and back whole, its elements
-    /// known as its own while held (their scroll and places kept), and the
-    /// next file switched to only once its content, its type and its icon
-    /// are there, or once its time is up.
+    /// (`Showing`): traded out of the state and back whole, drawn as the
+    /// file left (its key, so its elements' scroll and places), the next
+    /// file whole only once its content, its type and its icon are there,
+    /// and the switch due by its time.
     #[test]
     fn a_file_left_is_held_whole_until_the_next_is() {
-        use super::{Pending, PreviewContent, Showing, Typing};
+        use super::{Pending, PreviewContent, PreviewKey, Showing, Typing};
+        let key = |name: &str| PreviewKey {
+            pane: PaneId(1),
+            id: skwir_core::EntryId::at_path(
+                skwir_core::FileId::new(1, name.len() as u64),
+                std::path::Path::new(name),
+            ),
+            path: name.into(),
+            content: None,
+            providers: 0,
+        };
         let mut state = super::PreviewState::default();
+        state.key = Some(key("a.md"));
         state.page = 7;
         state.text_percent = Some(150);
         state.content = Some(PreviewContent::Generic);
-        let known = state.shown();
+        let shown_left = state.shown();
         // What the file left shows set aside, the state as fresh as a
-        // cancel leaves it...
+        // cancel leaves it, for the next file, now asked for...
         let mut left = Box::new(Showing::fresh(crate::reader::ReaderState::new(
             false, false,
         )));
         left.swap(&mut state);
+        let held_key = state.key.replace(key("b.txt"));
         assert_eq!((state.page, state.text_percent), (1, None));
         assert!(state.content.is_none());
-        // ...for the next file, now asked for: whole once all is there.
+        // ...whole once all of it is there.
         assert!(!state.next_whole());
         state.content = Some(PreviewContent::Dir {
             items: 2,
@@ -10446,7 +10543,10 @@ mod tests {
             std::path::Path::new("x.svg").into(),
         ));
         assert!(state.next_whole());
-        // Held, the file left is drawn as itself, whatever is asked.
+        let shown_next = state.shown();
+        assert_ne!(shown_next, shown_left);
+        // Held, the file left is drawn as itself, under its own key,
+        // whatever is asked.
         left.swap(&mut state);
         assert_eq!((state.page, state.text_percent), (7, Some(150)));
         assert!(matches!(&state.content, Some(PreviewContent::Generic)));
@@ -10457,11 +10557,19 @@ mod tests {
         state.pending = Some(Pending {
             next: left,
             until: std::time::Instant::now() + crate::tabs::HOLD,
-            known: known ^ 1,
+            key: held_key,
             _wake: gpui::Task::ready(()),
         });
         assert!(state.holds_left());
-        assert_eq!(state.shown(), known ^ 1);
+        assert_eq!(
+            state.drawn_key().map(|key| key.path.as_path()),
+            Some("a.md".as_ref())
+        );
+        assert_eq!(
+            state.key.as_ref().map(|key| key.path.as_path()),
+            Some("b.txt".as_ref())
+        );
+        assert_eq!(state.shown(), shown_left);
         let pending = state.pending.take().expect("waiting");
         assert!(
             !super::PreviewState::switch_due(&pending),
@@ -10472,7 +10580,66 @@ mod tests {
             ..pending
         };
         assert!(super::PreviewState::switch_due(&late));
-        assert_eq!(state.shown(), known, "switched, known by the file shown");
+        // Nothing waiting, what is drawn is of the file asked for.
+        assert_eq!(
+            state.drawn_key().map(|key| key.path.as_path()),
+            Some("b.txt".as_ref())
+        );
+    }
+
+    /// What a sync does about a switch, by what it found: a switch begun
+    /// while one waited keeps the first file held; one waiting goes once
+    /// nothing is to be shown or the next file is whole, and waits on
+    /// otherwise, whether it is whole asked only then.
+    #[test]
+    fn a_sync_holds_on_lets_go_or_chains() {
+        use super::{AfterSync, after_sync};
+        let unasked = || -> bool { panic!("whole asked where it does not matter") };
+        assert_eq!(after_sync(true, true, false, unasked), AfterSync::Chain);
+        assert_eq!(after_sync(true, true, true, unasked), AfterSync::Chain);
+        assert_eq!(after_sync(true, false, true, unasked), AfterSync::LetGo);
+        assert_eq!(after_sync(true, false, false, || true), AfterSync::LetGo);
+        assert_eq!(after_sync(true, false, false, || false), AfterSync::Wait);
+        assert_eq!(after_sync(false, true, false, unasked), AfterSync::Begin);
+        assert_eq!(after_sync(false, false, true, unasked), AfterSync::Nothing);
+    }
+
+    /// A switch holds the file left only where it shows something and the
+    /// next file is coming, not whole yet; a file left showing nothing (a
+    /// quick step past the hold), or a next file whole at once (a picture
+    /// kept), is switched to at once.
+    #[test]
+    fn a_switch_holds_only_what_shows_for_what_comes() {
+        use super::holds;
+        assert!(
+            holds(true, false, true),
+            "its request out, or its icon read"
+        );
+        assert!(!holds(false, false, true), "nothing to hold");
+        assert!(!holds(true, true, true), "whole at once");
+        assert!(!holds(true, false, false), "nothing coming");
+    }
+
+    /// A command acting on the preview or its player switches first, so
+    /// it acts on the file selected; a step through the files (the cursor,
+    /// a selection, going elsewhere) leaves the hold on, so stepping by key
+    /// holds the first file; one not registered switches first.
+    #[test]
+    fn a_step_by_key_leaves_the_hold_on() {
+        use super::switches_first;
+        use skwir_core::command::Topic;
+        assert!(switches_first(Some(Topic::Preview)));
+        assert!(switches_first(Some(Topic::Player)));
+        assert!(switches_first(None));
+        for topic in [
+            Topic::Select,
+            Topic::Go,
+            Topic::Files,
+            Topic::View,
+            Topic::Tabs,
+        ] {
+            assert!(!switches_first(Some(topic)), "{topic:?}");
+        }
     }
 
     /// A book laid out by its engine is sized as an inspection is: a

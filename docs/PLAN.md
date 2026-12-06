@@ -1808,11 +1808,15 @@ in software not measured.
 choice): the file left is held, header, bars and content, until the
 next one's preview is whole or 150 ms have passed. Checked on Xvfb, frame
 by frame, in the panel (text, code, Markdown, CSV, a picture, a folder, a
-PDF, an archive, a film, a 3D model), peek and a viewer; not on a real
-compositor. Left: a 3D model's view says "Loading…" for its first frame
-(its shape is sent to the graphics card only once drawn); an archive's
-rows get their icons a frame after the switch; a film whose player
-starts past the hold shows the usual wait.
+PDF, an archive, a film, a 3D model), peek and a viewer, and stepping
+by keys held down; reviewed (R10) and fixed; not on a real compositor.
+Left: a 3D model's view says "Loading…" for its first frame (its shape
+is sent to the graphics card only once drawn); an archive's rows get
+their icons a frame after the switch; a film whose player starts past
+the hold shows the usual wait; `Shell::sync_preview`'s arms and
+`let_held_go` are tested only through their decisions (`after_sync`,
+`holds`, `switches_first`) and on Xvfb: the UI crate has no gpui test
+context.
 
 **The review before 0.9.0, elsewhere** (2026-12-04): a rename of a
 name's case alone on a Linux volume that ignores case (vfat, exFAT,

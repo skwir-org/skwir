@@ -3567,8 +3567,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         // A preview held while the next file's comes (`preview::Showing`) is
-        // switched first: what runs acts on what is selected.
-        self.finish_switch(window, cx);
+        // switched first for what acts on the preview, so it acts on the
+        // file selected; a step to another file leaves it held, for the
+        // next sync to hold on through (`preview::switches_first`).
+        if self.preview.holds_left()
+            && crate::preview::switches_first(self.app.commands.get(name).map(|spec| spec.topic))
+        {
+            self.finish_switch(window, cx);
+        }
         if self.asked_from_folders(name, &mut args, window, cx) {
             return;
         }

@@ -28584,3 +28584,33 @@ of the user's.
   PNG; a viewer following a link to another folder and back (Alt+←).
   `a_file_left_is_held_whole_until_the_next_is`; the UI's 930 tests;
   clippy for Linux and Windows. Not tried on a real compositor.
+
+## 2026-12-06: the hold reviewed (R10)
+
+- **The release session's review of af5890a2:**
+  - Stepping by key never held (R10-1): `Shell::run` made the switch
+    waiting before every command, the cursor's included, so under keys
+    held down each step showed the next file empty. Only a command of
+    the Preview or Player topic switches first now
+    (`preview::switches_first`); a step leaves the hold to the next
+    sync, which holds the first file on through the steps. Checked on
+    Xvfb: four steps 40 ms apart, two frames (the first file whole, the
+    last whole).
+  - The held header said the next file's tags and rating, and a zoomed
+    picture held lost its sharper part (R10-2): what draws reads the
+    held file's key (`PreviewState::drawn_key`, which `shown` reads too,
+    in place of a stored id), and the header's notes are of an entry of
+    `Showing`'s own (`noted`).
+  - The hold's time up only asked for a draw (R10-3): the timer makes
+    the switch itself, so a window not shown lets go of what it held.
+  - `cancel_preview` from outside the sync (the player taking the
+    preview) ran on the held state under the next key (R10-4): it makes
+    the switch first; no `Sharpen` is made for a picture held.
+  - A film or a track left is paused as the hold begins (R10-5).
+  - Tests (R10-6): the sync's decisions are pure functions with their
+    tables (`after_sync`, `holds`, `switches_first`); the hold's test
+    asserts what is drawn (`drawn_key`) before and after. The arms
+    themselves and `let_held_go` are checked on Xvfb only: the UI crate
+    has no gpui test context.
+- **Checked**: the UI's tests, clippy for Linux and Windows; on Xvfb as
+  above.
