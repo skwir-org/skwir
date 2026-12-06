@@ -253,6 +253,7 @@ impl Shell {
         self.links
             .pointed
             .as_ref()
+            .filter(|pointed| pointed.shown == self.preview.shown())
             .map(|_| std::rc::Rc::clone(&self.links.under))
     }
 
@@ -894,11 +895,13 @@ pub(crate) fn link_said(
     let decoded =
         || String::from_utf8_lossy(&skwir_platform::uri::percent_decode(href)).into_owned();
     if is_address(href) || has_scheme(href) && !href.starts_with("file:") {
-        // The authority ends at the path, the query or the place it names.
+        // The authority ends at the path, the query or the place it names;
+        // at a backslash too, which a browser reads as a slash: past it,
+        // `https://attacker.example\.bank.example` is the attacker's host.
         return match href.find("://").map(|at| at + 3) {
             Some(start) => {
                 let end = href[start..]
-                    .find(['/', '?', '#'])
+                    .find(['/', '\\', '?', '#'])
                     .map_or(href.len(), |at| start + at);
                 Said {
                     host: Some(Words::name_alone(href[..end].to_owned())),
@@ -1090,6 +1093,17 @@ mod tests {
         assert_eq!(address.rest.say_plain(), "/a/very/long/path?q=1#top");
         let bare = link_said(Some(&from), "https://example.org", Some(home));
         assert_eq!(bare.rest.say_plain(), "");
+        // A backslash ends the host, as a browser reads it.
+        let slanted = link_said(
+            Some(&from),
+            "https://attacker.example\\.bank.example/x",
+            Some(home),
+        );
+        assert_eq!(
+            slanted.host.map(|host| host.say_plain()).as_deref(),
+            Some("https://attacker.example")
+        );
+        assert_eq!(slanted.rest.say_plain(), "\\.bank.example/x");
         // Its controls shown, never obeyed.
         assert_eq!(said("a\u{202e}gpj.exe"), "a⟨RLO⟩gpj.exe");
     }

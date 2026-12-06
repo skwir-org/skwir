@@ -28655,7 +28655,9 @@ of the user's.
     preview share it, and Keep playing, on by default, pins every
     track, so moving the selection stopped the music, and a pinned
     playlist stopped at every track. Only a session of the file left's
-    own is paused (`preview::pauses_left`, with a test).
+    own is paused (`begin_switch` asks `preview_is_pinned`; its test of a
+    helper alone, which tested a boolean, taken out with it by R12-3:
+    tried on Xvfb only).
   - A viewer's steps and the whole screen's through pictures are of the
     Preview topic but go to another file (R11-2): they leave the hold on
     (`switches_first` reads the name too). Checked on Xvfb: three steps

@@ -400,12 +400,6 @@ pub(crate) fn switches_first(
     !steps && topic.is_none_or(|topic| matches!(topic, Topic::Preview | Topic::Player))
 }
 
-/// Whether a switch beginning pauses what the file left plays: a session
-/// of its own, never one pinned, which plays on whatever is shown.
-fn pauses_left(plays: bool, pinned: bool) -> bool {
-    plays && !pinned
-}
-
 /// Whether a switch begun holds the file left: it shows something, and
 /// the next file is not whole yet but `coming` (its request out, or a
 /// content shown at once, a picture kept, whose type or icon is still
@@ -3394,7 +3388,7 @@ impl Shell {
         // before; never a pinned one, which the preview shows but the
         // player plays on (Keep playing pins each track as it starts).
         if let Some(session) = &self.preview.media.session
-            && pauses_left(true, self.preview_is_pinned())
+            && !self.preview_is_pinned()
         {
             let _ = session.control(skwir_core::media::Control::Play(false));
         }
@@ -10752,17 +10746,6 @@ mod tests {
         assert!(!switches_first("ui.viewer_step", preview, false));
         assert!(!switches_first("ui.fullscreen_step", preview, true));
         assert!(switches_first("ui.fullscreen_step", preview, false));
-    }
-
-    /// A switch pauses what the file left plays, never a session pinned
-    /// (Keep playing): moving the selection, or the pin going on to its
-    /// next track, never stops the music.
-    #[test]
-    fn a_switch_never_pauses_what_plays_on() {
-        use super::pauses_left;
-        assert!(pauses_left(true, false));
-        assert!(!pauses_left(true, true), "pinned: it plays on");
-        assert!(!pauses_left(false, false));
     }
 
     /// A book laid out by its engine is sized as an inspection is: a
