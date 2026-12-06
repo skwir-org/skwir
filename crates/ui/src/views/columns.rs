@@ -30,6 +30,7 @@ use gpui::{
     AnyElement, Context, MouseButton, ScrollHandle, ScrollStrategy, UniformListScrollHandle,
     Window, div, point, prelude::*, px, uniform_list,
 };
+use skwir_core::grouping::Span;
 use skwir_core::location::Trail;
 use skwir_core::{EntryId, Location};
 
@@ -42,7 +43,7 @@ use crate::theme::Theme;
 use crate::view::{Nav, PaneView};
 use crate::views::arriving::PillOn;
 use crate::views::groups::Row;
-use crate::views::list::{files_scale, row_elements, row_height};
+use crate::views::list::{files_scale, row_height};
 
 /// At least as many folders above the one shown are listed as columns,
 /// however few fit: they scroll into view. Where more fit, as many as fit
@@ -142,6 +143,10 @@ struct Look {
     room: f32,
     height: f32,
     drag: Option<crate::elements::marquee::Drag>,
+    /// The files' ground, which a heading pinned over a column paints.
+    ground: gpui::Hsla,
+    /// Whether a screen reader listens.
+    a11y: bool,
 }
 /// How long the cursor rests on a folder before its column is listed: a
 /// key held down the column (a repeat every 30 to 40 ms) lists none of the
@@ -177,7 +182,9 @@ struct Next {
 pub struct ColumnsView {
     base: Option<Location>,
     ancestors: Vec<Ancestor>,
-    scroll: UniformListScrollHandle,
+    /// The folder shown's column: the pane's rows, its groups' headings
+    /// among them, as the list draws and scrolls them (`PaneRows`).
+    last: crate::views::list::PaneRows,
     next: Next,
     /// A folder gone into from the column of the folder under the cursor:
     /// once listed, its first entry is selected, unless something else was
@@ -185,20 +192,8 @@ pub struct ColumnsView {
     land: Option<Location>,
     /// The columns scrolled sideways.
     row: ScrollHandle,
-    /// Where the row kept as the pane's column changed height was put
-    /// (`elements::kept`).
-    kept: crate::elements::kept::Memory,
     /// Another folder is shown: the strip goes to its end, where it is.
     to_end: Rc<Cell<bool>>,
-    /// The last column's rows as last drawn: its entries, and what arrives
-    /// among them (ADR-135), never an entry.
-    last_rows: crate::views::groups::RowMap,
-    /// The pane's order as the last frame drew the last column: what
-    /// `last_rows`' entries were then (`elements::kept`).
-    drawn_order: Arc<[EntryId]>,
-    /// What the last column's rows were made for: the pane's rows, held,
-    /// and its count. The same, they are not made again.
-    last_for: Option<(crate::views::groups::RowMap, usize)>,
     /// What arrives in each column beside it, placed among its entries,
     /// with what it was placed for (its order, what arrives): of the
     /// columns drawn alone.
@@ -206,9 +201,6 @@ pub struct ColumnsView {
     /// What arrives in each column beside it, keyed once for its order
     /// (ADR-135): placed again by a search as the order changes.
     side_keys: HashMap<Location, crate::list::ArrivingKeys<SideKeying>>,
-    /// What a rename moved in the pane's folder, brought into view in the
-    /// last column as it draws (`PaneView::reveal_among`).
-    among: Option<crate::view::Among>,
     /// What the strip of columns remembers of its last frame: how many
     /// columns fit there among it (ADR-160).
     strip: crate::elements::strip::StripState,
@@ -222,34 +214,61 @@ pub struct ColumnsView {
 /// the sort of its order shown, and whether hidden names are shown.
 type SideKeying = (skwir_core::grouping::SortStamp, bool);
 
-/// What arrives in a column beside the pane's (ADR-135): the order (held)
-/// and what arrives (by identity) it was placed for, its rows, and what
-/// arrives, shared with the closure that draws them.
+/// A column beside the pane's as its folder orders it (ADR-132): its
+/// entries in order and its groups, both the kept listing's, held.
+#[derive(Clone, Default)]
+struct Order {
+    ids: Arc<[EntryId]>,
+    spans: Arc<[Span]>,
+}
+
+/// The order and groups of the column at `location`, kept beside `pane`:
+/// in its own folder's order (ADR-132), so none moves as the pane goes
+/// from one to the next. Empty while it is not listed there.
+fn column_order(pane: Option<&skwir_core::workspace::Pane>, location: &Location) -> Order {
+    let Some((p, listing)) = pane.and_then(|p| Some((p, p.kept(location)?))) else {
+        return Order::default();
+    };
+    let sorting = p.kept_sorting(location);
+    Order {
+        ids: listing.order_shown(&sorting),
+        spans: listing.spans_shown(&sorting),
+    }
+}
+
+/// What arrives in a column beside the pane's (ADR-135): the order and its
+/// groups (held) and what arrives (by identity) it was placed for, its
+/// rows, and what arrives, shared with the closure that draws them.
 #[derive(Clone)]
 struct SideArriving {
-    made_for: (Option<Arc<[EntryId]>>, Vec<usize>),
+    made_for: (Option<Order>, Vec<usize>),
     rows: crate::views::groups::RowMap,
     arriving: Arc<[skwir_core::op::arriving::Arriving]>,
 }
 
-/// What plans bring into the folder of the column at `location` (ADR-135),
+/// The rows of the column at `location`: its entries in `order`, under
+/// its groups' headings, and what plans bring into its folder (ADR-135),
 /// shown once lasted as in the pane's (`work::SHOWN_AFTER`), placed among
-/// `ids`, its order, as an entry would be; `kept` what was placed last,
-/// `keys` each item keyed once for the column's order. Placed again only
-/// when its order or what arrives changed, by a search; otherwise how far
-/// each has come is all that is taken. Read from memory: drawn each frame.
+/// them as an entry would be, in the group it will be in or under a
+/// heading of its own (a group no file is in yet); `kept` what was placed
+/// last, `keys` each item keyed once for the column's order. Placed again
+/// only when its order, its groups or what arrives changed, by a search;
+/// otherwise how far each has come is all that is taken. Read from
+/// memory: drawn each frame.
 fn side_arriving(
     shell: &Shell,
     location: &Location,
-    ids: &Arc<[EntryId]>,
+    order: &Order,
     kept: Option<&SideArriving>,
     keys: &mut crate::list::ArrivingKeys<SideKeying>,
 ) -> SideArriving {
     use crate::list::arrival_key;
+    use crate::views::groups::{Fresh, Placed, RowMap, place_in_group};
     use skwir_core::op::arriving::Arriving;
+    let Order { ids, spans } = order;
     let none = || SideArriving {
         made_for: (None, Vec::new()),
-        rows: crate::views::groups::RowMap::flat(ids.len()),
+        rows: RowMap::new(Arc::clone(spans), ids.len()),
         arriving: Arc::from([]),
     };
     let Some(path) = location.path() else {
@@ -278,7 +297,7 @@ fn side_arriving(
             .made_for
             .0
             .as_ref()
-            .is_some_and(|o| Arc::ptr_eq(o, ids))
+            .is_some_and(|o| Arc::ptr_eq(&o.ids, ids) && Arc::ptr_eq(&o.spans, spans))
         && kept.made_for.1 == made_for
     {
         // Where they were: how far each has come.
@@ -317,20 +336,29 @@ fn side_arriving(
     let them: Vec<&skwir_core::location::Keyed> = keys.shown().collect();
     let ats = listing.stand(&sort, &them).unwrap_or_default();
     let by_key: HashMap<usize, &Arriving> = ghosts.iter().map(|a| (arrival_key(a), a)).collect();
+    // Each in the group it will be in, as the pane places its own: the one
+    // where it stands, or one no file is in yet, under its own heading.
+    let groups = RowMap::new(Arc::clone(spans), ids.len());
+    let mut fresh: Vec<Fresh> = Vec::new();
     let mut placed = Vec::with_capacity(ats.len());
     let mut arriving = Vec::with_capacity(ats.len());
-    for ((key, _), at) in keys.keyed().zip(ats) {
+    for ((key, keyed), at) in keys.keyed().zip(ats) {
         if let Some(it) = by_key.get(&key) {
-            placed.push(crate::views::groups::Placed {
+            let (group, in_fresh) =
+                place_in_group(&groups, (at, keyed.group()), &mut fresh, |new| {
+                    skwir_core::location::fresh_before(sort.spec, new, spans)
+                });
+            placed.push(Placed {
                 at,
-                ..Default::default()
+                group,
+                fresh: in_fresh,
             });
             arriving.push((*it).clone());
         }
     }
     SideArriving {
-        made_for: (Some(Arc::clone(ids)), made_for),
-        rows: crate::views::groups::RowMap::arriving(Arc::from([]), ids.len(), &placed, &[]),
+        made_for: (Some(order.clone()), made_for),
+        rows: RowMap::arriving(Arc::clone(spans), ids.len(), &placed, &fresh),
         arriving: arriving.into(),
     }
 }
@@ -587,6 +615,27 @@ fn side_column(
         arriving: side_arriving,
         ..
     } = arriving;
+    // Its headings head its folder's groups: a press goes there, the group
+    // selected (`groups::going`).
+    let beside = crate::views::groups::Beside {
+        pane,
+        at: location.clone(),
+        ids: Arc::clone(&ids),
+    };
+    let pinned = side_rows.grouped().then(|| {
+        let theme = cx.global::<Theme>().clone();
+        crate::views::groups::Pinned {
+            rows: side_rows.clone(),
+            scale: files_scale(&theme),
+            theme,
+            ground: look.ground,
+            stopped: None,
+            anchor: None,
+            a11y: look.a11y,
+            acts: crate::views::groups::Acts::Beside(beside.clone()),
+            shell: cx.weak_entity(),
+        }
+    });
     // A band over it, which knows its rows and entries as drawn.
     let band = crate::elements::marquee::Marquee {
         pane,
@@ -609,7 +658,8 @@ fn side_column(
             let held = side_rows.entries_in(range.clone());
             let theme = cx.global::<Theme>().clone();
             let icon_px = u16::try_from(this.row_zoom).unwrap_or(u16::MAX);
-            let height = row_height(this.row_zoom, files_scale(&theme));
+            let scale = files_scale(&theme);
+            let height = row_height(this.row_zoom, scale);
             // Only the rows drawn are read from the kept listing. An entry
             // gone meanwhile is a blank, as `list::row_elements` keeps one:
             // the rows after it keep their places and their numbers.
@@ -676,6 +726,46 @@ fn side_column(
             let mut entries = held.zip(rows);
             for drawn in range {
                 let (ix, row) = match side_rows.at(drawn) {
+                    // Its folder's groups: no chevron, nothing folds here,
+                    // and the keys stop on none (another folder's).
+                    Some(Row::Heading(n)) => {
+                        let span = &side_rows.spans()[n];
+                        let heading = crate::views::groups::heading(
+                            span,
+                            drawn == 0,
+                            height,
+                            None,
+                            scale,
+                            &theme,
+                            None,
+                        )
+                        .id(("heading", n));
+                        let heading = crate::views::groups::going(
+                            heading,
+                            span,
+                            &beside,
+                            cx.weak_entity(),
+                            &theme,
+                            None,
+                        );
+                        out.push(crate::views::groups::expose(heading, span, false, a11y));
+                        continue;
+                    }
+                    Some(Row::Fresh(f)) => {
+                        out.push(crate::views::groups::fresh_row(
+                            side_rows.fresh().get(f),
+                            (f, drawn == 0),
+                            height,
+                            scale,
+                            &theme,
+                            a11y,
+                        ));
+                        continue;
+                    }
+                    None => {
+                        out.push(div().id(("row-none", drawn)).h(px(height)));
+                        continue;
+                    }
                     Some(Row::Arriving(j)) => {
                         out.push(match side_arriving.get(j) {
                             Some(it) => {
@@ -692,7 +782,6 @@ fn side_column(
                             continue;
                         }
                     },
-                    _ => continue,
                 };
                 let Some(row) = row else {
                     out.push(div().id(("row-gone", ix)).h(px(height)));
@@ -846,6 +935,7 @@ fn side_column(
         }),
     )
     .track_scroll(&scroll)
+    .when_some(pinned, gpui::UniformList::with_decoration)
     .pad_start(px(look.room))
     // Its scroll bar's gutter at the end, as much room as at the start.
     .pad_end(px(END))
@@ -901,6 +991,12 @@ impl PaneView for ColumnsView {
         crate::view::COLUMNS
     }
 
+    /// The folder shown's column draws its groups' headings, a folded
+    /// group's the way back to its files (ADR-131, 2).
+    fn draws_headings(&self) -> bool {
+        true
+    }
+
     fn render(
         &mut self,
         shell: &mut Shell,
@@ -916,6 +1012,8 @@ impl PaneView for ColumnsView {
             room: crate::views::list::margins(shell).0,
             height: row_height(shell.row_zoom, scale),
             drag: shell.marquee.clone(),
+            ground: theme.files_ground(shell.lowered()),
+            a11y: shell.a11y,
         };
         let room = look.room;
         let (base, cursor, complete) = {
@@ -963,59 +1061,43 @@ impl PaneView for ColumnsView {
             }
         }
         self.follow_cursor(shell, left.as_ref(), cx);
-        // Each column's order, from the kept listing; the child on the way
-        // down is scrolled into view once, when it has listed.
-        let orders: Vec<Arc<[EntryId]>> = {
+        // Each column's order and groups, from the kept listing; the child
+        // on the way down, once listed, is scrolled into view once, as a row
+        // among its column's (below).
+        let orders: Vec<(Order, Option<usize>)> = {
             let ws = shell.app.workspace.read();
             let pane = ws.pane(shell.pane);
             self.ancestors
                 .iter_mut()
                 .map(|a| {
-                    let Some(p) = pane else {
-                        return Arc::from([]);
+                    let Some(listing) = pane.and_then(|p| p.kept(&a.location)) else {
+                        return (Order::default(), None);
                     };
-                    let Some(listing) = p.kept(&a.location) else {
-                        return Arc::from([]);
-                    };
-                    // Each column in its own folder's order (ADR-132), so
-                    // none moves as the pane goes from one to the next.
-                    let ids = listing.order_shown(p.kept_sorting(&a.location));
+                    let order = column_order(pane, &a.location);
                     // Looked for again only when its names change: every
                     // batch of metadata moved the listing's version. Not
                     // while it is held back, which shows nothing yet.
+                    let mut child = None;
                     if !a.shown_child
                         && !listing.is_held()
                         && a.looked_at != Some(listing.names_version())
                     {
                         a.looked_at = Some(listing.names_version());
-                        if let Some(ix) = ids
-                            .iter()
-                            .position(|id| listing.get(*id).is_some_and(|e| e.name == a.child))
-                        {
-                            a.scroll.scroll_to_item(ix, ScrollStrategy::Center);
-                            a.shown_child = true;
-                        }
+                        // Found by its name, then its place in the order.
+                        child = listing
+                            .find_by_name(&a.child)
+                            .and_then(|e| order.ids.iter().position(|id| *id == e.id));
+                        a.shown_child = child.is_some();
                     }
-                    ids
+                    (order, child)
                 })
                 .collect()
         };
 
         // The column of the folder under the cursor, once listed beside.
         let next = self.next.shown.borrow().clone().map(|next| {
-            let ids = {
-                let ws = shell.app.workspace.read();
-                ws.pane(pane).map_or_else(
-                    || Arc::from([]),
-                    |p| {
-                        p.kept(&next).map_or_else(
-                            || Arc::from([]),
-                            |listing| listing.order_shown(p.kept_sorting(&next)),
-                        )
-                    },
-                )
-            };
-            (next, ids)
+            let order = column_order(shell.app.workspace.read().pane(pane), &next);
+            (next, order)
         });
 
         // The columns from the pane's left, as many whole ones as fit, the
@@ -1042,22 +1124,28 @@ impl PaneView for ColumnsView {
         // The columns beside it drawn this frame: what arrives in those
         // gone is let go of.
         let mut drawn_sides: Vec<Location> = Vec::new();
-        for (k, ids) in orders.into_iter().enumerate() {
+        for (k, (order, child)) in orders.into_iter().enumerate() {
             let location = self.ancestors[k].location.clone();
             let named = title(&location);
             let arriving = side_arriving(
                 shell,
                 &location,
-                &ids,
+                &order,
                 self.side_arriving.get(&location),
                 self.side_keys.entry(location.clone()).or_default(),
             );
+            // The child on the way down, among the rows its column draws.
+            if let Some(ix) = child {
+                self.ancestors[k]
+                    .scroll
+                    .scroll_to_item(arriving.rows.row_of(ix), ScrollStrategy::Center);
+            }
             drawn_sides.push(location.clone());
             self.side_arriving.insert(location, arriving.clone());
             columns.push(side_column(
                 self,
                 Side::Above(k),
-                (ids, arriving),
+                (order.ids, arriving),
                 pane,
                 named,
                 look.clone(),
@@ -1065,122 +1153,21 @@ impl PaneView for ColumnsView {
             ));
         }
         let count = shell.ui().list.sorted.len();
-        // The last column's rows as the last frame drew them.
-        let drawn = self.last_rows.clone();
-        // What arrives in the folder shown, among its rows (ADR-135): where
-        // the pane placed it, with no heading, which no column draws. Made
-        // again only once the pane's rows were.
-        let pane_rows = &shell.ui().list.rows;
-        let rows = match &self.last_for {
-            Some((made, c)) if made.key() == pane_rows.key() && *c == count => {
-                self.last_rows.clone()
-            }
-            _ => {
-                let placed: Vec<crate::views::groups::Placed> = shell
-                    .ui()
-                    .list
-                    .arriving_placed
-                    .iter()
-                    .map(|p| crate::views::groups::Placed {
-                        at: p.at,
-                        ..Default::default()
-                    })
-                    .collect();
-                let rows =
-                    crate::views::groups::RowMap::arriving(Arc::from([]), count, &placed, &[]);
-                self.last_for = Some((pane_rows.clone(), count));
-                self.last_rows = rows.clone();
-                rows
-            }
-        };
-        // What a rename moved, among the rows as they are now; no column
-        // pins a heading.
-        let reveal = self
-            .among
-            .take()
-            .and_then(|among| among.placed(&shell.ui().list))
-            .map(|(ixs, then)| {
-                let at: Vec<usize> = ixs.iter().map(|ix| rows.row_of(*ix)).collect();
-                let height = row_height(shell.row_zoom, files_scale(&theme));
-                crate::views::list::reveal_rows(at, height, 0., self.scroll.clone(), then)
-            });
-        // What keeps its place as the column changes height: the cursor's
-        // row, then those selected among the rows it drew, asked only then.
-        let kept = {
-            // The entries those rows were, in the order they were drawn in.
-            let order = Arc::clone(&self.drawn_order);
-            let now = rows.clone();
-            let scroll = self.scroll.clone();
-            let height = row_height(shell.row_zoom, files_scale(&theme));
-            let keep = cx.processor(move |this: &mut Shell, drawn_height: f32, _, _| {
-                this.with_pane(pane, |this| {
-                    let list = &this.ui().list;
-                    crate::views::kept_rows(
-                        this,
-                        (&drawn, &order),
-                        &scroll,
-                        drawn_height,
-                        &now,
-                        |_, id| list.index_of(id),
-                    )
-                })
-                .unwrap_or_default()
-            });
-            crate::elements::kept::rows(
-                self.scroll.clone(),
-                self.kept.clone(),
-                (rows.len(), height, 0.),
-                move |drawn_height, window, cx| keep(drawn_height, window, cx),
-            )
-        };
-        self.drawn_order = Arc::clone(&shell.ui().list.sorted);
+        // The folder shown's rows as the pane has them: its entries, its
+        // groups' headings among them, and what arrives where it will land
+        // (ADR-135), drawn and scrolled as the list's are.
+        let rows = shell.ui().list.rows.clone();
+        let (kept, reveal) = self.last.before(shell, &rows, look.height, cx);
         let band_rows = rows.clone();
-        let last = uniform_list(
-            "column-last",
-            rows.len(),
-            cx.processor(move |this: &mut Shell, range: Range<usize>, _window, cx| {
-                this.with_pane(pane, |this| {
-                    let theme = cx.global::<Theme>().clone();
-                    this.ui_mut().list.visible_rows = range.len().max(1);
-                    let icon_px = u16::try_from(this.row_zoom).unwrap_or(u16::MAX);
-                    let held = rows.entries_in(range.clone());
-                    let data = this.rows(held.clone(), icon_px, true);
-                    this.request_hydrate(data.iter().map(|r| r.look.id).collect::<Vec<_>>());
-                    if rows.plain() {
-                        return row_elements(this, &theme, range, &data, (true, false), cx);
-                    }
-                    let height = row_height(this.row_zoom, files_scale(&theme));
-                    let mut data = data.iter().peekable();
-                    range
-                        .map(|at| match rows.at(at) {
-                            Some(Row::Arriving(i)) => {
-                                match this.ui().list.arriving.get(i).cloned() {
-                                    Some(it) => crate::views::arriving::compact_row(
-                                        this, &it, i, &theme, cx,
-                                    ),
-                                    None => div().id(("arriving-gone", i)).h(px(height)),
-                                }
-                            }
-                            Some(Row::Entry(ix)) => match data.next_if(|r| r.ix == ix) {
-                                Some(r) => {
-                                    crate::views::list::row(this, &theme, r, true, false, cx)
-                                }
-                                None => div().id(("row-gone", ix)).h(px(height)),
-                            },
-                            _ => div().id(("row-none", at)).h(px(height)),
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        // The folder's own room before its rows, however full it is: a
-        // band begins there, a right press opens its menu, a drop lands in
-        // it. At their end, its scroll bar's gutter.
-        .pad_start(px(room))
-        .pad_end(px(END))
-        .size_full();
+        let last = self
+            .last
+            .list("column-last", shell, &rows, (true, false), cx)
+            // The folder's own room before its rows, however full it is: a
+            // band begins there, a right press opens its menu, a drop lands
+            // in it. At their end, its scroll bar's gutter.
+            .pad_start(px(room))
+            .pad_end(px(END))
+            .size_full();
         // A band over the folder shown's column, begun before its rows or
         // under them, as in the list.
         let band = crate::elements::marquee::Marquee {
@@ -1192,7 +1179,7 @@ impl PaneView for ColumnsView {
                 beside: (room, END),
             },
             count,
-            scroll: self.scroll.0.borrow().base_handle.clone(),
+            scroll: self.last.scroll.0.borrow().base_handle.clone(),
             drag: shell.marquee.clone(),
             elsewhere: None,
         };
@@ -1215,7 +1202,7 @@ impl PaneView for ColumnsView {
                 crate::elements::scrollbar::vertical(
                     ("column-scrollbar-last", pane.0 as usize),
                     crate::elements::scrollbar::Scrolls::Offset(
-                        self.scroll.0.borrow().base_handle.clone(),
+                        self.last.scroll.0.borrow().base_handle.clone(),
                     ),
                 )
                 .across(self.row.clone())
@@ -1233,12 +1220,12 @@ impl PaneView for ColumnsView {
         // shown's column takes its room (ADR-160).
         let has_next = self.next.under.is_some();
         columns.extend(has_next.then(|| match next {
-            Some((next, ids)) => {
+            Some((next, order)) => {
                 let named = title(&next);
                 let arriving = side_arriving(
                     shell,
                     &next,
-                    &ids,
+                    &order,
                     self.side_arriving.get(&next),
                     self.side_keys.entry(next.clone()).or_default(),
                 );
@@ -1247,7 +1234,7 @@ impl PaneView for ColumnsView {
                 side_column(
                     self,
                     Side::Next(next),
-                    (ids, arriving),
+                    (order.ids, arriving),
                     pane,
                     named,
                     look.clone(),
@@ -1307,17 +1294,15 @@ impl PaneView for ColumnsView {
     }
 
     fn scroll_to(&mut self, ix: usize) {
-        self.scroll
-            .scroll_to_item(self.last_rows.row_of(ix), ScrollStrategy::Nearest);
+        self.last.scroll_to(ix);
     }
 
     fn scroll_to_middle(&mut self, ix: usize) {
-        self.scroll
-            .scroll_to_item(self.last_rows.row_of(ix), ScrollStrategy::Center);
+        self.last.scroll_to_middle(ix);
     }
 
     fn reveal_among(&mut self, among: crate::view::Among, _: &crate::list::ListState) {
-        self.among = Some(among);
+        self.last.reveal_among(among);
     }
 
     fn kept_locations(&self, shown: Option<&Location>, trail: Option<&Trail>) -> Vec<Location> {
@@ -1352,17 +1337,26 @@ impl PaneView for ColumnsView {
     }
 
     fn nav_delta(&self, nav: Nav, shell: &Shell) -> Option<isize> {
-        crate::views::list::rows_nav(nav, shell)
+        crate::views::list::PaneRows::nav_delta(nav, shell)
     }
 
+    /// Grouped, the plain arrows stop on the folder shown's headings
+    /// (ADR-131, 1), Left folding the one they are on and Right opening
+    /// it, as in the list and the grid; otherwise Left goes up and Right
+    /// into the folder under the cursor.
     fn nav(
         &mut self,
         nav: Nav,
-        _: crate::list::Step,
+        step: crate::list::Step,
         shell: &mut Shell,
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> bool {
+        if step == Step::Select
+            && let Some(handled) = self.last.heading_nav(nav, shell, window, cx)
+        {
+            return handled;
+        }
         match nav {
             Nav::Left => {
                 shell.run("up", serde_json::json!({}), window, cx);
@@ -1387,8 +1381,7 @@ impl PaneView for ColumnsView {
     }
 
     fn reset(&mut self) {
-        self.among = None;
-        self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
+        self.last.reset();
     }
 }
 

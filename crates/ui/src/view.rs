@@ -285,7 +285,7 @@ pub trait PaneView {
     }
     /// Whether the view draws the pane's groups' headings, a folded group
     /// as its heading, which opens it again (ADR-131, 2): the list, the
-    /// tree and the grid do. Under any other, the core folds nothing away
+    /// tree, the grid and the columns do. Under any other, the core folds nothing away
     /// (`App::set_folds_drawn`): a file there would be hidden with no
     /// heading to bring it back.
     fn draws_headings(&self) -> bool {

@@ -626,13 +626,35 @@ fn row_offset((row, within): (usize, f32), height: f32) -> f32 {
     -(row as f32 * height + within.clamp(0., height - 1.))
 }
 
+#[derive(Default)]
 pub struct ListView {
-    scroll: UniformListScrollHandle,
+    /// Its rows, how they are scrolled and where the keys stop among them.
+    rows: PaneRows,
+    /// The tree view: folders open in place.
+    tree: bool,
+}
+
+impl ListView {
+    pub fn tree() -> Self {
+        ListView {
+            tree: true,
+            ..ListView::default()
+        }
+    }
+}
+
+/// The pane's rows as a view of rows draws them (ADR-130, 9): its entries,
+/// the groups' headings among them, the one at the top pinned over them,
+/// and what arrives among them (ADR-135); and how they are scrolled: a
+/// scroll asked by position made a row's as they draw, a fold keeping the
+/// view on what was at its top, the plain arrows stopping on the headings
+/// (ADR-131, 1 and 2). The list's, the tree's, and the columns view's
+/// column of the folder shown.
+pub(crate) struct PaneRows {
+    pub(crate) scroll: UniformListScrollHandle,
     /// The rows' height when last drawn, for the scroll anchor of a tab
     /// put away and shown again.
     height: f32,
-    /// The tree view: folders open in place.
-    tree: bool,
     /// The rows as last drawn, the groups' headings among the entries:
     /// where the view is scrolled is told by them.
     drawn: RowMap,
@@ -653,7 +675,7 @@ pub struct ListView {
     kept: crate::elements::kept::Memory,
 }
 
-/// A scroll asked of the list by position (`ListView::asked`).
+/// A scroll asked of the rows by position (`PaneRows::asked`).
 #[derive(Clone, Copy, Debug)]
 enum Asked {
     /// Into view, moving the least.
@@ -666,12 +688,11 @@ enum Asked {
     Row(usize),
 }
 
-impl Default for ListView {
+impl Default for PaneRows {
     fn default() -> Self {
-        ListView {
+        PaneRows {
             scroll: UniformListScrollHandle::default(),
             height: ROW_HEIGHT,
-            tree: false,
             drawn: RowMap::default(),
             drawn_order: std::sync::Arc::from([]),
             folds_at: None,
@@ -682,14 +703,7 @@ impl Default for ListView {
     }
 }
 
-impl ListView {
-    pub fn tree() -> Self {
-        ListView {
-            tree: true,
-            ..ListView::default()
-        }
-    }
-
+impl PaneRows {
     /// Put the row `anchor` names at the top, as far into it, at the rows'
     /// height as it is now.
     fn place_anchor(&mut self, anchor: (usize, f32)) {
@@ -729,6 +743,317 @@ impl ListView {
                 self.place_offset(-rows.offset_of(anchor, self.height));
             }
             None => {}
+        }
+    }
+
+    /// What comes before the pane's `rows`, `height` tall, in the frame
+    /// they are drawn: the row at the top kept there as they change height
+    /// (zoomed, the text resized) and as a group folds or opens, then the
+    /// scroll asked. What it gives is drawn before the list, so it
+    /// prepaints first: what keeps a row in place as the list changes size
+    /// (`elements::kept`), and what brings what a rename moved into view
+    /// (`reveal_rows`).
+    pub(crate) fn before(
+        &mut self,
+        shell: &Shell,
+        rows: &RowMap,
+        height: f32,
+        cx: &mut Context<Shell>,
+    ) -> (AnyElement, Option<AnyElement>) {
+        let pane = shell.pane;
+        if (height - self.height).abs() > f32::EPSILON {
+            // Zoomed, or the text resized: the row at the top stays at the
+            // top, as far into it.
+            let before = self.height;
+            let (row, within) = row_anchor(
+                f32::from(self.scroll.0.borrow().base_handle.offset().y),
+                before,
+            );
+            self.height = height;
+            // A scroll asked meanwhile still runs after it: the zoom keys
+            // keep the cursor in view (`Shell::zoom_step`).
+            self.place_anchor((row, within * height / before));
+        }
+        // A fold (or an unfold), from a heading, its menu or the palette,
+        // keeps the view on what was at its top: the same entry, or, one
+        // folded away, its group's heading, never the rows that slid
+        // under the same pixels (ADR-131, 2).
+        let folds = shell
+            .app
+            .workspace
+            .read()
+            .pane(pane)
+            .map(skwir_core::workspace::Pane::folds_version);
+        if folds != self.folds_at {
+            if self.folds_at.is_some() && self.asked.is_none() {
+                let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
+                let (row, within) = row_anchor(offset, self.height);
+                let list = &shell.ui().list;
+                if let Some(kept) =
+                    rows.kept_row(&self.drawn, &self.drawn_order, row, |id| list.index_of(id))
+                {
+                    // A heading kept is put at the top, where it is drawn.
+                    let within = if matches!(rows.at(kept), Some(Row::Heading(_))) {
+                        0.
+                    } else {
+                        within
+                    };
+                    self.place_anchor((kept, within));
+                }
+            }
+            self.folds_at = folds;
+        }
+        self.scroll_as_asked(rows);
+        // Under the pinned heading a row is hidden.
+        let pinned = if rows.grouped() { height } else { 0. };
+        // What a rename moved, among the rows as they are now.
+        let reveal = self
+            .among
+            .take()
+            .and_then(|among| among.placed(&shell.ui().list))
+            .map(|(ixs, then)| {
+                let at: Vec<usize> = ixs.iter().map(|ix| rows.row_of(*ix)).collect();
+                reveal_rows(at, height, pinned, self.scroll.clone(), then)
+            });
+        // What keeps its place as the list changes height: the cursor's
+        // row, then those selected among the rows it drew, asked only then.
+        let kept = {
+            let drawn = self.drawn.clone();
+            let order = std::sync::Arc::clone(&self.drawn_order);
+            let now = rows.clone();
+            let scroll = self.scroll.clone();
+            let keep = cx.processor(move |this: &mut Shell, drawn_height: f32, _, _| {
+                this.with_pane(pane, |this| {
+                    let list = &this.ui().list;
+                    crate::views::kept_rows(
+                        this,
+                        (&drawn, &order),
+                        &scroll,
+                        drawn_height,
+                        &now,
+                        |_, id| list.index_of(id),
+                    )
+                })
+                .unwrap_or_default()
+            });
+            crate::elements::kept::rows(
+                self.scroll.clone(),
+                self.kept.clone(),
+                (rows.len(), height, pinned),
+                move |drawn_height, window, cx| keep(drawn_height, window, cx),
+            )
+        };
+        self.drawn = rows.clone();
+        self.drawn_order = std::sync::Arc::clone(&shell.ui().list.sorted);
+        (kept, reveal)
+    }
+
+    /// The pane's `rows` as the list `id`: each drawn `compact` (the
+    /// columns view's, its name alone) or as the `tree`'s, the heading of
+    /// the group at the top pinned over them where they are grouped.
+    pub(crate) fn list(
+        &self,
+        id: &'static str,
+        shell: &Shell,
+        rows: &RowMap,
+        (compact, tree): (bool, bool),
+        cx: &mut Context<Shell>,
+    ) -> gpui::UniformList {
+        let theme = cx.global::<Theme>().clone();
+        let pane = shell.pane;
+        let icon_px = u16::try_from(shell.row_zoom).unwrap_or(u16::MAX);
+        let drawn = rows.clone();
+        uniform_list(
+            id,
+            rows.len(),
+            cx.processor(move |this: &mut Shell, range: Range<usize>, _window, cx| {
+                this.with_pane(pane, |this| {
+                    let theme = cx.global::<Theme>().clone();
+                    let shown = drawn.entries_in(range.clone());
+                    let list = &mut this.ui_mut().list;
+                    list.visible_rows = range.len().max(1);
+                    list.visible_items = shown.len();
+                    let data = this.rows(shown, icon_px, compact);
+                    this.request_hydrate(data.iter().map(|r| r.look.id).collect::<Vec<_>>());
+                    if drawn.plain() {
+                        row_elements(this, &theme, range, &data, (compact, tree), cx)
+                    } else {
+                        // A compact row of what arrives reads its own.
+                        let arriving = if compact {
+                            Vec::new()
+                        } else {
+                            this.arriving_rows(&drawn, range.clone(), icon_px)
+                        };
+                        let given = (&data[..], &arriving[..]);
+                        grouped_row_elements(
+                            this,
+                            &theme,
+                            range,
+                            &drawn,
+                            given,
+                            (compact, tree),
+                            cx,
+                        )
+                    }
+                })
+                .unwrap_or_default()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .when(rows.grouped(), |list| {
+            list.with_decoration(groups::Pinned {
+                rows: rows.clone(),
+                scale: files_scale(&theme),
+                theme: theme.clone(),
+                ground: theme.files_ground(shell.lowered()),
+                stopped: shell.heading_stop(),
+                anchor: shell.host_row_anchor(crate::menu::MenuHost::Pane(pane)),
+                a11y: shell.a11y,
+                acts: groups::Acts::Pane(pane),
+                shell: cx.weak_entity(),
+            })
+        })
+    }
+
+    pub(crate) fn scroll_to(&mut self, ix: usize) {
+        self.asked = Some(Asked::Near(ix));
+    }
+
+    pub(crate) fn scroll_to_middle(&mut self, ix: usize) {
+        self.asked = Some(Asked::Middle(ix));
+    }
+
+    pub(crate) fn reveal_among(&mut self, among: crate::view::Among) {
+        self.among = Some(among);
+    }
+
+    /// The entry at the top, a heading there told by a distance above it.
+    pub(crate) fn scroll_anchor(&self) -> Option<(usize, f32)> {
+        let offset = -f32::from(self.scroll.0.borrow().base_handle.offset().y);
+        self.drawn.anchor(offset, self.height).or(Some((0, 0.)))
+    }
+
+    pub(crate) fn restore_anchor(&mut self, anchor: (usize, f32)) {
+        self.asked = Some(Asked::Anchor(anchor));
+    }
+
+    /// What was asked into view since last taken, by position: whether it
+    /// goes into the middle (`PaneView::take_asked`).
+    pub(crate) fn take_asked(&mut self) -> Option<(usize, bool)> {
+        self.among = None;
+        match self.asked.take()? {
+            Asked::Near(ix) | Asked::Row(ix) | Asked::Anchor((ix, _)) => Some((ix, false)),
+            Asked::Middle(ix) => Some((ix, true)),
+        }
+    }
+
+    /// The pane's location changed: back at the top, nothing asked.
+    pub(crate) fn reset(&mut self) {
+        self.asked = None;
+        self.among = None;
+        self.folds_at = None;
+        self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
+    }
+
+    /// A page goes a page of rows, headings among them, to the entry there
+    /// (a heading's, the first of its group).
+    pub(crate) fn nav_delta(nav: Nav, shell: &Shell) -> Option<isize> {
+        let delta = rows_nav(nav, shell)?;
+        let rows = &shell.ui().list.rows;
+        let Some(cursor) = shell
+            .cursor_index()
+            .filter(|_| !rows.plain() && delta.abs() > 1)
+        else {
+            return Some(delta);
+        };
+        let row = (rows.row_of(cursor) as isize + delta).clamp(0, rows.len() as isize - 1);
+        let to = rows.entry_near(row as usize).unwrap_or(cursor);
+        Some(to as isize - cursor as isize)
+    }
+
+    /// A plain arrow over grouped rows, headings among them (ADR-131, 1):
+    /// `Some` when it is the headings' to answer, with whether it did.
+    pub(crate) fn heading_nav(
+        &mut self,
+        nav: Nav,
+        shell: &mut Shell,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Option<bool> {
+        let rows = shell.ui().list.rows.clone();
+        if !rows.grouped() {
+            return None;
+        }
+        let stop = shell.heading_stop();
+        let row = match (stop, shell.cursor_index()) {
+            (Some(n), _) => rows.heading_row(n),
+            (None, Some(cursor)) => rows.row_of(cursor),
+            // Every group folded: no entry to be on, the keys go to the
+            // first heading or the last.
+            (None, None)
+                if shell.ui().list.sorted.is_empty() && matches!(nav, Nav::Up | Nav::Down) =>
+            {
+                let n = if nav == Nav::Down {
+                    0
+                } else {
+                    rows.spans().len() - 1
+                };
+                shell.stop_on_heading(n, cx);
+                self.asked = Some(Asked::Row(rows.heading_row(n)));
+                return Some(true);
+            }
+            (None, None) => return None,
+        };
+        match (nav, stop) {
+            (Nav::Up | Nav::Down, _) => {
+                let next_row = |from: usize| {
+                    if nav == Nav::Up {
+                        from.checked_sub(1)
+                    } else {
+                        Some(from + 1).filter(|to| *to < rows.len())
+                    }
+                };
+                // What arrives is no stop: the keys go past it.
+                let mut to = next_row(row);
+                while let Some(at) = to
+                    && matches!(rows.at(at), Some(Row::Arriving(_) | Row::Fresh(_)))
+                {
+                    to = next_row(at);
+                }
+                match to.and_then(|to| Some((to, rows.at(to)?))) {
+                    Some((to, Row::Heading(n))) => {
+                        shell.stop_on_heading(n, cx);
+                        self.asked = Some(Asked::Row(to));
+                        Some(true)
+                    }
+                    Some((_, Row::Entry(ix))) if stop.is_some() => {
+                        shell.cursor_to(ix as isize, Step::Select, window, cx);
+                        Some(true)
+                    }
+                    // At an end, the keys stay on the heading.
+                    None if stop.is_some() => Some(true),
+                    _ => None,
+                }
+            }
+            (Nav::Left, Some(n)) => {
+                shell.fold_from_heading(n, "fold", window, cx);
+                Some(true)
+            }
+            (Nav::Right, Some(n)) => {
+                shell.fold_from_heading(n, "unfold", window, cx);
+                Some(true)
+            }
+            (Nav::PageUp | Nav::PageDown | Nav::HalfPageUp | Nav::HalfPageDown, Some(_)) => {
+                let delta = rows_nav(nav, shell)?;
+                let to = (row as isize + delta).clamp(0, rows.len() as isize - 1) as usize;
+                // No entry at all (every group folded): the keys stay.
+                if let Some(ix) = rows.entry_near(to) {
+                    shell.cursor_to(ix as isize, Step::Select, window, cx);
+                }
+                Some(true)
+            }
+            // Home and End go to the order's ends, from wherever the keys are.
+            _ => None,
         }
     }
 }
@@ -1201,15 +1526,16 @@ pub(crate) fn sidebar_rows(
 
 /// An element for each row of `range` of a list whose rows are not all
 /// entries (`rows`): a group's heading, what arrives (ADR-135), or an
-/// entry's row as `row_elements` makes it. `data` holds the entries' and
-/// what arrives's among them.
+/// entry's row as `row_elements` makes it, `compact` or in the `tree`.
+/// `data` holds the entries' and what arrives's among them; a compact row
+/// of what arrives (the columns view's) reads its own.
 fn grouped_row_elements(
-    shell: &Shell,
+    shell: &mut Shell,
     theme: &Theme,
     range: Range<usize>,
     rows: &RowMap,
     (data, arriving): (&[RowData], &[(usize, RowData)]),
-    tree: bool,
+    (compact, tree): (bool, bool),
     cx: &mut Context<Shell>,
 ) -> Vec<Stateful<Div>> {
     let scale = files_scale(theme);
@@ -1249,25 +1575,22 @@ fn grouped_row_elements(
                         .filter(|n| rows.spans()[*n].start == ix)
                         .map(|n| groups::said(&rows.spans()[n]));
                     let size = RowSize::files(shell, theme);
-                    row_in(shell, theme, r, (false, tree), (first, size), cx)
+                    row_in(shell, theme, r, (compact, tree), (first, size), cx)
                 }
                 None => div().id(("row-gone", ix)).h(px(height)),
             },
             // A group no file is in yet (ADR-135): no stop, nothing to fold.
-            Some(Row::Fresh(k)) => match rows.fresh().get(k) {
-                Some(fresh) => {
-                    let heading = groups::fresh_heading(fresh, at == 0, height, None, scale, theme)
-                        .id(("fresh-heading", k));
-                    if shell.a11y {
-                        heading
-                            .role(gpui::Role::Heading)
-                            .aria_level(2)
-                            .aria_label(groups::fresh_said(fresh))
-                    } else {
-                        heading
-                    }
-                }
-                None => div().id(("fresh-gone", k)).h(px(height)),
+            Some(Row::Fresh(k)) => groups::fresh_row(
+                rows.fresh().get(k),
+                (k, at == 0),
+                height,
+                scale,
+                theme,
+                shell.a11y,
+            ),
+            Some(Row::Arriving(i)) if compact => match shell.ui().list.arriving.get(i).cloned() {
+                Some(it) => crate::views::arriving::compact_row(shell, &it, i, theme, cx),
+                None => div().id(("arriving-gone", i)).h(px(height)),
             },
             Some(Row::Arriving(i)) => match (
                 arriving.next_if(|(n, _)| *n == i),
@@ -1763,139 +2086,18 @@ impl PaneView for ListView {
         let theme = cx.global::<Theme>().clone();
         // Rows: the entries, and the groups' headings among them.
         let rows = shell.ui().list.rows.clone();
-        let count = rows.len();
         let entries = shell.ui().list.sorted.len();
         let pane = shell.pane;
         let tree = self.tree;
         let height = row_height(shell.row_zoom, files_scale(&theme));
-        let icon_px = u16::try_from(shell.row_zoom).unwrap_or(u16::MAX);
         let beside = margins(shell);
-        if (height - self.height).abs() > f32::EPSILON {
-            // Zoomed, or the text resized: the row at the top stays at the
-            // top, as far into it.
-            let before = self.height;
-            let (row, within) = row_anchor(
-                f32::from(self.scroll.0.borrow().base_handle.offset().y),
-                before,
-            );
-            self.height = height;
-            // A scroll asked meanwhile still runs after it: the zoom keys
-            // keep the cursor in view (`Shell::zoom_step`).
-            self.place_anchor((row, within * height / before));
-        }
-        // A fold (or an unfold), from a heading, its menu or the palette,
-        // keeps the view on what was at its top: the same entry, or, one
-        // folded away, its group's heading, never the rows that slid
-        // under the same pixels (ADR-131, 2).
-        let folds = shell
-            .app
-            .workspace
-            .read()
-            .pane(pane)
-            .map(skwir_core::workspace::Pane::folds_version);
-        if folds != self.folds_at {
-            if self.folds_at.is_some() && self.asked.is_none() {
-                let offset = f32::from(self.scroll.0.borrow().base_handle.offset().y);
-                let (row, within) = row_anchor(offset, self.height);
-                let list = &shell.ui().list;
-                if let Some(kept) =
-                    rows.kept_row(&self.drawn, &self.drawn_order, row, |id| list.index_of(id))
-                {
-                    // A heading kept is put at the top, where it is drawn.
-                    let within = if matches!(rows.at(kept), Some(Row::Heading(_))) {
-                        0.
-                    } else {
-                        within
-                    };
-                    self.place_anchor((kept, within));
-                }
-            }
-            self.folds_at = folds;
-        }
-        self.scroll_as_asked(&rows);
-        // What a rename moved, among the rows as they are now: a row
-        // under the pinned heading is hidden.
-        let reveal = self
-            .among
-            .take()
-            .and_then(|among| among.placed(&shell.ui().list))
-            .map(|(ixs, then)| {
-                let pinned = if rows.grouped() { height } else { 0. };
-                let at: Vec<usize> = ixs.iter().map(|ix| rows.row_of(*ix)).collect();
-                reveal_rows(at, height, pinned, self.scroll.clone(), then)
-            });
-        // What keeps its place as the list changes height: the cursor's
-        // row, then those selected among the rows it drew, asked only then.
-        let kept = {
-            let drawn = self.drawn.clone();
-            let order = std::sync::Arc::clone(&self.drawn_order);
-            let now = rows.clone();
-            let scroll = self.scroll.clone();
-            let keep = cx.processor(move |this: &mut Shell, drawn_height: f32, _, _| {
-                this.with_pane(pane, |this| {
-                    let list = &this.ui().list;
-                    crate::views::kept_rows(
-                        this,
-                        (&drawn, &order),
-                        &scroll,
-                        drawn_height,
-                        &now,
-                        |_, id| list.index_of(id),
-                    )
-                })
-                .unwrap_or_default()
-            });
-            let pinned = if rows.grouped() { height } else { 0. };
-            crate::elements::kept::rows(
-                self.scroll.clone(),
-                self.kept.clone(),
-                (count, height, pinned),
-                move |drawn_height, window, cx| keep(drawn_height, window, cx),
-            )
-        };
-        self.drawn = rows.clone();
-        self.drawn_order = std::sync::Arc::clone(&shell.ui().list.sorted);
-        let drawn = rows.clone();
-        let list = uniform_list(
-            "rows",
-            count,
-            cx.processor(move |this: &mut Shell, range: Range<usize>, _window, cx| {
-                this.with_pane(pane, |this| {
-                    let theme = cx.global::<Theme>().clone();
-                    let shown = drawn.entries_in(range.clone());
-                    let list = &mut this.ui_mut().list;
-                    list.visible_rows = range.len().max(1);
-                    list.visible_items = shown.len();
-                    let data = this.rows(shown, icon_px, false);
-                    this.request_hydrate(data.iter().map(|r| r.look.id).collect::<Vec<_>>());
-                    if drawn.plain() {
-                        row_elements(this, &theme, range, &data, (false, tree), cx)
-                    } else {
-                        let arriving = this.arriving_rows(&drawn, range.clone(), icon_px);
-                        let given = (&data[..], &arriving[..]);
-                        grouped_row_elements(this, &theme, range, &drawn, given, tree, cx)
-                    }
-                })
-                .unwrap_or_default()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        .pad_start(px(beside.0))
-        .pad_end(px(beside.1))
-        .when(rows.grouped(), |list| {
-            list.with_decoration(groups::Pinned {
-                rows: rows.clone(),
-                scale: files_scale(&theme),
-                theme: theme.clone(),
-                ground: theme.files_ground(shell.lowered()),
-                stopped: shell.heading_stop(),
-                anchor: shell.host_row_anchor(crate::menu::MenuHost::Pane(pane)),
-                a11y: shell.a11y,
-                pane,
-                shell: cx.weak_entity(),
-            })
-        })
-        .size_full();
+        let (kept, reveal) = self.rows.before(shell, &rows, height, cx);
+        let list = self
+            .rows
+            .list("rows", shell, &rows, (false, tree), cx)
+            .pad_start(px(beside.0))
+            .pad_end(px(beside.1))
+            .size_full();
         let marquee = crate::elements::marquee::Marquee {
             pane,
             shell: cx.weak_entity(),
@@ -1905,7 +2107,7 @@ impl PaneView for ListView {
                 beside,
             },
             count: entries,
-            scroll: self.scroll.0.borrow().base_handle.clone(),
+            scroll: self.rows.scroll.0.borrow().base_handle.clone(),
             drag: shell.marquee.clone(),
             elsewhere: None,
         };
@@ -1932,7 +2134,7 @@ impl PaneView for ListView {
                     .child(crate::elements::scrollbar::vertical(
                         ("list-scrollbar", pane.0 as usize),
                         crate::elements::scrollbar::Scrolls::Offset(
-                            self.scroll.0.borrow().base_handle.clone(),
+                            self.rows.scroll.0.borrow().base_handle.clone(),
                         ),
                     )),
             )
@@ -1940,51 +2142,33 @@ impl PaneView for ListView {
     }
 
     fn scroll_to(&mut self, ix: usize) {
-        self.asked = Some(Asked::Near(ix));
+        self.rows.scroll_to(ix);
     }
 
     fn scroll_to_middle(&mut self, ix: usize) {
-        self.asked = Some(Asked::Middle(ix));
+        self.rows.scroll_to_middle(ix);
     }
 
     fn reveal_among(&mut self, among: crate::view::Among, _: &crate::list::ListState) {
-        self.among = Some(among);
+        self.rows.reveal_among(among);
     }
 
-    /// The entry at the top, a heading there told by a distance above it.
     fn scroll_anchor(&self) -> Option<(usize, f32)> {
-        let offset = -f32::from(self.scroll.0.borrow().base_handle.offset().y);
-        self.drawn.anchor(offset, self.height).or(Some((0, 0.)))
+        self.rows.scroll_anchor()
     }
 
     fn restore_anchor(&mut self, anchor: (usize, f32)) {
-        self.asked = Some(Asked::Anchor(anchor));
+        self.rows.restore_anchor(anchor);
     }
 
     /// The Folders pane's rows are drawn in the sidebar, which scrolls to
     /// what was asked (ADR-155, 4): its rows are entries alone.
     fn take_asked(&mut self) -> Option<(usize, bool)> {
-        self.among = None;
-        match self.asked.take()? {
-            Asked::Near(ix) | Asked::Row(ix) | Asked::Anchor((ix, _)) => Some((ix, false)),
-            Asked::Middle(ix) => Some((ix, true)),
-        }
+        self.rows.take_asked()
     }
 
-    /// A page goes a page of rows, headings among them, to the entry there
-    /// (a heading's, the first of its group).
     fn nav_delta(&self, nav: Nav, shell: &Shell) -> Option<isize> {
-        let delta = rows_nav(nav, shell)?;
-        let rows = &shell.ui().list.rows;
-        let Some(cursor) = shell
-            .cursor_index()
-            .filter(|_| !rows.plain() && delta.abs() > 1)
-        else {
-            return Some(delta);
-        };
-        let row = (rows.row_of(cursor) as isize + delta).clamp(0, rows.len() as isize - 1);
-        let to = rows.entry_near(row as usize).unwrap_or(cursor);
-        Some(to as isize - cursor as isize)
+        PaneRows::nav_delta(nav, shell)
     }
 
     /// Grouped, the plain arrows stop on headings (ADR-131, 1): on one,
@@ -2000,7 +2184,7 @@ impl PaneView for ListView {
         cx: &mut Context<Shell>,
     ) -> bool {
         if step == Step::Select
-            && let Some(handled) = self.heading_nav(nav, shell, window, cx)
+            && let Some(handled) = self.rows.heading_nav(nav, shell, window, cx)
         {
             return handled;
         }
@@ -2049,98 +2233,7 @@ impl PaneView for ListView {
     }
 
     fn reset(&mut self) {
-        self.asked = None;
-        self.among = None;
-        self.folds_at = None;
-        self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
-    }
-}
-
-impl ListView {
-    /// A plain arrow over grouped rows, headings among them (ADR-131, 1):
-    /// `Some` when it is the headings' to answer, with whether it did.
-    fn heading_nav(
-        &mut self,
-        nav: Nav,
-        shell: &mut Shell,
-        window: &mut Window,
-        cx: &mut Context<Shell>,
-    ) -> Option<bool> {
-        let rows = shell.ui().list.rows.clone();
-        if !rows.grouped() {
-            return None;
-        }
-        let stop = shell.heading_stop();
-        let row = match (stop, shell.cursor_index()) {
-            (Some(n), _) => rows.heading_row(n),
-            (None, Some(cursor)) => rows.row_of(cursor),
-            // Every group folded: no entry to be on, the keys go to the
-            // first heading or the last.
-            (None, None)
-                if shell.ui().list.sorted.is_empty() && matches!(nav, Nav::Up | Nav::Down) =>
-            {
-                let n = if nav == Nav::Down {
-                    0
-                } else {
-                    rows.spans().len() - 1
-                };
-                shell.stop_on_heading(n, cx);
-                self.asked = Some(Asked::Row(rows.heading_row(n)));
-                return Some(true);
-            }
-            (None, None) => return None,
-        };
-        match (nav, stop) {
-            (Nav::Up | Nav::Down, _) => {
-                let next_row = |from: usize| {
-                    if nav == Nav::Up {
-                        from.checked_sub(1)
-                    } else {
-                        Some(from + 1).filter(|to| *to < rows.len())
-                    }
-                };
-                // What arrives is no stop: the keys go past it.
-                let mut to = next_row(row);
-                while let Some(at) = to
-                    && matches!(rows.at(at), Some(Row::Arriving(_) | Row::Fresh(_)))
-                {
-                    to = next_row(at);
-                }
-                match to.and_then(|to| Some((to, rows.at(to)?))) {
-                    Some((to, Row::Heading(n))) => {
-                        shell.stop_on_heading(n, cx);
-                        self.asked = Some(Asked::Row(to));
-                        Some(true)
-                    }
-                    Some((_, Row::Entry(ix))) if stop.is_some() => {
-                        shell.cursor_to(ix as isize, Step::Select, window, cx);
-                        Some(true)
-                    }
-                    // At an end, the keys stay on the heading.
-                    None if stop.is_some() => Some(true),
-                    _ => None,
-                }
-            }
-            (Nav::Left, Some(n)) => {
-                shell.fold_from_heading(n, "fold", window, cx);
-                Some(true)
-            }
-            (Nav::Right, Some(n)) => {
-                shell.fold_from_heading(n, "unfold", window, cx);
-                Some(true)
-            }
-            (Nav::PageUp | Nav::PageDown | Nav::HalfPageUp | Nav::HalfPageDown, Some(_)) => {
-                let delta = rows_nav(nav, shell)?;
-                let to = (row as isize + delta).clamp(0, rows.len() as isize - 1) as usize;
-                // No entry at all (every group folded): the keys stay.
-                if let Some(ix) = rows.entry_near(to) {
-                    shell.cursor_to(ix as isize, Step::Select, window, cx);
-                }
-                Some(true)
-            }
-            // Home and End go to the order's ends, from wherever the keys are.
-            _ => None,
-        }
+        self.rows.reset();
     }
 }
 

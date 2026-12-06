@@ -1201,8 +1201,8 @@ pub struct Pane {
     /// Whether the view shown draws its groups' headings, where a folded
     /// group stays as its heading (`PaneView::draws_headings`): only then do
     /// folds take their entries out of the order. Under a view that draws
-    /// none (the columns, Usage, the map, the board) every file stays
-    /// shown; the folds are kept for when one is drawn again.
+    /// none (Usage, the map, the board) every file stays shown; the folds
+    /// are kept for when one is drawn again.
     folds_drawn: bool,
     /// What was asked to read on demand of each listing of its order
     /// (`fields_to_read`), with the token of its reading, cancelled when it
@@ -6141,10 +6141,7 @@ impl Pane {
         group: &crate::grouping::Group,
         spans: &[crate::grouping::Span],
     ) -> usize {
-        let spec = self.sorting().spec;
-        spans.partition_point(|span| {
-            crate::location::group_order(spec, span.group.as_deref(), Some(group)).is_lt()
-        })
+        crate::location::fresh_before(self.sorting().spec, group, spans)
     }
 
     /// The groups of `order` (what the pane shows, folded groups' entries

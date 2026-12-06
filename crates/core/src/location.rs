@@ -2979,6 +2979,15 @@ pub(crate) fn group_order(
     })
 }
 
+/// Where `group`, which none of `spans` is, stands among them in an order
+/// sorted by `spec` (ADR-135): before the first that comes after it,
+/// `spans.len()` after them all. What places the heading of a group no
+/// entry is in yet, over what arrives in it: the pane's
+/// (`Pane::fresh_before`), and a column's beside it in its own order.
+pub fn fresh_before(spec: SortSpec, group: &Group, spans: &[Span]) -> usize {
+    spans.partition_point(|span| group_order(spec, span.group.as_deref(), Some(group)).is_lt())
+}
+
 /// A listing filled on a worker while it is not shown (ADR-120): shared by
 /// the listing standing in for it and the job filling it.
 #[derive(Debug)]

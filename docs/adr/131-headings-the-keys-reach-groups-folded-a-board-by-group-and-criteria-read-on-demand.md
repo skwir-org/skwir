@@ -3,7 +3,8 @@
 Status: accepted, 2026-11-11, on the user's answers to four questions
 asked after ADR-130's phase 4 (headings pointer-only; phase 5 left).
 Built on 2026-11-11 and run on Linux. Amends ADR-130, decisions 9 and
-12, and its phase 5.
+12, and its phase 5. Amended 2026-12-06 on the user's three answers: the
+columns view draws the headings (below).
 
 ## Context
 
@@ -106,3 +107,44 @@ Built on 2026-11-11 and run on Linux. Amends ADR-130, decisions 9 and
 - AccessKit's AT-SPI adapter (0.19) says of no element whether it is
   expanded: on Linux a reader hears a group folded as its entries gone,
   its heading and count kept.
+
+## Amended 2026-12-06: headings in the columns
+
+The user: in the columns view the files were grouped, in their groups'
+order, but no heading said where each group began. Asked three
+questions, they chose the first answer of each.
+
+- **Every column draws its folder's groups**, as Finder's columns do
+  with groups on: the folder shown's column the pane's (`Pane::groups`),
+  and each column beside it, the folders above and the folder under the
+  cursor, its own, in its own folder's order (ADR-132:
+  `Listing::spans_shown` for `Pane::kept_sorting`). The one at the top
+  of each column is pinned and pushed up by the next, as in the list.
+  What arrives in a column beside it is placed in the group it will be
+  in, or under a heading of its own, as in the pane (ADR-135,
+  `groups::place_in_group`).
+- **The folder shown's headings do all the list's do** (1, 2; ADR-130,
+  12): its chevron folds, a press selects the group, the right button
+  opens its menu, the plain arrows stop on it, and on it Left folds and
+  Right opens, as in the list and the grid, where elsewhere in that
+  column Left goes up and Right into the folder under the cursor
+  (ADR-160). So the columns draw the headings, the way back to a folded
+  group's files, and folds take files out under them too (2, amended:
+  the list, the tree, the grid and the columns; under the board, Usage
+  or the map every file stays shown).
+- **A heading beside it** has no chevron (folds are the pane's, of its
+  own folder) and no key stop: a press takes the pane to that column's
+  folder and selects the group there, as a band let go over its files
+  does (ADR-160, 7: `Shell::go_selecting`); the right button opens
+  nothing there, as anywhere in that column.
+
+The folder shown's column is the list's rows drawn compact: the list,
+the tree and it share how the rows are drawn, scrolled and keyed
+(`views::list::PaneRows`: a scroll asked by position, a fold keeping
+the top, the keys on headings), so none of them can lack what another
+has.
+
+Rejected: headings in the folder shown's column alone (the columns beside
+it grouped with nothing to say so, which is what the user saw), and
+headings that only label (a folded group, from the list, shown whole
+under the columns with a heading that cannot fold it).

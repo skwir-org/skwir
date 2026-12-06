@@ -838,26 +838,16 @@ impl ListState {
                     continue;
                 };
                 let at = at_of.get(&listed_at).copied().unwrap_or(end);
-                let wants = keyed.group();
-                let group = match group_at {
-                    None => self.group_for(at, wants),
-                    Some(folder) => self.rows.group_of(folder),
-                };
-                // Grouped, in a group none of the pane's is: its own.
-                let in_fresh = match (wants, group) {
-                    (Some(new), None) if group_at.is_none() && self.rows.grouped() => Some(
-                        fresh
-                            .iter()
-                            .position(|f| skwir_core::grouping::same(Some(&f.group), Some(new)))
-                            .unwrap_or_else(|| {
-                                fresh.push(crate::views::groups::Fresh {
-                                    before: pane.fresh_before(new, &self.groups),
-                                    group: std::sync::Arc::clone(new),
-                                });
-                                fresh.len() - 1
-                            }),
+                // Grouped, in a group none of the pane's is: its own. In
+                // a folder opened in place, the folder's.
+                let (group, in_fresh) = match group_at {
+                    None => crate::views::groups::place_in_group(
+                        &self.rows,
+                        (at, keyed.group()),
+                        &mut fresh,
+                        |new| pane.fresh_before(new, &self.groups),
                     ),
-                    _ => None,
+                    Some(folder) => (self.rows.group_of(folder), None),
                 };
                 kept.push(Placing {
                     at,
@@ -1027,27 +1017,6 @@ impl ListState {
             (known_from, known) = (at, position);
         }
         found
-    }
-
-    /// The group what arrives before the entry at `at` is drawn in, as the
-    /// pane would group it (`group`): the one holding that entry, or the
-    /// one before it ends at; none where it would be in neither (a group
-    /// no file is in yet).
-    fn group_for(
-        &self,
-        at: usize,
-        group: Option<&std::sync::Arc<skwir_core::grouping::Group>>,
-    ) -> Option<usize> {
-        let rows = &self.rows;
-        if !rows.grouped() {
-            return None;
-        }
-        let same = |n: usize| skwir_core::grouping::same(rows.spans()[n].group.as_ref(), group);
-        rows.group_of(at).filter(|n| same(*n)).or_else(|| {
-            at.checked_sub(1)
-                .and_then(|before| rows.group_of(before))
-                .filter(|n| same(*n))
-        })
     }
 
     pub fn index_of(&self, id: EntryId) -> Option<usize> {
@@ -2494,6 +2463,37 @@ impl Shell {
         })
     }
 
+    /// The pane `pane` goes to `at`, a folder a column beside it shows (the
+    /// columns view), that folder's listing adopted as it stands, and
+    /// selects `ids` there, in the order given: a band let go over that
+    /// column's entries, its heading pressed (`groups::going`). Nothing to
+    /// select, it goes nowhere.
+    pub(crate) fn go_selecting(
+        &mut self,
+        pane: PaneId,
+        at: &skwir_core::Location,
+        ids: Vec<EntryId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ids.is_empty() {
+            return;
+        }
+        self.run(
+            "navigate",
+            serde_json::json!({ "location": at.arg(), "pane": pane }),
+            window,
+            cx,
+        );
+        let args = SelectArgs {
+            ids,
+            mode: SelectMode::Replace,
+            pane: Some(pane),
+            ..SelectArgs::default()
+        };
+        self.run_args("select", args, window, cx);
+    }
+
     /// The band let go: what it selected is settled as one band replacing
     /// the selection would have it, what was kept first, then what it
     /// covers in the order shown (which the changes it sent as it moved
@@ -2507,23 +2507,7 @@ impl Shell {
         // folder's listing adopted as it stands, and selects them, in the
         // order shown, as a band drawn there would have.
         if let Some(elsewhere) = drag.elsewhere {
-            let ids = elsewhere.covered;
-            if !ids.is_empty() {
-                let pane = drag.pane;
-                self.run(
-                    "navigate",
-                    serde_json::json!({ "location": elsewhere.at.arg(), "pane": pane }),
-                    window,
-                    cx,
-                );
-                let args = SelectArgs {
-                    ids,
-                    mode: SelectMode::Replace,
-                    pane: Some(pane),
-                    ..SelectArgs::default()
-                };
-                self.run_args("select", args, window, cx);
-            }
+            self.go_selecting(drag.pane, &elsewhere.at, elsewhere.covered, window, cx);
             cx.notify();
             return;
         }

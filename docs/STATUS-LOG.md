@@ -28850,3 +28850,56 @@ Alt+letters for the parts, no default keys for the player's commands).
   clippy for the UI crate; `just words --check`.
 - **Not run:** the pinned player and the preview's player in a window
   (no track played in the check), `check-cross`, `release-check`.
+
+## 2026-12-06: headings in the columns (ADR-131 amended)
+
+Asked by the user: "In column view, the files are correctly grouped, but
+there is no grouping headers like in list or grid view." Asked three
+questions (which columns, what the folder shown's headings do, what a
+press on one beside does), they took the first answer of each.
+
+- **Found:** the folder shown's column rebuilt the pane's rows without
+  their headings (`RowMap::arriving` with no spans), and each column
+  beside was drawn flat in its folder's order, its groups never asked
+  (`Listing::spans_shown`); the views' rules said "Columns, Usage and the
+  map draw no headings", and folds were kept out of the columns for want
+  of a heading to undo them. The list kept its scroll, its fold-keeps-top
+  and its heading keys in `ListView`, which the column had copied in
+  part (no pinned offset, no fold anchor, no stops). Finding the child on
+  the way down walked the listing for its name.
+- **Built:** `views::list::PaneRows` (the rows' scroll handle, what was
+  asked by position, the fold anchor, `heading_nav`, `nav_delta`, the
+  list element with the pinned heading), used by the list, the tree and
+  the folder shown's column, which draws the pane's rows compact and says
+  it draws headings (`draws_headings`); `groups::Acts` (the pane's or a
+  column's beside, `Beside`), `groups::going` and `Shell::go_selecting`
+  (the band let go in another column uses it too); `groups::fresh_row`;
+  `RowMap::group_for` and `groups::place_in_group`, shared by the pane's
+  arrivals and a column's; core's `location::fresh_before`
+  (`Pane::fresh_before` its caller). The child on the way down is found
+  through the name index (`find_by_name`).
+- **Checked:** a window on Xvfb :86 (debug build, scratch XDG folders,
+  its own bus), a folder tree of folders, documents, pictures, sounds,
+  sheets and code three deep, grouped by kind: headings in every column;
+  Down from `sub` stopped on Documents' heading, Up twice on Folders';
+  Left folded it ("1 folded", `sub` gone, the column of the folder under
+  the cursor gone with it), Right opened it; 30 files added to two
+  folders: pinned headings at the top of the folder shown's column
+  (pushed up by the next) and of the one above; a press on a pinned
+  heading beside: the pane in that folder, "31 selected"; the right
+  button: the group's menu on the folder shown's, nothing beside. Under
+  Xvfb, a lit row or heading stays lit when the pointer leaves the window
+  without moving in it (a file's row too: gpui's, not the headings').
+  Screenshots not kept (the sidebar lists the machine's drives).
+  `just a11y-check --skwir target/debug/skwir`: passed, with three new
+  steps (the columns grouped, the same headings in the folder shown's
+  list box; Up from its first entry, its heading focused; Down back).
+  `just frames-check` on the debug build: every step passed. `cargo
+  nextest`: skwir-ui's whole suite (937, one new:
+  `what_arrives_is_placed_in_its_group_or_one_of_its_own`), core's
+  grouping and arrival tests (33), `skwir --test grouping` (9); clippy
+  `-D warnings` for skwir-ui, skwir-core and skwir; `cargo fmt --all
+  --check`.
+- **Not run:** `check-cross`, `test-windows`, `release-check`; what a
+  copy brings into a column beside, in a window.
+

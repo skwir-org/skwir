@@ -5676,7 +5676,7 @@ impl Shell {
                 let lays_out = view.is_some_and(|view| view.lays_found_out_as_tree());
                 let found_as_tree = (pane.wants_found_tree() != lays_out).then_some(lays_out);
                 // Folds take files out only where their headings are drawn
-                // (ADR-131, 2): never under the columns, Usage or the map.
+                // (ADR-131, 2): never under Usage, the map or the board.
                 let draws = view.is_some_and(|view| view.draws_headings());
                 let folds = (pane.folds_drawn() != draws).then_some(draws);
                 let trail = self.ui().place.trail.as_ref();

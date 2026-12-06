@@ -278,6 +278,26 @@ impl RowMap {
         &self.drawn
     }
 
+    /// The group what arrives before the entry at `at` is drawn in, as the
+    /// order would group it (`group`): the one holding that entry, or the
+    /// one before it ends at; none where it would be in neither (a group
+    /// no file is in yet, `Fresh`), nor where nothing is grouped.
+    pub fn group_for(
+        &self,
+        at: usize,
+        group: Option<&Arc<skwir_core::grouping::Group>>,
+    ) -> Option<usize> {
+        if !self.grouped() {
+            return None;
+        }
+        let same = |n: usize| skwir_core::grouping::same(self.spans[n].group.as_ref(), group);
+        self.group_of(at).filter(|n| same(*n)).or_else(|| {
+            at.checked_sub(1)
+                .and_then(|before| self.group_of(before))
+                .filter(|n| same(*n))
+        })
+    }
+
     /// An order of `entries` not grouped.
     pub fn flat(entries: usize) -> Self {
         Self::new(Arc::from([]), entries)
@@ -583,6 +603,38 @@ impl RowMap {
     }
 }
 
+/// Where what arrives before the entry at `at`, in `group` as the order
+/// would group it (`Keyed::group`), is drawn among the groups of `rows`
+/// (ADR-135): in the one it will be in (`RowMap::group_for`); grouped and
+/// in none of them, under the heading of a group no file is in yet, one of
+/// `fresh`, the same for all that will be in it, added the first time and
+/// standing where `before` puts it among the groups
+/// (`location::fresh_before`). Its group, and its group no file is in yet.
+pub fn place_in_group(
+    rows: &RowMap,
+    (at, group): (usize, Option<&Arc<skwir_core::grouping::Group>>),
+    fresh: &mut Vec<Fresh>,
+    before: impl FnOnce(&skwir_core::grouping::Group) -> usize,
+) -> (Option<usize>, Option<usize>) {
+    let found = rows.group_for(at, group);
+    let in_fresh = match (group, found) {
+        (Some(new), None) if rows.grouped() => Some(
+            fresh
+                .iter()
+                .position(|f| skwir_core::grouping::same(Some(&f.group), Some(new)))
+                .unwrap_or_else(|| {
+                    fresh.push(Fresh {
+                        before: before(new),
+                        group: Arc::clone(new),
+                    });
+                    fresh.len() - 1
+                }),
+        ),
+        _ => None,
+    };
+    (found, in_fresh)
+}
+
 /// What a group's heading says: its label, what it holds and what not
 /// read yet holds.
 pub fn label(span: &Span) -> Arc<str> {
@@ -656,6 +708,32 @@ pub fn fresh_heading(
     );
     heading_saying(words, first, height, left, scale, theme, None)
         .opacity(crate::views::arriving::OPACITY)
+}
+
+/// The row of a group no file is in yet (ADR-135), the `k`th, `fresh`
+/// (`None` once gone: a blank of a row's height), `first` among the rows
+/// drawn (no line above it): its heading, nothing to fold or select, no
+/// key stop; a heading where a screen reader listens (`a11y`).
+pub fn fresh_row(
+    fresh: Option<&Fresh>,
+    (k, first): (usize, bool),
+    height: f32,
+    scale: Scale,
+    theme: &Theme,
+    a11y: bool,
+) -> gpui::Stateful<Div> {
+    let Some(fresh) = fresh else {
+        return div().id(("fresh-gone", k)).h(px(height));
+    };
+    let heading = fresh_heading(fresh, first, height, None, scale, theme).id(("fresh-heading", k));
+    if a11y {
+        heading
+            .role(gpui::Role::Heading)
+            .aria_level(2)
+            .aria_label(fresh_said(fresh))
+    } else {
+        heading
+    }
 }
 
 /// What a screen reader hears of a group no file is in yet.
@@ -820,6 +898,40 @@ pub fn acting(
         )
 }
 
+/// What a heading of a column beside the pane's does (the columns view,
+/// `Acts::Beside`): lit where the pointer is, as `acting` lights one (on
+/// its own `ground`, pinned); a press takes the pane to that column's
+/// folder and selects the group there, as a band let go over its entries
+/// would (`Shell::go_selecting`). The right button opens nothing, as
+/// anywhere in that column: another folder than the pane's.
+pub fn going(
+    el: gpui::Stateful<Div>,
+    span: &Span,
+    beside: &Beside,
+    shell: gpui::WeakEntity<crate::shell::Shell>,
+    theme: &Theme,
+    ground: Option<gpui::Hsla>,
+) -> gpui::Stateful<Div> {
+    let hover = ground.map_or(theme.hover, |ground| ground.blend(theme.hover));
+    let entries = span.start..span.start + span.len;
+    let Beside { pane, at, ids } = beside.clone();
+    el.cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            move |_: &gpui::MouseDownEvent, window, cx| {
+                // Read as pressed: no copy of a group's entries per frame.
+                let group = ids.get(entries.clone()).map(<[_]>::to_vec);
+                shell
+                    .update(cx, |this, cx| {
+                        this.activate_pane(pane, cx);
+                        this.go_selecting(pane, &at, group.unwrap_or_default(), window, cx);
+                    })
+                    .ok();
+            },
+        )
+}
+
 /// A heading as a screen reader hears it, where one listens: a heading
 /// among the options, named by its group and count. It is never an
 /// option: the entries' positions and count are their own.
@@ -929,9 +1041,31 @@ pub struct Pinned {
     /// Whether a screen reader listens: the pinned heading is heard where
     /// its row is not drawn, the one the keys are on said so.
     pub a11y: bool,
-    /// Whose heading it is, for what it does (`acting`).
-    pub pane: skwir_core::workspace::PaneId,
+    /// Whose headings they are, for what they do.
+    pub acts: Acts,
     pub shell: gpui::WeakEntity<crate::shell::Shell>,
+}
+
+/// Whose groups a view of rows heads, and so what their headings do.
+#[derive(Clone)]
+pub enum Acts {
+    /// The pane's own (`acting`): the chevron folds one, a press selects
+    /// it, the right button opens its menu, the keys stop on it.
+    Pane(skwir_core::workspace::PaneId),
+    /// Another folder's, a column beside the pane's in the columns view
+    /// (`going`): a press goes there, its group selected. Nothing folds
+    /// there (folds are the pane's), nor do the keys stop.
+    Beside(Beside),
+}
+
+/// A column beside the pane's (the columns view): the pane, the folder the
+/// column shows, and its order as the column draws it, whose groups its
+/// headings head.
+#[derive(Clone)]
+pub struct Beside {
+    pub pane: skwir_core::workspace::PaneId,
+    pub at: skwir_core::Location,
+    pub ids: Arc<[skwir_core::EntryId]>,
 }
 
 impl UniformListDecoration for Pinned {
@@ -989,11 +1123,36 @@ impl UniformListDecoration for Pinned {
         // Its own row not drawn (scrolled above), it is the heading heard,
         // and the keyboard's menu hangs from it.
         let alone = own_row != Some(top);
+        let span = &self.rows.spans()[n];
+        let pane = match &self.acts {
+            Acts::Pane(pane) => *pane,
+            Acts::Beside(beside) => {
+                let heading = pinned(
+                    span,
+                    height,
+                    None,
+                    self.scale,
+                    &self.theme,
+                    self.ground,
+                    None,
+                )
+                .id(("pinned-heading", n));
+                let heading = going(
+                    heading,
+                    span,
+                    beside,
+                    self.shell.clone(),
+                    &self.theme,
+                    Some(self.ground),
+                );
+                return hang(expose(heading, span, false, self.a11y && alone));
+            }
+        };
         let stopped = self.stopped == Some(n);
         let chevron = chevron(
             n,
             self.rows.folded(n),
-            self.pane,
+            pane,
             self.shell.clone(),
             self.scale,
             &self.theme,
@@ -1018,12 +1177,11 @@ impl UniformListDecoration for Pinned {
         let heading = acting(
             heading,
             n,
-            self.pane,
+            pane,
             self.shell.clone(),
             &self.theme,
             Some(self.ground),
         );
-        let span = &self.rows.spans()[n];
         hang(expose(heading, span, stopped, self.a11y && alone))
     }
 }
@@ -1418,5 +1576,57 @@ mod tests {
         let gone = RowMap::new(Arc::from([of(0, 2, "b")]), 2);
         assert_eq!(gone.group_like(&old, 0), None);
         assert_eq!(gone.drawn_like(&old, 1), Some(0));
+    }
+
+    /// What arrives goes in the group it will be in where it stands (at
+    /// the end of the group before, too); in one no file is in, under a
+    /// heading of its own, shared by all that will be in it; in none where
+    /// nothing is grouped. Groups "b" of 2 and "d" of 2: rows 0 b, 1 e0,
+    /// 2 e1, 3 d, 4 e2, 5 e3.
+    #[test]
+    fn what_arrives_is_placed_in_its_group_or_one_of_its_own() {
+        use skwir_core::grouping::Group;
+        let group = |label: &str| Arc::new(Group::new(0, label));
+        let (b, c, d) = (group("b"), group("c"), group("d"));
+        let of = |start, group: &Arc<Group>| Span {
+            start,
+            len: 2,
+            count: 2,
+            group: Some(Arc::clone(group)),
+        };
+        let rows = RowMap::new(Arc::from([of(0, &b), of(2, &d)]), 4);
+        let mut fresh = Vec::new();
+        let mut asked = 0;
+        let mut place = |at, group: &Arc<Group>, fresh: &mut Vec<Fresh>| {
+            place_in_group(&rows, (at, Some(group)), fresh, |_| {
+                asked += 1;
+                1
+            })
+        };
+        assert_eq!(place(1, &b, &mut fresh), (Some(0), None), "among b's");
+        assert_eq!(place(2, &b, &mut fresh), (Some(0), None), "at b's end");
+        assert_eq!(place(2, &d, &mut fresh), (Some(1), None), "at d's start");
+        assert_eq!(place(2, &c, &mut fresh), (None, Some(0)), "c: its own");
+        assert_eq!(place(2, &c, &mut fresh), (None, Some(0)), "the same c");
+        assert_eq!(asked, 1, "where c stands is asked once");
+        assert_eq!(fresh[0].before, 1);
+        // Drawn between b's entries and d's heading.
+        let placed = [Placed {
+            at: 2,
+            group: None,
+            fresh: Some(0),
+        }];
+        let drawn = RowMap::arriving(rows.spans().into(), 4, &placed, &fresh);
+        assert_eq!(drawn.at(3), Some(Row::Fresh(0)));
+        assert_eq!(drawn.at(4), Some(Row::Arriving(0)));
+        assert_eq!(drawn.at(5), Some(Row::Heading(1)));
+        // Not grouped: in no group, none of its own.
+        let flat = RowMap::flat(4);
+        let mut none = Vec::new();
+        assert_eq!(
+            place_in_group(&flat, (2, Some(&c)), &mut none, |_| 0),
+            (None, None)
+        );
+        assert!(none.is_empty());
     }
 }

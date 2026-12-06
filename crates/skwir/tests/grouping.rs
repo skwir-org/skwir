@@ -359,7 +359,7 @@ fn a_folded_group_leaves_what_the_pane_shows() {
     assert_eq!(selected(&app), 2, "what was selected in it no longer is");
     run(&app, "select_all", &serde_json::json!({}));
     assert_eq!(selected(&app), 2, "Select All leaves it out");
-    // Under a view that draws no heading (the columns, Usage), nothing is
+    // Under a view that draws no heading (Usage, the map), nothing is
     // folded away: there would be no heading to open it again. The fold is
     // kept for when headings are drawn again, its entries then left out.
     let listed = |app: &App| {

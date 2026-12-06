@@ -837,6 +837,15 @@ def run(w):
     check("and Home its first tile, 1 of 4, described by its group",
           hears(w, f"list item {first!r} 1 of 4 selected focused")
           and (w.focused().get_description() or "").startswith(groups[0]))
+    w.keys("ctrl+3")
+    check("the columns, grouped: the same headings in the folder shown's column",
+          until(lambda: headings() == groups) or print("  headings:", headings()))
+    w.keys("Up")
+    check("Up from its first entry: its group's heading, focused",
+          hears(w, f"heading {groups[0]!r} focused"))
+    w.keys("Down")
+    check("Down: the first entry again",
+          hears(w, f"list item {first!r} 1 of 4 selected focused"))
     w.keys("ctrl+1")
     w.cmd("group", {"by": "none"})
     check("not grouped again: no heading", until(lambda: not headings()))

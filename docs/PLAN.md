@@ -1698,6 +1698,25 @@ Xvfb (Alt+P, Alt+S twice, Alt+T, Escape, F6's round, Alt+M with nothing
 to play), a screenshot of the outline and the quiet selection; the UI's
 tests; clippy; the catalogs' check.
 
+## Headings in the columns (ADR-131 amended, 2026-12-06)
+
+Asked by the user: the columns view grouped its files but drew no
+heading. On their three answers: every column heads its folder's groups
+(the folders above and the one under the cursor in their own order),
+the one at its top pinned; the folder shown's headings do what the
+list's do (fold, select, menu, the keys' stops, Left and Right on one),
+so folds take files out under the columns too; a heading beside it
+takes the pane there with its group selected. Built: the list's rows,
+their scrolling and their heading keys as one `PaneRows` the list, the
+tree and the folder shown's column share; what arrives in a column
+beside placed in its group as the pane places its own
+(`groups::place_in_group`). Checked: a window on Xvfb (headings in
+three columns and the next, keys stopping on them, a fold from the keys
+and the footer's "1 folded", pinned headings in two columns, a heading
+beside pressed: 31 selected in its folder, its menu and none beside);
+`a11y-check` with three new steps, `frames-check`; the UI's, core's and
+the grouping tests; clippy.
+
 ## What is left
 
 Gathered on 2026-10-20 from the notes of this plan and of
@@ -1854,6 +1873,12 @@ README says to mark it explicit before removing `skwir-minimal`); a
 so `aur-prepare` publishes it from the tag; the site's download page
 names `skwir-minimal`; the next release's changelog thanks @l7v2uj for
 #35 (the rename and the light first frame).
+
+**Headings in the columns** (ADR-131 amended, 2026-12-06). Not tried in
+a window: what a copy brings into a column beside the pane, under its
+group's heading or one of its own (the placement's unit test alone);
+zooming the columns keeping the row at the top (the list's code, now
+theirs). Not compiled for Windows or macOS (`check-cross` not run).
 
 **The keyboard reaches every part** (ADR-164, 2026-12-06). Not tried in
 a window: the pinned player's keys (F6 to it, Alt+M, its Escape), the

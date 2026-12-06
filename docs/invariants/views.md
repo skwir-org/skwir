@@ -412,7 +412,8 @@ around the views is in [shell.md](shell.md).
   - Right goes into it and never opens a file (Enter does); arriving from
     it (Right, Open, a double click), the first entry is selected once
     listed, unless something was meanwhile (`ColumnsView::land`). Left is
-    `up`, the folder left selected.
+    `up`, the folder left selected. On a heading the keys stop on, Left
+    folds it and Right opens it, as in the list (ADR-131, 1).
   - A click on a folder selects it, and its column follows. A press in
     that column goes into it, the row pressed selected there (`navigate`
     with `select`). A press in a column above goes where a folder or a
@@ -748,7 +749,17 @@ around the views is in [shell.md](shell.md).
   the keyboard's menu hangs from it while the keys are on it. The tree
   groups its top level: a folder opened
   in place keeps its entries under it, in its group, whose heading
-  counts its own (`Span::count`). Columns, Usage and the map draw no
+  counts its own (`Span::count`). The columns view (ADR-131, amended
+  2026-12-06) draws them in every column: the folder shown's is the
+  pane's rows as the list draws, scrolls and keys them
+  (`views::list::PaneRows`, which the list and the tree are too, so none
+  lacks what another has), drawn compact; each column beside it heads
+  its own folder's groups, in its own order (`Listing::spans_shown` for
+  `Pane::kept_sorting`), the one at its top pinned
+  (`groups::Acts::Beside`), with no chevron and no key stop: a press
+  there takes the pane to that folder with the group selected, as a band
+  let go over its files does (`groups::going`, `Shell::go_selecting`),
+  and the right button opens nothing. Usage and the map draw no
   headings; the board, grouped, makes each group a column (above).
 - **What arrives is a row, never an entry** (ADR-135): what plans bring
   into the pane's folder and has not landed (`ListState::arriving`,
@@ -779,10 +790,11 @@ around the views is in [shell.md](shell.md).
   in a folder opened in place is placed among that folder's entries, a
   level deeper, in its group (`ListState::arriving_depth`). The board
   keeps a `RowMap` for each column, its cards and what arrives among them
-  (in the folder's column, or its group's); the columns view one for the
-  folder shown's column, from the pane's placements without headings,
-  and one for each column beside it, placed in its folder's own order
-  (`side_arriving`). An entry already listed under its name
+  (in the folder's column, or its group's); the columns view the pane's
+  own for the folder shown's column, and one for each column beside it,
+  placed in its folder's own order and groups (`side_arriving`), in the
+  group it will be in or under a heading of its own, as the pane places
+  its own (`groups::place_in_group`). An entry already listed under its name
   (`ListState::arriving_on`) is drawn as itself with the tint and the
   pill; one another program writes (`Look::writing`, `keys::WRITING`) with
   a "writing" pill, in every view (a board's cards, the columns beside the
@@ -830,8 +842,8 @@ around the views is in [shell.md](shell.md).
   (`RowMap`, the grid's lines) holds a heading with no entries. Folds
   take files out only under a view that draws the headings, the way
   back to them (`PaneView::draws_headings`: the list, the tree, the
-  grid; told by the shell's sync, `App::set_folds_drawn`): under the
-  columns, the board, Usage or the map every file stays shown, the folds
+  grid, the columns; told by the shell's sync, `App::set_folds_drawn`):
+  under the board, Usage or the map every file stays shown, the folds
   kept for when headings are drawn again. The footer counts what folded
   groups hold among the items, as their headings count them, and says
   how many are folded ("40 folded", `ListState::listed`,
