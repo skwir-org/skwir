@@ -35,7 +35,7 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 ## Current status (2026-12-05)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.9.1, made ready 2026-12-05 after three review rounds (its
+  version 0.9.1, made ready 2026-12-06 after three review rounds (its
   publishing by the user; STATUS-LOG, 2026-12-05: the user's calls built,
   and the review before 0.9.1); 0.9.0 released 2026-12-04 on GitHub, the AUR, Homebrew's tap
   and the repositories, after three review rounds, its bench left out of

@@ -1,6 +1,6 @@
 # Changes
 
-## 0.9.1 (2026-12-05)
+## 0.9.1 (2026-12-06)
 
 Skwir 0.9.1 makes the index of contents answer at once after a pause,
 reads large text files to their end, and fixes five issues you reported.
@@ -31,11 +31,10 @@ reads large text files to their end, and fixes five issues you reported.
 - **The preview's header can be hidden**, in the panel, in peek and in
   the file viewer: thanks to @TataruDev for it (#33).
 - **Back and Forward in the file viewer** (`skw`), to go back after
-  following a document's link: thanks to @vbmithr for it (#31).
-- **Programs opened from Skwir get your session's graphics drivers**, not
-  Skwir's own driver filter.
-- **The terminal panel says when its shell is missing**, and starts your
-  login shell where `$SHELL` is unset.
+  following a document's link, to another folder too: thanks to
+  @vbmithr for it (#31).
+- **See where a link leads** in a document's preview, as a browser says.
+- **Switching files no longer flickers** in the preview.
 
 **Changed from 0.9.0**: the index of contents is built again once after
 the update, in the background (its format changed); indexing walks each
@@ -156,8 +155,20 @@ happens](docs/HELP-WANTED.md).
   @TataruDev for it.
 - **Back and Forward in the file viewer** (#31, ADR-151): Alt+Left and
   Alt+Right, the keyboard's and the mouse's own keys, and arrows in its
-  top row, as the main window's, disabled until it has gone somewhere.
-  Thanks to @vbmithr for it.
+  top row, as the main window's, disabled until it has gone somewhere; a
+  document's link to a file in another folder is followed there too, and
+  a request for a tab shows in the viewer itself. Thanks to @vbmithr for
+  it.
+- **Where a link leads**: in Markdown, HTML reading mode, EPUB, email
+  and PDF previews, a label in the bottom corner says where the link
+  under the pointer goes (moving to the other corner when the pointer is
+  there): a file by its path from the document's folder, or with `~`,
+  its section after `#`; a web address cut in its middle; "Page 2" for a
+  PDF's own link.
+- **The preview keeps the file you left until the next is ready** (up to
+  150 ms, as the folder view does): no frame with the next file's name
+  over an empty toolbar, in the panel, in peek and in the file viewer,
+  quick steps by key included; a film or track left is paused at once.
 - **Translations**: the release's new messages drafted in French,
   Italian, Simplified Chinese and Portuguese.
 - **Dependencies**: compatible updates, Wasmtime 48.0.11 among them.
