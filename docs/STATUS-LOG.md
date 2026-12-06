@@ -28787,3 +28787,33 @@ previews kept sixty seconds (not built, PLAN.md says why).
 - **Not run:** `check-cross`, `release-check`, `a11y-check`, `idle-pss`,
   the binary's own tests (`-p skwir`), a real compositor. Not checked in
   a window: peek, a viewer, the whole screen, a tab switch.
+
+## 2026-12-06: skwir-minimal renamed skwir-base (issue #35)
+
+- **Asked** in issue #35, agreed by the user: the package holding the
+  program and the archive helper, which every other depends on, is
+  `skwir-base` (faaa314b), in every format and AUR base; Nix's `minimal`
+  is `base`, `minimal` its alias. The table names it merged (`0.9.2 deb
+  rpm arch bin`): `bin`, new, says skwir-bin had a twin of it, so
+  skwir-bin makes `skwir-minimal-bin` again; Fedora's holder of a merged
+  package now provides it (skwir-documents its three too);
+  test_packages.py checks each holder against its own merged packages.
+  About reads skwir-base, then skwir-minimal, then skwir. Made by an
+  agent in a worktree of its own, taken onto main as one commit.
+- **Checked:** `just release-tools-check` (181 tests, 7 min 16 s, most of
+  it makepkg), `just notices-check` (14 notices, current); `nix eval` of
+  `base` and `minimal`, one derivation. `just package-try` at a throwaway
+  0.9.2 (a1de7f40, never merged; Fedora's unsigned): Debian 13 1530 s,
+  Ubuntu 24.04 1961 s, Fedora 44 2449 s, Arch 3857 s, every tier and the
+  update from 0.9.1 removing nothing, skwir-minimal updated to the empty
+  one (obsoleted on Fedora). By hand, from 0.9.1's skwir-minimal alone:
+  apt marks skwir-base installed by hand and the empty one automatic
+  (Move-Autobit-Sections, oldlibs); dnf keeps the user's reason and
+  `skw`, and `dnf install skwir-minimal` installs skwir-base; one `pacman
+  -U` of both asks nothing, skwir-base alone asks to remove skwir-minimal
+  (no, by default), and marked a dependency it would go with `pacman -Rs
+  skwir-minimal`, which the README's `pacman -D --asexplicit` prevents.
+  On main after the cherry-pick: About's test, test_packages and
+  test_nix.
+- **Not tried:** skwir-bin's and skwir-git's updates, paru's or yay's
+  reasons, signed rpms, package-nix-check, release-check.

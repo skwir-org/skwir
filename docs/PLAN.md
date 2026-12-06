@@ -1826,6 +1826,18 @@ lost while drawing in software, nor a viewer dragged by its title bar
 under a real window manager; idle memory and the first frame when drawn
 in software not measured.
 
+**`skwir-minimal` renamed `skwir-base`** (2026-12-06, issue #35, ADR-041
+amended; faaa314b): its old name made again empty so that updates move
+over, Nix's `minimal` an alias of `base`. Left: the empty `skwir-minimal`
+(Debian, Ubuntu, the AUR's three bases) dropped in a later release once
+0.9.1's users have updated; `skwir-bin`'s and `skwir-git`'s updates to
+`skwir-base` untried, nor the reason paru and yay give `skwir-base` (the
+README says to mark it explicit before removing `skwir-minimal`); a
+`skwir-git` built from main before the v0.9.2 tag conflicts with itself,
+so `aur-prepare` publishes it from the tag; the site's download page
+names `skwir-minimal`; the next release's changelog thanks @l7v2uj for
+#35 (the rename and the light first frame).
+
 **A window changes in one frame** (ADR-163, 2026-12-06). Not built:
 the last four previews kept sixty seconds for Back and Forward (5, the
 user's choice): a text or code preview is read where it is shown (its
