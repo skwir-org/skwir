@@ -24,19 +24,23 @@ pub fn licences() -> Option<PathBuf> {
 /// (`tools/package`): Windows' beside the program, a Mac's bundle in its
 /// resources, Fedora's and Arch's under `share/licenses`, Debian's and
 /// Ubuntu's with the package's documentation; the Linux packages' in
-/// `skwir-minimal`'s, which holds the program (`tools/package/packages`,
+/// `skwir-base`'s, which holds the program (`tools/package/packages`,
 /// ADR-041 amended), Nix's, the `AppImage`'s and the tarball's in
-/// `skwir`'s, one package. `skwir-minimal`'s first: a system that had
-/// `skwir` before it still has the folder of the tier named so, which
-/// holds only its copyright.
+/// `skwir`'s, one package. `skwir-base`'s first, then `skwir-minimal`'s,
+/// its name up to 0.9.1 (a build whose packages still say it, as the
+/// AUR's `skwir-git` of before builds main), then `skwir`'s: a system
+/// that had either before keeps a folder of that name, holding the empty
+/// package's copyright or licence alone.
 pub(crate) fn licences_beside(bin: &Path) -> Option<PathBuf> {
     let prefix = bin.parent();
-    let packaged = ["skwir-minimal", "skwir"].into_iter().flat_map(|package| {
-        [
-            prefix.map(|p| p.join("share").join("licenses").join(package)),
-            prefix.map(|p| p.join("share").join("doc").join(package)),
-        ]
-    });
+    let packaged = ["skwir-base", "skwir-minimal", "skwir"]
+        .into_iter()
+        .flat_map(|package| {
+            [
+                prefix.map(|p| p.join("share").join("licenses").join(package)),
+                prefix.map(|p| p.join("share").join("doc").join(package)),
+            ]
+        });
     let folders = [
         Some(bin.join("licenses")),
         prefix.map(|p| p.join("Resources").join("licenses")),
@@ -81,7 +85,15 @@ mod tests {
         assert_eq!(
             licences_beside(&bin),
             Some(minimal),
-            "the program's package's before the tier's"
+            "the program's package's old name before the tier's"
+        );
+        let base = tmp.path().join("share/doc/skwir-base");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("THIRD-PARTY-NOTICES"), "notices").unwrap();
+        assert_eq!(
+            licences_beside(&bin),
+            Some(base.join("THIRD-PARTY-NOTICES")),
+            "the program's package's first, though its old name's is left"
         );
         let mac = tmp.path().join("Contents");
         let resources = mac.join("Resources/licenses");

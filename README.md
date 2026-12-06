@@ -74,11 +74,11 @@ three:
 | Package         | Installs                                                                   |
 | --------------- | -------------------------------------------------------------------------- |
 | `skwir`         | Every feature that shows with nothing added: the packages below but the last three |
-| `skwir-minimal` | The program alone: places, views, copies, the Trash, searches, thumbnails, archives |
+| `skwir-base`    | The program alone: places, views, copies, the Trash, searches, thumbnails, archives |
 | `skwir-full`    | `skwir`, the last three below, and GStreamer's bad and ugly plugin sets     |
 
 Each of the others adds a group of features, and any of them can be installed
-beside `skwir-minimal` alone:
+beside `skwir-base` alone:
 
 | Package             | Adds                                                  |
 | ------------------- | ----------------------------------------------------- |
@@ -95,7 +95,8 @@ beside `skwir-minimal` alone:
 | `skwir-mupdf`       | PDFs and books laid out in pages through MuPDF (AGPL) |
 
 Where a feature's package is missing, Skwir says which package brings it, and
-Settings › Plugins says what each group lacks.
+Settings › Plugins says what each group lacks. `skwir-base` was called
+`skwir-minimal` up to 0.9.1: an update puts it in that one's place by itself.
 
 Some previews use programs you may already have, such as LibreOffice or
 ffmpeg: [Previews](docs/previews.md) says which. Remote folders use sshfs and
@@ -112,7 +113,7 @@ zip. They are made on Linux and have never run on Windows or a Mac:
 
 Skwir's own apt repository keeps it updated with the rest of the system: the
 [download page](https://skwir.org/download#repository) gives the command that
-adds it, then `sudo apt install skwir` (or `skwir-minimal`, `skwir-full`). Or
+adds it, then `sudo apt install skwir` (or `skwir-base`, `skwir-full`). Or
 download the `.deb` files for your system from the release: Debian's end in
 `-1_amd64.deb`, Ubuntu's in `-1ubuntu24.04_amd64.deb`. A package needs the
 others it names, which apt finds only in a repository, so install them
@@ -120,14 +121,16 @@ together, in the folder holding them:
 
 ```sh
 sudo apt install ./skwir*_0.9.1-1_amd64.deb             # all of them; Ubuntu: ./skwir*_0.9.1-1ubuntu24.04_amd64.deb
-sudo apt install ./skwir-minimal_0.9.1-1_amd64.deb      # the program alone
+sudo apt install ./skwir-base_0.9.1-1_amd64.deb         # the program alone
 ```
 
-`skwir-djvulibre`, `skwir-mermaid` and `skwir-math` hold nothing: a system
-that had them (0.7.2 and before) is updated to these, which bring
-`skwir-documents` in their place, and they can be removed afterwards. The
-first line above installs them too, on a system that never had them: remove
-them afterwards (`sudo apt remove skwir-djvulibre skwir-mermaid skwir-math`).
+`skwir-djvulibre`, `skwir-mermaid`, `skwir-math` and `skwir-minimal` hold
+nothing: a system that had them (`skwir-minimal` up to 0.9.1, the others up
+to 0.7.2) is updated to these, which bring `skwir-documents` and
+`skwir-base` in their place, and they can be removed afterwards. The first
+line above installs them too, on a system that never had them: remove them
+afterwards (`sudo apt remove skwir-djvulibre skwir-mermaid skwir-math
+skwir-minimal`).
 Update with `sudo apt upgrade`: `apt-get upgrade` installs no new package,
 and so keeps skwir back.
 
@@ -140,7 +143,7 @@ release and, in the folder holding them, install them together:
 
 ```sh
 sudo dnf install ./skwir*-0.9.1-1.x86_64.rpm            # all of them
-sudo dnf install ./skwir-minimal-0.9.1-1.x86_64.rpm     # the program alone
+sudo dnf install ./skwir-base-0.9.1-1.x86_64.rpm        # the program alone
 ```
 
 Fedora's libheif reads AVIF but not HEIC: for HEIC pictures, install RPM
@@ -153,22 +156,28 @@ From the AUR, with an AUR helper or by hand:
 ```sh
 paru -S skwir                                          # or: yay -S skwir
 git clone https://aur.archlinux.org/skwir.git && cd skwir && makepkg -s
-sudo pacman -U skwir-minimal-*.pkg.tar.zst             # and the others you want
+sudo pacman -U skwir-base-*.pkg.tar.zst                # and the others you want
 ```
 
-The AUR's `skwir` builds every package of the tables above; `skwir-minimal` and
+The AUR's `skwir` builds every package of the tables above; `skwir-base` and
 `skwir-full` are the other sizes. Two other bases make the same packages:
 `skwir-bin` installs the ones each release builds for Arch, nothing compiled
-(`skwir-bin`, `skwir-minimal-bin`, `skwir-full-bin`…), and `skwir-git` builds
-the latest commit (`skwir-git`, `skwir-minimal-git`…). `skwir-mermaid` and
+(`skwir-bin`, `skwir-base-bin`, `skwir-full-bin`…), and `skwir-git` builds
+the latest commit (`skwir-git`, `skwir-base-git`…). `skwir-mermaid` and
 `skwir-math` (and their `-git` twins) hold nothing: an AUR helper updates a
 system that had them (0.7.2 and before) to these, which bring
-`skwir-documents` in their place, and they can be removed afterwards. On
-that update from 0.7.2, yay installs the new packages a few at a time: it
-shows pacman's file conflicts on the way, and may ask whether to remove the
-old package (`skwir-bin` asks so), and it ends updated whatever the answer.
-paru, or one `sudo pacman -U` of them all, installs them at once and asks
-nothing.
+`skwir-documents` in their place, and they can be removed afterwards. So
+does `skwir-minimal` (and its `-bin` and `-git` twins) on a system that had
+it (0.9.1 and before), bringing `skwir-base`, its new name. Mark that one as
+yours before removing `skwir-minimal` (`sudo pacman -D --asexplicit
+skwir-base`, or `skwir-base-bin`, `skwir-base-git`): the helper may have
+installed it as a dependency, which a sweep of orphans, or `pacman -Rs
+skwir-minimal`, would remove with the program. On such an update, yay
+installs the new packages a few at a time: it shows pacman's file conflicts
+on the way, and may ask whether to remove an old package (`skwir-minimal`,
+or from 0.7.2 `skwir-bin`): answer no, the default, and its next step
+updates it. paru, or one `sudo pacman -U` of them all, installs them at once
+and asks nothing.
 
 ### Any other distribution: AppImage or tarball
 
@@ -217,8 +226,9 @@ nix run github:skwir-org/skwir
 
 The flake's package comes in the three sizes the Linux packages have
 ([ADR-124](docs/adr/124-the-nix-package-in-nixpkgs-manner.md)): `default`, every
-feature that shows with nothing added; `minimal`, the program and its archives
-alone; and `full`, with the other PDF engines, WebAssembly plugins and
+feature that shows with nothing added; `base`, the program and its archives
+alone (`minimal`, its name up to 0.9.1, still names it); and `full`, with the
+other PDF engines, WebAssembly plugins and
 GStreamer's bad and ugly plugin sets. Each package of the tables above has a
 flag, and each reader one of its own; any other mix is an `override`. Following your nixpkgs shares the libraries
 your system already has:
@@ -231,7 +241,7 @@ inputs.skwir = {
 
 # One of these:
 environment.systemPackages = [ inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.default ];
-environment.systemPackages = [ inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.minimal ];
+environment.systemPackages = [ inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.base ];
 environment.systemPackages = [
   (inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
     withArchive = true;     # open and extract archives (libarchive)
@@ -269,7 +279,7 @@ both work
 imports = [ inputs.skwir.homeManagerModules.default ];
 programs.skwir = {
   enable = true;
-  # package = inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.minimal;
+  # package = inputs.skwir.packages.${pkgs.stdenv.hostPlatform.system}.base;
   settings = {
     core.startup = "last";
     plugins.control.enabled = true;

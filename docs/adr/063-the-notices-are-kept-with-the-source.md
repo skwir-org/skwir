@@ -78,10 +78,11 @@ Amended 2026-11-29 (ADR-041): a file for each package of
   split by group, the same in Debian's, Fedora's and Arch's, as
   `tools/package/packages` lists them. Point 2 changes: each package of
   that table that holds programs has its notices
-  (`tools/package/notices/skwir-minimal`, `skwir-documents`…), Arch's
-  among them, so `arch/skwir` and `tools/package/optional` are gone. The
-  AppImage and the tarball carry every file; Nix's package the files of
-  each package it builds a helper of.
+  (`tools/package/notices/skwir-base`, `skwir-minimal` up to 0.9.1,
+  `skwir-documents`…), Arch's among them, so `arch/skwir` and
+  `tools/package/optional` are gone. The AppImage and the tarball carry
+  every file; Nix's package the files of each package it builds a helper
+  of.
 - 2026-12-02: **what a crate carries of others' code is in its notices,
   and its own text is named where it carries several of one licence.**
   cargo-about copies a crate's own licence alone, one text a licence,

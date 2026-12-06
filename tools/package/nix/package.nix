@@ -6,9 +6,10 @@
 # each kind of file among them (PDFium for PDFs, DjVuLibre for DjVu);
 # Poppler and MuPDF, only when chosen in the settings, and the helper that
 # runs plugins from outside as WebAssembly, off. The flake makes three of
-# it, the tiers the Linux packages have: `default`; `minimal`, the program
-# and its archives alone; and `full`, every flag on and GStreamer's bad and
-# ugly plugin sets; `.override { withMedia = false; }` makes any other.
+# it, the tiers the Linux packages have: `default`; `base`, the program
+# and its archives alone (`minimal` its name up to 0.9.1, kept); and
+# `full`, every flag on and GStreamer's bad and ugly plugin sets;
+# `.override { withMedia = false; }` makes any other.
 #
 # Three arguments are the flake's own: `src` (its git tree), `version` (the
 # workspace's) and `cargoLock` (its Cargo.lock, with the git sources Zed
@@ -64,7 +65,7 @@
 
   # A flag a package (tools/package/packages, ADR-124 amended): what the
   # Linux package of that name holds, built.
-  # Archives opened and extracted (libarchive): skwir-minimal's.
+  # Archives opened and extracted (libarchive): skwir-base's.
   withArchive ? true,
   # Documents and reading: djvu-rs's DjVu reader, and the engines' flags'
   # default.
@@ -125,7 +126,7 @@ let
       libraries = [
         libarchive
       ];
-      package = "skwir-minimal";
+      package = "skwir-base";
     };
     withPdfium = {
       on = withPdfium;
@@ -336,12 +337,12 @@ rustPlatform.buildRustPackage {
     cp -R fonts/licenses/fonts $out/share/licenses/skwir/
 
     # The notices of what this build's programs link (ADR-063): those of
-    # skwir-minimal, which holds the program, then of each Linux package
+    # skwir-base, which holds the program, then of each Linux package
     # holding a helper this build carries (naming, where it carries some of
     # a package's helpers, what the others link too).
     cat ${
       lib.concatMapStringsSep " " (package: "tools/package/notices/${package}/THIRD-PARTY-NOTICES") (
-        lib.unique ([ "skwir-minimal" ] ++ map (feature: feature.package) enabled)
+        lib.unique ([ "skwir-base" ] ++ map (feature: feature.package) enabled)
       )
     } > $out/share/licenses/skwir/THIRD-PARTY-NOTICES
   ''

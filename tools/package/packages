@@ -16,8 +16,8 @@
 # tools/package/programs is here, once.
 #
 # program                   package              Nix's flag
-skwir                       skwir-minimal        -
-skwir-archive-worker        skwir-minimal        withArchive
+skwir                       skwir-base           -
+skwir-archive-worker        skwir-base           withArchive
 skwir-pdf-worker            skwir-documents      withPdfium
 skwir-djvu-worker           skwir-documents      withDocuments
 skwir-djvulibre-worker      skwir-documents      withDjvulibre
@@ -34,7 +34,7 @@ skwir-module-worker         skwir-wasm           withWasm
 skwir-poppler-worker        skwir-poppler        withPoppler
 skwir-mupdf-worker          skwir-mupdf          withMupdf
 #
-# What a package needs of skwir's others beside skwir-minimal, which every
+# What a package needs of skwir's others beside skwir-base, which every
 # one needs: the print helper serves Documents (printing) and Tools
 # (Smaller copies). Each asks them, and a tier its packages, at its own
 # version (`packages.py pin`, ADR-041 amended 2026-12-01).
@@ -42,21 +42,28 @@ needs skwir-documents       skwir-print
 needs skwir-tools           skwir-print
 #
 # The tiers, each a package holding nothing that depends on the packages
-# it names: skwir-minimal alone; `skwir`, every feature that shows with
+# it names: skwir-base alone; `skwir`, every feature that shows with
 # nothing added; `skwir-full`, `skwir` with the other PDF engines, the
 # helper only plugins from outside use, and (named by each distribution's
 # own) GStreamer's bad and ugly plugin sets.
-tier skwir                  skwir-minimal skwir-documents skwir-media skwir-maps-models skwir-remote skwir-tools skwir-print skwir-heif skwir-tree-sitter
+tier skwir                  skwir-base skwir-documents skwir-media skwir-maps-models skwir-remote skwir-tools skwir-print skwir-heif skwir-tree-sitter
 tier skwir-full             skwir skwir-wasm skwir-poppler skwir-mupdf
 #
-# The packages merged into another since a release: the name, the package
-# that holds its files now, the first version without them, and the
-# formats that had it. Debian's and Arch's make it again, empty, depending
-# on the other, and the other breaks or conflicts with it before that
-# version: an update that removes nothing (apt's `upgrade`, an AUR
-# helper's `pacman -U`) then updates it and brings the other, which takes
-# its files in the same transaction; it can be removed afterwards.
-# Fedora's other package obsoletes it, which dnf's `upgrade` applies.
+# The packages merged into another, or renamed, since a release: the
+# name, the package that holds its files now, the first version without
+# them, and the formats that had it: `deb`, `rpm`, `arch` (the AUR's
+# `skwir` and `skwir-git`, the latter's with its suffix) and `bin` where
+# the AUR's `skwir-bin` had a `-bin` twin of it too (one package up to
+# 0.7.2). Debian's and Arch's make it again, empty, depending on the
+# other, and the other breaks or conflicts with it before that version:
+# an update that removes nothing (apt's `upgrade`, an AUR helper's
+# `pacman -U`) then updates it and brings the other, which takes its
+# files in the same transaction; it can be removed afterwards. Fedora's
+# other package obsoletes it, which dnf's `upgrade` applies, and provides
+# it, so that its name still installs the other. skwir-minimal, the
+# program and the archive helper up to 0.9.1, is skwir-base since: the
+# package every other builds on, named for that (issue #35).
 merged skwir-djvulibre      skwir-documents      0.7.3   deb rpm
 merged skwir-mermaid        skwir-documents      0.7.3   deb rpm arch
 merged skwir-math           skwir-documents      0.7.3   deb rpm arch
+merged skwir-minimal        skwir-base           0.9.2   deb rpm arch bin

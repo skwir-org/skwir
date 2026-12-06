@@ -6,7 +6,8 @@ aarch64-darwin evaluated only. Amends ADR-040 (a row for Nix), ADR-041
 (nixpkgs has PDFium), ADR-042 (the licences follow the flags), ADR-064
 (the git pins in a nixpkgs copy) and ADR-118 (the font archives named in
 the package). Amended 2026-11-28 (ADR-041, ADR-153): the variants are the
-tiers, a flag per package, `minimal` the core.
+tiers, a flag per package, `minimal` the core. Amended 2026-12-06
+(ADR-041, issue #35): `minimal` is `base`, `minimal` kept as its alias.
 
 ## Context
 
@@ -150,3 +151,11 @@ phones' helper on Linux alone. A build is told it is Nix's
 builds it ("turn on withMermaid in Skwir's Nix package"), and a format
 GStreamer lacks names `full` and `gstPlugins`. Its notices are those of
 each Linux package it builds a helper of.
+
+### 2026-12-06: `minimal` is `base` (ADR-041, issue #35)
+
+As the Linux packages' `skwir-minimal` is `skwir-base`, the package every
+other builds on, the variant of the program and its archives alone is
+`packages.base`. `packages.minimal` stays, the same derivation
+(`self.packages.${system}.base`), so that a configuration naming it
+still builds; `tools/release/test_nix.py` holds both.

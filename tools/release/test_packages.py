@@ -83,10 +83,10 @@ class Table(unittest.TestCase):
                 self.assertLessEqual(set(packages.needs(name)), set(packages.names()))
 
     def test_the_tiers_grow(self):
-        minimal = set(packages.holds("skwir-minimal"))
+        base = set(packages.holds(packages.CORE))
         default = set(packages.holds("skwir"))
         full = set(packages.holds("skwir-full"))
-        self.assertLess(minimal, default)
+        self.assertLess(base, default)
         self.assertLess(default, full)
         self.assertEqual(full, set(packages.programs()), "the full tier holds every program")
 
@@ -177,12 +177,15 @@ class Formats(unittest.TestCase):
         return [word.strip("'\"") for word in match[1].split()] if match else []
 
     def test_a_merged_package_is_updated_away(self):
-        # A package merged into another (the table's `merged`): the other
-        # breaks and replaces (Debian), obsoletes (Fedora) or conflicts with
-        # and replaces (Arch) its versions before the merge, in each format
-        # that had it; Debian's and Arch's make it again, empty, its section
-        # Debian's for what is left from an update.
+        # A package merged into another, or renamed (the table's `merged`):
+        # the other breaks and replaces (Debian), obsoletes and provides
+        # (Fedora) or conflicts with and replaces (Arch) its versions before
+        # the merge, in each format that had it; Debian's and Arch's make it
+        # again, empty, in the section Debian's has for what is left from
+        # an update (oldlibs, from which apt moves the mark of installed by
+        # hand to what it brings, so removing it leaves skwir).
         deb, rpm = metadata("deb"), metadata("generate-rpm")
+        version = workspace_version()
         self.assertTrue(packages.merged())
         for name, (into, since, formats) in packages.merged().items():
             with self.subTest(package=name):
@@ -193,6 +196,9 @@ class Formats(unittest.TestCase):
                     self.assertEqual(deb[name]["assets"], [])
                 if "rpm" in formats:
                     self.assertEqual(rpm[into].get("obsoletes", {}).get(name), f"< {since}")
+                    # Its name still installs the other, at this version.
+                    release = rpm[into].get("release", rpm["skwir"].get("release", "1"))
+                    self.assertEqual(rpm[into].get("provides", {}).get(name), f"= {version}-{release}")
                 self.assertNotIn(name, rpm, "Fedora's obsoletes it, which dnf's upgrade applies")
                 if "arch" in formats:
                     self.assertIn(f"{name}<{since}", self.arch_array(into, "conflicts"))
@@ -202,15 +208,20 @@ class Formats(unittest.TestCase):
                     self.assertNotIn("install ", body, "holds nothing but its licence")
                 else:
                     self.assertNotIn(name, packages.made("arch"))
-        # What a merged package's other names: none but those the table has.
+        # What a merged package's other names: none but those the table
+        # merges into it.
         for into in {into for into, _, _ in packages.merged().values()}:
             with self.subTest(package=into):
+                def merged(format, into=into):
+                    return {name for name, (other, _, _) in packages.merged(format).items() if other == into}
                 named = {item.split()[0] for field in ("breaks", "replaces")
                          for item in relation_items(deb[into].get(field, ""))} - {"skwir"}
-                self.assertEqual(named, set(packages.merged("deb")))
-                self.assertEqual(set(rpm[into].get("obsoletes", {})), set(packages.merged("rpm")))
+                self.assertEqual(named, merged("deb"))
+                self.assertEqual(set(rpm[into].get("obsoletes", {})), merged("rpm"))
+                self.assertEqual(set(rpm[into].get("provides", {})), merged("rpm"))
                 self.assertEqual({c.split("<")[0] for c in self.arch_array(into, "conflicts")},
-                                 set(packages.merged("arch")))
+                                 merged("arch"))
+                self.assertEqual(set(self.arch_array(into, "replaces")), merged("arch"))
 
     def test_the_packages_that_took_skwir_s_files_update_it(self):
         # Those holding a file skwir's own held before the split break that
@@ -226,7 +237,7 @@ class Formats(unittest.TestCase):
         conflicting = {name: config["conflicts"]["skwir"]
                        for name, config in metadata("generate-rpm").items()
                        if "skwir" in config.get("conflicts", {})}
-        self.assertIn("skwir-minimal", broken, "the program moved")
+        self.assertIn(packages.CORE, broken, "the program moved")
         self.assertEqual(conflicting, {name: f"< {version}" for name, version in broken.items()})
         for name, version in broken.items():
             with self.subTest(name):

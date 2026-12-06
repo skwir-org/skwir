@@ -1,4 +1,4 @@
-Third-party software in skwir-minimal
+Third-party software in skwir-base
 
 The programs of this package (skwir, skwir-archive-worker) are built
 from skwir's own code, under the package's licence, and the crates

@@ -254,10 +254,13 @@
       # skwir and its helpers as nixpkgs would build them (ADR-124,
       # tools/package/nix/package.nix), in the tiers the Linux packages
       # have (ADR-041 amended): the default, every feature that shows with
-      # nothing added; `minimal`, the program and its archives alone;
+      # nothing added; `base`, the program and its archives alone;
       # `full`, every flag on and GStreamer's every plugin set.
       packages.default = skwir;
-      packages.minimal = skwirWith false { withArchive = true; };
+      packages.base = skwirWith false { withArchive = true; };
+      # `base` by its name up to 0.9.1, as the Linux package skwir-base was
+      # skwir-minimal (issue #35): a configuration naming it still builds.
+      packages.minimal = self.packages.${system}.base;
       packages.full = skwirWith true {
         gstPlugins = ps: with ps; [ gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav ];
       };

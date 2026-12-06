@@ -243,8 +243,9 @@ Rejected:
   3's switch and its line, the question and its answers, what a group
   lacks.
 - How much is installed is the packages' (ADR-041's amendment of
-  2026-11-28: `skwir-minimal`, `skwir`, `skwir-full`, and a package by
-  group); how much of the window is the user's, here.
+  2026-11-28: `skwir-minimal`, `skwir-base` since 2026-12-06, `skwir`,
+  `skwir-full`, and a package by group); how much of the window is the
+  user's, here.
 
 ## Amendments
 

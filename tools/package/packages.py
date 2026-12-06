@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """tools/package/packages read: what each of skwir's Linux packages holds
-and needs, the tiers, and the packages merged into another (ADR-041,
-amended 2026-11-28).
+and needs, the tiers, and the packages merged into another or renamed
+(ADR-041, amended 2026-11-28 and 2026-12-06).
 
     tools/package/packages.py names               # every package, the core first, the tiers last
     tools/package/packages.py made <format>       # what deb, rpm or arch makes: those, and the merged it makes again
     tools/package/packages.py merged <format>     # the packages merged into another that the format had
+                                                  # (`bin`: those the AUR's skwir-bin had a twin of)
     tools/package/packages.py closure <package>   # the packages installing it installs, itself first
     tools/package/packages.py holds <package>     # the programs a package, or a tier, installs
     tools/package/packages.py pin                 # write the workspace's version into the relations of
@@ -25,8 +26,12 @@ import tomllib
 TABLE = pathlib.Path(__file__).resolve().with_name("packages")
 ROOT = TABLE.parents[2]
 METADATA = ROOT / "crates/skwir/Cargo.toml"
-CORE = "skwir-minimal"
+CORE = "skwir-base"
 FORMATS = ("deb", "rpm", "arch")
+# What a merged package's line may say had it, beside the formats: the
+# AUR's skwir-bin, whose packages are `-bin` twins of the release's Arch
+# packages, unpacked (one package up to 0.7.2, so not every one had one).
+HAD = (*FORMATS, "bin")
 # The formats that make a merged package again, empty: Fedora's obsoletes
 # it instead, which dnf's `upgrade` applies.
 REMADE = ("deb", "arch")
@@ -44,8 +49,8 @@ def _read():
         elif words[0] == "tier" and len(words) > 2:
             tiers[words[1]] = words[2:]
         elif words[0] == "merged" and len(words) > 4:
-            if not set(words[4:]) <= set(FORMATS):
-                sys.exit(f"{TABLE}:{number}: formats are {', '.join(FORMATS)}")
+            if not set(words[4:]) <= set(HAD):
+                sys.exit(f"{TABLE}:{number}: formats are {', '.join(HAD)}")
             merged[words[1]] = (words[2], words[3], words[4:])
         elif len(words) == 3:
             if words[0] in programs:
@@ -97,9 +102,10 @@ def names():
 
 
 def merged(format=None):
-    """Each package merged into another since a release, of those `format`
-    had (all where `None`): (the package holding its files now, the first
-    version without them, the formats that had it)."""
+    """Each package merged into another, or renamed, since a release, of
+    those `format` had (`bin`: skwir-bin; all where `None`): (the package
+    holding its files now, the first version without them, the formats
+    that had it)."""
     return {name: (into, since, formats) for name, (into, since, formats) in _read()[3].items()
             if format is None or format in formats}
 
@@ -149,7 +155,7 @@ def main():
             print("\n".join(names()))
         case ["made", format] if format in FORMATS:
             print("\n".join(made(format)))
-        case ["merged", format] if format in FORMATS:
+        case ["merged", format] if format in HAD:
             print("\n".join(merged(format)))
         case ["closure", package] if package in names() or package in merged():
             print("\n".join(closure(package)))

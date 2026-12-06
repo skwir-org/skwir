@@ -20,7 +20,7 @@ const TABLE: &str = include_str!("../../../tools/package/packages");
 /// How this copy's helpers are installed, as its build was told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Packaging {
-    /// The Linux packages, by group, in tiers (`skwir-minimal`, `skwir`,
+    /// The Linux packages, by group, in tiers (`skwir-base`, `skwir`,
     /// `skwir-full`); `git` where the AUR's `skwir-git` built them, each
     /// named with its suffix (`skwir-documents-git`).
     Linux { git: bool },

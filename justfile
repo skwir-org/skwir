@@ -338,7 +338,7 @@ test-windows *args:
     tools/cross/test-windows.sh {{args}}
 
 # The Nix package (ADR-124): skwir and the helpers its flags keep, from the
-# git tree; `variant` is default, minimal or full.
+# git tree; `variant` is default, base (`minimal` its old name) or full.
 package-nix variant="default":
     nix build "git+file://{{justfile_directory()}}#{{variant}}"
 

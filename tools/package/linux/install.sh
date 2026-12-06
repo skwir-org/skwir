@@ -1,8 +1,8 @@
 #!/bin/sh
 # Install a tier of skwir's Linux packages (tools/package/packages:
-# skwir-minimal, skwir or skwir-full) from the files a build made, with
+# skwir-base, skwir or skwir-full) from the files a build made, with
 # this system's package manager, which brings what they depend on from
-# the distribution's repositories: skwir-minimal without what it only
+# the distribution's repositories: skwir-base without what it only
 # recommends, the others with it; on Arch, skwir's own fonts too, which
 # the AUR's source package carries none of (ADR-118) and check.sh then
 # asks of the system. tools/package/try.sh installs each tier so in a
@@ -63,19 +63,19 @@ fi
 case "$manager" in
 apt)
     weak=""
-    [ "$tier" = skwir-minimal ] && weak=--no-install-recommends
+    [ "$tier" = skwir-base ] && weak=--no-install-recommends
     apt-get update -q
     # shellcheck disable=SC2086 # empty, or one option
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q $weak "$@"
     ;;
 dnf)
     weak=""
-    [ "$tier" = skwir-minimal ] && weak=--setopt=install_weak_deps=False
+    [ "$tier" = skwir-base ] && weak=--setopt=install_weak_deps=False
     # shellcheck disable=SC2086 # empty, or one option
     dnf -y -q install $weak "$@"
     ;;
 pacman)
-    if [ "$tier" != skwir-minimal ]; then
+    if [ "$tier" != skwir-base ]; then
         pacman -S --noconfirm --needed inter-font ttf-jetbrains-mono
     fi
     pacman -U --noconfirm "$@"

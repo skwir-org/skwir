@@ -627,7 +627,7 @@ external program or network service.
 | DjVu | `skwir-djvu-worker` | `skwir-documents` | Nothing (djvu-rs, Rust, built by default) |
 | DjVu through DjVuLibre | `skwir-djvulibre-worker` | `skwir-documents` | DjVuLibre (`libdjvulibre`) |
 | Audio and video | `skwir-media-worker` | `skwir-media` | GStreamer playback and codec plugins; the spectrum element from the good plugins; ASF from `gst-plugins-ugly`'s [ASF demuxer](https://gstreamer.freedesktop.org/documentation/asf/asfdemux.html), with `gst-libav` for Windows Media codecs; optional FFmpeg (`ffprobe`) for cover art |
-| Archives, comics | `skwir-archive-worker` | `skwir-minimal` | libarchive (neither it nor 7-Zip loads into Skwir's process) |
+| Archives, comics | `skwir-archive-worker` | `skwir-base` | libarchive (neither it nor 7-Zip loads into Skwir's process) |
 | Office documents as pages | | | LibreOffice, bubblewrap |
 | RTF (or every text document with Pandoc chosen) | | | Pandoc, bubblewrap; Word and OpenDocument read as text need nothing |
 | SQLite databases | | | `libsqlite3`, which Skwir links |

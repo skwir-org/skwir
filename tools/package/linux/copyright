@@ -4,7 +4,7 @@ Source: https://skwir.org/source
 Comment: skwir's own code is under the Apache License 2.0. This package
  holds the program and the archive helper; the other helpers are in
  packages of their own (skwir-documents, skwir-media and the others
- /usr/share/doc/skwir-minimal/README.md lists), each with its copyright.
+ /usr/share/doc/skwir-base/README.md lists), each with its copyright.
  skwir's own fonts (usr/share/skwir/fonts, ADR-118) are Inter and
  JetBrains Mono, under the SIL Open Font License 1.1.
 
@@ -15,12 +15,12 @@ License: Apache-2.0
 Files: usr/share/skwir/fonts/Inter-*
 Copyright: 2016 The Inter Project Authors (https://github.com/rsms/inter)
 License: OFL-1.1
- Its text is in /usr/share/doc/skwir-minimal/fonts/Inter.
+ Its text is in /usr/share/doc/skwir-base/fonts/Inter.
 
 Files: usr/share/skwir/fonts/JetBrainsMono-*
 Copyright: 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 License: OFL-1.1
- Its text is in /usr/share/doc/skwir-minimal/fonts/JetBrainsMono.
+ Its text is in /usr/share/doc/skwir-base/fonts/JetBrainsMono.
 
 License: Apache-2.0
  On Debian systems, the full text is in

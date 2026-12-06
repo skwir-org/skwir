@@ -13,7 +13,9 @@ Amended 2026-12-01 (the user's decisions on the review's design calls):
 what a format GStreamer lacks names the sets, and `skwir-full`, only
 where one of them is missing; skwir's packages ask each other at their
 own version; Debian's GVfs backends one of three alternatives, so that
-apt's `upgrade` updates skwir from 0.7.2.
+apt's `upgrade` updates skwir from 0.7.2. Amended 2026-12-06 (issue
+#35): `skwir-minimal` is `skwir-base`, the package every other builds on,
+its old name made again empty so that an update brings it.
 
 ## Context
 
@@ -452,3 +454,69 @@ features.
     to remove nothing and keep nothing back; the README says `apt
     upgrade`. Fedora's (`gvfs-smb`) and Arch's (`gvfs`) are as they
     were: dnf and pacman have no such rule.
+  - **`skwir-minimal` is `skwir-base`, amended 2026-12-06** (issue #35,
+    the maintainer's agreement). The package holding the program and the
+    archive helper is the one every other depends on, and the tiers'
+    smallest: named `skwir-minimal`, it read as a lesser skwir rather than
+    the base the others build on. It is `skwir-base` from the release
+    after 0.9.1, in every format and every base of the AUR's
+    (`skwir-base-bin`, `skwir-base-git`), and Nix's `minimal` variant is
+    `base`, `minimal` kept as its alias (ADR-124's amendment). Nothing
+    the window says names it (a missing helper names its own package, a
+    format GStreamer lacks `skwir-full`), so no word changes.
+    - **The table names it merged**, `merged skwir-minimal skwir-base
+      0.9.2 deb rpm arch bin`: the first package merged that held the
+      program itself, and the first that `skwir-bin` had a twin of. `bin`,
+      new beside the formats, says so: `skwir-bin`, one package until the
+      split, had none of the three merged before, and makes again only
+      those the table marks (`skwir-minimal-bin`, the release's empty
+      `skwir-minimal` unpacked). Named for 0.9.2, the next release may
+      be 0.9.2 or 0.10.0.
+    - **Debian:** `skwir-base` breaks and replaces `skwir-minimal (<<
+      0.9.2~)`; `skwir-minimal` is made again, empty, in `oldlibs`,
+      depending on `skwir-base` at its version. apt's `upgrade` updates it
+      and installs `skwir-base`, which takes its files in the same run.
+      Its section is one of `APT::Move-Autobit-Sections`: apt moves the
+      mark of installed by hand from it to `skwir-base`, so removing it,
+      or `apt autoremove`, leaves the program.
+    - **Fedora:** `skwir-base` obsoletes `skwir-minimal < 0.9.2` and
+      provides it at its own version, as Fedora renames a package, so
+      that `dnf install skwir-minimal` still installs it; every merged
+      package's holder now provides it alike (`skwir-documents` the three
+      it took), which test_packages.py holds. `skw`, which skwir-base's
+      scriptlets make, stays: 0.9.1's `skwir-minimal`'s `%postun` runs
+      once `skwir-base`'s skwir is in place.
+    - **Arch:** `skwir-base` conflicts with `skwir-minimal<0.9.2` and
+      replaces it; `skwir-minimal` is made again holding only its licence,
+      depending on `skwir-base`, and its `-git` and `-bin` twins alike. An
+      AUR helper may install `skwir-base` as a dependency of it, so the
+      README says to mark it explicit (`pacman -D --asexplicit`) before
+      removing `skwir-minimal`: else `pacman -Rs` or a sweep of orphans
+      would take the program. `skwir-base-git` conflicts with
+      `skwir-minimal-git<0.9.2` too, compared with `git describe`: built
+      from main before v0.9.2's tag, the base conflicts with itself, as
+      `skwir-documents-git` did before v0.8.0's.
+    - **About** looks for the notices in `skwir-base`'s folder, then
+      `skwir-minimal`'s (a build whose packages still say it, as the
+      AUR's `skwir-git` of 0.9.1 building main), then `skwir`'s.
+    - **Tried 2026-12-06** in Debian 13's, Ubuntu 24.04's, Fedora 44's
+      and Arch's roots (`just package-try`), at a throwaway 0.9.2 in a
+      worktree, never merged: each tier installed and checked, then the
+      update from 0.9.1's `skwir`, its packages and the packages merged
+      since, removing nothing, every skwir package left at 0.9.2,
+      `skwir-minimal` updated to the empty one (Debian, Ubuntu, Arch) or
+      obsoleted (Fedora), and `skwir` checked after. By hand, in the
+      roots the tries kept, from 0.9.1's `skwir-minimal` alone: `apt
+      upgrade` installed `skwir-base` marked as installed by hand and
+      left `skwir-minimal` marked automatic (`apt autoremove` would take
+      it, then nothing of skwir's); `dnf upgrade` installed `skwir-base`
+      as the user's, `skw` kept, and `dnf install skwir-minimal` installs
+      `skwir-base`; one `pacman -U` of both updated it, nothing asked,
+      while `skwir-base` alone asks to remove 0.9.1's `skwir-minimal`
+      (no, by default: yay's first layer, which its next one passes).
+      With `skwir-base` marked a dependency, as an AUR helper may leave
+      it, `pacman -Rs skwir-minimal` would remove it too; marked
+      explicit, `skwir-minimal` alone. Not tried: `skwir-bin`'s and
+      `skwir-git`'s updates (they need a release's uploaded packages
+      and the AUR), what reason paru or yay gives `skwir-base` (the
+      roots have neither), Fedora's packages signed.

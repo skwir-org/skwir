@@ -15,7 +15,8 @@ packages, added by a `skwir-repository` package from the site. Amended
 2026-11-26 (ADR-050, ADR-142): the packages recommend skwird. Amended
 2026-11-28 (ADR-041, ADR-153): packages by group in three tiers,
 `skwir-minimal`, `skwir` and `skwir-full`; `skwir-bin` made of the release's
-Arch packages.
+Arch packages. Amended 2026-12-06 (ADR-041): `skwir-minimal` is
+`skwir-base` (issue #35).
 
 ## Context
 
@@ -147,3 +148,9 @@ and the folders it manages unless all are granted, and bubblewrap
   AUR's three bases make the same packages, `skwir-bin` from the Arch
   packages each release builds, not the portable tarball. Designed, not
   built.
+- 2026-12-06 (ADR-041's amendment of that day, issue #35): the package
+  every other builds on, the program and the archive helper, is
+  `skwir-base`, named for that; `skwir-minimal`, its name from 0.8.0 to
+  0.9.1, is made again empty, depending on it, so that an update brings
+  it (Fedora's `skwir-base` obsoletes and provides it). Nix's `minimal`
+  variant is `base`, `minimal` kept as its alias.

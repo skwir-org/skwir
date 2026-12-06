@@ -143,7 +143,7 @@ jobs:
           # The AUR's source package carries no fonts: the system's.
           arch) made=target/aur fonts=system-fonts ;;
           esac
-          for tier in skwir-minimal skwir skwir-full; do
+          for tier in skwir-base skwir skwir-full; do
             echo "== $tier"
             tools/package/linux/install.sh "tier=$tier" "$made"
             tools/package/linux/check.sh "tier=$tier" ${fonts:+"$fonts"} channel=${{ matrix.channel }}

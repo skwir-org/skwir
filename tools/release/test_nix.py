@@ -73,8 +73,8 @@ class Package(unittest.TestCase):
                 (program,) = programs
                 self.assertEqual(package, packages.programs()[program][0])
                 self.assertTrue((ROOT / "tools/package/notices" / package / "THIRD-PARTY-NOTICES").is_file())
-        self.assertIn('lib.unique ([ "skwir-minimal" ] ++ map (feature: feature.package) enabled)', self.text,
-                      "skwir-minimal's notices, which hold the program's")
+        self.assertIn(f'lib.unique ([ "{packages.CORE}" ] ++ map (feature: feature.package) enabled)', self.text,
+                      f"{packages.CORE}'s notices, which hold the program's")
 
     def test_every_flag_is_an_argument_with_the_skwir_tiers_default(self):
         default = set(packages.holds("skwir"))
@@ -93,7 +93,7 @@ class Package(unittest.TestCase):
         flagged = {package for _, package in self.flags.values()}
         self.assertEqual(flagged, set(packages.packages()))
         for package in packages.packages():
-            if package == "skwir-minimal":
+            if package == packages.CORE:
                 continue
             with self.subTest(package):
                 name = "with" + "".join(w.capitalize() for w in package.removeprefix("skwir-").split("-"))
@@ -107,7 +107,9 @@ class Package(unittest.TestCase):
         full = between(flake, "packages.full = skwirWith true {", "};")
         self.assertIn("gst-plugins-bad", full)
         self.assertIn("gst-plugins-ugly", full)
-        self.assertIn("packages.minimal = skwirWith false { withArchive = true; };", flake)
+        self.assertIn("packages.base = skwirWith false { withArchive = true; };", flake)
+        # Its name up to 0.9.1, kept: a configuration naming it still builds.
+        self.assertIn("packages.minimal = self.packages.${system}.base;", flake)
 
 
 if __name__ == "__main__":

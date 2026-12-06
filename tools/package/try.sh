@@ -225,7 +225,7 @@ signed() {
 }
 # Install a tier from the files, with what it depends on from the
 # distribution's repositories, as tools/package/linux/install.sh does
-# (the packages workflow too): skwir-minimal without what it only
+# (the packages workflow too): skwir-base without what it only
 # recommends, the others with it, and on Arch skwir's own fonts.
 install_tier() {
     enter "$1" 0 /tools/package/linux/install.sh "tier=$2" /package/new >/dev/null
@@ -248,26 +248,26 @@ fresh_root "$fresh"
 if [ "$distribution" = fedora ] && [ -n "${SKWIR_RPM_KEY:-}" ]; then
     signed "$fresh"
 fi
-for tier in skwir-minimal skwir skwir-full; do
+for tier in skwir-base skwir skwir-full; do
     install_tier "$fresh" "$tier"
     echo "== $distribution: $tier"
     enter "$fresh" 0 /tools/package/linux/check.sh "tier=$tier" ${fonts:+"$fonts"} "channel=$channel"
 done
-# Fedora's `skw` is made by skwir-minimal's scriptlets (crates/skwir/Cargo.toml:
+# Fedora's `skw` is made by skwir-base's scriptlets (crates/skwir/Cargo.toml:
 # cargo-generate-rpm 0.21.1 puts no link in a package, nor a %ghost, so
 # no package owns it): kept through a reinstall, where the old package's
 # %postun runs once the new one's skwir is in place, and gone with
-# skwir-minimal, whatever erases the others first (ADR-151).
+# skwir-base, whatever erases the others first (ADR-151).
 if [ "$distribution" = fedora ]; then
     enter "$fresh" 0 sh -c 'dnf -y -q reinstall /package/new/*.rpm' >/dev/null
     # shellcheck disable=SC2016 # expanded in the root
     enter "$fresh" 0 sh -c '[ -L /usr/bin/skw ] && [ "$(readlink /usr/bin/skw)" = skwir ]' ||
         { echo "fedora: /usr/bin/skw, a link to skwir, lost to a reinstall" >&2; exit 1; }
     echo "ok: fedora: /usr/bin/skw kept through a reinstall"
-    enter "$fresh" 0 sh -c 'dnf -y -q remove skwir-minimal' >/dev/null
-    enter "$fresh" 0 sh -c '! rpm -q skwir-minimal >/dev/null && [ ! -e /usr/bin/skw ] && [ ! -L /usr/bin/skw ]' ||
-        { echo "fedora: /usr/bin/skw left once skwir-minimal was removed" >&2; exit 1; }
-    echo "ok: fedora: /usr/bin/skw gone with skwir-minimal"
+    enter "$fresh" 0 sh -c 'dnf -y -q remove skwir-base' >/dev/null
+    enter "$fresh" 0 sh -c '! rpm -q skwir-base >/dev/null && [ ! -e /usr/bin/skw ] && [ ! -L /usr/bin/skw ]' ||
+        { echo "fedora: /usr/bin/skw left once skwir-base was removed" >&2; exit 1; }
+    echo "ok: fedora: /usr/bin/skw gone with skwir-base"
 fi
 # An update from the last release (git's last tag before this commit), as
 # someone who has `skwir`, what it recommended and the packages merged

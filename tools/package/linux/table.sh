@@ -4,16 +4,16 @@
 # container holding what the packages installed): sourced, with `table`
 # naming the table. tools/package/packages.py reads it alike.
 
-# Whether $1 is a tier: skwir-minimal alone, or one the table names.
+# Whether $1 is a tier: skwir-base alone, or one the table names.
 is_tier() {
-    [ "$1" = skwir-minimal ] ||
+    [ "$1" = skwir-base ] ||
         awk -v t="$1" '$1 == "tier" && $2 == t { found = 1 } END { exit !found }' "$table"
 }
 
-# The packages installing $1 installs, itself and skwir-minimal included,
+# The packages installing $1 installs, itself and skwir-base included,
 # one a line (packages.py's `closure`).
 tier_packages() {
-    { echo skwir-minimal; _closure "$1"; } | sort -u
+    { echo skwir-base; _closure "$1"; } | sort -u
 }
 
 _closure() {

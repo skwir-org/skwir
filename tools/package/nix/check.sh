@@ -1,6 +1,6 @@
 #!/bin/sh
 # What the Nix package's variants must hold (ADR-124, ADR-041 amended),
-# each built from the git tree: `minimal` and `default` built, `full`
+# each built from the git tree: `base` and `default` built, `full`
 # evaluated. In each built one, every helper it carries is in
 # libexec/skwir, answers `--build` as skwir's own build and `--probe` (the
 # PDFium helper with the library skwir's wrapper names, the player with
@@ -16,7 +16,7 @@
 # settings file without a window.
 # Each closure's size is printed, for the STATUS-LOG.
 #
-#     tools/package/nix/check.sh [variant…]    (default: minimal default)
+#     tools/package/nix/check.sh [variant…]    (default: base default)
 set -eu
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 here="$root/tools/package"
@@ -25,7 +25,7 @@ system="$(nix eval --raw --impure --expr builtins.currentSystem)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failed=0
-[ "$#" -gt 0 ] || set -- minimal default
+[ "$#" -gt 0 ] || set -- base default
 
 # What each flag brings, by store name, as package.nix lists it: a variant
 # without the flag holds none of these.
@@ -80,7 +80,7 @@ for variant in "$@"; do
         echo "missing: the window's libraries on skwir's search path"
         failed=1
     fi
-    # The wrapper, where there is one (`minimal` names nothing: its skwir is
+    # The wrapper, where there is one (`base` names nothing: its skwir is
     # the program itself, which mentions the variable).
     if [ "$launcher" != "$out/bin/skwir" ] && grep -q LD_LIBRARY_PATH "$out/bin/skwir"; then
         echo "the wrapper sets LD_LIBRARY_PATH"
