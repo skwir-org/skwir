@@ -116,6 +116,33 @@ fn ui_command_table() -> Vec<(&'static str, &'static str, Words)> {
             "{}",
             words!(palette_focus_sidebar = "Focus sidebar"),
         ),
+        // The parts' Alt keys have their commands here too: a Mac binds
+        // none (`keymap::GO_TO_KEYS`), and the Keyboard page offers what
+        // the palette does.
+        (
+            "ui.focus_preview",
+            "{}",
+            words!(
+                palette_focus_preview = "Focus preview",
+                note = "The palette's entry that takes the keyboard to what the preview shows, turning the preview on first (Alt+P)."
+            ),
+        ),
+        (
+            "ui.focus_player",
+            "{}",
+            words!(
+                palette_focus_player = "Focus player",
+                note = "The palette's entry that takes the keyboard to the player pinned at the panel's foot, else to the preview's (Alt+M)."
+            ),
+        ),
+        (
+            "ui.focus_timeline",
+            "{}",
+            words!(
+                palette_focus_timeline = "Focus timeline",
+                note = "The palette's entry that takes the keyboard to the timeline, opening it first (Alt+T)."
+            ),
+        ),
         (
             "ui.focus_next_part",
             "{}",

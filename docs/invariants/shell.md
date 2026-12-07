@@ -1796,9 +1796,9 @@ asks the direction.
   `ui.focus_sidebar` (the palette's) brings a sidebar put away back.
 - **Each part has its key** (ADR-164): Alt+F the files, Alt+S the
   sidebar, Alt+P the preview, Alt+M the player, Alt+T the timeline, Alt+A
-  Activity, Alt+D the address (`keymap::GO_TO_KEYS`, none on a Mac); each
-  shows its part where it is hidden and, pressed there, gives the
-  keyboard back to the files. Escape goes back to the files from every
+  Activity, Alt+D the address (`keymap::GO_TO_KEYS`, none on a Mac; the
+  palette has each, for keys of one's own); each shows its part where it
+  is hidden and, pressed there, gives the keyboard back to the files. Escape goes back to the files from every
   part (in peek, a viewer, the whole screen and another program's dialog
   it closes them, as before). The panels' own keys (F9, F11, F7) stay
   toggles; a new part that takes the keyboard joins F6's round, Escape

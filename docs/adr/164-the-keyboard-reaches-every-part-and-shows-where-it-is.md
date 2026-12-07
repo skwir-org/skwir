@@ -81,7 +81,9 @@ the pinned player's keys and the preview's player in a window not tried
   preview now as they reach a track.
 - Alt+F, Alt+S, Alt+P, Alt+M, Alt+T and Alt+D are taken in every place
   but the terminal; Alt+A is the dialog's inside it.
-- A Mac has the commands and no keys for them.
+- A Mac has the commands and no keys for them: the palette offers each
+  (Focus preview, Focus player, Focus timeline among them), and so the
+  Keyboard page, for keys of one's own.
 - A dialog open over the files takes the keys: the window's (these Alt
   keys, F6, Ctrl+L) do nothing behind it (`Shell::dialog_takes`,
   2026-12-07).

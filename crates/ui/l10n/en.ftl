@@ -4891,7 +4891,16 @@ palette_focus_other_pane = Focus other pane
 
 palette_focus_pane = Focus file list
 
+# The palette's entry that takes the keyboard to the player pinned at the panel's foot, else to the preview's (Alt+M).
+palette_focus_player = Focus player
+
+# The palette's entry that takes the keyboard to what the preview shows, turning the preview on first (Alt+P).
+palette_focus_preview = Focus preview
+
 palette_focus_sidebar = Focus sidebar
+
+# The palette's entry that takes the keyboard to the timeline, opening it first (Alt+T).
+palette_focus_timeline = Focus timeline
 
 palette_full_width = Toggle full-width reading
 
