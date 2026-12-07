@@ -569,6 +569,93 @@ mod tests {
         assert_eq!(readable_on(black, blue, 4.5), (black, blue));
     }
 
+    /// How far a desktop's selection gives way under its white (ADR-071,
+    /// point 5): the text keeps its side, the fill moves in lightness, its
+    /// hue kept, Oklab's lightness recorded at 4.5:1 and 7:1. Of desktops'
+    /// own selections, Breeze's blue moves most. Yaru's yellow is deep
+    /// enough for white already (4.52:1) and moves at 7:1 alone. A pale
+    /// fill under white, which none of these draws, moves across most of
+    /// the range: the text is never turned.
+    #[test]
+    fn how_far_a_desktop_s_selection_gives_way() {
+        for (name, fill, normal, more) in [
+            ("Breeze", 0x3daee9, 0.150, 0.253),
+            ("Mint-Y-Aqua", 0x1f9ede, 0.101, 0.204),
+            ("Yaru", 0xe95420, 0.052, 0.159),
+            ("Yaru-yellow", 0xa86800, 0., 0.105),
+            ("Yaru-yellow-dark", 0xa26400, 0., 0.089),
+            ("adw-gtk3", 0x3584e4, 0.043, 0.146),
+            ("a pale blue", 0xa8d8ff, 0.297, 0.400),
+        ] {
+            let fill = hex(fill);
+            for (at, recorded) in [(4.5, normal), (7., more)] {
+                let (on, moved) = readable_on(gpui::white(), fill, at);
+                assert_eq!(on, gpui::white(), "{name}");
+                assert!(reads(on, &[moved], at), "{name}");
+                let by = Oklab::of(fill).l - Oklab::of(moved).l;
+                assert!((by - recorded).abs() < 0.005, "{name} at {at}: {by}");
+                assert!(
+                    by < 0.005 || (hue(moved) - hue(fill)).abs() < 0.02,
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn at_the_dark_end_the_fill_lightens_under_black() {
+        // A dark gray on a dark purple: even black falls short at 4.5:1.
+        // The text is black; the fill lightens, its hue kept, no further
+        // than the aim a little past the ratio.
+        let (text, fill) = (hex(0x303030), hex(0x5a3d6e));
+        assert!(!reads(gpui::black(), &[fill], 4.5));
+        let (on, moved) = readable_on(text, fill, 4.5);
+        assert_eq!(on, gpui::black());
+        assert!(luminance(moved) > luminance(fill));
+        let r = ratio(on, moved);
+        assert!((4.5..4.52).contains(&r), "{r}");
+        assert!((hue(moved) - hue(fill)).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_text_as_light_as_its_fill_takes_the_side_ink_on_would() {
+        // No side to keep: the one `ink_on` chooses for the fill. Black
+        // reads on Mint's blue and white does not: darker.
+        let blue = hex(0x1f9ede);
+        assert_eq!(
+            ink_on(blue, gpui::white(), gpui::black(), 4.5),
+            gpui::black()
+        );
+        let (on, fill) = readable_on(blue, blue, 4.5);
+        assert_eq!(fill, blue);
+        assert!(luminance(on) < luminance(blue) && reads(on, &[fill], 4.5));
+        // White reads on a deep blue and black does not: lighter.
+        let deep = hex(0x2e5e8e);
+        assert_eq!(
+            ink_on(deep, gpui::white(), gpui::black(), 4.5),
+            gpui::white()
+        );
+        let (on, fill) = readable_on(deep, deep, 4.5);
+        assert_eq!(fill, deep);
+        assert!(luminance(on) > luminance(deep) && reads(on, &[fill], 4.5));
+    }
+
+    #[test]
+    fn a_translucent_text_keeps_its_opacity() {
+        // At its side's end, white at its opacity, the fill giving way as
+        // under white.
+        let blue = hex(0x1f9ede);
+        let white = gpui::white().opacity(0.6);
+        let (on, fill) = readable_on(white, blue, 4.5);
+        assert_eq!(on, white);
+        assert_eq!(fill, readable_on(gpui::white(), blue, 4.5).1);
+        // Moved on its side, at its opacity.
+        let (gray, pale) = (hex(0x606060).opacity(0.7), hex(0xc8dcf0));
+        let (on, fill) = readable_on(gray, pale, 4.5);
+        assert_eq!(fill, pale);
+        assert!((on.a - 0.7).abs() < 1e-6 && luminance(on) < luminance(gray));
+    }
+
     #[test]
     fn the_nearest_that_holds_lies_at_the_ratio_itself() {
         // Mint's blue deepened for white no longer marks Mint-Y-Dark's

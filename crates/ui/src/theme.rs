@@ -2338,6 +2338,42 @@ mod tests {
         assert_eq!(theme.selection_bg, theme.accent);
     }
 
+    /// Where no fill is both under a dark desktop's white and a mark on
+    /// its chrome, the accent stays as the desktop has it and its ink turns
+    /// dark, moved as any foreground (`on_mark`'s last step): Breeze Dark's
+    /// blue asking for more contrast; Mint-Y-Dark-Aqua's, whose chrome is
+    /// set apart lighter, as drawn. Its selection keeps the white, on its
+    /// blue deepened.
+    #[test]
+    fn a_dark_desktop_s_accent_stays_and_its_ink_turns() {
+        let color = |value: u32| Hsla::from(rgb(value));
+        let white = gpui::white();
+        let (grounds, blue) = ([color(0x141618), color(0x202326)], color(0x3daee9));
+        let (on, fill) = on_mark(white, blue, &grounds, 7., 4.5);
+        assert_eq!(fill, blue);
+        assert!(color::luminance(on) < color::luminance(blue));
+        assert!(color::reads(on, &[fill], 7.));
+        let base = Base {
+            dark: true,
+            bg: color(0x2e2e33),
+            surface: color(0x2e2e33),
+            text: color(0xdadada),
+            border: Some(color(0x202023)),
+            accent: color(0x1f9ede),
+            accent_ink: Some(white),
+            selection: Some((color(0x1f9ede), white)),
+            ..Base::own(true)
+        };
+        let theme = Theme::derive(&base, Contrast::Normal);
+        assert_eq!(color::hex(theme.accent), 0x1f9ede);
+        assert!(color::luminance(theme.on_accent) < color::luminance(theme.accent));
+        assert!(color::reads(theme.on_accent, &[theme.accent], 4.5));
+        assert!(color::reads(theme.accent, &[theme.bg, theme.surface], 3.));
+        assert_eq!(theme.selection_text, white);
+        assert!(color::luminance(theme.selection_bg) < color::luminance(theme.accent));
+        assert!(color::reads(white, &[theme.selection_bg], 4.5));
+    }
+
     fn hue_of(color: Hsla) -> f32 {
         let lab = Oklab::of(color);
         lab.b.atan2(lab.a)

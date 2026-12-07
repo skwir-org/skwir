@@ -20,7 +20,9 @@ platform themes after qt6ct, Omarchy's theme: the desktop shells of
 Hyprland and its kind); 2026-11-08 (a GTK sheet's own sidebar color the
 frame the cards lie on, ADR-123; the files followed before they are
 read); 2026-12-06 (the look the desktop prefers kept with the rest,
-issue #35); 2026-12-07 (text keeps its side of a fill).
+issue #35); 2026-12-07 (text keeps its side of a fill; by its review,
+the accent and the selection one, a silent portal unread, the look kept
+a guess the newest answer ends).
 
 ## Context
 
@@ -86,11 +88,11 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
    own controls, and copying them is the imitation point 1 declines.
 3. **Where each comes from:**
 
-   | | Accent | Contrast | Color scheme | Font |
-   |---|---|---|---|---|
-   | Linux | the portal's `accent-color` | the portal's `contrast` | Plasma (`XDG_CURRENT_DESKTOP` names KDE): `kdeglobals`. Elsewhere: the GTK3 theme the desktop names, where its files define its colors | on Plasma, `kdeglobals`' `[General] font` and `fixed`; elsewhere found as the GTK theme is |
-   | macOS | `NSColor.controlAccentColor` | "Increase contrast" (`NSWorkspace`) | none | Skwir's |
-   | Windows | `UISettings`' accent | a contrast theme on (`SPI_GETHIGHCONTRAST`) | the contrast theme's system colors (`GetSysColor`) | Skwir's |
+   | | Look | Accent | Contrast | Color scheme | Font |
+   |---|---|---|---|---|---|
+   | Linux | the portal's `color-scheme`, as Skwir reads it or gpui does (the window's appearance), whichever answered last; kept for the first frame (point 8) | the portal's `accent-color` | the portal's `contrast` | Plasma (`XDG_CURRENT_DESKTOP` names KDE): `kdeglobals`. Elsewhere: the GTK3 theme the desktop names, where its files define its colors | on Plasma, `kdeglobals`' `[General] font` and `fixed`; elsewhere found as the GTK theme is |
+   | macOS | the window's appearance, as gpui reads it | `NSColor.controlAccentColor` | "Increase contrast" (`NSWorkspace`) | none | Skwir's |
+   | Windows | the window's appearance, as gpui reads it | `UISettings`' accent | a contrast theme on (`SPI_GETHIGHCONTRAST`) | the contrast theme's system colors (`GetSysColor`) | Skwir's |
 
    The GTK3 theme is `GTK_THEME`, else the one the desktop keeps, read
    where the icon theme is read (`chosen_in`, in the platform's
@@ -205,7 +207,9 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
    resolved again when the desktop names another. Only the family is
    the desktop's: sizes follow Skwir's scales and zoom.
 9. **Followed while Skwir runs.** Linux: the portal's `SettingChanged`
-   (the accent, the contrast, the fonts), and a watch
+   (the look's `color-scheme`, the accent, the contrast, the fonts), the
+   portal's name taken on the bus (a portal started late, or again: all
+   read again), and a watch
    on `kdeglobals`' folder for the file Plasma replaces
    (access events dropped, as `fs/watch.rs` does); a GTK theme is read
    again when another is named, not watched. macOS and Windows: read
@@ -769,7 +773,16 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
     worn unguarded: some themes' pairs do not read at all.
   - **Consequences:** a desktop's selection white on a middle color is
     drawn a shade deeper than its other applications draw it (Mint's,
-    Breeze's). Five light palettes whose accent no ink read on (dark
+    Breeze's). How much deeper is unbounded, the trade taken for text
+    that never turns: of desktops' selections, Breeze's blue moves most,
+    0.150 of Oklab's lightness at 4.5:1 and 0.253 at 7:1; Mint's 0.101
+    and 0.204; Yaru's orange 0.052 and 0.159; Yaru's yellow (`#a86800`,
+    4.52:1 under white) only at 7:1, 0.105 (Yaru's colors, a compiled
+    theme's, are not read: point 3); white on a pale fill, which none of
+    these draws, moves it across most of the range (`#a8d8ff`, 0.297
+    and 0.400), recorded by `color`'s test
+    `how_far_a_desktop_s_selection_gives_way` (added by the review of
+    the same day). Five light palettes whose accent no ink read on (dark
     gray drawn there) now draw white on it, deepened in Oklab's
     lightness by 0.049 (Solarized), 0.027 (Nord), 0.042 (Rosé Pine),
     0.029 (Tokyo Night) and 0.109 (Everforest, its olive `#8da101` drawn
