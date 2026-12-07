@@ -90,9 +90,9 @@ a guess the newest answer ends).
 
    | | Look | Accent | Contrast | Color scheme | Font |
    |---|---|---|---|---|---|
-   | Linux | the portal's `color-scheme`, as Skwir reads it or gpui does (the window's appearance), whichever answered last; kept for the first frame (point 8) | the portal's `accent-color` | the portal's `contrast` | Plasma (`XDG_CURRENT_DESKTOP` names KDE): `kdeglobals`. Elsewhere: the GTK3 theme the desktop names, where its files define its colors | on Plasma, `kdeglobals`' `[General] font` and `fixed`; elsewhere found as the GTK theme is |
-   | macOS | the window's appearance, as gpui reads it | `NSColor.controlAccentColor` | "Increase contrast" (`NSWorkspace`) | none | Skwir's |
-   | Windows | the window's appearance, as gpui reads it | `UISettings`' accent | a contrast theme on (`SPI_GETHIGHCONTRAST`) | the contrast theme's system colors (`GetSysColor`) | Skwir's |
+   | Linux | the portal's `color-scheme`, as Skwir reads it or gpui does (`App::window_appearance`), whichever answered last; kept for the first frame (point 8) | the portal's `accent-color` | the portal's `contrast` | Plasma (`XDG_CURRENT_DESKTOP` names KDE): `kdeglobals`. Elsewhere: the GTK3 theme the desktop names, where its files define its colors | on Plasma, `kdeglobals`' `[General] font` and `fixed`; elsewhere found as the GTK theme is |
+   | macOS | the application's appearance, as gpui reads it (`App::window_appearance`) | `NSColor.controlAccentColor` | "Increase contrast" (`NSWorkspace`) | none | Skwir's |
+   | Windows | the system's light or dark apps, as gpui reads them (`App::window_appearance`) | `UISettings`' accent | a contrast theme on (`SPI_GETHIGHCONTRAST`) | the contrast theme's system colors (`GetSysColor`) | Skwir's |
 
    The GTK3 theme is `GTK_THEME`, else the one the desktop keeps, read
    where the icon theme is read (`chosen_in`, in the platform's
@@ -192,13 +192,14 @@ a guess the newest answer ends).
    and wakes the window. With the cache deleted, the first frames are
    Skwir's own until the answer arrives. The look the desktop prefers
    (the portal's `color-scheme`) is among the answers kept (amended
-   2026-12-06): Automatic follows it, else the window's appearance. A
+   2026-12-06): Automatic follows it, else the look gpui reads. A
    reading that finds the portal silent (it starts late at a login, and
    is waited for five seconds) leaves what the portal alone says, the
    look, the accent and the contrast, as it was said: unread, not unsaid
    (`DesktopStyle::portal_unread`, `over`; amended 2026-12-07). The look
    kept is a guess for the first frames: the newest live answer says it,
-   the window's appearance once it changes from what it was, or a reading
+   gpui's once it changes from what it was, read from gpui's platform
+   alone (`App::window_appearance`, never a window's copy), or a reading
    of Skwir's own that says a look anew (`desktop_style::appearance`;
    amended 2026-12-07). The fonts are tokens of the
    theme (ADR-073): what was read last, resolved against the text
@@ -862,10 +863,10 @@ a guess the newest answer ends).
   connection and a dozen calls, after gpui's answer), and where Skwir's
   follower stopped following (its match rules refused), the look was
   pinned to its first reading while gpui went on following.
-  - **Decided:** the newest live answer says the look. gpui's is the
-    window's appearance changing from what it was when last asked: gpui
-    tells the look again unchanged (on Wayland at every configure of the
-    decorations), so a call alone is no answer. Skwir's is a reading that
+  - **Decided:** the newest live answer says the look. gpui's is its
+    platform's look (`App::window_appearance`) changing from what it was
+    when last asked: gpui tells the look again unchanged (on Wayland at
+    every configure of the decorations), so a call alone is no answer. Skwir's is a reading that
     heard the portal and says a look other than the one it said last
     (`desktop_style::keep`), not one that read the fonts alone. Before
     either, the look kept from the last run.
@@ -881,3 +882,14 @@ a guess the newest answer ends).
     look anew taking it back; the window followed after the last reading;
     no preference leaving it to the window
     (`the_newest_answer_says_the_look`).
+  - **One source** (the review's second reading). gpui's look was taken
+    from two: a window's `appearance` where the theme is resolved, the
+    platform's where Settings says what Automatic comes to. A window's is
+    gpui's copy, taken again on a task each window spawned when the
+    platform's changes (Linux and Windows read the platform's live; macOS
+    the application's against the window's): for a moment two windows,
+    or a window and the platform, say two looks, and the record of what
+    gpui said last took each for a new answer, the look turned back and
+    forth for a frame or more. It is the platform's alone now
+    (`desktop_style::appearance` takes the application and reads it), and
+    clippy refuses `gpui::Window::appearance` (`clippy.toml`).

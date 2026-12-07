@@ -125,7 +125,7 @@ fn set(style: DesktopStyle) -> bool {
 }
 
 /// Keep `style`, read by a reading that `heard` the portal: a look it says
-/// anew is then the newest answer, over the window's (`appearance`).
+/// anew is then the newest answer, over gpui's (`look_for`).
 /// Whether it differs from what was kept.
 fn keep(style: DesktopStyle, heard: bool) -> bool {
     // The desktop's 12- or 24-hour switch, which every date said follows
@@ -139,7 +139,7 @@ fn keep(style: DesktopStyle, heard: bool) -> bool {
     }
     if heard && said.as_ref().map(|said| said.dark) != Some(style.dark) {
         // Before the revision moves, so the theme resolved for it takes it.
-        WINDOW_SAID
+        GPUI_SAID
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .newer = false;
@@ -465,51 +465,62 @@ pub fn keep_own_colors(settings: &Settings) {
     settings.rename(DESKTOP_COLORS_KEY, COLORS_FROM_KEY);
 }
 
-/// The window's look as it was last given to `appearance`, and whether it
-/// changed since skwir's own reading last told the look: gpui's answer, then
-/// the newer.
-struct WindowSaid {
+/// gpui's look as it was last given to `look_for`, and whether it changed
+/// since skwir's own reading last told the look: gpui's answer, then the
+/// newer.
+struct GpuiSaid {
     look: Option<gpui::WindowAppearance>,
     newer: bool,
 }
 
-static WINDOW_SAID: std::sync::Mutex<WindowSaid> = std::sync::Mutex::new(WindowSaid {
+static GPUI_SAID: std::sync::Mutex<GpuiSaid> = std::sync::Mutex::new(GpuiSaid {
     look: None,
     newer: false,
 });
 
-/// The look the system prefers, as the theme's Automatic follows it, from
-/// the window's `appearance` as gpui reads it now. The newest live answer
-/// says it: the window's, once it changes from what it was when last given
-/// here (gpui's own reading of the portal on Linux, or the look changed;
-/// gpui telling it again unchanged, as Wayland's decorations make it, tells
-/// nothing), or skwir's own reading of the portal (`DesktopStyle::dark`,
-/// `keep`). Before either, what the desktop said when skwir last ran, kept
-/// for the first frame: on Linux gpui says Light until its reading answers,
-/// after the first frame, and the look kept is what lets that frame be
-/// dark (ADR-071, 8, amended 2026-12-06). A guess kept from a desktop since
-/// turned the other way lasts until either answers; a reading that no
-/// longer follows pins nothing (amended 2026-12-07). Where what is newest
-/// says no look, the window's. Whatever Colors from says: the look is not
-/// the desktop's colors.
-pub fn appearance(window: gpui::WindowAppearance) -> gpui::WindowAppearance {
+/// The look the system prefers, as the theme's Automatic follows it
+/// (`look_for`), from the look gpui's platform reads now
+/// (`App::window_appearance`): one source for every window and caller. A
+/// window's `appearance` is gpui's copy of it, taken again on a task of its
+/// own after the platform's changed, a task each window: for a moment a
+/// window and the platform, or two windows, say two looks, which the record
+/// of what gpui said last would take for two answers, the look turned back
+/// and forth.
+pub fn appearance(cx: &gpui::App) -> gpui::WindowAppearance {
+    look_for(cx.window_appearance())
+}
+
+/// The look the system prefers, from the look gpui reads now, `read`. The
+/// newest live answer says it: gpui's, once it changes from what it was
+/// when last given here (gpui's own reading of the portal on Linux, or the
+/// look changed; gpui telling it again unchanged, as Wayland's decorations
+/// make it, tells nothing), or skwir's own reading of the portal
+/// (`DesktopStyle::dark`, `keep`). Before either, what the desktop said
+/// when skwir last ran, kept for the first frame: on Linux gpui says Light
+/// until its reading answers, after the first frame, and the look kept is
+/// what lets that frame be dark (ADR-071, 8, amended 2026-12-06). A guess
+/// kept from a desktop since turned the other way lasts until either
+/// answers; a reading that no longer follows pins nothing (amended
+/// 2026-12-07). Where what is newest says no look, gpui's. Whatever Colors
+/// from says: the look is not the desktop's colors.
+fn look_for(read: gpui::WindowAppearance) -> gpui::WindowAppearance {
     let newer = {
-        let mut told = WINDOW_SAID
+        let mut told = GPUI_SAID
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if told.look.is_some_and(|look| look != window) {
+        if told.look.is_some_and(|look| look != read) {
             told.newer = true;
         }
-        told.look = Some(window);
+        told.look = Some(read);
         told.newer
     };
     if newer {
-        return window;
+        return read;
     }
     match said().and_then(|said| said.dark) {
         Some(true) => gpui::WindowAppearance::Dark,
         Some(false) => gpui::WindowAppearance::Light,
-        None => window,
+        None => read,
     }
 }
 
@@ -725,7 +736,7 @@ mod tests {
         use gpui::WindowAppearance::{Dark, Light};
         let (_tmp, app) = app();
         // Nothing said yet: the window's appearance, as gpui reads it.
-        assert_eq!(appearance(Light), Light);
+        assert_eq!(look_for(Light), Light);
         // Said dark when skwir last ran: dark from the first frame, though
         // gpui says Light until its own reading of the portal answers.
         let bytes = serde_json::to_vec(&DesktopStyle {
@@ -735,11 +746,11 @@ mod tests {
         .unwrap();
         app.cache.namespace("ui").put(KEPT, &bytes).unwrap();
         take_kept(&app);
-        assert_eq!(appearance(Light), Dark);
-        assert!(Theme::look(None, &colors(&app.settings), appearance(Light)));
+        assert_eq!(look_for(Light), Dark);
+        assert!(Theme::look(None, &colors(&app.settings), look_for(Light)));
         // Whatever Colors from says: the look is not the desktop's colors.
         app.settings.set(COLORS_FROM_KEY, OWN.into());
-        assert!(Theme::look(None, &colors(&app.settings), appearance(Light)));
+        assert!(Theme::look(None, &colors(&app.settings), look_for(Light)));
         // Then light read.
         said_now(
             &app,
@@ -749,7 +760,7 @@ mod tests {
             },
             None,
         );
-        assert_eq!(appearance(Light), Light);
+        assert_eq!(look_for(Light), Light);
     }
 
     /// The look kept from the last run is a guess for the first frames:
@@ -770,16 +781,16 @@ mod tests {
         let bytes = serde_json::to_vec(&look(Some(true))).unwrap();
         app.cache.namespace("ui").put(KEPT, &bytes).unwrap();
         take_kept(&app);
-        assert_eq!(appearance(Light), Dark);
+        assert_eq!(look_for(Light), Dark);
         // gpui's reading answers Light, as the window opened: nothing new.
-        assert_eq!(appearance(Light), Dark);
+        assert_eq!(look_for(Light), Dark);
         // Skwir's own reading says light: the guess ends.
         said_now(&app, look(Some(false)), None);
-        assert_eq!(appearance(Light), Light);
+        assert_eq!(look_for(Light), Light);
         // The desktop turns dark, gpui telling it first: dark, and told
         // again unchanged (Wayland's decorations), dark still.
-        assert_eq!(appearance(Dark), Dark);
-        assert_eq!(appearance(Dark), Dark);
+        assert_eq!(look_for(Dark), Dark);
+        assert_eq!(look_for(Dark), Dark);
         // A reading begun before, of the fonts, says no look anew.
         said_now(
             &app,
@@ -789,18 +800,18 @@ mod tests {
             },
             None,
         );
-        assert_eq!(appearance(Dark), Dark);
+        assert_eq!(look_for(Dark), Dark);
         // Skwir's reading says light anew: the newest, over the window's.
         said_now(&app, look(Some(true)), None);
         said_now(&app, look(Some(false)), None);
-        assert_eq!(appearance(Dark), Light);
+        assert_eq!(look_for(Dark), Light);
         // It reads no more; the window turns light, then dark: followed.
-        assert_eq!(appearance(Light), Light);
-        assert_eq!(appearance(Dark), Dark);
+        assert_eq!(look_for(Light), Light);
+        assert_eq!(look_for(Dark), Dark);
         // A reading that says no preference leaves the look to the window.
         said_now(&app, look(None), None);
-        assert_eq!(appearance(Dark), Dark);
-        assert_eq!(appearance(Light), Light);
+        assert_eq!(look_for(Dark), Dark);
+        assert_eq!(look_for(Light), Light);
     }
 
     /// A guess the window's first answer contradicts gives way to it: kept
@@ -816,9 +827,9 @@ mod tests {
         .unwrap();
         app.cache.namespace("ui").put(KEPT, &bytes).unwrap();
         take_kept(&app);
-        assert_eq!(appearance(Light), Light);
-        assert_eq!(appearance(Dark), Dark);
-        assert_eq!(appearance(Dark), Dark);
+        assert_eq!(look_for(Light), Light);
+        assert_eq!(look_for(Dark), Dark);
+        assert_eq!(look_for(Dark), Dark);
     }
 
     /// A reading that found the portal silent (at a login where it starts
@@ -837,7 +848,7 @@ mod tests {
         let bytes = serde_json::to_vec(&kept).unwrap();
         app.cache.namespace("ui").put(KEPT, &bytes).unwrap();
         take_kept(&app);
-        assert_eq!(appearance(Light), Dark);
+        assert_eq!(look_for(Light), Dark);
         let before = revision();
         said_now(
             &app,
@@ -851,7 +862,7 @@ mod tests {
             None,
         );
         assert_eq!(revision(), before, "nothing changed");
-        assert_eq!(appearance(Light), Dark);
+        assert_eq!(look_for(Light), Dark);
         let desktop = colors(&app.settings);
         assert_eq!(desktop.contrast, Contrast::More);
         assert_eq!(desktop.accent, teal().accent.map(hsla));
@@ -864,7 +875,7 @@ mod tests {
             },
             None,
         );
-        assert_eq!(appearance(Light), Light);
+        assert_eq!(look_for(Light), Light);
         assert_eq!(colors(&app.settings).contrast, Contrast::Normal);
     }
 

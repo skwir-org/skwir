@@ -24,6 +24,11 @@ doc-valid-idents = ["GVfs", "WebDAV", "BitLocker", "LXQt", "JetBrains", "RaTeX",
 # `TimeZone::try_system` read it too (and `ZonedDateTime::try_from` a
 # `SystemTime`, which no path here can name: convert a `Timestamp` with
 # `to_zoned_datetime(locale::zone())`).
+#
+# The look the system prefers is skwir_ui::desktop_style::appearance(cx),
+# from gpui's platform: a window's appearance is gpui's copy of it, taken
+# again a moment later on a task each window, and the look recorded from
+# two sources would turn back and forth (ADR-071, amended 2026-12-07).
 disallowed-methods = [
     { path = "std::process::Command::new", reason = "make it with skwir_platform::process::command: on Windows a program started otherwise opens a console window" },
     { path = "open::that", reason = "open it with skwir_platform::open: the crate starts the opener with what skwir set for itself alone (ADR-002)" },
@@ -38,4 +43,5 @@ disallowed-methods = [
     { path = "jiff::tz::TimeZone::system", reason = "read the user's zone with skwir_core::locale::zone, which a test sets with locale::set_zone" },
     { path = "jiff::tz::TimeZone::try_system", reason = "read the user's zone with skwir_core::locale::zone, which a test sets with locale::set_zone" },
     { path = "jiff::ZonedDateTime::now", reason = "take now in the user's zone with skwir_core::locale::now: this is the system's whatever a test set with locale::set_zone" },
+    { path = "gpui::Window::appearance", reason = "take the look with desktop_style::appearance(cx), from gpui's platform: a window's is a copy taken again later (ADR-071)" },
 ]
