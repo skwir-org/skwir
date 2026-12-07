@@ -5,12 +5,19 @@
 //! line of its own under them, against the right edge. A text narrowed
 //! below its widest word cuts it ("themse / lves"), and a control pushed
 //! past the row runs off the card: neither happens, at any width or text
-//! size.
+//! size, but for a word wider than the whole row, which no width keeps
+//! whole (below).
 //!
 //! The row is a wrapping flex line laid out by taffy. The texts start at
 //! `share` of the row, and a flex item never starts narrower than its
 //! least width, a text's widest word (vendored gpui 0061): they start at
-//! the wider of the two.
+//! the wider of the two. That least width is never wider than the row:
+//! a word wider than the whole row (a file's name of one long word, in a
+//! toast) takes the row and is broken between its letters, as a label
+//! wider than its column is (`labels::column`). Wider, it would run out
+//! of the row, at the left, where the line is laid against its end, over
+//! what is drawn beside (a toast's glyph); where texts still run out of
+//! their row, the log says so (`prepaint`), for the window checks.
 //!
 //! Texts that `fit` start at the narrower of the share and their own
 //! widest line: their flex basis fits their content within the share,
@@ -174,9 +181,10 @@ impl IntoElement for Beside {
     }
 }
 
-/// The place left in the line for the end.
+/// The place left in the line for the end, and the texts' own.
 pub struct Laid {
     end: LayoutId,
+    texts: LayoutId,
 }
 
 impl Element for Beside {
@@ -208,11 +216,14 @@ impl Element for Beside {
         });
         let widths = Widths::of(narrowest.width, natural.width, &laid_out);
         let texts = self.texts.request_layout(window, cx);
-        // Its least width left automatic: the texts' widest word. Texts
-        // that fit are held in a block, measured within the share as wide
-        // as their widest line.
+        // Its least width left automatic: the texts' widest word, no wider
+        // than the row (its size, which the flex basis stands for, clamps
+        // that least width, CSS's specified size suggestion). Texts that
+        // fit are held in a block, measured within the share as wide as
+        // their widest line.
         let held = window.request_layout(
             Style {
+                size: size(Length::Definite(relative(1.)), Length::Auto),
                 display: if self.fit {
                     Display::Block
                 } else {
@@ -280,17 +291,29 @@ impl Element for Beside {
             [held, end],
             cx,
         );
-        (row, Laid { end })
+        (row, Laid { end, texts: held })
     }
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
+        row: Bounds<Pixels>,
         laid: &mut Laid,
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Texts that run out of their row are drawn over what is beside it
+        // (a toast's glyph, at the left, where the line is laid against its
+        // end): said, for the window checks to find (`just a11y-check`).
+        let texts = window.layout_bounds(laid.texts);
+        let slack = px(0.5);
+        if texts.left() < row.left() - slack || texts.right() > row.right() + slack {
+            tracing::warn!(
+                texts = ?texts,
+                row = ?row,
+                "texts run out of their row (elements::beside)"
+            );
+        }
         self.texts.prepaint(window, cx);
         let at = window.layout_bounds(laid.end);
         self.end.layout_as_root(

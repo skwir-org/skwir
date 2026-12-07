@@ -1059,6 +1059,46 @@ def activity_part(w):
           until(on_files) or print("  heard:", said(w.focused())))
 
 
+def long_name_answer(w):
+    """An answer naming a file whose name is one word wider than its card
+    (underscores, no spaces, quoted, an extension) keeps its words in the
+    card: the name is broken between its letters, never run out of the
+    card over its glyph. `elements::beside` says in the log where texts
+    run out of their row, which the window would otherwise draw unsaid."""
+    folder = w.home / "long names"
+    folder.mkdir()
+    name = "the_quick_brown_fox_jumps_over_the_lazy_dog_again_and_again.epub"
+    (folder / name).write_text("not a book\n")
+    w.cmd("navigate", {"location": str(folder)})
+    w.cmd("ui.focus_pane")
+    check("a folder of one file with a long name, listed",
+          until(lambda: options_of(w, "long names") == [name])
+          or print("  options:", options_of(w, "long names")))
+    log = w.root / "skwir.log"
+    before = len(log.read_text(errors="replace"))
+
+    def answer():
+        stack = [w.frame()]
+        while stack:
+            node = stack.pop()
+            if node is None:
+                continue
+            if node.get_role_name() in ("status bar", "alert") and name in (node.get_name() or ""):
+                return node
+            stack.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
+        return None
+
+    w.keys("Home", "Delete")
+    check("Delete: an answer naming the file", until(lambda: answer() is not None))
+    # What is checked is an absence, which no wait ends: the frames that
+    # slide the answer in are given a second to be drawn and said.
+    time.sleep(1)
+    ran_out = [line for line in log.read_text(errors="replace")[before:].splitlines()
+               if "texts run out of their row" in line]
+    check("its words stay in its card, the name broken between its letters",
+          not ran_out or print("  said:", ran_out[0][-300:]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--xvfb", required=True, help="the Xvfb program")
@@ -1077,6 +1117,7 @@ def main():
         run(w)
         pinned_player(w)
         activity_part(w)
+        long_name_answer(w)
         print("a11y: passed")
     finally:
         if args.keep:
