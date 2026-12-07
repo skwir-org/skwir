@@ -11,7 +11,7 @@
 //! (`painted`, the window's last child): the icons counted are those its
 //! layout found without pixels.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use gpui::Styled as _;
 
@@ -24,6 +24,8 @@ thread_local! {
     static WAITING: Cell<u32> = const { Cell::new(0) };
     /// Frames recorded so far.
     static FRAME: Cell<u64> = const { Cell::new(0) };
+    /// The rows drawn selected this frame, by pane and name (`chosen`).
+    static CHOSEN: RefCell<Vec<(u64, String)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Whether frames are recorded: asked once a frame.
@@ -36,6 +38,17 @@ pub(crate) fn begin(on: bool) {
     ON.set(on);
     UNKNOWN.set(0);
     WAITING.set(0);
+    CHOSEN.with_borrow_mut(Vec::clear);
+}
+
+/// A row of `pane` drawn selected (`Shell::look`): what the check reads to
+/// tell the files of the folder left kept as they were drawn (ADR-163).
+pub(crate) fn chosen(pane: skwir_core::workspace::PaneId, name: &std::ffi::OsStr) {
+    if ON.get() {
+        CHOSEN.with_borrow_mut(|chosen| {
+            chosen.push((u64::from(pane.0), name.to_string_lossy().into_owned()));
+        });
+    }
 }
 
 /// An entry drawn with its stand-in, its icon not known yet.
@@ -135,6 +148,26 @@ pub(crate) fn painted(frame: Frame) -> impl gpui::IntoElement {
                     "icons".into(),
                     serde_json::json!({ "unknown": UNKNOWN.get(), "waiting": WAITING.get() }),
                 );
+                // Each pane's rows drawn selected, by name.
+                let mut chosen = CHOSEN.take();
+                chosen.sort();
+                chosen.dedup();
+                for pane in said
+                    .get_mut("panes")
+                    .and_then(serde_json::Value::as_array_mut)
+                    .into_iter()
+                    .flatten()
+                {
+                    let id = pane.get("id").and_then(serde_json::Value::as_u64);
+                    let names: Vec<&str> = chosen
+                        .iter()
+                        .filter(|(of, _)| Some(*of) == id)
+                        .map(|(_, name)| name.as_str())
+                        .collect();
+                    if let Some(pane) = pane.as_object_mut() {
+                        pane.insert("chosen".into(), names.into());
+                    }
+                }
             }
             tracing::trace!(target: "skwir_ui::frames", "{said}");
         },

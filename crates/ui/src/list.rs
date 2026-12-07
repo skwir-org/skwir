@@ -408,6 +408,11 @@ pub struct ListState {
     placeholder: Option<crate::placeholder::Placeholder>,
     /// The location of the listing adopted (`drawn_at`).
     drawn_at: Option<skwir_core::Location>,
+    /// The marks of the rows as the last frame not held drew them, and as
+    /// the frame being drawn does (`marks`): while it holds, the files of
+    /// the folder left keep theirs (ADR-163).
+    marks_drawn: HashMap<EntryId, RowMarks>,
+    marks_now: HashMap<EntryId, RowMarks>,
     sorted_at: Option<(u64, u64, SortSpec, (u64, u64))>,
     /// Where each of `sorted` is, made the first time it is asked for after
     /// the order changed (`index_of`): a card or a cursor found its place by
@@ -491,6 +496,14 @@ struct Held {
 /// picture, its side and the ink of the row (chosen or not).
 pub(crate) type NextIcon = (crate::icons::Pic, f32, crate::icons::Ink);
 
+/// What a row is drawn as of the selection (`Shell::look`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RowMarks {
+    pub selected: bool,
+    /// Where the cursor is.
+    pub cursor: bool,
+}
+
 impl Default for ListState {
     fn default() -> Self {
         ListState {
@@ -513,6 +526,8 @@ impl Default for ListState {
             hold_ended: false,
             placeholder: None,
             drawn_at: None,
+            marks_drawn: HashMap::new(),
+            marks_now: HashMap::new(),
             sorted_at: None,
             positions: std::cell::OnceCell::new(),
             pending_hydrate: HashMap::new(),
@@ -535,6 +550,11 @@ impl ListState {
     /// folders opened in place) when the listing's version, the opened
     /// folders or the spec changed.
     pub fn sync(&mut self, pane: &skwir_core::workspace::Pane) -> bool {
+        // The marks the last frame drew its rows with, kept for a hold
+        // beginning now (`marks`); a sync with no frame since keeps those.
+        if !self.holding() && !self.marks_now.is_empty() {
+            self.marks_drawn = std::mem::take(&mut self.marks_now);
+        }
         // The keys on a heading: let go once the cursor moved by any other
         // way (a press, a command, a name typed).
         if self
@@ -671,6 +691,19 @@ impl ListState {
         }
     }
 
+    /// What row `id` is drawn as of the selection, `now` as the pane
+    /// stands: while it holds, what the last frame not held drew it with
+    /// (ADR-163: the step already changed the selection, for the folder
+    /// gone to), so that nothing of the folder left changes until the
+    /// window does.
+    pub(crate) fn marks(&mut self, id: EntryId, now: RowMarks) -> RowMarks {
+        if self.holding() {
+            return self.marks_drawn.get(&id).copied().unwrap_or_default();
+        }
+        self.marks_now.insert(id, now);
+        now
+    }
+
     /// What is drawn in place of the rows, `now` as the pane stands
     /// (`placeholder::of`): while the files of the folder left are drawn,
     /// what was drawn with them (an empty folder's placeholder, ADR-163).
@@ -724,6 +757,8 @@ impl ListState {
         self.arriving_landed.clear();
         self.held = None;
         self.hold_ended = false;
+        self.marks_drawn.clear();
+        self.marks_now.clear();
         self.sorted_at = None;
         self.positions = std::cell::OnceCell::new();
         self.pending_hydrate.clear();
@@ -3094,5 +3129,55 @@ mod tests {
         sync(&mut list);
         assert!(!list.holding());
         assert!(shows_pane(&list));
+    }
+
+    /// While held, the files of the folder left keep the marks the last
+    /// frame drew them with (ADR-163): the step already made the selection
+    /// the folder gone to's. Adopted, the rows are drawn as the pane is.
+    #[test]
+    fn held_rows_keep_the_marks_they_were_drawn_with() {
+        use super::RowMarks;
+        use skwir_core::{App, Location, app::AppConfig};
+        let tmp = tempfile::tempdir().unwrap();
+        let (first, second) = (tmp.path().join("l'été"), tmp.path().join("second one"));
+        for dir in [&first, &second] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("a file.txt"), b"x").unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let pane = app.workspace.read().active_id();
+        let sync = |list: &mut super::ListState| {
+            list.sync(app.workspace.read().pane(pane).unwrap());
+        };
+        let chosen = RowMarks {
+            selected: true,
+            cursor: true,
+        };
+        let mut list = super::ListState::default();
+        app.navigate(pane, &Location::from_path(&first)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        sync(&mut list);
+        app.drawn(pane, list.listing().unwrap());
+        let left = list.sorted[0];
+        assert_eq!(list.marks(left, chosen), chosen, "drawn as the pane is");
+        app.navigate(pane, &Location::from_path(&second)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        app.keep_locations(pane, &[]);
+        sync(&mut list);
+        assert!(list.holding());
+        assert_eq!(
+            list.marks(left, RowMarks::default()),
+            chosen,
+            "as last drawn"
+        );
+        list.end_hold();
+        sync(&mut list);
+        let gone_to = list.sorted[0];
+        assert_ne!(gone_to, left);
+        assert_eq!(
+            list.marks(gone_to, RowMarks::default()),
+            RowMarks::default()
+        );
+        assert_eq!(list.marks(gone_to, chosen), chosen);
     }
 }

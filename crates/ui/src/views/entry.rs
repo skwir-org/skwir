@@ -192,14 +192,26 @@ impl Shell {
                 .and_then(skwir_core::Value::as_str);
             (place, tag.map(|tag| self.tag_colors.of(tag)))
         });
+        // What it is drawn as of the selection; while the files of the
+        // folder left are held, what they were last drawn with (ADR-163).
+        let marks = crate::list::RowMarks {
+            selected: pane.selection.contains(id),
+            // While the keys are on a heading, no entry is where they are.
+            cursor: pane.selection.cursor == Some(id) && self.ui().list.heading.is_none(),
+        };
+        let marks = self
+            .pane_ui_mut(pane.id)
+            .map_or(marks, |ui| ui.list.marks(id, marks));
+        if marks.selected {
+            crate::frames::chosen(pane.id, &e.name);
+        }
         Some(Look {
             id,
             name: DrawnName::of(&e.name),
             is_dir: e.is_dir(),
-            selected: pane.selection.contains(id),
+            selected: marks.selected,
             quiet: self.chosen_quietly(pane.id),
-            // While the keys are on a heading, no entry is where they are.
-            cursor: pane.selection.cursor == Some(id) && self.ui().list.heading.is_none(),
+            cursor: marks.cursor,
             cut: self.pending.cut && self.pending.holds(e.file(), &e.name),
             only_leads: pane.only_leads(id),
             untaken: pane.untaken(id),

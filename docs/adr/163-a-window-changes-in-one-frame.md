@@ -90,10 +90,13 @@ folder gone to is filled) and the held preview of 2026-12-06
    steps within the hold keep the first drawn. The window holds only rows
    the core can draw (`Pane::can_draw`), never blank ones; a folder left
    with no row drawn (empty, or emptied by a filter) is held all the same,
-   its placeholder drawn meanwhile (`ListState::placeholder_drawn`)
+   its placeholder drawn meanwhile (`ListState::placeholder_drawn`).
+   Its rows keep the marks the last frame drew them with, selected and
+   the cursor's (`ListState::marks`, read by `Shell::look` in every
+   view): the step has already made the selection the folder gone to's
    (amended 2026-12-07, after a review: a folder left that became a
    column, and two quick steps, drew blank rows; an empty folder left
-   was not held).
+   was not held; the selected row of the folder left lost its mark).
 7. **A folder's icons before its rows.** A view says the size it looks
    its icons up at and draws them at (`PaneView::icon_sizes`); a folder
    gone to is ready once the icons of its first 96 rows are known and
