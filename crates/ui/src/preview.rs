@@ -1320,6 +1320,15 @@ fn count_waits(
     cursor.is_none() && location.is_some_and(skwir_core::Location::is_path)
 }
 
+/// Whether nothing selected leaves what the preview is to show not known
+/// yet: while a folder fills, what it will select may come (Back's, Up's
+/// cursor, put back once listed). Where no folder is shown (a search, the
+/// Trash, Nearby), nothing is to show whatever comes (`Shell::here`):
+/// known at once, nothing waits for it.
+fn unsure_unselected(complete: bool, location: Option<&skwir_core::Location>) -> bool {
+    !complete && location.is_some_and(skwir_core::Location::is_path)
+}
+
 /// Whether a count of `counted` in its pane, found unchanged last at the
 /// selection's revision it holds, still counts what is shown in `pane`
 /// at `revision`; `now` says what would be counted now, asked unless the
@@ -3778,10 +3787,8 @@ impl Shell {
             .workspace
             .read()
             .pane(self.pane)
-            .is_some_and(|pane| !pane.listing.is_complete())
+            .is_some_and(|pane| unsure_unselected(pane.listing.is_complete(), pane.location()))
         {
-            // Nothing selected while the folder fills: what it will select
-            // is not known yet (Back's, Up's cursor, put back once listed).
             Target::NotYet
         } else {
             self.here(code.clone(), window, cx)
@@ -11475,6 +11482,25 @@ mod tests {
         );
         assert!(!count_waits(Some(id(3)), Some(&folder)), "its entry gone");
         assert!(!count_waits(None, None));
+    }
+
+    /// Nothing selected while a folder fills is not known yet (what Back
+    /// puts back may come); where no folder is, nothing is known at once,
+    /// whatever streams in (ADR-163, 2: only nothing lets go at once).
+    #[test]
+    fn nothing_selected_is_unsure_only_while_a_folder_fills() {
+        use super::unsure_unselected;
+        let folder = skwir_core::Location::from_path("/data/it's a café");
+        assert!(unsure_unselected(false, Some(&folder)), "the folder fills");
+        assert!(!unsure_unselected(true, Some(&folder)), "the folder listed");
+        for nowhere in ["search", "trash", "network"] {
+            let location = skwir_core::Location::new(nowhere, "/");
+            assert!(
+                !unsure_unselected(false, Some(&location)),
+                "{nowhere} streams"
+            );
+        }
+        assert!(!unsure_unselected(false, None), "nothing shown");
     }
 
     #[test]

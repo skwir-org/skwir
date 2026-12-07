@@ -1210,8 +1210,9 @@ is still to come are in `docs/preview-frame.md`.
     yet** (`preview::Target`). Not known yet: a link's or a plan's file
     about to be selected, none of them selected yet
     (`Shell::selects_soon`), the cursor's entry not listed while the
-    listing fills, nothing selected while the folder fills (Back's, Up's
-    cursor put back once listed), the folder gone to not read yet
+    listing fills, nothing selected while a folder fills (Back's, Up's
+    cursor put back once listed; where no folder is, a search, the Trash,
+    Nearby, nothing is known at once), the folder gone to not read yet
     (`Shell::here`). It keeps what is drawn untouched, for the window's
     hold once per listing (`Unsure`, which what is shown past it does
     not end); past it, what the pane has: the cursor's entry (its wait
