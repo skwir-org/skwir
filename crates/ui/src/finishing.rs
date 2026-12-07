@@ -778,14 +778,10 @@ fn show(
             });
             (pane, empty)
         };
-        match app.navigate(pane, &location) {
-            Ok(()) => shown = Some(pane),
-            Err(error) => say_in_active(cx, Words::of_error(error)),
-        }
-        for other in empty {
-            if let Err(error) = app.navigate(other, &location) {
-                say_in_active(cx, Words::of_error(error));
-            }
+        let (asked, failed) = show_asked(&app, pane, &empty, &location);
+        shown = asked;
+        if let Some(error) = failed {
+            say_in_active(cx, Words::of_error(error));
         }
     }
     // Tabs restored, or asleep while no window was up, open the one each
@@ -798,6 +794,28 @@ fn show(
     app.set_window_shown();
     cx.global_mut::<Finishing>().raised = Some(active);
     shown
+}
+
+/// Show `location`, the folder asked at start, in `pane` and then in the
+/// panes of its split that show nothing (`empty`): the pane it shows in,
+/// and what failed, once whatever the panes. The others are not asked
+/// once the first could not show it: what it cannot open, none can.
+fn show_asked(
+    app: &skwir_core::App,
+    pane: PaneId,
+    empty: &[PaneId],
+    location: &Location,
+) -> (Option<PaneId>, Option<anyhow::Error>) {
+    if let Err(error) = app.navigate(pane, location) {
+        return (None, Some(error));
+    }
+    let mut failed = None;
+    for other in empty {
+        if let Err(error) = app.navigate(*other, location) {
+            failed.get_or_insert(error);
+        }
+    }
+    (Some(pane), failed)
 }
 
 /// What the user's windows first show where nothing is named (a launch
@@ -3103,6 +3121,50 @@ mod tests {
             ..Transfer::default()
         };
         (running, transfer)
+    }
+
+    /// The folder asked at start is shown in the pane and in those of its
+    /// split that show nothing; one that cannot be shown is told once,
+    /// whatever the panes, the others left as they were.
+    #[test]
+    fn a_folder_asked_at_start_is_shown_in_every_empty_pane_or_told_once() {
+        use skwir_core::Location;
+        let tmp = tempfile::tempdir().unwrap();
+        let app = skwir_core::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let first = app.workspace.read().active_id();
+        let others = {
+            let mut ws = app.workspace.write();
+            [ws.add_pane(), ws.add_pane()]
+        };
+        let shown = |pane| {
+            app.workspace
+                .read()
+                .pane(pane)
+                .and_then(|p| p.location().cloned())
+        };
+        let nowhere = Location::new("no-such-scheme", "/field notes");
+        let (pane, failed) = super::show_asked(&app, first, &others, &nowhere);
+        assert_eq!(pane, None);
+        assert!(failed.is_some(), "told");
+        assert!(
+            [first, others[0], others[1]]
+                .iter()
+                .all(|p| shown(*p).is_none()),
+            "the others not asked"
+        );
+        let folder = Location::from_path(tmp.path());
+        let (pane, failed) = super::show_asked(&app, first, &others, &folder);
+        assert_eq!(pane, Some(first));
+        assert!(failed.is_none());
+        assert!(
+            [first, others[0], others[1]]
+                .iter()
+                .all(|p| shown(*p).as_ref() == Some(&folder)),
+            "every pane shows it"
+        );
     }
 
     /// What names no window goes to the active window while it is up, else
