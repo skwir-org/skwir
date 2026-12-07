@@ -32,14 +32,15 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 6. **Agent-ready:** commands are data, plans before apply, stable
    identity (ADR-049), metadata with provenance.
 
-## Current status (2026-12-06)
+## Current status (2026-12-07)
 
 - **Where:** named Skwir (skwir.org, application id `org.skwir.skwir`),
-  version 0.9.1, released 2026-12-06 on GitHub, the AUR and Homebrew's
+  version 0.9.2 made ready 2026-12-07 after the night's review (its
+  draft on GitHub for the user to publish; STATUS-LOG, 2026-12-07);
+  0.9.1 released 2026-12-06 on GitHub, the AUR and Homebrew's
   tap, its repositories with the site's next push, after the review
   rounds of the night and of its issue fixes, its bench left out of the
-  release's checks at the user's word (STATUS-LOG, 2026-12-06: 0.9.1
-  released); 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
+  release's checks at the user's word; 0.9.0 2026-12-04; 0.8.0 2026-11-30, the first with the Linux packages split by
   group (ADR-041 amended); 0.7.2 2026-11-27, carrying skwird 0.3.0;
   0.7.1 2026-11-26, its cask's job the first Mac to
   check the app's seal; 0.7.0
@@ -1671,15 +1672,21 @@ wait for its preview); what the preview is to show an entry, nothing or
 not known yet (`preview::Target`), not known yet keeping what is drawn;
 the same folder however reached one preview, an entry not stat-ed yet an
 unknown version; past the hold the wait said at once; the files of the
-folder left drawable until the window lets them go (`App::let_left_go`);
-a folder gone to drawn once its first rows' icons are read
-(`PaneView::icon_sizes`); the look the desktop prefers kept for the first
-frame (ADR-071 amended); each frame recorded (`skwir_ui::frames`) and
-checked step by step (`just frames-check`, in `release-check` and the
-full workflow). Checked: `frames-check` on the release and the debug
-build, every step passing; the UI's, core's and platform's tests;
-clippy. Not built: the last four previews kept (ADR-163, 5, the user's
-choice), below.
+folder left drawable until the window draws another listing
+(`App::drawn`), with the marks they were drawn with, and what a key
+moves among during the hold the folder gone to's rows
+(`Shell::rows_acted_on`); a folder gone to drawn once its first rows'
+icons are read (`PaneView::icon_sizes`), the columns view's first entry
+chosen as the window syncs (`PaneView::lands`); a change of the preview
+in place, or a step back to the file held, no new switch
+(`PreviewState::in_place`, `Shell::step_back`); the look the desktop
+prefers kept for the first frame (ADR-071 amended); each frame recorded
+(`skwir_ui::frames`) and checked step by step (`just frames-check`, in
+`release-check` and the full workflow, on one processor too). Checked:
+`frames-check` on the release and the debug build, every step passing;
+the UI's, core's and platform's tests; clippy. Reviewed before 0.9.2
+(STATUS-LOG, 2026-12-07). Not built: the last four previews kept
+(ADR-163, 5, the user's choice), below.
 
 ## The keyboard reaches every part (ADR-164, 2026-12-06)
 
@@ -1870,25 +1877,41 @@ over, Nix's `minimal` an alias of `base`. Left: the empty `skwir-minimal`
 `skwir-base` untried, nor the reason paru and yay give `skwir-base` (the
 README says to mark it explicit before removing `skwir-minimal`); a
 `skwir-git` built from main before the v0.9.2 tag conflicts with itself,
-so `aur-prepare` publishes it from the tag; the site's download page
-names `skwir-minimal`; the next release's changelog thanks @l7v2uj for
-#35 (the rename and the light first frame).
+so `aur-prepare` publishes it from the tag; the site's pages name
+`skwir-minimal` (its download page first), to change with 0.9.2's push;
+a `skwir-git` built from main with the AUR's 0.9.1 PKGBUILD, until 0.9.2's
+is published there, carries no notices for the program (accepted).
+Dropping the empty `skwir-minimal` later: the packages' table has no way
+yet to say "no longer made" while its holder keeps breaking, conflicting
+with and replacing the versions before (the copies systems keep ask
+`skwir-base` from below alone, so they hold nothing back). pacman running
+the empty package's install script is checked only by `package-try arch`
+in the release build. The tag's workflow (`release.yml`) checks out the
+tag alone: its `release-metadata` checks a merged line's version from
+above only.
 
 **Headings in the columns** (ADR-131 amended, 2026-12-06). Not tried in
 a window: what a copy brings into a column beside the pane, under its
 group's heading or one of its own (the placement's unit test alone);
 zooming the columns keeping the row at the top (the list's code, now
-theirs). Not compiled for Windows or macOS (`check-cross` not run).
+theirs). Going Right into a folder, a group the pane keeps folded folds
+as the pane arrives (drawn whole in the column beside): left for the
+user (ADR-131, amended 2026-12-07).
 
 **The keyboard reaches every part** (ADR-164, 2026-12-06). Not tried in
-a window: the pinned player's keys (F6 to it, Alt+M, its Escape), the
-preview's player's Escape, play or pause on a film in the preview from
-the files, the Keyboard page's Anywhere check (its record's `when` is
-tested only through `added_context`); on a Mac and Windows, not
-compiled. In the light look the quiet selection is close to the chosen
-one; the outline carries most of it. Activity is not outlined (its rows
-show the keyboard). The next release's changelog thanks @bulatwhu for
-#36.
+a window: the preview's player's Escape, play or pause on a film in the
+preview from the files, the Keyboard page's Anywhere check (its record's
+`when` is tested only through `added_context`); on a Mac and Windows,
+not run. In the light look the quiet selection is close to the chosen
+one; the outline carries most of it. A preview whose pages wait for a
+reader that never comes keeps the keyboard asked for it until the next
+key or press, and says nothing.
+
+**A desktop's selection colors** (ADR-071, 2026-12-07). A dark desktop's
+chrome equal to its view (Mint-Y-Dark) is set apart lighter, which leaves
+its accent no fill both under white and a mark: its switches dark on
+blue while its chosen rows are white. Setting it apart darker would make
+them one.
 
 **A window changes in one frame** (ADR-163, 2026-12-06). Not built:
 the last four previews kept sixty seconds for Back and Forward (5, the
@@ -1899,13 +1922,18 @@ a track a player, so its content alone, as a picture's is kept
 frames check without it, the file left held until the next is whole. A
 tab shown and its preview change in two steps (the preview follows the
 tab drawn, `drawn_pane`): no frame of neither, but up to the hold apart.
-A window's first frame draws the sidebar's and the files' icons not read
-yet as nothing. `frames-check` drives the panel alone: peek, a viewer
-(`skw`, whose frames are not recorded: `render_viewer`), the whole screen
-and a tab switch are not in its steps; nor are pictures' thumbnails,
-which arrive after their folder by design. Not run: `check-cross`,
-`release-check`, `idle-pss` (the window's hold adds no allocation kept;
-the folder left stays drawable up to 300 ms longer than before).
+While the files hold, the footer counts the pane as it is: the folder
+left's rows with the selection made in the next. A window's first frame
+draws the sidebar's and the files' icons not read yet as nothing.
+`frames-check` drives the panel alone: peek, a viewer (`skw`, whose
+frames are not recorded: `render_viewer`) and the whole screen are not in
+its steps (a tab switch is, its two steps allowed apart); nor are
+pictures' thumbnails, which arrive after their folder by design.
+`idle-pss` not measured (the window's hold adds no allocation kept; the
+folder left stays drawable up to 300 ms longer than before, its rows'
+marks one frame's). Why a test binary under Wine at times never ends
+after its tests passed is not known (nextest now ends it after fifteen
+minutes, 2026-12-07).
 
 **The preview switches whole** (2026-12-06, for 0.9.1, the user's
 choice): the file left is held, header, bars and content, until the

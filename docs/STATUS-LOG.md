@@ -28971,3 +28971,80 @@ drew its glyphs dark too.
   `check-cross`, `test-windows`, `release-check`; the README's
   screenshots were not made again (Skwir's own light look changes only
   the orange tag's check).
+
+## 2026-12-07: review before 0.9.2
+
+The user, going to sleep, asked for the usual review and the release of
+0.9.2: what main held since 0.9.1's record (6f9a5fc7..7cd73882: the dark
+first frame, ADR-163's one-frame window, `skwir-base` (#35), ADR-164's
+keyboard (#36), the columns' group headings, the split made active, a
+desktop's white on its selection); the last four previews kept (ADR-163,
+5) left for later at their word.
+
+- **Review:** five readers, one per area (the window's hold, the keys,
+  the views, the look, the packages): 34 findings, none high: F-1..F-8,
+  K-1..K-9, V-1..V-5, L-1..L-6, P-1..P-7. Six fixers handed them in as
+  patches, committed one step a commit. A last reader of the fixes
+  (R-1..R-6) found the series 76c317f0..1310e0c6 not building alone
+  (dfe41ff1 called `chosen_quietly()` two minutes before 76c317f0 gave
+  it the pane; the fixers' checks ran on the shared tree), repaired by
+  be6c4178; and five lows, fixed after: `keep_only` asks sets, and a
+  folder left kept for the window goes once over in a tab not shown too
+  (R-2, R-3); gpui's look read from its platform alone, a window's copy
+  lagging it (R-4, `Window::appearance` refused by clippy); a search
+  with nothing selected switches the preview with the files while they
+  hold (R-5); the pinned player named only while a screen reader listens
+  (R-6).
+- **Found beside the review:** the full workflow on 7cd73882
+  (47720526155) failed GitHub's macOS lint (a doc comment check-macos
+  never reads, as it leaves skwir-ui out: ab1af86a) and two frames steps
+  on its slower runner (the preview changed in place two frames before
+  the files: d53e3e1f, `PreviewState::in_place`). In the columns view,
+  Right into a folder selected nothing (at 7cd73882 too) and its first
+  entry was chosen while drawing, a frame late (be6c4178, f2e592d0). The
+  rows held were drawn with the selection the step had already made, the
+  folder left's highlight gone for the hold, also when a script's
+  command came between a sync and the rows (26e96d46, 49f2e862, checked
+  by `frames-check`'s held marks). On one processor, a step back to the
+  file held past the hold's time read it again (d2931f58). A whole `just
+  test-windows` run hung 34 minutes on viewer_offers: its binary printed
+  both tests passed and never ended, under Wine, once in 32 runs with
+  eight at once here; a test still running after fifteen minutes is now
+  ended and retried (9eabf676). Why the process does not end is not
+  known.
+- **Design calls (mine, the user's to revisit):**
+  - K-2: the desktop's media keys reach what is announced (the pin, a
+    track in the preview), the window's keys a film too; ADR-164 and
+    media.md say so rather than announcing a film.
+  - V-1: a selection asked of a folded group's files opens the group
+    first (`Pane::open_folds_among`): going up, a heading or a band
+    beside, `select`, and (the fixer's extension) a typed path, a link,
+    Show in Folder, what a plan made. Renames keep ADR-131's rule. The
+    columns beside still draw their groups whole.
+  - L-1: a desktop whose accent is its selection draws both alike,
+    except where no fill reads under white and stands out on the chrome
+    (Mint-Y-Dark-Aqua, any dark look at More contrast): its switches
+    dark on blue, its chosen rows white.
+  - L-3: the kept look is a guess for the first frame; a stale guess
+    equal to gpui's default answer waits for Skwir's own reading (gpui's
+    appearance callback also fires on every Wayland configure).
+  - P-2: the empty packages a rename or merge leaves ask their holder
+    from below alone; P-3: Arch's empty `skwir-minimal` says how to keep
+    `skwir-base`, on install and on an update from before 0.9.2 only.
+  - K-1: behind an open dialog F1 still runs (it lists the dialog's
+    keys), the window's other keys do nothing, and `ui.*` from agents
+    and scripts wait, as they did for Settings.
+  - The core keeps one listing for the window to draw, the one it last
+    said it drew (`App::drawn`, in place of `let_left_go`).
+  - In-place preview change while the files hold: a flag counted by the
+    hold (`in_place`), not a new switch, which would read the same file
+    again and lose its held scroll, page and player.
+- **Checked:** each fixer's clippy and nextest of its crates, `just
+  frames-check` (every step, one processor too), `just lint-all`
+  (check-cross included) on the night's last fix, `just a11y-check` with
+  new steps, `words --release`, `release-tools-check`; `release-check`
+  is the release build's (`just release-build v0.9.2`).
+- **Not done:** pacman running the empty package's install script is
+  checked only by the release build's `package-try arch`; yay's and
+  paru's display not tried. The machine slept from 03:55 to 08:49
+  (hypridle's idle timeout): the release came that much later.

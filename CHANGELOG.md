@@ -1,5 +1,144 @@
 # Changes
 
+## 0.9.2 (2026-12-07)
+
+Skwir 0.9.2 changes the window in one frame, with nothing flashing in
+between, lets the keyboard reach every part of the window and shows
+where it is, and fixes two issues you reported.
+
+[Installation instructions](README.md#installing)
+
+- **No more flashes** when you go into a folder, go Back or Forward,
+  follow a document's link or switch tabs: the files, the preview and
+  the tab change together, in one frame, once each is ready.
+- **A dark desktop's first frame is dark**, with no light flash at
+  start: thanks to @l7v2uj for it (#35).
+- **The keyboard reaches every part**: Alt and a letter takes it to the
+  files, the sidebar, the preview, the player, the timeline, Activity
+  or the address; F6 goes round the player pinned under the preview;
+  Escape brings it back to the files; the part a key reached is
+  outlined: thanks to @bulatwhu for it (#36).
+- **Play, pause and skip from anywhere**: the palette's Player rows,
+  keys of your own that work anywhere in the window, and the desktop's
+  media keys act on what plays.
+- **Group headings in the columns view**, in every column.
+- **A new split takes the keyboard**, and closing it closes the pane you
+  are in, as in Dolphin.
+- **A desktop's white stays white on its blue selection** (Linux Mint,
+  KDE's Breeze), its blue deepened rather than its text turned gray.
+
+**Changed from 0.9.1**: the `skwir-minimal` package is named
+`skwir-base`, and an update moves over to it by itself (on Arch, read
+the README before removing `skwir-minimal`): thanks to @l7v2uj for it
+(#35); closing the split closes the pane you are in unless you chose
+otherwise; Escape in the preview's player goes back to the files rather
+than closing the preview.
+
+**Windows and macOS builds to try** come with this release too, made on
+Linux and never run there: please [try them and tell us what
+happens](docs/HELP-WANTED.md).
+
+### All changes
+
+- **A window changes in one frame**
+  ([ADR-163](docs/adr/163-a-window-changes-in-one-frame.md)): the tab
+  shown, a pane's files and the preview each keep what they drew while
+  the next gets ready, and change together once each is, or as they
+  stand 150 ms after what you did; the files wait for the preview, and a
+  folder's first rows are drawn with their icons. What the preview is to
+  show may be not known yet, which keeps what is drawn; nothing (a
+  search with nothing selected, the Trash, Nearby) clears it with the
+  files. The folder left keeps its selection drawn until it goes; in the
+  columns view, a folder gone into changes with its first entry selected
+  and that entry's preview. A folder's README shown when you enter it is
+  not read again; going to another file and straight back keeps the
+  first file's preview as it was (its scroll, page, zoom, the player's
+  place); after a paste or a link the file under the cursor stays shown
+  while the other names arrive. Each frame says what it draws, and `just
+  frames-check` drives a window step by step (files, documents' links,
+  Back and Forward, the columns and grid views, tabs, quick steps, a
+  search, an empty folder), in the release's checks and the full
+  workflow.
+- **The look the desktop prefers, from the first frame** (#35,
+  [ADR-071](docs/adr/071-the-desktop-s-colors-and-font-skwir-s-own-controls.md),
+  amended): the portal's light or dark preference is read with its
+  accent and contrast, followed, and kept in the cache, so a start on a
+  dark desktop draws dark from its first frame (a first start with
+  nothing kept still draws light until the portal answers). A portal
+  that starts late at login leaves the look, accent and contrast as last
+  known rather than light; the newest answer, the toolkit's or Skwir's
+  own reading, says the look when the desktop switches. Thanks to
+  @l7v2uj for it.
+- **The keyboard reaches every part**
+  ([ADR-164](docs/adr/164-the-keyboard-reaches-every-part-and-shows-where-it-is.md),
+  #36): Alt+F, Alt+S, Alt+P, Alt+M, Alt+T and Alt+A take it to the
+  files, the sidebar, the preview, the player (the pinned one, else the
+  preview's), the timeline and Activity, showing a hidden part first and
+  giving it the keyboard once it is in place; pressed again there, back
+  to the files; Alt+D to the address. None on a Mac, where Option types:
+  the palette offers each, and the Keyboard page keys of your own. F6
+  goes round the pinned player and an open Activity too; Escape goes
+  back to the files from every part, but peek, a viewer, the whole
+  screen and another program's dialog, which it closes; in the preview's
+  player it leaves the whole screen first and no longer closes the
+  preview. The part a key reached is outlined in the accent until a
+  press of the pointer, and the files' selection is drawn quietly while
+  another part has the keyboard. Behind an open dialog the window's keys
+  do nothing. Screen readers name the pinned player and its track.
+  Thanks to @bulatwhu for it.
+- **What plays is one player** for `ui.player`, the palette's Player
+  rows and the desktop's media keys: the pinned player, else the
+  preview's, a film's included for the window's own keys (the desktop is
+  told of the pin and a track in the preview, as before). A row's + on
+  the Keyboard page can give keys that work anywhere in the window.
+- **Group headings in the columns view**
+  ([ADR-131](docs/adr/131-headings-the-keys-reach-groups-folded-a-board-by-group-and-criteria-read-on-demand.md),
+  amended): every column heads its folder's groups, the one at its top
+  pinned; the folder shown's are the list's (a press selects the group,
+  its menu, the keys stop on it, Left and Right fold and open it), and
+  folds take files out under the columns too; a heading pressed in a
+  column beside goes there with its group selected. Whatever asks a file
+  of a folded group to be selected (going up, a heading or a band
+  beside, a typed path, a followed link, Show in Folder, what a plan
+  made) opens the group first. A tab in the columns view comes back
+  scrolled as it was left.
+- **A new split takes the keyboard and the commands**, and closing the
+  split closes the pane you are in (Pane that closes: Active, the new
+  default; Other and Right stay, and a choice already made is kept), so
+  F3 twice puts the window back. A split put back at start shows its
+  folder in both panes; a folder asked at start that cannot be shown is
+  said once.
+- **A desktop's selection colors** (ADR-071): where its text does not
+  read on its fill (white on Mint-Y-Aqua's or Breeze's blue at 3:1), the
+  text keeps its side and the fill gives way, its hue kept, rather than
+  the text turning dark gray; where Skwir chooses the ink (on the
+  accent, on a tag), what reads still decides, and which side only when
+  both or neither do. A desktop whose accent is its selection draws both
+  alike (Breeze Dark, adw-gtk3's dark look), but where no fill reads
+  under white and stands out on the chrome (Mint-Y-Dark-Aqua). Five
+  light palettes now draw white on their accent, deepened.
+- **skwir-base** (#35,
+  [ADR-041](docs/adr/041-pdfium-carried-and-what-each-system-brings.md),
+  amended): the package every other depends on, `skwir-minimal` up to
+  0.9.1, is `skwir-base` in Debian's, Fedora's and Arch's packages, the
+  AUR's three bases and Nix (`minimal` kept as an alias). An update
+  moves a system over by itself: Debian's and Arch's make
+  `skwir-minimal` again, empty, depending on `skwir-base` (Debian's in
+  oldlibs, which moves the mark of installed by hand), Fedora's
+  `skwir-base` obsoletes and provides it. Who installed `skwir-minimal`
+  by its name is told to keep `skwir-base` before removing it, by its
+  description and, on Arch, by pacman as it installs or updates it
+  (`sudo apt-mark manual skwir-base`, `sudo pacman -D --asexplicit
+  skwir-base`). The empty packages a rename or a merge leaves ask their
+  holder from below alone, so they never hold an update back once a
+  release stops making them, and Arch replaces only their versions
+  before.
+- **Tests**: a test still running after fifteen minutes is ended and run
+  again where retries are asked (a test binary under Wine has been seen
+  never to exit).
+- **Translations**: the release's new messages drafted in French,
+  Italian, Simplified Chinese and Portuguese.
+
 ## 0.9.1 (2026-12-06)
 
 Skwir 0.9.1 makes the index of contents answer at once after a pause,
