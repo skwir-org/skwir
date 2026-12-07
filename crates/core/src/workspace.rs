@@ -2602,6 +2602,9 @@ impl Pane {
         self.location_lifetime = CancelToken::new();
         self.shown_lifetime.cancel();
         self.shown_lifetime = CancelToken::new();
+        // What the window could draw no more goes, whether or not a window
+        // draws this pane: a tab not shown says nothing (`drawn`).
+        self.drawn_left.take_if(|drawn| drawn.over());
         let old_listing = std::mem::replace(&mut self.listing, listing);
         // Left while the window draws it: the folders opened in place in
         // it are drawn with it, until the window draws another (ADR-163).
@@ -3746,9 +3749,11 @@ impl Pane {
             .cloned()
             .chain(self.expanded.iter().map(|o| o.location.clone()))
             .collect();
+        // Asked of each folder kept: a set, however many are opened in place.
+        let wanted_set: crate::hashing::Set<&Location> = wanted.iter().collect();
         let before = self.kept.len();
         match self.left.take() {
-            Some(left) if wanted.contains(&left.location) => self.kept.push(left),
+            Some(left) if wanted_set.contains(&left.location) => self.kept.push(left),
             // While the window gets the folder gone to ready (ADR-120,
             // ADR-163: filled, the preview with it), the view may draw the
             // files of the one left (`Pane::drawn_entry`): its listing
@@ -3757,39 +3762,40 @@ impl Pane {
             Some(left) => self.let_go_of(left),
             None => {}
         }
-        if self.drawn_left.as_ref().is_some_and(DrawnLeft::over) {
-            self.drawn_left = None;
-        }
+        self.drawn_left.take_if(|drawn| drawn.over());
         let pushed = self.kept.len() > before;
         // A column the window still draws as the pane's files (entered,
         // then gone elsewhere within the hold) stays drawable as it goes.
         if let Some(i) = self
             .kept
             .iter()
-            .position(|k| self.drawn == Some(k.listing.id()) && !wanted.contains(&k.location))
+            .position(|k| self.drawn == Some(k.listing.id()) && !wanted_set.contains(&k.location))
         {
             let drawn = self.kept.remove(i);
             self.let_go_of(drawn);
         }
-        self.kept.retain(|k| wanted.contains(&k.location));
+        self.kept.retain(|k| wanted_set.contains(&k.location));
         // Asked at each sync of the window: which opened folder holds which
         // entry is made again only when what is kept changed.
         if pushed || self.kept.len() != before {
             self.opened_moved();
         }
-        let shown = self.location().cloned();
+        let shown = self.location();
+        let kept: crate::hashing::Set<&Location> = self.kept.iter().map(|k| &k.location).collect();
         wanted
-            .into_iter()
-            .filter(|w| Some(w) != shown.as_ref() && !self.kept.iter().any(|k| &k.location == w))
+            .iter()
+            .filter(|w| Some(*w) != shown && !kept.contains(w))
+            .cloned()
             .collect()
     }
 
     /// The folders opened in place whose listing is not kept yet, for the
     /// caller to open.
     pub(crate) fn unopened(&self) -> Vec<Location> {
+        let kept: crate::hashing::Set<&Location> = self.kept.iter().map(|k| &k.location).collect();
         self.expanded
             .iter()
-            .filter(|o| !self.kept.iter().any(|k| k.location == o.location))
+            .filter(|o| !kept.contains(&o.location))
             .map(|o| o.location.clone())
             .collect()
     }
@@ -4234,6 +4240,10 @@ impl Pane {
     /// says whether some are still waiting.
     pub fn pump(&mut self, budget: std::time::Duration) -> usize {
         let deadline = std::time::Instant::now() + budget;
+        // What the window can draw no more goes at the next wake, every
+        // pane's: a tab not shown says nothing it draws (`drawn`), and goes
+        // through no `keep_only`.
+        self.drawn_left.take_if(|drawn| drawn.over());
         let n = match &self.open {
             Some(open) => {
                 let rx = open.events().clone();
@@ -8679,6 +8689,56 @@ mod tests {
         assert_eq!(&*order, [id]);
         assert!(tested() <= 1, "only the folder");
         assert!(!p.looks_below());
+    }
+
+    /// A folder left that the window drew is kept for it [`LEFT_DRAWN`]
+    /// at most, in a tab no window shows too (a script stepping on in
+    /// it, so the window says nothing): it goes at the next pump, or the
+    /// next step, once its time is over.
+    #[test]
+    fn a_folder_left_is_kept_for_the_window_only_while_it_may_draw_it() {
+        let opened = |at: &str| -> Arc<dyn OpenLocation> {
+            Arc::new(Searched {
+                location: Location::new("search", at),
+                events: crossbeam_channel::never(),
+                paths: crate::hashing::Map::default(),
+            })
+        };
+        let step = |p: &mut Pane, at: &str| {
+            p.replace_open(opened(at), Listing::default(), Lensed::Filters(None));
+        };
+        // Its time, set rather than waited for: a test never sleeps, and
+        // a slow machine never ends it early.
+        let ends_in = |p: &mut Pane, secs: u64| {
+            let left = p.drawn_left.as_mut().expect("kept for the window");
+            left.until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        };
+        let mut p = Pane::new(PaneId(1));
+        p.open = Some(opened("/a"));
+        let a = p.listing.id();
+        p.drawn(a);
+        // A to B to C, the window drawing A all along.
+        step(&mut p, "/b");
+        step(&mut p, "/c");
+        ends_in(&mut p, 600);
+        assert!(p.can_draw(a), "A is drawn while C gets ready");
+        p.pump(PUMP_BUDGET);
+        assert!(p.can_draw(a), "within its time, a pump keeps it");
+        ends_in(&mut p, 0);
+        assert!(!p.can_draw(a));
+        p.pump(PUMP_BUDGET);
+        assert!(p.drawn_left.is_none(), "a pump lets it go once over");
+        // C drawn, then D, E: C kept for the window; over, then F, with no
+        // pump between: let go of too.
+        let c = p.listing.id();
+        p.drawn(c);
+        step(&mut p, "/d");
+        step(&mut p, "/e");
+        ends_in(&mut p, 600);
+        assert!(p.can_draw(c));
+        ends_in(&mut p, 0);
+        step(&mut p, "/f");
+        assert!(p.drawn_left.is_none(), "a step lets it go once over");
     }
 
     fn pane_with(
