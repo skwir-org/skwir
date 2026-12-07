@@ -82,6 +82,9 @@ places_mounted = 已挂载{ $name }
 places_mounted_in_tab = 已挂载{ $name }，并在新标签页中打开
 
 # draft
+places_mounted_open = 打开
+
+# draft
 places_mounting = 正在挂载…
 
 # draft

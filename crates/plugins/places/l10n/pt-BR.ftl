@@ -87,6 +87,9 @@ places_mounted = { $name } montado
 places_mounted_in_tab = { $name } montado, aberto em uma nova aba
 
 # draft
+places_mounted_open = Abrir
+
+# draft
 places_mounting = Montando…
 
 # draft
