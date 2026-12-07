@@ -6248,7 +6248,7 @@ impl Pane {
     fn groups_of(&self, order: &Arc<[EntryId]>) -> Arc<[crate::grouping::Span]> {
         let sort = self.sorting();
         if sort.grouping().is_none() {
-            return Arc::from([]);
+            return crate::location::no_spans();
         }
         let spans = self.listing.spans_shown(&sort);
         let order = Arc::clone(order);

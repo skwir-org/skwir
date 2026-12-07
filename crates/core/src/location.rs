@@ -3339,6 +3339,15 @@ impl Reads {
     }
 }
 
+/// The spans of an order that is not grouped (`Listing::spans_shown`,
+/// `Pane::groups`): one `Arc` for all of them, so what is kept by the
+/// spans' identity (a view's rows, what arrives placed among them) is kept
+/// while nothing is grouped, as it is while the groups stand.
+pub(crate) fn no_spans() -> Arc<[Span]> {
+    static NONE: std::sync::LazyLock<Arc<[Span]>> = std::sync::LazyLock::new(|| Arc::from([]));
+    Arc::clone(&NONE)
+}
+
 impl Default for Listing {
     fn default() -> Self {
         let id = stamp();
@@ -3591,22 +3600,26 @@ impl Listing {
     /// not grouped. Told from how many each group holds, which the order
     /// keeps as entries are placed (`Runs`): as many steps as groups, not
     /// entries.
+    ///
+    /// One `Arc` for as long as they stand, and one for every order not
+    /// grouped (`no_spans`): what is made of them is kept by their
+    /// identity (`Arc::ptr_eq`).
     pub fn spans_shown(&self, sort: impl Into<Sort>) -> Arc<[Span]> {
         let sort = sort.into();
         self.order_shown(&sort);
         let mut cache = self.sort_cache.lock();
         let Some(c) = cache.as_mut() else {
-            return Arc::from([]);
+            return no_spans();
         };
         if c.sort.grouping().is_none() {
-            return Arc::from([]);
+            return no_spans();
         }
         if let Some(spans) = &c.spans {
             return Arc::clone(spans);
         }
         let spans: Arc<[Span]> = match &c.runs {
             Some(runs) => runs.spans().into(),
-            None => Arc::from([]),
+            None => no_spans(),
         };
         c.spans = Some(Arc::clone(&spans));
         spans
@@ -6432,6 +6445,40 @@ mod tests {
         assert_eq!(order(true, false, true).0, [5, 3, 2, 6, 1, 4]);
         // Folders sorted with the files: their group where its rank puts it.
         assert_eq!(order(true, false, false).0, [3, 2, 6, 1, 4, 5]);
+    }
+
+    /// An order's groups are one `Arc` while the order stands, and every
+    /// order not grouped has the same one (`no_spans`), listed or not yet:
+    /// what a view makes of them is kept by their identity (a column
+    /// beside the pane's places what arrives once, not at each frame).
+    #[test]
+    fn groups_are_one_arc_while_they_stand() {
+        let mut listing = Listing::default();
+        listing.apply(ListingEvent::Added(vec![
+            sized_entry(1, "a", EntryKind::File, 3), // Low
+            sized_entry(2, "b", EntryKind::File, 4), // Mid
+        ]));
+        listing.apply(ListingEvent::Complete);
+        let plain = SortSpec::default();
+        let none = listing.spans_shown(plain);
+        assert!(Arc::ptr_eq(&none, &listing.spans_shown(plain)));
+        assert!(Arc::ptr_eq(&none, &no_spans()));
+        let held = Listing::default().filled_elsewhere();
+        assert!(Arc::ptr_eq(&held.spans_shown(plain), &none));
+        let sort = Sort {
+            spec: SortSpec {
+                key: SortKey::Size,
+                group: crate::grouping::GroupBy::Key(SortKey::Size),
+                ..SortSpec::default()
+            },
+            keys: Some(test_keys(SortKey::Size, Some(SortKey::Size))),
+            folders: None,
+        };
+        // Sorted here, as a worker sorts it (`sort_job`).
+        listing.sorted(&sort);
+        let spans = listing.spans_shown(&sort);
+        assert_eq!(spans.len(), 2, "grouped");
+        assert!(Arc::ptr_eq(&spans, &listing.spans_shown(&sort)));
     }
 
     /// Same as sort draws groups over the order as it stands: where the

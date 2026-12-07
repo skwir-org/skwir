@@ -222,6 +222,15 @@ struct Order {
     spans: Arc<[Span]>,
 }
 
+impl Order {
+    /// Whether it is `other` still, by identity: core hands out one `Arc`
+    /// of an order and of its groups for as long as each stands, the
+    /// groups of every order not grouped one `Arc` too (`no_spans`).
+    fn is(&self, other: &Order) -> bool {
+        Arc::ptr_eq(&self.ids, &other.ids) && Arc::ptr_eq(&self.spans, &other.spans)
+    }
+}
+
 /// The order and groups of the column at `location`, kept beside `pane`:
 /// in its own folder's order (ADR-132), so none moves as the pane goes
 /// from one to the next. Empty while it is not listed there.
@@ -293,11 +302,7 @@ fn side_arriving(
         .collect();
     let made_for: Vec<usize> = ghosts.iter().map(arrival_key).collect();
     if let Some(kept) = kept
-        && kept
-            .made_for
-            .0
-            .as_ref()
-            .is_some_and(|o| Arc::ptr_eq(&o.ids, ids) && Arc::ptr_eq(&o.spans, spans))
+        && kept.made_for.0.as_ref().is_some_and(|o| o.is(order))
         && kept.made_for.1 == made_for
     {
         // Where they were: how far each has come.
@@ -1438,6 +1443,41 @@ mod tests {
                 Location::from_path("/a/b")
             ]
         );
+    }
+
+    /// A column's order, not grouped, is the same from frame to frame
+    /// while its listing does not move, its (empty) groups included: what
+    /// arrives there is placed once, not at each frame (`side_arriving`).
+    /// Once the listing moves, another.
+    #[test]
+    fn a_column_s_order_stands_while_its_listing_does() {
+        use skwir_core::entry::{Entry, EntryKind};
+        use skwir_core::location::{Listing, ListingEvent, SortSpec};
+        let entry = |ino: u64, name: &str| {
+            let id = EntryId {
+                file: skwir_core::FileId::new(1, ino),
+                at: 0,
+            };
+            Entry::new(id, name, EntryKind::File)
+        };
+        let mut listing = Listing::default();
+        listing.apply(ListingEvent::Added(vec![
+            entry(1, "b.txt"),
+            entry(2, "a.txt"),
+        ]));
+        listing.apply(ListingEvent::Complete);
+        let order = |listing: &Listing| Order {
+            ids: listing.order_shown(SortSpec::default()),
+            spans: listing.spans_shown(SortSpec::default()),
+        };
+        let first = order(&listing);
+        assert!(first.spans.is_empty(), "not grouped");
+        assert!(
+            order(&listing).is(&first),
+            "the same order, the same groups"
+        );
+        listing.apply(ListingEvent::Added(vec![entry(3, "c.txt")]));
+        assert!(!order(&listing).is(&first), "another once it moved");
     }
 
     /// A row of a column beside the pane's says what marks it as a row of
