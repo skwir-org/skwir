@@ -1574,7 +1574,8 @@ asks the direction.
   once the folder gone to is filled, the icons of its first rows read
   (`Shell::next_icons_ready`, at the view's `icon_sizes`) and the
   preview ready, all in one frame, or as they stand once the window's
-  hold is due (`tabs::HOLD` from the action), "Loading…" said in time.
+  hold is due (`tabs::HOLD` from the first sync where a part waits, or
+  the hold running), "Loading…" said in time.
   A file revealed meanwhile is brought into view as its folder shows
   (`PaneUi::scroll_once_shown`). Any command ends the wait first
   (`Shell::admit_here`): what it acts on is the folder gone to. Their

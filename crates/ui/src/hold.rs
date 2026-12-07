@@ -50,6 +50,7 @@ impl Shell {
             return hold.until;
         }
         self.settled_due = false;
+        self.holds += 1;
         let until = Instant::now() + crate::tabs::HOLD;
         let wake = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(crate::tabs::HOLD).await;

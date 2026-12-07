@@ -5,27 +5,39 @@ changes in one frame, never through a state between two (the user's rule,
 
     just frames-check                       # finds Xvfb, Mesa and D-Bus through Nix
     tools/test/frames.py --xvfb X --icd I --dbus D --xdotool T [--skwir B]
-                         [--only a,b] [--keep] [--report]
+                         [--only a,b] [--keep] [--report] [--cpus 0]
 
 skwir is started on an X display of its own with `RUST_LOG` tracing
 `skwir_ui::frames`, which says what each frame draws (crates/ui/src/
 frames.rs): the look, whether the tab left is drawn, each pane's rows, the
 preview's file, header and body, and the icons drawn with no picture.
 Each step is an action (a selection, a link followed, Back, a folder
-entered); the frames from it until nothing changes for a while are
-checked:
+entered, in the list, grid and columns views, a tab shown, a search, two
+steps quicker than the hold) and where it ends (the first pane's rows,
+first row and view, the preview's file); the frames from it until nothing
+changes for a while are checked:
 
+- the step drew something, and ended where it says;
 - every pane and the preview go from what they drew before the step to
   what they draw after it, never through anything else (no empty body,
-  no "Loading…", no other file);
-- the pane and the preview change in the same frame;
+  no "Loading…", no other file); what streams (a search) shows as it
+  comes, never going back;
+- each pane and the preview change in the same frame;
 - a file shown before and after is not read again (no preview asked);
 - no row is drawn with its icon unknown or its picture unread, once the
   folder's files show.
 
+A frame says the window's hold it is drawn in (`hold`, counted from the
+start) and whether that hold ended past its time (`past_hold`): only past
+a hold the step began is a wait said ("Loading…") a wait, not a flash.
+
 The look is checked apart, against a settings portal of the check's own on
 a bus of its own: a first start with nothing kept draws light until the
 portal answers (said, not failed), a second draws every frame dark.
+
+`--cpus 0` runs the window on one processor, as slow as a shared runner
+is: what coincides by luck on a fast machine (a folder's icons read
+already) does not there.
 
 Nothing of the user's is touched: everything lives under
 ~/.cache/skwir-tests/frames-*, with XDG folders, a runtime folder and a
@@ -40,6 +52,7 @@ import pathlib
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -203,11 +216,12 @@ class Window:
         )
         return env
 
-    def spawn(self, argv, log):
+    def spawn(self, argv, log, cpus=None):
         proc = subprocess.Popen(
             argv, env=self.env(), stdin=subprocess.DEVNULL,
             stdout=open(self.root / log, "a"), stderr=subprocess.STDOUT,
             start_new_session=True,
+            preexec_fn=(lambda: os.sched_setaffinity(0, cpus)) if cpus else None,
         )
         self.procs.append(proc)
         return proc
@@ -246,7 +260,7 @@ class Window:
         self.frames, self.asked = [], []
         if self.portal:
             self.portal.restart()
-        self.app = self.spawn([self.args.skwir, str(where)], "skwir.log")
+        self.app = self.spawn([self.args.skwir, str(where)], "skwir.log", self.args.cpus)
         if not self.until(lambda: self.frames, 60):
             said = self.log.read_text(errors="replace")[-3000:]
             fail(f"the window drew no frame; it said:\n{said}")
@@ -339,6 +353,66 @@ class Window:
         if run.returncode != 0:
             fail(f"`skwir cmd {command}`: {run.stderr.strip() or run.stdout.strip()}")
 
+    def quick(self, *calls):
+        """Commands run one right after the other, quicker than the
+        window's hold (`tabs::HOLD`, 150 ms): over the window's channel
+        for scripts (ADR-043), each sent once the one before is taken, as
+        a user's quick keys are. A `skwir cmd` each would start a program
+        each, slower than the hold in a debug build. A function among them
+        is waited for (what a call made the window do, `asks`): two calls
+        taken before the window syncs would be one step."""
+        path = self.runtime / "skwir" / "control.sock.scripts"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(30)
+            sock.connect(str(path))
+            stream = sock.makefile("rwb")
+
+            def send(message):
+                stream.write(json.dumps(message).encode() + b"\n")
+                stream.flush()
+
+            def answer(number):
+                while True:
+                    line = stream.readline()
+                    if not line:
+                        fail("the window's channel closed")
+                    said = json.loads(line)
+                    if said.get("id") == number:
+                        if "error" in said:
+                            fail(f"the window's channel: {said['error']}")
+                        return said["result"]
+
+            send({"jsonrpc": "2.0", "id": 0, "method": "initialize",
+                  "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                             "clientInfo": {"name": "frames-check", "version": "1"}}})
+            answer(0)
+            send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            started = time.time()
+            for number, call in enumerate(calls, start=1):
+                if callable(call):
+                    while not call():
+                        if time.time() - started > 0.15:
+                            fail("the quick steps took longer than the hold, waiting")
+                        self.read()
+                        time.sleep(0.005)
+                    continue
+                command, args = call
+                send({"jsonrpc": "2.0", "id": number, "method": "tools/call",
+                      "params": {"name": command.replace(".", "__"), "arguments": args,
+                                 "_meta": {"skwir/plan": "print"}}})
+                result = answer(number)
+                if result.get("isError"):
+                    fail(f"`{command}` refused: {result.get('content')}")
+            took = time.time() - started
+        if took > 0.15:
+            fail(f"the quick steps took {took * 1000:.0f} ms, longer than the hold")
+
+    def asks(self, name):
+        """Whether the window asked for `name`'s preview since now, for
+        `quick` to wait for."""
+        since = len(self.asked)
+        return lambda: any(a["asked"] == name for a in self.asked[since:])
+
     def stop_app(self):
         if self.app.poll() is None:
             os.killpg(self.app.pid, signal.SIGTERM)
@@ -380,9 +454,17 @@ def start_display(args):
     fail("no display free from :90 to :199")
 
 
-def pane_of(frame):
-    first = frame["panes"][0] if frame["panes"] else {}
-    return (first.get("rows"), first.get("first"))
+def panes_of(frame):
+    """Each pane's rows and first row: whose files it draws."""
+    return tuple((p.get("rows"), p.get("first")) for p in frame["panes"])
+
+
+def pane_at(index):
+    """What pane `index` draws, `None` where there is none."""
+    def of(frame):
+        panes = frame["panes"]
+        return (panes[index].get("rows"), panes[index].get("first")) if index < len(panes) else None
+    return of
 
 
 def preview_of(frame):
@@ -393,7 +475,7 @@ def preview_of(frame):
 
 
 def signature(frame):
-    return (frame["dark"], pane_of(frame), preview_of(frame),
+    return (frame["dark"], panes_of(frame), preview_of(frame),
             frame["icons"]["unknown"], frame["icons"]["waiting"])
 
 
@@ -408,6 +490,10 @@ def runs(values):
     return " → ".join(f"{v}×{n}" if n > 1 else f"{v}" for v, n in out)
 
 
+# A step's end state left unsaid.
+ANY = object()
+
+
 class Step:
     def __init__(self, name, before, frames, asked, first=0):
         self.name, self.before, self.frames, self.asked = name, before, frames, asked
@@ -416,15 +502,29 @@ class Step:
         self.faults = []
         self.notes = []
 
-    def between(self, of, label):
+    def past_own_hold(self, frame):
+        """Whether `frame` is drawn past a hold this step began: what each
+        part had was drawn, its wait said. A hold begun before the step
+        (the last one stays said past until the next begins) excuses
+        nothing of it."""
+        return bool(frame.get("past_hold")) and frame.get("hold", 0) > self.before.get("hold", 0)
+
+    def between(self, of, label, streams=False):
         """Each frame's `of` is the one before the step or the one after;
-        past the window's hold (a slow build), a wait said ("Loading…") is
-        a wait, not a flash: noted, not failed."""
+        past the step's hold (a slow build), a wait said ("Loading…") is a
+        wait, not a flash: noted, not failed. What `streams` (a search)
+        shows as it comes, once it changed: only going back is a fault."""
         before, after = of(self.before), of(self.after)
         seen = [of(f) for f in self.frames]
         waits = [s for f, s in zip(self.frames, seen)
-                 if s not in (before, after) and f.get("past_hold") and "loading" in s]
+                 if s not in (before, after) and self.past_own_hold(f) and "loading" in s]
         others = [s for s in seen if s not in (before, after) and s not in waits]
+        if streams and before != after:
+            moved = next((i for i, s in enumerate(seen) if s != before), len(seen))
+            others = [s for s in seen[moved:] if s == before]
+            if others:
+                self.faults.append(f"{label} went back: {runs([before] + seen)}")
+            return moved if moved < len(seen) else None
         if others:
             self.faults.append(f"{label} drew something between: {runs([before] + seen)}")
         elif waits:
@@ -436,16 +536,40 @@ class Step:
                 self.faults.append(f"{label} went back: {runs([before] + seen)}")
         return (seen.index(after) if before != after and after in seen else None)
 
-    def check(self, together=True, read_again=None, icons=False):
-        pane = self.between(pane_of, "the pane")
+    def check(self, want, together=True, read_again=None, icons=True, streams=False,
+              at_once=False, apart=None, asks=None):
+        """The step's frames, and where it ended: `want` says the rows the
+        first pane draws, its first row, its view and the preview's file
+        (`None`: nothing), `ANY` what it leaves unsaid. `apart`: why the
+        pane and the preview may change in two frames (a decision that
+        says so), noted rather than failed. `asks`: a preview the step
+        asks for on its way, which says it happened where nothing drawn
+        changes."""
+        if asks is not None and not any(a["asked"] == asks for a in self.asked):
+            self.faults.append(f"{asks} never asked for: the step did not happen as said")
+        if not self.frames and asks is None:
+            self.faults.append("no frame drawn: the step did nothing to see")
+            return self
+        self.ends(want)
+        count = max(len(self.before["panes"]), len(self.after["panes"]))
+        panes = [self.between(pane_at(i), f"pane {i + 1}" if count > 1 else "the pane",
+                              streams=streams)
+                 for i in range(count)]
         preview = self.between(preview_of, "the preview")
-        if together and pane is not None and preview is not None and pane != preview:
-            said = (f"the pane changed at frame {pane + 1} of the step, "
-                    f"the preview at {preview + 1}")
-            if self.frames[min(pane, preview)].get("past_hold"):
-                self.notes.append(said + " (past the hold)")
-            else:
-                self.faults.append(said)
+        for i, pane in enumerate(panes):
+            if together and pane is not None and preview is not None and pane != preview:
+                said = (f"pane {i + 1} changed at frame {pane + 1} of the step, "
+                        f"the preview at {preview + 1}")
+                if self.past_own_hold(self.frames[min(pane, preview)]):
+                    self.notes.append(said + " (past the hold)")
+                elif apart:
+                    self.notes.append(f"{said} ({apart})")
+                else:
+                    self.faults.append(said)
+        if at_once:
+            changed = [i for i in panes + [preview] if i is not None]
+            if changed and self.past_own_hold(self.frames[min(changed)]):
+                self.faults.append("waited for the hold's end, though nothing was to wait for")
         if read_again is not None:
             again = [a["asked"] for a in self.asked if a["asked"] == read_again]
             if again:
@@ -454,10 +578,10 @@ class Step:
                 self.faults.append(f"{read_again} read again ({len(again)}×); asked: {asked}; "
                                    f"previews drawn: {runs([preview_of(self.before)] + [preview_of(f) for f in self.frames])}")
         if icons:
-            shown = [f for f in self.frames if pane_of(f) == pane_of(self.after)]
+            shown = [f for f in self.frames if panes_of(f) == panes_of(self.after)]
             bare = [(f["icons"]["unknown"], f["icons"]["waiting"]) for f in shown
                     if f["icons"]["unknown"] or f["icons"]["waiting"]]
-            late = all(f.get("past_hold") for f in shown
+            late = all(self.past_own_hold(f) for f in shown
                        if f["icons"]["unknown"] or f["icons"]["waiting"])
             if bare and late:
                 self.notes.append(
@@ -467,6 +591,16 @@ class Step:
                 self.faults.append(
                     "rows drawn without their icon (unknown, unread): " + runs(bare))
         return self
+
+    def ends(self, want):
+        """Where the step ended is where it says it ends."""
+        pane = self.after["panes"][0] if self.after["panes"] else {}
+        got = {"rows": pane.get("rows"), "first": pane.get("first"),
+               "view": pane.get("view"), "file": self.after["preview"]["file"]}
+        wrong = [f"{key} {got[key]!r}, not {value!r}" for key, value in want.items()
+                 if value is not ANY and got[key] != value]
+        if wrong:
+            self.faults.append("ended elsewhere: " + "; ".join(wrong))
 
 
 def act(w, name, do):
@@ -483,7 +617,10 @@ def fixture(files):
     f2 = f1 / "F2"
     far = files / "far"
     kinds = files / "kinds"
-    for folder in (f2, far, kinds):
+    quick = files / "quick"
+    back = files / "back"
+    for folder in (f2, far, kinds, quick / "one", quick / "two", files / "empty",
+                   files / "after", back):
         folder.mkdir(parents=True)
     (f2 / "README.md").write_text(
         "# F2\n\nSee [the other](other.md), or [one far away](../../far/far.md).\n")
@@ -492,6 +629,12 @@ def fixture(files):
     (f1 / "b.md").write_text("# B\n\nNothing more.\n")
     (f1 / "notes.txt").write_text("plain notes\n")
     (far / "far.md").write_text("# Far\n\nA file in another folder.\n")
+    (quick / "one" / "x1.txt").write_text("one\n")
+    (quick / "two" / "x2.txt").write_text("two\n")
+    (files / "after" / "after.txt").write_text("after\n")
+    # A file and one whose preview takes longer than the hold.
+    (back / "a.md").write_text("# A\n\nA file to come back to.\n")
+    (back / "long.txt").write_text("".join(f"line {n} of a long text\n" for n in range(150000)))
     # Files of many types, each its icon to find and read.
     for name, text in [
         ("page.html", "<html><body>page</body></html>\n"), ("data.json", "{}\n"),
@@ -503,40 +646,128 @@ def fixture(files):
         (kinds / name).write_text(text)
     for name in ("one", "two", "three"):
         (kinds / name).mkdir()
-    return f1, f2, far, kinds
+    # A folder no step lists before it is gone up to: the types of its
+    # files shown nowhere before, their icons to read then.
+    fresh = files / "fresh"
+    (fresh / "inner").mkdir(parents=True)
+    for name, text in [
+        ("drawing.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>\n"),
+        ("events.ics", "BEGIN:VCALENDAR\nEND:VCALENDAR\n"),
+        ("paper.tex", "\\documentclass{article}\n"),
+        ("change.diff", "--- a\n+++ b\n"),
+    ]:
+        (fresh / name).write_text(text)
+    return f1, f2, far, kinds, quick
 
 
-def run_steps(w, f1, f2, far, kinds):
+def run_steps(w, f1, f2, far, kinds, quick):
+    """Each step: what it does, and where it ends (the first pane's rows
+    and first row, the preview's file; `None`, nothing)."""
     steps = []
+    files = f1.parent
+
+    def go(location, select=None, view=None):
+        """Where the next step starts, settled."""
+        w.cmd("navigate", {"location": str(location)})
+        w.settled()
+        if view:
+            w.cmd("ui.view", {"id": view})
+        if select:
+            w.select(select)
+        w.settled()
+
     # The preview panel shown.
     w.settled()
     if not w.frames[-1]["preview"]["open"]:
         w.cmd("ui.toggle_preview")
+    in_f1 = {"rows": 4, "first": "F2"}
+    in_f2 = {"rows": 2, "first": "other.md"}
     w.select("a.md")
     w.settled()
-    steps.append(act(w, "file to file", lambda: w.select("b.md")).check())
+    steps.append(act(w, "file to file", lambda: w.select("b.md"))
+                 .check(in_f1 | {"file": "b.md"}))
     w.select("a.md")
     steps.append(act(w, "a document's link to a file beside it",
                      lambda: w.cmd("ui.inspect", {"action": "link", "target": "b.md",
-                                                  "keys": True})).check())
-    steps.append(act(w, "back after a link", lambda: w.cmd("back")).check())
-    steps.append(act(w, "forward again", lambda: w.cmd("forward")).check())
+                                                  "keys": True}))
+                 .check(in_f1 | {"file": "b.md"}))
+    steps.append(act(w, "back after a link", lambda: w.cmd("back"))
+                 .check(in_f1 | {"file": "a.md"}))
+    steps.append(act(w, "forward again", lambda: w.cmd("forward"))
+                 .check(in_f1 | {"file": "b.md"}))
     w.select("F2")
     steps.append(act(w, "a folder entered, its README shown already",
                      lambda: w.cmd("navigate", {"location": str(f2)}))
-                 .check(read_again="F2"))
+                 .check(in_f2 | {"file": "F2"}, read_again="F2"))
     steps.append(act(w, "a README's link to a file beside it",
                      lambda: w.cmd("ui.inspect", {"action": "link", "target": "other.md",
-                                                  "keys": True})).check())
-    steps.append(act(w, "back to the README", lambda: w.cmd("back")).check())
+                                                  "keys": True}))
+                 .check(in_f2 | {"file": "other.md"}))
+    steps.append(act(w, "back to the README", lambda: w.cmd("back"))
+                 .check(in_f2 | {"file": "F2"}))
     steps.append(act(w, "a README's link to another folder",
                      lambda: w.cmd("ui.inspect", {"action": "link",
                                                   "target": "../../far/far.md",
-                                                  "keys": True})).check())
-    steps.append(act(w, "back from another folder", lambda: w.cmd("back")).check())
-    steps.append(act(w, "up to the folder above", lambda: w.cmd("up")).check(read_again="F2"))
+                                                  "keys": True}))
+                 .check({"rows": 1, "first": "far.md", "file": "far.md"}))
+    steps.append(act(w, "back from another folder", lambda: w.cmd("back"))
+                 .check(in_f2 | {"file": "F2"}))
+    steps.append(act(w, "up to the folder above", lambda: w.cmd("up"))
+                 .check(in_f1 | {"file": "F2"}, read_again="F2"))
+    # The same, to a folder whose icons are read only then (as on a slow
+    # machine, where they are read later than the folder): the folder left
+    # is the file shown, named as reached once the files change, not before.
+    go(files / "fresh" / "inner")
+    steps.append(act(w, "up to a folder whose icons are not read yet", lambda: w.cmd("up"))
+                 .check({"rows": 5, "first": "inner", "file": "inner"}, read_again="inner"))
     steps.append(act(w, "a folder of many kinds",
-                     lambda: w.cmd("navigate", {"location": str(kinds)})).check(icons=True))
+                     lambda: w.cmd("navigate", {"location": str(kinds)}))
+                 .check({"rows": 15, "first": "one", "file": "kinds"}))
+    # A search shows nothing selected at once: nothing waits for it.
+    go(f1, select="a.md")
+    steps.append(act(w, "a search, nothing selected",
+                     lambda: w.cmd("query.search", {"expr": "*.md", "root": str(f1)}))
+                 .check({"rows": 4, "file": None}, streams=True, at_once=True))
+    go(files / "empty")
+    steps.append(act(w, "leaving an empty folder",
+                     lambda: w.cmd("navigate", {"location": str(files / "after")}))
+                 .check({"rows": 1, "first": "after.txt", "file": "after"}))
+    # Two steps quicker than the hold: the window goes from the first
+    # state to the last, never through the one between.
+    go(f1)
+    steps.append(act(w, "two quick steps",
+                     lambda: w.quick(("navigate", {"location": str(quick / "one")}),
+                                     ("navigate", {"location": str(quick / "two")})))
+                 .check({"rows": 1, "first": "x2.txt", "file": "two"}))
+    steps.append(act(w, "back right after a step",
+                     lambda: w.quick(("navigate", {"location": str(quick / "one")}),
+                                     ("back", {})))
+                 .check({"rows": 1, "first": "x2.txt", "file": "two"}, read_again="two"))
+    # A, B, then A again within the hold: no switch, A shown on as drawn,
+    # never read again (ADR-163, 3); B's preview takes longer than that.
+    go(files / "back", select="a.md")
+    steps.append(act(w, "a file and back to it within the hold",
+                     lambda: w.quick(("select", {"names": ["long.txt"]}),
+                                     w.asks("long.txt"),
+                                     ("select", {"names": ["a.md"]})))
+                 .check({"rows": 2, "first": "a.md", "file": "a.md"}, read_again="a.md",
+                        asks="long.txt"))
+    w.cmd("tab.new", {"location": str(far)})
+    w.settled()
+    steps.append(act(w, "a tab switch", lambda: w.cmd("tab.select", {"delta": -1}))
+                 .check({"rows": 2, "first": "a.md", "file": "a.md"},
+                        apart="ADR-163: a tab and its preview change in two steps, left for later"))
+    go(quick / "two", view="grid")
+    steps.append(act(w, "the grid view going into a folder",
+                     lambda: w.cmd("navigate", {"location": str(f1)}))
+                 .check(in_f1 | {"view": "grid", "file": "F1"}))
+    # Gone into the folder under the cursor, the view lands on its first
+    # entry (`views/columns.rs`, `land`).
+    go(f1, view="columns", select="F2")
+    steps.append(act(w, "the columns view going into a folder",
+                     lambda: w.cmd("navigate", {"location": str(f2)}))
+                 .check(in_f2 | {"view": "columns", "file": "other.md"}))
+    w.cmd("ui.view", {"id": "list"})
     return steps
 
 
@@ -583,7 +814,7 @@ def look(args, base, display):
         w.start_bus(scheme=1, delay=1.0)
         for start in ("first", "second"):
             w.start(files)
-            w.until(lambda: w.frames[-1]["dark"], 15)
+            w.until(lambda: w.frames and w.frames[-1]["dark"], 15)
             w.settled()
             # The window's own reading done and kept before it ends.
             w.until(w.kept_look, 30)
@@ -616,6 +847,9 @@ def main():
     parser.add_argument("--skwir", default=str(REPO / "target" / "release" / "skwir"))
     parser.add_argument("--only", default="", help="steps whose name holds one of these words")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--cpus", type=lambda said: {int(c) for c in said.split(",")},
+                        help="the window on these processors alone (e.g. 0): a slow machine, "
+                             "as a shared runner is")
     parser.add_argument("--report", action="store_true", help="say failures, exit 0")
     args = parser.parse_args()
 
@@ -633,13 +867,13 @@ def main():
             return
         root = pathlib.Path(tempfile.mkdtemp(prefix="frames-", dir=base))
         files = root / "home" / "files"
-        f1, f2, far, kinds = fixture(files)
+        f1, f2, far, kinds, quick = fixture(files)
         w = Window(args, root, display, files)
         try:
             w.start_bus()
             w.start(f1)
             if not only or any(word != "keys" for word in only):
-                for step in run_steps(w, f1, f2, far, kinds):
+                for step in run_steps(w, f1, f2, far, kinds, quick):
                     if only and not any(word in step.name for word in only):
                         continue
                     said = "PASS" if not step.faults else "FAIL"

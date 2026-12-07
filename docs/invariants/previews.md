@@ -1201,11 +1201,11 @@ is still to come are in `docs/preview-frame.md`.
   whole (`Shell::next_whole`: its content, its type read, its icon's
   pixels read, asked for out of sight; `Pending::whole`) and the rest of
   the window ready (a folder gone to filled, a tab shown placed), or the
-  window's hold due (`tabs::HOLD` from the action); then all of it
-  changes in one frame, the pane's with it. Past the hold, the next
-  file's wait is said at once ("Loading…", or the desktop's thumbnail
-  standing for it: `finish_switch`): an empty body is never drawn
-  between two files.
+  window's hold due (`tabs::HOLD` from the first sync where a part
+  waits); then all of it changes in one frame, the pane's with it. Past
+  the hold, the next file's wait is said at once ("Loading…", or the
+  desktop's thumbnail standing for it: `finish_switch`): an empty body
+  is never drawn between two files.
   - **What the preview is to show is an entry, nothing, or not known
     yet** (`preview::Target`). Not known yet: a link's or a plan's file
     about to be selected, none of them selected yet

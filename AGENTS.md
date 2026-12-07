@@ -504,12 +504,13 @@ working in an area, also read that area's rules (see
   part holds, never from what is asked: each keeps the old drawn while
   the new gets ready, and none changes on its own; `Shell::settle`, at
   the end of a sync, changes them together once each is ready, or as they
-  stand once the window's hold is due (`tabs::HOLD` from the action,
-  `Shell::hold_until`). A pane on its way is no state to draw: "not known
-  yet" keeps what is drawn (`preview::Target::NotYet`), only "nothing"
-  lets go at once. A part that can wait joins the window's hold and
-  says its readiness to `settle`; `just frames-check` checks the frames
-  between two states, step by step.
+  stand once the window's hold is due (`tabs::HOLD` from the first sync
+  where a part waits, `Shell::hold_until`). A pane on its way is no
+  state to draw: "not known yet" keeps what is drawn
+  (`preview::Target::NotYet`), only "nothing" lets go at once. A part
+  that can wait joins the window's hold and says its readiness to
+  `settle`; `just frames-check` checks the frames between two states,
+  step by step.
 - **The session bus is one connection** for the whole program
   (`skwir_platform::bus::session`, Linux): the desktop's style, the media
   controls, the devices the remote plugin follows. Nothing closes it;

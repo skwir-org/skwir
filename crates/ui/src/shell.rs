@@ -525,6 +525,9 @@ pub struct Shell {
     /// time, each part drawn as it stood (until the next one begins).
     pub(crate) hold: Option<crate::hold::WindowHold>,
     pub(crate) settled_due: bool,
+    /// How many holds the window began: the one a frame is drawn in, for
+    /// the frames check (`frames::Frame::hold`).
+    pub(crate) holds: u64,
     /// The part of the window holding the keyboard, as this frame found it,
     /// and whether a key moved it there, which outlines it until a press of
     /// the pointer (`keys_shown`, issue #36).
@@ -1042,6 +1045,7 @@ impl Shell {
             tab_ready: false,
             hold: None,
             settled_due: false,
+            holds: 0,
             keys_at: crate::keys_shown::Part::default(),
             keys_by_key: false,
             keys_leaving: None,

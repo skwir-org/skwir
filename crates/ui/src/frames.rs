@@ -75,6 +75,8 @@ pub(crate) struct Pane {
     pub held: bool,
     /// The trail's location.
     pub at: String,
+    /// The view it is drawn in (`list`, `grid`, `columns`…).
+    pub view: String,
 }
 
 /// What the preview draws.
@@ -102,6 +104,9 @@ pub(crate) struct Frame {
     pub dark: bool,
     /// The tab left, drawn while the tab shown gets ready.
     pub tab_held: bool,
+    /// The window's hold this frame is drawn in, or the last one: how many
+    /// it began (`Shell::holds`). What `past_hold` says is of that one.
+    pub hold: u64,
     /// The window's last hold ended past its time: what each part had was
     /// drawn, its wait said (not a flash: a wait).
     pub past_hold: bool,
@@ -157,6 +162,7 @@ impl crate::shell::Shell {
                         first,
                         held: ui.list.holding(),
                         at: ui.address_shown.clone(),
+                        view: ui.view_id.to_string(),
                     }
                 })
                 .collect()
@@ -165,6 +171,7 @@ impl crate::shell::Shell {
             window: u64::from(self.window_id.0),
             dark: cx.global::<crate::theme::Theme>().is_dark,
             tab_held,
+            hold: self.holds,
             past_hold: self.settled_due,
             keys: match self.keys_at {
                 crate::keys_shown::Part::Files(_) => "files".into(),
