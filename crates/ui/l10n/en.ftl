@@ -2457,6 +2457,9 @@ dock_play_pause = Play / pause
 # The tooltip of the pinned player's cover: a click plays or pauses, as the Space key does.
 dock_play_pause_space = Play / pause · Space
 
+# What a screen reader calls the player pinned at the foot of the side panel, which F6 and Alt+M reach. track: the title of what it plays, else its file's name.
+dock_player_said = Pinned player: { $track }
+
 # Where the pinned player is in what it plays, and how long it lasts (1:23 / 4:56).
 dock_position = { $position } / { $duration }
 

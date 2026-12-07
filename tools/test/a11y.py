@@ -25,6 +25,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import wave
 
 import gi
 
@@ -83,6 +84,8 @@ class Window:
             XDG_STATE_HOME=str(self.root / "state"),
             XDG_DATA_HOME=str(self.root / "data"),
             XDG_RUNTIME_DIR=str(self.runtime),
+            # What the media worker plays goes nowhere: no sound card here.
+            SKWIR_MEDIA_TEST_AUDIO="1",
         )
         return env
 
@@ -946,6 +949,72 @@ def run(w):
           hears(w, "tree item 'New tab' focused"))
 
 
+def pinned_player(w):
+    """The player pinned at the side panel's foot takes the keyboard (ADR-164):
+    F6 goes round to it, a group named by its track; Alt+M opens the panel
+    for it when the pin is in the footer. It needs the media worker beside
+    the window's program (`just workers`), which plays into nothing here:
+    without one, said and passed over."""
+    worker = pathlib.Path(w.args.skwir).with_name("skwir-media-worker")
+    if not worker.exists():
+        print(f"skipped: the pinned player (no {worker.name} beside the program; `just workers`)")
+        return
+    sounds = w.home / "sounds"
+    sounds.mkdir()
+    (sounds / "a note.txt").write_text("a note\n")
+    # A second of silence, as the wave module writes it.
+    with wave.open(str(sounds / "tone.wav"), "wb") as tone:
+        tone.setnchannels(1)
+        tone.setsampwidth(2)
+        tone.setframerate(8000)
+        tone.writeframes(b"\0\0" * 8000)
+    w.cmd("tab.new")
+    w.cmd("navigate", {"location": str(sounds)})
+    w.cmd("ui.focus_pane")
+    check("a tab of the folder, its files listed",
+          hears(w, "list box 'sounds' focused")
+          and (until(lambda: options_of(w, "sounds") == ["a note.txt", "tone.wav"])
+               or print("  options:", options_of(w, "sounds"))))
+    w.keys("End")
+    check("the track, selected", hears(w, "list item 'tone.wav' 2 of 2 selected focused"))
+    w.cmd("ui.media_play")
+    w.keys("Home", "F11")
+    docked = "panel 'Pinned player: tone' focused"
+
+    def round_to_dock():
+        for _ in range(5):
+            w.keys("F6")
+            if until(lambda: said(w.focused()) == docked, 3):
+                return True
+        print("  heard:", said(w.focused()))
+        return False
+
+    check("F6 round the parts: the pinned player, a group named by its track", round_to_dock())
+    w.keys("Escape")
+    check("Escape: back to the files", hears(w, "list item 'a note.txt' 1 of 2 selected focused"))
+    w.keys("F11", "alt+m")
+    check("the panel closed, Alt+M: opened, its pinned player given the keyboard",
+          hears(w, docked))
+    w.keys("Escape")
+    check("Escape: the files again", hears(w, "list item 'a note.txt' 1 of 2 selected focused"))
+
+    # The preview off, Focus preview from the palette: the preview turned
+    # on, what it shows given the keyboard once read (`keys_shown::Wanted`).
+    w.keys("F11", "ctrl+shift+p")
+    w.type("Focus preview")
+    offered = "list item 'Focus preview' 1 of"
+    check("the palette offers Focus preview", until(lambda: said(w.focused()).startswith(offered))
+          or print("  heard:", said(w.focused())))
+    # Behind a dialog the window's keys do nothing (`Shell::dialog_takes`).
+    w.keys("alt+m", "F6")
+    time.sleep(1)
+    check("Alt+M and F6 behind the palette: nothing, the palette keeps the keyboard",
+          said(w.focused()).startswith(offered) or print("  heard:", said(w.focused())))
+    w.keys("Return")
+    check("Enter: the preview on, its text given the keyboard once read",
+          hears(w, "document frame 'a note.txt' focused"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--xvfb", required=True, help="the Xvfb program")
@@ -962,6 +1031,7 @@ def main():
     try:
         w.start()
         run(w)
+        pinned_player(w)
         print("a11y: passed")
     finally:
         if args.keep:
