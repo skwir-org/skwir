@@ -1577,11 +1577,13 @@ asks the direction.
   last drawn with (`ListState::marks`; in a frame a script's command
   moved the pane during too), until the window changes as one
   (ADR-120, amended; ADR-163: `ListState::holds_left`, `Shell::settle`):
-  once the folder gone to is filled, the icons of its first rows read
-  (`Shell::next_icons_ready`, at the view's `icon_sizes`) and the
-  preview ready, all in one frame, or as they stand once the window's
-  hold is due (`tabs::HOLD` from the first sync where a part waits, or
-  the hold running), "Loading…" said in time.
+  once the folder gone to is filled (what streams, once it ended or
+  shows its first rows: `list::filled_for_the_hold`), the icons of its
+  first rows read (`Shell::next_icons_ready`, at the view's
+  `icon_sizes`) and the preview ready, all in one frame, or as they
+  stand once the window's hold is due (`tabs::HOLD` from the first
+  sync where a part waits, or the hold running), "Loading…" said in
+  time.
   A file revealed meanwhile is brought into view as its folder shows
   (`PaneUi::scroll_once_shown`). Any command ends the wait first
   (`Shell::admit_here`): what it acts on is the folder gone to. A row

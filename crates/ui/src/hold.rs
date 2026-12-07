@@ -19,9 +19,11 @@ use skwir_core::workspace::PaneId;
 use crate::shell::{PaneUi, Shell};
 
 /// How many of the first rows of a folder gone to must have their icons
-/// drawn before it is (`Shell::next_icons_ready`): more than a window
-/// shows of a list or a grid at the sizes it opens with.
-const FIRST_ROWS: usize = 96;
+/// drawn before it is (`Shell::next_icons_ready`), and what streams must
+/// show before it is drawn, unless it ended (`list::filled_for_the_hold`):
+/// more than a window shows of a list or a grid at the sizes it opens
+/// with.
+pub(crate) const FIRST_ROWS: usize = 96;
 
 /// The hold the window is in: until when what it drew stays, and the wake
 /// that settles it then, drawn or not (a window not shown never draws).

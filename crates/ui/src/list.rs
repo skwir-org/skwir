@@ -484,12 +484,28 @@ struct SelectionBytes {
 #[derive(Default)]
 struct Held {
     /// Whether the listing gone to is filled: ready for the window to
-    /// change (`Shell::settle`).
+    /// change (`Shell::settle`, `filled_for_the_hold`).
     next_filled: bool,
     /// The icons of its first rows whose pixels are not read yet
     /// (`Shell::next_icons_ready`): drawn out of sight so that they are,
     /// the window woken once they are.
     next_icons: Vec<NextIcon>,
+}
+
+/// Whether the listing `pane` went to is ready for the window to change
+/// (ADR-163, 1): a folder once taken whole (ADR-120, `Listing::is_held`);
+/// what streams (a search's results, the Trash), never held, once it
+/// ended, complete or failed, or once it shows the first rows whose icons
+/// the window waits for (`hold::FIRST_ROWS`). Its first frame is then
+/// never of what came so far, nothing or a few rows that the others
+/// follow a frame later without their icons; past the hold, it shows as
+/// it comes (ADR-120, 3).
+fn filled_for_the_hold(pane: &skwir_core::workspace::Pane) -> bool {
+    let listing = &pane.listing;
+    !listing.is_held()
+        && (listing.is_complete()
+            || listing.failure().is_some()
+            || pane.order().len() >= crate::hold::FIRST_ROWS)
 }
 
 /// An icon of a row of a folder gone to, as its row will draw it: the
@@ -653,7 +669,7 @@ impl ListState {
         if self.hold_ended || (!self.sorted.is_empty() && !pane.can_draw(drawn)) {
             return false;
         }
-        self.held.get_or_insert_with(Held::default).next_filled = !pane.listing.is_held();
+        self.held.get_or_insert_with(Held::default).next_filled = filled_for_the_hold(pane);
         true
     }
 
@@ -3047,6 +3063,166 @@ mod tests {
         sync(&mut list);
         assert!(!list.holding());
         assert_eq!(list.placeholder_drawn(None), None);
+    }
+
+    /// A place that streams what it lists (`streams`, as a search's
+    /// results are): nothing until a test sends it, through the sink each
+    /// opening leaves here.
+    struct Streams(std::sync::Arc<parking_lot::Mutex<Vec<skwir_core::location::EventSink>>>);
+
+    struct OpenStreams {
+        location: skwir_core::Location,
+        rx: crossbeam_channel::Receiver<skwir_core::ListingEvent>,
+    }
+
+    impl skwir_core::LocationProvider for Streams {
+        fn scheme(&self) -> &'static str {
+            "streams"
+        }
+
+        fn streams(&self, _: &skwir_core::Location) -> bool {
+            true
+        }
+
+        fn open(
+            &self,
+            location: &skwir_core::Location,
+            ctx: skwir_core::location::OpenContext,
+        ) -> anyhow::Result<std::sync::Arc<dyn skwir_core::OpenLocation>> {
+            let (sink, rx) = ctx.channel();
+            self.0.lock().push(sink);
+            Ok(std::sync::Arc::new(OpenStreams {
+                location: location.clone(),
+                rx,
+            }))
+        }
+    }
+
+    impl skwir_core::OpenLocation for OpenStreams {
+        fn location(&self) -> &skwir_core::Location {
+            &self.location
+        }
+        fn events(&self) -> &crossbeam_channel::Receiver<skwir_core::ListingEvent> {
+            &self.rx
+        }
+        fn hydrate(&self, _: &[skwir_core::EntryId], _: skwir_core::scheduler::Priority) {}
+        fn path_of(&self, _: skwir_core::EntryId) -> Option<std::path::PathBuf> {
+            None
+        }
+        fn refresh(&self) {}
+        fn close(&self) {}
+    }
+
+    /// What streams (a search's results) is ready for the window to change
+    /// once it ended, complete or failed, or once it shows the first rows
+    /// whose icons the window waits for (ADR-163, 1), never as soon as it
+    /// is opened: its first frame was of nothing, or of a few rows that
+    /// the others followed a frame later, without their icons.
+    #[test]
+    fn what_streams_is_ready_once_it_ended_or_shows_its_first_rows() {
+        use skwir_core::{
+            App, Entry, EntryId, EntryKind, FileId, ListingError, ListingEvent, Location,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let empty = tmp.path().join("nothing here");
+        std::fs::create_dir(&empty).unwrap();
+        let app = App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let sinks = std::sync::Arc::default();
+        app.register_provider(
+            "streams",
+            std::sync::Arc::new(Streams(std::sync::Arc::clone(&sinks))),
+        );
+        let pane = app.workspace.read().active_id();
+        let sync = |list: &mut super::ListState| {
+            list.sync(app.workspace.read().pane(pane).unwrap());
+        };
+        // From a folder drawn (an empty one: held whatever the time) to a
+        // stream; what it was opened with sends what it lists.
+        let go = |to: &str| {
+            let mut list = super::ListState::default();
+            app.navigate(pane, &Location::from_path(&empty)).unwrap();
+            assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+            sync(&mut list);
+            app.drawn(pane, list.listing().unwrap());
+            app.navigate(pane, &Location::new("streams", to)).unwrap();
+            app.keep_locations(pane, &[]);
+            sync(&mut list);
+            assert!(list.holding(), "{to}: the folder left drawn meanwhile");
+            (list, sinks.lock().pop().unwrap())
+        };
+        let hits = |range: std::ops::Range<u64>| -> Vec<Entry> {
+            range
+                .map(|n| {
+                    let name = format!("l'été {n}.txt");
+                    let path = tmp.path().join(&name);
+                    Entry::new(
+                        EntryId::at_path(FileId::new(1, n), &path),
+                        name,
+                        EntryKind::File,
+                    )
+                })
+                .collect()
+        };
+        // What was sent, in the pane (a batch of many is keyed on a worker).
+        let shown = |list: &mut super::ListState, rows: usize| {
+            let until = Instant::now() + Duration::from_secs(10);
+            while app.workspace.read().pane(pane).unwrap().order().len() < rows {
+                assert!(Instant::now() < until, "{rows} rows never shown");
+                app.pump();
+                std::thread::yield_now();
+            }
+            sync(list);
+        };
+
+        let (mut list, sink) = go("ended");
+        assert!(!list.next_filled(), "nothing came yet");
+        sink.send(ListingEvent::Added(hits(0..3)));
+        shown(&mut list, 3);
+        assert!(
+            list.holding() && !list.next_filled(),
+            "a few rows, more to come"
+        );
+        sink.send(ListingEvent::Complete);
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        sync(&mut list);
+        assert!(list.next_filled(), "all it lists");
+
+        // Three quarters of the first rows, then the last quarter: what
+        // streams places what arrives in its order once it is a quarter
+        // of what is placed (`Listing::sorted`), and what is drawn is that
+        // order.
+        let (mut list, sink) = go("first rows");
+        let first = u64::try_from(crate::hold::FIRST_ROWS).unwrap();
+        sink.send(ListingEvent::Added(hits(0..first * 3 / 4)));
+        shown(&mut list, crate::hold::FIRST_ROWS * 3 / 4);
+        assert!(!list.next_filled(), "a quarter short of the first rows");
+        sink.send(ListingEvent::Added(hits(1000..1000 + first / 4)));
+        shown(&mut list, crate::hold::FIRST_ROWS);
+        assert!(list.next_filled(), "the first rows, the rest to come");
+
+        let (mut list, sink) = go("failed");
+        sink.send(ListingEvent::Error(ListingError::new(
+            skwir_core::words::Words::as_written("gone"),
+        )));
+        let until = Instant::now() + Duration::from_secs(10);
+        while app
+            .workspace
+            .read()
+            .pane(pane)
+            .unwrap()
+            .listing
+            .failure()
+            .is_none()
+        {
+            assert!(Instant::now() < until, "the failure never came");
+            app.pump();
+            std::thread::yield_now();
+        }
+        sync(&mut list);
+        assert!(list.next_filled(), "its failure is what it shows");
     }
 
     /// What a hold waits for goes with it however it ends (ADR-163): the

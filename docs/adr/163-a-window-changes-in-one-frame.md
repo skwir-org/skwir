@@ -57,6 +57,13 @@ folder gone to is filled) and the held preview of 2026-12-06
    tab shown placed, each folder gone to filled and its first rows'
    icons readable, the next file's preview whole), or all of them as
    they stand once the hold is due. Its wake settles it drawn or not.
+   What streams (a search's results, the Trash) is filled once it
+   ended or shows the first rows whose icons are waited for (7), never
+   as soon as it is opened (`list::filled_for_the_hold`; amended
+   2026-12-07: where its walk began after the window's sync, on
+   GitHub's runner and once in a release build here, a search was
+   drawn with none of its results, which came a frame later without
+   their icons).
 2. **"Not known yet" is not "nothing"** (`preview::Target`). What the
    preview is to show is an entry, nothing (a search with nothing
    selected, a volume let go of), or not known yet: a link's or a plan's
