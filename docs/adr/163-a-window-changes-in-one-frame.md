@@ -88,9 +88,12 @@ folder gone to is filled) and the held preview of 2026-12-06
    in it, their locations closed, 300 ms at most whatever the window does
    (`LEFT_DRAWN`: twice the hold, which begins after the pane moved). Two
    steps within the hold keep the first drawn. The window holds only rows
-   the core can draw (`Pane::can_draw`), never blank ones (amended
-   2026-12-07, after a review: a folder left that became a column, and
-   two quick steps, drew blank rows).
+   the core can draw (`Pane::can_draw`), never blank ones; a folder left
+   with no row drawn (empty, or emptied by a filter) is held all the same,
+   its placeholder drawn meanwhile (`ListState::placeholder_drawn`)
+   (amended 2026-12-07, after a review: a folder left that became a
+   column, and two quick steps, drew blank rows; an empty folder left
+   was not held).
 7. **A folder's icons before its rows.** A view says the size it looks
    its icons up at and draws them at (`PaneView::icon_sizes`); a folder
    gone to is ready once the icons of its first 96 rows are known and

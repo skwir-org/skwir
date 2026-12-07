@@ -5999,6 +5999,9 @@ impl Shell {
         let placeholder = (!draws_empty)
             .then(|| crate::placeholder::of(self, id))
             .flatten();
+        // While the files of the folder left are drawn, what was drawn in
+        // their place is too (ADR-163: an empty folder's placeholder).
+        let placeholder = self.ui_mut().list.placeholder_drawn(placeholder);
         // What it says in place of the entries, said to assistive
         // technology as the pane's description.
         let said = placeholder.as_ref().filter(|_| self.a11y).map(|p| {

@@ -402,6 +402,8 @@ pub struct ListState {
     /// whether the window ended that (`Shell::settle`) or a command did.
     held_since: Option<std::time::Instant>,
     hold_ended: bool,
+    /// What was drawn in place of the rows (`placeholder_drawn`).
+    placeholder: Option<crate::placeholder::Placeholder>,
     /// Whether the listing gone to is filled, while the folder left is drawn:
     /// ready for the window to change (`Shell::settle`).
     next_filled: bool,
@@ -491,6 +493,7 @@ impl Default for ListState {
             arriving_timer: None,
             held_since: None,
             hold_ended: false,
+            placeholder: None,
             next_filled: false,
             sorted_at: None,
             positions: std::cell::OnceCell::new(),
@@ -593,8 +596,9 @@ impl ListState {
     }
 
     /// Whether the files of the folder left stay drawn (ADR-120, amended;
-    /// ADR-163): there are some, and the window has not changed yet
-    /// (`Shell::settle`: once `listing`, the one gone to, is filled and
+    /// ADR-163): the pane moved (whatever was drawn, an empty folder's
+    /// placeholder too, `placeholder_drawn`), and the window has not
+    /// changed yet (`Shell::settle`: once the listing gone to is filled and
     /// every other part of the window is ready, the preview with it, or the
     /// window's hold is due), no command having ended that. Then the window
     /// goes from one folder to the next in one frame, its preview with it,
@@ -607,7 +611,7 @@ impl ListState {
         let Some(drawn) = self.listing else {
             return false;
         };
-        if self.sorted.is_empty() || self.hold_ended || !pane.can_draw(drawn) {
+        if self.hold_ended || (!self.sorted.is_empty() && !pane.can_draw(drawn)) {
             return false;
         }
         self.held_since.get_or_insert_with(std::time::Instant::now);
@@ -624,6 +628,20 @@ impl ListState {
     /// Whether it draws the files of the folder left (`holds_left`).
     pub fn holding(&self) -> bool {
         self.held_since.is_some() && !self.hold_ended
+    }
+
+    /// What is drawn in place of the rows, `now` as the pane stands
+    /// (`placeholder::of`): while the files of the folder left are drawn,
+    /// what was drawn with them (an empty folder's placeholder, ADR-163).
+    pub(crate) fn placeholder_drawn(
+        &mut self,
+        now: Option<crate::placeholder::Placeholder>,
+    ) -> Option<crate::placeholder::Placeholder> {
+        if self.holding() {
+            return self.placeholder.clone();
+        }
+        self.placeholder.clone_from(&now);
+        now
     }
 
     /// A command was run: what it acts on is the folder gone to, which
@@ -2879,5 +2897,47 @@ mod tests {
         sync(&mut list);
         assert!(!list.holding());
         assert_eq!(list.listing(), Some(shown()));
+    }
+
+    /// An empty folder left is held like any other (ADR-163): the pane
+    /// moved, and what was drawn in place of its files, its placeholder,
+    /// stays drawn until the window changes as one; then what the folder
+    /// gone to draws.
+    #[test]
+    fn an_empty_folder_left_is_held_with_its_placeholder() {
+        use skwir_core::{App, Location, app::AppConfig};
+        let tmp = tempfile::tempdir().unwrap();
+        let (empty, full) = (tmp.path().join("nothing here"), tmp.path().join("l'été"));
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::create_dir(&full).unwrap();
+        std::fs::write(full.join("a file.txt"), b"x").unwrap();
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let pane = app.workspace.read().active_id();
+        let sync = |list: &mut super::ListState| {
+            list.sync(app.workspace.read().pane(pane).unwrap());
+        };
+        let mut list = super::ListState::default();
+        app.navigate(pane, &Location::from_path(&empty)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        sync(&mut list);
+        app.drawn(pane, list.listing().unwrap());
+        let placeholder = crate::placeholder::empty_folder(None);
+        assert_eq!(
+            list.placeholder_drawn(Some(placeholder.clone())),
+            Some(placeholder.clone())
+        );
+        app.navigate(pane, &Location::from_path(&full)).unwrap();
+        app.keep_locations(pane, &[]);
+        sync(&mut list);
+        assert!(list.holding(), "held though it drew no row");
+        assert_eq!(
+            list.placeholder_drawn(None),
+            Some(placeholder),
+            "its placeholder drawn meanwhile"
+        );
+        list.end_hold();
+        sync(&mut list);
+        assert!(!list.holding());
+        assert_eq!(list.placeholder_drawn(None), None);
     }
 }
