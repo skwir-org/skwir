@@ -29112,3 +29112,33 @@ sshfs given its source and point. Linux unchanged.
   output pipe open after it ended, six runs of it alone did not).
 - **Not done:** the Mac's part is compiled only (PLAN's What is left);
   `just check-cross` over the whole workspace.
+
+## 2026-12-07: 0.9.2 released
+
+- **The release's runs:** four `release-build` runs. The first three
+  stopped at `deny` (16 min: serde_json's two advisories), `test-all`
+  (42 min: rsync 3.5.2) and `frames-check` (53 min: a search shown
+  within the hold); the fourth, on ae7dbfdd, passed whole, every check
+  run (16:03 to 20:38), and `release-verify` checked its bundle. The
+  user's two fixes of the day (b4432344, c1002274) went in before it.
+  The full workflow on ae7dbfdd (47849256049) passed every job that
+  ran; its Mac job got no runner (GitHub's capacity).
+- **Published:** main and v0.9.2 pushed over HTTPS (7cd73882..ae7dbfdd);
+  `release-upload` made the draft (83 assets), which the user published
+  at 20:16:19Z. The site's 0.9.2 (skwir-site-14: the skwir-base rename,
+  the notes, "Offer Skwir 0.9.2", importantSince kept at 0.9.1 as 0.9.2
+  fixes no loss of data, the guide) and its repositories (b16a94f, by
+  `just repositories v0.9.2`: Debian and Ubuntu eighteen packages with
+  skwir-base, Fedora fourteen, skwird 0.3.0's beside; every signature
+  checked against `skwir.asc`) are committed for the user's push. The
+  tap's cask (2d0712e, its job green at once), the tap's main
+  fast-forwarded; the AUR's three bases (skwir 196947e, skwir-bin
+  50d63ae, skwir-git fc771d1), prepared from a worktree at the tag
+  since main had moved on (14fc7974). The check branches 13 to 15 are
+  deleted.
+- **Agreed for the next releases** (the user, 2026-12-07): every check
+  that stopped a run had first run on its commit in the release build.
+  An ADR-053 amendment will make a rehearsal of `release-check` and the
+  full workflow on the frozen commit, order `release-check` to fail
+  fast, run the gate once a commit, check for drift nightly, and give
+  `frames-check` slow workers.
