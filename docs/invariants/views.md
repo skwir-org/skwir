@@ -415,7 +415,12 @@ around the views is in [shell.md](shell.md).
   up keeps its listing for it, never listed again.
   - Right goes into it and never opens a file (Enter does); arriving from
     it (Right, Open, a double click), the first entry is selected once
-    listed, unless something was meanwhile (`ColumnsView::land`). Left is
+    listed, unless something was meanwhile: in the window's sync, before
+    the files are taken in (`PaneView::lands`), so the folder and its
+    preview change together (ADR-163), never from `render`, a frame
+    late. While the files of the folder left are drawn, so are the
+    columns they were drawn in (`ListState::drawn_at`), the folder under
+    the cursor beside them. Left is
     `up`, the folder left selected, its group opened where the pane folds
     it, so its column stays. On a heading the keys stop on, Left
     folds it and Right opens it, as in the list (ADR-131, 1).

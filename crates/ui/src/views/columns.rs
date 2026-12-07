@@ -188,8 +188,11 @@ pub struct ColumnsView {
     next: Next,
     /// A folder gone into from the column of the folder under the cursor:
     /// once listed, its first entry is selected, unless something else was
-    /// (a row clicked in that column, an arrow pressed meanwhile).
+    /// (a row clicked in that column, an arrow pressed meanwhile). Found
+    /// and selected in the window's sync (`PaneView::lands`).
     land: Option<Location>,
+    /// The folder the pane was in at the last sync (`lands`).
+    arrived: Option<Location>,
     /// The columns scrolled sideways.
     row: ScrollHandle,
     /// Another folder is shown: the strip goes to its end, where it is.
@@ -231,11 +234,23 @@ impl Order {
     }
 }
 
+/// The listing of the column at `location`: kept beside the pane's, or
+/// the pane's own, the folder under the cursor gone into while the files
+/// of the folder left are drawn beside it, until the window changes as one
+/// (ADR-163).
+fn column_listing<'a>(
+    p: &'a skwir_core::workspace::Pane,
+    location: &Location,
+) -> Option<&'a skwir_core::Listing> {
+    p.kept(location)
+        .or_else(|| (p.location() == Some(location)).then_some(&p.listing))
+}
+
 /// The order and groups of the column at `location`, kept beside `pane`:
 /// in its own folder's order (ADR-132), so none moves as the pane goes
 /// from one to the next. Empty while it is not listed there.
 fn column_order(pane: Option<&skwir_core::workspace::Pane>, location: &Location) -> Order {
-    let Some((p, listing)) = pane.and_then(|p| Some((p, p.kept(location)?))) else {
+    let Some((p, listing)) = pane.and_then(|p| Some((p, column_listing(p, location)?))) else {
         return Order::default();
     };
     let sorting = p.kept_sorting(location);
@@ -673,7 +688,7 @@ fn side_column(
             let shown = this.app.tags_shown(&at);
             let rows: Vec<Option<SideRow>> = {
                 let ws = this.app.workspace.read();
-                let listing = ws.pane(pane).and_then(|p| p.kept(&at));
+                let listing = ws.pane(pane).and_then(|p| column_listing(p, &at));
                 let p = ws.pane(pane);
                 ids[held.clone()]
                     .iter()
@@ -1005,7 +1020,7 @@ impl PaneView for ColumnsView {
     fn render(
         &mut self,
         shell: &mut Shell,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> AnyElement {
         let theme = cx.global::<Theme>().clone();
@@ -1021,14 +1036,15 @@ impl PaneView for ColumnsView {
             a11y: shell.a11y,
         };
         let room = look.room;
-        let (base, cursor, complete) = {
+        // While the files of the folder left are drawn (ADR-163), the
+        // columns are those they were drawn in, the folder under the cursor
+        // beside them, until the window changes as one.
+        let holding = shell.ui().list.holding();
+        let base = if holding {
+            shell.ui().list.drawn_at().cloned()
+        } else {
             let ws = shell.app.workspace.read();
-            let p = ws.pane(pane);
-            (
-                p.and_then(|p| p.location().cloned()),
-                p.and_then(|p| p.selection.cursor),
-                p.is_some_and(|p| p.listing.is_complete()),
-            )
+            ws.pane(pane).and_then(|p| p.location().cloned())
         };
         let mut left = None;
         // More columns fit, or fewer: the folders above, again.
@@ -1040,11 +1056,6 @@ impl PaneView for ColumnsView {
             self.rebuild(&b, trail.as_ref());
         }
         if base != self.base {
-            // Gone into the folder under the cursor (Right, a double click,
-            // Open): its first entry is the cursor's once it is listed.
-            self.land = base
-                .clone()
-                .filter(|base| self.next.under.as_ref() == Some(base));
             left = self.base.take();
             if let Some(b) = &base {
                 let trail = shell.ui().place.trail.clone();
@@ -1055,17 +1066,9 @@ impl PaneView for ColumnsView {
             }
             self.to_end.set(true);
         }
-        if self.land.is_some() && (cursor.is_some() || complete) {
-            // Something chose first (a row pressed in that column, an
-            // arrow), or the listing is complete.
-            if self.land.take().is_some() && cursor.is_none() && !shell.ui().list.sorted.is_empty()
-            {
-                cx.defer_in(window, move |shell, window, cx| {
-                    shell.with_pane(pane, |shell| shell.cursor_to(0, Step::Select, window, cx));
-                });
-            }
+        if !holding {
+            self.follow_cursor(shell, left.as_ref(), cx);
         }
-        self.follow_cursor(shell, left.as_ref(), cx);
         // Each column's order and groups, from the kept listing; the child
         // on the way down, once listed, is scrolled into view once, as a row
         // among its column's (below).
@@ -1320,6 +1323,29 @@ impl PaneView for ColumnsView {
         self.last.restore_anchor(anchor);
     }
 
+    /// Gone into the folder under the cursor (Right, a double click,
+    /// Open): its first entry, once listed, unless something chose first
+    /// (a row pressed in that column, an arrow, a name revealed).
+    fn lands(&mut self, pane: &skwir_core::workspace::Pane) -> Option<skwir_core::EntryId> {
+        let shown = pane.location();
+        if shown != self.arrived.as_ref() {
+            self.land = shown
+                .filter(|shown| self.next.under.as_ref() == Some(*shown))
+                .cloned();
+            self.arrived = shown.cloned();
+        }
+        self.land.as_ref()?;
+        if pane.selection.cursor.is_some() {
+            self.land = None;
+            return None;
+        }
+        if !pane.listing.is_complete() {
+            return None;
+        }
+        self.land = None;
+        pane.order().first().copied()
+    }
+
     fn kept_locations(&self, shown: Option<&Location>, trail: Option<&Trail>) -> Vec<Location> {
         let Some(shown) = shown else {
             return Vec::new();
@@ -1521,5 +1547,45 @@ mod tests {
             said(&row(true, vec![("work".into(), 0)])).as_deref(),
             Some("Being written and tagged work")
         );
+    }
+
+    /// Gone into the folder under the cursor, the view lands on its first
+    /// entry once listed, found in the window's sync (`PaneView::lands`,
+    /// ADR-163): once, and not where the pane went elsewhere, nor where
+    /// something was selected first (a name revealed).
+    #[test]
+    fn it_lands_on_the_first_entry_of_the_folder_gone_into() {
+        use skwir_core::{App, app::AppConfig};
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().join("l'été");
+        let child = parent.join("a folder");
+        std::fs::create_dir_all(&child).unwrap();
+        for name in ["b two.txt", "a one.txt"] {
+            std::fs::write(child.join(name), b"x").unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let pane = app.workspace.read().active_id();
+        let go = |to: &std::path::Path| {
+            app.navigate(pane, &Location::from_path(to)).unwrap();
+            assert!(app.pump_until_complete(pane, std::time::Duration::from_secs(10)));
+        };
+        let lands = |view: &mut ColumnsView| {
+            let ws = app.workspace.read();
+            let p = ws.pane(pane).unwrap();
+            view.lands(p).map(|id| p.entry(id).unwrap().name.clone())
+        };
+        let mut view = ColumnsView::default();
+        go(&parent);
+        assert_eq!(lands(&mut view), None);
+        view.next.under = Some(Location::from_path(&child));
+        go(&child);
+        assert_eq!(lands(&mut view).as_deref(), Some("a one.txt".as_ref()));
+        assert_eq!(lands(&mut view), None, "once");
+        go(&parent);
+        assert_eq!(lands(&mut view), None, "gone elsewhere");
+        app.navigate(pane, &Location::from_path(&child)).unwrap();
+        app.reveal(pane, "b two.txt".into());
+        assert!(app.pump_until_complete(pane, std::time::Duration::from_secs(10)));
+        assert_eq!(lands(&mut view), None, "a name revealed chose first");
     }
 }

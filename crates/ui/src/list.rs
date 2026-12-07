@@ -406,6 +406,8 @@ pub struct ListState {
     hold_ended: bool,
     /// What was drawn in place of the rows (`placeholder_drawn`).
     placeholder: Option<crate::placeholder::Placeholder>,
+    /// The location of the listing adopted (`drawn_at`).
+    drawn_at: Option<skwir_core::Location>,
     sorted_at: Option<(u64, u64, SortSpec, (u64, u64))>,
     /// Where each of `sorted` is, made the first time it is asked for after
     /// the order changed (`index_of`): a card or a cursor found its place by
@@ -510,6 +512,7 @@ impl Default for ListState {
             held: None,
             hold_ended: false,
             placeholder: None,
+            drawn_at: None,
             sorted_at: None,
             positions: std::cell::OnceCell::new(),
             pending_hydrate: HashMap::new(),
@@ -548,6 +551,7 @@ impl ListState {
             }
             self.reset();
             self.listing = Some(listing.id());
+            self.drawn_at = pane.location().cloned();
             // A name typed in the listing before has ended; one typed in
             // this one before the sync adopted it (a key right after Enter)
             // goes on.
@@ -642,6 +646,13 @@ impl ListState {
     /// Whether it draws the files of the folder left (`holds_left`).
     pub fn holding(&self) -> bool {
         self.held.is_some()
+    }
+
+    /// Where the listing it adopted was when it did: while it holds, the
+    /// folder left, whose files it draws (a view drawing its folders
+    /// around them draws those, the columns view's).
+    pub(crate) fn drawn_at(&self) -> Option<&skwir_core::Location> {
+        self.drawn_at.as_ref()
     }
 
     /// The icons of the first rows of the folder gone to not read yet,

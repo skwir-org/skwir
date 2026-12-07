@@ -265,6 +265,14 @@ pub trait PaneView {
     ) -> Vec<Location> {
         Vec::new()
     }
+    /// The entry it selects as the pane arrives at a folder (the columns
+    /// view, gone into the folder under the cursor: its first entry once
+    /// listed, ADR-160). Asked on every sync, before the pane's files are
+    /// taken in, so the window changes once, its preview with it (ADR-163),
+    /// never a frame later from `render`.
+    fn lands(&mut self, _pane: &skwir_core::workspace::Pane) -> Option<skwir_core::EntryId> {
+        None
+    }
     /// What the entries shown and those selected weigh, folders included,
     /// for a view that measures folders (Usage): the footer says this
     /// instead of its files' own sizes (`weight.rs`), which count a folder

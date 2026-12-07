@@ -5777,6 +5777,27 @@ impl Shell {
             if let Some(wanted) = wanted {
                 app.keep_locations(id, &wanted);
             }
+            // The entry its view lands on as the pane arrives at a folder
+            // (`PaneView::lands`), selected before the files are taken in:
+            // part of the step, the window's hold goes on, and the folder
+            // and its preview change together (ADR-163).
+            let lands = {
+                let ws = app.workspace.read();
+                let view = self.ui().view_id;
+                ws.pane(id)
+                    .and_then(|pane| self.ui_mut().views.get_mut(view)?.lands(pane))
+            };
+            if let Some(entry) = lands {
+                let args = skwir_core::app::SelectArgs {
+                    ids: vec![entry],
+                    pane: Some(id),
+                    at: Some(0),
+                    ..skwir_core::app::SelectArgs::default()
+                };
+                if let Err(e) = app.dispatch_args("select", args) {
+                    tracing::debug!(%e, "the entry landed on is not selected");
+                }
+            }
             let Some((location, resorted, placed)) = self.sync_list(id, window, cx) else {
                 continue;
             };
