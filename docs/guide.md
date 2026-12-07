@@ -253,6 +253,12 @@ until you open it, or group the folder by something else. The chevron
 at a heading's start folds it too. In the tree, a folder opened keeps
 its files under it, in its own group; in the grid, each group starts a
 row of its own, and Up and Down go to the picture drawn above or below.
+In the columns, each column draws its own folder's groups. In the folder
+shown's, headings do all of this, and elsewhere in it `Left` and `Right`
+go up and into the folder under the cursor as before; a heading in
+another column takes you to its folder with its files selected. Files
+you go to or select in a folded group open it: going up selects the
+folder you left, its group opened, so its column stays.
 A click on a heading selects its files (Ctrl+click adds them to what is
 selected); its menu offers Select these, Show only these, which filters
 the folder to the group, Fold, Fold the others and Unfold all. The
@@ -290,8 +296,9 @@ configuration names is run, and nothing is written to it.
 - **Grid.** Thumbnails and names; View › Fill thumbnails crops pictures
   to their tiles.
 - **Columns.** The folders above, side by side, and what the folder under
-  the cursor holds after them. `→` goes into it, `←` back up; a click on a
-  folder shows what it holds. `Shift` and the wheel scroll to the columns
+  the cursor holds after them. `→` goes into it, `←` back up (on a
+  group's heading, they open and fold it); a click on a folder shows what
+  it holds. `Shift` and the wheel scroll to the columns
   that do not fit.
 - **Tree** opens folders in place, and lays a search out under its
   folders, those only on the way dimmed. **Board** shows the folders of the one

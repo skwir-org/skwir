@@ -47,7 +47,8 @@ before 0.9.2: a selection asked of a folded group's files opens it
    headings, the way back to them, the list, the tree and the grid; under
    the columns, the board, Usage or the map every file stays shown, the
    folds kept. The footer counts a folded group's files among the items
-   and says how many are folded.)
+   and says how many are folded. Amended 2026-12-06, below: the columns
+   draw the headings, and a fold takes files out under them too.)
 3. **Grouped, the Board's columns are the groups** (amends ADR-130's
    phase 5), in their order, each column's cards its entries in the
    sort's order, in place of the folder's folders or a tag's tags; a card

@@ -1310,6 +1310,16 @@ impl PaneView for ColumnsView {
         self.last.reveal_among(among);
     }
 
+    /// The folder shown's column, as the list keeps it: a tab shown again
+    /// is scrolled there as it was left.
+    fn scroll_anchor(&self) -> Option<(usize, f32)> {
+        self.last.scroll_anchor()
+    }
+
+    fn restore_anchor(&mut self, anchor: (usize, f32)) {
+        self.last.restore_anchor(anchor);
+    }
+
     fn kept_locations(&self, shown: Option<&Location>, trail: Option<&Trail>) -> Vec<Location> {
         let Some(shown) = shown else {
             return Vec::new();
