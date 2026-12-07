@@ -154,6 +154,13 @@ impl Drop for Empty {
 /// bytes it moved, then the path.
 const PLACED: &str = "skwir-placed:";
 
+/// What rsync is asked to say as it copies, read by `copied_of`, `made_of`
+/// and `placed_of`: its bytes in all on a progress line as it goes, in
+/// digits, and names as they are, not escaped past ASCII (what it made is
+/// told by its name). A test holds the rsync installed to it
+/// (`what_the_installed_rsync_says_is_read`).
+const SAYS: [&str; 3] = ["--no-human-readable", "--info=progress2", "--8-bit-output"];
+
 /// The path a line of rsync's names as made (`PLACED`), after its bytes.
 fn made_of(line: &[u8]) -> Option<&[u8]> {
     let rest = line.strip_prefix(PLACED.as_bytes())?;
@@ -290,16 +297,20 @@ fn program() -> Option<&'static PathBuf> {
 
 /// The bytes rsync says it has copied, from a line of
 /// `--info=progress2`: its first word, digits alone without
-/// `--human-readable`, once the percent after it says the word is whole.
+/// `--human-readable` (from rsync 3.5.2 on, with the unit of bytes after
+/// them, `1048576B`), once the percent after it says the word is whole.
+/// Unread, nothing is told of a batch's bytes: no bar moves, and a batch
+/// cut short keeps nothing for its retry to go on from (`KEEP_FROM`).
 /// rsync begins each such line with `\r`, which ends the one before: a
 /// line is read as it comes, not when the next one begins a second later.
 fn copied_of(line: &[u8]) -> Option<u64> {
     let line = std::str::from_utf8(line).ok()?;
     let mut words = line.split_whitespace();
     let word = words.next()?;
-    let digits: String = word.chars().filter(char::is_ascii_digit).collect();
+    let count = word.strip_suffix('B').unwrap_or(word);
+    let digits: String = count.chars().filter(char::is_ascii_digit).collect();
     if digits.is_empty()
-        || !word
+        || !count
             .chars()
             .all(|c| c.is_ascii_digit() || c == ',' || c == '.')
         || !words.next().is_some_and(|percent| percent.ends_with('%'))
@@ -441,15 +452,11 @@ impl Transfer for Rsync {
                 "--perms",
                 "--times",
                 "--protect-args",
-                "--no-human-readable",
-                "--info=progress2",
-                // Names as they are, not escaped past ASCII: what it made
-                // is told by its name.
-                "--8-bit-output",
                 "--files-from=-",
                 "--from0",
-                "-e",
             ])
+            .args(SAYS)
+            .arg("-e")
             .arg(self.ssh(&mount));
         // A folder of the staging folder, as the receiving side names it.
         let receiving = |path: &Path| -> anyhow::Result<String> {
@@ -684,12 +691,109 @@ mod tests {
             Some(1_048_576)
         );
         assert_eq!(copied_of(b"1,234,567  12%"), Some(1_234_567));
+        // From rsync 3.5.2 on, with their unit, `--no-human-readable` too.
+        assert_eq!(
+            copied_of(b"       21626880B  72%  20507228B/s    0:00:00  "),
+            Some(21_626_880)
+        );
+        assert_eq!(copied_of(b"782,448B 63% 113KB/s 0:00:04"), Some(782_448));
+        // Human units are no count of bytes.
+        assert_eq!(copied_of(b"  1.23M  45%"), None);
+        assert_eq!(copied_of(b"  1.23MB  45%"), None);
+        assert_eq!(copied_of(b"  B  45%"), None);
         assert_eq!(copied_of(b"sending incremental file list"), None);
         assert_eq!(copied_of(b""), None);
         // A line come in part: its count once whole, never a part of it.
         assert_eq!(copied_of(b"      10485"), None);
         assert_eq!(copied_of(b"      1048576  4"), None);
+        assert_eq!(copied_of(b"      1048576B"), None);
         assert_eq!(copied_of(b"      1048576  45%"), Some(1_048_576));
+    }
+
+    /// What the rsync installed says as it copies, asked what `copy` asks
+    /// (`SAYS`, its lines of what it made), is read: its bytes in all as
+    /// it goes, each file once whole with its bytes. rsync 3.5.2 gave its
+    /// count a unit, which went unread: no bar moved, and a batch cut short
+    /// kept nothing to go on from. Its remote side is run here, as ssh
+    /// would run it: no server is contacted.
+    #[cfg(unix)]
+    #[test]
+    fn what_the_installed_rsync_says_is_read() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let Some(rsync) = program() else {
+            eprintln!("rsync is not installed: what it says was not read");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let ssh = tmp.path().join("ssh");
+        std::fs::write(&ssh, "#!/bin/sh\nshift\nexec \"$@\"\n").unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let (from, into) = (tmp.path().join("from"), tmp.path().join("into"));
+        std::fs::create_dir_all(from.join("it's a folder")).unwrap();
+        std::fs::create_dir(&into).unwrap();
+        let files = [("a first.bin", 3 << 20), ("it's a folder/b é.bin", 70_001)];
+        for (name, len) in files {
+            let bytes: Vec<u8> = (0..len).map(|at: u32| (at % 251) as u8).collect();
+            std::fs::write(from.join(name), bytes).unwrap();
+        }
+        let mut source = from.into_os_string();
+        source.push("/");
+        let mut target = OsString::from("example.test:");
+        target.push(into.as_os_str());
+        target.push("/");
+        let mut command = std::process::Command::new(rsync);
+        command
+            .env("LC_ALL", "C")
+            .args([
+                "--recursive",
+                "--times",
+                "--protect-args",
+                "--files-from=-",
+                "--from0",
+            ])
+            .args(SAYS)
+            .arg(format!("--out-format={PLACED}%b:%n"))
+            .arg("-e")
+            .arg(&ssh)
+            .arg("--rsync-path")
+            .arg(rsync)
+            .arg(source)
+            .arg(target);
+        let finished = skwir_platform::process::run_to_exit(
+            &mut command,
+            Some(&b"a first.bin\0it's a folder\0"[..]),
+            &skwir_core::CancelToken::new(),
+            std::time::Duration::from_secs(60),
+        )
+        .unwrap();
+        assert!(finished.status.success(), "{}", finished.stderr);
+        let (mut counts, mut placed) = (Vec::new(), HashMap::new());
+        for line in finished.stdout.split(|&b| b == b'\r' || b == b'\n') {
+            if let Some((bytes, path)) = placed_of(line) {
+                assert_eq!(made_of(line), Some(path));
+                placed.insert(String::from_utf8_lossy(path).into_owned(), bytes);
+            } else if let Some(n) = copied_of(line) {
+                counts.push(n);
+            }
+        }
+        let total: u64 = files.iter().map(|&(_, len)| u64::from(len)).sum();
+        assert_eq!(
+            counts.last(),
+            Some(&total),
+            "its bytes in all, read from: {}",
+            String::from_utf8_lossy(&finished.stdout)
+        );
+        assert!(counts.is_sorted(), "{counts:?}");
+        // Each file once whole, with what it sent of it: its bytes and
+        // more (the stream's own); the folder as it began it.
+        for (name, len) in files {
+            assert!(
+                placed.get(name).is_some_and(|&b| b >= u64::from(len)),
+                "{name}: {placed:?}"
+            );
+        }
+        assert_eq!(placed.get("it's a folder/"), Some(&0), "{placed:?}");
     }
 
     #[test]

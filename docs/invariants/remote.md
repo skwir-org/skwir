@@ -101,7 +101,11 @@ ADR-077 (which revises ADR-021).
 - Tool arguments use the receiving program's grammar. Rsync's `-e`
   command doubles an embedded matching quote and treats backslashes
   literally; it is not shell quoting. Test serialization through rsync
-  with a recording SSH stand-in, without contacting a server.
+  with a recording SSH stand-in, without contacting a server. What a tool
+  says as it copies is read as the one installed says it, a test asking
+  it the same (`rsync::what_the_installed_rsync_says_is_read`): rsync
+  3.5.2 gave its count of bytes a unit, which went unread, so no bar
+  moved and a batch cut short kept nothing to go on from.
 
 - **Thumbnails** follow the remote's rule (`Registry::remotes`,
   `App::shows_thumbnail`): Never, Small files (`Thumbnails::SMALL`),
