@@ -28,6 +28,8 @@ where it is, and fixes two issues you reported.
   KDE's Breeze), its blue deepened rather than its text turned gray.
 - **Copies over rsync 3.5.2 show their progress again**, and Retry
   after a server stopped goes on from what was copied.
+- **A disk that is slow to mount no longer takes you back to it** once
+  you have gone elsewhere: a notice says it is mounted, with Open.
 
 **Changed from 0.9.1**: the `skwir-minimal` package is named
 `skwir-base`, and an update moves over to it by itself (on Arch, read
@@ -143,6 +145,11 @@ happens](docs/HELP-WANTED.md).
   installed rsync says.
 - **No icon theme**: on a system without one, a folder gone to no
   longer waits for icons that never come.
+- **A volume mounted late** (an encrypted disk, unlocked then mounted)
+  no longer replaces what its pane shows when the pane went elsewhere
+  meanwhile (a folder, Back, another volume asked), nor says "no such
+  pane" when the pane was closed: the mount goes on, and its notice
+  offers to open it.
 - **Tests**: a test still running after fifteen minutes is ended and run
   again where retries are asked (a test binary under Wine has been seen
   never to exit).
