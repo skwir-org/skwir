@@ -198,6 +198,7 @@ pub fn colors_of(source: ColorSource, said: Option<&DesktopStyle>) -> Desktop {
         let its_own = scheme.accent.map(eight_bit);
         if let Some(accent) = said.accent.filter(|a| Some(eight_bit(*a)) != its_own) {
             base.accent = hsla(accent);
+            base.accent_ink = None;
             base.selection = None;
         }
         Some(base)
@@ -296,9 +297,16 @@ fn eight_bit(color: [f32; 3]) -> [f32; 3] {
 }
 
 /// A desktop's scheme as the base of a look; skwir's own outcomes where it
-/// names none.
+/// names none. Where its selection is its accent (GTK's accent is its
+/// `theme_selected_bg_color`, Plasma's its selection's ground unless it
+/// names one, the same color at eight bits a channel), the desktop has said
+/// which ink goes on its accent: its selection's text (`Base::accent_ink`).
 fn base(scheme: &Scheme) -> Base {
     let own = Base::own(scheme.is_dark());
+    let accent_ink = scheme
+        .selection
+        .filter(|(ground, _)| Some(eight_bit(*ground)) == scheme.accent.map(eight_bit))
+        .map(|(_, ink)| hsla(ink));
     Base {
         dark: scheme.is_dark(),
         bg: hsla(scheme.bg),
@@ -308,6 +316,7 @@ fn base(scheme: &Scheme) -> Base {
         zebra: scheme.zebra.map(hsla),
         border: scheme.border.map(hsla),
         accent: scheme.accent.map_or(own.accent, hsla),
+        accent_ink,
         selection: scheme.selection.map(|(bg, text)| (hsla(bg), hsla(text))),
         error: scheme.error.map_or(own.error, hsla),
         warning: scheme.warning.map_or(own.warning, hsla),
@@ -713,6 +722,40 @@ mod tests {
         assert_eq!(replaced.bg, hsla(breeze().bg), "the rest the scheme's");
         let theme = Theme::of(false, desktop);
         assert_ne!(theme.selection_bg, hsla(breeze().selection.unwrap().0));
+    }
+
+    /// Where a scheme's selection is its accent (Breeze's), the ink it
+    /// names on the selection is the accent's too, and the two are drawn as
+    /// one, white on the blue as Plasma draws them; an accent of its own
+    /// (`AccentColor`), or the system's in its place, names none.
+    #[test]
+    fn a_selection_that_is_the_accent_lends_it_its_ink() {
+        let (_tmp, app) = app();
+        set(with_scheme(Some(breeze()), None));
+        let desktop = colors(&app.settings);
+        assert_eq!(
+            desktop.schemes.light.and_then(|base| base.accent_ink),
+            Some(gpui::white())
+        );
+        let theme = Theme::of(false, desktop);
+        assert_eq!(theme.on_accent, gpui::white());
+        assert_eq!(
+            (theme.selection_bg, theme.selection_text),
+            (theme.accent, theme.on_accent)
+        );
+        let own = Scheme {
+            accent: Some(channels(0xe93d58)),
+            ..breeze()
+        };
+        set(with_scheme(Some(own), None));
+        let base = colors(&app.settings).schemes.light.unwrap();
+        assert_eq!(base.accent_ink, None);
+        set(DesktopStyle {
+            accent: Some([0.9, 0.3, 0.1]),
+            ..with_scheme(Some(breeze()), None)
+        });
+        let base = colors(&app.settings).schemes.light.unwrap();
+        assert_eq!((base.accent_ink, base.selection), (None, None));
     }
 
     #[test]

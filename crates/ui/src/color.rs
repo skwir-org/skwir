@@ -279,6 +279,28 @@ pub fn along(from: Hsla, to: Hsla, ratio: f32) -> Hsla {
     at(far)
 }
 
+/// The color nearest `from` on the way to `to` (in Oklab) of which
+/// `holds`, at `from`'s opacity: `holds` turns once along the way and holds
+/// at `to`, which is the answer where nothing nearer holds. Found by
+/// halving, to what `f32` tells apart, and aimed no further: where two
+/// guards that each aim a little past their ratio leave nothing between
+/// their aims, what lies between their ratios is found (the accent under
+/// white that marks a dark chrome, `theme::on_mark`).
+pub fn nearest(from: Hsla, to: Hsla, holds: impl Fn(Hsla) -> bool) -> Hsla {
+    let (a, b) = (Oklab::of(from), Oklab::of(to));
+    let at = |share: f32| a.mix(b, share).to_hsla(from.a);
+    let (mut near, mut far) = (0f32, 1f32);
+    for _ in 0..32 {
+        let share = f32::midpoint(near, far);
+        if holds(at(share)) {
+            far = share;
+        } else {
+            near = share;
+        }
+    }
+    if far < 1. { at(far) } else { to }
+}
+
 /// `fg` made to read at `ratio` on the fill `ground`, and the fill: `fg`
 /// kept on its side of the fill, lighter or darker, as its desktop or
 /// `ink_on` chose it, and moved there in lightness, its hue kept, as
@@ -545,6 +567,25 @@ mod tests {
         // What reads is left as it is.
         let black = hex(0x000000);
         assert_eq!(readable_on(black, blue, 4.5), (black, blue));
+    }
+
+    #[test]
+    fn the_nearest_that_holds_lies_at_the_ratio_itself() {
+        // Mint's blue deepened for white no longer marks Mint-Y-Dark's
+        // ground at 3:1; the blue itself does. The deepest between them that
+        // does stands at 3:1 itself, short of the margin `readable` aims
+        // past, and white still reads on it.
+        let (ground, blue) = (hex(0x2e2e33), hex(0x1f9ede));
+        let deep = readable(blue, &[gpui::white()], 4.5);
+        assert!(!reads(deep, &[ground], 3.));
+        let found = nearest(deep, blue, |c| reads(c, &[ground], 3.));
+        let r = ratio(found, ground);
+        assert!((3.0..3.001).contains(&r), "{r}");
+        assert!(reads(gpui::white(), &[found], 4.5));
+        assert!((hue(found) - hue(blue)).abs() < 0.02);
+        // Holding at once, `from`; nowhere short of `to`, `to`.
+        assert!(close(nearest(deep, blue, |_| true), deep));
+        assert_eq!(nearest(deep, blue, |c| c == blue), blue);
     }
 
     #[test]

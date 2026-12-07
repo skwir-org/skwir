@@ -70,6 +70,7 @@ impl Look {
             zebra: None,
             border: None,
             accent: color(self.accent),
+            accent_ink: None,
             selection: self.selection.map(|(bg, text)| (color(bg), color(text))),
             error: color(self.error),
             warning: color(self.warning),

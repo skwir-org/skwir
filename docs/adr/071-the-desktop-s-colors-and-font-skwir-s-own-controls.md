@@ -146,11 +146,15 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
    never moved. Text on a fill (the accent, the selection) keeps its
    side of it, moved in lightness on that side, and the fill gives way
    when even that side's end, white or black, falls short
-   (`color::readable_on`); the ink Skwir chooses for a fill (on the
-   accent, on a tag) is the one of white and the look's darkest that
-   reads, else the one APCA's lightness contrast rates higher
-   (`color::ink_on`); and the accent, a mark too, stays where deepening
-   it would hide it on the chrome, its ink then moved as any foreground
+   (`color::readable_on`); the ink on the accent is the desktop's where
+   its selection is its accent (its selection's text, `Base::accent_ink`),
+   and the selection is then drawn as the accent, fill and ink, wherever
+   the accent keeps that ink's side; the ink Skwir chooses for a fill
+   (another accent, a tag) is the one of white and the look's darkest
+   that reads, else the one APCA's lightness contrast rates higher
+   (`color::ink_on`); and the accent, a mark too, gives way no further
+   than it stays one on the chrome, and stays where no fill is both, its
+   ink then moved as any foreground
    (`theme::on_mark`; amended 2026-12-07).
    Text on grounds of middle gray, where neither black nor white reaches
    the ratio, takes the better of the two, and a debug log line names
@@ -774,3 +778,35 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
     tests. In a window on a display of its own, Mint-Y-Aqua named in
     `settings.ini`: the selected file's name white on `#007eb5`, the
     view's buttons white on it too.
+  - **The accent and the selection, one where they can be** (the review
+    of the same day). Where a desktop's selection is its accent (GTK's
+    accent is its `theme_selected_bg_color`, Plasma's its selection's
+    ground unless `AccentColor` names another), the two came apart in a
+    dark look: Breeze Dark's chosen rows white on its blue deepened
+    (`#007fb2`), its switches, buttons and focus ring dark (`#141618`) on
+    the blue as it was, as `ink_on` found the dark ink reads there (7.3:1)
+    and white does not.
+    - **Decided:** the desktop has said which ink goes on its accent: its
+      selection's text, carried with its scheme (`Base::accent_ink`, where
+      the selection's ground is the accent at eight bits a channel) and
+      kept on its side, the accent giving way no further than it stays a
+      mark on the chrome; the selection is then drawn as the accent, fill
+      and ink. Breeze Dark's are both white on `#007fb2`. `ink_on` stays
+      for Skwir's palettes, for an accent the system names in place of the
+      scheme's, and where the desktop's ink cannot keep its side. Two
+      guards that each aim a little past their ratio (`readable`'s
+      margin) may leave no fill between their aims where one lies between
+      their ratios: the accent is then found between the two
+      (`color::nearest`), as exact as `f32` tells.
+    - **Where no fill is both** under the desktop's ink and a mark on the
+      chrome, the accent stays a mark, takes Skwir's ink, and the
+      selection keeps its side apart, as before: Mint-Y-Dark-Aqua, whose
+      chrome is its view's `#2e2e33` set apart lighter (`CHROME`), so its
+      blue deepened for white (luminance 0.183 at most) marks that chrome
+      at 2.8:1; and every dark look whose selection is white on its
+      accent at more contrast, where a fill white reads on at 7:1
+      (luminance 0.1 at most) marks no dark chrome at 4.5:1. Not chosen:
+      the selection following the accent there, which draws Mint-Y-Dark's
+      chosen rows dark gray on its blue (Lc 41.9), the case the amendment
+      above set out to end; nor the accent keeping white below 3:1 on the
+      chrome, which loosens the guard.

@@ -133,7 +133,9 @@
 //! lightness, its hue kept (`color::readable`); text on a fill (the
 //! accent, the selection) keeps its side of it, and the fill gives way
 //! when no lightness of the text on that side reads (`color::readable_on`):
-//! a desktop's white on its middle blue stays white. A new
+//! a desktop's white on its middle blue stays white, the accent as far as
+//! it stays a mark (`on_mark`). A desktop's selection that is its accent is
+//! drawn as the accent, fill and ink (`Base::accent_ink`). A new
 //! token is derived here, or kept (`Kept`) when no desktop's colors
 //! change what it means; never a literal beside the others.
 
@@ -237,10 +239,11 @@ pub struct Theme {
     /// ground at 60 %, or less where the text on it would not read, as
     /// `highlight`.
     pub drop_target: Hsla,
-    /// Text and glyphs on an `accent` fill: white, or dark on a light
-    /// accent, the one that reads, else the one that stands out more
-    /// (`color::ink_on`); the accent deepens under white rather than the
-    /// ink turn dark gray, unless that hides it as a mark (`on_mark`).
+    /// Text and glyphs on an `accent` fill: the desktop's ink for it
+    /// (`Base::accent_ink`), else white, or dark on a light accent, the one
+    /// that reads, else the one that stands out more (`color::ink_on`); the
+    /// accent deepens under white rather than the ink turn dark gray, unless
+    /// that hides it as a mark (`on_mark`).
     pub on_accent: Hsla,
     /// What is written on a block of the Usage map, over any of its fills
     /// (`block`, `block_age`, `block_kind`).
@@ -595,6 +598,16 @@ pub struct Base {
     pub zebra: Option<Hsla>,
     pub border: Option<Hsla>,
     pub accent: Hsla,
+    /// The ink the desktop draws on its accent, where it names one: its
+    /// selection's text where its selection is its accent (GTK's
+    /// `theme_selected_fg_color`, Plasma's selection's text, a Windows
+    /// contrast theme's highlighted text). Kept on its side of the accent
+    /// as far as the accent stays a mark (`on_mark`), and the selection is
+    /// then the accent's, fill and ink alike. Where no fill keeps it there
+    /// (white on a dark chrome at more contrast), and where it is `None`,
+    /// Skwir chooses the accent's ink (`color::ink_on`); the selection keeps
+    /// its side apart.
+    pub accent_ink: Option<Hsla>,
     /// The selection's background and its text.
     pub selection: Option<(Hsla, Hsla)>,
     pub error: Hsla,
@@ -892,15 +905,27 @@ fn guarded(name: &str, fg: Hsla, grounds: &[Hsla], ratio: f32) -> Hsla {
 
 /// The ink on a fill that is also a mark on `grounds` (the accent: a
 /// focus ring, a switch that is on), and the fill: the ink kept on its
-/// side, the fill giving way (`color::readable_on`), unless the fill moved
-/// would no longer stand out on `grounds` at `mark` (a middle blue
-/// deepened for white, on a dark chrome); then the fill stays, and the ink
-/// takes the lightness nearest its own that reads on it, whichever side
+/// side, the fill giving way (`color::readable_on`) no further than it
+/// still stands out on `grounds` at `mark`. Where no fill is both (a
+/// middle blue under white on a dark chrome: Mint-Y-Dark's, set apart
+/// lighter from its view; any dark look at more contrast, where a fill
+/// white reads on at 7:1 is too deep to mark the chrome at 4.5:1), the
+/// fill stays, and the ink takes
+/// the lightness nearest its own that reads on it, whichever side
 /// (`color::readable`), the fill giving way only where none does.
 fn on_mark(ink: Hsla, fill: Hsla, grounds: &[Hsla], text: f32, mark: f32) -> (Hsla, Hsla) {
     let (on, moved) = color::readable_on(ink, fill, text);
     if moved == fill || color::reads(moved, grounds, mark) || !color::reads(fill, grounds, mark) {
         return (on, moved);
+    }
+    // Between the two, the deepest fill that still marks the chrome, where
+    // the ink reads on it: both guards aim a little past their ratios, and
+    // may leave nothing between their aims where a fill is both
+    // (Mint-Y-Dark's blue under white, 4.5:1 and 3:1 within 0.0002 of
+    // luminance).
+    let marked = color::nearest(moved, fill, |fill| color::reads(fill, grounds, mark));
+    if color::reads(on, &[marked], text) {
+        return (on, marked);
     }
     let on = color::readable(ink, &[fill], text);
     if color::reads(on, &[fill], text) {
@@ -908,6 +933,25 @@ fn on_mark(ink: Hsla, fill: Hsla, grounds: &[Hsla], text: f32, mark: f32) -> (Hs
     } else {
         (on, color::readable(fill, &[on], text))
     }
+}
+
+/// The selection's ground laid on what it is on as a band (a line pointed
+/// at, a drop's target), at most `most` opaque, less where `inks` (the text
+/// and the muted text drawn there as they are) would not read on it laid on
+/// each of `grounds` (a desktop's selection dark in a light look), in
+/// twentieths.
+fn band(selection: Hsla, inks: [Hsla; 2], grounds: [Hsla; 2], ratio: f32, most: f32) -> Hsla {
+    (1..=20)
+        .rev()
+        .map(|step| {
+            #[allow(clippy::cast_precision_loss)] // a step of twenty
+            selection.opacity(most.min(step as f32 / 20.))
+        })
+        .find(|band| {
+            inks.iter()
+                .all(|ink| color::reads(*ink, &grounds.map(|ground| ground.blend(*band)), ratio))
+        })
+        .unwrap_or_else(|| selection.opacity(0.))
 }
 
 /// `bg` as see-through as `text` still reads on it at `ratio` whatever is
@@ -962,18 +1006,28 @@ impl Theme {
         // or away, whichever is nearer, its hue kept.
         let surface = color::readable(base.surface, &[bg], CHROME);
         // The accent marks `bg` and `surface` (a focus ring, a switch that
-        // is on) and is a fill under `on_accent`: white, or the darkest of
-        // the look, the one that reads, else the one that stands out more
-        // (`color::ink_on`: white on a middle blue), the accent giving way
-        // to it.
+        // is on) and is a fill under `on_accent`: the desktop's ink for it,
+        // else white or the darkest of the look, the one that reads, else
+        // the one that stands out more (`color::ink_on`: white on a middle
+        // blue), the accent giving way to it.
         let accent = guarded("accent", base.accent, &[bg, surface], mark_ratio);
         let darkest = if color::luminance(base.text) < color::luminance(bg) {
             base.text
         } else {
             bg
         };
-        let on = color::ink_on(accent, gpui::white(), darkest, text_ratio);
-        let (on_accent, accent) = on_mark(on, accent, &[bg, surface], text_ratio, mark_ratio);
+        // The desktop's ink where it keeps its side as the accent stays a
+        // mark; else Skwir's choice, as on any accent.
+        let lighter = |ink: Hsla, ground: Hsla| color::luminance(ink) > color::luminance(ground);
+        let marked = |ink| on_mark(ink, accent, &[bg, surface], text_ratio, mark_ratio);
+        let (on_accent, accent) = base
+            .accent_ink
+            .map(|ink| (lighter(ink, accent), marked(ink)))
+            .filter(|(side, (on, fill))| lighter(*on, *fill) == *side)
+            .map_or_else(
+                || marked(color::ink_on(accent, gpui::white(), darkest, text_ratio)),
+                |(_, kept)| kept,
+            );
         // A glyph on a tag's color, which no desktop changes, is chosen the
         // same way, and read as a mark.
         let on_tags = kept.tags.map(|tag| {
@@ -994,13 +1048,28 @@ impl Theme {
             Contrast::Normal => border,
             Contrast::More => guarded("border", border, &[bg, surface], 3.),
         };
-        let (selection_bg, selection_text) = base
+        // The selection's text stays on its side: a desktop's white on its
+        // blue, which reads at 3:1 (Mint's) or 2.5:1 (Breeze's), deepens the
+        // blue. One that is the desktop's accent (GTK's, Plasma's by
+        // default) is drawn as the accent is, fill and ink, as the desktop
+        // draws them, wherever the accent kept that side too; where no fill
+        // is both under it and a mark on the chrome (white on a dark
+        // chrome set apart lighter, Mint-Y-Dark's; any dark look asking
+        // for more contrast), the accent's ink turns, and the selection
+        // keeps its side apart from it.
+        let (ground, ink) = base
             .selection
             .unwrap_or_else(|| (step(steps.selection_bg), step(steps.selection_text)));
-        // The desktop's text stays on its side: Mint's and Breeze's white
-        // on their blue, which reads at 3:1 and 2.5:1, deepens the blue.
-        let (selection_text, selection_bg) =
-            color::readable_on(selection_text, selection_bg, text_ratio);
+        let is_accent = base.selection.is_some()
+            && color::hex(ground) == color::hex(base.accent)
+            && Some(ink) == base.accent_ink;
+        let (selection_bg, selection_text) =
+            if is_accent && lighter(on_accent, accent) == lighter(ink, ground) {
+                (accent, on_accent)
+            } else {
+                let (ink, ground) = color::readable_on(ink, ground, text_ratio);
+                (ground, ink)
+            };
         let grounds = [
             bg,
             surface,
@@ -1016,23 +1085,14 @@ impl Theme {
         let termed = [grounds.as_slice(), &[bg.blend(term), surface.blend(term)]].concat();
         let accent_text = guarded("accent_text", accent, &termed, text_ratio);
         let outcome = |name, color| guarded(name, color, &[bg, surface], text_ratio);
-        // The selection's ground laid on what it is on as a band (a line
-        // pointed at, a drop's target), at most `most` opaque, less where the
-        // text and the muted text drawn there as they are would not read (a
-        // desktop's selection dark in a light look), in twentieths.
-        let band = |most: f32| {
-            (1..=20)
-                .rev()
-                .map(|step| {
-                    #[allow(clippy::cast_precision_loss)] // a step of twenty
-                    selection_bg.opacity(most.min(step as f32 / 20.))
-                })
-                .find(|band| {
-                    [text, text_muted].iter().all(|t| {
-                        color::reads(*t, &[bg.blend(*band), surface.blend(*band)], text_ratio)
-                    })
-                })
-                .unwrap_or_else(|| selection_bg.opacity(0.))
+        let band = |most| {
+            band(
+                selection_bg,
+                [text, text_muted],
+                [bg, surface],
+                text_ratio,
+                most,
+            )
         };
 
         Theme {
@@ -1484,9 +1544,23 @@ impl Theme {
         // what `derive` guarded it on, and there.
         let new = [self.frame, self.bar, self.sunken_bar, self.sunken_bg];
         let on_new = [[self.bg, self.surface].as_slice(), new.as_slice()].concat();
+        // A selection that is the accent (`derive`) stays one with it while
+        // the accent's ink keeps its side.
+        let one = (self.selection_bg, self.selection_text) == (self.accent, self.on_accent);
         let accent = guarded("accent", self.accent, &on_new, mark_ratio);
         (self.on_accent, self.accent) =
             on_mark(self.on_accent, accent, &on_new, text_ratio, mark_ratio);
+        let lighter = |ink: Hsla, ground: Hsla| color::luminance(ink) > color::luminance(ground);
+        if one
+            && (self.selection_bg, self.selection_text) != (self.accent, self.on_accent)
+            && lighter(self.on_accent, self.accent)
+                == lighter(self.selection_text, self.selection_bg)
+        {
+            (self.selection_bg, self.selection_text) = (self.accent, self.on_accent);
+            let (inks, grounds) = ([self.text, self.text_muted], [self.bg, self.surface]);
+            self.highlight = band(self.accent, inks, grounds, text_ratio, 0.5);
+            self.drop_target = band(self.accent, inks, grounds, text_ratio, 0.6);
+        }
         let termed = [
             grounds.as_slice(),
             &new.map(|ground| ground.blend(hover)),
@@ -1729,6 +1803,14 @@ mod tests {
                 ((170, 255), (0, 140))
             };
             let bg = gray(ground.0, ground.1);
+            let accent = gray(0, 255);
+            // A desktop's selection that is its accent, with the ink it
+            // names for both, whichever side of it.
+            let accent_ink = (case % 7 == 0).then(|| gray(0, 255));
+            let selection = match accent_ink {
+                Some(ink) => Some((accent, ink)),
+                None => (case % 4 == 0).then(|| (gray(0, 255), gray(0, 255))),
+            };
             let base = Base {
                 dark,
                 bg,
@@ -1737,8 +1819,9 @@ mod tests {
                 text_muted: (case % 3 == 0).then(|| gray(0, 255)),
                 zebra: None,
                 border: (case % 5 == 0).then(|| gray(0, 255)),
-                accent: gray(0, 255),
-                selection: (case % 4 == 0).then(|| (gray(0, 255), gray(0, 255))),
+                accent,
+                accent_ink,
+                selection,
                 error: gray(0, 255),
                 warning: gray(0, 255),
                 success: gray(0, 255),
@@ -2163,6 +2246,9 @@ mod tests {
                 zebra: some(zebra),
                 border: some(border),
                 accent: color(accent),
+                // Each one's selection is its accent: the ink it names for
+                // both (`desktop_style::base`).
+                accent_ink: (sel_bg == accent).then(|| color(sel_text)),
                 selection: Some((color(sel_bg), color(sel_text))),
                 error: color(error),
                 warning: color(warning),
@@ -2170,6 +2256,7 @@ mod tests {
                 terminal: None,
                 sidebar: None,
             };
+            assert!(base.accent_ink.is_some(), "{name}");
             for contrast in [Contrast::Normal, Contrast::More] {
                 let theme = Theme::derive(&base, contrast);
                 for g in groups(&theme, contrast) {
@@ -2179,15 +2266,81 @@ mod tests {
                         g.name
                     );
                 }
+                // The selection's text on the side the desktop chose; the
+                // selection drawn as the accent, fill and ink, wherever the
+                // accent's ink kept that side too, as cards as well.
                 let lighter =
                     |text: Hsla, ground: Hsla| color::luminance(text) > color::luminance(ground);
+                let chosen = lighter(color(sel_text), color(sel_bg));
+                let mut cards = theme.clone();
+                cards.as_cards();
+                for t in [&theme, &cards] {
+                    let one = (t.selection_bg, t.selection_text) == (t.accent, t.on_accent);
+                    assert_eq!(
+                        lighter(t.selection_text, t.selection_bg),
+                        chosen,
+                        "the selection's text of {name}, {contrast:?}, cards: {}",
+                        t.cards
+                    );
+                    assert_eq!(
+                        one,
+                        lighter(t.on_accent, t.accent) == chosen,
+                        "{name}, {contrast:?}, cards: {}",
+                        t.cards
+                    );
+                }
+                // Apart only where no fill is both under white and a mark on
+                // a dark chrome: Mint-Y-Dark's, set apart lighter from its
+                // view (`CHROME`), and any dark look at more contrast, where
+                // a fill white reads on at 7:1 marks no dark chrome at 4.5:1.
+                let apart = chosen
+                    && base.dark
+                    && (contrast == Contrast::More || name == "Mint-Y-Dark-Aqua");
                 assert_eq!(
-                    lighter(theme.selection_text, theme.selection_bg),
-                    lighter(color(sel_text), color(sel_bg)),
-                    "the selection's text of {name}, {contrast:?}"
+                    (theme.selection_bg, theme.selection_text) != (theme.accent, theme.on_accent),
+                    apart,
+                    "{name}, {contrast:?}"
                 );
             }
         }
+    }
+
+    /// Where a fill white reads on at 4.5:1 and one that marks the chrome
+    /// at 3:1 lie within a sliver of each other (Mint-Y-Dark-Aqua's blue,
+    /// `#1f9ede`, on its view's `#2e2e33`, a chrome a little darker:
+    /// luminance 0.18333 at most for the one, 0.18319 at least for the
+    /// other), the accent lies in it, white on it: the guards' aims, a little
+    /// past each ratio, leave nothing between them there.
+    #[test]
+    fn the_accent_lies_between_its_ink_and_its_chrome() {
+        let color = |value: u32| Hsla::from(rgb(value));
+        let base = Base {
+            dark: true,
+            bg: color(0x2e2e33),
+            surface: color(0x26262a),
+            text: color(0xdadada),
+            accent: color(0x1f9ede),
+            accent_ink: Some(gpui::white()),
+            selection: Some((color(0x1f9ede), gpui::white())),
+            ..Base::own(true)
+        };
+        let theme = Theme::derive(&base, Contrast::Normal);
+        assert_eq!(theme.surface, base.surface, "set apart already");
+        assert_eq!(theme.on_accent, gpui::white());
+        let (ink, mark) = (
+            color::ratio(theme.on_accent, theme.accent),
+            color::ratio(theme.accent, theme.bg),
+        );
+        assert!(ink >= 4.5 && mark >= 3., "{ink} {mark}");
+        // Within the margin the guards aim at: neither aim reached.
+        assert!(ink < 4.5 * 1.002 && mark < 3. * 1.002, "{ink} {mark}");
+        assert!((hue_of(theme.accent) - hue_of(color(0x1f9ede))).abs() < 0.02);
+        assert_eq!(theme.selection_bg, theme.accent);
+    }
+
+    fn hue_of(color: Hsla) -> f32 {
+        let lab = Oklab::of(color);
+        lab.b.atan2(lab.a)
     }
 
     /// A pill over a picture lets some of it through in skwir's own looks;
