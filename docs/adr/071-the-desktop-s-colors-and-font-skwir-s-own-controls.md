@@ -194,7 +194,11 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
    reading that finds the portal silent (it starts late at a login, and
    is waited for five seconds) leaves what the portal alone says, the
    look, the accent and the contrast, as it was said: unread, not unsaid
-   (`DesktopStyle::portal_unread`, `over`; amended 2026-12-07). The fonts are tokens of the
+   (`DesktopStyle::portal_unread`, `over`; amended 2026-12-07). The look
+   kept is a guess for the first frames: the newest live answer says it,
+   the window's appearance once it changes from what it was, or a reading
+   of Skwir's own that says a look anew (`desktop_style::appearance`;
+   amended 2026-12-07). The fonts are tokens of the
    theme (ADR-073): what was read last, resolved against the text
    system with the rest of the look, Skwir's candidates taking over when
    it does not load (`AGENTS.md`: always an explicit family), and
@@ -836,3 +840,31 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
     this reading's; a reading that heard it stands), and the window's
     (`a_silent_portal_leaves_the_look_kept`: a kept dark look and more
     contrast stay, nothing told, until a reading hears light).
+- 2026-12-07, **the look kept, a guess** (the review of the same day).
+  As amended 2026-12-06, what the desktop said, kept or read, took the
+  look before the window's appearance for the whole session: gpui's own
+  reading of the portal, and every change gpui told after it, were worn
+  only once Skwir's own reading said the same. A desktop turned dark
+  while Skwir was closed stayed light until Skwir's reading (a new
+  connection and a dozen calls, after gpui's answer), and where Skwir's
+  follower stopped following (its match rules refused), the look was
+  pinned to its first reading while gpui went on following.
+  - **Decided:** the newest live answer says the look. gpui's is the
+    window's appearance changing from what it was when last asked: gpui
+    tells the look again unchanged (on Wayland at every configure of the
+    decorations), so a call alone is no answer. Skwir's is a reading that
+    heard the portal and says a look other than the one it said last
+    (`desktop_style::keep`), not one that read the fonts alone. Before
+    either, the look kept from the last run.
+  - **Left:** a guess that gpui's first answer agrees with gpui's default
+    (kept dark, the desktop light since, the window opening Light) lasts
+    until Skwir's own reading, as before: an answer equal to what the
+    window opened with cannot be told from no answer.
+  - **Checked:** the window's tests: kept light, the window opening
+    Light then told Dark, no reading: dark
+    (`the_window_s_answer_ends_the_guess`); kept dark gone stale, ended by
+    Skwir's reading; gpui's change worn, and told again unchanged, kept;
+    a reading of the fonts alone leaving gpui's look; a reading saying a
+    look anew taking it back; the window followed after the last reading;
+    no preference leaving it to the window
+    (`the_newest_answer_says_the_look`).
