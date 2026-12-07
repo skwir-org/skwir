@@ -247,11 +247,16 @@ package_skwir-full-bin() {
 # alone, as ../PKGBUILD's does. It may install skwir-base-bin as a
 # dependency of it: marked as installed explicitly (`pacman -D
 # --asexplicit skwir-base-bin`), it stays when this is removed with what
-# it needed (`pacman -Rs`), and a sweep of orphans leaves it.
+# it needed (`pacman -Rs`), and a sweep of orphans leaves it. Its pkgdesc
+# says so, and so does pacman as it is installed or updated from the
+# package that held the program: by an install file of its own
+# (skwir-minimal-bin.install, beside this PKGBUILD, which aur.py
+# publishes with it), as _unpack leaves out the release package's.
 package_skwir-minimal-bin() {
   provides=("skwir-minimal=$pkgver")
   conflicts=('skwir-minimal')
-  pkgdesc='A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit'
+  pkgdesc='A transitional package: skwir-minimal is skwir-base now; before removing it, keep skwir-base-bin: sudo pacman -D --asexplicit skwir-base-bin'
   depends=("skwir-base-bin>=$pkgver")
+  install=skwir-minimal-bin.install
   _unpack skwir-minimal
 }

@@ -130,7 +130,10 @@ to 0.7.2) is updated to these, which bring `skwir-documents` and
 `skwir-base` in their place, and they can be removed afterwards. The first
 line above installs them too, on a system that never had them: remove them
 afterwards (`sudo apt remove skwir-djvulibre skwir-mermaid skwir-math
-skwir-minimal`).
+skwir-minimal`). Installed by its name where it never was (0.9.2 and
+after), `skwir-minimal` brings `skwir-base` as its dependency only: mark
+that one as yours before removing it (`sudo apt-mark manual skwir-base`),
+or `apt autoremove` takes the program with it.
 Update with `sudo apt upgrade`: `apt-get upgrade` installs no new package,
 and so keeps skwir back.
 
@@ -172,7 +175,8 @@ it (0.9.1 and before), bringing `skwir-base`, its new name. Mark that one as
 yours before removing `skwir-minimal` (`sudo pacman -D --asexplicit
 skwir-base`, or `skwir-base-bin`, `skwir-base-git`): the helper may have
 installed it as a dependency, which a sweep of orphans, or `pacman -Rs
-skwir-minimal`, would remove with the program. On such an update, yay
+skwir-minimal`, would remove with the program; pacman says so as it
+updates or installs `skwir-minimal`. On such an update, yay
 installs the new packages a few at a time: it shows pacman's file conflicts
 on the way, and may ask whether to remove an old package (`skwir-minimal`,
 or from 0.7.2 `skwir-bin`): answer no, the default, and its next step

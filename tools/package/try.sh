@@ -382,7 +382,20 @@ update_from() {
         echo "== arch: pacman -U of $targets"
         enter "$update" 0 sh -c "pacman -U --noconfirm /package/old/*.pkg.tar.zst &&
             pacman -S --noconfirm --needed inter-font ttf-jetbrains-mono &&
-            pacman -U --noconfirm $files" >/dev/null
+            { pacman -U --noconfirm $files > /package/update.log || { cat /package/update.log >&2; exit 1; }; }" >/dev/null
+        # What pacman said on that update, as an AUR helper shows it, for a
+        # package whose install script speaks: skwir-minimal's, to keep
+        # skwir-base (ADR-041, amended 2026-12-07).
+        for package in $had; do
+            install="$tree/tools/package/aur/$package.install"
+            [ -f "$install" ] || continue
+            said="$(sed -n 's/^ *echo " *\(sudo pacman .*\)"$/\1/p' "$install")"
+            if [ -z "$said" ] || ! grep -qF "$said" "$update/package/update.log"; then
+                echo "arch: the update of $package did not say: ${said:-a command}" >&2
+                exit 1
+            fi
+            echo "ok: arch: the update of $package said: $said"
+        done
         ;;
     esac
     # Every skwir package installed is this tree's: none was kept back.

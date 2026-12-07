@@ -7,10 +7,12 @@ dependencies, and each .SRCINFO is makepkg's own."""
 
 from collections import Counter
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 AUR = Path(__file__).resolve().parents[1] / "package/aur"
@@ -57,6 +59,17 @@ def srcinfo(pkgbuild, package, key):
             current.setdefault(match[1], []).append(match[2])
     base = next(iter(sections.values()))
     return sections[package].get(key, base.get(key, []))
+
+
+# pacman's vercmp, where the shell has none, for the versions the install
+# scripts are tried with below: the numbers before a commit's count.
+VERCMP = """#!/usr/bin/env python3
+import re, sys
+def key(version):
+    return [int(n) for n in re.match(r"[0-9.]*[0-9]", version.rsplit("-", 1)[0])[0].split(".")]
+a, b = map(key, sys.argv[1:])
+print((a > b) - (a < b))
+"""
 
 
 def plain(name, suffix):
@@ -132,6 +145,44 @@ class Pkgbuilds(unittest.TestCase):
                     self.assertEqual(srcinfo(pkgbuild, name, "conflicts"),
                                      [plain, *srcinfo(RELEASE, plain, "conflicts"), *(twins if suffix == "-git" else [])])
                     self.assertEqual(srcinfo(pkgbuild, name, "replaces"), twins)
+
+    def test_the_program_s_old_name_says_to_keep_its_new_one(self):
+        # A package merged into skwir-base (skwir-minimal, the program up to
+        # 0.9.1) is made again empty, depending on it: an AUR helper may
+        # install skwir-base as its dependency, which removing it with what
+        # it needs, or a sweep of orphans, would remove with the program.
+        # Its pkgdesc says to mark skwir-base explicit, and so does an
+        # install script of its own, beside each PKGBUILD (skwir-bin's too:
+        # _unpack leaves the release package's out), as it is installed or
+        # updated from below the version without the program, never after
+        # (ADR-041, amended 2026-12-07). No other package has one.
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.environ["PATH"]
+            if not shutil.which("vercmp"):
+                (Path(folder) / "vercmp").write_text(VERCMP)
+                (Path(folder) / "vercmp").chmod(0o755)
+                path = f"{folder}:{path}"
+            for pkgbuild, suffix, format in ((RELEASE, "", "arch"), (GIT, "-git", "arch"), (BIN, "-bin", "bin")):
+                for name in array(pkgbuild, "pkgname"):
+                    merged = packages.merged(format).get(name.removesuffix(suffix))
+                    with self.subTest(package=name):
+                        if not merged or merged[0] != packages.CORE:
+                            self.assertEqual(srcinfo(pkgbuild, name, "install"), [])
+                            continue
+                        keep = f"sudo pacman -D --asexplicit {packages.CORE}{suffix}"
+                        self.assertIn(keep, srcinfo(pkgbuild, name, "pkgdesc")[0])
+                        self.assertEqual(srcinfo(pkgbuild, name, "install"), [f"{name}.install"])
+                        script = pkgbuild.parent / f"{name}.install"
+                        since = merged[1]
+                        below = re.sub(r"[0-9]+$", lambda m: str(int(m[0]) - 1), since)
+                        for call, says in ((f"post_install {since}-1", True),
+                                           (f"post_upgrade {since}-1 {below}-1", True),
+                                           (f"post_upgrade {since}.r3.g0000000-1 {below}.r40.g0000000-1", True),
+                                           (f"post_upgrade {since}.1-1 {since}-1", False)):
+                            said = subprocess.run(["sh", "-c", f'. "$1" && {call}', "_", str(script)],
+                                                  env={**os.environ, "PATH": path}, check=True,
+                                                  capture_output=True, text=True).stdout
+                            self.assertEqual(keep in said, says, call)
 
     def test_each_function_is_written_once(self):
         # bash keeps a function's last definition, which every other test

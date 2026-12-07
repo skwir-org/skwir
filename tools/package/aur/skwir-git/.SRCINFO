@@ -232,7 +232,8 @@ pkgname = skwir-math-git
 	conflicts = skwir-math
 
 pkgname = skwir-minimal-git
-	pkgdesc = A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit
+	pkgdesc = A transitional package: skwir-minimal is skwir-base now; before removing it, keep skwir-base-git: sudo pacman -D --asexplicit skwir-base-git
+	install = skwir-minimal-git.install
 	depends = skwir-base-git>=0.1.0.r0.g34a7b9b
 	provides = skwir-minimal=0.1.0.r0.g34a7b9b
 	conflicts = skwir-minimal

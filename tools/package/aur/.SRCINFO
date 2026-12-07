@@ -196,5 +196,6 @@ pkgname = skwir-math
 	depends = skwir-documents>=0.9.1
 
 pkgname = skwir-minimal
-	pkgdesc = A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit
+	pkgdesc = A transitional package: skwir-minimal is skwir-base now; before removing it, keep skwir-base: sudo pacman -D --asexplicit skwir-base
+	install = skwir-minimal.install
 	depends = skwir-base>=0.9.1

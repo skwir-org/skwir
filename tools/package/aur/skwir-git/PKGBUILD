@@ -368,12 +368,16 @@ package_skwir-math-git() {
 # AUR helper may install skwir-base-git as a dependency of it: marked as
 # installed explicitly (`pacman -D --asexplicit skwir-base-git`), it
 # stays when this is removed with what it needed (`pacman -Rs`), and a
-# sweep of orphans leaves it.
+# sweep of orphans leaves it. Its pkgdesc says so, and so does pacman as
+# it is installed or updated from the package that held the program
+# (skwir-minimal-git.install, beside this PKGBUILD, which aur.py publishes
+# with it).
 package_skwir-minimal-git() {
   provides=("skwir-minimal=$pkgver")
   conflicts=('skwir-minimal')
-  pkgdesc='A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit'
+  pkgdesc='A transitional package: skwir-minimal is skwir-base now; before removing it, keep skwir-base-git: sudo pacman -D --asexplicit skwir-base-git'
   depends=("skwir-base-git>=$pkgver")
+  install=skwir-minimal-git.install
   cd skwir
   _licences skwir-minimal
 }

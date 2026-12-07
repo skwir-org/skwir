@@ -199,6 +199,10 @@ class Formats(unittest.TestCase):
                         self.assertIn(f"{name} (<< {since}~)", relation_items(deb[into][field]), field)
                     self.assertEqual(deb[name].get("section"), "oldlibs")
                     self.assertEqual(deb[name]["assets"], [])
+                    if into == packages.CORE:
+                        # Installed by its name since, its holder is
+                        # automatic: the description says to keep it.
+                        self.assertIn(f"sudo apt-mark manual {into}", deb[name]["extended-description"])
                 if "rpm" in formats:
                     self.assertEqual(rpm[into].get("obsoletes", {}).get(name), f"< {since}")
                     # Its name still installs the other, at this version.

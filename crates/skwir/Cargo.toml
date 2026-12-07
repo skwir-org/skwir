@@ -468,7 +468,7 @@ assets = []
 [package.metadata.deb.variants.skwir-minimal]
 name = "skwir-minimal"
 section = "oldlibs"
-extended-description = "A transitional package: skwir-minimal is called skwir-base now, the program and the archive helper. Once skwir is updated it can be removed."
+extended-description = "A transitional package: skwir-minimal is called skwir-base now, the program and the archive helper. Once skwir is updated it can be removed. If you installed skwir-minimal yourself rather than by an update, run sudo apt-mark manual skwir-base before removing it: apt installed skwir-base only for it, and apt autoremove would then remove the program."
 depends = "skwir-base (>= 0.9.1-1)"
 recommends = ""
 suggests = ""

@@ -234,7 +234,8 @@ pkgname = skwir-full-bin
 	conflicts = skwir-full
 
 pkgname = skwir-minimal-bin
-	pkgdesc = A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit
+	pkgdesc = A transitional package: skwir-minimal is skwir-base now; before removing it, keep skwir-base-bin: sudo pacman -D --asexplicit skwir-base-bin
+	install = skwir-minimal-bin.install
 	depends = skwir-base-bin>=0.9.1
 	provides = skwir-minimal=0.9.1
 	conflicts = skwir-minimal

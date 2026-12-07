@@ -26,6 +26,11 @@ work="$root/target/aur"
 rm -rf "${work:?}"
 mkdir -p "$work"
 cp "$root/tools/package/aur/PKGBUILD" "$work/"
+# The install scripts it names, which makepkg reads beside it (as aur.py
+# publishes them with it).
+for install in $(sed -n 's/^[[:space:]]*install=\([A-Za-z0-9._+-]*\)[[:space:]]*$/\1/p' "$root/tools/package/aur/PKGBUILD"); do
+    cp "$root/tools/package/aur/$install" "$work/"
+done
 # The tracked files and those not ignored, as a release's tag holds them;
 # where there is no repository, everything but the build folder.
 if git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then

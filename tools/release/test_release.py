@@ -203,7 +203,10 @@ name = "skwir-media"
             "tools/package/aur/PKGBUILD": "pkgbase=skwir\npkgname=(skwir skwir-mermaid)\npkgver=1.2.3\npkgrel=1\n"
                 "pkgdesc='Synthetic package'\narch=('x86_64' 'aarch64')\nlicense=('Apache-2.0')\n"
                 "source=('skwir-1.2.3.tar.gz::https://github.com/example/skwir/archive/v1.2.3.tar.gz')\n"
-                "sha256sums=('SKIP')\npackage_skwir() { :; }\npackage_skwir-mermaid() { :; }\n",
+                "sha256sums=('SKIP')\npackage_skwir() { :; }\npackage_skwir-mermaid() {\n"
+                "  install=skwir-mermaid.install\n}\n",
+            # What a package says as pacman installs it, beside its PKGBUILD.
+            "tools/package/aur/skwir-mermaid.install": "post_install() {\n  echo 'Synthetic advice'\n}\n",
             # Release assets unpacked, a checksum each, as its packages are.
             "tools/package/aur/skwir-bin/PKGBUILD": "pkgbase=skwir-bin\npkgname=(skwir-bin)\npkgver=1.2.3\n"
                 "pkgrel=1\npkgdesc='Synthetic package'\narch=('x86_64')\nlicense=('Apache-2.0')\n"
@@ -299,6 +302,12 @@ for key in ('pkgver', 'pkgrel', 'source', 'sha256sums'):
         print(f'\t{key} = {value}')
 for name in values('pkgname'):
     print(f'pkgname = {name}')
+    # makepkg reads an install file from its folder, and refuses one missing.
+    body = re.search(r'^package_' + re.escape(name) + r'\(\) \{\n(.*?)^\}', text, re.M | re.S)
+    if body and (install := re.search(r'^\s*install=(\S+)$', body[1], re.M)):
+        if not pathlib.Path(install[1]).is_file():
+            sys.exit(f'install file ({install[1]}) does not exist')
+        print(f'\tinstall = {install[1]}')
 ''',
             "curl": r'''#!/usr/bin/env python3
 import os, pathlib, sys
@@ -366,6 +375,10 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.assertIn(f"sha256sums = {checksum}", info)
         self.assertIn("pkgname = skwir-mermaid", info)
         self.assertIn("SKIP", (self.root / "tools/package/aur/PKGBUILD").read_text())
+        # The install file it names, beside it.
+        self.assertIn("pkgname = skwir-mermaid\n\tinstall = skwir-mermaid.install\n", info)
+        self.assertEqual((self.aur / "skwir-mermaid.install").read_text(),
+                         (self.root / "tools/package/aur/skwir-mermaid.install").read_text())
         # skwir-bin: each asset GitHub serves, the bundle's own, in order.
         assets = [hashlib.sha256((self.bundle / name).read_bytes()).hexdigest()
                   for name in ("skwir-1.2.3-linux-x86_64.tar.gz", "skwir-1.2.3-x86_64.AppImage")]
@@ -381,12 +394,57 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.aur_cli("publish")
         self.assertEqual({base: self.aur_remote_head(base) for base in AUR_BASES}, commits)
         self.assertEqual(self.aur_git("ls-tree", "--name-only", "HEAD").splitlines(),
+                         [".SRCINFO", "PKGBUILD", "skwir-mermaid.install"])
+        self.assertEqual(self.aur_git("ls-tree", "--name-only", "HEAD", base="skwir-bin").splitlines(),
                          [".SRCINFO", "PKGBUILD"])
         self.aur_cli("publish")
         self.assertEqual(self.aur_remote_head(), commits["skwir"])
         self.aur_cli("prepare")
         self.aur_cli("publish")
         self.assertEqual({base: self.aur_remote_head(base) for base in AUR_BASES}, commits)
+
+    def test_aur_takes_away_an_install_file_no_longer_named(self):
+        # Published beside an earlier release's PKGBUILD (a package no longer
+        # made), an install file leaves with the next.
+        self.aur_setup()
+        earlier = Path(self.temp.name) / "earlier"
+        subprocess.run(["git", "clone", "-q", str(self.aur_remote), str(earlier)],
+                       env=self.env, check=True, capture_output=True)
+        for name, text in (("PKGBUILD", "earlier\n"), (".SRCINFO", "earlier\n"),
+                           ("skwir-old.install", "earlier\n"), ("skwir-mermaid.install", "earlier\n")):
+            (earlier / name).write_text(text)
+        for args in (("config", "user.name", "Release Test"), ("config", "user.email", "test@example.invalid"),
+                     ("add", "."), ("commit", "-qm", "Earlier release"), ("push", "-q", "origin", "HEAD:master")):
+            subprocess.run(["git", "-C", str(earlier), *args], env=self.env, check=True, capture_output=True)
+        self.aur_prepare()
+        self.assertFalse((self.aur / "skwir-old.install").exists())
+        self.assertIn("skwir-old.install", self.aur_git("diff", "--cached", "--name-only").splitlines())
+        self.aur_cli("publish")
+        self.assertEqual(self.aur_remote_head(), self.aur_git("rev-parse", "HEAD"))
+        self.assertEqual(self.aur_git("ls-tree", "--name-only", "HEAD").splitlines(),
+                         [".SRCINFO", "PKGBUILD", "skwir-mermaid.install"])
+
+    def test_aur_refuses_a_missing_or_changed_install_file(self):
+        self.aur_setup()
+        named = self.root / "tools/package/aur/skwir-mermaid.install"
+        kept = named.read_text()
+        named.unlink()
+        self.git("commit", "-qam", "No install file")
+        self.git("tag", "-f", "-a", "v1.2.3", "-m", "Synthetic tag")
+        shutil.rmtree(self.bundle)
+        self.cli("build")
+        self.assertIn("skwir-mermaid.install, which the PKGBUILD names, is not beside it",
+                      self.aur_cli("prepare", ok=False))
+        named.write_text(kept)
+        self.git("add", ".")
+        self.git("commit", "-qm", "The install file again")
+        self.git("tag", "-f", "-a", "v1.2.3", "-m", "Synthetic tag")
+        shutil.rmtree(self.bundle)
+        self.cli("build")
+        self.aur_prepare()
+        (self.aur / "skwir-mermaid.install").write_text("changed")
+        self.assertIn("files changed", self.aur_cli("publish", ok=False))
+        self.assertIsNone(self.aur_remote_head())
 
     def test_aur_publish_retries_the_packages_left(self):
         self.aur_setup()

@@ -19,6 +19,10 @@ sys.dont_write_bytecode = True
 import release
 
 FILES = ("PKGBUILD", ".SRCINFO")
+# What a PKGBUILD names beside it, which makepkg reads from its folder and
+# the AUR serves with it: a package's install script (skwir-minimal's,
+# ADR-041 amended 2026-12-07) or changelog.
+BESIDE = re.compile(r"^\s*(?:install|changelog)=([\w.+-]+)\s*$", re.M)
 # One AUR package base each, in its own checkout.
 TEMPLATES = ("tools/package/aur/PKGBUILD", "tools/package/aur/skwir-bin/PKGBUILD",
              "tools/package/aur/skwir-git/PKGBUILD")
@@ -78,14 +82,28 @@ def download(work, url):
     return checksum
 
 
-def fill(template, tag, commit, version, bundle, work):
+def beside(template, folder):
+    """The files a template names beside it, as written there: {name: text}."""
+    named = {}
+    for name in BESIDE.findall(template):
+        path = folder / name
+        release.require(path.is_file() and not path.is_symlink(),
+                        f"{name}, which the PKGBUILD names, is not beside it")
+        named[name] = path.read_text()
+    return named
+
+
+def fill(template, files, tag, commit, version, bundle, work):
     """The PKGBUILD and .SRCINFO a template makes for this release: its
     sources' checksums, the release's own (its source's, or each asset's
     the base unpacks, skwir-bin's packages); for a package built from
-    main, the version the release's commit gives it."""
+    main, the version the release's commit gives it. `files`, those it
+    names beside it, are where makepkg looks for them."""
     with tempfile.TemporaryDirectory(prefix=".prepare-", dir=work) as work:
         work = Path(work)
         (work / "PKGBUILD").write_text(template)
+        for name, text in files.items():
+            (work / name).write_text(text)
         info = run(work, "makepkg", "--printsrcinfo")
         sources = re.findall(r"^\s+source = (.+)$", info, re.M)
         release.require(sources, "Expected a release source")
@@ -137,16 +155,21 @@ def fill(template, tag, commit, version, bundle, work):
         # Only a Git source, whose commit names its contents, goes unsummed.
         release.require(all(s != "SKIP" or "git+" in u for u, s in zip(sources, checksums)),
                         "AUR source checksums must not be SKIP")
+        named = re.findall(r"^\s+(?:install|changelog) = (.+)$", info, re.M)
+        release.require(sorted(set(named)) == sorted(files),
+                        "The files the PKGBUILD names beside it disagree with makepkg's")
         return pkgbuild, info
 
 
 def bases():
-    """Each template and the AUR package base it is published as."""
+    """Each template, the files it names beside it and the AUR package base
+    it is published as."""
     for path in TEMPLATES:
-        template = (release.ROOT / path).read_text()
+        path = release.ROOT / path
+        template = path.read_text()
         base = re.search(r"^pkg(?:base|name)=([a-z0-9][a-z0-9+_.-]*)$", template, re.M)
-        release.require(base, f"Expected a literal pkgbase in {path}")
-        yield template, base[1]
+        release.require(base, f"Expected a literal pkgbase in {path.relative_to(release.ROOT)}")
+        yield template, beside(template, path.parent), base[1]
 
 
 def remote(base):
@@ -157,17 +180,27 @@ def prepare(tag, commit, version, bundle, work):
     # Every package is made before any checkout is written: one that fails
     # leaves none half prepared.
     made = []
-    for template, base in bases():
+    for template, files, base in bases():
         sync(work / base, remote(base))
-        made.append((work / base, *fill(template, tag, commit, version, bundle, work)))
+        made.append((work / base, files, *fill(template, files, tag, commit, version, bundle, work)))
     release.require(release.source(tag) == commit, "Release source changed during preparation")
-    for directory, pkgbuild, info in made:
+    for directory, files, pkgbuild, info in made:
         (directory / "PKGBUILD").write_text(pkgbuild)
         (directory / ".SRCINFO").write_text(info)
-        git(directory, "add", "--", *FILES)
+        for name, text in files.items():
+            (directory / name).write_text(text)
+        # A file named beside an earlier release's PKGBUILD and no longer
+        # leaves with it (an install script of a package no longer made).
+        removed = [name for name in git(directory, "ls-files", "-z").split("\0")
+                   if name.endswith((".install", ".changelog")) and name not in files]
+        if removed:
+            git(directory, "rm", "-q", "--", *removed)
+        published = [*FILES, *files]
+        git(directory, "add", "--", *published)
         state(directory).write_text(json.dumps(
             {"tag": tag, "source": commit, "base": head(directory), "commit": None,
-             "files": {n: release.digest(directory / n) for n in FILES}}, indent=2) + "\n")
+             "files": {n: release.digest(directory / n) for n in published}, "removed": removed},
+            indent=2) + "\n")
         print(f"Prepared AUR files: {directory}")
         print(f"Review: git -C {shlex.quote(str(directory))} diff --cached")
     print(f"Then: just aur-publish {tag}")
@@ -178,28 +211,32 @@ def state(directory):
 
 
 def publish(tag, commit, work):
-    directories = [work / base for _, base in bases()]
+    directories = [work / base for _, _, base in bases()]
     for directory in directories:
         checkout(directory, remote(directory.name))
         release.require(state(directory).is_file(), f"{directory.name} is not prepared; run aur-prepare")
         prepared = json.loads(state(directory).read_text())
         release.require(prepared["tag"] == tag and prepared["source"] == commit,
                         "Preparation belongs to another release; run aur-prepare")
-        release.require(all((directory / n).is_file() and not (directory / n).is_symlink()
-                            and release.digest(directory / n) == prepared["files"][n] for n in FILES),
+        files, removed = prepared["files"], prepared.get("removed", [])
+        release.require(set(FILES) <= set(files) and all(
+                            (directory / n).is_file() and not (directory / n).is_symlink()
+                            and release.digest(directory / n) == digest for n, digest in files.items())
+                        and not any((directory / n).exists() for n in removed),
                         "Prepared AUR files changed; review and prepare again")
         changes = set()
         for args in (("diff", "--name-only", "-z"), ("diff", "--cached", "--name-only", "-z"),
                      ("ls-files", "--others", "--exclude-standard", "-z")):
             changes.update(filter(None, git(directory, *args).split("\0")))
-        release.require(changes <= set(FILES), "AUR checkout contains unrelated changes")
+        release.require(changes <= {*files, *removed}, "AUR checkout contains unrelated changes")
         release.require(head(directory) == (prepared["commit"] or prepared["base"]),
                         "AUR checkout history changed since preparation")
     for directory in directories:
         prepared = json.loads(state(directory).read_text())
-        git(directory, "add", "--", *FILES)
+        files, removed = list(prepared["files"]), prepared.get("removed", [])
+        git(directory, "add", "--", *files)
         if git(directory, "diff", "--cached", "--name-only"):
-            git(directory, "commit", "-m", f"Update {directory.name} to {tag}", "--", *FILES)
+            git(directory, "commit", "-m", f"Update {directory.name} to {tag}", "--", *files, *removed)
             prepared["commit"] = head(directory)
             state(directory).write_text(json.dumps(prepared, indent=2) + "\n")
         release.require(head(directory), "No AUR commit to publish")

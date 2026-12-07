@@ -321,9 +321,12 @@ built from a tree whose last tag is before v0.9.2 conflicts with itself,
 so build it only from v0.9.2's tag or a later commit. `.SRCINFO` comes from `makepkg`. Only when
 all three are made does it write them, each in a separate AUR checkout it
 clones or fast-forwards (`target/aur-publish/<base>`), staging only
-`PKGBUILD` and `.SRCINFO`. The source repository's templates keep their
-placeholders, so the tagged source stays clean. `just package-aur` writes
-each `.SRCINFO` beside its template; `release-tools-check` checks they are
+`PKGBUILD`, `.SRCINFO` and the install scripts the PKGBUILD names beside
+it (`skwir-minimal.install`, ADR-041), and taking out one an earlier
+release published that it no longer names. The source repository's
+templates keep their placeholders, so the tagged source stays clean.
+`just package-aur` writes each `.SRCINFO` beside its template;
+`release-tools-check` checks they are
 current and that `skwir-git`'s build and package functions are the release
 PKGBUILD's.
 

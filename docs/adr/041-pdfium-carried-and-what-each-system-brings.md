@@ -18,7 +18,7 @@ apt's `upgrade` updates skwir from 0.7.2. Amended 2026-12-06 (issue
 its old name made again empty so that an update brings it. Amended
 2026-12-07 (the review before 0.9.2): a package merged into another asks
 it from below alone, and Arch's packages replace it below its version
-alone.
+alone; who removes `skwir-minimal` is told to keep `skwir-base` first.
 
 ## Context
 
@@ -561,3 +561,25 @@ features.
     replace it at every `-Syu` until accepted. test_packages.py holds the
     versions to the table, test_pkgbuilds.py what `skwir-git` and
     `skwir-bin` conflict with and replace.
+  - **Who removes `skwir-minimal` is told to keep `skwir-base` first**
+    (the same review). Installed by its name after 0.9.1 (as the site said
+    up to then), `skwir-minimal` is the empty one, and `skwir-base` its
+    dependency alone: apt moves the mark of installed by hand only from a
+    version it updates, so removing `skwir-minimal`, then `apt
+    autoremove`, would take the program; on Arch, an AUR helper updating
+    0.9.1's `skwir-minimal` installs `skwir-base` as its dependency too.
+    Debian's description of `skwir-minimal` says to run `sudo apt-mark
+    manual skwir-base` first, and Arch's pkgdesc `sudo pacman -D
+    --asexplicit skwir-base`; so does pacman as it installs the empty
+    package, or updates it from one that held the program, once (an
+    install script beside each PKGBUILD, `skwir-minimal.install` and its
+    `-git` and `-bin` twins' own, since `skwir-bin`'s `_unpack` leaves the
+    release package's out; it compares the old version with 0.9.2 through
+    `vercmp`). Only a package merged into `skwir-base` has one: who had
+    `skwir-mermaid` or `skwir-math` had `skwir`, which needs
+    `skwir-documents`. `aur.py` publishes the install scripts a PKGBUILD
+    names with it and takes out one no longer named; `aur/build.sh`
+    copies them beside the PKGBUILD, where makepkg looks; `just
+    package-try arch` checks that the update from the last release says
+    it. test_pkgbuilds.py runs each script, test_packages.py holds
+    Debian's description.

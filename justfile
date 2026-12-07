@@ -381,8 +381,9 @@ package-aur:
 package-l10n action="check":
     tools/package/linux/l10n.sh {{action}}
 
-# Prepare a verified release's PKGBUILDs and .SRCINFOs in separate AUR checkouts,
-# one per package base (cloned over SSH: requires the AUR SSH key already).
+# Prepare a verified release's PKGBUILDs and .SRCINFOs, and the install scripts
+# they name, in separate AUR checkouts, one per package base (cloned over SSH:
+# requires the AUR SSH key already).
 aur-prepare tag:
     python3 tools/release/aur.py prepare {{quote(tag)}}
 

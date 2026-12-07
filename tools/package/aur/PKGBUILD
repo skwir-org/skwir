@@ -316,10 +316,14 @@ package_skwir-math() {
 # helper may install skwir-base as a dependency of it: marked as
 # installed explicitly (`pacman -D --asexplicit skwir-base`), skwir-base
 # stays when this is removed with what it needed (`pacman -Rs`), and a
-# sweep of orphans leaves it.
+# sweep of orphans leaves it. Its pkgdesc says so, and so does pacman as
+# it is installed or updated from the package that held the program
+# (skwir-minimal.install, beside this PKGBUILD, which aur.py publishes with
+# it).
 package_skwir-minimal() {
-  pkgdesc='A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit'
+  pkgdesc='A transitional package: skwir-minimal is skwir-base now; before removing it, keep skwir-base: sudo pacman -D --asexplicit skwir-base'
   depends=("skwir-base>=$pkgver")
+  install=skwir-minimal.install
   cd "$pkgbase-$pkgver"
   _licences skwir-minimal
 }
