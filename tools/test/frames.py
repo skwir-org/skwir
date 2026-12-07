@@ -627,17 +627,24 @@ class Step:
 
     def held_marks(self):
         """While a pane holds the files of the folder left, they are drawn
-        as they were: the rows selected before the step stay so until the
-        window changes (ADR-163), though the step changed the selection
-        for the folder gone to."""
+        as the last frame not held drew them: the rows selected then stay
+        so until the window changes (ADR-163), though the step changed the
+        selection for the folder gone to. A frame the pane went on while
+        it was drawn says it held them too (`frames::drew_left`)."""
         for i, before in enumerate(self.before["panes"]):
-            held = [f["panes"][i] for f in self.frames
-                    if i < len(f["panes"]) and f["panes"][i].get("held")
-                    and pane_at(i)(f) == pane_at(i)(self.before)]
-            lost = [p.get("chosen") for p in held if p.get("chosen") != before.get("chosen")]
+            drawn, lost = before, []
+            for f in self.frames:
+                if i >= len(f["panes"]):
+                    continue
+                pane = f["panes"][i]
+                if not pane.get("held"):
+                    drawn = pane
+                elif (pane_at(i)(f) == (drawn.get("rows"), drawn.get("first"))
+                      and pane.get("chosen") != drawn.get("chosen")):
+                    lost.append(f"{drawn.get('chosen')} held as {pane.get('chosen')}")
             if lost:
                 self.faults.append(f"pane {i + 1} held its rows without their marks: "
-                                   f"{runs([before.get('chosen')] + lost)}")
+                                   f"{runs(lost)}")
 
     def ends(self, want):
         """Where the step ended is where it says it ends."""

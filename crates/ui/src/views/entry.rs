@@ -199,9 +199,15 @@ impl Shell {
             // While the keys are on a heading, no entry is where they are.
             cursor: pane.selection.cursor == Some(id) && self.ui().list.heading.is_none(),
         };
-        let marks = self
-            .pane_ui_mut(pane.id)
-            .map_or(marks, |ui| ui.list.marks(id, marks));
+        let marks = self.pane_ui_mut(pane.id).map_or(marks, |ui| {
+            // Rows of a folder the pane left (held, or the pane gone on
+            // since this frame's sync), said so to the frames check, which
+            // holds them to the last frame's marks.
+            if ui.list.listing() != Some(pane.listing.id()) {
+                crate::frames::drew_left(pane.id);
+            }
+            ui.list.marks(pane, id, marks)
+        });
         if marks.selected {
             crate::frames::chosen(pane.id, &e.name);
         }

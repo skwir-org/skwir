@@ -26,6 +26,9 @@ thread_local! {
     static FRAME: Cell<u64> = const { Cell::new(0) };
     /// The rows drawn selected this frame, by pane and name (`chosen`).
     static CHOSEN: RefCell<Vec<(u64, String)>> = const { RefCell::new(Vec::new()) };
+    /// The panes whose rows of a folder left were drawn this frame
+    /// (`drew_left`).
+    static LEFT: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Whether frames are recorded: asked once a frame.
@@ -39,6 +42,7 @@ pub(crate) fn begin(on: bool) {
     UNKNOWN.set(0);
     WAITING.set(0);
     CHOSEN.with_borrow_mut(Vec::clear);
+    LEFT.with_borrow_mut(Vec::clear);
 }
 
 /// A row of `pane` drawn selected (`Shell::look`): what the check reads to
@@ -48,6 +52,15 @@ pub(crate) fn chosen(pane: skwir_core::workspace::PaneId, name: &std::ffi::OsStr
         CHOSEN.with_borrow_mut(|chosen| {
             chosen.push((u64::from(pane.0), name.to_string_lossy().into_owned()));
         });
+    }
+}
+
+/// A row of `pane` drawn of a folder it left (`Shell::look`): the pane is
+/// said `held`, though the frame began otherwise where the pane went on
+/// while it was drawn.
+pub(crate) fn drew_left(pane: skwir_core::workspace::PaneId) {
+    if ON.get() {
+        LEFT.with_borrow_mut(|left| left.push(u64::from(pane.0)));
     }
 }
 
@@ -152,6 +165,7 @@ pub(crate) fn painted(frame: Frame) -> impl gpui::IntoElement {
                 let mut chosen = CHOSEN.take();
                 chosen.sort();
                 chosen.dedup();
+                let left = LEFT.take();
                 for pane in said
                     .get_mut("panes")
                     .and_then(serde_json::Value::as_array_mut)
@@ -166,6 +180,9 @@ pub(crate) fn painted(frame: Frame) -> impl gpui::IntoElement {
                         .collect();
                     if let Some(pane) = pane.as_object_mut() {
                         pane.insert("chosen".into(), names.into());
+                        if id.is_some_and(|id| left.contains(&id)) {
+                            pane.insert("held".into(), true.into());
+                        }
                     }
                 }
             }

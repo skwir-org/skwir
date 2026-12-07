@@ -1574,7 +1574,8 @@ asks the direction.
   view. Navigating, the address and the trail change at once and the
   files of the folder left stay drawn (its placeholder where it had no
   row, `ListState::placeholder_drawn`), each row with the marks it was
-  last drawn with (`ListState::marks`), until the window changes as one
+  last drawn with (`ListState::marks`; in a frame a script's command
+  moved the pane during too), until the window changes as one
   (ADR-120, amended; ADR-163: `ListState::holds_left`, `Shell::settle`):
   once the folder gone to is filled, the icons of its first rows read
   (`Shell::next_icons_ready`, at the view's `icon_sizes`) and the

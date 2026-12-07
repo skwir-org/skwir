@@ -691,14 +691,28 @@ impl ListState {
         }
     }
 
-    /// What row `id` is drawn as of the selection, `now` as the pane
-    /// stands: while it holds, what the last frame not held drew it with
-    /// (ADR-163: the step already changed the selection, for the folder
-    /// gone to), so that nothing of the folder left changes until the
-    /// window does.
-    pub(crate) fn marks(&mut self, id: EntryId, now: RowMarks) -> RowMarks {
-        if self.holding() {
-            return self.marks_drawn.get(&id).copied().unwrap_or_default();
+    /// What row `id` of `pane` is drawn as of the selection, `now` as the
+    /// pane stands: while its rows are those of a folder it left, what the
+    /// last frame not held drew it with (ADR-163: the step already changed
+    /// the selection, for the folder gone to), so that nothing of the
+    /// folder left changes until the window does. They are while it holds,
+    /// and where the pane went on since this frame's sync (a script's
+    /// command, run on a thread of its own while the window draws): the
+    /// next sync holds them, or adopts the folder gone to.
+    pub(crate) fn marks(
+        &mut self,
+        pane: &skwir_core::workspace::Pane,
+        id: EntryId,
+        now: RowMarks,
+    ) -> RowMarks {
+        if self.holding() || self.listing != Some(pane.listing.id()) {
+            let drawn = self.marks_drawn.get(&id).copied().unwrap_or_default();
+            // Not held yet: this frame drew it so, for a hold the next
+            // sync begins.
+            if !self.holding() {
+                self.marks_now.insert(id, drawn);
+            }
+            return drawn;
         }
         self.marks_now.insert(id, now);
         now
@@ -3133,7 +3147,9 @@ mod tests {
 
     /// While held, the files of the folder left keep the marks the last
     /// frame drew them with (ADR-163): the step already made the selection
-    /// the folder gone to's. Adopted, the rows are drawn as the pane is.
+    /// the folder gone to's. So they do in a frame the pane goes on while
+    /// it is drawn (a script's command, on a thread of its own), before
+    /// any sync held them. Adopted, the rows are drawn as the pane is.
     #[test]
     fn held_rows_keep_the_marks_they_were_drawn_with() {
         use super::RowMarks;
@@ -3158,26 +3174,40 @@ mod tests {
         assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
         sync(&mut list);
         app.drawn(pane, list.listing().unwrap());
+        let marks = |list: &mut super::ListState, id, now| {
+            list.marks(app.workspace.read().pane(pane).unwrap(), id, now)
+        };
         let left = list.sorted[0];
-        assert_eq!(list.marks(left, chosen), chosen, "drawn as the pane is");
+        assert_eq!(
+            marks(&mut list, left, chosen),
+            chosen,
+            "drawn as the pane is"
+        );
+        // The next frame synced, the pane goes on while it is drawn.
+        sync(&mut list);
         app.navigate(pane, &Location::from_path(&second)).unwrap();
+        assert_eq!(
+            marks(&mut list, left, RowMarks::default()),
+            chosen,
+            "gone on since the sync: as last drawn"
+        );
         assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
         app.keep_locations(pane, &[]);
         sync(&mut list);
         assert!(list.holding());
         assert_eq!(
-            list.marks(left, RowMarks::default()),
+            marks(&mut list, left, RowMarks::default()),
             chosen,
-            "as last drawn"
+            "held: as last drawn"
         );
         list.end_hold();
         sync(&mut list);
         let gone_to = list.sorted[0];
         assert_ne!(gone_to, left);
         assert_eq!(
-            list.marks(gone_to, RowMarks::default()),
+            marks(&mut list, gone_to, RowMarks::default()),
             RowMarks::default()
         );
-        assert_eq!(list.marks(gone_to, chosen), chosen);
+        assert_eq!(marks(&mut list, gone_to, chosen), chosen);
     }
 }
