@@ -682,7 +682,7 @@ That's all there is to it!
 ------------------------------------------------------------------------
 MIT License (MIT)
 
-Used by: adler2 2.0.1, allocator-api2 0.2.22, itoa 1.0.19, lazy_static 1.5.1, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, zmij 1.0.23
+Used by: adler2 2.0.1, allocator-api2 0.2.22, itoa 1.0.19, lazy_static 1.5.1, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, zmij 1.0.23
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
