@@ -23,7 +23,9 @@ workers, check performance or build packages.
    (`README.md`, `docs/guide.md`, `docs/HELP-WANTED.md`) say no version
    in their prose; `release-metadata` stops at a package's file name of
    another version there, or at "Skwir 0.2" or "Version 0.2" naming
-   another, and at a `Cargo.lock` or a `.SRCINFO` of another version.
+   another, at a `Cargo.lock` or a `.SRCINFO` of another version, and at
+   a package `tools/package/packages` names merged from a version after
+   this one, or from one a release before still made (ADR-041).
    A release that brings a new skwird pins it in `tools/package/skwird.lock`:
    its release's tag, and each file's SHA-256 as that release's
    `SHA256SUMS` says (checked against GitHub's digests, `gh release view

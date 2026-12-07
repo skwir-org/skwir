@@ -540,3 +540,13 @@ features.
     test_packages.py holds them to it, and every other relation between
     skwir's packages to both bounds. Made so in 0.9.2, the copies systems
     keep take it at that update, whichever release drops them later.
+  - **`release-metadata` checks each `merged` line's version** (the same
+    review), the first version without the package, written before the
+    release is named (0.9.2, where 0.10.0 may come first). It is at most
+    the release's: above it, the holder would break the empty package made
+    at the release's own version, which then cannot be installed beside
+    it. It is after the last release whose table did not name the package
+    merged yet: at or below that one, the holder's breaks, conflicts and
+    obsoletes would leave out the package that release made, holding the
+    files the holder takes. Older lines are held alike (`skwir-mermaid`'s
+    0.7.3 after v0.7.2, the last release before the table named it).

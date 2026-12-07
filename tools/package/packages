@@ -51,7 +51,9 @@ tier skwir-full             skwir skwir-wasm skwir-poppler skwir-mupdf
 #
 # The packages merged into another, or renamed, since a release: the
 # name, the package that holds its files now, the first version without
-# them, and the formats that had it: `deb`, `rpm`, `arch` (the AUR's
+# them (after the last release that made it, and at most the one being
+# made: release-metadata checks both, as it may be named before the
+# release is), and the formats that had it: `deb`, `rpm`, `arch` (the AUR's
 # `skwir` and `skwir-git`, the latter's with its suffix) and `bin` where
 # the AUR's `skwir-bin` had a `-bin` twin of it too (one package up to
 # 0.7.2). Debian's and Arch's make it again, empty, depending on the

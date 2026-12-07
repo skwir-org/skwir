@@ -15,6 +15,7 @@ SCRIPT = Path(__file__).with_name("release.py")
 AUR_SCRIPT = SCRIPT.with_name("aur.py")
 TRY_SCRIPT = SCRIPT.parent.parent / "package/try.sh"
 REPOSITORY_SCRIPT = SCRIPT.parent.parent / "package/repository.py"
+PACKAGES_SCRIPT = SCRIPT.parent.parent / "package/packages.py"
 AUR_BASES = ("skwir", "skwir-bin", "skwir-git")
 
 # Fakes execute in subprocesses, so tests cover arguments, environment and files.
@@ -216,6 +217,8 @@ name = "skwir-media"
                 "sha256sums=('SKIP')\npackage_skwir-git() { :; }\npackage_skwir-mermaid-git() { :; }\n",
             "tools/package/repository/skwir.asc": "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic\n",
             "tools/package/linux/org.skwir.skwir.metainfo.xml": '<component><releases><release version="1.2.3" date="2026-10-11"/></releases></component>',
+            # A package renamed in this release, made again empty (ADR-041).
+            "tools/package/packages": "skwir skwir -\nmerged skwir-old skwir 1.2.3 deb rpm arch\n",
         }
         for name, content in files.items():
             path = self.root / name
@@ -226,6 +229,7 @@ name = "skwir-media"
         shutil.copyfile(SCRIPT, script)
         shutil.copyfile(AUR_SCRIPT, script.with_name("aur.py"))
         shutil.copyfile(REPOSITORY_SCRIPT, self.root / "tools/package/repository.py")
+        shutil.copyfile(PACKAGES_SCRIPT, self.root / "tools/package/packages.py")
         self.script = script
         self.bin = Path(self.temp.name) / "bin"
         self.bin.mkdir()
@@ -523,6 +527,33 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
             self.assertIn(said, self.cli("metadata", ok=False))
             stale.write_text(kept)
         self.cli("metadata")
+
+    def test_a_merged_package_is_merged_after_the_last_release_that_made_it(self):
+        # The first version without a merged package's files (ADR-041) is
+        # this release's or an earlier one's, and after the last release
+        # that still made it: one whose table did not name it merged.
+        table = self.root / "tools/package/packages"
+        renamed = table.read_text()
+        table.write_text(renamed.replace("1.2.3", "1.2.4"))
+        self.assertIn("merges skwir-old from 1.2.4, after 1.2.3", self.cli("metadata", ok=False))
+        # Two releases before this one: v1.2.1 without the table, v1.2.2
+        # whose table merges skwir-older from 1.2.2.
+        self.git("rm", "-qf", "tools/package/packages")
+        self.git("commit", "-qm", "Before the table")
+        self.git("tag", "-a", "v1.2.1", "-m", "Synthetic tag")
+        older = "merged skwir-older skwir 1.2.2 deb\n"
+        table.write_text("skwir skwir -\n" + older)
+        self.git("add", ".")
+        self.git("commit", "-qm", "The release before")
+        self.git("tag", "-a", "v1.2.2", "-m", "Synthetic tag")
+        table.write_text(renamed + older)
+        self.cli("metadata")
+        for text, said in ((renamed.replace("1.2.3", "1.2.2") + older,
+                            "merges skwir-old from 1.2.2, but v1.2.2 still made it: say a version after 1.2.2"),
+                           (renamed + older.replace("1.2.2", "1.2.1"),
+                            "merges skwir-older from 1.2.1, but v1.2.1 still made it")):
+            table.write_text(text)
+            self.assertIn(said, self.cli("metadata", ok=False))
 
     def test_documents_name_the_release_or_no_version(self):
         readme, guide = self.root / "README.md", self.root / "docs/guide.md"

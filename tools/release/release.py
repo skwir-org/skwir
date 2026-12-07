@@ -139,7 +139,47 @@ def metadata(tag):
     require(any(r.get("version") == version and r.get("date") == date
                 for r in metainfo.findall("./releases/release")),
             "AppStream needs the same release version and date as the changelog")
+    merged_since(version)
     return version, date, notes
+
+
+def numbers(version):
+    return tuple(int(n) for n in version.split("."))
+
+
+def merged_since(version):
+    """Each package tools/package/packages names merged into another or
+    renamed (ADR-041, amended 2026-11-30) says the first version without its
+    files, which the packages break, conflict with or obsolete below: that
+    version is this release's or an earlier one's, else the package made
+    again, empty, at this version would be one its holder breaks; and it is
+    after the last release whose table did not name it merged yet, which
+    still made it with its files, else that release's package would be left
+    beside the holder taking them. The version is written before the
+    release is named (0.9.2, where 0.10.0 may come first)."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(ROOT / "tools/package"))
+    import packages
+    path = "tools/package/packages"
+    tags = sorted((t for t in git("tag", "--list", "v*").split() if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", t)
+                   and numbers(t[1:]) < numbers(version)), key=lambda t: numbers(t[1:]), reverse=True)
+    tables = {}
+
+    def named(tag):
+        if tag not in tables:
+            held = git("ls-tree", "--name-only", tag, "--", path)
+            tables[tag] = packages.parse(git("show", f"{tag}:{path}"), f"{tag}:{path}")[3] if held else {}
+        return tables[tag]
+
+    for name, (_, since, _) in packages.merged().items():
+        require(numbers(since) <= numbers(version),
+                f"{path} merges {name} from {since}, after {version}: the first version without it is this "
+                f"one or an earlier one (ADR-041)")
+        last = next((tag for tag in tags if name not in named(tag)), None)
+        if last is not None:
+            require(numbers(last[1:]) < numbers(since),
+                    f"{path} merges {name} from {since}, but {last} still made it: say a version after "
+                    f"{last[1:]} (ADR-041)")
 
 
 def relative_links(notes):

@@ -37,10 +37,11 @@ HAD = (*FORMATS, "bin")
 REMADE = ("deb", "arch")
 
 
-@functools.cache
-def _read():
+def parse(text, where=TABLE):
+    """A table's text, this one's or a release's (`where` names it in an
+    error): its programs, needs, tiers and merged packages."""
     programs, needs, tiers, merged = {}, {}, {}, {}
-    for number, line in enumerate(TABLE.read_text().splitlines(), 1):
+    for number, line in enumerate(text.splitlines(), 1):
         words = line.split()
         if not words or words[0].startswith("#"):
             continue
@@ -50,15 +51,20 @@ def _read():
             tiers[words[1]] = words[2:]
         elif words[0] == "merged" and len(words) > 4:
             if not set(words[4:]) <= set(HAD):
-                sys.exit(f"{TABLE}:{number}: formats are {', '.join(HAD)}")
+                sys.exit(f"{where}:{number}: formats are {', '.join(HAD)}")
             merged[words[1]] = (words[2], words[3], words[4:])
         elif len(words) == 3:
             if words[0] in programs:
-                sys.exit(f"{TABLE}:{number}: {words[0]} twice")
+                sys.exit(f"{where}:{number}: {words[0]} twice")
             programs[words[0]] = (words[1], None if words[2] == "-" else words[2])
         else:
-            sys.exit(f"{TABLE}:{number}: not a program, its package and its flag, nor needs, tier or merged")
+            sys.exit(f"{where}:{number}: not a program, its package and its flag, nor needs, tier or merged")
     return programs, needs, tiers, merged
+
+
+@functools.cache
+def _read():
+    return parse(TABLE.read_text())
 
 
 def programs():
