@@ -29081,3 +29081,34 @@ desktop's white on its selection); the last four previews kept (ADR-163,
   checked only by the release build's `package-try arch`; yay's and
   paru's display not tried. The machine slept from 03:55 to 08:49
   (hypridle's idle timeout): the release came that much later.
+
+## 2026-12-07: rsync taken once a dry run does what Skwir asks (ADR-078, 17)
+
+Found by GitHub's macOS job on 0.9.2's commits: macOS 15's openrsync
+refuses `--protect-args`. Skwir took any rsync whose server's
+`--version` said "rsync" and "protocol" (openrsync, Samba's 2.6.9 and
+3.0 do), so one refusing its options failed every batch with a plain
+error, and the batch went file by file through the mount. The user
+chose, for 0.9.3: a check per mount and use (up, down, removal); a copy
+needs its progress read; no rsync taken or refused by name; a Mac's
+sshfs mounts and Homebrew's rsync in the same change (14fc7974, pk).
+Each use is asked once, by a dry run of the very command with nothing
+to copy or remove (a login, nothing changed), and a copy's progress by
+a dry run of an empty folder here (a dry run down with nothing to copy
+says nothing); what none takes is remembered, what could not be asked
+is asked again. `os_path::find_programs` lists every rsync in the order
+a start finds them. Skwir's own sshfs mounts are known by its record of
+them; on a Mac a mount the user made is sshfs's once `ps` lists an
+sshfs given its source and point. Linux unchanged.
+
+- **Checked:** clippy -D warnings on skwir-core and skwir-plugin-remote,
+  natively and for macOS and Windows (those two crates); the plugin's
+  tests (182), with stand-ins for an openrsync-like rsync here and on
+  the server, one without `--delete-missing-args`, one saying its
+  bytes in units, and checks asked once or cut short; the rsync tests
+  with 3.5.0 and 3.5.2 first on `PATH`; a mutation dropping the
+  progress read fails its test; `remote_folders` 44 of 44 under each
+  (the server's own rsync 3.5.2 both times; nextest once saw a test's
+  output pipe open after it ended, six runs of it alone did not).
+- **Not done:** the Mac's part is compiled only (PLAN's What is left);
+  `just check-cross` over the whole workspace.

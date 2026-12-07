@@ -1940,18 +1940,15 @@ run leaves a `frames-*` folder holding only skwird's index, written
 after frames.py removed the window's root: frames.py should end or wait
 for the skwird it starts.
 
-**rsync where it is not Samba's** (2026-12-07, found by GitHub's macOS
-job). Skwir takes any rsync whose `--version` says "rsync" and
-"protocol"; one that refuses Skwir's options (macOS 15's openrsync,
-`--protect-args`; Samba's 2.6.9 and 3.0.x, removals without
-`--delete-missing-args`) fails its batch with a plain error, not
-`NotServed`, so each batch is copied again file by file through the
-mount (nothing lost, slow). To build: take rsync for a mount and use
-once a `--dry-run` of Skwir's own command succeeds and its progress is
-read, else fall back to sftp and Skwir's own batch (ADR-078); the
-unit test then holds on a Mac. A Mac's sshfs mounts are likely never
-taken for sshfs at all (its type is macFUSE's, not `fuse.sshfs`): read
-from the code, not tried.
+**A Mac's sshfs mounts and rsync** (ADR-078, 17; 2026-12-07, for
+0.9.3): built, compiled only. No Mac here, and GitHub's runner has no
+macFUSE: not tried what `ps` lists for an sshfs, nor how a macFUSE or
+FUSE-T mount appears in the table, nor whether a mount marked `local`
+drops out of the remote table. Two gaps found beside it, not changed: a
+macFUSE mount (type `macfuse`) counts as served by the kernel in core
+(`Remote::by_kernel`), so its inode numbers are taken for the server's
+and a trash is looked for on it; rclone's mounts Skwir makes on a Mac
+are not recognised either, for the same type name.
 
 **A volume mounted late** (2026-12-07): not tried with a real encrypted
 disk (udisks stood in for). A dialog's window of one tab opens a tab
