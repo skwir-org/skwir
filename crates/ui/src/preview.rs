@@ -1436,6 +1436,11 @@ pub struct PreviewState {
     /// (`Target::NotYet`): what is drawn stays, untouched, until this
     /// says, then nothing is (`Shell::sync_preview_now`).
     unsure: Option<Unsure>,
+    /// What changes in place of the file drawn (its name as reached, what
+    /// Properties says, what arrives of it) waits while the files drawn
+    /// beside it are the folder left (`ListState::holding`): it changes
+    /// with them as the window settles (`Shell::settle`, ADR-163, 1).
+    in_place: bool,
     /// The request in flight reads the shown file again after it changed:
     /// what it brings keeps the folds, the selection and the place.
     pub(crate) refresh: bool,
@@ -1901,6 +1906,7 @@ impl Default for PreviewState {
             cancels: 0,
             pending: None,
             unsure: None,
+            in_place: false,
             refresh: false,
             page: 1,
             seconds: None,
@@ -2032,10 +2038,11 @@ impl PreviewState {
     }
 
     /// Whether the preview waits for the window to change as one
-    /// (`Shell::settle`): a switch waiting, or the pane moved and what it
-    /// will show not known yet.
+    /// (`Shell::settle`): a switch waiting, the pane moved and what it
+    /// will show not known yet, or what changes in place of the file drawn
+    /// while the files beside it hold (`in_place`).
     pub(crate) fn waits(&self) -> bool {
-        self.pending.is_some() || self.unsure.as_ref().is_some_and(Unsure::holds)
+        self.pending.is_some() || self.unsure.as_ref().is_some_and(Unsure::holds) || self.in_place
     }
 
     /// Whether what it waits for is ready: the next file's preview whole,
@@ -3493,10 +3500,8 @@ impl Shell {
             pending
         });
         let cancels = self.preview.cancels;
-        let drawn = waiting
-            .as_ref()
-            .and_then(|pending| Some((pending.key.as_ref()?, pending.back.as_ref()?)));
-        let back = self.sync_preview_now(drawn, window, cx);
+        self.preview.in_place = false;
+        let back = self.sync_preview_now(waiting.as_ref(), window, cx);
         let waiting = match waiting {
             Some(pending) if back => return self.step_back(pending, window, cx),
             waiting => waiting,
@@ -3694,7 +3699,8 @@ impl Shell {
         if self.preview.pending.is_some() {
             self.finish_switch(window, cx);
         }
-        if due && self.preview.unsure.is_some() {
+        // What changes in place of the file drawn, with the files beside it.
+        if std::mem::take(&mut self.preview.in_place) || due && self.preview.unsure.is_some() {
             self.sync_preview(window, cx);
         }
     }
@@ -3778,12 +3784,12 @@ impl Shell {
     }
 
     /// What the preview is to show, as the pane stands, shown or asked for.
-    /// `drawn`: the file held while a switch waits, and what asked for it,
-    /// for a step back to it; `true` when this sync is one (`step_back`),
-    /// nothing else done.
+    /// `waiting`: the switch waiting, whose file held a step back to it
+    /// finds again; `true` when this sync is one (`step_back`), nothing
+    /// else done.
     fn sync_preview_now(
         &mut self,
-        drawn: Option<(&PreviewKey, &Back)>,
+        waiting: Option<&Pending>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -3928,6 +3934,15 @@ impl Shell {
                 self.preview.busy = true;
                 return false;
             }
+            // Nothing, known at once, while the files drawn beside it are
+            // still the folder left (a search gone to): it shows with them,
+            // as the window settles (`in_place`). A volume let go of lets
+            // go at once.
+            Target::Nothing if waiting.is_none() && !letting && self.ui().list.holding() => {
+                self.preview.unsure = None;
+                self.preview.in_place = true;
+                return false;
+            }
             Target::Nothing => {
                 self.show_nothing(cursor, window, cx);
                 return false;
@@ -3937,7 +3952,7 @@ impl Shell {
         // hold it had stays had (`Unsure`), not begun again at each sync
         // until what it waits for comes.
         let unsure = if past { self.preview.unsure } else { None };
-        let back = self.sync_shown(cursor, seen, key, version, entry, drawn, window, cx);
+        let back = self.sync_shown(cursor, seen, key, version, entry, waiting, window, cx);
         if unsure.is_some() {
             self.preview.unsure = unsure;
         }
@@ -3995,8 +4010,8 @@ impl Shell {
     /// What the preview is to show is `entry` (`Target::Shown`), `seen`
     /// counting what moves of it: the same file stays as drawn, followed
     /// where it moved (ADR-162); another begins a switch (`Showing`). The
-    /// file `drawn` while a switch waits, as it was, is a step back to it:
-    /// `true`, nothing done (`step_back`).
+    /// file held while a switch is `waiting`, as it was, is a step back to
+    /// it: `true`, nothing done (`step_back`).
     #[allow(
         clippy::too_many_arguments,
         reason = "the target found, taken apart once by its one caller"
@@ -4008,7 +4023,7 @@ impl Shell {
         key: PreviewKey,
         version: Version,
         entry: skwir_core::entry::Entry,
-        drawn: Option<(&PreviewKey, &Back)>,
+        waiting: Option<&Pending>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -4016,8 +4031,14 @@ impl Shell {
         // waits included: what it shows stays as it is, nothing asked
         // again. Unless it changed meanwhile (an entry not stat-ed says
         // nothing of its version).
-        if drawn.is_some_and(|(held, back)| {
-            back.finds(held, &key, &version, entry.metadata.is_hydrated())
+        if waiting.is_some_and(|pending| {
+            pending
+                .key
+                .as_ref()
+                .zip(pending.back.as_ref())
+                .is_some_and(|(held, back)| {
+                    back.finds(held, &key, &version, entry.metadata.is_hydrated())
+                })
         }) {
             return true;
         }
@@ -4154,6 +4175,16 @@ impl Shell {
             if !here && !entry.metadata.is_filled() {
                 self.request_hydrate(vec![id]);
             }
+        } else if waiting.is_none() && self.ui().list.holding() {
+            // The file drawn, while the files drawn beside it are still
+            // the folder left (the same folder entered from where it was
+            // selected, or its parent gone back up to): what changes of it
+            // in place (its name as reached, Properties, what arrives of
+            // it) changes with them, as the window settles, never a frame
+            // before (ADR-163, 1). Known: nothing more to wait for.
+            self.preview.unsure = None;
+            self.preview.in_place = true;
+            return false;
         } else if changed {
             let before = self.preview.version.replace(version.clone());
             self.describe_version(&version, entry.is_dir());

@@ -1225,7 +1225,12 @@ is still to come are in `docs/preview-frame.md`.
     folder selected in its parent and the folder entered have one key and
     one version (no size, no grammars for a folder); its name is said as
     reached (`Info::here`). An entry not stat-ed yet says nothing of its
-    version (unknown, not changed: `Metadata::is_hydrated`).
+    version (unknown, not changed: `Metadata::is_hydrated`). What changes
+    of it in place (its name as reached, Properties, what arrives of it)
+    waits while the files drawn beside it are the folder left
+    (`PreviewState::in_place`): it changes with them as the window
+    settles, never a frame before; so does nothing to show where a
+    search is gone to.
   - What follows the selection follows the next file: each sync runs on
     its state (its type, its ways, its icon, its members), the file left
     drawn between syncs alone (`Shell::sync_preview`, `after_sync`).
