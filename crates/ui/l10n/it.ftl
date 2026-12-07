@@ -3019,6 +3019,9 @@ dock_play_pause = Riproduci / pausa
 dock_play_pause_space = Riproduci / pausa · Spazio
 
 # draft
+dock_player_said = Lettore fissato: { $track }
+
+# draft
 dock_position = { $position } / { $duration }
 
 # draft
@@ -5531,7 +5534,16 @@ palette_focus_other_pane = Attiva l’altro riquadro
 palette_focus_pane = Attiva elenco dei file
 
 # draft
+palette_focus_player = Attiva il lettore
+
+# draft
+palette_focus_preview = Attiva l’anteprima
+
+# draft
 palette_focus_sidebar = Attiva barra laterale
+
+# draft
+palette_focus_timeline = Attiva la linea temporale
 
 # draft
 palette_full_width = Attiva/disattiva lettura a tutta larghezza

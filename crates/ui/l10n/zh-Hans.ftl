@@ -2895,6 +2895,9 @@ dock_play_pause = 播放/暂停
 dock_play_pause_space = 播放/暂停 · 空格
 
 # draft
+dock_player_said = 固定播放器：{ $track }
+
+# draft
 dock_position = { $position } / { $duration }
 
 # draft
@@ -5318,7 +5321,16 @@ palette_focus_other_pane = 聚焦另一个窗格
 palette_focus_pane = 聚焦文件列表
 
 # draft
+palette_focus_player = 聚焦播放器
+
+# draft
+palette_focus_preview = 聚焦预览
+
+# draft
 palette_focus_sidebar = 聚焦侧边栏
+
+# draft
+palette_focus_timeline = 聚焦时间线
 
 # draft
 palette_full_width = 切换全宽阅读

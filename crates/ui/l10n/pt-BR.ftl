@@ -3028,6 +3028,9 @@ dock_play_pause = Reproduzir / pausar
 dock_play_pause_space = Reproduzir / pausar · Espaço
 
 # draft
+dock_player_said = Reprodutor fixado: { $track }
+
+# draft
 dock_position = { $position } / { $duration }
 
 # draft
@@ -5536,7 +5539,16 @@ palette_focus_other_pane = Focar o outro painel
 palette_focus_pane = Focar a lista de arquivos
 
 # draft
+palette_focus_player = Focar o reprodutor
+
+# draft
+palette_focus_preview = Focar a pré-visualização
+
+# draft
 palette_focus_sidebar = Focar a barra lateral
+
+# draft
+palette_focus_timeline = Focar a linha do tempo
 
 # draft
 palette_full_width = Alternar leitura em largura total

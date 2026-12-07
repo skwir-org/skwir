@@ -3008,6 +3008,9 @@ dock_play_pause = Lecture / pause
 dock_play_pause_space = Lecture / pause · Espace
 
 # draft
+dock_player_said = Lecteur épinglé : { $track }
+
+# draft
 dock_position = { $position } / { $duration }
 
 # draft
@@ -5523,7 +5526,16 @@ palette_focus_other_pane = Aller à l’autre panneau
 palette_focus_pane = Aller à la liste des fichiers
 
 # draft
+palette_focus_player = Aller au lecteur
+
+# draft
+palette_focus_preview = Aller à l’aperçu
+
+# draft
 palette_focus_sidebar = Aller à la barre latérale
+
+# draft
+palette_focus_timeline = Aller à la chronologie
 
 # draft
 palette_full_width = Activer ou désactiver la lecture pleine largeur

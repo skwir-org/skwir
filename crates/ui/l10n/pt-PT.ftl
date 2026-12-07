@@ -1243,6 +1243,9 @@ dnd_promise_not_written = O que foi largado não foi gravado em { $folder }: { $
 dock_fullscreen = Ecrã inteiro
 
 # draft
+dock_player_said = Leitor fixado: { $track }
+
+# draft
 drafts_notice = Esta tradução é um rascunho, ainda não revista por completo.
 
 # draft
@@ -1995,6 +1998,9 @@ palette_contents_pin = Pré-visualização: manter o índice aberto
 
 # draft
 palette_focus_pane = Focar a lista de ficheiros
+
+# draft
+palette_focus_player = Focar o leitor
 
 # draft
 palette_inspect_auto = Pré-visualização: apresentação predefinida
