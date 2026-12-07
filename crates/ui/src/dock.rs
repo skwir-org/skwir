@@ -307,17 +307,22 @@ pub fn render(shell: &Shell, limit: f32, cx: &mut Context<Shell>) -> Option<AnyE
             });
         reveal("dock-caption", line, cx)
     });
-    // A group named by the player and what it plays: F6, Alt+M and a click
-    // give it the keyboard, and a screen reader says where it went.
-    let said = words!(
-        dock_player_said = "Pinned player: { $track }",
-        track = title.clone(),
-        note = "What a screen reader calls the player pinned at the foot of the side panel, which F6 and Alt+M reach. track: the title of what it plays, else its file's name."
-    );
     let mut dock = div()
         .id("player-dock")
+        // A group named by the player and what it plays: F6, Alt+M and a
+        // click give it the keyboard, and a screen reader says where it
+        // went. Its name made only while one listens.
         .role(gpui::Role::Group)
-        .when(shell.a11y, |d| d.aria_label(said.say()))
+        .when(shell.a11y, |d| {
+            d.aria_label(
+                words!(
+                    dock_player_said = "Pinned player: { $track }",
+                    track = title.as_str(),
+                    note = "What a screen reader calls the player pinned at the foot of the side panel, which F6 and Alt+M reach. track: the title of what it plays, else its file's name."
+                )
+                .say(),
+            )
+        })
         .relative()
         .flex_none()
         .h(px(height))
