@@ -330,6 +330,37 @@ struct Switching {
     until: Option<std::time::Instant>,
     /// The file left's key, as it was before the next file was asked for.
     key: Option<PreviewKey>,
+    /// What a step back to the file left finds again (`Back`): its preview
+    /// was whole.
+    back: Option<Back>,
+}
+
+/// What asked for the file left, kept while a switch waits, its preview
+/// being whole: a step back to it within the hold (A, B, then A again) is
+/// no switch (ADR-163, 3), the file left shown on as it is drawn, its
+/// scroll, page, zoom and player's place, nothing read again
+/// (`Shell::sync_preview`).
+#[derive(Clone)]
+struct Back {
+    version: Option<Version>,
+    named: Option<Named>,
+    /// Its film or track played, and the switch paused it.
+    played: bool,
+}
+
+impl Back {
+    /// Whether `key` at `version` is the file `held`, as it was: a step
+    /// back to it. Changed meanwhile, it is read again; an entry not
+    /// stat-ed (`hydrated` false) says nothing of its version.
+    fn finds(
+        &self,
+        held: &PreviewKey,
+        key: &PreviewKey,
+        version: &Version,
+        hydrated: bool,
+    ) -> bool {
+        held == key && (self.version.as_ref() == Some(version) || !hydrated)
+    }
 }
 
 /// A switch waiting: what the next file shows, as its sync makes it, while
@@ -346,6 +377,8 @@ struct Pending {
     /// The next file's preview is whole: it waits for the rest of the
     /// window alone.
     whole: bool,
+    /// What a step back to the file held finds again (`Back`).
+    back: Option<Back>,
 }
 
 /// What the preview is to show, as the pane stands (`Shell::sync_preview_now`).
@@ -3460,7 +3493,14 @@ impl Shell {
             pending
         });
         let cancels = self.preview.cancels;
-        self.sync_preview_now(window, cx);
+        let drawn = waiting
+            .as_ref()
+            .and_then(|pending| Some((pending.key.as_ref()?, pending.back.as_ref()?)));
+        let back = self.sync_preview_now(drawn, window, cx);
+        let waiting = match waiting {
+            Some(pending) if back => return self.step_back(pending, window, cx),
+            waiting => waiting,
+        };
         let switching = self.preview.switching.take();
         let cancelled = self.preview.cancels != cancels;
         let after = after_sync(waiting.is_some(), switching.is_some(), cancelled, || {
@@ -3474,6 +3514,7 @@ impl Shell {
                 asked.swap(&mut self.preview);
                 switching.until = Some(pending.until);
                 switching.key = pending.key;
+                switching.back = pending.back;
                 self.hold_or_switch(switching, window, cx);
             }
             (AfterSync::LetGo, Some(mut pending), _) => {
@@ -3497,6 +3538,41 @@ impl Shell {
         }
     }
 
+    /// A step back to the file held while a switch waits (A, B, then A
+    /// again within the hold, `Back`): no switch (ADR-163, 3). The next
+    /// file's state, asked for and drawn nowhere, goes as a switch lets the
+    /// file left go, its request with it; the file held is the preview's
+    /// own again, as it is drawn (its scroll, page, zoom, its player's
+    /// place, played again where the switch paused it), asked for by its
+    /// own key and version, nothing read again. What follows the selection
+    /// (Properties, the fields) follows it again at once.
+    fn step_back(&mut self, mut pending: Pending, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(back) = pending.back.take() else {
+            return;
+        };
+        self.cancel_pending_preview();
+        self.let_held_go(window, cx);
+        pending.next.swap(&mut self.preview);
+        self.preview.key = pending.key;
+        self.preview.version = back.version;
+        self.preview.named = back.named;
+        self.preview.phase = PreviewPhase::Idle;
+        self.preview.busy = false;
+        self.preview.autoplay = None;
+        if let Some(key) = self.preview.key.as_ref() {
+            let at = self.cursor_id().map(|_| (self.pane, key.id));
+            let sorted = Arc::clone(&self.ui().list.sorted);
+            self.preview.walk.moved(at, &sorted);
+        }
+        if back.played
+            && let Some(session) = &self.preview.media.session
+        {
+            let _ = session.control(skwir_core::media::Control::Play(true));
+        }
+        self.sync_preview_now(None, window, cx);
+        cx.notify();
+    }
+
     /// A switch to another file begins: what is shown is set aside
     /// (`Switching`), and the preview as `cancel_preview` leaves it takes
     /// its place, for the next file to be asked for as ever. The contents
@@ -3508,11 +3584,19 @@ impl Shell {
         // A film or a track left is still while held, as it stopped at once
         // before; never a pinned one, which the preview shows but the
         // player plays on (Keep playing pins each track as it starts).
+        let mut played = false;
         if let Some(session) = &self.preview.media.session
             && !self.preview_is_pinned()
         {
+            played = self.preview.media.state.playing();
             let _ = session.control(skwir_core::media::Control::Play(false));
         }
+        // Whole, the file left is found again by a step back to it.
+        let back = (key.is_some() && self.preview.phase == PreviewPhase::Idle).then(|| Back {
+            version: self.preview.version.clone(),
+            named: self.preview.named.clone(),
+            played,
+        });
         let mut left = Box::new(Showing::fresh(crate::reader::ReaderState::new(
             crate::settings::reader_mode(self),
             crate::settings::reader_drags(self),
@@ -3532,6 +3616,7 @@ impl Shell {
                 .filter(Unsure::holds)
                 .map(|unsure| unsure.until),
             key,
+            back,
         });
     }
 
@@ -3570,6 +3655,7 @@ impl Shell {
             mut left,
             until,
             key,
+            back,
         } = switching;
         let whole = self.next_whole(window, cx);
         let held = holds(
@@ -3588,6 +3674,7 @@ impl Shell {
             until,
             key,
             whole,
+            back,
         });
         if !held {
             self.finish_switch(window, cx);
@@ -3690,7 +3777,16 @@ impl Shell {
         self.preview.refresh = refresh;
     }
 
-    fn sync_preview_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// What the preview is to show, as the pane stands, shown or asked for.
+    /// `drawn`: the file held while a switch waits, and what asked for it,
+    /// for a step back to it; `true` when this sync is one (`step_back`),
+    /// nothing else done.
+    fn sync_preview_now(
+        &mut self,
+        drawn: Option<(&PreviewKey, &Back)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let previews = self.preview.previews();
         if !previews || !self.prefs.read_ahead {
             self.let_ahead_go(window, cx);
@@ -3706,7 +3802,7 @@ impl Shell {
             }
             self.preview.count_wanted = false;
             while self.preview.rx.try_recv().is_ok() {}
-            return;
+            return false;
         }
         // Properties alone: what a preview read goes, its player and the
         // keys it held with it, as when the panel closes. A folder's stays:
@@ -3743,7 +3839,7 @@ impl Shell {
         let cursor = self.cursor_id();
         let soon = self.selects_soon(self.pane);
         if soon && self.unsure_holds(window, cx) {
-            return;
+            return false;
         }
         let current = if let Some(id) = cursor {
             let ws = self.app.workspace.read();
@@ -3822,7 +3918,7 @@ impl Shell {
         let (seen, key, version, entry) = match current {
             Target::Shown(seen, key, version, entry) => (seen, key, version, entry),
             // What is drawn stays as it is while the pane moves.
-            Target::NotYet if self.unsure_holds(window, cx) => return,
+            Target::NotYet if self.unsure_holds(window, cx) => return false,
             // Past the hold, what the pane goes to still not known (a slow
             // folder's own stat): its wait said at once, never an empty
             // body between two previews (ADR-163, 4).
@@ -3830,21 +3926,22 @@ impl Shell {
                 self.show_nothing(cursor, window, cx);
                 self.preview.phase = PreviewPhase::Queued;
                 self.preview.busy = true;
-                return;
+                return false;
             }
             Target::Nothing => {
                 self.show_nothing(cursor, window, cx);
-                return;
+                return false;
             }
         };
         // Shown past the hold while the pane is as unsure as it was: the
         // hold it had stays had (`Unsure`), not begun again at each sync
         // until what it waits for comes.
         let unsure = if past { self.preview.unsure } else { None };
-        self.sync_shown(cursor, seen, key, version, entry, window, cx);
+        let back = self.sync_shown(cursor, seen, key, version, entry, drawn, window, cx);
         if unsure.is_some() {
             self.preview.unsure = unsure;
         }
+        back
     }
 
     /// The header's name for `entry`, as it is reached: where the pane is
@@ -3897,7 +3994,9 @@ impl Shell {
 
     /// What the preview is to show is `entry` (`Target::Shown`), `seen`
     /// counting what moves of it: the same file stays as drawn, followed
-    /// where it moved (ADR-162); another begins a switch (`Showing`).
+    /// where it moved (ADR-162); another begins a switch (`Showing`). The
+    /// file `drawn` while a switch waits, as it was, is a step back to it:
+    /// `true`, nothing done (`step_back`).
     #[allow(
         clippy::too_many_arguments,
         reason = "the target found, taken apart once by its one caller"
@@ -3909,9 +4008,19 @@ impl Shell {
         key: PreviewKey,
         version: Version,
         entry: skwir_core::entry::Entry,
+        drawn: Option<(&PreviewKey, &Back)>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
+        // The same key is no switch (ADR-163, 3), the file held while one
+        // waits included: what it shows stays as it is, nothing asked
+        // again. Unless it changed meanwhile (an entry not stat-ed says
+        // nothing of its version).
+        if drawn.is_some_and(|(held, back)| {
+            back.finds(held, &key, &version, entry.metadata.is_hydrated())
+        }) {
+            return true;
+        }
         let previews = self.preview.previews();
         let here = cursor.is_none();
         if here || entry.is_dir() {
@@ -4253,17 +4362,17 @@ impl Shell {
             }
         }
         if self.preview.phase != PreviewPhase::Queued {
-            return;
+            return false;
         }
         // With Properties alone, no preview is read but a folder's
         // (`PreviewState::previews`).
         if !previews && !entry.is_dir() {
-            return;
+            return false;
         }
         // A page turned to that the reader kept, or reads ahead, is not
         // rendered again (`turn_from_kept`).
         if self.turn_from_kept(window, cx) {
-            return;
+            return false;
         }
         if !self.take_kept(&key, &version, window, cx)
             && !self.take_ahead(&key, &version, window, cx)
@@ -4271,6 +4380,7 @@ impl Shell {
             let book = self.preview.book_text_size(&cx.global::<Theme>().sizes);
             self.preview_request(&key, &version, &entry, book);
         }
+        false
     }
 
     /// What the panel shows while nothing is selected in the active pane:
@@ -10943,6 +11053,7 @@ mod tests {
             until: std::time::Instant::now() + crate::tabs::HOLD,
             key: held_key,
             whole: false,
+            back: None,
         });
         assert!(state.holds_left());
         assert_eq!(
@@ -10968,6 +11079,46 @@ mod tests {
         assert_eq!(
             state.drawn_key().map(|key| key.path.as_path()),
             Some("b.txt".as_ref())
+        );
+    }
+
+    /// A step back to the file held while a switch waits (A, B, A again
+    /// within the hold) is no switch: the same key at the same version,
+    /// or not stat-ed; another file, or the same one changed since, is.
+    #[test]
+    fn a_step_back_to_the_file_held_is_no_switch() {
+        use super::{Back, PreviewKey, Version};
+        let key = |name: &str| PreviewKey {
+            pane: PaneId(1),
+            id: skwir_core::EntryId::at_path(
+                skwir_core::FileId::new(1, name.len() as u64),
+                std::path::Path::new(name),
+            ),
+            path: name.into(),
+            content: None,
+            providers: 0,
+        };
+        let at = |modified: u64| Version {
+            modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified)),
+            size: Some(9),
+            code: crate::code_preview::CodeTheme::own(false),
+            grammars: 0,
+        };
+        let back = Back {
+            version: Some(at(5)),
+            named: None,
+            played: false,
+        };
+        let held = key("l'été.md");
+        assert!(back.finds(&held, &key("l'été.md"), &at(5), true));
+        assert!(!back.finds(&held, &key("two words.md"), &at(5), true));
+        assert!(
+            !back.finds(&held, &key("l'été.md"), &at(6), true),
+            "written since: read again"
+        );
+        assert!(
+            back.finds(&held, &key("l'été.md"), &at(6), false),
+            "not stat-ed: says nothing of its version"
         );
     }
 

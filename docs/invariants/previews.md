@@ -1230,7 +1230,10 @@ is still to come are in `docs/preview-frame.md`.
     its state (its type, its ways, its icon, its members), the file left
     drawn between syncs alone (`Shell::sync_preview`, `after_sync`).
     Steps quicker than the hold (keys held down) keep the first file
-    held, its time counting; what was asked in between is let go of.
+    held, its time counting; what was asked in between is let go of. A
+    step back to the file held (A, B, then A again) is no switch: it is
+    shown on as drawn, its scroll, page, zoom and player's place, nothing
+    read again (`Shell::step_back`, `preview::Back`).
   - Held, the file left is drawn under its own key
     (`PreviewState::drawn_key`, which all that draws reads, never `key`):
     its elements keep their ids (`shown`: its scroll stays), and never
