@@ -1933,7 +1933,29 @@ pictures' thumbnails, which arrive after their folder by design.
 folder left stays drawable up to 300 ms longer than before, its rows'
 marks one frame's). Why a test binary under Wine at times never ends
 after its tests passed is not known (nextest now ends it after fifteen
-minutes, 2026-12-07).
+minutes, 2026-12-07). What streams (a search, the Trash, Nearby) holds
+until its first `FIRST_ROWS` rows or its end, so a search finding few
+and slowly waits the whole hold before its first frame. A frames-check
+run leaves a `frames-*` folder holding only skwird's index, written
+after frames.py removed the window's root: frames.py should end or wait
+for the skwird it starts.
+
+**rsync where it is not Samba's** (2026-12-07, found by GitHub's macOS
+job). Skwir takes any rsync whose `--version` says "rsync" and
+"protocol"; one that refuses Skwir's options (macOS 15's openrsync,
+`--protect-args`; Samba's 2.6.9 and 3.0.x, removals without
+`--delete-missing-args`) fails its batch with a plain error, not
+`NotServed`, so each batch is copied again file by file through the
+mount (nothing lost, slow). To build: take rsync for a mount and use
+once a `--dry-run` of Skwir's own command succeeds and its progress is
+read, else fall back to sftp and Skwir's own batch (ADR-078); the
+unit test then holds on a Mac. A Mac's sshfs mounts are likely never
+taken for sshfs at all (its type is macFUSE's, not `fuse.sshfs`): read
+from the code, not tried.
+
+**A volume mounted late** (2026-12-07): not tried with a real encrypted
+disk (udisks stood in for). A dialog's window of one tab opens a tab
+asked in place, unguarded by `Pane::going`.
 
 **The preview switches whole** (2026-12-06, for 0.9.1, the user's
 choice): the file left is held, header, bars and content, until the

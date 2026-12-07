@@ -29020,7 +29020,31 @@ desktop's white on its selection); the last four previews kept (ADR-163,
   rsync says, 3.5.0 and 3.5.2 tested). The full workflow's window job
   failed nine frames steps: GitHub's runner has no icon theme, and the
   icon cache took "the theme lacks it" for "not known yet", so every
-  folder waited its hold out (42f8d253, `icons::Found`).
+  folder waited its hold out (42f8d253, `icons::Found`). On 56ff2802
+  (47821111002) and in the release build's own `frames-check`, a search
+  shown within the hold drew a frame of no rows, then its rows without
+  icons: what streams was never held, so the hold counted it filled
+  before its first rows (c3c2d03a: filled once complete, failed or
+  `FIRST_ROWS` long; proved by delaying the walk 60 ms, 3 failures in 3
+  before, none after). `notices-check` failed on GitHub where it had
+  passed on the same notices: cargo-about takes miniz_oxide 0.8.9's and
+  0.9.1's files, a blank line apart, for one licence and gives either
+  text (40456c2b: spacing normalised). GitHub's macOS job failed
+  `what_the_installed_rsync_says_is_read`: macOS 15's openrsync refuses
+  `--protect-args` (left for after; PLAN's What is left).
+- **Two the user asked for on the day:** a toast naming a file of one
+  long word drew its text from left of its card, over its glyph
+  (`elements::beside` let a word wider than the row start it; b4432344:
+  the texts' size caps their least width, and `a11y-check` moves such a
+  file and reads the log; a short toast, Settings at 1200 and 700 px
+  and About pixel for pixel as before). A volume asked from the sidebar
+  (an encrypted disk, unlocked then mounted) was shown in its pane once
+  mounted, whatever the pane had been asked since, and a pane closed
+  meanwhile said "no such pane" (c1002274: `Pane::going`, the newest
+  asked of a pane, a child of `shown_lifetime`, checked where the pane's
+  location changes; what was let go is offered by its notice's Open). A
+  tab put to sleep still goes there, of two volumes the last asked wins,
+  and a tab asked opens as before. Not tried with a real encrypted disk.
 - **Design calls (mine, the user's to revisit):**
   - K-2: the desktop's media keys reach what is announced (the pin, a
     track in the preview), the window's keys a film too; ADR-164 and

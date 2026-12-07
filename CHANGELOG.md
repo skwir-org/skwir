@@ -150,6 +150,9 @@ happens](docs/HELP-WANTED.md).
   meanwhile (a folder, Back, another volume asked), nor says "no such
   pane" when the pane was closed: the mount goes on, and its notice
   offers to open it.
+- **A long file name in a notice** stays in its card: a name of one
+  long word, wider than the card, is broken between its letters rather
+  than drawn from left of the card, over its check mark.
 - **Tests**: a test still running after fifteen minutes is ended and run
   again where retries are asked (a test binary under Wine has been seen
   never to exit).
