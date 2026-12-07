@@ -97,8 +97,10 @@ folder gone to is filled) and the held preview of 2026-12-06
 7. **A folder's icons before its rows.** A view says the size it looks
    its icons up at and draws them at (`PaneView::icon_sizes`); a folder
    gone to is ready once the icons of its first 96 rows are known and
-   their pixels read (`Shell::next_icons_ready`), those not read drawn
-   out of sight so that they are, and wake the window.
+   their pixels read in the ink each row draws them in, a chosen row's
+   too (`Shell::next_icons_ready`), those not read drawn out of sight so
+   that they are, and wake the window; they belong to the hold, and go
+   with it however it ends.
 8. **Frames are checked** (`just frames-check`, `tools/test/frames.py`).
    With `RUST_LOG=skwir_ui::frames=trace`, the window says what each
    frame draws as it paints (`frames.rs`: the look, the tab held, each

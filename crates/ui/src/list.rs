@@ -397,16 +397,15 @@ pub struct ListState {
     arriving_landed: HashMap<usize, (Instant, skwir_core::op::arriving::Arriving)>,
     /// When the timer set to draw what arrives again fires (`arrival_timer`).
     arriving_timer: Option<Instant>,
-    /// Since when the files of the folder left are drawn while the one
-    /// gone to gets ready (ADR-120, amended; ADR-163: `holds_left`), and
-    /// whether the window ended that (`Shell::settle`) or a command did.
-    held_since: Option<std::time::Instant>,
+    /// The files of the folder left, drawn while the one gone to gets
+    /// ready (ADR-120, amended; ADR-163: `holds_left`): what the hold waits
+    /// for, gone with it however it ends.
+    held: Option<Held>,
+    /// The window (`Shell::settle`) or a command (`end_hold`) ended the
+    /// hold: the next sync adopts the folder gone to as it stands.
     hold_ended: bool,
     /// What was drawn in place of the rows (`placeholder_drawn`).
     placeholder: Option<crate::placeholder::Placeholder>,
-    /// Whether the listing gone to is filled, while the folder left is drawn:
-    /// ready for the window to change (`Shell::settle`).
-    next_filled: bool,
     sorted_at: Option<(u64, u64, SortSpec, (u64, u64))>,
     /// Where each of `sorted` is, made the first time it is asked for after
     /// the order changed (`index_of`): a card or a cursor found its place by
@@ -473,6 +472,23 @@ struct SelectionBytes {
     unknown_at: usize,
 }
 
+/// What a pane's hold waits for while the files of the folder left are
+/// drawn (`ListState::holds_left`), gone with the hold however it ends.
+#[derive(Default)]
+struct Held {
+    /// Whether the listing gone to is filled: ready for the window to
+    /// change (`Shell::settle`).
+    next_filled: bool,
+    /// The icons of its first rows whose pixels are not read yet
+    /// (`Shell::next_icons_ready`): drawn out of sight so that they are,
+    /// the window woken once they are.
+    next_icons: Vec<NextIcon>,
+}
+
+/// An icon of a row of a folder gone to, as its row will draw it: the
+/// picture, its side and the ink of the row (chosen or not).
+pub(crate) type NextIcon = (crate::icons::Pic, f32, crate::icons::Ink);
+
 impl Default for ListState {
     fn default() -> Self {
         ListState {
@@ -491,10 +507,9 @@ impl Default for ListState {
             arriving_keys: HashMap::new(),
             arriving_landed: HashMap::new(),
             arriving_timer: None,
-            held_since: None,
+            held: None,
             hold_ended: false,
             placeholder: None,
-            next_filled: false,
             sorted_at: None,
             positions: std::cell::OnceCell::new(),
             pending_hydrate: HashMap::new(),
@@ -614,20 +629,35 @@ impl ListState {
         if self.hold_ended || (!self.sorted.is_empty() && !pane.can_draw(drawn)) {
             return false;
         }
-        self.held_since.get_or_insert_with(std::time::Instant::now);
-        self.next_filled = !pane.listing.is_held();
+        self.held.get_or_insert_with(Held::default).next_filled = !pane.listing.is_held();
         true
     }
 
     /// Whether the listing gone to is filled while the folder left is drawn
     /// (`holds_left`).
     pub fn next_filled(&self) -> bool {
-        self.next_filled
+        self.held.as_ref().is_some_and(|held| held.next_filled)
     }
 
     /// Whether it draws the files of the folder left (`holds_left`).
     pub fn holding(&self) -> bool {
-        self.held_since.is_some() && !self.hold_ended
+        self.held.is_some()
+    }
+
+    /// The icons of the first rows of the folder gone to not read yet,
+    /// while the files of the folder left are drawn (`Held::next_icons`).
+    pub(crate) fn next_icons(&self) -> &[NextIcon] {
+        self.held
+            .as_ref()
+            .map_or(&[], |held| held.next_icons.as_slice())
+    }
+
+    /// What of the first rows' icons is not read yet (`next_icons`), while
+    /// it holds; nothing to keep otherwise.
+    pub(crate) fn set_next_icons(&mut self, icons: Vec<NextIcon>) {
+        if let Some(held) = &mut self.held {
+            held.next_icons = icons;
+        }
     }
 
     /// What is drawn in place of the rows, `now` as the pane stands
@@ -644,10 +674,11 @@ impl ListState {
         now
     }
 
-    /// A command was run: what it acts on is the folder gone to, which
-    /// the next sync shows, whatever it holds yet.
+    /// The hold ends, the window's (`Shell::settle`) or by a command run:
+    /// what it acts on is the folder gone to, which the next sync shows,
+    /// whatever it holds yet. What it waited for goes with it.
     pub fn end_hold(&mut self) {
-        if self.held_since.is_some() {
+        if self.held.take().is_some() {
             self.hold_ended = true;
         }
     }
@@ -667,9 +698,8 @@ impl ListState {
         self.arriving_for = None;
         self.arriving_keys.clear();
         self.arriving_landed.clear();
-        self.held_since = None;
+        self.held = None;
         self.hold_ended = false;
-        self.next_filled = false;
         self.sorted_at = None;
         self.positions = std::cell::OnceCell::new();
         self.pending_hydrate.clear();
@@ -2843,6 +2873,7 @@ mod tests {
         assert_eq!(seek_from(&order, Some(12), true, |_| false), None);
         assert_eq!(seek_from(&[] as &[i32], None, false, d), None);
     }
+
     /// The files of the folder left are held while the core keeps them
     /// drawable for the window (ADR-163: `Pane::can_draw`), never once it
     /// does not: past their bound, or where the window never said it draws
@@ -2939,5 +2970,51 @@ mod tests {
         sync(&mut list);
         assert!(!list.holding());
         assert_eq!(list.placeholder_drawn(None), None);
+    }
+
+    /// What a hold waits for goes with it however it ends (ADR-163): the
+    /// icons of the folder gone to not read yet are kept while it holds,
+    /// never once a command or the window ended it, nor before it began.
+    #[test]
+    fn the_icons_a_hold_waits_for_go_with_it() {
+        use skwir_core::{App, Location, app::AppConfig};
+        let tmp = tempfile::tempdir().unwrap();
+        let (first, second) = (tmp.path().join("l'été"), tmp.path().join("second one"));
+        for dir in [&first, &second] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("a file.txt"), b"x").unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let pane = app.workspace.read().active_id();
+        let sync = |list: &mut super::ListState| {
+            list.sync(app.workspace.read().pane(pane).unwrap());
+        };
+        let icon = || {
+            let pic = crate::icons::Pic::Shape(std::sync::Arc::from(std::path::Path::new(
+                "/icons/folder.svg",
+            )));
+            (
+                pic,
+                16.0,
+                crate::icons::Ink::beside(&crate::theme::Theme::light(), true),
+            )
+        };
+        let mut list = super::ListState::default();
+        app.navigate(pane, &Location::from_path(&first)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        sync(&mut list);
+        list.set_next_icons(vec![icon()]);
+        assert!(list.next_icons().is_empty(), "no hold, nothing kept");
+        app.drawn(pane, list.listing().unwrap());
+        app.navigate(pane, &Location::from_path(&second)).unwrap();
+        app.keep_locations(pane, &[]);
+        sync(&mut list);
+        assert!(list.holding());
+        list.set_next_icons(vec![icon()]);
+        assert_eq!(list.next_icons().len(), 1);
+        list.end_hold();
+        assert!(list.next_icons().is_empty(), "gone with the hold ended");
+        list.set_next_icons(vec![icon()]);
+        assert!(list.next_icons().is_empty());
     }
 }

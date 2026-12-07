@@ -54,11 +54,6 @@ pub struct PaneUi {
     /// A file revealed while the files of the folder left were drawn
     /// (`take_reveal`): brought into view once its folder's show.
     pub(crate) scroll_once_shown: bool,
-    /// The icons of the first rows of the folder gone to whose pixels are
-    /// not read yet, at the side drawn, while the files of the folder left
-    /// are: drawn out of sight so they are read, the window woken once they
-    /// are (`Shell::next_icons_ready`).
-    pub(crate) next_icons: Vec<(crate::icons::Pic, f32)>,
     pub id: PaneId,
     pub focus: FocusHandle,
     pub address: Entity<TextInput>,
@@ -1519,7 +1514,6 @@ impl Shell {
         );
         PaneUi {
             scroll_once_shown: false,
-            next_icons: Vec::new(),
             id,
             focus: cx.focus_handle(),
             address,
@@ -3641,7 +3635,7 @@ impl Shell {
         }
         // What a command acts on is the folder gone to: the files of the
         // one left, drawn while it is filled, go at the next sync.
-        for ui in &mut self.panes {
+        for ui in self.holders_mut() {
             ui.list.end_hold();
         }
         true
@@ -5850,21 +5844,6 @@ impl Shell {
         self.settle(window, cx);
     }
 
-    /// The icons of the folders the panes go to whose pixels are not read
-    /// yet (`PaneUi::next_icons`), drawn where nothing shows them: read,
-    /// they wake the window, which then draws the folder whole.
-    fn next_icons_out_of_sight(&self, theme: &Theme) -> Option<gpui::Div> {
-        let unread: Vec<_> = self
-            .panes
-            .iter()
-            .flat_map(|ui| ui.next_icons.iter())
-            .map(|(pic, side)| {
-                crate::icons::element(pic, *side, crate::icons::Ink::beside(theme, false))
-            })
-            .collect();
-        (!unread.is_empty()).then(|| div().absolute().size_0().overflow_hidden().children(unread))
-    }
-
     /// The pane `id`'s files as its listing has them (`ListState::sync`),
     /// `self.pane` being `id`: the folder gone to adopted, unless the files
     /// of the folder left stay drawn until the window changes as one
@@ -6626,7 +6605,7 @@ impl Render for Shell {
             .child(div().h(px(0.)))
             // The icons of a folder gone to, read out of sight while the
             // folder left is drawn (`next_icons_ready`): woken once read.
-            .children(self.next_icons_out_of_sight(&theme))
+            .children(self.next_icons_out_of_sight())
             // Said as it paints, last: what this frame draws (`frames`).
             .children(
                 recorded.then(|| crate::frames::painted(self.frame_drawn(held.is_some(), cx))),

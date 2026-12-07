@@ -13,10 +13,10 @@
 
 use std::time::Instant;
 
-use gpui::{Context, Window};
+use gpui::{Context, Window, prelude::*};
 use skwir_core::workspace::PaneId;
 
-use crate::shell::Shell;
+use crate::shell::{PaneUi, Shell};
 
 /// How many of the first rows of a folder gone to must have their icons
 /// drawn before it is (`Shell::next_icons_ready`): more than a window
@@ -31,6 +31,18 @@ pub(crate) struct WindowHold {
 }
 
 impl Shell {
+    /// The panes whose files the window draws, each of which may hold the
+    /// files of a folder left: the tab's and the Folders pane (ADR-154).
+    /// One set for all that waits on a hold, settles it or ends it.
+    pub(crate) fn holders(&self) -> impl Iterator<Item = &PaneUi> {
+        self.panes.iter().chain(self.folders.iter())
+    }
+
+    /// Each of `holders`, to end its hold.
+    pub(crate) fn holders_mut(&mut self) -> impl Iterator<Item = &mut PaneUi> {
+        self.panes.iter_mut().chain(self.folders.iter_mut())
+    }
+
     /// Until when what the window drew stays: the hold it is in, begun now
     /// when none is.
     pub(crate) fn hold_until(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Instant {
@@ -64,9 +76,7 @@ impl Shell {
     pub(crate) fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.presented.is_some();
         let lists: Vec<_> = self
-            .panes
-            .iter()
-            .chain(self.folders.iter())
+            .holders()
             .filter(|ui| ui.list.holding())
             .map(|ui| (ui.id, ui.list.next_filled()))
             .collect();
@@ -95,7 +105,6 @@ impl Shell {
         }
         for (id, _) in lists {
             self.with_pane(id, |this| {
-                this.ui_mut().next_icons.clear();
                 this.ui_mut().list.end_hold();
                 this.sync_list(id, window, cx);
             });
@@ -110,9 +119,12 @@ impl Shell {
 
     /// Whether the first rows of the folder pane `id` goes to can be drawn
     /// with their icons as its view draws them (`PaneView::icon_sizes`):
-    /// each icon known (the theme read on a worker) and its pixels read.
-    /// Those not read yet are kept for the window to draw out of sight
-    /// (`PaneUi::next_icons`), which reads them and wakes it.
+    /// each icon known (the theme read on a worker) and its pixels read, in
+    /// the ink its row draws it in (a chosen row's, `Ink::beside`: an icon
+    /// in KDE's color scheme, as Breeze's folders are, is read for each
+    /// ink). Those not read yet are kept with the hold for the window to
+    /// draw out of sight (`ListState::next_icons`), which reads them and
+    /// wakes it.
     fn next_icons_ready(
         &mut self,
         id: PaneId,
@@ -122,16 +134,21 @@ impl Shell {
         let sizes = self
             .with_pane(id, |this| {
                 let ui = this.ui();
-                ui.views
+                let sizes = ui
+                    .views
                     .get(ui.view_id)
-                    .and_then(|view| view.icon_sizes(this))
+                    .and_then(|view| view.icon_sizes(this));
+                // Its rows chosen are drawn on the selection where the
+                // files hold the keyboard (`Look::on_selection`).
+                sizes.map(|sizes| (sizes, this.chosen_quietly()))
             })
             .flatten();
-        let Some((asked, drawn)) = sizes else {
+        let Some(((asked, drawn), quiet)) = sizes else {
             return true;
         };
-        // What the first rows are, read under the lock, looked up after.
-        let first: Vec<(skwir_core::Entry, Option<std::path::PathBuf>)> = {
+        // What the first rows are, and whether each is chosen, read under
+        // the lock, looked up after.
+        let first: Vec<(skwir_core::Entry, Option<std::path::PathBuf>, bool)> = {
             let ws = self.app.workspace.read();
             let Some(pane) = ws.pane(id) else {
                 return true;
@@ -139,27 +156,52 @@ impl Shell {
             pane.order()
                 .iter()
                 .take(FIRST_ROWS)
-                .filter_map(|row| Some((pane.entry(*row)?.clone(), pane.path_of(*row))))
+                .filter_map(|row| {
+                    let chosen = !quiet && pane.selection.contains(*row);
+                    Some((pane.entry(*row)?.clone(), pane.path_of(*row), chosen))
+                })
                 .collect()
         };
-        let ink = crate::icons::Ink::beside(cx.global::<crate::theme::Theme>(), false);
+        let theme = cx.global::<crate::theme::Theme>();
+        let inks = [false, true].map(|chosen| crate::icons::Ink::beside(theme, chosen));
         let mut known = true;
         let mut asked_for = std::collections::HashSet::new();
         let mut unread = Vec::new();
-        for (entry, path) in first {
+        for (entry, path, chosen) in first {
             match self.icons.for_entry(&entry, || path, asked) {
                 None => known = false,
-                // Each icon once, however many rows show it.
-                Some(pic) if asked_for.insert(pic.clone()) => {
-                    if !crate::icons::ready(&pic, drawn, ink, window, cx) {
-                        unread.push((pic, drawn));
+                // Each icon once in each ink, however many rows show it.
+                Some(pic) => {
+                    let ink = inks[usize::from(chosen)];
+                    if asked_for.insert((pic.clone(), ink))
+                        && !crate::icons::ready(&pic, drawn, ink, window, cx)
+                    {
+                        unread.push((pic, drawn, ink));
                     }
                 }
-                Some(_) => {}
             }
         }
         let ready = known && unread.is_empty();
-        self.with_pane(id, |this| this.ui_mut().next_icons = unread);
+        self.with_pane(id, |this| this.ui_mut().list.set_next_icons(unread));
         ready
+    }
+
+    /// The icons of the folders the panes go to whose pixels are not read
+    /// yet (`ListState::next_icons`), drawn where nothing shows them, each
+    /// in the ink its row draws it in: read, they wake the window, which
+    /// then draws the folder whole.
+    pub(crate) fn next_icons_out_of_sight(&self) -> Option<gpui::Div> {
+        let unread: Vec<_> = self
+            .holders()
+            .flat_map(|ui| ui.list.next_icons())
+            .map(|(pic, side, ink)| crate::icons::element(pic, *side, *ink))
+            .collect();
+        (!unread.is_empty()).then(|| {
+            gpui::div()
+                .absolute()
+                .size_0()
+                .overflow_hidden()
+                .children(unread)
+        })
     }
 }
