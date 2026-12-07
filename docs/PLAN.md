@@ -1934,10 +1934,18 @@ marks one frame's). Why a test binary under Wine at times never ends
 after its tests passed is not known (nextest now ends it after fifteen
 minutes, 2026-12-07). What streams (a search, the Trash, Nearby) holds
 until its first `FIRST_ROWS` rows or its end, so a search finding few
-and slowly waits the whole hold before its first frame. A frames-check
-run leaves a `frames-*` folder holding only skwird's index, written
-after frames.py removed the window's root: frames.py should end or wait
-for the skwird it starts.
+and slowly waits the whole hold before its first frame.
+
+**The release gate, stamped and rehearsed** (ADR-053 amended
+2026-12-07): built, used for no release yet. Tested with fake `git`,
+`gh` and AUR checkouts; never run whole, nor a rehearsal against
+GitHub, nor the AUR's steps against the AUR, nor the nightly workflow
+on a schedule (its query asked of GitHub by hand). The first group took
+14 minutes beside other builds, `notices-check` nearly ten of them:
+time it on a quiet machine. Packaging is about 3 h of a release build
+(0.9.2: seven Rust builds from scratch, Arch's 51 minutes): read the
+next bundle's `durations`, then consider keeping Arch's build tree
+between releases.
 
 **A Mac's sshfs mounts and rsync** (ADR-078, 17; 2026-12-07, for
 0.9.3): built, compiled only. No Mac here, and GitHub's runner has no

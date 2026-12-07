@@ -803,19 +803,26 @@ just package-nix/deb/rpm/aur, package-try <distro>   Linux packages (ADR-040)
 just package-windows       Windows' zip and installer, made on Linux, tried under Wine (ADR-074)
 just package-macos         skwir.app for Apple silicon, made on Linux, looked over (ADR-075)
 just ci-check              cheap routine GitHub CI (core/API, formatting, release tools)
-just release-check         full required checks, locally or on demand (ADR-053)
+just release-check         full required checks, the likeliest to stop first; stamps a clean commit (ADR-053)
+just release-preflight     release-check's first checks alone, those needing no build
+just release-rehearse      release-check here and GitHub's full workflow, on HEAD (before tagging)
 just release-build/upload <tag>   verified Linux bundle / GitHub draft (docs/RELEASING.md)
 just run [dir] / dist / flame [dir]   run the release build; build for packaging; profile
 ```
 
-- **Done means the full checks are green:** `just release-check` runs
-  `lint-all`, `deny`, `notices-check`, `test-all`, `test-windows` (every
-  crate's tests under Wine, one crate at a time), `smoke`, `a11y-check`,
-  `frames-check`, `poppler-check`, `mupdf-check`, `djvu-check`,
-  `bench-check` and `release-tools-check`.
-  Routine GitHub CI runs only `ci-check`; the full suite and Linux
-  packaging are also manual workflows (ADR-053). A green routine CI alone
-  is not the full gate. The native workers are outside `default-members`,
+- **Done means the full checks are green:** `just release-check` runs,
+  the likeliest to stop first (ADR-053): `lint-text`, `deny`,
+  `notices-check`, `release-tools-check`; the release build, `smoke`,
+  `a11y-check`, `frames-check` (each step twice, the second with slow
+  workers); then `clippy-all` and `check-cross` (with `lint-text`, what
+  `lint-all` runs), `test-all`, `test-windows` (every crate's tests under
+  Wine, one crate at a time), `poppler-check`, `mupdf-check`,
+  `djvu-check` and `bench-check`. Passed on a clean tree, it stamps the
+  commit, which `release-build` takes.
+  Routine GitHub CI runs only `ci-check`; the full workflow (Linux
+  packaging included) runs nightly on main when main moved, and by hand,
+  as a rehearsal asks it (ADR-053). A green routine CI alone is not the
+  full gate. The native workers are outside `default-members`,
   so the default build needs no Poppler, MuPDF, DjVuLibre, libheif,
   GStreamer or libarchive; run the `-all` recipes before committing worker changes.
   `spikes/` is a separate workspace, not covered by the root checks.

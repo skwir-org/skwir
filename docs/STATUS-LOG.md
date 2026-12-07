@@ -29142,3 +29142,46 @@ sshfs given its source and point. Linux unchanged.
   full workflow on the frozen commit, order `release-check` to fail
   fast, run the gate once a commit, check for drift nightly, and give
   `frames-check` slow workers.
+
+## 2026-12-07: the release gate fails fast, once a commit (ADR-053 amended)
+
+What 0.9.2's release night agreed: every check that stopped its build had
+run first on its commit there.
+
+- **Nightly** (f9a58aa9): the full workflow runs on main at 02:23 UTC
+  when no run of it finished on main's commit yet, a rehearsal's
+  included; the user chose GitHub's runners over the workstation. Its
+  query was asked of GitHub by hand: ae7dbfdd, checked once, is skipped;
+  a commit never checked is checked. actionlint passes.
+- **Fail fast, stamp, rehearse** (f385ed02): `release-check`'s three
+  groups, each check timed; `lint-all` split into `lint-text`,
+  `clippy-all` and `check-cross`, the same commands in the same order;
+  a stamp of a clean commit that passed, which `release-build` takes
+  for 72 hours across commits that change documents alone, then
+  running `deny` alone; `release-rehearse` (HEAD over HTTPS to
+  `check/rehearse-<hash>`, GitHub's full workflow asked there, the gate
+  here); manifests of schema 2 with `gate` and `durations`, those of
+  schema 1 still verified. `release-verify`, `release-upload` and the
+  AUR's steps read the release's files from the tag, checked out apart
+  (0.43 s), whatever HEAD is: 0.9.2's `aur-prepare` had needed a
+  worktree at the tag. Checked: 46 release tests with fake `git`, `gh`
+  and AUR checkouts, `release-tools-check` whole, pyflakes,
+  `release.py verify v0.9.2` on the real bundle from main (3.3 s), and
+  the first group for real beside other builds: `lint-text` 16 s,
+  `deny` 4 s, `notices-check` 9 min 46 s, `release-tools-check`
+  3 min 51 s. From 0.9.2's logs: the gate about 1 h 35, packaging about
+  3 h, of which seven Rust builds from scratch 157 minutes (Arch's
+  makepkg 51).
+- **Slow workers** (45fc0f79, ADR-163 amended): `SKWIR_SLOW_WORKERS`
+  (`<least>[-<most>][:<seed>]` ms) makes every job of the scheduler's
+  late, queued apart until due and moved by a timer of the pool's, so no
+  thread sleeps and the window's thread waits for nothing; read once,
+  said in the log. `frames-check` runs every step twice, the second pass
+  at 20 to 40 ms, its seed said (`--pass`, `--slow`, `--seed`). With
+  c3c2d03a's rule put back, the slow pass failed "a file, then a search
+  within the hold" 12 times in 12 (6 on all processors, 6 on one), the
+  plain pass 5 in 9; at HEAD both passed 3 times on all processors and
+  twice on one. A run took 97 s and takes 145 to 148 s. frames.py ends
+  the skwird its window started before removing its root: 44 runs left
+  no `frames-*` folder (two before the change left two). skwir-core's
+  tests: 1258 passed, 4 new.

@@ -2,7 +2,9 @@
 
 Status: accepted, 2026-10-11 (the user chose local releases after hosted
 CI and repeated package builds took too long). Amended 2026-11-24: the
-full gate runs the Windows build's tests under Wine.
+full gate runs the Windows build's tests under Wine. Amended 2026-12-07:
+the gate fails fast, is passed once a commit and rehearsed, and GitHub
+checks main nightly.
 
 ## Context
 
@@ -66,4 +68,58 @@ The workflow and commands are described in [Releasing](../RELEASING.md).
   about 40 minutes, half of it building, and 42 GB in target/cross
   (2026-11-25). Wine answers for the logic, never for Windows itself
   (ADR-035).
+- 2026-12-07 (the user's choice): **the gate fails fast, passes once a
+  commit, is rehearsed, and main is checked nightly.** 0.9.2's release
+  build stopped three times, each on a check running for the first time
+  on its commit: `deny` after 16 minutes (advisories published that
+  day), `test-all` after 42 (the system's rsync updated), `frames-check`
+  after 53 (a race this machine almost always wins). Each
+  stop cost a fix, the tag moved and the whole gate again; the run that
+  passed took 4 h 35, the gate about 1 h 35 and packaging about 3 h.
+  1. **The likeliest to stop first.** `release-check` runs three
+     groups, each check timed as it ends: what needs no build
+     (`lint-text`, the formatting and catalogs; `deny`;
+     `notices-check`; `release-tools-check`), then the likeliest to
+     fail (`build-release`, `smoke`, `a11y-check`, `frames-check`),
+     then the long and steady (`clippy-all`, `check-cross`, `test-all`,
+     `test-windows`, the readers' checks, `bench-check`). `lint-all` is
+     `lint-text clippy-all check-cross`, the same commands in the same
+     order. `release-preflight` runs the first group alone. A bundle's
+     manifest (schema 2) records where and when the gate passed
+     (`gate`) and how long each check and package took (`durations`);
+     a bundle of schema 1 verifies against the checks of its day.
+  2. **Once a commit.** A whole gate passed on a clean tree stamps its
+     commit (`target/release-checks/<commit>.json`). `release-build`
+     takes a stamp of the tag's commit, or of an ancestor whose
+     difference is Markdown and `docs/` alone, at most 72 hours old,
+     with the same checks and leaving out nothing the build does not
+     (`SKWIR_RELEASE_SKIP`), and then runs `deny` alone before
+     packaging: advisories move with the day, the rest of the first
+     group only with the source. The manifest says whose stamp, and
+     when its checks ran. A version bump is no document: the gate is
+     rehearsed on the release commit itself.
+  3. **Rehearsed.** `just release-rehearse [tag]` pushes HEAD over HTTPS
+     to `check/rehearse-<hash>` (never a tag), asks GitHub's full
+     workflow there, and runs `release-check`, which stamps HEAD; it
+     waits for no run. A release night is: freeze, the release commit,
+     rehearse, fix and rehearse again until both are green, then
+     `release-build`, which takes the stamp.
+  4. **Nightly.** The full workflow also runs at night on main, when no
+     run of it finished on main's commit yet (a rehearsal's included),
+     on GitHub's hosted runners, free for a public repository: what
+     moves outside the code (an advisory, a runner's or a system's
+     tools) shows within a day, not on a release night.
+  5. **Races lost here.** `frames-check` checks each step twice, the
+     second time with every job of the workers made late
+     (`SKWIR_SLOW_WORKERS`, ADR-163 amended): a race a fast workstation
+     wins and a shared runner loses fails here every time (c3c2d03a's
+     rule put back: 12 failures in 12). A run takes about 145 s, from
+     97.
+  6. What follows the build (`release-verify`, `release-upload`,
+     `aur-prepare`, `aur-publish`) reads the release's files from the
+     tag, checked out apart, whatever HEAD and the working tree hold; a
+     build still needs the tag checked out, clean.
 
+  Packaging is unchanged: seven Rust builds from scratch, one a package
+  (Arch's alone about 51 minutes). The next bundle's `durations` say
+  where its hours go before anything is changed there.
