@@ -29011,7 +29011,16 @@ desktop's white on its selection); the last four previews kept (ADR-163,
   both tests passed and never ended, under Wine, once in 32 runs with
   eight at once here; a test still running after fifteen minutes is now
   ended and retried (9eabf676). Why the process does not end is not
-  known.
+  known. The release build stopped at two advisories of serde_json
+  (RUSTSEC-2026-0649, -0650; 1.0.157, eb8a0bb7) and at
+  `a_folder_cut_short_by_its_server_goes_on_by_rsync`: NixOS moved this
+  machine's rsync to 3.5.2 (2026-12-06), whose progress counts carry a
+  unit, which Skwir did not read, so an rsync copy told nothing of its
+  bytes and Retry sent everything again (e196b423, read as the installed
+  rsync says, 3.5.0 and 3.5.2 tested). The full workflow's window job
+  failed nine frames steps: GitHub's runner has no icon theme, and the
+  icon cache took "the theme lacks it" for "not known yet", so every
+  folder waited its hold out (42f8d253, `icons::Found`).
 - **Design calls (mine, the user's to revisit):**
   - K-2: the desktop's media keys reach what is announced (the pin, a
     track in the preview), the window's keys a film too; ADR-164 and

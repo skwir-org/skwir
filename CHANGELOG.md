@@ -26,6 +26,8 @@ where it is, and fixes two issues you reported.
   are in, as in Dolphin.
 - **A desktop's white stays white on its blue selection** (Linux Mint,
   KDE's Breeze), its blue deepened rather than its text turned gray.
+- **Copies over rsync 3.5.2 show their progress again**, and Retry
+  after a server stopped goes on from what was copied.
 
 **Changed from 0.9.1**: the `skwir-minimal` package is named
 `skwir-base`, and an update moves over to it by itself (on Arch, read
@@ -133,6 +135,14 @@ happens](docs/HELP-WANTED.md).
   holder from below alone, so they never hold an update back once a
   release stops making them, and Arch replaces only their versions
   before.
+- **rsync 3.5.2**: a copy to or from a folder mounted by sshfs, which
+  rsync makes, told nothing of its bytes with rsync 3.5.2 (its counts
+  carry a unit now): its bar, speed and time left stood still, and a
+  copy cut short by its server sent every file again on Retry rather
+  than going on from what was kept. Skwir's own tests now read what the
+  installed rsync says.
+- **No icon theme**: on a system without one, a folder gone to no
+  longer waits for icons that never come.
 - **Tests**: a test still running after fifteen minutes is ended and run
   again where retries are asked (a test binary under Wine has been seen
   never to exit).
