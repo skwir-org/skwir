@@ -893,11 +893,7 @@ impl Shell {
             first_frame,
             placed,
         } = start;
-        let theme = Theme::resolve(
-            &app,
-            crate::desktop_style::appearance(cx),
-            cx.text_system(),
-        );
+        let theme = Theme::resolve(&app, crate::desktop_style::appearance(cx), cx.text_system());
         tracing::info!(
             ui = %theme.font,
             reading = %theme.reading_font,
