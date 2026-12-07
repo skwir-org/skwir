@@ -6,9 +6,12 @@
 //!
 //! rsync reaches the server as `ssh_mount` says: through the connection
 //! sshfs holds for a mount Skwir made, the user's own ssh for one they
-//! made, asking nothing either way. A server without rsync, or that the
-//! user's ssh does not reach so, is remembered for its mount, whose
-//! copies then go by sftp (`sftp`), else through the mount.
+//! made, asking nothing either way. It is taken for a mount once a dry run
+//! of what it is asked there, up, down or a removal, does what Skwir asks
+//! of it (`first_taken`), by the first rsync of this machine's that does
+//! (a Mac's own, openrsync, refuses options Homebrew's takes); what none
+//! does so is remembered for its mount and use, whose copies then go by
+//! sftp (`sftp`), else through the mount.
 //!
 //! It removes the originals of moves from such a mount too, at the plan's
 //! end (`ssh_mount::remove_beside`): one rsync from an empty folder of
@@ -17,13 +20,14 @@
 //! (`--existing --ignore-existing`). 100 files of 16 KiB moved down from a
 //! server 20 ms away: their removal took 1.9 s through the mount.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use parking_lot::Mutex;
+use skwir_core::cancel::CancelToken;
 use skwir_core::op::transfer::{Aside, Control, NotServed, Told, Transfer};
 use skwir_core::words;
 use skwir_core::words::Words;
@@ -37,11 +41,9 @@ pub struct Rsync {
     pub ssh_options: Vec<String>,
     /// An ssh configuration file in place of the user's (a test's).
     pub ssh_config: Option<PathBuf>,
-    /// The mount points whose server has no rsync, or that the user's ssh
-    /// does not reach without asking.
-    without: Mutex<HashSet<PathBuf>>,
-    /// Whether each mount's server runs rsync, asked once.
-    runs: Mutex<HashMap<PathBuf, bool>>,
+    /// Of each mount point and use, the rsync of this machine's taken for
+    /// it, or none: asked once (`Rsync::taken`).
+    taken: Mutex<HashMap<(PathBuf, Use), Option<PathBuf>>>,
     /// The batches it copied.
     made: AtomicUsize,
     /// The folders it removed moved originals in.
@@ -69,41 +71,79 @@ impl Rsync {
         self.removed.load(Ordering::Relaxed)
     }
 
-    /// The sshfs mount that holds `path`, when rsync reaches its server.
-    fn mount_of(&self, path: &Path) -> Option<Mount> {
-        Mount::of(path).filter(|mount| !self.without.lock().contains(&mount.point))
+    /// Whether rsync may serve `mount` for `use_`: one is installed here,
+    /// and the mount was not found to take none so. Asked of what is in
+    /// memory.
+    fn may_serve(&self, mount: &Mount, use_: Use) -> bool {
+        !programs().is_empty() && self.taken.lock().get(&(mount.point.clone(), use_)) != Some(&None)
     }
 
-    /// Whether the server of `mount` runs rsync, asked once of it through
-    /// the same ssh (`rsync --version`): an SFTP-only account answers
-    /// nothing of the kind, a server without rsync that it is not found.
-    fn server_runs(&self, mount: &Mount, cancel: &skwir_core::cancel::CancelToken) -> bool {
-        if let Some(&known) = self.runs.lock().get(&mount.point) {
-            return known;
+    /// The rsync of this machine's that serves `mount` for `use_`, asked
+    /// once of its server (`first_taken`): `command` makes rsync's command
+    /// as it will be run, `--dry-run` where asked. None where none serves,
+    /// remembered; also where it could not be asked, which the next batch
+    /// asks again.
+    ///
+    /// # Errors
+    /// Cancelled.
+    fn taken(
+        &self,
+        mount: &Mount,
+        use_: Use,
+        command: &dyn Fn(&Path, bool) -> std::process::Command,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<PathBuf>> {
+        self.taken_among(programs(), mount, use_, command, cancel)
+    }
+
+    /// [`Rsync::taken`] among the programs `installed`.
+    fn taken_among(
+        &self,
+        installed: &[PathBuf],
+        mount: &Mount,
+        use_: Use,
+        command: &dyn Fn(&Path, bool) -> std::process::Command,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<PathBuf>> {
+        let key = (mount.point.clone(), use_);
+        if let Some(known) = self.taken.lock().get(&key) {
+            return Ok(known.clone());
         }
-        let mut command = skwir_platform::process::command("ssh");
-        if let Some(config) = &self.ssh_config {
-            command.arg("-F").arg(config);
-        }
-        for option in mount.ssh_options(&self.ssh_options) {
-            command.arg("-o").arg(option);
-        }
-        if let Some(port) = mount.port {
-            command.arg("-p").arg(port.to_string());
-        }
-        command.arg(&mount.login).args(["rsync", "--version"]);
-        let Ok(finished) = skwir_platform::process::run_to_exit(
-            &mut command,
-            None,
-            cancel,
-            std::time::Duration::from_secs(30),
-        ) else {
-            return false;
+        // A copy's bar, and what a batch cut short keeps, are read from
+        // what rsync says as it goes.
+        let empty = match use_ {
+            Use::Up | Use::Down => match Empty::new() {
+                Ok(empty) => Some(empty),
+                Err(error) => {
+                    tracing::warn!("no empty folder to ask rsync's progress in: {error}");
+                    return Ok(None);
+                }
+            },
+            Use::Removal => None,
         };
-        let said = String::from_utf8_lossy(&finished.stdout);
-        let runs = finished.status.success() && said.contains("rsync") && said.contains("protocol");
-        self.runs.lock().insert(mount.point.clone(), runs);
-        runs
+        let found = first_taken(
+            installed,
+            command,
+            empty.as_ref().map(|empty| empty.0.as_path()),
+            mount.control.is_some(),
+            cancel,
+        );
+        anyhow::ensure!(!cancel.is_cancelled(), crate::connector::cancelled());
+        let taken = match found {
+            Found::Taken(rsync) => Some(rsync),
+            Found::Refused => {
+                tracing::info!(point = %mount.point.display(), ?use_, "no rsync here serves the server so: it goes another way");
+                None
+            }
+            Found::Unknown => return Ok(None),
+        };
+        self.taken.lock().insert(key, taken.clone());
+        Ok(taken)
+    }
+
+    /// No rsync serves `mount` for `use_` after all: the server's went.
+    fn refused(&self, mount: &Mount, use_: Use) {
+        self.taken.lock().insert((mount.point.clone(), use_), None);
     }
 
     /// The ssh rsync runs, as one argument rsync splits with its own grammar,
@@ -287,12 +327,227 @@ fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', "''"))
 }
 
-/// The local rsync, found once.
-fn program() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
-    FOUND
-        .get_or_init(|| skwir_core::os_path::find_program("rsync"))
-        .as_ref()
+/// The rsyncs of this machine, found once, in the order a start finds
+/// them (`os_path::find_programs`): each tried in turn where one does not
+/// serve (`first_taken`).
+fn programs() -> &'static [PathBuf] {
+    static FOUND: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    FOUND.get_or_init(|| skwir_core::os_path::find_programs("rsync"))
+}
+
+/// What rsync is asked to do with a mount's server, each asked of it once
+/// (`Rsync::taken`): a server may take one and not another (an rsync
+/// before 3.1 has no `--delete-missing-args`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Use {
+    /// Copy to the server.
+    Up,
+    /// Copy from it.
+    Down,
+    /// Remove there.
+    Removal,
+}
+
+/// Which rsync of this machine's serves a mount so (`first_taken`).
+#[derive(Debug, PartialEq, Eq)]
+enum Found {
+    Taken(PathBuf),
+    /// None of them does.
+    Refused,
+    /// One could not be asked: not answering in time, or the connection
+    /// a mount of Skwir's shares gone.
+    Unknown,
+}
+
+/// How long a dry run may take: a login, and nothing copied.
+const CHECK_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Of the rsyncs `installed`, the first that does what Skwir asks of it:
+/// its dry run of `command` (with nothing to copy or remove, it changes
+/// nothing and costs a login) succeeds, and for a copy (`empty`, a folder
+/// of this machine's with nothing in it) what it says as it goes is read
+/// (`progress_read`). One that refuses an option Skwir gives it, here or
+/// on the server (a Mac's openrsync; Samba's 2.6.9; before 3.1, no
+/// `--delete-missing-args`), or says its bytes otherwise, is never taken,
+/// whatever it calls itself: its copies go another way. On a connection
+/// a mount of Skwir's shares (`shared`), ssh's failure says it is gone,
+/// not that the server refuses.
+fn first_taken(
+    installed: &[PathBuf],
+    command: &dyn Fn(&Path, bool) -> std::process::Command,
+    empty: Option<&Path>,
+    shared: bool,
+    cancel: &CancelToken,
+) -> Found {
+    let said = |command: &mut std::process::Command| {
+        skwir_platform::process::run_to_exit(command, Some(&[][..]), cancel, CHECK_PATIENCE).ok()
+    };
+    let mut unknown = false;
+    for rsync in installed {
+        if cancel.is_cancelled() {
+            return Found::Unknown;
+        }
+        // It says how far it came on this machine, whichever way it
+        // copies; down from a server, a dry run of nothing says nothing.
+        if let Some(empty) = empty {
+            match said(&mut progress_command(rsync, empty)) {
+                Some(finished) if finished.status.success() && progress_read(&finished.stdout) => {}
+                Some(finished) => {
+                    tracing::info!(rsync = %rsync.display(), said = %finished.stderr.trim(), "rsync's progress is not read");
+                    continue;
+                }
+                None => {
+                    unknown = true;
+                    continue;
+                }
+            }
+        }
+        let Some(finished) = said(&mut command(rsync, true)) else {
+            unknown = true;
+            continue;
+        };
+        if finished.status.success() {
+            return Found::Taken(rsync.clone());
+        }
+        if shared && finished.status.code() == Some(255) {
+            unknown = true;
+            continue;
+        }
+        tracing::info!(rsync = %rsync.display(), said = %finished.stderr.trim(), "rsync does not serve the server so");
+    }
+    if unknown {
+        Found::Unknown
+    } else {
+        Found::Refused
+    }
+}
+
+/// rsync's dry run of the empty folder `empty` on this machine, saying
+/// what it would copy as a copy says it (`SAYS`).
+fn progress_command(rsync: &Path, empty: &Path) -> std::process::Command {
+    let mut from = empty.as_os_str().to_owned();
+    from.push("/");
+    let mut command = skwir_platform::process::command(rsync);
+    command
+        .env("LC_ALL", "C")
+        .args(["--dry-run", "--recursive", "--files-from=-", "--from0"])
+        .args(SAYS)
+        .arg(&from)
+        .arg(&from);
+    command
+}
+
+/// Whether the last line of rsync's progress in `said` is read
+/// (`copied_of`): of the lines whose second word is a percent, the last.
+/// None said is none read.
+fn progress_read(said: &[u8]) -> bool {
+    said.split(|&b| b == b'\r' || b == b'\n')
+        .rfind(|line| {
+            line.split(u8::is_ascii_whitespace)
+                .filter(|word| !word.is_empty())
+                .nth(1)
+                .is_some_and(|word| word.ends_with(b"%"))
+        })
+        .is_some_and(|line| copied_of(line).is_some())
+}
+
+/// rsync's copy of a batch, to or from a mount's server: its command made
+/// alike for its dry run (`first_taken`) and its run.
+struct Copying {
+    /// The ssh it runs (`Rsync::ssh`).
+    ssh: String,
+    /// To the server.
+    upward: bool,
+    /// The folder of this machine's, with its `/`.
+    local: OsString,
+    /// The server's folder (`Mount::spec`).
+    remote: String,
+    /// Where a file it was writing when cut short is kept, on the
+    /// receiving side.
+    partial: Option<String>,
+    /// Where a file placed beside what is there is written until whole,
+    /// on the receiving side.
+    temp: Option<String>,
+}
+
+impl Copying {
+    fn command(&self, rsync: &Path, dry: bool) -> std::process::Command {
+        let mut command = skwir_platform::process::command(rsync);
+        command.env("LC_ALL", "C");
+        if dry {
+            command.arg("--dry-run");
+        }
+        command
+            .args([
+                "--recursive",
+                "--links",
+                "--perms",
+                "--times",
+                "--protect-args",
+                "--files-from=-",
+                "--from0",
+            ])
+            .args(SAYS)
+            .arg("-e")
+            .arg(&self.ssh);
+        if let Some(partial) = &self.partial {
+            command.arg(format!("--partial-dir={partial}"));
+        }
+        // Each thing it made said on a line of its own once whole: those
+        // placed, the entries made.
+        command.arg(format!("--out-format={PLACED}%b:%n"));
+        // Beside what is there: nothing replaced, a file written in the
+        // staging folder until whole (on the destination's side).
+        if let Some(temp) = &self.temp {
+            command
+                .arg("--ignore-existing")
+                .arg(format!("--temp-dir={temp}"));
+        }
+        if self.upward {
+            command.arg(&self.local).arg(&self.remote);
+        } else {
+            command.arg(&self.remote).arg(&self.local);
+        }
+        command
+    }
+}
+
+/// rsync's removal of names of a mount's server's folder: from an empty
+/// folder of this machine's, each name a deletion asked, nothing ever
+/// written. Made alike for its dry run and its run.
+struct Removing {
+    /// The ssh it runs (`Rsync::ssh`).
+    ssh: String,
+    /// The empty folder, with its `/`.
+    from: OsString,
+    /// The server's folder (`Mount::spec`).
+    remote: String,
+}
+
+impl Removing {
+    fn command(&self, rsync: &Path, dry: bool) -> std::process::Command {
+        let mut command = skwir_platform::process::command(rsync);
+        command.env("LC_ALL", "C");
+        if dry {
+            command.arg("--dry-run");
+        }
+        command
+            .args([
+                "--recursive",
+                "--existing",
+                "--ignore-existing",
+                "--delete-missing-args",
+                "--force",
+                "--protect-args",
+                "--files-from=-",
+                "--from0",
+                "-e",
+            ])
+            .arg(&self.ssh)
+            .arg(&self.from)
+            .arg(&self.remote);
+        command
+    }
 }
 
 /// The bytes rsync says it has copied, from a line of
@@ -339,25 +594,31 @@ impl Transfer for Rsync {
         shown
     }
 
-    /// A mount whose server is not known to run no rsync.
+    /// A mount whose server was not found to take no removal.
     fn removes(&self, folder: &Path) -> bool {
-        program().is_some()
-            && self
-                .mount_of(folder)
-                .is_some_and(|mount| self.runs.lock().get(&mount.point) != Some(&false))
+        Mount::of(folder).is_some_and(|mount| self.may_serve(&mount, Use::Removal))
     }
 
     fn remove(&self, folder: &Path, names: &[OsString], control: &Control) -> anyhow::Result<()> {
-        let Some((rsync, mount)) = program().zip(self.mount_of(folder)) else {
+        let Some(mount) = Mount::of(folder).filter(|mount| self.may_serve(mount, Use::Removal))
+        else {
             return Err(NotServed.into());
         };
-        if !self.server_runs(&mount, control.cancel()) {
-            anyhow::ensure!(!control.is_cancelled(), crate::connector::cancelled());
-            return Err(NotServed.into());
-        }
         let at = mount
             .on_server(folder)
             .ok_or_else(|| anyhow::anyhow!(unnamed(folder)))?;
+        let empty = Empty::new()?;
+        let mut from = empty.0.as_os_str().to_owned();
+        from.push("/");
+        let removing = Removing {
+            ssh: self.ssh(&mount),
+            from,
+            remote: mount.spec(&at),
+        };
+        let asked = |rsync: &Path, dry: bool| removing.command(rsync, dry);
+        let Some(rsync) = self.taken(&mount, Use::Removal, &asked, control.cancel())? else {
+            return Err(NotServed.into());
+        };
         crate::ssh_mount::remove_beside(folder, names, |beside| {
             // Each file's name, and the folder of Skwir's whole.
             let mut list = Vec::new();
@@ -366,28 +627,8 @@ impl Transfer for Rsync {
                 list.extend_from_slice(path.file_name().unwrap_or_default().as_encoded_bytes());
                 list.push(0);
             }
-            let empty = Empty::new()?;
-            let mut from = empty.0.as_os_str().to_owned();
-            from.push("/");
-            let mut command = skwir_platform::process::command(rsync);
-            command
-                .env("LC_ALL", "C")
-                .args([
-                    "--recursive",
-                    "--existing",
-                    "--ignore-existing",
-                    "--delete-missing-args",
-                    "--force",
-                    "--protect-args",
-                    "--files-from=-",
-                    "--from0",
-                    "-e",
-                ])
-                .arg(self.ssh(&mount))
-                .arg(&from)
-                .arg(mount.spec(&at));
             let finished = skwir_platform::process::run_watching(
-                &mut command,
+                &mut removing.command(&rsync, false),
                 Some(&list),
                 control.cancel(),
                 &|| control.is_paused(),
@@ -401,12 +642,15 @@ impl Transfer for Rsync {
     }
 
     fn serves(&self, from: &Path, into: &Path) -> bool {
-        program().is_some()
-            && match (self.mount_of(from), self.mount_of(into)) {
-                (Some(_), None) => skwir_core::fs::reach::of(into).is_none(),
-                (None, Some(_)) => skwir_core::fs::reach::of(from).is_none(),
-                _ => false,
+        match (Mount::of(from), Mount::of(into)) {
+            (Some(mount), None) => {
+                skwir_core::fs::reach::of(into).is_none() && self.may_serve(&mount, Use::Down)
             }
+            (None, Some(mount)) => {
+                skwir_core::fs::reach::of(from).is_none() && self.may_serve(&mount, Use::Up)
+            }
+            _ => false,
+        }
     }
 
     fn copy(
@@ -420,44 +664,20 @@ impl Transfer for Rsync {
     ) -> anyhow::Result<()> {
         let (copied, placed, made, temp) = (told.copied, told.placed, told.made, aside.temp);
         let mut writing = Writing::new(names);
-        let rsync =
-            program().ok_or_else(|| anyhow::anyhow!(crate::connector::not_installed("rsync")))?;
-        let (remote_side, local_side, upward) = match (self.mount_of(from), self.mount_of(into)) {
+        let (mount, local_side, upward) = match (Mount::of(from), Mount::of(into)) {
             (None, Some(mount)) => (mount, from, true),
             (Some(mount), None) => (mount, into, false),
             _ => anyhow::bail!(words!(
                 remote_rsync_between = "rsync copies between this machine and a server"
             )),
         };
-        let mount = remote_side;
-        if !self.server_runs(&mount, control.cancel()) {
-            anyhow::ensure!(!control.is_cancelled(), crate::connector::cancelled());
-            tracing::info!(point = %mount.point.display(), "the server runs no rsync: copies go another way");
-            self.without.lock().insert(mount.point);
-            return Err(NotServed.into());
-        }
+        let use_ = if upward { Use::Up } else { Use::Down };
         let remote_path = if upward { into } else { from };
         let at = mount
             .on_server(remote_path)
             .ok_or_else(|| anyhow::anyhow!(unnamed(remote_path)))?;
         let mut local = local_side.as_os_str().to_owned();
         local.push("/");
-        let remote = mount.spec(&at);
-        let mut command = skwir_platform::process::command(rsync);
-        command
-            .env("LC_ALL", "C")
-            .args([
-                "--recursive",
-                "--links",
-                "--perms",
-                "--times",
-                "--protect-args",
-                "--files-from=-",
-                "--from0",
-            ])
-            .args(SAYS)
-            .arg("-e")
-            .arg(self.ssh(&mount));
         // A folder of the staging folder, as the receiving side names it.
         let receiving = |path: &Path| -> anyhow::Result<String> {
             let said = if upward {
@@ -472,25 +692,20 @@ impl Transfer for Rsync {
         // checksums say what is the same, the file made checked whole.
         // Absolute only: rsync takes a relative one as a folder in each
         // file's own (a server's path below its login's home is one).
-        let partial = receiving(aside.partial)?;
-        if partial.starts_with('/') {
-            command.arg(format!("--partial-dir={partial}"));
-        }
-        // Each thing it made said on a line of its own once whole: those
-        // placed, the entries made.
-        command.arg(format!("--out-format={PLACED}%b:%n"));
-        // Beside what is there: nothing replaced, a file written in the
-        // staging folder until whole (on the destination's side).
-        if let Some(temp) = temp {
-            command
-                .arg("--ignore-existing")
-                .arg(format!("--temp-dir={}", receiving(temp)?));
-        }
-        if upward {
-            command.arg(&local).arg(&remote);
-        } else {
-            command.arg(&remote).arg(&local);
-        }
+        let partial = Some(receiving(aside.partial)?).filter(|partial| partial.starts_with('/'));
+        let copying = Copying {
+            ssh: self.ssh(&mount),
+            upward,
+            local,
+            remote: mount.spec(&at),
+            partial,
+            temp: temp.map(receiving).transpose()?,
+        };
+        let asked = |rsync: &Path, dry: bool| copying.command(rsync, dry);
+        let Some(rsync) = self.taken(&mount, use_, &asked, control.cancel())? else {
+            return Err(NotServed.into());
+        };
+        let mut command = copying.command(&rsync, false);
         let mut list = Vec::new();
         for name in names {
             list.extend_from_slice(name.as_encoded_bytes());
@@ -554,7 +769,7 @@ impl Transfer for Rsync {
         let unreached = mount.control.is_none() && finished.status.code() == Some(255);
         if missing || unreached {
             tracing::info!(point = %mount.point.display(), "rsync does not reach the server: copies go through the mount");
-            self.without.lock().insert(mount.point);
+            self.refused(&mount, use_);
         }
         anyhow::bail!(failed(&finished))
     }
@@ -710,90 +925,388 @@ mod tests {
         assert_eq!(copied_of(b"      1048576  45%"), Some(1_048_576));
     }
 
-    /// What the rsync installed says as it copies, asked what `copy` asks
-    /// (`SAYS`, its lines of what it made), is read: its bytes in all as
-    /// it goes, each file once whole with its bytes. rsync 3.5.2 gave its
-    /// count a unit, which went unread: no bar moved, and a batch cut short
-    /// kept nothing to go on from. Its remote side is run here, as ssh
-    /// would run it: no server is contacted.
+    /// A program of the shell at `path`.
+    #[cfg(unix)]
+    fn script(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// Folders to copy between and remove in as rsync would with a
+    /// server's, the server's side run here: what stands in for ssh runs,
+    /// in its stead, the rsync `SKWIR_TEST_SERVER_RSYNC` names. No server
+    /// is contacted.
+    #[cfg(unix)]
+    struct Bench {
+        tmp: tempfile::TempDir,
+        mount: Mount,
+    }
+
+    #[cfg(unix)]
+    impl Bench {
+        fn new() -> Bench {
+            let tmp = tempfile::tempdir().unwrap();
+            for folder in ["bin", "from", "into", "empty"] {
+                std::fs::create_dir(tmp.path().join(folder)).unwrap();
+            }
+            script(
+                &tmp.path().join("bin").join("ssh"),
+                "while [ $# -gt 0 ]; do\n  case \"$1\" in -o|-p|-F) shift 2 ;; -*) shift ;; *) break ;; esac\ndone\n# The server, then the program it runs there.\nshift 2\nexec \"$SKWIR_TEST_SERVER_RSYNC\" \"$@\"\n",
+            );
+            let mount = Mount {
+                point: tmp.path().join("mount"),
+                login: "example.test".to_owned(),
+                port: None,
+                root: "/".to_owned(),
+                control: None,
+                links_shown: true,
+            };
+            Bench { tmp, mount }
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.tmp.path().join(name)
+        }
+
+        /// The server's folder `name`, as rsync is given it.
+        fn remote(&self, name: &str) -> String {
+            self.mount.spec(self.path(name).to_str().unwrap())
+        }
+
+        /// This machine's folder `name`, as rsync is given it.
+        fn local(&self, name: &str) -> OsString {
+            let mut local = self.path(name).into_os_string();
+            local.push("/");
+            local
+        }
+
+        /// A copy of `from` into `into`, up to the server or down from it.
+        fn copying(&self, upward: bool) -> Copying {
+            let (local, remote) = if upward {
+                ("from", "into")
+            } else {
+                ("into", "from")
+            };
+            Copying {
+                ssh: Rsync::default().ssh(&self.mount),
+                upward,
+                local: self.local(local),
+                remote: self.remote(remote),
+                partial: None,
+                temp: None,
+            }
+        }
+
+        fn removing(&self) -> Removing {
+            Removing {
+                ssh: Rsync::default().ssh(&self.mount),
+                from: self.local("empty"),
+                remote: self.remote("into"),
+            }
+        }
+
+        /// `command` run with the server's side by `server`.
+        fn served(
+            &self,
+            mut command: std::process::Command,
+            server: &Path,
+        ) -> std::process::Command {
+            let mut paths = vec![self.path("bin")];
+            paths.extend(std::env::split_paths(
+                &std::env::var_os("PATH").unwrap_or_default(),
+            ));
+            command
+                .env("PATH", std::env::join_paths(paths).unwrap())
+                .env("SKWIR_TEST_SERVER_RSYNC", server);
+            command
+        }
+
+        /// What `copy` or `remove` would take of `installed` for `use_`,
+        /// the server's rsync `server`.
+        fn found(&self, installed: &[PathBuf], server: &Path, use_: Use) -> Found {
+            let (copying, removing) = (self.copying(use_ == Use::Up), self.removing());
+            let command = |rsync: &Path, dry: bool| {
+                self.served(
+                    match use_ {
+                        Use::Removal => removing.command(rsync, dry),
+                        Use::Up | Use::Down => copying.command(rsync, dry),
+                    },
+                    server,
+                )
+            };
+            let empty = self.path("empty");
+            let progress = (use_ != Use::Removal).then_some(empty.as_path());
+            first_taken(installed, &command, progress, false, &CancelToken::new())
+        }
+    }
+
+    /// Every use.
+    #[cfg(unix)]
+    const USES: [Use; 3] = [Use::Up, Use::Down, Use::Removal];
+
+    /// The first rsync installed taken for every use, the server running
+    /// it too: what the stand-ins below are set beside.
+    #[cfg(unix)]
+    fn serving() -> Option<PathBuf> {
+        let bench = Bench::new();
+        programs()
+            .iter()
+            .find(|rsync| {
+                USES.iter().all(|&use_| {
+                    bench.found(std::slice::from_ref(rsync), rsync, use_)
+                        == Found::Taken((*rsync).clone())
+                })
+            })
+            .cloned()
+    }
+
+    /// What each rsync installed says as it copies, asked what `copy`
+    /// asks (`SAYS`, its lines of what it made), is read where it is taken:
+    /// its bytes in all as it goes, each file once whole with its bytes.
+    /// rsync 3.5.2 gave its count a unit, which went unread: no bar moved,
+    /// and a batch cut short kept nothing to go on from. One not taken does
+    /// not copy as asked: a Mac's own, openrsync, refuses `--protect-args`.
+    /// Its remote side is run here, as ssh would run it: no server is
+    /// contacted.
     #[cfg(unix)]
     #[test]
     fn what_the_installed_rsync_says_is_read() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let Some(rsync) = program() else {
+        if programs().is_empty() {
             eprintln!("rsync is not installed: what it says was not read");
             return;
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let ssh = tmp.path().join("ssh");
-        std::fs::write(&ssh, "#!/bin/sh\nshift\nexec \"$@\"\n").unwrap();
-        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let (from, into) = (tmp.path().join("from"), tmp.path().join("into"));
-        std::fs::create_dir_all(from.join("it's a folder")).unwrap();
-        std::fs::create_dir(&into).unwrap();
-        let files = [("a first.bin", 3 << 20), ("it's a folder/b é.bin", 70_001)];
-        for (name, len) in files {
-            let bytes: Vec<u8> = (0..len).map(|at: u32| (at % 251) as u8).collect();
-            std::fs::write(from.join(name), bytes).unwrap();
         }
-        let mut source = from.into_os_string();
-        source.push("/");
-        let mut target = OsString::from("example.test:");
-        target.push(into.as_os_str());
-        target.push("/");
-        let mut command = std::process::Command::new(rsync);
-        command
-            .env("LC_ALL", "C")
-            .args([
-                "--recursive",
-                "--times",
-                "--protect-args",
-                "--files-from=-",
-                "--from0",
-            ])
-            .args(SAYS)
-            .arg(format!("--out-format={PLACED}%b:%n"))
-            .arg("-e")
-            .arg(&ssh)
-            .arg("--rsync-path")
-            .arg(rsync)
-            .arg(source)
-            .arg(target);
-        let finished = skwir_platform::process::run_to_exit(
-            &mut command,
-            Some(&b"a first.bin\0it's a folder\0"[..]),
-            &skwir_core::CancelToken::new(),
-            std::time::Duration::from_secs(60),
-        )
-        .unwrap();
-        assert!(finished.status.success(), "{}", finished.stderr);
-        let (mut counts, mut placed) = (Vec::new(), HashMap::new());
-        for line in finished.stdout.split(|&b| b == b'\r' || b == b'\n') {
-            if let Some((bytes, path)) = placed_of(line) {
-                assert_eq!(made_of(line), Some(path));
-                placed.insert(String::from_utf8_lossy(path).into_owned(), bytes);
-            } else if let Some(n) = copied_of(line) {
-                counts.push(n);
+        for rsync in programs() {
+            let bench = Bench::new();
+            let from = bench.path("from");
+            std::fs::create_dir(from.join("it's a folder")).unwrap();
+            let files = [("a first.bin", 3 << 20), ("it's a folder/b é.bin", 70_001)];
+            for (name, len) in files {
+                let bytes: Vec<u8> = (0..len).map(|at: u32| (at % 251) as u8).collect();
+                std::fs::write(from.join(name), bytes).unwrap();
             }
+            let taken = bench.found(std::slice::from_ref(rsync), rsync, Use::Up);
+            let finished = skwir_platform::process::run_to_exit(
+                &mut bench.served(bench.copying(true).command(rsync, false), rsync),
+                Some(&b"a first.bin\0it's a folder\0"[..]),
+                &CancelToken::new(),
+                std::time::Duration::from_secs(60),
+            )
+            .unwrap();
+            if taken != Found::Taken(rsync.clone()) {
+                assert!(
+                    !(finished.status.success() && progress_read(&finished.stdout)),
+                    "{} copies as asked, yet is not taken: {taken:?}",
+                    rsync.display()
+                );
+                eprintln!("{} is not taken: {}", rsync.display(), finished.stderr);
+                continue;
+            }
+            assert!(finished.status.success(), "{}", finished.stderr);
+            let (mut counts, mut placed) = (Vec::new(), HashMap::new());
+            for line in finished.stdout.split(|&b| b == b'\r' || b == b'\n') {
+                if let Some((bytes, path)) = placed_of(line) {
+                    assert_eq!(made_of(line), Some(path));
+                    placed.insert(String::from_utf8_lossy(path).into_owned(), bytes);
+                } else if let Some(n) = copied_of(line) {
+                    counts.push(n);
+                }
+            }
+            let total: u64 = files.iter().map(|&(_, len)| u64::from(len)).sum();
+            assert_eq!(
+                counts.last(),
+                Some(&total),
+                "its bytes in all, read from: {}",
+                String::from_utf8_lossy(&finished.stdout)
+            );
+            assert!(counts.is_sorted(), "{counts:?}");
+            // Each file once whole, with what it sent of it: its bytes and
+            // more (the stream's own); the folder as it began it.
+            for (name, len) in files {
+                assert!(
+                    placed.get(name).is_some_and(|&b| b >= u64::from(len)),
+                    "{name}: {placed:?}"
+                );
+            }
+            assert_eq!(placed.get("it's a folder/"), Some(&0), "{placed:?}");
         }
-        let total: u64 = files.iter().map(|&(_, len)| u64::from(len)).sum();
-        assert_eq!(
-            counts.last(),
-            Some(&total),
-            "its bytes in all, read from: {}",
-            String::from_utf8_lossy(&finished.stdout)
+    }
+
+    /// An rsync that refuses an option Skwir gives it (a Mac's openrsync,
+    /// `--protect-args`) is never taken, whatever it says of itself: the
+    /// next installed is, Homebrew's after the system's.
+    #[cfg(unix)]
+    #[test]
+    fn an_rsync_that_refuses_skwirs_options_is_passed_over() {
+        let bench = Bench::new();
+        let openrsync = bench.path("openrsync");
+        script(
+            &openrsync,
+            "case \"$1\" in --version) echo 'openrsync: protocol version 29'; echo 'rsync version 2.6.9 compatible'; exit 0 ;; esac\nfor arg; do\n  case \"$arg\" in --protect-args) echo \"rsync: unrecognized option \\`$arg'\" >&2; exit 1 ;; esac\ndone\nprintf '\\r              0 100%%    0.00kB/s    0:00:00 (xfr#0, to-chk=0/0)\\n'\n",
         );
-        assert!(counts.is_sorted(), "{counts:?}");
-        // Each file once whole, with what it sent of it: its bytes and
-        // more (the stream's own); the folder as it began it.
-        for (name, len) in files {
-            assert!(
-                placed.get(name).is_some_and(|&b| b >= u64::from(len)),
-                "{name}: {placed:?}"
+        for use_ in USES {
+            assert_eq!(
+                bench.found(std::slice::from_ref(&openrsync), &openrsync, use_),
+                Found::Refused,
+                "{use_:?}"
             );
         }
-        assert_eq!(placed.get("it's a folder/"), Some(&0), "{placed:?}");
+        let Some(rsync) = serving() else {
+            eprintln!("no rsync installed serves Skwir: the next one was not tried");
+            return;
+        };
+        for use_ in USES {
+            assert_eq!(
+                bench.found(&[openrsync.clone(), rsync.clone()], &rsync, use_),
+                Found::Taken(rsync.clone()),
+                "{use_:?}"
+            );
+        }
+    }
+
+    /// A server whose rsync refuses Skwir's options leaves its mount's
+    /// copies and removals to another way.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_refuses_skwirs_options_is_not_served() {
+        let Some(rsync) = serving() else {
+            eprintln!("no rsync installed serves Skwir: no server was stood in for");
+            return;
+        };
+        let bench = Bench::new();
+        let server = bench.path("openrsync");
+        script(
+            &server,
+            "echo \"rsync: unrecognized option \\`--protect-args'\" >&2\nexit 1\n",
+        );
+        for use_ in USES {
+            assert_eq!(
+                bench.found(std::slice::from_ref(&rsync), &server, use_),
+                Found::Refused,
+                "{use_:?}"
+            );
+        }
+    }
+
+    /// Each use is asked apart: an rsync without `--delete-missing-args`
+    /// (before 3.1) copies, and removes nothing.
+    #[cfg(unix)]
+    #[test]
+    fn an_rsync_without_a_removals_option_copies_and_removes_not() {
+        let Some(rsync) = serving() else {
+            eprintln!("no rsync installed serves Skwir: none was stood in for");
+            return;
+        };
+        let bench = Bench::new();
+        let older = bench.path("rsync-3.0");
+        script(
+            &older,
+            &format!(
+                "for arg; do\n  case \"$arg\" in --delete-missing-args) echo \"rsync: $arg: unknown option\" >&2; exit 1 ;; esac\ndone\nexec '{}' \"$@\"\n",
+                rsync.display()
+            ),
+        );
+        let installed = std::slice::from_ref(&older);
+        assert_eq!(
+            bench.found(installed, &rsync, Use::Up),
+            Found::Taken(older.clone())
+        );
+        assert_eq!(
+            bench.found(installed, &rsync, Use::Down),
+            Found::Taken(older.clone())
+        );
+        assert_eq!(bench.found(installed, &rsync, Use::Removal), Found::Refused);
+    }
+
+    /// An rsync whose bytes are said otherwise than `copied_of` reads them
+    /// (a unit of its own choosing) is not taken to copy: no bar would
+    /// move, and a batch cut short would keep nothing to go on from.
+    #[cfg(unix)]
+    #[test]
+    fn an_rsync_whose_bytes_are_not_read_does_not_copy() {
+        let bench = Bench::new();
+        let human = bench.path("human");
+        script(
+            &human,
+            "printf '\\r          0.00kB 100%%    0.00kB/s    0:00:00 (xfr#0, to-chk=0/0)\\n'\n",
+        );
+        for use_ in [Use::Up, Use::Down] {
+            assert_eq!(
+                bench.found(std::slice::from_ref(&human), &human, use_),
+                Found::Refused,
+                "{use_:?}"
+            );
+        }
+        if let Some(rsync) = serving() {
+            assert_eq!(
+                bench.found(&[human, rsync.clone()], &rsync, Use::Up),
+                Found::Taken(rsync)
+            );
+        }
+    }
+
+    /// What a mount's server was found to take is kept for the mount and
+    /// the use, asked once; a check that could not ask (the connection of
+    /// Skwir's mount gone: ssh's 255) keeps nothing, and is asked again.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_server_takes_is_asked_once_and_a_check_cut_short_again() {
+        let bench = Bench::new();
+        let runs = bench.path("runs");
+        let (gone, refusing, taking) = (
+            bench.path("gone"),
+            bench.path("refusing"),
+            bench.path("taking"),
+        );
+        let counted = |code: u8| format!("echo run >> '{}'\nexit {code}\n", runs.display());
+        script(&gone, &counted(255));
+        script(&refusing, &counted(1));
+        script(&taking, &counted(0));
+        let asked = || {
+            std::fs::read_to_string(&runs)
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+        let ours = Mount {
+            control: Some(bench.path("socket")),
+            ..Bench::new().mount
+        };
+        let rsync = Rsync::default();
+        let command = |program: &Path, _: bool| skwir_platform::process::command(program);
+        let cancel = CancelToken::new();
+        let key = (ours.point.clone(), Use::Removal);
+        let taken = |installed: &PathBuf| {
+            rsync
+                .taken_among(
+                    std::slice::from_ref(installed),
+                    &ours,
+                    Use::Removal,
+                    &command,
+                    &cancel,
+                )
+                .unwrap()
+        };
+        assert_eq!(taken(&gone), None);
+        assert!(!rsync.taken.lock().contains_key(&key), "asked again");
+        assert_eq!(taken(&refusing), None);
+        assert_eq!(rsync.taken.lock().get(&key), Some(&None));
+        assert_eq!(asked(), 2);
+        assert_eq!(taken(&taking), None, "kept: not asked again");
+        assert_eq!(asked(), 2);
+        let up = (ours.point.clone(), Use::Up);
+        assert!(!rsync.taken.lock().contains_key(&up), "each use its own");
+        rsync.taken.lock().clear();
+        assert_eq!(taken(&taking), Some(taking.clone()));
+        assert_eq!(taken(&taking), Some(taking.clone()));
+        assert_eq!(asked(), 3, "asked once");
+        // Not Skwir's mount: the user's ssh not reaching the server is
+        // the server's answer, kept.
+        let shared = false;
+        assert_eq!(
+            first_taken(std::slice::from_ref(&gone), &command, None, shared, &cancel),
+            Found::Refused
+        );
     }
 
     #[test]
@@ -821,7 +1334,7 @@ mod tests {
     fn rsync_passes_ssh_arguments_with_quotes_and_whitespace_unchanged() {
         use std::os::unix::fs::PermissionsExt;
 
-        let Some(rsync) = program() else {
+        let Some(rsync) = programs().first() else {
             eprintln!("rsync is not installed: its argument parser was not exercised");
             return;
         };

@@ -278,7 +278,13 @@ Left:
   mounted by NetFS under `/Volumes`; their addresses' parsing tried under
   Wine, the calls compiled only. sshfs needs a FUSE: on macOS macFUSE or
   FUSE-T (looked for; mount points in the user's own temporary folder,
-  macOS having no runtime folder); rclone mounts with one where there,
+  macOS having no runtime folder). A Mac's mount table names no FUSE
+  mount by its program: Skwir's own sshfs mounts are known by its record
+  of them, the user's by an sshfs `ps` lists with the mount's source and
+  point (`ssh_mount::started_by_user`), so rsync and sftp reach them (ADR-078,
+  17), Homebrew's rsync tried after the system's openrsync, which refuses
+  Skwir's options (`os_path::find_programs`); compiled only, as GitHub's
+  runner has no macFUSE. rclone mounts with one where there,
   else through `rclone nfsmount` (its NFS server, the system's mount),
   compiled only. On Windows rclone mounts through WinFsp (ADR-086) in a
   folder of Skwir's local application data (`%LOCALAPPDATA%\skwir\remote`,

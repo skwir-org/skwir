@@ -17,7 +17,8 @@ use crate::connector::{Ask, Connected, Connector, Recognised};
 use crate::mounter;
 use crate::rsync::Rsync;
 
-/// Its type in the mount table.
+/// Its type in the mount table where FUSE names a mount by its program
+/// (Linux); a Mac's names none (`ssh_mount::started_by_user`).
 pub const FSTYPE: &str = "fuse.sshfs";
 
 /// How long connecting may take, a password typed included.
@@ -161,11 +162,12 @@ impl Connector for Sshfs {
     }
 
     fn recognises(&self, remote: &Remote) -> Option<Recognised> {
-        if remote.fstype != FSTYPE {
-            return None;
-        }
+        // Skwir's by its own record, whatever type the system gives it.
         if let Some(ours) = mounter::ours(self.id(), &remote.point) {
             return Some(ours);
+        }
+        if !crate::ssh_mount::started_by_user(remote) {
+            return None;
         }
         // Mounted by the user: named as its folder is, its address read
         // from what sshfs was given (`me@host:/srv`; the port is not said).
@@ -231,6 +233,8 @@ pub(crate) fn arguments(
 /// The address of what sshfs was given, as mountinfo says it:
 /// `me@host:/srv`, `host:` (a home).
 pub fn of_source(source: &str) -> Option<Address> {
+    // An older sshfs named its mount so (macFUSE's documentation shows it).
+    let source = source.strip_prefix("sshfs#").unwrap_or(source);
     let (who, path) = source.rsplit_once(':')?;
     if who.is_empty() || who.starts_with('/') {
         return None;
@@ -326,6 +330,10 @@ mod tests {
         assert_eq!(
             of_source("example.com:").unwrap().to_string(),
             "sftp://example.com/"
+        );
+        assert_eq!(
+            of_source("sshfs#me@example.com:/srv").unwrap().to_string(),
+            "sftp://me@example.com/srv"
         );
         assert!(of_source("/dev/sda1").is_none());
     }

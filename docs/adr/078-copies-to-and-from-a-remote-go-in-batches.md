@@ -223,6 +223,35 @@ mounted the folder.
     1210; removed 204, 202; 32 MiB down 264, 137, up 134, 132. So `gio`
     serves AFC as AFP: all but copies down, and a file alone down.
 
+17. **rsync taken once it does what is asked** (2026-12-07, the user's
+    choices for 0.9.3). rsync was taken wherever `rsync --version` on the
+    server said "rsync" and "protocol": a Mac's own, openrsync (macOS
+    15), Samba's 2.6.9 and a 3.0 say so, and refuse `--protect-args` or
+    `--delete-missing-args`, so each batch failed and its copies went one
+    by one through the mount; and rsync 3.5.2 said its bytes with a unit
+    no one read (fixed before, e196b423). Now, of each mount, each use is
+    asked once: up, down and a removal, a dry run of the very command
+    rsync will run there, with nothing to copy or remove (it changes
+    nothing; a login's cost). A copy also needs what rsync says as it
+    goes read, its bar and what a batch cut short keeps: it says that on
+    this machine whichever way it copies, and a dry run down with nothing
+    to copy says nothing, so it is asked of a dry run of an empty folder
+    here. No rsync is taken or refused by what it calls itself. Of the
+    rsyncs installed, `PATH`'s first, then where package managers put
+    them (`os_path::find_programs`), the first that passes is taken: a
+    Mac application started from the Dock finds Homebrew's after the
+    system's. Where none passes, the mount and use are remembered and go
+    as without rsync (8); a check that could not ask (not answering in
+    time, the connection Skwir's mount shares gone) is asked again by the
+    next batch. And a Mac's sshfs mounts are reached at all: one Skwir
+    made is known by its own record of what it mounted (`mounter::ours`),
+    whatever type the system gives it (macFUSE calls every mount
+    `macfuse`; FUSE-T's are NFS), and one the user made by an sshfs whose
+    command line (`ps`) holds what the mount table says was mounted and
+    the mount's point; a mount not told so goes through itself, never
+    taken for another program's. The Mac's part is compiled only: no Mac
+    here, and GitHub's macOS runner has no macFUSE.
+
 ## Consequences
 
 - Measured after, the same way (20 ms; load 8 to 61): a 256 MiB file

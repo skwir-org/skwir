@@ -75,12 +75,12 @@ pub(crate) struct Mount {
 
 impl Mount {
     /// The sshfs mount that holds `path`; `None` for any other path, or
-    /// one of Skwir's whose connection is gone.
+    /// one of Skwir's whose connection is gone. Skwir's by its own record
+    /// of what it mounted (`mounter::ours`), whatever type the system
+    /// gives the mount (a Mac's macFUSE or FUSE-T); the user's as
+    /// [`started_by_user`] tells it.
     pub(crate) fn of(path: &Path) -> Option<Mount> {
         let remote = skwir_core::fs::reach::of(path)?;
-        if remote.fstype != crate::sshfs::FSTYPE {
-            return None;
-        }
         let point = remote.point.clone();
         if let Some(ours) = crate::mounter::ours("sshfs", &point) {
             let address = ours.address?;
@@ -99,8 +99,11 @@ impl Mount {
                 point,
             });
         }
+        if !started_by_user(&remote) {
+            return None;
+        }
         let (login, root) = source_of(remote.source.to_str()?)?;
-        let seen = seen(&point);
+        let seen = seen(&remote);
         Some(Mount {
             login,
             port: seen.port,
@@ -341,50 +344,66 @@ fn source_of(source: &str) -> Option<(String, String)> {
     (!login.is_empty() && !login.ends_with('@')).then(|| (login.to_owned(), root.to_owned()))
 }
 
+/// Whether `remote`, a mount Skwir did not make, is an sshfs the user
+/// started. By its type where the system names a mount by its program
+/// (Linux's `fuse.sshfs`). A Mac's names none (macFUSE calls every mount
+/// `macfuse`, FUSE-T's are NFS): there, once an sshfs is found that was
+/// given what the mount table says was mounted (sshfs names its mount by
+/// its server's argument, `me@host:/srv`) and serves its point ([`seen`]).
+/// A mount not told so is left to its own way: copies through it.
+pub(crate) fn started_by_user(remote: &skwir_core::fs::reach::Remote) -> bool {
+    remote.fstype == crate::sshfs::FSTYPE || (cfg!(target_os = "macos") && seen(remote).served)
+}
+
 /// What the command line of the sshfs of a mount the user made says.
 #[derive(Clone, Copy, Default)]
 struct Seen {
+    /// An sshfs serving the mount was found.
+    served: bool,
     port: Option<u16>,
     links_shown: bool,
 }
 
-/// What the sshfs of the mount at `point` was given, read once.
-fn seen(point: &Path) -> Seen {
-    static SEEN: Mutex<Option<HashMap<PathBuf, Seen>>> = Mutex::new(None);
-    if let Some(known) = SEEN.lock().as_ref().and_then(|seen| seen.get(point)) {
+/// What the sshfs of the mount `remote` was given, read once for its point
+/// and what the table says was mounted there.
+fn seen(remote: &skwir_core::fs::reach::Remote) -> Seen {
+    type Known = HashMap<(PathBuf, std::ffi::OsString), Seen>;
+    static SEEN: Mutex<Option<Known>> = Mutex::new(None);
+    let key = (remote.point.clone(), remote.source.clone());
+    if let Some(known) = SEEN.lock().as_ref().and_then(|seen| seen.get(&key)) {
         return *known;
     }
-    let seen = sshfs_args(point).map_or_else(Seen::default, |args| {
+    let seen = sshfs_args(&remote.point, &remote.source).map_or_else(Seen::default, |args| {
         let args: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
         Seen {
+            served: true,
             port: port_in(&args),
             links_shown: !follows_links(&args),
         }
     });
     SEEN.lock()
         .get_or_insert_with(HashMap::new)
-        .insert(point.to_path_buf(), seen);
+        .insert(key, seen);
     seen
 }
 
-/// The command line of the sshfs serving `point`: Linux's `/proc` says;
-/// elsewhere nothing does, and the user's ssh configuration alone names
-/// the port.
-fn sshfs_args(point: &Path) -> Option<Vec<Vec<u8>>> {
+/// The command line of the sshfs serving `point`, mounted from `source`
+/// as the table says: Linux's `/proc` says, each argument whole. On a Mac,
+/// `ps`, its arguments told apart by their spaces: an sshfs whose line
+/// holds `source` (sshfs's own name for its mount, without the `sshfs#`
+/// an older one put before it) and `point` as arguments. Windows runs no
+/// sshfs.
+fn sshfs_args(point: &Path, source: &std::ffi::OsStr) -> Option<Vec<Vec<u8>>> {
     #[cfg(target_os = "linux")]
     {
+        let _ = source;
         let point = point.as_os_str().as_encoded_bytes();
         for process in std::fs::read_dir("/proc").ok()?.flatten() {
             let Ok(line) = std::fs::read(process.path().join("cmdline")) else {
                 continue;
             };
             let args: Vec<&[u8]> = line.split(|b| *b == 0).collect();
-            let sshfs = args.first().is_some_and(|program| {
-                program
-                    .rsplit(|b| *b == b'/')
-                    .next()
-                    .is_some_and(|name| name.windows(5).any(|w| w == b"sshfs"))
-            });
+            let sshfs = args.first().is_some_and(|program| is_sshfs(program));
             let serving = args
                 .iter()
                 .any(|arg| arg.strip_suffix(b"/").unwrap_or(arg) == point);
@@ -394,11 +413,74 @@ fn sshfs_args(point: &Path) -> Option<Vec<Vec<u8>>> {
         }
         None
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = point;
+        let source = source.as_encoded_bytes();
+        let source = source.strip_prefix(b"sshfs#").unwrap_or(source);
+        let mut ps = skwir_platform::process::command("ps");
+        ps.args(["-axww", "-o", "command="]);
+        let listed = skwir_platform::process::run_to_exit(
+            &mut ps,
+            None,
+            &skwir_core::cancel::CancelToken::new(),
+            std::time::Duration::from_secs(5),
+        )
+        .ok()
+        .filter(|finished| finished.status.success())?;
+        listed
+            .stdout
+            .split(|b| *b == b'\n')
+            .find_map(|line| serving_line(line, source, point))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (point, source);
         None
     }
+}
+
+/// Whether `program`, a command line's first word, is sshfs.
+#[cfg(any(target_os = "linux", target_os = "macos", all(test, unix)))]
+fn is_sshfs(program: &[u8]) -> bool {
+    program
+        .rsplit(|b| *b == b'/')
+        .next()
+        .is_some_and(|name| name.windows(5).any(|w| w == b"sshfs"))
+}
+
+/// The words of `line`, a command line `ps` lists, where it is an sshfs's
+/// given `source` and `point` as arguments: each whole, a space or the
+/// line's end on either side (a word of either may hold spaces), the point
+/// with a `/` after it or not, or written through a link
+/// (`fs::reach::as_listed`: `/tmp/m` for `/private/tmp/m`).
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn serving_line(line: &[u8], source: &[u8], point: &Path) -> Option<Vec<Vec<u8>>> {
+    let words: Vec<&[u8]> = line
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect();
+    if !words.first().is_some_and(|program| is_sshfs(program)) || source.is_empty() {
+        return None;
+    }
+    let holds = |arg: &[u8]| {
+        line.windows(arg.len()).enumerate().any(|(at, window)| {
+            window == arg
+                && (at == 0 || line[at - 1] == b' ')
+                && line.get(at + arg.len()).is_none_or(|&b| b == b' ')
+        })
+    };
+    let at = point.as_os_str().as_encoded_bytes();
+    let mut slashed = at.to_vec();
+    slashed.push(b'/');
+    let serving = holds(at)
+        || holds(&slashed)
+        || words.iter().any(|word| {
+            word.starts_with(b"/")
+                && skwir_core::fs::reach::as_listed(Path::new(
+                    &*skwir_core::os_path::from_bytes_ref(word),
+                )) == point
+        });
+    (holds(source) && serving).then(|| words.into_iter().map(<[u8]>::to_vec).collect())
 }
 
 /// Each option among sshfs's arguments `args`: `-o a,b`, `-oa,b`.
@@ -546,5 +628,49 @@ mod tests {
         assert!(follows(&["sshfs", "-ofollow_symlinks", "h:", "/m"]));
         assert!(!follows(&["sshfs", "-o", "reconnect", "h:", "/m"]));
         assert!(!follows(&["sshfs", "h:", "/follow_symlinks"]));
+    }
+
+    /// On a Mac, a mount the user made is an sshfs's once `ps` lists an
+    /// sshfs given what the table says was mounted and its point, each a
+    /// whole argument, spaces and all; the point written through a link
+    /// too.
+    #[cfg(unix)]
+    #[test]
+    fn an_sshfs_is_found_serving_a_point_by_its_command_line() {
+        let point = Path::new("/Users/someone/it's mounted");
+        let source = b"me@example.com:/srv/a b";
+        let found = |line: &str| serving_line(line.as_bytes(), source, point);
+        let words = found(
+            "/opt/homebrew/bin/sshfs me@example.com:/srv/a b /Users/someone/it's mounted -p 2222",
+        )
+        .expect("an sshfs serving it");
+        let words: Vec<&[u8]> = words.iter().map(Vec::as_slice).collect();
+        assert_eq!(port_in(&words), Some(2222));
+        assert!(
+            found("sshfs -o follow_symlinks me@example.com:/srv/a b /Users/someone/it's mounted/")
+                .is_some()
+        );
+        assert!(
+            found("sshfs me@example.com:/srv/a /Users/someone/it's mounted").is_none(),
+            "another folder of the server"
+        );
+        assert!(
+            found("sshfs me@example.com:/srv/a b /Users/someone/elsewhere").is_none(),
+            "another point"
+        );
+        assert!(
+            found("rclone mount me@example.com:/srv/a b /Users/someone/it's mounted").is_none(),
+            "no sshfs"
+        );
+        assert!(serving_line(b"sshfs  /m", b"", Path::new("/m")).is_none());
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("mounted")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("mounted"), tmp.path().join("link")).unwrap();
+        let point = skwir_core::fs::reach::as_listed(&tmp.path().join("mounted"));
+        let line = format!(
+            "sshfs me@example.com:/srv/a b {}",
+            tmp.path().join("link").display()
+        );
+        assert!(serving_line(line.as_bytes(), source, &point).is_some());
     }
 }

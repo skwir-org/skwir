@@ -526,6 +526,48 @@ pub fn find_program(program: impl AsRef<OsStr>) -> Option<PathBuf> {
     found_in(program, std::env::split_paths(&paths)).or_else(|| found_in(program, also_searched()))
 }
 
+/// Every executable `program` may run as, in the order [`find_program`]
+/// searches (`PATH`, then where package managers put programs), the
+/// first a folder holds of each, each file once: where the one found
+/// first may not do what is asked of it (a Mac's own rsync, openrsync,
+/// refuses options Homebrew's takes), the caller tries each in turn. A
+/// path is itself, if a program. [`find_program`]'s answer is the first.
+pub fn find_programs(program: impl AsRef<OsStr>) -> Vec<PathBuf> {
+    let program = Path::new(program.as_ref());
+    if program.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    if program.components().count() > 1 || program.is_absolute() {
+        return find_program(program).into_iter().collect();
+    }
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    every_in(
+        program,
+        std::env::split_paths(&paths).chain(also_searched()),
+    )
+}
+
+/// `program`, a name alone, in each of `dirs` that holds it, a file found
+/// again through a link (a folder of `PATH` linking to another's) left
+/// out.
+fn every_in(program: &Path, dirs: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut files = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for dir in dirs {
+        let Some(candidate) = names_of(&dir.join(program))
+            .into_iter()
+            .find(|candidate| is_executable(candidate))
+        else {
+            continue;
+        };
+        let file = std::fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+        if files.insert(file) {
+            found.push(candidate);
+        }
+    }
+    found
+}
+
 /// Where a program named by its name alone is found only beyond `PATH`,
 /// in the folders [`find_program`] searches after it (a Mac's Homebrew,
 /// which an application started from the Finder or the Dock lacks): the
@@ -708,6 +750,41 @@ mod tests {
         assert_eq!(found(""), None);
         // Nothing is searched beyond PATH but on macOS.
         assert_eq!(found_beyond_path("definitely-not-a-skwir-program"), None);
+    }
+
+    /// Every program of a name is found, in the order a start searches,
+    /// each file once: one a folder links to from another is found at the
+    /// first; what is no program is left out.
+    #[cfg(unix)]
+    #[test]
+    fn every_program_of_a_name_is_found_once_in_order() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let [first, plain, linked, last] =
+            ["bin", "it's plain", "linked", "last"].map(|name| tmp.path().join(name));
+        for dir in [&first, &plain, &linked, &last] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        for dir in [&first, &last] {
+            let program = dir.join("tool");
+            std::fs::write(&program, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(plain.join("tool"), "not a program").unwrap();
+        std::os::unix::fs::symlink(first.join("tool"), linked.join("tool")).unwrap();
+        let dirs = [&first, &plain, &linked, &last].map(|dir| (*dir).clone());
+        assert_eq!(
+            every_in(Path::new("tool"), dirs.clone()),
+            [first.join("tool"), last.join("tool")]
+        );
+        assert!(every_in(Path::new("missing"), dirs).is_empty());
+        assert!(find_programs("").is_empty());
+        assert_eq!(
+            find_programs(last.join("tool")),
+            [last.join("tool")],
+            "a path is itself"
+        );
+        assert!(find_programs(plain.join("tool")).is_empty());
     }
 
     #[test]

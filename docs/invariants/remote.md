@@ -105,7 +105,11 @@ ADR-077 (which revises ADR-021).
   says as it copies is read as the one installed says it, a test asking
   it the same (`rsync::what_the_installed_rsync_says_is_read`): rsync
   3.5.2 gave its count of bytes a unit, which went unread, so no bar
-  moved and a batch cut short kept nothing to go on from.
+  moved and a batch cut short kept nothing to go on from. The same test
+  holds that an rsync installed and not taken (a Mac's openrsync) does
+  not copy as asked; stand-ins for rsyncs that refuse an option, here or
+  on the server, lack one use's, or say their bytes in units hold that
+  none of them is taken.
 
 - **Thumbnails** follow the remote's rule (`Registry::remotes`,
   `App::shows_thumbnail`): Never, Small files (`Thumbnails::SMALL`),
@@ -286,9 +290,20 @@ ADR-077 (which revises ADR-021).
   one Skwir made (its ssh is the master of a control socket in the
   runtime folder, `ssh_mount::control_path`), the user's own ssh for one
   they made, on the port sshfs was given (`ssh_mount`), asking nothing
-  (`BatchMode`) either way; a server that runs none (asked once:
-  `rsync --version`) leaves uploads to eight `sftp` sessions (`sftp`),
-  downloads to Skwir's own copy, sixteen files at once: sshfs serves
+  (`BatchMode`) either way. rsync is taken for a mount and a use (up,
+  down, a removal) once a dry run of the very command it will run there
+  succeeds, with nothing to copy or remove, and for a copy once what it
+  says as it goes is read (`rsync::first_taken`), asked once a mount and
+  use: by the first rsync of this machine's that passes
+  (`os_path::find_programs`, `PATH` first: a Mac's own, openrsync,
+  refuses `--protect-args`, and Homebrew's after it is taken), never by
+  what one calls itself. A check that could not ask (not answering in
+  time, the connection of Skwir's mount gone) is asked again by the next
+  batch. Where none passes (no rsync there, an SFTP-only account, an
+  openrsync or Samba's 2.6.9 on the server, before 3.1 no
+  `--delete-missing-args` for a removal), uploads go to eight `sftp`
+  sessions (`sftp`), downloads to Skwir's own copy, sixteen files at
+  once: sshfs serves
   ten requests at once (libfuse's default, which it offers no option to
   change), a file down through it two round trips, where an `sftp`
   session gets one file after another, four each. For a mount of the
@@ -363,8 +378,9 @@ ADR-077 (which revises ADR-021).
   A connector offers transfers for its mounts (`Connector::transfers`).
   A copy made with its source's mode is not given it again.
 - The originals of moves from GVfs are removed together by `gio remove`
-  at the plan's end (operations.md); from sshfs, by rsync where the
-  server runs it, else sftp sessions (`ssh_mount::remove_beside`). sshfs
+  at the plan's end (operations.md); from sshfs, by rsync where it is
+  taken for removals (above), else sftp sessions
+  (`ssh_mount::remove_beside`). sshfs
   keeps what it read of the server 20 s (`dcache_timeout`), and lets go
   of a path only when something is made, removed or renamed there
   through the mount, of all below a name renamed, or when the server
@@ -865,6 +881,17 @@ ADR-077 (which revises ADR-021).
   entries on a worker, never under the plugin's lock. macOS's `$TMPDIR`,
   `/var/folders/…`, is `/private/var/folders/…` there, and a point named
   otherwise is never found where it was made.
+- A mount Skwir made is its connector's by Skwir's own record
+  (`mounter::ours`: its point's folder and name), whatever type the
+  system gives it. One the user made is told by what the system says of
+  it: Linux names a FUSE mount by its program (`fuse.sshfs`); a Mac names
+  none (macFUSE calls every mount `macfuse`, FUSE-T's are NFS), so there
+  an sshfs the user started is told by its command line, an sshfs given
+  what the table says was mounted and the mount's point
+  (`ssh_mount::started_by_user`, `ps`). A mount not told so is left to
+  its own way, its copies through it: never taken for another program's,
+  whose server a tool would then reach. Compiled only: no Mac here, and
+  GitHub's runner has no macFUSE.
 - A tool that daemonizes is run until it has mounted
   (`process::run_leaving`): cancelled, it and what it started are stopped;
   mounted, nothing it left running is touched.
