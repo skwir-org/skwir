@@ -45,6 +45,7 @@ import difflib
 import functools
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import textwrap
@@ -109,8 +110,14 @@ def licences(program, target=None):
         sys.exit(f"cargo about for {program}:\n{run.stderr}")
     found = {}
     for licence in json.loads(run.stdout)["licenses"]:
-        # A crate's licence file may end its lines as Windows does.
-        text = licence["text"].replace("\r\n", "\n").replace("\r", "\n").strip()
+        # A crate's licence file may end its lines as Windows does. Two
+        # versions of a crate whose files differ only in spacing are one
+        # licence to cargo-about, which then gives either file's text, by
+        # no order of its own (miniz_oxide 0.8.9 and 0.9.1): spaces at a
+        # line's end and blank lines beyond one are left out, so the text
+        # kept is the same whichever it gave.
+        text = licence["text"].replace("\r\n", "\n").replace("\r", "\n")
+        text = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+\n", "\n", text)).strip()
         key = (licence["id"], licence["name"], text)
         crates = {f'{u["crate"]["name"]} {u["crate"]["version"]}' for u in licence["used_by"]}
         found.setdefault(key, set()).update(crates)
