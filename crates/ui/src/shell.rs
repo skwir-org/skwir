@@ -5840,12 +5840,14 @@ impl Shell {
         if self.ui().list.holding() {
             self.hold_until(window, cx);
         }
-        if replaced {
+        if replaced && let Some(listing) = self.ui().list.listing() {
             for v in self.ui_mut().views.values_mut() {
                 v.reset();
             }
-            // The folder gone to drawn: the files of the one left go.
-            app.let_left_go(id);
+            // The folder gone to drawn: kept drawable whatever the pane
+            // goes to next, until the window draws another; the files of
+            // the one left go.
+            app.drawn(id, listing);
         }
         // A file revealed while the folder left was drawn, brought into view
         // as its folder shows.

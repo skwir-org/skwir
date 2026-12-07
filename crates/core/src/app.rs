@@ -2337,11 +2337,12 @@ impl App {
         Ok(())
     }
 
-    /// The window draws the folder `pane` went to (ADR-163): the files of
-    /// the folder left, drawn until then (`Pane::drawn_entry`), go.
-    pub fn let_left_go(&self, pane: PaneId) {
+    /// The window draws `listing` (`Listing::id`) as `pane`'s files
+    /// (ADR-163): it stays drawable (`Pane::drawn_entry`) whatever the pane
+    /// goes to, until the window draws another; what it drew before goes.
+    pub fn drawn(&self, pane: PaneId, listing: u64) {
         if let Some(p) = self.workspace.write().pane_mut(pane) {
-            p.let_left_go();
+            p.drawn(listing);
         }
     }
 

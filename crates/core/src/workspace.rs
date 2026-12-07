@@ -818,19 +818,27 @@ pub const HOLD: std::time::Duration = std::time::Duration::from_millis(150);
 /// How long the files of the folder left stay drawable at most
 /// (`DrawnLeft`): the window's hold begins after the pane moved, at its
 /// first sync, and lasts `HOLD`; twice that bounds it whatever the window
-/// does, which lets them go as it draws the folder gone to
-/// (`App::let_left_go`).
+/// does, which lets them go as it draws the folder gone to (`App::drawn`).
 const LEFT_DRAWN: std::time::Duration = std::time::Duration::from_millis(300);
 
-/// The folder left, drawn while the window gets the folder gone to ready
-/// (`Pane::drawn_left`), until `until` or until the window lets it go.
+/// What the window draws of a folder the pane left and let go of (ADR-163:
+/// `Pane::drawn_left`), until `until` or until the window draws another
+/// (`App::drawn`): its listing, and those of the folders opened in place
+/// it was drawn with, their locations closed.
 #[derive(Debug)]
 struct DrawnLeft {
-    listing: Listing,
+    listings: Vec<Listing>,
     until: std::time::Instant,
 }
 
 impl DrawnLeft {
+    fn new() -> Self {
+        DrawnLeft {
+            listings: Vec::new(),
+            until: std::time::Instant::now() + LEFT_DRAWN,
+        }
+    }
+
     /// Whether its time to be drawn is over.
     fn over(&self) -> bool {
         std::time::Instant::now() >= self.until
@@ -1115,11 +1123,17 @@ pub struct Pane {
     /// The location navigation just left, until the view says whether it
     /// keeps it: entering a folder makes the one left a column beside it.
     left: Option<Kept>,
-    /// The entries of the folder left, while the window gets the one gone
-    /// to ready (ADR-120, amended; ADR-163), for the view to draw meanwhile
-    /// (`drawn_entry`): its listing alone, its location closed, until the
-    /// window lets it go (`let_left_go`), [`LEFT_DRAWN`] at most, let go
-    /// of at the first sync after.
+    /// The listing the window draws as the pane's files (`App::drawn`):
+    /// the pane's own, or, while the window gets the folder gone to ready
+    /// (ADR-120, amended; ADR-163), the folder left's, kept drawable
+    /// whatever the pane does meanwhile (`drawn_entry`). `None` until a
+    /// window says, and where none draws it (a script's app).
+    drawn: Option<u64>,
+    /// What the window draws of a folder left and let go of, for the view
+    /// to draw meanwhile (`drawn_entry`): only the listing it draws
+    /// (`drawn`) and the folders opened in place with it, their locations
+    /// closed, until the window draws another, [`LEFT_DRAWN`] at most, let
+    /// go of at the first sync after.
     drawn_left: Option<DrawnLeft>,
     pub selection: Selection,
     /// Sort and hidden-file settings, as asked; views render
@@ -2323,6 +2337,7 @@ impl Pane {
             listing: Listing::default(),
             kept: Vec::new(),
             left: None,
+            drawn: None,
             drawn_left: None,
             selection: Selection::default(),
             sort: SortSpec::default(),
@@ -2587,7 +2602,16 @@ impl Pane {
         self.shown_lifetime.cancel();
         self.shown_lifetime = CancelToken::new();
         let old_listing = std::mem::replace(&mut self.listing, listing);
-        self.drawn_left = None;
+        // Left while the window draws it: the folders opened in place in
+        // it are drawn with it, until the window draws another (ADR-163).
+        if self.drawn == Some(old_listing.id()) {
+            self.opened_to_drawn();
+        }
+        // What waited to be kept or let go of goes (two steps quicker than
+        // a sync), kept for the window where it is what it draws.
+        if let Some(left) = self.left.take() {
+            self.let_go_of(left);
+        }
         // The folder left keeps the order it was shown in, if it remembers
         // one: as a column, it does not move.
         let order = self.keeps_order().then(|| Order::of(self.sort));
@@ -3729,20 +3753,23 @@ impl Pane {
             // files of the one left (`Pane::drawn_entry`): its listing
             // stays, its location is closed, so nothing of it is read or
             // sent any more.
-            Some(left) => {
-                let (open, listing) = left.into_shown();
-                open.close();
-                self.drawn_left = Some(DrawnLeft {
-                    listing,
-                    until: std::time::Instant::now() + LEFT_DRAWN,
-                });
-            }
+            Some(left) => self.let_go_of(left),
             None => {}
         }
         if self.drawn_left.as_ref().is_some_and(DrawnLeft::over) {
             self.drawn_left = None;
         }
         let pushed = self.kept.len() > before;
+        // A column the window still draws as the pane's files (entered,
+        // then gone elsewhere within the hold) stays drawable as it goes.
+        if let Some(i) = self
+            .kept
+            .iter()
+            .position(|k| self.drawn == Some(k.listing.id()) && !wanted.contains(&k.location))
+        {
+            let drawn = self.kept.remove(i);
+            self.let_go_of(drawn);
+        }
         self.kept.retain(|k| wanted.contains(&k.location));
         // Asked at each sync of the window: which opened folder holds which
         // entry is made again only when what is kept changed.
@@ -3831,10 +3858,85 @@ impl Pane {
         self.opened_moved();
     }
 
-    /// The window draws the folder gone to: the files of the folder left go
-    /// (`drawn_entry`).
-    pub fn let_left_go(&mut self) {
-        self.drawn_left = None;
+    /// The window draws `listing` as the pane's files (ADR-163): what it
+    /// drew before, kept for it while it got the folder gone to ready, goes
+    /// (`drawn_entry`), and `listing` stays drawable whatever the pane goes
+    /// to, until the window draws another.
+    pub fn drawn(&mut self, listing: u64) {
+        if self.drawn != Some(listing) {
+            self.drawn = Some(listing);
+            self.drawn_left = None;
+        }
+    }
+
+    /// Whether the window can still draw the files of `listing`
+    /// (`drawn_entry`): the pane's own, or the one it draws (`drawn`) where
+    /// the pane moved on from it, kept for it.
+    pub fn can_draw(&self, listing: u64) -> bool {
+        listing == self.listing.id()
+            || (self.drawn == Some(listing)
+                && (self.drawn_kept().is_some()
+                    || self
+                        .drawn_left()
+                        .is_some_and(|left| left.iter().any(|l| l.id() == listing))))
+    }
+
+    /// The listing the window draws (`drawn`) where the pane keeps it
+    /// though it shows another: the folder left, waiting to be kept or let
+    /// go of, or kept beside it (a column above, `keep_only`).
+    fn drawn_kept(&self) -> Option<&Listing> {
+        let drawn = self.drawn.filter(|drawn| *drawn != self.listing.id())?;
+        self.left
+            .iter()
+            .chain(&self.kept)
+            .map(|kept| &kept.listing)
+            .find(|listing| listing.id() == drawn)
+    }
+
+    /// What the window draws of a folder left and let go of (`DrawnLeft`),
+    /// while it may.
+    fn drawn_left(&self) -> Option<&[Listing]> {
+        self.drawn_left
+            .as_ref()
+            .filter(|drawn| !drawn.over())
+            .map(|drawn| drawn.listings.as_slice())
+    }
+
+    /// Let go of `kept`, which the pane neither shows nor keeps any more:
+    /// closed as it drops, its listing kept for the window where it is the
+    /// one it draws (`drawn`), [`LEFT_DRAWN`] at most.
+    fn let_go_of(&mut self, mut kept: Kept) {
+        if self.drawn == Some(kept.listing.id()) {
+            self.keep_drawn(std::mem::take(&mut kept.listing));
+        }
+    }
+
+    /// The folders opened in place in the listing the window draws, which
+    /// the pane leaves: let go of, their listings kept for the window with
+    /// it (`drawn_left`).
+    fn opened_to_drawn(&mut self) {
+        if self.expanded.is_empty() {
+            return;
+        }
+        let opened: crate::hashing::Set<&Location> =
+            self.expanded.iter().map(|o| &o.location).collect();
+        let (drawn, kept): (Vec<Kept>, Vec<Kept>) = std::mem::take(&mut self.kept)
+            .into_iter()
+            .partition(|k| opened.contains(&k.location));
+        self.kept = kept;
+        self.opened_moved();
+        for mut opened in drawn {
+            self.keep_drawn(std::mem::take(&mut opened.listing));
+        }
+    }
+
+    /// Keep `listing` for the window alone (`drawn_left`).
+    fn keep_drawn(&mut self, listing: Listing) {
+        self.drawn_left.take_if(|drawn| drawn.over());
+        self.drawn_left
+            .get_or_insert_with(DrawnLeft::new)
+            .listings
+            .push(listing);
     }
 
     /// Whether anything is kept or waiting to be: `keep_only` has work.
@@ -5124,21 +5226,18 @@ impl Pane {
 
     /// An entry as a view draws it: one the pane holds (`entry`), or, while
     /// the window gets the folder gone to ready (ADR-120, ADR-163), one of
-    /// the folder left, whose files the view may still draw until the
-    /// window changes as one. Never what a command acts on: the pane's
-    /// order and selection are the folder gone to's.
+    /// the listing it still draws (`drawn`): the folder left, wherever the
+    /// pane keeps it (`can_draw`), with the folders opened in place in it.
+    /// Never what a command acts on: the pane's order and selection are
+    /// the folder gone to's.
     pub fn drawn_entry(&self, id: EntryId) -> Option<&Entry> {
-        self.entry(id).or_else(|| {
-            self.left
-                .as_ref()
-                .map(|left| &left.listing)
-                .or(self
-                    .drawn_left
-                    .as_ref()
-                    .filter(|drawn| !drawn.over())
-                    .map(|drawn| &drawn.listing))?
-                .get(id)
-        })
+        self.entry(id)
+            .or_else(|| self.drawn_kept()?.get(id))
+            .or_else(|| {
+                self.drawn_left()?
+                    .iter()
+                    .find_map(|listing| listing.get(id))
+            })
     }
 
     /// The entry the pane shows of the file `file` at `path`: of a file

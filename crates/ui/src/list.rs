@@ -525,7 +525,7 @@ impl ListState {
         }
         let listing = &pane.listing;
         if self.listing != Some(listing.id()) {
-            if self.holds_left(listing) {
+            if self.holds_left(pane) {
                 return false;
             }
             self.reset();
@@ -599,13 +599,19 @@ impl ListState {
     /// window's hold is due), no command having ended that. Then the window
     /// goes from one folder to the next in one frame, its preview with it,
     /// the address and the trail having changed at once; past the hold, the
-    /// folder gone to is shown as it stands, "Loading…" said in time.
-    fn holds_left(&mut self, listing: &skwir_core::location::Listing) -> bool {
-        if self.listing.is_none() || self.sorted.is_empty() || self.hold_ended {
+    /// folder gone to is shown as it stands, "Loading…" said in time. Rows
+    /// the core no longer keeps drawable (`Pane::can_draw`: past their
+    /// bound, their volume let go of) are not held: drawn, they would be
+    /// blank.
+    fn holds_left(&mut self, pane: &skwir_core::workspace::Pane) -> bool {
+        let Some(drawn) = self.listing else {
+            return false;
+        };
+        if self.sorted.is_empty() || self.hold_ended || !pane.can_draw(drawn) {
             return false;
         }
         self.held_since.get_or_insert_with(std::time::Instant::now);
-        self.next_filled = !listing.is_held();
+        self.next_filled = !pane.listing.is_held();
         true
     }
 
@@ -2818,5 +2824,60 @@ mod tests {
         // Nothing matches.
         assert_eq!(seek_from(&order, Some(12), true, |_| false), None);
         assert_eq!(seek_from(&[] as &[i32], None, false, d), None);
+    }
+    /// The files of the folder left are held while the core keeps them
+    /// drawable for the window (ADR-163: `Pane::can_draw`), never once it
+    /// does not: past their bound, or where the window never said it draws
+    /// them, the folder gone to is drawn as it stands rather than blank
+    /// rows.
+    #[test]
+    fn the_folder_left_is_held_only_while_its_rows_can_be_drawn() {
+        use skwir_core::{App, Location, app::AppConfig};
+        let tmp = tempfile::tempdir().unwrap();
+        let (first, second) = (tmp.path().join("l'été"), tmp.path().join("second one"));
+        for (dir, file) in [(&first, "a file.txt"), (&second, "another.txt")] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join(file), b"x").unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let pane = app.workspace.read().active_id();
+        let sync = |list: &mut super::ListState| {
+            list.sync(app.workspace.read().pane(pane).unwrap());
+        };
+        let shown = || app.workspace.read().pane(pane).unwrap().listing.id();
+        let go = |dir: &std::path::Path, whole: bool| {
+            app.navigate(pane, &Location::from_path(dir)).unwrap();
+            if whole {
+                assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+            }
+            // The window's sync: the list view keeps nothing beside.
+            app.keep_locations(pane, &[]);
+        };
+
+        let mut list = super::ListState::default();
+        go(&first, true);
+        sync(&mut list);
+        assert!(!list.holding(), "nothing drawn before: nothing held");
+        let drawn = list.listing().unwrap();
+        app.drawn(pane, drawn);
+        go(&second, false);
+        sync(&mut list);
+        assert!(list.holding(), "the folder left's rows, drawable");
+        assert_eq!(list.listing(), Some(drawn));
+        // Past their bound the core lets them go: drawn as it stands.
+        std::thread::sleep(Duration::from_millis(320));
+        app.keep_locations(pane, &[]);
+        sync(&mut list);
+        assert!(!list.holding());
+        assert_eq!(list.listing(), Some(shown()));
+
+        // Rows the window never said it draws are never held.
+        let mut list = super::ListState::default();
+        go(&first, true);
+        sync(&mut list);
+        go(&second, false);
+        sync(&mut list);
+        assert!(!list.holding());
+        assert_eq!(list.listing(), Some(shown()));
     }
 }

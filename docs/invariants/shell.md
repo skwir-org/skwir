@@ -1570,9 +1570,11 @@ asks the direction.
   A file revealed meanwhile is brought into view as its folder shows
   (`PaneUi::scroll_once_shown`). Any command ends the wait first
   (`Shell::admit_here`): what it acts on is the folder gone to. Their
-  entries are the pane's to draw only (`Pane::drawn_entry`: the folder
-  left's listing kept, its location closed, `Pane::drawn_left`, until
-  the window lets it go, `App::let_left_go`), never what a command finds
+  entries are the pane's to draw only (`Pane::drawn_entry`: the listing
+  the window says it draws, `App::drawn`, kept drawable wherever the pane
+  keeps it or, let go of, its location closed, `Pane::drawn_left`, until
+  the window draws another; only rows `Pane::can_draw` are held), never
+  what a command finds
   (`Pane::entry`). Whatever draws a row or a tile reads them so, its
   picture included (`Shell::thumb`: one made already is shown, none is
   asked for, its path being no location's now).

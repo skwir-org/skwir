@@ -347,7 +347,7 @@ fn pending_opens_report_errors_asynchronously_and_can_be_replaced() {
 /// listing stays once the view lets the folder go, its location closed; no
 /// command finds those files (`Pane::entry`). They stay drawable once the
 /// folder gone to is whole (the window may wait for its preview), until the
-/// window lets them go (`App::let_left_go`), or past their bound.
+/// window draws another (`App::drawn`), or past their bound.
 #[test]
 fn the_folder_left_is_drawn_until_the_window_lets_it_go() {
     use skwir_core::{App, app::AppConfig, cancel::CancelToken, command::Invocation};
@@ -374,6 +374,7 @@ fn the_folder_left_is_drawn_until_the_window_lets_it_go() {
     };
     go(&left);
     assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    window_draws_shown(&app, pane);
     let id = app
         .workspace
         .read()
@@ -433,7 +434,7 @@ fn the_folder_left_is_drawn_until_the_window_lets_it_go() {
         Some("it's here.txt".to_owned()),
         "the window may wait for the rest of what changes"
     );
-    app.let_left_go(pane);
+    window_draws_shown(&app, pane);
     assert_eq!(drawn(&app), None, "gone once the window draws the folder");
     assert!(!app.workspace.read().pane(pane).unwrap().keeps_any());
 
@@ -441,6 +442,7 @@ fn the_folder_left_is_drawn_until_the_window_lets_it_go() {
     // go of at the next sync.
     go(&left);
     assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    window_draws_shown(&app, pane);
     go(&gone_to);
     app.keep_locations(pane, &[]);
     assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
@@ -451,6 +453,234 @@ fn the_folder_left_is_drawn_until_the_window_lets_it_go() {
         !app.workspace.read().pane(pane).unwrap().keeps_any(),
         "let go of"
     );
+}
+
+/// What the window draws as `pane`'s files: the listing it shows now
+/// (`App::drawn`), as the window's list adopts it.
+fn window_draws_shown(app: &skwir_core::App, pane: skwir_core::workspace::PaneId) -> u64 {
+    let listing = app.workspace.read().pane(pane).unwrap().listing.id();
+    app.drawn(pane, listing);
+    listing
+}
+
+/// The entry `id` as the window draws it in `pane`, by its name.
+fn drawn_name(
+    app: &skwir_core::App,
+    pane: skwir_core::workspace::PaneId,
+    id: skwir_core::EntryId,
+) -> Option<String> {
+    app.workspace
+        .read()
+        .pane(pane)
+        .unwrap()
+        .drawn_entry(id)
+        .map(|e| e.name_str().into_owned())
+}
+
+/// Go to `to`, its listing not waited for: a step quicker than a sync.
+fn step(app: &skwir_core::App, to: &std::path::Path) {
+    app.dispatch(&skwir_core::command::Invocation::with_args(
+        "navigate",
+        &serde_json::json!({ "location": to }),
+    ))
+    .unwrap();
+}
+
+/// The columns view (ADR-160): the folder under the cursor, kept beside
+/// the pane, is entered whole at once, and the folder left becomes a
+/// column above. While the window still draws the folder left as the
+/// pane's files (ADR-163), they stay drawable from that column: none of
+/// its rows is drawn blank. Once the window draws the folder entered, the
+/// column stays and its files are no longer the pane's to draw.
+#[test]
+fn a_folder_left_kept_as_a_column_stays_drawable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = tmp.path().join("l'été 2024");
+    let entered = parent.join("a folder");
+    std::fs::create_dir_all(&entered).unwrap();
+    std::fs::write(parent.join("beside it.txt"), b"x").unwrap();
+    std::fs::write(entered.join("inside.txt"), b"y").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &parent);
+    let parent_listing = window_draws_shown(&app, pane);
+    let beside = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        p.listing.find_by_name("beside it.txt".as_ref()).unwrap().id
+    };
+    // The folder under the cursor, kept as the next column, listed whole.
+    let (parent_at, entered_at) = (Location::from_path(&parent), Location::from_path(&entered));
+    app.keep_locations(pane, std::slice::from_ref(&entered_at));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !app
+        .workspace
+        .read()
+        .pane(pane)
+        .unwrap()
+        .kept(&entered_at)
+        .is_some_and(skwir_core::Listing::is_complete)
+    {
+        assert!(Instant::now() < deadline, "the next column is listed");
+        app.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    step(&app, &entered);
+    // The window's sync: the folder left is a column above.
+    app.keep_locations(pane, std::slice::from_ref(&parent_at));
+    {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        assert!(p.listing.is_complete(), "the column entered, whole");
+        assert!(p.kept(&parent_at).is_some(), "the folder left, a column");
+        assert!(p.can_draw(parent_listing), "the window may hold its files");
+        assert!(p.entry(beside).is_none(), "no command finds them");
+    }
+    assert_eq!(
+        drawn_name(&app, pane, beside).as_deref(),
+        Some("beside it.txt"),
+        "drawn from the column it became"
+    );
+    window_draws_shown(&app, pane);
+    assert_eq!(drawn_name(&app, pane, beside), None);
+    let ws = app.workspace.read();
+    let p = ws.pane(pane).unwrap();
+    assert!(!p.can_draw(parent_listing));
+    assert!(p.kept(&parent_at).is_some(), "the column stays");
+}
+
+/// Two steps quicker than the window's hold (ADR-163): A to B, then B to
+/// C, before the window drew B. The window still draws A, which stays
+/// drawable whatever the pane goes to meanwhile, a sync between the steps
+/// or none, until the window draws another (or past its bound).
+#[test]
+fn the_folder_drawn_stays_drawable_through_two_quick_steps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let [a, b, c] = ["first", "second one", "third's"].map(|name| tmp.path().join(name));
+    for (dir, file) in [(&a, "a.txt"), (&b, "b.txt"), (&c, "c.txt")] {
+        std::fs::create_dir(dir).unwrap();
+        std::fs::write(dir.join(file), b"x").unwrap();
+    }
+    let app = app(tmp.path());
+    let pane = active(&app);
+    let in_a = |app: &skwir_core::App| {
+        let ws = app.workspace.read();
+        ws.pane(pane)
+            .unwrap()
+            .listing
+            .find_by_name("a.txt".as_ref())
+            .unwrap()
+            .id
+    };
+
+    // A sync between the steps: the list view keeps nothing beside.
+    navigate(&app, &a);
+    let drawn = window_draws_shown(&app, pane);
+    let file = in_a(&app);
+    step(&app, &b);
+    app.keep_locations(pane, &[]);
+    step(&app, &c);
+    app.keep_locations(pane, &[]);
+    assert!(app.workspace.read().pane(pane).unwrap().can_draw(drawn));
+    assert_eq!(drawn_name(&app, pane, file).as_deref(), Some("a.txt"));
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    window_draws_shown(&app, pane);
+    assert_eq!(drawn_name(&app, pane, file), None, "the window drew C");
+    assert!(!app.workspace.read().pane(pane).unwrap().can_draw(drawn));
+
+    // No sync between: both steps before the window looks.
+    navigate(&app, &a);
+    let drawn = window_draws_shown(&app, pane);
+    let file = in_a(&app);
+    step(&app, &b);
+    step(&app, &c);
+    assert_eq!(drawn_name(&app, pane, file).as_deref(), Some("a.txt"));
+    app.keep_locations(pane, &[]);
+    assert!(app.workspace.read().pane(pane).unwrap().can_draw(drawn));
+    assert_eq!(drawn_name(&app, pane, file).as_deref(), Some("a.txt"));
+    // Never drawn another: past its bound, let go of.
+    std::thread::sleep(Duration::from_millis(320));
+    app.keep_locations(pane, &[]);
+    assert_eq!(
+        drawn_name(&app, pane, file),
+        None,
+        "drawn for the bound at most"
+    );
+    assert!(!app.workspace.read().pane(pane).unwrap().can_draw(drawn));
+}
+
+/// Folders opened in place (the tree, ADR-025) are drawn with the folder
+/// that shows them: left while the window draws it, their files stay
+/// drawable with it until the window draws the folder gone to.
+#[test]
+fn folders_opened_in_place_stay_drawable_with_the_folder_left() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    let opened = root.join("a folder");
+    let elsewhere = tmp.path().join("elsewhere");
+    std::fs::create_dir_all(&opened).unwrap();
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::write(opened.join("inside it.txt"), b"x").unwrap();
+    std::fs::write(elsewhere.join("other.txt"), b"y").unwrap();
+    let app = app(tmp.path());
+    let pane = active(&app);
+    navigate(&app, &root);
+    let folder = {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        p.listing.find_by_name("a folder".as_ref()).unwrap().id
+    };
+    app.dispatch(&skwir_core::command::Invocation::with_args(
+        "expand",
+        &serde_json::json!({ "ids": [folder], "mode": "expand" }),
+    ))
+    .unwrap();
+    let opened_at = Location::from_path(&opened);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let inside = loop {
+        app.pump();
+        let found = app
+            .workspace
+            .read()
+            .pane(pane)
+            .unwrap()
+            .kept(&opened_at)
+            .filter(|listing| listing.is_complete())
+            .and_then(|listing| listing.find_by_name("inside it.txt".as_ref()))
+            .map(|e| e.id);
+        if let Some(id) = found {
+            break id;
+        }
+        assert!(Instant::now() < deadline, "the folder opened in place");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    window_draws_shown(&app, pane);
+    assert_eq!(
+        drawn_name(&app, pane, inside).as_deref(),
+        Some("inside it.txt")
+    );
+    step(&app, &elsewhere);
+    assert_eq!(
+        drawn_name(&app, pane, inside).as_deref(),
+        Some("inside it.txt"),
+        "drawn with the folder left"
+    );
+    app.keep_locations(pane, &[]);
+    assert_eq!(
+        drawn_name(&app, pane, inside).as_deref(),
+        Some("inside it.txt")
+    );
+    assert!(
+        app.workspace
+            .read()
+            .pane(pane)
+            .unwrap()
+            .entry(inside)
+            .is_none()
+    );
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    window_draws_shown(&app, pane);
+    assert_eq!(drawn_name(&app, pane, inside), None);
 }
 
 /// Sorted by what a stat finds, a folder is read whole before it is shown:

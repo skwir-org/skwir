@@ -80,11 +80,17 @@ folder gone to is filled) and the held preview of 2026-12-06
    without it (the file left held until the next is whole); it is about
    speed, and it is listed in PLAN.md's "What is left".
 6. **The files of the folder left stay drawable until the window draws
-   the folder gone to** (`Pane::drawn_entry`): the core keeps them, their
-   location closed, whether the folder gone to is filled or not, until
-   the window lets them go (`App::let_left_go`, as its list adopts the
-   new listing), 300 ms at most whatever the window does (`LEFT_DRAWN`:
-   twice the hold, which begins after the pane moved).
+   the folder gone to** (`Pane::drawn_entry`): the window says which
+   listing it draws (`App::drawn`, as its list adopts one), and the core
+   keeps that one drawable whatever the pane does meanwhile, filled or
+   not: where the pane keeps it (waiting to be kept, a column above) or,
+   let go of, its listing alone with those of the folders opened in place
+   in it, their locations closed, 300 ms at most whatever the window does
+   (`LEFT_DRAWN`: twice the hold, which begins after the pane moved). Two
+   steps within the hold keep the first drawn. The window holds only rows
+   the core can draw (`Pane::can_draw`), never blank ones (amended
+   2026-12-07, after a review: a folder left that became a column, and
+   two quick steps, drew blank rows).
 7. **A folder's icons before its rows.** A view says the size it looks
    its icons up at and draws them at (`PaneView::icon_sizes`); a folder
    gone to is ready once the icons of its first 96 rows are known and
