@@ -10,6 +10,15 @@ command = "sh tools/test/isolate-xdg.sh"
 filter = "all()"
 setup = "isolate-xdg"
 
+# A test still running after fifteen minutes is ended as failed, and run
+# again where retries are asked (test-windows-each.sh asks one): under
+# Wine a test binary has been seen to print its result and never exit (a
+# hang in the process's end, about once in 32 runs of viewer_offers with
+# eight at once), which held a whole run for good. The slowest test that
+# passes takes about eight minutes under Wine, on a loaded machine.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 15 }
+
 # rclone's browser sign-in listens on one port of its own (127.0.0.1:53682,
 # OAuth's redirect): the tests that start one take turns.
 [test-groups.rclone-sign-in]
