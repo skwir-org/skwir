@@ -9,9 +9,26 @@ ci-check: release-tools-check
     cargo clippy --locked -p skwir-core -p skwir-plugin-api --all-targets -- -D warnings
     cargo nextest run --locked -p skwir-core -p skwir-plugin-api --no-tests=pass
 
+# Each check timed, the likeliest to stop first; passed on a clean tree, a
+# stamp of its commit, which release-build takes (target/release-checks). A
+# tag checks its metadata first; `--list` says the order, and whether a
+# stamp counts for HEAD.
 # All required checks before packaging a release (ADR-053).
-release-check:
-    python3 tools/release/release.py check
+release-check *args:
+    python3 tools/release/release.py check {{args}}
+
+# Formatting and catalogs, advisories, notices, the release's tools, in
+# minutes, before the hour of the rest (a tag: its metadata too).
+# release-check's first checks alone, needing no build; no stamp.
+release-preflight *tag:
+    python3 tools/release/release.py check --first {{tag}}
+
+# GitHub's full checks of HEAD, pushed over HTTPS to check/rehearse-<hash>
+# (`--local`: not), and release-check here, which stamps HEAD for
+# release-build; a tag: its metadata first. Waits for no run on GitHub.
+# Rehearse a release on its commit: GitHub's full checks and release-check.
+release-rehearse *args:
+    python3 tools/release/release.py rehearse {{args}}
 
 # Exercise release validation, isolated staging and draft uploads with fake tools.
 release-tools-check:
@@ -70,6 +87,12 @@ test:
 # args go to nextest (`--no-fail-fast`).
 test-all *args:
     cargo nextest run --workspace --no-tests=pass {{args}}
+
+# What smoke, a11y-check and frames-check run, a step of its own in
+# release-check, timed apart.
+# The release build of skwir.
+build-release:
+    cargo build --release -p skwir
 
 # The real window on an X display of its own, driven by a script and checked
 # on disk (tools/test/smoke.py): Xvfb and Mesa's software Vulkan come from
@@ -298,9 +321,17 @@ deny:
     python3 tools/deny/vendored.py
 
 # Lint everything, native workers and the Windows and macOS builds included (CI).
-lint-all: && check-cross
+lint-all: lint-text clippy-all check-cross
+
+# The formatting, and each crate's catalogs as its code says them with the
+# languages offered (ADR-139, `words --release`); release-check runs it first.
+# What lint-all checks without building.
+lint-text:
     cargo fmt --all -- --check
     tools/words/extract.py --release
+
+# Clippy on every crate, native workers included, warnings as errors.
+clippy-all:
     cargo clippy --workspace --all-targets -- -D warnings
 
 # Phase 5 (ADR-035): Zig is the C compiler of these builds, `target/cross`

@@ -2,6 +2,7 @@
 """Local Linux release gate, bundle and GitHub draft upload (ADR-053)."""
 
 import argparse
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -16,14 +17,46 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from urllib.parse import quote, unquote
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-CHECKS = ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke", "a11y-check",
-          "frames-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
-          "release-tools-check"]
+# Where the release's own files are read (its versions, notes, package
+# metadata): the working tree, which is the tag's while it is built, or the
+# tag's tree exported apart for the steps after (`tagged`), whatever HEAD.
+TREE = ROOT
+# The gate, each a recipe, in the order it runs (ADR-053, amended
+# 2026-12-07): what is likeliest to stop a release first. The 0.9.2 build
+# stopped three times, each on a check running for the first time on its
+# commit (deny's advisories after 16 minutes, a system's rsync in test-all
+# after 42, a race in frames-check after 53), and each time ran again from
+# its start.
+# First, needing no build, a quarter of an hour at most (notices-check most
+# of it, 2026-12-07), which `release-preflight` runs alone.
+FIRST = ["lint-text", "deny", "notices-check", "release-tools-check"]
+# Then the release build and the real window, whose races and slower
+# machines stopped releases more than any test did.
+LIKELIEST = ["build-release", "smoke", "a11y-check", "frames-check"]
+# Then the long and steady: clippy, the cross builds, every test, Wine's
+# forty minutes, the readers, and the budgets, which a busy machine misses.
+STEADY = ["clippy-all", "check-cross", "test-all", "test-windows", "poppler-check", "mupdf-check",
+          "djvu-check", "bench-check"]
+CHECKS = FIRST + LIKELIEST + STEADY
+# Where release-check records each commit it passed on, with a clean tree
+# (`<commit>.json`), and how long a record counts for release-build: what
+# no commit changes (a system's tools, the advisories) moves within days.
+STAMPS = ROOT / "target/release-checks"
+STAMP_HOURS = 72
+# What release-build runs again where a stamp spares it the gate: the
+# advisories, which move with the day. The rest of the first group (the
+# formatting, the catalogs, the notices, the release's tools) moves only
+# with the source, which the stamp's commit holds, documents alone after it
+# changing none of it.
+AGAIN = ["deny"]
+# What GitHub's full checks run on, asked by release-rehearse.
+FULL_WORKFLOW = "full.yml"
 # What runs a part of a check, which the gate leaves out of its environment
 # (tools/cross/test-windows-each.sh), and what asks the gate itself to leave
 # a check out (below): no check runs told to narrow itself.
@@ -33,6 +66,13 @@ NARROWING = ("SKWIR_WINE_CRATES", "SKWIR_RELEASE_SKIP")
 # measurement of this machine's speed, which another load on it fails, and
 # never a check of what the program does.
 SKIPPABLE = ("bench-check",)
+# What a build ran itself, in this order, before the gate's record (ADR-053,
+# amended 2026-12-07): its bundle's manifest, schema 1, holds no `gate` nor
+# `durations`, and still verifies for the steps after its build (0.9.2's
+# AUR packages, prepared again).
+CHECKS_BEFORE = ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke", "a11y-check",
+                 "frames-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
+                 "release-tools-check"]
 PACKAGES = [("appimage", ["package-appimage"]),
             *[(d, ["package-try", d]) for d in ("debian", "ubuntu", "fedora", "arch")],
             # Builds to try, made here as well (ADR-074, ADR-075).
@@ -82,34 +122,34 @@ def metadata(tag):
     require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag),
             "Expected a stable release tag: v<major>.<minor>.<patch>")
     version = tag[1:]
-    cargo = tomllib.loads((ROOT / "Cargo.toml").read_text())
+    cargo = tomllib.loads((TREE / "Cargo.toml").read_text())
     require(cargo["workspace"]["package"]["version"] == version,
             "The tag and workspace version disagree")
     crates = []
-    for manifest in (ROOT / "crates").rglob("Cargo.toml"):
+    for manifest in (TREE / "crates").rglob("Cargo.toml"):
         package = tomllib.loads(manifest.read_text()).get("package", {})
         require(package.get("version") in (version, {"workspace": True}),
-                f"{manifest.relative_to(ROOT)} does not share the release version")
+                f"{manifest.relative_to(TREE)} does not share the release version")
         if package:
             crates.append(package["name"])
     # Cargo.lock names each crate of the workspace at the release's version:
     # the packages build `--locked` and refuse it otherwise, an hour into
     # release-build (docs/RELEASING.md, step 1).
-    locked = {p["name"]: p["version"] for p in tomllib.loads((ROOT / "Cargo.lock").read_text()).get("package", [])
+    locked = {p["name"]: p["version"] for p in tomllib.loads((TREE / "Cargo.lock").read_text()).get("package", [])
               if "source" not in p}
     for name in crates:
         require(locked.get(name) == version, f"Cargo.lock names {name} {locked.get(name)}, not {version}:"
                 " run any cargo command (`cargo update --workspace`) and commit it (docs/RELEASING.md, step 1)")
     # skwir-git's is the commit it builds (aur.py names it at publication).
     for path in ("tools/package/aur/PKGBUILD", "tools/package/aur/skwir-bin/PKGBUILD"):
-        pkgbuild = (ROOT / path).read_text()
+        pkgbuild = (TREE / path).read_text()
         require(re.search(rf"^pkgver={re.escape(version)}$", pkgbuild, re.M),
                 f"{path}'s version disagrees")
         # The AUR takes .SRCINFO beside it, which `just package-aur` makes.
         srcinfo = Path(path).with_name(".SRCINFO")
-        require(re.search(rf"^\tpkgver = {re.escape(version)}$", (ROOT / srcinfo).read_text(), re.M),
+        require(re.search(rf"^\tpkgver = {re.escape(version)}$", (TREE / srcinfo).read_text(), re.M),
                 f"{srcinfo}'s version disagrees: run `just package-aur` and commit it (docs/RELEASING.md, step 1)")
-    changelog = (ROOT / "CHANGELOG.md").read_text()
+    changelog = (TREE / "CHANGELOG.md").read_text()
     section = re.search(rf"^## {re.escape(version)} \((\d{{4}}-\d{{2}}-\d{{2}})\)\n"
                         r"(.*?)(?=^## |\Z)", changelog, re.M | re.S)
     require(section, f"CHANGELOG.md needs a dated section for {version}")
@@ -126,16 +166,16 @@ def metadata(tag):
             f"CHANGELOG.md's {version} section needs its release page above “### All changes” "
             "and the changes below it")
     for _, path, _, target in relative_links(notes):
-        require(path is not None and (ROOT / path).exists(),
+        require(path is not None and (TREE / path).exists(),
                 f"CHANGELOG.md's {version} notes link to a file not in the source: {target}")
     for path in DOCUMENTS:
-        if (ROOT / path).is_file():
-            for match in VERSIONED.finditer((ROOT / path).read_text()):
+        if (TREE / path).is_file():
+            for match in VERSIONED.finditer((TREE / path).read_text()):
                 named = match["file"] or match["said"]
                 require(named == version if match["file"] else version.startswith(named + "."),
                         f"{path} names {named}, not {version}: say no version there, or this one "
                         "(docs/RELEASING.md, step 1)")
-    metainfo = ET.parse(ROOT / "tools/package/linux/org.skwir.skwir.metainfo.xml")
+    metainfo = ET.parse(TREE / "tools/package/linux/org.skwir.skwir.metainfo.xml")
     require(any(r.get("version") == version and r.get("date") == date
                 for r in metainfo.findall("./releases/release")),
             "AppStream needs the same release version and date as the changelog")
@@ -161,6 +201,7 @@ def merged_since(version):
     sys.path.insert(0, str(ROOT / "tools/package"))
     import packages
     path = "tools/package/packages"
+    merged = packages.parse((TREE / path).read_text(), path)[3]
     tags = sorted((t for t in git("tag", "--list", "v*").split() if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", t)
                    and numbers(t[1:]) < numbers(version)), key=lambda t: numbers(t[1:]), reverse=True)
     tables = {}
@@ -171,7 +212,7 @@ def merged_since(version):
             tables[tag] = packages.parse(git("show", f"{tag}:{path}"), f"{tag}:{path}")[3] if held else {}
         return tables[tag]
 
-    for name, (_, since, _) in packages.merged().items():
+    for name, (_, since, _) in merged.items():
         require(numbers(since) <= numbers(version),
                 f"{path} merges {name} from {since}, after {version}: the first version without it is this "
                 f"one or an earlier one (ADR-041)")
@@ -270,7 +311,7 @@ def published(notes, repo, tag):
     notes = unwrapped(notes)
     parts, last = [], 0
     for (start, end), path, image, target in relative_links(notes):
-        kind = "raw" if image else "tree" if (ROOT / path).is_dir() else "blob"
+        kind = "raw" if image else "tree" if (TREE / path).is_dir() else "blob"
         fragment = target.partition("#")[2]
         url = f"https://github.com/{repo}/{kind}/{tag}/{quote(path)}" + (f"#{fragment}" if fragment else "")
         parts += [notes[last:start], url]
@@ -279,12 +320,44 @@ def published(notes, repo, tag):
 
 
 def source(tag):
+    """The tag's commit, checked out with a clean tree: what a build makes
+    its packages of."""
     commit = git("rev-parse", "HEAD")
-    require(git("rev-parse", f"refs/tags/{tag}^{{commit}}") == commit,
-            "Check out the release tag before building or uploading")
+    require(tag_commit(tag) == commit, "Check out the release tag before building")
     require(not git("status", "--porcelain", "--untracked-files=all"),
             "Release source must be clean, including untracked files")
     return commit
+
+
+def tag_commit(tag):
+    """The commit a release's tag names, annotated or not."""
+    found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
+                           cwd=ROOT, text=True, stdout=subprocess.PIPE)
+    require(found.returncode == 0, f"No tag {tag} here")
+    return found.stdout.strip()
+
+
+@contextlib.contextmanager
+def tagged(tag):
+    """The tag's commit, its tree read as TREE meanwhile: checked out apart
+    (under target/, gone after) through an index of its own, whatever HEAD
+    and the working tree hold. The steps after the build (verify, upload,
+    the AUR's) run so from main once it has moved on, and refuse a bundle
+    of another commit as before; a build alone needs the tag checked out
+    (`source`)."""
+    global TREE
+    commit = tag_commit(tag)
+    (ROOT / "target").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{tag}-", dir=ROOT / "target") as apart:
+        tree = Path(apart) / "tree"
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(apart) / "index")}
+        for args in (("read-tree", commit), ("checkout-index", "--all", f"--prefix={tree}/")):
+            subprocess.run(["git", *args], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
+        kept, TREE = TREE, tree
+        try:
+            yield commit
+        finally:
+            TREE = kept
 
 
 def portable(version):
@@ -336,7 +409,7 @@ def rpm_key():
 
 def patterns(version):
     """Derive split package names from their owning manifests, not a second list."""
-    package = tomllib.loads((ROOT / "crates/skwir/Cargo.toml").read_text())["package"]
+    package = tomllib.loads((TREE / "crates/skwir/Cargo.toml").read_text())["package"]
     result = {"appimage": [rf"{re.escape(name)}{suffix}" for name in portable(version)
                            for suffix in ("", r"\.sha256")]
               + [re.escape(name) for name in updating()]}
@@ -353,7 +426,7 @@ def patterns(version):
         names += [v["name"] for v in config.get("variants", {}).values()]
         result[distro] = [template.format(re.escape(n), version=re.escape(version))
                           for n in names]
-    pkgbuild = (ROOT / "tools/package/aur/PKGBUILD").read_text()
+    pkgbuild = (TREE / "tools/package/aur/PKGBUILD").read_text()
     # A literal array, on one line or several.
     name_match = re.search(r"^pkgname=\(([^)]*)\)$", pkgbuild, re.M)
     revision_match = re.search(r"^pkgrel=([0-9]+)$", pkgbuild, re.M)
@@ -393,6 +466,167 @@ def skipped():
     return [c for c in CHECKS if c in asked]
 
 
+def now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def instant(moment):
+    """A moment as the records keep it: UTC, to the second."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def spent(seconds):
+    """A duration as people read it: `21s`, `12m 05s`, `1h 42m`."""
+    hours, rest = divmod(round(seconds), 3600)
+    minutes, seconds = divmod(rest, 60)
+    return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m {seconds:02d}s" if minutes else f"{seconds}s"
+
+
+def timed(label, steps, env=None, durations=None):
+    """Runs each step (`(name, just's arguments)`), saying as each ends how
+    long it took, into `durations` (seconds by name, in order, those of
+    steps before included); on a failure, how long it ran and what passed
+    before. Returns `durations`."""
+    durations = {} if durations is None else durations
+    for number, (name, command) in enumerate(steps, 1):
+        start = now()
+        try:
+            run("just", *command, env=env)
+        except subprocess.CalledProcessError:
+            print(f"{label}: {name} failed after {spent((now() - start).total_seconds())}; before it:", flush=True)
+            say_durations(durations)
+            raise
+        durations[name] = round((now() - start).total_seconds())
+        count = f" ({number}/{len(steps)})" if len(steps) > 1 else ""
+        print(f"{label}: {name} passed in {spent(durations[name])}{count}", flush=True)
+    return durations
+
+
+def say_durations(durations):
+    for name, seconds in durations.items():
+        print(f"  {name:<22} {spent(seconds):>9}")
+    if durations:
+        print(f"  {'in all':<22} {spent(sum(durations.values())):>9}", flush=True)
+
+
+def changed_between(older, newer):
+    """The paths changed from commit `older` to commit `newer`, its
+    descendant, or None when it is not one."""
+    if older != newer and subprocess.run(["git", "merge-base", "--is-ancestor", older, newer],
+                                         cwd=ROOT, stderr=subprocess.DEVNULL).returncode != 0:
+        return None
+    return [p for p in git("diff", "--no-renames", "--name-only", "-z", older, newer).split("\0") if p]
+
+
+def documents_alone(paths):
+    """Whether each path is a document no check reads: a Markdown file, or
+    anything under docs/ (its images too). A version, Cargo.lock, the
+    metainfo or a PKGBUILD is none: a version's bump checks again. The
+    documents a release names (CHANGELOG.md, the README) are the
+    release's metadata, which release-build always checks."""
+    return all(p.endswith(".md") or p.startswith("docs/") for p in paths)
+
+
+def clean():
+    return not git("status", "--porcelain", "--untracked-files=all")
+
+
+def gate_record(record):
+    """Whether a record of the gate has the shape the stamps and the
+    manifests give it; its checks those this gate runs, but what it left out."""
+    left_out = record.get("skipped", [])
+    durations = record.get("durations")
+    return (isinstance(record.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", record["commit"])
+            and isinstance(left_out, list) and all(c in SKIPPABLE for c in left_out)
+            and left_out == [c for c in CHECKS if c in left_out]
+            and record.get("checks") == [c for c in CHECKS if c not in left_out]
+            and isinstance(durations, dict) and list(durations) == record["checks"]
+            and all(isinstance(s, int) and s >= 0 for s in durations.values())
+            and all(isinstance(record.get(k), str) for k in ("began", "ended")))
+
+
+def stamp(commit, left_out):
+    """The newest stamp that counts for `commit`, or None, saying why each
+    of the last days' did not: release-check's record of a whole gate passed
+    on this commit, or on an ancestor whose difference is documents alone,
+    within STAMP_HOURS, that left out nothing this build does not."""
+    moment, found, expired = now(), [], None
+    for path in sorted(STAMPS.glob("*.json")) if STAMPS.is_dir() else ():
+        try:
+            record = json.loads(path.read_text())
+            age = (moment - datetime.datetime.fromisoformat(record["ended"])).total_seconds() / 3600
+            stamped = record["commit"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            print(f"Stamp {path.name}: unreadable, so it does not count")
+            continue
+        # Another line's stamps, and those of commits gone, are none of this one's.
+        if path.stem != stamped or not re.fullmatch(r"[0-9a-f]{40}", stamped):
+            continue
+        changed = changed_between(stamped, commit)
+        if changed is None:
+            continue
+        where = "this commit" if stamped == commit else stamped[:12]
+        if not 0 <= age <= STAMP_HOURS:
+            expired = expired if expired and expired[1] < age else (where, age)
+        elif not gate_record(record):
+            print(f"Stamp of {where}: not a record of this gate's checks, so it does not count")
+        elif not documents_alone(changed):
+            others = [p for p in changed if not documents_alone([p])]
+            print(f"Stamp of {where} ({age:.0f} h old): {', '.join(others[:3])}"
+                  f"{' and more' if len(others) > 3 else ''} changed since, so it does not count")
+        elif not set(record.get("skipped", [])) <= set(left_out):
+            print(f"Stamp of {where}: it left out {', '.join(record['skipped'])}, which this build"
+                  " does not, so it does not count")
+        else:
+            found.append((age, record))
+    if found:
+        return min(found, key=lambda f: f[0])[1]
+    if expired:
+        print(f"Stamp of {expired[0]}: {expired[1]:.0f} h old, and a stamp counts for {STAMP_HOURS} h")
+    return None
+
+
+def gate(tag=None, first=False):
+    """release-check: the release's metadata when a tag is given, then each
+    check, timed, stopping at the first that fails. The whole gate passed
+    on a clean tree stamps its commit (STAMPS); `first` runs the first
+    group alone (release-preflight) and stamps nothing. Returns the gate's
+    record."""
+    label = "release-preflight" if first else "release-check"
+    left_out = [] if first else skipped()
+    if tag:
+        metadata(tag)
+        print(f"{label}: {tag}'s metadata agrees", flush=True)
+    commit, kept = git("rev-parse", "HEAD"), clean()
+    if not first and not kept:
+        print(f"{label}: the tree has changes, so this gate stamps no commit", flush=True)
+    # The whole gate, whatever the shell running it narrowed: a
+    # SKWIR_WINE_CRATES left there would run only its crates under Wine.
+    env = {k: v for k, v in os.environ.items() if k not in NARROWING}
+    for recipe in left_out:
+        print(f"Left out, as SKWIR_RELEASE_SKIP asks: {recipe}")
+    began = now()
+    names = [c for c in (FIRST if first else CHECKS) if c not in left_out]
+    durations = timed(label, [(c, [c]) for c in names], env=env)
+    record = {"schema": 1, "commit": commit, "began": instant(began), "ended": instant(now()),
+              "checks": names, **({"skipped": left_out} if left_out else {}), "durations": durations}
+    print(f"{label} passed in {spent((now() - began).total_seconds())}:")
+    say_durations(durations)
+    if first:
+        return record
+    if kept and clean() and git("rev-parse", "HEAD") == commit:
+        STAMPS.mkdir(parents=True, exist_ok=True)
+        path = STAMPS / f"{commit}.json"
+        partial = path.with_suffix(".partial")
+        partial.write_text(json.dumps(record, indent=2) + "\n")
+        partial.replace(path)
+        print(f"Stamped {commit[:12]}: {path.relative_to(ROOT)}; release-build takes it for"
+              f" {STAMP_HOURS} h, then runs {', '.join(AGAIN)} alone")
+    elif kept:
+        print(f"{label}: the tree changed while it ran, so it stamps no commit")
+    return record
+
+
 def checksums(directory):
     return "".join(f"{digest(p)}  {p.name}\n" for p in sorted(directory.iterdir())
                    if p.name != "SHA256SUMS")
@@ -401,16 +635,21 @@ def checksums(directory):
 def verify(directory, tag, commit, version, notes):
     require(directory.is_dir() and not directory.is_symlink(), "No release bundle; run release-build first")
     manifest = json.loads((directory / "manifest.json").read_text())
+    require(manifest.get("schema") in (1, 2), "Bundle's manifest is of no schema this release knows")
+    before = manifest["schema"] == 1
+    checks = CHECKS_BEFORE if before else CHECKS
     left_out = manifest.get("skipped", [])
     require(isinstance(left_out, list) and all(c in SKIPPABLE for c in left_out)
-            and left_out == [c for c in CHECKS if c in left_out],
+            and left_out == [c for c in checks if c in left_out],
             "Bundle names a check left out that no release may leave out")
-    require(manifest["schema"] == 1 and manifest["tag"] == tag
+    require(manifest["tag"] == tag
             and manifest["version"] == version and manifest["commit"] == commit
             and manifest["date"] == metadata(tag)[1]
-            and manifest["checks"] == [c for c in CHECKS if c not in left_out]
+            and manifest["checks"] == [c for c in checks if c not in left_out]
             and manifest["platform"] == "linux-x86_64",
             "Bundle identity or required checks disagree with the release")
+    if not before:
+        record_of_gate(manifest, commit)
     if left_out:
         print(f"Left out of its checks, as its build was asked: {', '.join(left_out)}")
     expressions = [e for group in patterns(version).values() for e in group]
@@ -425,6 +664,27 @@ def verify(directory, tag, commit, version, notes):
         require((directory / (name + ".sha256")).read_text().strip() == f"{digest(directory / name)}  {name}",
                 f"{name}'s companion checksum does not match")
     return files
+
+
+def record_of_gate(manifest, commit):
+    """Where a bundle's checks passed: its build's own gate, or a stamp's of
+    this commit or of an ancestor whose difference is documents alone, the
+    build running `AGAIN` itself; and what its build ran, timed."""
+    passed = manifest.get("gate")
+    require(isinstance(passed, dict) and gate_record(passed) and isinstance(passed.get("stamp"), bool)
+            and passed["checks"] == manifest["checks"],
+            "Bundle does not say where its checks passed")
+    changed = changed_between(passed["commit"], commit)
+    require(changed is not None and documents_alone(changed),
+            f"Bundle's checks passed on {passed['commit'][:12]}, neither its commit nor one whose"
+            " difference with it is documents alone")
+    # What its build ran, timed: what a stamp leaves to it or the whole
+    # gate, then each package.
+    spent_here = manifest.get("durations")
+    ran = (AGAIN if passed["stamp"] else passed["checks"]) + [" ".join(c) for _, c in PACKAGES]
+    require(isinstance(spent_here, dict) and list(spent_here) == ran
+            and all(isinstance(s, int) and s >= 0 for s in spent_here.values()),
+            "Bundle's durations disagree with what its build ran")
 
 
 def build(tag, destination, commit, version, date, notes):
@@ -443,25 +703,51 @@ def build(tag, destination, commit, version, date, notes):
     # What is left out of the checks, refused now if it may not be.
     left_out = skipped()
     key = rpm_key()
-    run("just", "release-check")
+    # The gate once a commit: a stamp release-check left on this commit (a
+    # rehearsal's), or on one before it whose difference is documents alone,
+    # spares the hour of checks, deny alone running again (`AGAIN`).
+    record = stamp(commit, left_out)
+    stamped = record is not None
+    if stamped:
+        print(f"release-build: the checks passed on "
+              f"{'this commit' if record['commit'] == commit else record['commit'][:12]}"
+              f" from {record['began']} to {record['ended']} (its stamp); {', '.join(AGAIN)} runs again",
+              flush=True)
+        durations = timed("release-build", [(c, [c]) for c in AGAIN],
+                          env={k: v for k, v in os.environ.items() if k not in NARROWING})
+    else:
+        print("release-build: no stamp counts for this commit, so the whole gate runs", flush=True)
+        record = gate()
+        durations = dict(record["durations"])
     require(source(tag) == commit, "Source changed during release checks")
     # A failed build never replaces a previous bundle or leaves an uploadable one.
     with tempfile.TemporaryDirectory(prefix=f".{tag}-", dir=destination.parent) as work:
         work = Path(work)
         bundle = work / "bundle"
         bundle.mkdir()
+        env = {**os.environ, "SKWIR_RPM_KEY": str(key)}
         for distro, command in PACKAGES:
             output = work / distro
             output.mkdir()
-            run("just", *command, env={**os.environ, "SKWIR_PACKAGE_OUT": str(output), "SKWIR_RPM_KEY": str(key)})
+            timed("release-build", [(" ".join(command), command)],
+                  env={**env, "SKWIR_PACKAGE_OUT": str(output)}, durations=durations)
             for asset in select(output, expected[distro]):
                 shutil.copy2(asset, bundle / asset.name)
         require(source(tag) == commit, "Source changed during packaging")
         (bundle / "notes.md").write_text(notes)
-        manifest = {"schema": 1, "tag": tag, "version": version, "date": date,
+        # What the gate that counts left out, which a stamp may not have
+        # where this build was asked to (it ran the budgets then).
+        left_out = record.get("skipped", [])
+        # Schema 2: with `gate` and `durations` (schema 1, before them).
+        manifest = {"schema": 2, "tag": tag, "version": version, "date": date,
                     "commit": commit, "platform": "linux-x86_64",
                     "checks": [c for c in CHECKS if c not in left_out],
                     **({"skipped": left_out} if left_out else {}),
+                    # Where they passed, and when: this build's own gate, or
+                    # a stamp's (`stamp`), whose commit may be an ancestor.
+                    "gate": {**{k: v for k, v in record.items() if k != "schema"}, "stamp": stamped},
+                    # What this build ran, in order, in seconds.
+                    "durations": durations,
                     "assets": {p.name: {"sha256": digest(p), "bytes": p.stat().st_size}
                                for p in sorted(bundle.iterdir())}}
         (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -469,6 +755,8 @@ def build(tag, destination, commit, version, date, notes):
         verify(bundle, tag, commit, version, notes)
         bundle.rename(destination)
     print(f"Verified release bundle: {destination}")
+    print("release-build took:")
+    say_durations(durations)
 
 
 def gh(*args, capture=False):
@@ -508,13 +796,18 @@ def remote_assets(repo, release):
     return [asset for page in pages for asset in page]
 
 
-def upload(tag, directory, commit, version, date, notes):
-    files = verify(directory, tag, commit, version, notes)
+def github_repo():
+    """The GitHub repository `origin` names (`owner/repo`), by SSH or HTTPS."""
     origin = git("remote", "get-url", "origin")
     match = re.fullmatch(r"(?:git@github\.com:|ssh://git@github\.com/|https://github\.com/)"
                          r"([\w.-]+/[\w.-]+?)(?:\.git)?", origin)
     require(match, "origin must name the intended GitHub repository (SSH or HTTPS)")
-    repo = match[1]
+    return match[1]
+
+
+def upload(tag, directory, commit, version, date, notes):
+    files = verify(directory, tag, commit, version, notes)
+    repo = github_repo()
     gh("auth", "status", "--hostname", "github.com", capture=True)
     require(remote_commit(repo, tag) == commit, "Push the exact release tag first; remote commit disagrees")
     # The bundle's notes.md stays the changelog's section; the page shows what is
@@ -541,42 +834,162 @@ def upload(tag, directory, commit, version, date, notes):
     print(f"Draft updated: https://github.com/{repo}/releases (review and publish manually)")
 
 
+def run_url(repo, branch, commit, said):
+    """The address of the run a dispatch made: gh says it where GitHub
+    answers with it; else the run of the workflow on that branch and
+    commit, looked for over a few seconds. None if not found."""
+    address = re.compile(rf"https://github\.com/{re.escape(repo)}/actions/runs/[0-9]+")
+    found = address.search(said)
+    for wait in (0, 2, 4, 8):
+        if found:
+            break
+        time.sleep(wait)
+        runs = gh_json("run", "list", "--repo", repo, "--workflow", FULL_WORKFLOW, "--branch", branch,
+                       "--commit", commit, "--event", "workflow_dispatch", "--json", "url", "--limit", "1")
+        found = address.fullmatch(runs[0].get("url", "")) if runs else None
+    return found[0] if found else None
+
+
+def rehearse(tag, local):
+    """release-rehearse: GitHub's full checks asked on HEAD, pushed over
+    HTTPS to a branch of its own, then release-check here, which stamps
+    HEAD for release-build. Waits for no run on GitHub; `local` asks none."""
+    require(clean(), "A rehearsal checks a commit and stamps it: commit or put aside every change first")
+    commit = git("rev-parse", "HEAD")
+    if tag:
+        metadata(tag)
+        print(f"release-rehearse: {tag}'s metadata agrees", flush=True)
+    said = None
+    if not local:
+        repo = github_repo()
+        gh("auth", "status", "--hostname", "github.com", capture=True)
+        branch = f"check/rehearse-{git('rev-parse', '--short', commit)}"
+        # Over HTTPS with gh's token, whatever origin's address and the
+        # credentials git keeps for it: one branch, never a tag
+        # (push.followTags would send the release's).
+        run("git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+            "push", "--no-follow-tags", f"https://github.com/{repo}.git", f"{commit}:refs/heads/{branch}",
+            env={**os.environ, "GH_HOST": "github.com", "GIT_TERMINAL_PROMPT": "0"})
+        url = run_url(repo, branch, commit,
+                      gh("workflow", "run", FULL_WORKFLOW, "--repo", repo, "--ref", branch, capture=True) or "")
+        if url:
+            said = (f"GitHub's full checks of {commit[:12]}: {url}\n"
+                    f"  follow them: gh run watch {url.rsplit('/', 1)[1]} --repo {repo}\n")
+        else:
+            said = (f"GitHub's full checks of {commit[:12]} were asked on {branch}, run not found yet:"
+                    f" gh run list --repo {repo} --workflow {FULL_WORKFLOW} --branch {branch}\n")
+        said += f"  once read, delete their branch: gh api -X DELETE repos/{repo}/git/refs/heads/{branch}"
+        print(said, flush=True)
+    try:
+        gate()
+    finally:
+        if said:
+            print(said)
+
+
+def show_order():
+    """release-check --list: the gate's order, as the newest stamp timed it,
+    then what release-build would make of HEAD."""
+    records = []
+    for path in sorted(STAMPS.glob("*.json")) if STAMPS.is_dir() else ():
+        try:
+            records.append(json.loads(path.read_text()))
+        except (OSError, ValueError):
+            continue
+    timed_last = max((r for r in records if isinstance(r, dict) and gate_record(r)),
+                     key=lambda r: r["ended"], default=None)
+    seconds = timed_last["durations"] if timed_last else {}
+    if timed_last:
+        print(f"The gate, in order, as it ran on {timed_last['commit'][:12]} (ended {timed_last['ended']}):")
+    else:
+        print("The gate, in order (no stamp times it yet):")
+    groups = (("first, needing no build (release-preflight)", FIRST),
+              ("the likeliest to fail", LIKELIEST), ("the long and steady", STEADY))
+    number = 0
+    for title, names in groups:
+        print(f"  {title}:")
+        for name in names:
+            number += 1
+            print(f"  {number:>4}. {name:<22}{spent(seconds[name]) if name in seconds else '':>9}".rstrip())
+    print(f"  then release-build's packages: {', '.join(' '.join(c) for _, c in PACKAGES)}")
+    commit = git("rev-parse", "HEAD")
+    record = stamp(commit, skipped())
+    if record:
+        where = "this commit" if record["commit"] == commit else record["commit"][:12]
+        print(f"For HEAD ({commit[:12]}): the stamp of {where} counts;"
+              f" release-build would run {', '.join(AGAIN)} alone.")
+    else:
+        print(f"For HEAD ({commit[:12]}): no stamp counts; release-build would run the whole gate.")
+
+
+def describe(directory, commit):
+    """Where a verified bundle's checks passed, and what its build spent."""
+    manifest = json.loads((directory / "manifest.json").read_text())
+    if manifest["schema"] == 1:
+        print("Its checks passed on this commit, by its build, which kept no record of when nor how long.")
+        return
+    passed = manifest["gate"]
+    where = ("this commit" if passed["commit"] == commit
+             else f"{passed['commit'][:12]}, documents alone changed since")
+    how = f"its stamp, and its build ran {', '.join(AGAIN)} again" if passed["stamp"] else "its build"
+    print(f"Its checks passed on {where}, from {passed['began']} to {passed['ended']}, by {how}.")
+    print("Its build took:")
+    say_durations(manifest["durations"])
+
+
+def release_step(args):
+    """metadata, build, verify or upload, the release's files read from TREE."""
+    version, date, notes = metadata(args.tag)
+    if args.command == "metadata":
+        print(f"Release metadata agrees: {args.tag} ({date})")
+        return
+    commit = source(args.tag) if args.command == "build" else tag_commit(args.tag)
+    releases = ROOT / "target/releases"
+    releases.mkdir(parents=True, exist_ok=True)
+    with (releases / ".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        destination = releases / args.tag
+        if args.command == "build":
+            build(args.tag, destination, commit, version, date, notes)
+        elif args.command == "verify":
+            verify(destination, args.tag, commit, version, notes)
+            describe(destination, commit)
+            print(f"Release bundle verified: {args.tag}")
+        else:
+            upload(args.tag, destination, commit, version, date, notes)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "metadata", "build", "verify", "upload"))
+    parser.add_argument("command", choices=("check", "rehearse", "metadata", "build", "verify", "upload"))
     parser.add_argument("tag", nargs="?")
+    parser.add_argument("--first", action="store_true",
+                        help="check: the first group alone, minutes, stamping nothing (release-preflight)")
+    parser.add_argument("--list", action="store_true",
+                        help="check: the gate's order, and whether a stamp counts for HEAD")
+    parser.add_argument("--local", action="store_true", help="rehearse: without GitHub's full checks")
     args = parser.parse_args()
+    if (args.first or args.list) and args.command != "check" or args.local and args.command != "rehearse":
+        parser.error("--first and --list go with check, --local with rehearse")
+    if args.list and (args.first or args.tag):
+        parser.error("--list takes nothing more")
     try:
         if args.command == "check":
-            require(args.tag is None, "release-check takes no tag")
-            # The whole gate, whatever the shell running it narrowed: a
-            # SKWIR_WINE_CRATES left there would run only its crates under Wine.
-            gate = {k: v for k, v in os.environ.items() if k not in NARROWING}
-            left_out = skipped()
-            for recipe in CHECKS:
-                if recipe in left_out:
-                    print(f"Left out, as SKWIR_RELEASE_SKIP asks: {recipe}")
-                    continue
-                run("just", recipe, env=gate)
+            if args.list:
+                show_order()
+            else:
+                gate(args.tag, first=args.first)
+            return
+        if args.command == "rehearse":
+            rehearse(args.tag, args.local)
             return
         require(args.tag, "This command needs a release tag")
-        version, date, notes = metadata(args.tag)
-        if args.command == "metadata":
-            print(f"Release metadata agrees: {args.tag} ({date})")
-            return
-        commit = source(args.tag)
-        releases = ROOT / "target/releases"
-        releases.mkdir(parents=True, exist_ok=True)
-        with (releases / ".lock").open("w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            destination = releases / args.tag
-            if args.command == "build":
-                build(args.tag, destination, commit, version, date, notes)
-            elif args.command == "verify":
-                verify(destination, args.tag, commit, version, notes)
-                print(f"Release bundle verified: {args.tag}")
-            else:
-                upload(args.tag, destination, commit, version, date, notes)
+        if args.command in ("metadata", "build"):
+            # The working tree: before its tag, or the tag checked out.
+            release_step(args)
+        else:
+            with tagged(args.tag):
+                release_step(args)
     except (ValueError, KeyError, OSError, ET.ParseError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Release stopped: {error}\n")
 

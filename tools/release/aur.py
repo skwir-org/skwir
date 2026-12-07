@@ -2,7 +2,9 @@
 """Prepare and publish a verified Linux release's AUR packages: skwir,
 built from the release's source; skwir-bin, the Arch packages that one
 built for the release; and skwir-git, built from main, published again
-with each release."""
+with each release. What they are made of is the tag's (its templates, the
+files beside them, its metadata), whatever HEAD and the working tree hold:
+they run from main once it has moved on past the release."""
 
 import argparse
 import fcntl
@@ -14,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-# Importing the shared release checks must not dirty the tagged source tree.
+# Importing the shared release checks must not dirty the source tree.
 sys.dont_write_bytecode = True
 import release
 
@@ -46,7 +48,9 @@ def head(directory):
 def checkout(directory, remote):
     release.require(directory.is_dir() and not directory.is_symlink(),
                     "No AUR checkout; run aur-prepare first")
-    release.require(git(directory, "rev-parse", "--show-toplevel") == str(directory),
+    # Git names its top folder resolved: target/ may be reached through a link.
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=directory, capture_output=True, text=True)
+    release.require(top.returncode == 0 and Path(top.stdout.strip()).resolve() == directory.resolve(),
                     "Expected a separate AUR checkout")
     release.require(git(directory, "remote", "get-url", "origin") == remote
                     and git(directory, "remote", "get-url", "--push", "origin") == remote,
@@ -163,12 +167,12 @@ def fill(template, files, tag, commit, version, bundle, work):
 
 def bases():
     """Each template, the files it names beside it and the AUR package base
-    it is published as."""
+    it is published as, the tag's (`release.tagged`)."""
     for path in TEMPLATES:
-        path = release.ROOT / path
+        path = release.TREE / path
         template = path.read_text()
         base = re.search(r"^pkg(?:base|name)=([a-z0-9][a-z0-9+_.-]*)$", template, re.M)
-        release.require(base, f"Expected a literal pkgbase in {path.relative_to(release.ROOT)}")
+        release.require(base, f"Expected a literal pkgbase in {path.relative_to(release.TREE)}")
         yield template, beside(template, path.parent), base[1]
 
 
@@ -183,7 +187,7 @@ def prepare(tag, commit, version, bundle, work):
     for template, files, base in bases():
         sync(work / base, remote(base))
         made.append((work / base, files, *fill(template, files, tag, commit, version, bundle, work)))
-    release.require(release.source(tag) == commit, "Release source changed during preparation")
+    release.require(release.tag_commit(tag) == commit, f"{tag} moved during preparation")
     for directory, files, pkgbuild, info in made:
         (directory / "PKGBUILD").write_text(pkgbuild)
         (directory / ".SRCINFO").write_text(info)
@@ -253,18 +257,19 @@ def main():
     parser.add_argument("tag")
     args = parser.parse_args()
     try:
-        version, _, notes = release.metadata(args.tag)
-        commit = release.source(args.tag)
-        bundle = release.ROOT / "target/releases" / args.tag
-        release.verify(bundle, args.tag, commit, version, notes)
-        work = release.ROOT / "target/aur-publish"
-        work.mkdir(parents=True, exist_ok=True)
-        with (work / ".lock").open("w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if args.command == "prepare":
-                prepare(args.tag, commit, version, bundle, work)
-            else:
-                publish(args.tag, commit, work)
+        with release.tagged(args.tag) as commit:
+            version, _, notes = release.metadata(args.tag)
+            bundle = release.ROOT / "target/releases" / args.tag
+            # The bundle is the tag's commit's, built from it clean.
+            release.verify(bundle, args.tag, commit, version, notes)
+            work = release.ROOT / "target/aur-publish"
+            work.mkdir(parents=True, exist_ok=True)
+            with (work / ".lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if args.command == "prepare":
+                    prepare(args.tag, commit, version, bundle, work)
+                else:
+                    publish(args.tag, commit, work)
     except (ValueError, KeyError, OSError, release.ET.ParseError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"AUR publication stopped: {error}\n")
 

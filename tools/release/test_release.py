@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,23 @@ TRY_SCRIPT = SCRIPT.parent.parent / "package/try.sh"
 REPOSITORY_SCRIPT = SCRIPT.parent.parent / "package/repository.py"
 PACKAGES_SCRIPT = SCRIPT.parent.parent / "package/packages.py"
 AUR_BASES = ("skwir", "skwir-bin", "skwir-git")
+# The gate, in the order release-check runs it (ADR-053, amended
+# 2026-12-07): the first group, needing no build; the likeliest to fail;
+# the long and steady.
+FIRST = ["lint-text", "deny", "notices-check", "release-tools-check"]
+# What release-build runs again where a stamp spares it the gate.
+AGAIN = [["deny"]]
+GATE = FIRST + ["build-release", "smoke", "a11y-check", "frames-check",
+                "clippy-all", "check-cross", "test-all", "test-windows", "poppler-check",
+                "mupdf-check", "djvu-check", "bench-check"]
+PACKAGES = [["package-appimage"], ["package-try", "debian"], ["package-try", "ubuntu"],
+            ["package-try", "fedora"], ["package-try", "arch"], ["package-windows"], ["package-macos"]]
+# What a build ran, as its manifest times it: its checks, then each package.
+PACKAGED = [" ".join(c) for c in PACKAGES]
+# What a build ran before the gate's record (manifest schema 1).
+GATE_BEFORE = ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke", "a11y-check",
+               "frames-check", "poppler-check", "mupdf-check", "djvu-check", "bench-check",
+               "release-tools-check"]
 
 # Fakes execute in subprocesses, so tests cover arguments, environment and files.
 FAKE_JUST = r'''#!/usr/bin/env python3
@@ -24,15 +42,10 @@ import hashlib, json, os, pathlib, sys
 args = sys.argv[1:]
 with open('target/just-calls', 'a') as stream:
     stream.write(json.dumps(args) + '\n')
-if args == ['release-check']:
-    sys.exit(1 if os.getenv('FAIL_CHECK') else 0)
 # Wine's gate narrowed to a few crates is no gate.
 if args == ['test-windows'] and 'SKWIR_WINE_CRATES' in os.environ:
     sys.exit('test-windows: only ' + os.environ['SKWIR_WINE_CRATES'])
-if len(args) == 1 and args[0] in ['lint-all', 'deny', 'notices-check', 'test-all', 'test-windows',
-                                 'smoke', 'a11y-check', 'frames-check', 'poppler-check',
-                                 'mupdf-check', 'djvu-check', 'bench-check',
-                                 'release-tools-check']:
+if len(args) == 1 and args[0] in @GATE@:
     sys.exit(1 if os.getenv('FAIL_RECIPE') == args[0] else 0)
 out = pathlib.Path(os.environ['SKWIR_PACKAGE_OUT'])
 if args == ['package-appimage']:
@@ -124,7 +137,8 @@ if args[:2] == ['auth', 'status']:
     sys.exit(0)
 if args[0] == 'api':
     endpoint = args[-1]
-    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    # GitHub's tag is the one pushed: the release's, wherever HEAD went since.
+    commit = subprocess.check_output(['git', 'rev-parse', 'refs/tags/v1.2.3^{commit}'], text=True).strip()
     if os.getenv('WRONG_REMOTE'):
         commit = '0' * 40
     if '/git/ref/' in endpoint:
@@ -152,8 +166,29 @@ elif args[:2] in (['release', 'create'], ['release', 'upload'], ['release', 'edi
     if os.getenv('FAIL_UPLOAD') and args[1] == 'upload':
         sys.exit(1)
     sys.exit(0)
+# A rehearsal's dispatch: gh says the run's address where GitHub answers
+# with it (NO_RUN_URL: not), which its list of runs says too.
+elif args[:2] == ['workflow', 'run']:
+    if os.getenv('FAIL_DISPATCH'):
+        sys.exit('could not create workflow dispatch event')
+    if not os.getenv('NO_RUN_URL'):
+        print('https://github.com/example/skwir/actions/runs/4242')
+elif args[:2] == ['run', 'list']:
+    print(json.dumps([{'url': 'https://github.com/example/skwir/actions/runs/4243'}]))
 else:
     sys.exit('unexpected gh command')
+'''
+
+# git itself, but for a push, which a rehearsal makes to GitHub: recorded
+# with what it was given to reach it, never sent anywhere.
+FAKE_GIT = r'''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+if 'push' in args:
+    with open('target/git-calls', 'a') as stream:
+        stream.write(json.dumps([*args, {k: os.environ.get(k) for k in ('GH_HOST', 'GIT_TERMINAL_PROMPT')}]) + '\n')
+    sys.exit(1 if os.getenv('FAIL_REHEARSAL_PUSH') else 0)
+os.execv(@GIT@, [@GIT@, *args])
 '''
 
 
@@ -236,7 +271,8 @@ name = "skwir-media"
         self.script = script
         self.bin = Path(self.temp.name) / "bin"
         self.bin.mkdir()
-        for name, text in (("just", FAKE_JUST), ("gh", FAKE_GH), ("gpg", FAKE_GPG), ("gpgv", FAKE_GPGV)):
+        for name, text in (("just", FAKE_JUST.replace("@GATE@", repr(GATE))), ("gh", FAKE_GH),
+                           ("gpg", FAKE_GPG), ("gpgv", FAKE_GPGV)):
             program = self.bin / name
             program.write_text(text)
             program.chmod(0o755)
@@ -264,12 +300,30 @@ name = "skwir-media"
         return subprocess.run(["git", *args], cwd=self.root, env=self.env,
                               check=True, capture_output=True, text=True).stdout.strip()
 
-    def cli(self, command, ok=True, tag="v1.2.3", **env):
-        result = subprocess.run([sys.executable, str(self.script), command] + ([tag] if tag else []),
+    def cli(self, command, ok=True, tag="v1.2.3", args=(), **env):
+        result = subprocess.run([sys.executable, str(self.script), command, *args] + ([tag] if tag else []),
                                 cwd=self.root, env={**self.env, **env},
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout + result.stderr
+
+    def stamps(self):
+        """release-check's records, by commit."""
+        folder = self.root / "target/release-checks"
+        return {p.stem: json.loads(p.read_text()) for p in folder.glob("*.json")} if folder.is_dir() else {}
+
+    def manifest(self):
+        return json.loads((self.bundle / "manifest.json").read_text())
+
+    def retag(self, message):
+        self.git("add", ".")
+        self.git("commit", "-qm", message)
+        self.git("tag", "-fa", "v1.2.3", "-m", "Synthetic tag")
+        return self.git("rev-parse", "HEAD")
+
+    def forget_calls(self):
+        for program in ("just", "gh", "git"):
+            (self.root / f"target/{program}-calls").unlink(missing_ok=True)
 
     def calls(self, program):
         path = self.root / f"target/{program}-calls"
@@ -530,6 +584,70 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.aur_cli("publish", ok=False)
         self.assertEqual(self.aur_remote_head(), remote)
 
+    def test_aur_runs_from_main_past_the_tag_through_a_linked_target(self):
+        self.aur_setup()
+        tagged = self.git("rev-parse", "HEAD")
+        # The guard tells a checkout of its own from a folder of the source's,
+        # and from one outside any (below).
+        (self.root / "target/aur-publish/skwir").mkdir(parents=True)
+        self.assertIn("separate AUR checkout", self.aur_cli("prepare", ok=False))
+        (self.root / "target/aur-publish/skwir").rmdir()
+        # target/ reached through a link, as from a worktree.
+        elsewhere = Path(self.temp.name) / "target elsewhere"
+        (self.root / "target").rename(elsewhere)
+        (self.root / "target").symlink_to(elsewhere)
+        # main moves on past the release, a change of its own left uncommitted.
+        template = self.root / "tools/package/aur/PKGBUILD"
+        template.write_text(template.read_text().replace("Synthetic package", "Next package"))
+        (self.root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.2.4"\n')
+        self.git("commit", "-qam", "Next version")
+        (self.root / "tools/package/aur/skwir-bin/PKGBUILD").write_text("not a template")
+        (self.root / "target/aur-publish/skwir").mkdir(parents=True)
+        self.assertIn("separate AUR checkout", self.aur_cli("prepare", ok=False))
+        (self.root / "target/aur-publish/skwir").rmdir()
+        self.aur_prepare()
+        self.assertIn("pkgdesc='Synthetic package'", (self.aur / "PKGBUILD").read_text())
+        self.assertIn("sha256sums=('", (self.aur.with_name("skwir-bin") / "PKGBUILD").read_text())
+        self.assertIn(f"pkgver = 1.2.3.r0.g{tagged[:7]}\n",
+                      (self.aur.with_name("skwir-git") / ".SRCINFO").read_text())
+        self.aur_cli("publish")
+        self.assertEqual({base: self.aur_remote_head(base) for base in AUR_BASES},
+                         {base: self.aur_git("rev-parse", "HEAD", base=base) for base in AUR_BASES})
+        self.assertFalse([p for p in elsewhere.iterdir() if p.name.startswith(".v1.2.3-")])
+        # A tag moved to another commit is not the bundle's.
+        self.git("tag", "-fa", "v1.2.3", "-m", "Synthetic tag", self.git("commit-tree", f"{tagged}^{{tree}}",
+                                                                         "-p", tagged, "-m", "Same files"))
+        self.assertIn("Bundle identity", self.aur_cli("prepare", ok=False))
+
+    def made_before_the_gate_record(self, **manifest):
+        """The bundle as a build made it before the gate's record (0.9.2's):
+        schema 1, its checks in their order then, no `gate` nor `durations`."""
+        data = {k: v for k, v in self.manifest().items() if k not in ("gate", "durations")}
+        data.update({"schema": 1, "checks": GATE_BEFORE, **manifest})
+        (self.bundle / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
+        (self.bundle / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+            for p in sorted(self.bundle.iterdir()) if p.name != "SHA256SUMS"))
+
+    def test_a_bundle_made_before_the_gate_record_still_verifies(self):
+        self.aur_setup()
+        self.made_before_the_gate_record()
+        self.git("commit", "--allow-empty", "-qm", "After the release")
+        self.assertIn("kept no record", self.cli("verify"))
+        self.aur_prepare()
+        self.aur_cli("publish")
+        self.assertEqual(self.aur_remote_head(), self.aur_git("rev-parse", "HEAD"))
+        # Its checks are then's, whole but for the bench.
+        for checks in (GATE, GATE_BEFORE[1:]):
+            with self.subTest(checks=checks):
+                self.made_before_the_gate_record(checks=checks)
+                self.assertIn("required checks disagree", self.cli("verify", ok=False))
+        self.made_before_the_gate_record(checks=[c for c in GATE_BEFORE if c != "bench-check"],
+                                         skipped=["bench-check"])
+        self.assertIn("Left out of its checks", self.cli("verify"))
+        self.made_before_the_gate_record(schema=3)
+        self.assertIn("no schema", self.cli("verify", ok=False))
+
     def test_build_and_verify_isolated_bundle(self):
         stale = self.root / "target/package/linux/skwir-0.9.0-old.rpm"
         stale.parent.mkdir(parents=True)
@@ -544,10 +662,16 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
             self.assertTrue((self.bundle / name).is_file() and (self.bundle / f"{name}.sha256").is_file())
         self.assertNotIn("Old notes", (self.bundle / "notes.md").read_text())
         self.assertTrue(stale.exists())
-        self.assertEqual(self.calls("just"), [["release-check"], ["package-appimage"],
-                                             ["package-try", "debian"], ["package-try", "ubuntu"],
-                                             ["package-try", "fedora"], ["package-try", "arch"],
-                                             ["package-windows"], ["package-macos"]])
+        self.assertEqual(self.calls("just"), [[r] for r in GATE] + PACKAGES)
+        # Its own gate, timed, each package too, and its commit stamped.
+        head = self.git("rev-parse", "HEAD")
+        manifest = self.manifest()
+        self.assertEqual((manifest["schema"], manifest["checks"]), (2, GATE))
+        self.assertEqual((manifest["gate"]["commit"], manifest["gate"]["stamp"]), (head, False))
+        self.assertEqual(list(manifest["gate"]["durations"]), GATE)
+        self.assertEqual(list(manifest["durations"]), GATE + PACKAGED)
+        self.assertEqual(self.stamps()[head]["checks"], GATE)
+        self.assertIn("Its checks passed on this commit", self.cli("verify"))
         self.cli("build", ok=False)
         self.cli("verify")
 
@@ -659,28 +783,28 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
                 self.assertFalse(self.bundle.exists())
 
     def test_failed_checks_do_not_package(self):
-        self.cli("build", ok=False, FAIL_CHECK="1")
-        self.assertEqual(self.calls("just"), [["release-check"]])
+        said = self.cli("build", ok=False, FAIL_RECIPE="frames-check")
+        self.assertEqual(self.calls("just"), [[r] for r in GATE[:GATE.index("frames-check") + 1]])
+        self.assertIn("release-check: frames-check failed after", said)
         self.assertFalse(self.bundle.exists())
+        self.assertEqual(self.stamps(), {})
 
     def test_full_gate_stops_at_the_first_failure(self):
         (self.root / "target").mkdir()
         self.cli("check", ok=False, tag=None, FAIL_RECIPE="deny")
-        self.assertEqual(self.calls("just"), [["lint-all"], ["deny"]])
+        self.assertEqual(self.calls("just"), [["lint-text"], ["deny"]])
         (self.root / "target/just-calls").unlink()
-        self.cli("check", tag=None)
-        self.assertEqual(self.calls("just"), [[r] for r in
-                         ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke",
-                          "a11y-check", "frames-check", "poppler-check", "mupdf-check",
-                          "djvu-check", "bench-check", "release-tools-check"]])
+        said = self.cli("check", tag=None)
+        self.assertEqual(self.calls("just"), [[r] for r in GATE])
+        # Each says how long it took as it ends, then all of them.
+        for number, name in enumerate(GATE, 1):
+            self.assertIn(f"release-check: {name} passed in 0s ({number}/{len(GATE)})", said)
+        self.assertIn("release-check passed in", said)
 
     def test_the_gate_leaves_out_the_bench_alone_when_asked(self):
         (self.root / "target").mkdir()
         self.cli("check", tag=None, SKWIR_RELEASE_SKIP="bench-check")
-        self.assertEqual(self.calls("just"), [[r] for r in
-                         ["lint-all", "deny", "notices-check", "test-all", "test-windows", "smoke",
-                          "a11y-check", "frames-check", "poppler-check", "mupdf-check",
-                          "djvu-check", "release-tools-check"]])
+        self.assertEqual(self.calls("just"), [[r] for r in GATE if r != "bench-check"])
         (self.root / "target/just-calls").unlink()
         said = self.cli("check", ok=False, tag=None, SKWIR_RELEASE_SKIP="bench-check, test-all")
         self.assertIn("test-all is not left out of a release", said)
@@ -716,6 +840,213 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         # ...which release-check, run from that shell, never runs.
         self.cli("check", tag=None, SKWIR_WINE_CRATES="skwir-plugin-remote")
         self.assertIn(["test-windows"], self.calls("just"))
+
+    def test_the_gate_stamps_a_clean_commit_it_passed_on_alone(self):
+        (self.root / "target").mkdir()
+        (self.root / "untracked").write_text("synthetic")
+        self.assertIn("the tree has changes, so this gate stamps no commit", self.cli("check", tag=None))
+        self.assertEqual(self.stamps(), {})
+        (self.root / "untracked").unlink()
+        self.cli("check", ok=False, tag=None, FAIL_RECIPE="test-all")
+        self.assertEqual(self.stamps(), {})
+        # The first group alone (release-preflight) stamps nothing either,
+        # and checks a tag's metadata first.
+        self.forget_calls()
+        self.assertIn("release-preflight: v1.2.3's metadata agrees", self.cli("check", args=["--first"]))
+        self.assertEqual(self.calls("just"), [[r] for r in FIRST])
+        self.assertEqual(self.stamps(), {})
+        self.forget_calls()
+        self.cli("check", ok=False, tag="v1.2.4", args=["--first"])
+        self.assertEqual(self.calls("just"), [])
+        said = self.cli("check", tag=None)
+        head = self.git("rev-parse", "HEAD")
+        self.assertIn(f"Stamped {head[:12]}", said)
+        record = self.stamps()[head]
+        self.assertEqual((record["commit"], record["checks"], list(record["durations"])), (head, GATE, GATE))
+        self.assertNotIn("skipped", record)
+        self.assertLessEqual(record["began"], record["ended"])
+
+    def test_a_stamp_spares_the_build_the_gate_but_not_the_advisories(self):
+        (self.root / "target").mkdir()
+        self.cli("check", tag=None)
+        head = self.git("rev-parse", "HEAD")
+        self.forget_calls()
+        said = self.cli("build")
+        self.assertIn("the checks passed on this commit from", said)
+        self.assertIn("deny runs again", said)
+        self.assertEqual(self.calls("just"), AGAIN + PACKAGES)
+        manifest = self.manifest()
+        self.assertEqual(manifest["checks"], GATE)
+        self.assertEqual((manifest["gate"]["commit"], manifest["gate"]["stamp"]), (head, True))
+        self.assertEqual(manifest["gate"]["began"], self.stamps()[head]["began"])
+        self.assertEqual(list(manifest["durations"]), ["deny"] + PACKAGED)
+        self.assertIn("Its checks passed on this commit, from", said := self.cli("verify"))
+        self.assertIn("by its stamp, and its build ran deny again", said)
+        # Its record of the first group run again alone is refused.
+        tampered = {**manifest, "durations": {**{c: 0 for c in FIRST}, **{c: 0 for c in PACKAGED}}}
+        (self.bundle / "manifest.json").write_text(json.dumps(tampered))
+        self.assertIn("durations disagree", self.cli("verify", ok=False))
+        # The advisories failing stop the build all the same.
+        shutil.rmtree(self.bundle)
+        self.forget_calls()
+        self.cli("build", ok=False, FAIL_RECIPE="deny")
+        self.assertEqual(self.calls("just"), [["deny"]])
+        self.assertFalse(self.bundle.exists())
+
+    def test_a_stamp_counts_across_documents_alone(self):
+        (self.root / "target").mkdir()
+        self.cli("check", tag=None)
+        stamped = self.git("rev-parse", "HEAD")
+        (self.root / "docs/HELP.md").write_text("# Help, said better\n")
+        (self.root / "docs/notes on a page.txt").write_text("synthetic\n")
+        (self.root / "tools/package/aur/NOTES.md").write_text("synthetic\n")
+        head = self.retag("Documents alone")
+        self.forget_calls()
+        self.cli("build")
+        self.assertEqual(self.calls("just"), AGAIN + PACKAGES)
+        self.assertEqual(self.manifest()["gate"]["commit"], stamped)
+        self.assertIn(f"Its checks passed on {stamped[:12]}, documents alone changed since",
+                      self.cli("verify"))
+        # A version's bump is no document (Cargo.lock here): the whole gate
+        # runs again, and stamps its commit.
+        shutil.rmtree(self.bundle)
+        lock = self.root / "Cargo.lock"
+        lock.write_text(lock.read_text() + "\n")
+        bumped = self.retag("Cargo.lock again")
+        self.forget_calls()
+        said = self.cli("build")
+        self.assertIn(f"Stamp of {stamped[:12]} (0 h old): Cargo.lock changed since, so it does not count", said)
+        self.assertNotIn(head, self.stamps())
+        self.assertEqual(self.calls("just"), [[r] for r in GATE] + PACKAGES)
+        self.assertEqual(self.manifest()["gate"]["commit"], bumped)
+        self.assertIn(bumped, self.stamps())
+
+    def test_a_stamp_old_or_leaving_out_more_than_the_build_does_not_count(self):
+        (self.root / "target").mkdir()
+        head = self.git("rev-parse", "HEAD")
+        # A stamp that left the budgets out counts for a build that does too.
+        self.cli("check", tag=None, SKWIR_RELEASE_SKIP="bench-check")
+        self.assertEqual(self.stamps()[head]["skipped"], ["bench-check"])
+        self.forget_calls()
+        self.cli("build", SKWIR_RELEASE_SKIP="bench-check")
+        self.assertEqual(self.calls("just"), AGAIN + PACKAGES)
+        self.assertEqual(self.manifest()["skipped"], ["bench-check"])
+        self.assertIn("Left out of its checks", self.cli("verify"))
+        # ...and for no other: that one runs the whole gate, and stamps anew.
+        shutil.rmtree(self.bundle)
+        self.forget_calls()
+        said = self.cli("build")
+        self.assertIn("it left out bench-check, which this build does not, so it does not count", said)
+        self.assertEqual(self.calls("just"), [[r] for r in GATE] + PACKAGES)
+        self.assertNotIn("skipped", self.stamps()[head])
+        # A stamp that ran the budgets counts for a build asked to leave
+        # them out, and the release says they ran.
+        shutil.rmtree(self.bundle)
+        self.forget_calls()
+        self.cli("build", SKWIR_RELEASE_SKIP="bench-check")
+        self.assertEqual(self.calls("just"), AGAIN + PACKAGES)
+        self.assertEqual(self.manifest()["checks"], GATE)
+        self.assertNotIn("skipped", self.manifest())
+        # One older than 72 hours, or not of this gate's checks, counts for none.
+        path = self.root / f"target/release-checks/{head}.json"
+        record = json.loads(path.read_text())
+        for changed, said in (({"began": "2026-10-01T10:00:00Z", "ended": "2026-10-01T11:00:00Z"},
+                               "a stamp counts for 72 h"),
+                              ({"checks": ["lint-all", *GATE[1:]]}, "not a record of this gate's checks")):
+            with self.subTest(said=said):
+                path.write_text(json.dumps({**record, **changed}))
+                shutil.rmtree(self.bundle)
+                self.forget_calls()
+                self.assertIn(said, self.cli("build"))
+                self.assertEqual(self.calls("just"), [[r] for r in GATE] + PACKAGES)
+
+    def test_a_bundle_says_where_its_checks_passed(self):
+        self.cli("build")
+        manifest = self.bundle / "manifest.json"
+        original = json.loads(manifest.read_text())
+        for changed, said in ((lambda m: m["gate"].update(commit="0" * 40), "neither its commit nor"),
+                              (lambda m: m.pop("gate"), "does not say where its checks passed"),
+                              (lambda m: m["gate"].pop("stamp"), "does not say where its checks passed"),
+                              (lambda m: m["durations"].pop("package-try arch"), "durations disagree")):
+            with self.subTest(said=said):
+                tampered = json.loads(json.dumps(original))
+                changed(tampered)
+                manifest.write_text(json.dumps(tampered))
+                self.assertIn(said, self.cli("verify", ok=False))
+
+    def test_the_gate_lists_its_order_and_whether_a_stamp_counts(self):
+        (self.root / "target").mkdir()
+        said = self.cli("check", tag=None, args=["--list"])
+        self.assertEqual(sorted(GATE, key=lambda n: re.search(rf"[0-9]\. {n}\s", said).start()), GATE)
+        self.assertIn("no stamp counts; release-build would run the whole gate", said)
+        self.assertEqual(self.calls("just"), [])
+        self.cli("check", tag=None)
+        said = self.cli("check", tag=None, args=["--list"])
+        self.assertIn("the stamp of this commit counts; release-build would run deny alone", said)
+        self.assertRegex(said, r"1\. lint-text +0s\n")
+        self.assertIn("--first and --list go with check", self.cli("build", ok=False, args=["--list"]))
+
+    def fake_git(self):
+        """A rehearsal's push, recorded and sent nowhere; git itself else."""
+        real = shutil.which("git")
+        program = self.bin / "git"
+        program.write_text(FAKE_GIT.replace("@GIT@", repr(real)))
+        program.chmod(0o755)
+        (self.root / "target").mkdir(exist_ok=True)
+
+    def test_a_rehearsal_asks_github_for_its_checks_then_stamps_its_commit(self):
+        self.fake_git()
+        head, short = self.git("rev-parse", "HEAD"), self.git("rev-parse", "--short", "HEAD")
+        branch = f"check/rehearse-{short}"
+        said = self.cli("rehearse", tag="v1.2.3")
+        # One branch, over HTTPS with gh's token; no tag goes with it.
+        self.assertEqual(self.calls("git"), [[
+            "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+            "push", "--no-follow-tags", "https://github.com/example/skwir.git", f"{head}:refs/heads/{branch}",
+            {"GH_HOST": "github.com", "GIT_TERMINAL_PROMPT": "0"}]])
+        self.assertIn(["workflow", "run", "full.yml", "--repo", "example/skwir", "--ref", branch],
+                      self.calls("gh"))
+        self.assert_no_remote_changes()
+        self.assertIn("release-rehearse: v1.2.3's metadata agrees", said)
+        self.assertIn("https://github.com/example/skwir/actions/runs/4242", said)
+        self.assertIn("gh run watch 4242 --repo example/skwir", said)
+        # Said again after the hour of checks, with how to delete the branch.
+        self.assertEqual(said.count(f"gh api -X DELETE repos/example/skwir/git/refs/heads/{branch}"), 2)
+        self.assertEqual(self.calls("just"), [[r] for r in GATE])
+        self.assertIn(head, self.stamps())
+
+    def test_a_rehearsal_finds_its_run_where_gh_does_not_say_it(self):
+        self.fake_git()
+        said = self.cli("rehearse", tag=None, NO_RUN_URL="1")
+        self.assertIn("gh run watch 4243 --repo example/skwir", said)
+        self.assertTrue([c for c in self.calls("gh") if c[:2] == ["run", "list"]])
+
+    def test_a_local_rehearsal_asks_nothing_of_github(self):
+        self.fake_git()
+        self.git("remote", "set-url", "origin", "ssh://example.invalid/elsewhere.git")
+        self.cli("rehearse", tag=None, args=["--local"])
+        self.assertEqual((self.calls("git"), self.calls("gh")), ([], []))
+        self.assertEqual(self.calls("just"), [[r] for r in GATE])
+        self.assertIn(self.git("rev-parse", "HEAD"), self.stamps())
+
+    def test_a_rehearsal_stops_before_its_gate_where_it_cannot_ask_github(self):
+        self.fake_git()
+        (self.root / "untracked").write_text("synthetic")
+        self.assertIn("commit or put aside every change first", self.cli("rehearse", ok=False, tag=None))
+        (self.root / "untracked").unlink()
+        self.cli("rehearse", ok=False, tag="v1.2.4")
+        for env in ({"FAIL_REHEARSAL_PUSH": "1"}, {"FAIL_DISPATCH": "1"}):
+            with self.subTest(env=env):
+                self.cli("rehearse", ok=False, tag=None, **env)
+        self.assertEqual(len(self.calls("git")), 2)
+        self.git("remote", "set-url", "origin", "ssh://example.invalid/elsewhere.git")
+        self.assertIn("origin must name", self.cli("rehearse", ok=False, tag=None))
+        self.assertEqual((len(self.calls("git")), self.calls("just"), self.stamps()), (2, [], {}))
+        # A gate failing after GitHub was asked says again how to clean up.
+        self.git("remote", "set-url", "origin", "git@github.com:example/skwir.git")
+        said = self.cli("rehearse", ok=False, tag=None, FAIL_RECIPE="smoke")
+        self.assertEqual(said.count("gh api -X DELETE repos/example/skwir/git/refs/heads/check/rehearse-"), 2)
+        self.assertEqual(self.stamps(), {})
 
     def test_extra_missing_assets_and_source_changes_leave_no_bundle(self):
         for flag in ("EXTRA_ASSET", "MISSING_ASSET", "CHANGE_SOURCE"):
@@ -769,6 +1100,31 @@ sys.exit(subprocess.call([service, os.path.join(os.environ['AUR_TEST_REMOTES'], 
         self.assertEqual((self.bundle / "notes.md").read_text(), NOTES)
         self.assertEqual(mutations[0][-1], "--notes=" + POSTED)
         self.assertEqual(mutations[-1][-1], "--notes=" + POSTED)
+
+    def test_the_steps_after_the_build_read_the_tag_whatever_head(self):
+        self.cli("build")
+        tagged = self.git("rev-parse", "HEAD")
+        # main moves on: another version, notes above the release's, which
+        # the tag's metadata would refuse, and a change not committed.
+        (self.root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.2.4"\n')
+        changelog = self.root / "CHANGELOG.md"
+        changelog.write_text(changelog.read_text().replace("# Changes\n", "# Changes\n\n## Unreleased\nNext.\n", 1))
+        self.git("commit", "-qam", "Next version")
+        (self.root / "docs/HELP.md").write_text("# Help, changed\n")
+        (self.root / "untracked").write_text("synthetic")
+        self.assertIn("Its checks passed on this commit", self.cli("verify"))
+        self.cli("upload")
+        mutations = [c for c in self.calls("gh") if c[0] == "release"]
+        self.assertEqual([c[1] for c in mutations], ["create", "upload", "edit"])
+        self.assertEqual(mutations[-1][-1], "--notes=" + POSTED)
+        self.assertFalse([p for p in (self.root / "target").iterdir() if p.name.startswith(".v1.2.3-")])
+        # A bundle not of the tag's commit is refused as before.
+        self.git("tag", "-fa", "v1.2.3", "-m", "Synthetic tag", self.git("commit-tree", f"{tagged}^{{tree}}",
+                                                                         "-p", tagged, "-m", "Same files"))
+        self.assertIn("Bundle identity", self.cli("verify", ok=False))
+        self.assertIn("No tag v1.2.4 here", self.cli("verify", ok=False, tag="v1.2.4"))
+        # A build still reads the working tree, the tag's checked out alone.
+        self.cli("build", ok=False)
 
     def test_the_page_shows_a_section_above_its_details_and_links_to_them(self):
         changelog = self.root / "CHANGELOG.md"

@@ -69,7 +69,8 @@ workers, check performance or build packages.
    `# draft`), review more of it, or take its line out of
    `tools/words/offered`, which lists it as incomplete again until it
    meets a bar anew; then run `just words` and commit both files.
-   `lint-all` runs the same check, so `release-check` refuses it too.
+   `lint-text`, in `lint-all` and the first of `release-check`, runs the
+   same check, so `release-check` refuses it in its first minute.
 4. After the last fix, run `just startup-order` and commit
    `tools/build/startup-order.txt`: what a start of skwir runs, then what
    a viewer's own program runs beside it (`skwir view`, ADR-151), which
@@ -77,13 +78,57 @@ workers, check performance or build packages.
    of its own and needs a CPU with Intel PT. A list left stale makes the
    packages heavier, not wrong.
 5. Run `just release-metadata v0.1.0`, review and commit the release source,
-   then create its tag (`git tag -a v0.1.0 -m 'Release 0.1.0'`). Check out
-   that commit. Builds and uploads require HEAD to equal the tag and the
-   tree to be clean, including untracked files. Ignored build outputs do
-   not count as source changes.
+   rehearse it (below), then create its tag (`git tag -a v0.1.0 -m
+   'Release 0.1.0'`) on the commit that passed. Check out that commit.
+   A build requires HEAD to equal the tag and the tree to be clean,
+   including untracked files. Ignored build outputs do not count as
+   source changes. What follows the build (`release-verify`,
+   `release-upload`, `aur-prepare`, `aur-publish`) reads the release's
+   files from the tag itself, checked out apart under `target/` and gone
+   after, whatever HEAD and the tree hold: once the bundle is built, `main`
+   may move on.
 
 These commands do not commit, create tags or push source for you. Choose
 the actual version and date; the examples do not declare 0.1.0 released.
+
+## Rehearse the release commit
+
+`just release-rehearse v0.1.0`, on the release commit before its tag:
+
+1. checks the release's metadata, and that the tree is clean: a rehearsal
+   checks a commit;
+2. pushes that commit over HTTPS, with GitHub CLI's token, to a branch of
+   its own, `check/rehearse-<hash>` (`--no-follow-tags`: never a tag), in
+   the repository `origin` names, as `release-upload` finds it; `origin`
+   itself is never pushed to. Then it asks GitHub's full checks of it
+   (`gh workflow run full.yml`), and says the run's address, how to follow
+   it (`gh run watch`) and how to delete the branch once read (`gh api -X
+   DELETE repos/<owner>/<repo>/git/refs/heads/check/rehearse-<hash>`). It
+   waits for no run there;
+3. runs `release-check` here, which stamps the commit (below), then says
+   GitHub's run again.
+
+GitHub's run (the check jobs, the Linux packages built in their
+distributions' containers, the native macOS and Windows jobs) takes hours
+beside the local gate, and finds what this machine does not: a slower
+runner's race, another distribution. `--local` leaves GitHub out; without
+a tag, the metadata is not checked.
+
+## Release night
+
+1. Freeze: what the release holds is on `main`, and nothing else lands.
+2. Make the release commit (Prepare the source, steps 1 to 4).
+3. `just release-rehearse v0.1.0`; read GitHub's run as it ends.
+4. Where either fails, fix it, commit, and rehearse that commit again: a
+   fix is code, which the earlier stamp does not cover. A later commit of
+   documents alone (the changelog's wording) keeps it; an amended commit
+   is another commit, which no stamp covers.
+5. Tag the commit that passed, and within 72 hours of its rehearsal run
+   `just release-build v0.1.0`: its stamp spares the hour of checks, and
+   the packages follow `deny` (`just release-check --list` says whether a
+   stamp counts for HEAD).
+6. `just release-verify v0.1.0`, push the commit and its tag, then upload
+   (below).
 
 ## What the packages say in other languages
 
@@ -152,17 +197,64 @@ just release-build v0.1.0
 just release-verify v0.1.0
 ```
 
-`release-build` first runs `just release-check`: `lint-all` (including
-Windows/macOS cross checks, and each crate's catalogs as its code says
-them with the languages offered, `just words --release`), `deny`,
-`notices-check` (the packages' notices
-in `tools/package/notices` are current, ADR-063), `test-all`,
-`test-windows` (the Windows build's tests under Wine, every crate's,
-one at a time: ADR-053 amended), `smoke`,
-`a11y-check` (what a screen reader hears, ADR-065), `frames-check`
-(no frame between two states, ADR-163), `poppler-check`, `mupdf-check`, `djvu-check`, `bench-check` and
-`release-tools-check`. These checks are also useful before committing a
-change; `release-check` itself does not require a tag or a clean tree.
+`release-build` first runs the gate, `just release-check`, unless a
+stamp spares it (below). Its checks run in the order that stops soonest
+where one would (ADR-053, amended 2026-12-07; `just release-check --list`
+says it, timed as it last ran):
+
+1. **The first, needing no build:** `lint-text` (formatting,
+   and each crate's catalogs as its code says them with the languages
+   offered, `just words --release`), `deny` (with RustSec's advisories
+   fetched that day), `notices-check` (the packages' notices in
+   `tools/package/notices` are current, ADR-063) and
+   `release-tools-check`: a quarter of an hour, most of it
+   `notices-check`'s (2026-12-07, beside other builds). `just
+   release-preflight` runs them alone.
+2. **The likeliest to fail:** `build-release` (skwir's release build),
+   then the real window: `smoke`, `a11y-check` (what a screen reader
+   hears, ADR-065) and `frames-check` (no frame between two states,
+   ADR-163).
+3. **The long and steady:** `clippy-all` and `check-cross` (with
+   `lint-text`, what `lint-all` runs, the Windows and macOS builds
+   included), `test-all`, `test-windows` (the Windows build's tests under
+   Wine, every crate's, one at a time: ADR-053 amended), `poppler-check`,
+   `mupdf-check`, `djvu-check` and `bench-check`.
+
+0.9.2's build stopped three times, each on a check running for the first
+time on its commit, after 16, 42 and 53 minutes, and each time started
+again from the first check. In this order, deny's advisories stop it
+within minutes, and frames-check's race after the release build and two
+window checks rather than after every test. Each check says how long it
+took as it ends; one failing says how long those before it took. With a
+tag (`just release-check v0.1.0`), the release's metadata is checked
+before them. These checks are also useful before committing a change;
+`release-check` itself does not require a tag or a clean tree.
+
+**The gate once a commit.** `release-check` passed whole on a clean tree
+writes a stamp of its commit, `target/release-checks/<commit>.json`: the
+checks it ran and left out, when it began and ended, and how long each
+took. `release-build` takes a stamp, and runs only `deny` again, when it
+is
+
+- of the tag's commit, or of an ancestor whose difference with it is
+  documents alone: Markdown files and anything under `docs/`. A version's
+  bump, `Cargo.lock`, the metainfo or a PKGBUILD is none, so the rehearsal
+  is made on the release commit itself;
+- at most 72 hours old, from when its checks ended: what no commit
+  changes (a system's tools: 0.9.2's second stop was the system's rsync)
+  moves within days;
+- one that left out nothing the build does not (below).
+
+`deny` runs again whatever the stamp: the advisories move with the day.
+The rest of the first group (the formatting and catalogs, the notices,
+the release's tools) moves only with the source, which the stamp's commit
+holds and documents alone do not change. The bundle's manifest says where
+its checks passed (`gate`: the commit, when they began and ended, how long
+each took, and `stamp` where a stamp spared them) and how long each step
+of its build took (`durations`, in seconds: what it checked, then each
+package); `release-verify` says both, and refuses a `gate` of any commit
+but the tag's or such an ancestor. A stamp is no signature: it is the
+workstation's record, as the bundle is.
 
 One check alone may be left out, `bench-check`, which measures this
 machine's speed against budgets set on a quiet one: a machine kept busy
@@ -170,12 +262,16 @@ by other programs (a browser playing a video), after the hour of tests
 before it, can miss a budget by a few percent with nothing slower in
 Skwir. Run `just bench-check` alone first, on as quiet a machine as you
 can, then `SKWIR_RELEASE_SKIP=bench-check just release-build v0.1.0`
-(`release-check` takes it too). The bundle's manifest says so
-(`"skipped": ["bench-check"]`, missing from `checks`), `release-verify`
-names it, and any other check named is refused before the checks start
-(2026-12-04, 0.9.0: four builds stopped there under a browser's load).
+(`release-check` and `release-rehearse` take it too). The bundle's
+manifest says so (`"skipped": ["bench-check"]`, missing from `checks`),
+`release-verify` names it, and any other check named is refused before
+the checks start (2026-12-04, 0.9.0: four builds stopped there under a
+browser's load). A stamp that left the budgets out counts only for a
+build asked to leave them out too; one that ran them counts for any, and
+its bundle says they ran.
 
-It then runs the existing packagers with separate fresh output directories:
+It then runs the existing packagers with separate fresh output
+directories, each timed as the checks are:
 
 | Command | Build and installation checks |
 | --- | --- |
@@ -241,9 +337,9 @@ just release-upload v0.1.0
 ```
 
 The destination is the GitHub repository named by `origin` (SSH or HTTPS).
-The uploader rechecks source identity, the complete asset set and checksums,
-and resolves the remote tag, including annotated tags, to the recorded
-commit. It creates a draft if none exists, or replaces matching assets in
+The uploader rechecks the bundle against the tag's commit, the complete
+asset set and checksums, and resolves the remote tag, including annotated
+tags, to the recorded commit. It creates a draft if none exists, or replaces matching assets in
 an existing draft and updates its title and notes. The draft's notes are
 the bundle's `notes.md` (what is above its `### All changes`, then the
 link to the rest) with each paragraph and list item on one line
@@ -323,8 +419,9 @@ all three are made does it write them, each in a separate AUR checkout it
 clones or fast-forwards (`target/aur-publish/<base>`), staging only
 `PKGBUILD`, `.SRCINFO` and the install scripts the PKGBUILD names beside
 it (`skwir-minimal.install`, ADR-041), and taking out one an earlier
-release published that it no longer names. The source repository's
-templates keep their placeholders, so the tagged source stays clean.
+release published that it no longer names. The templates, the files
+beside them and the metadata are the tag's, read from it apart whatever
+HEAD is (step 5 above), and keep their placeholders there.
 `just package-aur` writes each `.SRCINFO` beside its template;
 `release-tools-check` checks they are
 current and that `skwir-git`'s build and package functions are the release
