@@ -1230,7 +1230,8 @@ is still to come are in `docs/preview-frame.md`.
     waits while the files drawn beside it are the folder left
     (`PreviewState::in_place`): it changes with them as the window
     settles, never a frame before; so does nothing to show where a
-    search is gone to.
+    search is gone to, a switch waiting then made to nothing with them
+    (`PreviewState::to_nothing`), the file held drawn until then.
   - What follows the selection follows the next file: each sync runs on
     its state (its type, its ways, its icon, its members), the file left
     drawn between syncs alone (`Shell::sync_preview`, `after_sync`).

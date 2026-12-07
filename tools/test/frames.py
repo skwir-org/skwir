@@ -570,7 +570,11 @@ class Step:
             self.notes.append("its hold ended before its last key (a slow machine): two steps, "
                               "previews drawn: "
                               + runs([preview_of(self.before)] + [preview_of(f) for f in self.frames]))
-            empty = [preview_of(f) for f in self.frames if f["preview"].get("body") == "empty"]
+            # Nothing to show is a state of its own (a search with nothing
+            # selected); an empty body on the way to something else is not.
+            ends = (preview_of(self.before), preview_of(self.after))
+            empty = [preview_of(f) for f in self.frames
+                     if f["preview"].get("body") == "empty" and preview_of(f) not in ends]
             if empty:
                 self.faults.append(f"the preview drew an empty body between: {runs(empty)}")
             self.ends(want)
@@ -700,6 +704,12 @@ def fixture(files):
         ("change.diff", "--- a\n+++ b\n"),
     ]:
         (fresh / name).write_text(text)
+    # Found by a search, of types no step showed before: the search's files
+    # wait for their icons while the folder left is drawn.
+    found = files / "found"
+    found.mkdir()
+    for name in ("song.ogg", "clip.mkv", "font.ttf", "sheet.ods"):
+        (found / name).write_bytes(b"")
     return f1, f2, far, kinds, quick
 
 
@@ -796,6 +806,17 @@ def run_steps(w, f1, f2, far, kinds, quick):
                                      ("select", {"names": ["a.md"]})))
                  .check({"rows": 2, "first": "a.md", "file": "a.md"}, read_again="a.md",
                         asks="long.txt", one_hold=True))
+    # A file asked for, then a search with nothing selected within the
+    # hold, its files' icons read only then: nothing shows with the
+    # search's files, the file held until then.
+    steps.append(act(w, "a file, then a search within the hold",
+                     lambda: w.quick(("select", {"names": ["long.txt"]}),
+                                     w.asks("long.txt"),
+                                     ("query.search", {"expr": "*",
+                                                       "root": str(files / "found")})))
+                 .check({"rows": 4, "file": None}, streams=True, asks="long.txt",
+                        one_hold=True))
+    go(files / "back", select="a.md")
     w.cmd("tab.new", {"location": str(far)})
     w.settled()
     steps.append(act(w, "a tab switch", lambda: w.cmd("tab.select", {"delta": -1}))

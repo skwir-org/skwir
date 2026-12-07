@@ -1441,6 +1441,11 @@ pub struct PreviewState {
     /// beside it are the folder left (`ListState::holding`): it changes
     /// with them as the window settles (`Shell::settle`, ADR-163, 1).
     in_place: bool,
+    /// Nothing to show, found while a switch waits and the files drawn
+    /// beside the file held are still the folder left: the switch is to
+    /// nothing, whole at once, made with them as the window settles
+    /// (`Shell::sync_preview`), the file held drawn until then.
+    to_nothing: bool,
     /// The request in flight reads the shown file again after it changed:
     /// what it brings keeps the folds, the selection and the place.
     pub(crate) refresh: bool,
@@ -1907,6 +1912,7 @@ impl Default for PreviewState {
             pending: None,
             unsure: None,
             in_place: false,
+            to_nothing: false,
             refresh: false,
             page: 1,
             seconds: None,
@@ -3502,9 +3508,12 @@ impl Shell {
             waiting => waiting,
         };
         let switching = self.preview.switching.take();
-        let cancelled = self.preview.cancels != cancels;
+        // A switch to nothing while the files beside it hold: whole at once,
+        // made with them (`to_nothing`), not let go of now.
+        let to_nothing = std::mem::take(&mut self.preview.to_nothing);
+        let cancelled = self.preview.cancels != cancels && !to_nothing;
         let after = after_sync(waiting.is_some(), switching.is_some(), cancelled, || {
-            self.next_whole(window, cx)
+            to_nothing || self.next_whole(window, cx)
         });
         match (after, waiting, switching) {
             (AfterSync::Chain, Some(pending), Some(mut switching)) => {
@@ -3942,11 +3951,18 @@ impl Shell {
             }
             // Nothing, known at once, while the files drawn beside it are
             // still the folder left (a search gone to): it shows with them,
-            // as the window settles (`in_place`). A volume let go of lets
-            // go at once.
-            Target::Nothing if waiting.is_none() && !letting && self.ui().list.holding() => {
+            // as the window settles: in place of the file drawn
+            // (`in_place`), or, a switch waiting, as what it switches to
+            // (`to_nothing`), the next file's request let go now. A volume
+            // let go of lets go at once.
+            Target::Nothing if !letting && self.ui().list.holding() => {
                 self.preview.unsure = None;
-                self.preview.in_place = true;
+                if waiting.is_some() {
+                    self.show_nothing(cursor, window, cx);
+                    self.preview.to_nothing = true;
+                } else {
+                    self.preview.in_place = true;
+                }
                 return false;
             }
             Target::Nothing => {
