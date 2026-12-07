@@ -197,7 +197,7 @@ impl Shell {
             name: DrawnName::of(&e.name),
             is_dir: e.is_dir(),
             selected: pane.selection.contains(id),
-            quiet: self.chosen_quietly(),
+            quiet: self.chosen_quietly(pane.id),
             // While the keys are on a heading, no entry is where they are.
             cursor: pane.selection.cursor == Some(id) && self.ui().list.heading.is_none(),
             cut: self.pending.cut && self.pending.holds(e.file(), &e.name),

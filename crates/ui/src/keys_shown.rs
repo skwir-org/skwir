@@ -70,11 +70,13 @@ impl Shell {
         }
     }
 
-    /// Whether the files of the pane drawn (`self.pane`) are chosen
-    /// quietly: another part of the window holds the keyboard.
-    pub(crate) fn chosen_quietly(&self) -> bool {
+    /// Whether the files of `pane`, the one drawn, are chosen quietly:
+    /// another part of the window holds the keyboard. Asked of the pane
+    /// drawn, never `self.pane`, which is the active one wherever a view
+    /// draws without `with_pane` (a column of the Columns view).
+    pub(crate) fn chosen_quietly(&self, pane: PaneId) -> bool {
         match self.keys_at {
-            Part::Files(pane) => pane != self.pane,
+            Part::Files(holds) => holds != pane,
             Part::Elsewhere => false,
             _ => true,
         }

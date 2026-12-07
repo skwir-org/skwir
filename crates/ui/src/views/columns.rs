@@ -799,7 +799,7 @@ fn side_column(
                     .map_or(is_on_path, |banded| banded.contains(&row.id));
                 // Another part holding the keyboard: chosen quietly, in the
                 // row's own colors (`keys_shown`, issue #36).
-                let quiet = chosen && this.chosen_quietly();
+                let quiet = chosen && this.chosen_quietly(pane);
                 let on_selection = chosen && !quiet;
                 let mark = icons::Marks {
                     mark: icons::Mark::of(
