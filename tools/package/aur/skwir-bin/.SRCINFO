@@ -76,7 +76,7 @@ pkgname = skwir-base-bin
 	provides = skwir-base=0.9.1
 	conflicts = skwir-base
 	conflicts = skwir-minimal<0.9.2
-	replaces = skwir-minimal-bin
+	replaces = skwir-minimal-bin<0.9.2
 
 pkgname = skwir-documents-bin
 	pkgdesc = skwir's documents and reading: PDFs through PDFium, DjVu, Mermaid diagrams and formulas

@@ -66,6 +66,8 @@ def plain(name, suffix):
 
 class Pkgbuilds(unittest.TestCase):
     def test_git_builds_and_installs_as_the_release(self):
+        # What each conflicts with and replaces, which function() leaves
+        # out, is held below (test_git_and_bin_name_their_own_twins).
         names = array(RELEASE, "pkgname")
         self.assertEqual(array(GIT, "pkgname"), [f"{name}-git" for name in names])
         for name in ("build", "_licences", *(f"package_{n}" for n in names)):
@@ -114,6 +116,22 @@ class Pkgbuilds(unittest.TestCase):
                 self.assertLessEqual(set(srcinfo(RELEASE, name, "conflicts")),
                                      set(srcinfo(BIN, f"{name}-bin", "conflicts")))
                 self.assertIn(f"_unpack {name}", shell(BIN, f"declare -f package_{name}-bin"))
+
+    def test_git_and_bin_name_their_own_twins(self):
+        # A package of skwir-git or skwir-bin conflicts with the plain one it
+        # stands for and with what the release's conflicts with; it replaces,
+        # below the version without them, the twins its base made of the
+        # packages merged into it, and skwir-git's conflicts with them too
+        # (ADR-041, amended 2026-12-06 and 2026-12-07).
+        for pkgbuild, suffix, format in ((GIT, "-git", "arch"), (BIN, "-bin", "bin")):
+            for name in array(pkgbuild, "pkgname"):
+                plain = name.removesuffix(suffix)
+                twins = [f"{merged}{suffix}<{since}" for merged, (into, since, _) in packages.merged(format).items()
+                         if into == plain]
+                with self.subTest(package=name):
+                    self.assertEqual(srcinfo(pkgbuild, name, "conflicts"),
+                                     [plain, *srcinfo(RELEASE, plain, "conflicts"), *(twins if suffix == "-git" else [])])
+                    self.assertEqual(srcinfo(pkgbuild, name, "replaces"), twins)
 
     def test_each_function_is_written_once(self):
         # bash keeps a function's last definition, which every other test

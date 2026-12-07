@@ -206,8 +206,10 @@ class Formats(unittest.TestCase):
                     self.assertEqual(rpm[into].get("provides", {}).get(name), f"= {version}-{release}")
                 self.assertNotIn(name, rpm, "Fedora's obsoletes it, which dnf's upgrade applies")
                 if "arch" in formats:
-                    self.assertIn(f"{name}<{since}", self.arch_array(into, "conflicts"))
-                    self.assertIn(name, self.arch_array(into, "replaces"))
+                    # Replaced below that version alone, as conflicted: a
+                    # repository built from the base holds the empty one.
+                    for field in ("conflicts", "replaces"):
+                        self.assertIn(f"{name}<{since}", self.arch_array(into, field), field)
                     # Only its licence, which the check below asks of each.
                     body = bash(f"declare -f package_{name}")
                     self.assertNotIn("install ", body, "holds nothing but its licence")
@@ -219,14 +221,17 @@ class Formats(unittest.TestCase):
             with self.subTest(package=into):
                 def merged(format, into=into):
                     return {name for name, (other, _, _) in packages.merged(format).items() if other == into}
+
+                def below(format, into=into):
+                    return {f"{name}<{since}" for name, (other, since, _) in packages.merged(format).items()
+                            if other == into}
                 named = {item.split()[0] for field in ("breaks", "replaces")
                          for item in relation_items(deb[into].get(field, ""))} - {"skwir"}
                 self.assertEqual(named, merged("deb"))
                 self.assertEqual(set(rpm[into].get("obsoletes", {})), merged("rpm"))
                 self.assertEqual(set(rpm[into].get("provides", {})), merged("rpm"))
-                self.assertEqual({c.split("<")[0] for c in self.arch_array(into, "conflicts")},
-                                 merged("arch"))
-                self.assertEqual(set(self.arch_array(into, "replaces")), merged("arch"))
+                self.assertEqual(set(self.arch_array(into, "conflicts")), below("arch"))
+                self.assertEqual(set(self.arch_array(into, "replaces")), below("arch"))
 
     def test_the_packages_that_took_skwir_s_files_update_it(self):
         # Those holding a file skwir's own held before the split break that

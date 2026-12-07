@@ -101,9 +101,11 @@ package_skwir-base() {
   )
   # Named skwir-minimal up to 0.9.1 (tools/package/packages' `merged`,
   # issue #35): that package of before conflicts with it, the one made
-  # below holds nothing.
+  # below holds nothing. Replaced below that version alone: a repository
+  # built from this base (aurutils') holds the empty one too, which an
+  # unversioned `replaces` would offer to replace at every -Syu.
   conflicts=('skwir-minimal<0.9.2')
-  replaces=('skwir-minimal')
+  replaces=('skwir-minimal<0.9.2')
   cd "$pkgbase-$pkgver"
   install -Dm755 target/dist/skwir "$pkgdir/usr/bin/skwir"
   # Started under this name, skwir is `skwir view` (ADR-151).
@@ -130,9 +132,10 @@ package_skwir-documents() {
   )
   # Its helpers were skwir's own, and Mermaid's and the formulas' packages
   # of their own, up to 0.7.2 (tools/package/packages' `merged`): their
-  # packages of before conflict with it, those made below hold nothing.
+  # packages of before conflict with it, those made below hold nothing,
+  # and are replaced below that version alone, as skwir-base's are.
   conflicts=('skwir-mermaid<0.7.3' 'skwir-math<0.7.3')
-  replaces=('skwir-mermaid' 'skwir-math')
+  replaces=('skwir-mermaid<0.7.3' 'skwir-math<0.7.3')
   # skwir's own, PDFium's, the DjVuLibre reader's (a program linking
   # DjVuLibre, GPL v2 or later, with code under Apache-2.0 is under the
   # GPL v3, ADR-061) and KaTeX's fonts', which the formulas' helper

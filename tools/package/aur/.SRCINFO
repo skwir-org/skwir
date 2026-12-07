@@ -54,7 +54,7 @@ pkgname = skwir-base
 	optdepends = inter-font: skwir's own interface font, when chosen
 	optdepends = ttf-jetbrains-mono: skwir's own code font, when chosen
 	conflicts = skwir-minimal<0.9.2
-	replaces = skwir-minimal
+	replaces = skwir-minimal<0.9.2
 
 pkgname = skwir-documents
 	pkgdesc = skwir's documents and reading: PDFs through PDFium, DjVu, Mermaid diagrams and formulas
@@ -71,8 +71,8 @@ pkgname = skwir-documents
 	optdepends = pandoc-cli: text documents read by Pandoc
 	conflicts = skwir-mermaid<0.7.3
 	conflicts = skwir-math<0.7.3
-	replaces = skwir-mermaid
-	replaces = skwir-math
+	replaces = skwir-mermaid<0.7.3
+	replaces = skwir-math<0.7.3
 
 pkgname = skwir-media
 	pkgdesc = skwir's audio and video player, through GStreamer

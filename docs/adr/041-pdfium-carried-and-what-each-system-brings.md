@@ -17,7 +17,8 @@ apt's `upgrade` updates skwir from 0.7.2. Amended 2026-12-06 (issue
 #35): `skwir-minimal` is `skwir-base`, the package every other builds on,
 its old name made again empty so that an update brings it. Amended
 2026-12-07 (the review before 0.9.2): a package merged into another asks
-it from below alone.
+it from below alone, and Arch's packages replace it below its version
+alone.
 
 ## Context
 
@@ -550,3 +551,13 @@ features.
     obsoletes would leave out the package that release made, holding the
     files the holder takes. Older lines are held alike (`skwir-mermaid`'s
     0.7.3 after v0.7.2, the last release before the table named it).
+  - **Arch's `replaces` below the version alone** (the same review), as
+    the `conflicts` beside them: `skwir-base` replaces
+    `skwir-minimal<0.9.2`, `skwir-documents` `skwir-mermaid<0.7.3` and
+    `skwir-math<0.7.3`, the `-git` and `-bin` twins their own twins
+    (`skwir-minimal-bin<0.9.2`). pacman applies `replaces` from a
+    repository alone, and a repository built from a base (aurutils') also
+    holds the empty package made again: an unversioned one offered to
+    replace it at every `-Syu` until accepted. test_packages.py holds the
+    versions to the table, test_pkgbuilds.py what `skwir-git` and
+    `skwir-bin` conflict with and replace.

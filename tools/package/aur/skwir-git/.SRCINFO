@@ -58,7 +58,7 @@ pkgname = skwir-base-git
 	conflicts = skwir-base
 	conflicts = skwir-minimal<0.9.2
 	conflicts = skwir-minimal-git<0.9.2
-	replaces = skwir-minimal-git
+	replaces = skwir-minimal-git<0.9.2
 
 pkgname = skwir-documents-git
 	pkgdesc = skwir's documents and reading: PDFs through PDFium, DjVu, Mermaid diagrams and formulas
@@ -79,8 +79,8 @@ pkgname = skwir-documents-git
 	conflicts = skwir-math<0.7.3
 	conflicts = skwir-mermaid-git<0.7.3
 	conflicts = skwir-math-git<0.7.3
-	replaces = skwir-mermaid-git
-	replaces = skwir-math-git
+	replaces = skwir-mermaid-git<0.7.3
+	replaces = skwir-math-git<0.7.3
 
 pkgname = skwir-media-git
 	pkgdesc = skwir's audio and video player, through GStreamer
