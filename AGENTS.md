@@ -614,7 +614,12 @@ working in an area, also read that area's rules (see
 - **Pane-owned work** links to `Pane::location_lifetime`, so navigation,
   Back and closing the pane cancel it independently of the next render.
   Show locations through `App::show` (navigate, Back, Forward) and
-  `Pane::replace_open`, so no navigation path misses this.
+  `Pane::replace_open`, so no navigation path misses this. Work that
+  goes on whatever the pane does and shows a location there once ready
+  (a volume unlocked and mounted) takes `App::going_in` when asked and
+  shows through `App::navigate_going`: the newest asked of a pane alone,
+  and whatever the pane shows meanwhile wins; what was let go is offered
+  in a notice.
 - Directory open, stat and watch setup run on workers too: a sleeping
   disk can block any of them. Opening failures arrive as listing errors.
 - **A folder is listed once** while something shows it. A pane keeps

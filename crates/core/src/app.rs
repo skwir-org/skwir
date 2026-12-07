@@ -2026,6 +2026,49 @@ impl App {
         self.show(pane, location, |p, shown| p.replace_here(shown.clone()))
     }
 
+    /// Work asked now of `pane` that will show a location there once it
+    /// is ready, the newest asked alone (`Pane::going`): resolved when the
+    /// work starts, for `navigate_going`. `None` where the pane is gone.
+    pub fn going_in(&self, pane: PaneId) -> Option<CancelToken> {
+        self.workspace.write().pane_mut(pane).map(Pane::going)
+    }
+
+    /// As `navigate`, in place of the step shown with `in_place` (as
+    /// `navigate_in_place`), for work that was asked earlier (`going_in`):
+    /// only while `going` stands, asked where the pane's location changes,
+    /// so whatever the pane was asked since wins. Whether it showed it: a
+    /// pane closed since shows nothing, which is no error.
+    pub fn navigate_going(
+        &self,
+        pane: PaneId,
+        location: &Location,
+        in_place: bool,
+        going: &CancelToken,
+    ) -> anyhow::Result<bool> {
+        if going.is_cancelled() {
+            return Ok(false);
+        }
+        let location = &self.reached_in(pane, location)?;
+        let opening = Opening {
+            going: Some(going),
+            ..Opening::default()
+        };
+        let (left, from) = (self.cursor_of(pane), self.pane_location(pane));
+        let mut shown = false;
+        self.open_in(pane, location, opening, |p, here| {
+            shown = true;
+            if in_place {
+                p.replace_here(here.clone());
+            } else {
+                p.go_on(here.clone(), left);
+            }
+        })?;
+        if shown && !in_place {
+            self.select_way_down(pane, from.as_ref(), location);
+        }
+        Ok(shown)
+    }
+
     /// Whether `pane` shows `location` already, as it would show it with
     /// its lens brought in (ADR-107): what a search asked again is
     /// compared with, so one shown is left as it is.
@@ -2294,6 +2337,9 @@ impl App {
             // (ADR-132), from the first listing on.
             let order = ws.order_of(pane, &location);
             let p = ws.pane_mut(pane).ok_or_else(no_pane)?;
+            if !how.stands(p) {
+                return Ok(());
+            }
             (
                 p.take_kept(&location),
                 p.sort.show_hidden,
@@ -2317,7 +2363,7 @@ impl App {
         let mut ws = self.workspace.write();
         let (order, view) = (ws.order_of(pane, &location), ws.view_of(pane, &location));
         let p = ws.pane_mut(pane).ok_or_else(no_pane)?;
-        if how.from.is_some_and(|from| p.location() != Some(from)) {
+        if !how.stands(p) {
             drop(ws);
             open.close();
             return Ok(());
@@ -5005,11 +5051,21 @@ struct Opening<'a> {
     /// Only while the pane still shows this (a redirect, which a
     /// navigation meanwhile overrides).
     from: Option<&'a Location>,
+    /// Only while this stands: work asked earlier that shows it once
+    /// ready (`Pane::going`), which a navigation meanwhile ends.
+    going: Option<&'a CancelToken>,
     /// What of the pane's lens it is shown with (ADR-107).
     lensing: Lensing<'a>,
 }
 
 impl<'a> Opening<'a> {
+    /// Whether `p` is still to show it: it shows `from`, `going` stands.
+    /// Asked under the workspace's lock, where what the pane shows changes.
+    fn stands(&self, p: &Pane) -> bool {
+        self.from.is_none_or(|from| p.location() == Some(from))
+            && self.going.is_none_or(|going| !going.is_cancelled())
+    }
+
     fn lensing(lensing: Lensing<'a>) -> Self {
         Opening {
             lensing,
@@ -7925,6 +7981,56 @@ mod tests {
             .unwrap()
             .take_step_back(from, &a, None);
         assert_eq!(history(), (vec![a.clone(), b, c, a], 3));
+    }
+
+    /// Work asked of a pane that shows a location once it is ready (a
+    /// volume mounted) shows it only while the pane was asked nothing
+    /// since: a folder gone to, Back, newer work of the kind or the pane
+    /// closed lets it go; its tab's sleep does not.
+    #[test]
+    fn work_asked_earlier_never_takes_a_pane_from_where_it_went() {
+        use crate::Location;
+        let tmp = tempfile::tempdir().unwrap();
+        let [a, b, volume] = ["it's a", "b", "Ünïcode volume"].map(|name| {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            Location::from_path(dir)
+        });
+        let app = super::App::new(super::AppConfig::ephemeral(tmp.path())).unwrap();
+        let first = app.workspace.read().active_id();
+        app.navigate(first, &a).unwrap();
+        let going = app.going_in(first).unwrap();
+        assert!(app.navigate_going(first, &volume, false, &going).unwrap());
+        assert_eq!(app.pane_location(first), Some(volume.clone()));
+        // Gone elsewhere meanwhile, or Back: that stands.
+        let going = app.going_in(first).unwrap();
+        app.navigate(first, &b).unwrap();
+        assert!(!app.navigate_going(first, &a, false, &going).unwrap());
+        assert_eq!(app.pane_location(first), Some(b.clone()));
+        let going = app.going_in(first).unwrap();
+        app.dispatch(&super::Invocation::with_args(
+            "back",
+            &serde_json::json!({ "pane": first }),
+        ))
+        .unwrap();
+        assert!(!app.navigate_going(first, &a, false, &going).unwrap());
+        assert_eq!(app.pane_location(first), Some(volume.clone()));
+        // Of two asked, the newer alone; in place, no step of its own.
+        let (older, newer) = (app.going_in(first).unwrap(), app.going_in(first).unwrap());
+        assert!(!app.navigate_going(first, &b, false, &older).unwrap());
+        assert!(app.navigate_going(first, &a, true, &newer).unwrap());
+        assert_eq!(app.pane_location(first), Some(a.clone()));
+        let steps = app.workspace.read().pane(first).unwrap().history.clone();
+        assert_eq!(steps, [a.clone(), a, b.clone()]);
+        // Its tab asleep behind another, it goes there all the same; a
+        // pane closed has nothing shown.
+        let going = app.going_in(first).unwrap();
+        let (tab, pane) = app.new_tab(Some(first), Some(b.clone()), true).unwrap();
+        assert!(app.workspace.read().pane(first).unwrap().open.is_none());
+        assert!(app.navigate_going(first, &volume, false, &going).unwrap());
+        let going = app.going_in(pane).unwrap();
+        app.close_tab(tab).unwrap();
+        assert!(!app.navigate_going(pane, &volume, false, &going).unwrap());
     }
 
     /// Back, Forward and the field's step taken back show a folder filtered

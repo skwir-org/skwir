@@ -1115,6 +1115,9 @@ pub struct Pane {
     /// `reopen`, which `location_lifetime` ends): see
     /// [`Pane::shown_lifetime`].
     shown_lifetime: CancelToken,
+    /// The newest work asked to show a location here once it is ready:
+    /// see [`Pane::going`].
+    going: CancelToken,
     /// What the pane's switch said when a location that follows it was
     /// opened (`LocationProvider::follows_hidden`); none for any other.
     listed_hidden: Option<bool>,
@@ -2334,6 +2337,7 @@ impl Pane {
             open: None,
             location_lifetime: CancelToken::new(),
             shown_lifetime: CancelToken::new(),
+            going: CancelToken::new(),
             listed_hidden: None,
             listing: Listing::default(),
             kept: Vec::new(),
@@ -2585,6 +2589,18 @@ impl Pane {
     /// reveal, `Shell::wait_reveal`) lives by it.
     pub fn shown_lifetime(&self) -> CancelToken {
         self.shown_lifetime.child()
+    }
+
+    /// Work asked now that will show a location here once it is ready (a
+    /// volume unlocked and mounted): its showing is the pane's, its own
+    /// work (the mount) is not. The newest asked alone shows: asking ends
+    /// the one before, and so does the pane showing another location
+    /// (navigation, Back, Forward) or closing, as `shown_lifetime` (a
+    /// tab's sleep does not). Shown through `App::navigate_going`.
+    pub fn going(&mut self) -> CancelToken {
+        self.going.cancel();
+        self.going = self.shown_lifetime.child();
+        self.going.clone()
     }
 
     /// Show `open` with `listing` (a new one, or a kept one going on as it

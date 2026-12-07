@@ -73,6 +73,9 @@ places_mounted = Mounted { $name }
 # The volume's name: where it is mounted.
 places_mounted_in_tab = Mounted { $name }, opened in a new tab
 
+# The button of "Mounted …" when the pane that asked for the volume went elsewhere meanwhile: show the volume in the pane.
+places_mounted_open = Open
+
 # A volume's place in the sidebar while it is being mounted.
 places_mounting = Mounting…
 

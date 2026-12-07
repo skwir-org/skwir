@@ -1330,31 +1330,49 @@ impl Opened {
 /// Everything blocks, so it runs on a worker; the pane is resolved now,
 /// not when the work ends.
 fn attach(places: &Places, app: &App, device: String, unlock: Unlock, opened: Opened) {
-    let (pane, tab) = (app.pane_or_active(opened.pane), opened.tab);
-    let this = places.clone();
     // The place `volume_place` published for it.
     let location = Location::parse(&format!("device:{device}"));
-    places.start_busy(
-        app,
-        location.clone(),
-        if matches!(unlock, Unlock::Not) {
-            words!(
-                places_mounting = "Mounting…",
-                note = "A volume's place in the sidebar while it is being mounted."
-            )
-        } else {
-            words!(
-                places_unlocking = "Unlocking…",
-                note = "An encrypted volume's place in the sidebar while it is being unlocked."
-            )
-        },
-    );
+    let busy = if matches!(unlock, Unlock::Not) {
+        words!(
+            places_mounting = "Mounting…",
+            note = "A volume's place in the sidebar while it is being mounted."
+        )
+    } else {
+        words!(
+            places_unlocking = "Unlocking…",
+            note = "An encrypted volume's place in the sidebar while it is being unlocked."
+        )
+    };
+    attach_with(places, app, location, busy, opened, move |app, cancel| {
+        unlocked_and_mounted(app, &device, unlock, cancel)
+    });
+}
+
+/// `attach`, the volume at `location` unlocked and mounted by `mount`
+/// (where it is mounted, `None` when the user cancelled), its place
+/// saying `busy` meanwhile. The mount goes on whatever the pane does: it
+/// may wait for a passphrase. Its showing is the pane's, asked now
+/// (`App::going_in`): a location shown there meanwhile, another volume
+/// asked there, or the pane closed lets it go, and a notice offers it.
+fn attach_with(
+    places: &Places,
+    app: &App,
+    location: Location,
+    busy: Words,
+    opened: Opened,
+    mount: impl FnOnce(&App, &CancelToken) -> anyhow::Result<Option<PathBuf>> + Send + 'static,
+) {
+    let (pane, tab) = (app.pane_or_active(opened.pane), opened.tab);
+    let this = places.clone();
+    places.start_busy(app, location.clone(), busy);
     let Some(cancel) = places.lifetime() else {
         return;
     };
+    // A tab opened behind takes nothing from the pane.
+    let going = (!tab).then(|| app.going_in(pane)).flatten();
     places.spawn(app, "places-attach", move |app| {
         use skwir_core::app::NotifyLevel;
-        let mounted = unlocked_and_mounted(app, &device, unlock, &cancel);
+        let mounted = mount(app, &cancel);
         // Whatever happened, the set of volumes may have changed (a
         // container can unlock and its filesystem still fail to mount).
         this.end_busy(&location, matches!(mounted, Ok(Some(_))));
@@ -1362,39 +1380,51 @@ fn attach(places: &Places, app: &App, device: String, unlock: Unlock, opened: Op
         match mounted {
             Ok(None) => {}
             Ok(Some(path)) => {
-                let name = Name::of(&path);
                 let location = Location::from_path(opened.at(&path));
-                // Whether in a tab: a window of one tab (a dialog's,
-                // ADR-144, 2) shows it in place.
+                // Whether in a tab, `None` where it was let go. A window of
+                // one tab (a dialog's, ADR-144, 2) shows a tab in place.
                 let shown = if tab {
-                    app.new_tab(Some(pane), Some(location), false)
-                        .map(|(_, opened)| opened != pane)
-                } else if opened.below.is_none() {
-                    app.navigate(pane, &location).map(|()| false)
-                } else if app.shows(pane, &location) {
+                    app.new_tab(Some(pane), Some(location.clone()), false)
+                        .map(|(_, opened)| Some(opened != pane))
+                } else if opened.below.is_some() && app.shows(pane, &location) {
                     // Shown already, as it could not be: read again now,
                     // whether or not the mount was told yet.
                     app.refresh_showing(&location.path().into_iter().collect::<Vec<_>>());
-                    Ok(false)
+                    Ok(Some(false))
+                } else if let Some(going) = &going {
+                    app.navigate_going(pane, &location, opened.below.is_some(), going)
+                        .map(|shown| shown.then_some(false))
                 } else {
-                    app.navigate_in_place(pane, &location).map(|()| false)
+                    Ok(None)
                 };
+                let said = words!(
+                    places_mounted = "Mounted { $name }",
+                    name = Name::of(&path),
+                    note = "The volume's name: where it is mounted."
+                );
                 match shown {
-                    Ok(true) => app.notify(
+                    Ok(Some(true)) => app.notify(
                         NotifyLevel::Info,
                         words!(
                             places_mounted_in_tab = "Mounted { $name }, opened in a new tab",
-                            name = name,
+                            name = Name::of(&path),
                             note = "The volume's name: where it is mounted."
                         ),
                     ),
-                    Ok(false) => app.notify(
+                    Ok(Some(false)) => app.notify(NotifyLevel::Info, said),
+                    // The pane went elsewhere since: the volume is offered.
+                    Ok(None) => app.notify_from(
+                        ID,
                         NotifyLevel::Info,
-                        words!(
-                            places_mounted = "Mounted { $name }",
-                            name = name,
-                            note = "The volume's name: where it is mounted."
-                        ),
+                        said,
+                        vec![skwir_core::app::NotifyAction {
+                            label: words!(
+                                places_mounted_open = "Open",
+                                note = "The button of \"Mounted …\" when the pane that asked for the volume went elsewhere meanwhile: show the volume in the pane."
+                            ),
+                            command: Invocation::navigate(&location),
+                            answers: true,
+                        }],
                     ),
                     Err(error) => app.notify(NotifyLevel::Error, Words::of_error(error)),
                 }
@@ -2728,6 +2758,81 @@ mod tests {
             .all()
             .into_iter()
             .find(|place| place.location == Location::from_path(path))
+    }
+
+    /// udisks stood in for: the volume at `point` is mounted once `go`
+    /// is sent, as one unlocked and mounted only after a while.
+    fn mounted_when_told(
+        point: &Path,
+    ) -> (
+        std::sync::mpsc::Sender<()>,
+        impl FnOnce(&App, &CancelToken) -> anyhow::Result<Option<PathBuf>> + Send + 'static,
+    ) {
+        let (go, told) = std::sync::mpsc::channel();
+        let point = point.to_path_buf();
+        (go, move |_: &App, _: &CancelToken| {
+            told.recv()?;
+            Ok(Some(point))
+        })
+    }
+
+    /// A volume that takes long to mount is shown in the pane that asked
+    /// only while the pane was asked nothing since: a folder gone to
+    /// meanwhile stays, as does the later of two volumes, whichever is
+    /// mounted first; the mount goes on, and a notice offers what was let
+    /// go, its Open showing it.
+    #[test]
+    fn a_volume_mounted_late_never_takes_the_pane_from_where_it_went() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [here, elsewhere, first, second] =
+            ["it's here", "elsewhere", "Ünïcode volume", "second"].map(|name| {
+                let dir = tmp.path().join(name);
+                std::fs::create_dir(&dir).unwrap();
+                dir
+            });
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        let places = Places::default();
+        places.0.lock().lifetime = Some(CancelToken::new());
+        let pane = app.workspace.read().active_id();
+        let shown = || app.pane_location(pane).and_then(|at| at.path());
+        let attach = |device: &str, point: &Path| {
+            let (go, mount) = mounted_when_told(point);
+            let opened = Opened::new(None, false, None).unwrap();
+            let busy = Words::as_written("Unlocking…");
+            attach_with(&places, &app, device_location(device), busy, opened, mount);
+            go
+        };
+        app.navigate(pane, &Location::from_path(&here)).unwrap();
+        attach("/dev/sdz1", &first).send(()).unwrap();
+        assert!(app.scheduler.wait_idle(WAIT));
+        assert_eq!(shown(), Some(first.clone()));
+        assert!(next_notice(&app).actions.is_empty());
+
+        app.navigate(pane, &Location::from_path(&here)).unwrap();
+        let go = attach("/dev/sdz1", &first);
+        app.navigate(pane, &Location::from_path(&elsewhere))
+            .unwrap();
+        go.send(()).unwrap();
+        assert!(app.scheduler.wait_idle(WAIT));
+        assert_eq!(shown(), Some(elsewhere.clone()));
+        let notice = next_notice(&app);
+        assert!(notice.text.english().contains("Ünïcode volume"));
+        let [open] = notice.actions.as_slice() else {
+            panic!("one button: {:?}", notice.actions)
+        };
+        assert_eq!(open.label.english(), "Open");
+        app.dispatch(&open.command).unwrap();
+        assert_eq!(shown(), Some(first.clone()));
+
+        app.navigate(pane, &Location::from_path(&here)).unwrap();
+        let (go_first, go_second) = (attach("/dev/sdz1", &first), attach("/dev/sdy1", &second));
+        // The second still mounting: its notice says the first is done.
+        go_first.send(()).unwrap();
+        assert_eq!(next_notice(&app).actions.len(), 1);
+        assert_eq!(shown(), Some(here.clone()));
+        go_second.send(()).unwrap();
+        assert!(app.scheduler.wait_idle(WAIT));
+        assert_eq!(shown(), Some(second));
     }
 
     /// Each volume shown is asked again how full it is, on a worker, and
