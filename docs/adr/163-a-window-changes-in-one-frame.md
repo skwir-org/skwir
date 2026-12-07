@@ -106,7 +106,11 @@ folder gone to is filled) and the held preview of 2026-12-06
    their pixels read in the ink each row draws them in, a chosen row's
    too (`Shell::next_icons_ready`), those not read drawn out of sight so
    that they are, and wake the window; they belong to the hold, and go
-   with it however it ends.
+   with it however it ends. An icon the theme has none for is known: its
+   row's stand-in is what it is drawn as, for good (`icons::Found`:
+   a picture, none, or not known yet; amended 2026-12-07: GitHub's
+   runner, with no icon theme, waited every hold out and counted every
+   row unknown).
 8. **Frames are checked** (`just frames-check`, `tools/test/frames.py`).
    With `RUST_LOG=skwir_ui::frames=trace`, the window says what each
    frame draws as it paints (`frames.rs`: the look, the tab held, each

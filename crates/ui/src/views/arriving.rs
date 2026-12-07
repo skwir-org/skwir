@@ -304,7 +304,7 @@ impl Shell {
             only_leads: false,
             untaken: false,
             hidden: e.hidden_unsaid(),
-            icon: self.icons.for_entry(e, || Some(path), icon_px),
+            icon: self.icons.entry_icon(e, || Some(path), icon_px),
             link: crate::icons::Link::of(e),
             tags: Vec::new(),
             rating: None,

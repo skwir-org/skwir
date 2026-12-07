@@ -559,7 +559,7 @@ struct SideRow {
     name: std::ffi::OsString,
     label: gpui::SharedString,
     is_dir: bool,
-    icon: Option<icons::Pic>,
+    icon: icons::Found,
     link: icons::Link,
     /// Hidden though its name does not say so: marked, as in the pane.
     hidden: bool,
@@ -699,7 +699,7 @@ fn side_column(
                             label: crate::views::entry::DrawnName::of(&e.name).into(),
                             name: e.name.clone(),
                             is_dir: e.is_dir(),
-                            icon: this.icons.for_entry(
+                            icon: this.icons.entry_icon(
                                 e,
                                 || path.as_ref().map(|dir| dir.join(&e.name)),
                                 icon_px,
@@ -826,7 +826,7 @@ fn side_column(
                     vcs: row.vcs,
                 };
                 let icon = icons::entry_picture(
-                    row.icon.as_ref(),
+                    &row.icon,
                     row.is_dir,
                     f32::from(icon_px),
                     mark,
@@ -1528,7 +1528,7 @@ mod tests {
             name: "download.part".into(),
             label: "download.part".into(),
             is_dir: false,
-            icon: None,
+            icon: icons::Found::Lacks,
             link: icons::Link::None,
             hidden: false,
             place: None,

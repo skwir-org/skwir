@@ -64,6 +64,12 @@ pub(crate) fn drew_left(pane: skwir_core::workspace::PaneId) {
     }
 }
 
+/// How many entries this frame drew with no icon known yet.
+#[cfg(test)]
+pub(crate) fn unknown() -> u32 {
+    UNKNOWN.get()
+}
+
 /// An entry drawn with its stand-in, its icon not known yet.
 pub(crate) fn icon_unknown() {
     if ON.get() {

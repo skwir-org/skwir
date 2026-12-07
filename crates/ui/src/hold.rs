@@ -148,7 +148,8 @@ impl Shell {
 
     /// Whether the first rows of the folder pane `id` goes to can be drawn
     /// with their icons as its view draws them (`PaneView::icon_sizes`):
-    /// each icon known (the theme read on a worker) and its pixels read, in
+    /// each icon known (the theme read on a worker: one it has none for is
+    /// known too, its stand-in drawn for good) and its pixels read, in
     /// the ink its row draws it in (a chosen row's, `Ink::beside`: an icon
     /// in KDE's color scheme, as Breeze's folders are, is read for each
     /// ink). Those not read yet are kept with the hold for the window to
@@ -197,10 +198,12 @@ impl Shell {
         let mut asked_for = std::collections::HashSet::new();
         let mut unread = Vec::new();
         for (entry, path, chosen) in first {
-            match self.icons.for_entry(&entry, || path, asked) {
-                None => known = false,
+            match self.icons.entry_icon(&entry, || path, asked) {
+                crate::icons::Found::NotYet => known = false,
+                // None to come: its stand-in is what it is drawn as.
+                crate::icons::Found::Lacks => {}
                 // Each icon once in each ink, however many rows show it.
-                Some(pic) => {
+                crate::icons::Found::Pic(pic) => {
                     let ink = inks[usize::from(chosen)];
                     if asked_for.insert((pic.clone(), ink))
                         && !crate::icons::ready(&pic, drawn, ink, window, cx)

@@ -117,7 +117,7 @@ pub struct Look {
     /// marked, never dimmed, as what a file is.
     pub hidden: bool,
     /// Its icon, the theme's or the system's, at the size asked.
-    pub icon: Option<icons::Pic>,
+    pub icon: icons::Found,
     pub link: icons::Link,
     /// Each tag with its color (`tags::TagColors`).
     pub tags: Vec<(String, usize)>,
@@ -159,7 +159,7 @@ impl Look {
     /// Its picture when it has no thumbnail, `size` px (`icons::entry_picture`).
     pub fn picture(&self, size: f32, theme: &Theme) -> AnyElement {
         icons::entry_picture(
-            self.icon.as_ref(),
+            &self.icon,
             self.is_dir,
             size,
             self.mark(),
@@ -222,7 +222,7 @@ impl Shell {
             only_leads: pane.only_leads(id),
             untaken: pane.untaken(id),
             hidden: e.hidden_unsaid(),
-            icon: self.icons.for_entry(
+            icon: self.icons.entry_icon(
                 e,
                 || {
                     if e.is_dir() {
@@ -531,7 +531,7 @@ mod tests {
             only_leads: false,
             untaken: false,
             hidden: false,
-            icon: None,
+            icon: crate::icons::Found::Lacks,
             link: crate::icons::Link::None,
             tags: Vec::new(),
             rating: None,

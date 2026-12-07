@@ -797,7 +797,7 @@ fn cell(
             .into_any_element(),
         // Marked below, with the thumbnail's mark.
         ThumbView::Unavailable => icons::entry_picture(
-            look.icon.as_ref(),
+            &look.icon,
             look.is_dir,
             icon_px,
             icons::Mark::None,
@@ -927,7 +927,7 @@ fn arriving_cell(
     let look = &row.look;
     let icon_px = GridView::icon(zoom).0;
     let picture = icons::entry_picture(
-        look.icon.as_ref(),
+        &look.icon,
         look.is_dir,
         icon_px,
         icons::Mark::None,

@@ -807,19 +807,54 @@ pub fn for_name_now(name: &std::ffi::OsStr, size: u16) -> Option<Pic> {
 
 type Resolved = Vec<((Want, u16), Option<Pic>)>;
 
+/// What the cache answers of an icon: its picture; none, the theme having
+/// none for it, so that its stand-in is what it is drawn as, for good; or
+/// not known yet, asked of a worker, its stand-in drawn meanwhile. Only
+/// the last is a row whose picture is still to come (`frames`, and what a
+/// folder gone to waits for, `Shell::next_icons_ready`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    Pic(Pic),
+    Lacks,
+    NotYet,
+}
+
+impl Found {
+    pub fn pic(&self) -> Option<&Pic> {
+        match self {
+            Found::Pic(pic) => Some(pic),
+            Found::Lacks | Found::NotYet => None,
+        }
+    }
+
+    fn into_pic(self) -> Option<Pic> {
+        match self {
+            Found::Pic(pic) => Some(pic),
+            Found::Lacks | Found::NotYet => None,
+        }
+    }
+
+    fn of(answer: Option<Pic>) -> Self {
+        answer.map_or(Found::Lacks, Found::Pic)
+    }
+}
+
 /// How often a job of lookups hands over what it found so far.
 const PUBLISH: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// Icons of the desktop's theme, or the system's, per size. Looking one up
-/// may read the theme from disk, so a miss is answered `None` for now and
-/// resolved on a worker with the others this frame missed (`request`);
-/// `absorb` takes the answers and the next frame draws them. Drawing only
-/// ever reads this map.
+/// may read the theme from disk, so a miss is answered not known yet
+/// (`Found::NotYet`) and resolved on a worker with the others this frame
+/// missed (`request`); `absorb` takes the answers and the next frame draws
+/// them. Drawing only ever reads this map.
 #[derive(Default)]
 pub struct IconCache {
-    /// Answers, per size then per name or type.
+    /// Answers, per size then per name or type: `None` where the theme has
+    /// none.
     known: HashMap<u16, HashMap<Want, Option<Pic>>>,
+    /// Missed this frame, to ask (`request`); asked, the answer on its way.
     wanted: HashSet<(Want, u16)>,
+    asking: HashSet<(Want, u16)>,
     results: Arc<Mutex<Resolved>>,
     /// The theme the setting names (`ui.icon_theme`); `None`: the
     /// desktop's.
@@ -1201,6 +1236,7 @@ impl IconCache {
         self.theme = theme;
         self.known.clear();
         self.wanted.clear();
+        self.asking.clear();
         self.results = Arc::default();
         true
     }
@@ -1314,6 +1350,12 @@ impl IconCache {
     }
 
     fn lookup(&mut self, want: Want, size: u16) -> Option<Pic> {
+        self.answer(want, size).into_pic()
+    }
+
+    /// What the cache has of `want` at `size` (`Found`): asked of a worker
+    /// when it is not known yet.
+    fn answer(&mut self, want: Want, size: u16) -> Found {
         if let Some(name) = want.picture() {
             return self.picture(&want, name, size);
         }
@@ -1326,10 +1368,11 @@ impl IconCache {
                     known.remove(&gone);
                 }
                 self.wanted.retain(|(want, _)| *want != gone);
+                self.asking.retain(|(want, _)| *want != gone);
             }
         }
         if let Some(found) = self.known.get(&size).and_then(|known| known.get(&want)) {
-            return found.clone();
+            return Found::of(found.clone());
         }
         // Resolved by an earlier worker, or by anyone else who asked.
         let cached = match &want {
@@ -1354,31 +1397,38 @@ impl IconCache {
             None => None,
         };
         let Some(found) = found else {
-            self.wanted.insert((want, size));
-            return None;
+            // Asked once: on its way, not asked again.
+            let want = (want, size);
+            if !self.asking.contains(&want) {
+                self.wanted.insert(want);
+            }
+            return Found::NotYet;
         };
         self.known
             .entry(size)
             .or_default()
             .insert(want, found.clone());
-        found
+        Found::of(found)
     }
 
     /// The picture `want` names by its path `name`, whatever the size: as
     /// this window read it, or another holds it; else asked of a worker
     /// (`request`), meanwhile none, and a place's a folder (as it stays
     /// where there is none to read).
-    fn picture(&mut self, want: &Want, name: &Path, size: u16) -> Option<Pic> {
+    fn picture(&mut self, want: &Want, name: &Path, size: u16) -> Found {
         let found = match self.pictures.drawn(name) {
-            Some(Seen::Read(picture)) => Some(picture),
-            Some(Seen::NoFile) => None,
-            Some(Seen::Unread(at)) if at.elapsed() < PICTURE_RETRY => None,
-            Some(Seen::Unread(_)) | None => self.picture_missed(name),
+            Some(Seen::Read(picture)) => Found::Pic(Pic::Picture(picture)),
+            Some(Seen::NoFile) => Found::Lacks,
+            // Read again once `PICTURE_RETRY` is past: none until then.
+            Some(Seen::Unread(at)) if at.elapsed() < PICTURE_RETRY => Found::Lacks,
+            Some(Seen::Unread(_)) | None => self
+                .picture_missed(name)
+                .map_or(Found::NotYet, |picture| Found::Pic(Pic::Picture(picture))),
         };
         match found {
-            Some(picture) => Some(Pic::Picture(picture)),
-            None if matches!(want, Want::Place(_)) => self.lookup(Want::Folder, size),
-            None => None,
+            Found::Pic(_) => found,
+            _ if matches!(want, Want::Place(_)) => self.answer(Want::Folder, size),
+            _ => found,
         }
     }
 
@@ -1413,6 +1463,17 @@ impl IconCache {
         size: u16,
     ) -> Option<Pic> {
         self.lookup(Want::of_entry(e, path, &self.places), size)
+    }
+
+    /// The icon for an entry as a row draws it (`Found`): whether none is
+    /// to come, the theme having none, or it is not known yet.
+    pub fn entry_icon(
+        &mut self,
+        e: &Entry,
+        path: impl FnOnce() -> Option<PathBuf>,
+        size: u16,
+    ) -> Found {
+        self.answer(Want::of_entry(e, path, &self.places), size)
     }
 
     /// The icon `for_entry` gives, as pixels `side` wide, in `ink`: what
@@ -1466,13 +1527,8 @@ impl IconCache {
         }
         self.request_pictures(app);
         let wanted: Vec<(Want, u16)> = self.wanted.drain().collect();
-        // In flight: read as no icon until the answer, and not asked again.
-        for (want, size) in &wanted {
-            self.known
-                .entry(*size)
-                .or_default()
-                .insert(want.clone(), None);
-        }
+        // In flight: not known yet until the answer, and not asked again.
+        self.asking.extend(wanted.iter().cloned());
         if wanted.is_empty() {
             return;
         }
@@ -1551,7 +1607,9 @@ impl IconCache {
         let found = std::mem::take(&mut *slot);
         drop(slot);
         let mut changed = found.iter().any(|(_, pic)| pic.is_some());
-        for ((want, size), pic) in found {
+        for (asked, pic) in found {
+            self.asking.remove(&asked);
+            let (want, size) = asked;
             self.known.entry(size).or_default().insert(want, pic);
         }
         let read = self
@@ -2557,17 +2615,21 @@ fn playing_badge(plays: Plays, size: f32, theme: &crate::theme::Theme) -> gpui::
 /// marked (`marked`). The one every view draws, `chosen` where the entry is
 /// (on the selection, `Ink::beside`).
 pub fn entry_picture(
-    icon: Option<&Pic>,
+    icon: &Found,
     is_dir: bool,
     size: f32,
     marks: impl Into<Marks>,
     chosen: bool,
     theme: &crate::theme::Theme,
 ) -> AnyElement {
-    let picture = if let Some(icon) = icon {
+    let picture = if let Found::Pic(icon) = icon {
         element(icon, size, Ink::beside(theme, chosen))
     } else {
-        crate::frames::icon_unknown();
+        // Its stand-in: for now where its icon is not known yet, for good
+        // where the theme has none.
+        if *icon == Found::NotYet {
+            crate::frames::icon_unknown();
+        }
         div()
             .size(px(size))
             .flex_none()
@@ -2709,20 +2771,13 @@ impl Pictured {
                 .places
                 .of_paths(Some(own.as_path()), leads_to.as_deref())
         });
-        let icon = icons.lookup(place.map_or_else(|| self.want.clone(), Want::Place), size);
+        let icon = icons.answer(place.map_or_else(|| self.want.clone(), Want::Place), size);
         let marks = Marks {
             mark: Mark::Link(self.link),
             hidden: self.hidden,
             ..Marks::default()
         };
-        entry_picture(
-            icon.as_ref(),
-            self.is_dir,
-            f32::from(size),
-            marks,
-            false,
-            theme,
-        )
+        entry_picture(&icon, self.is_dir, f32::from(size), marks, false, theme)
     }
 }
 
@@ -2836,6 +2891,58 @@ mod tests {
             neutral: [255, 255, 0, 255],
             negative: [255, 0, 0, 255],
         }
+    }
+
+    /// An icon is not known yet from the frame that misses it until its
+    /// answer arrives, asked once meanwhile; then it is known, the theme's
+    /// picture or none, which the theme lacks for good: a row drawn with
+    /// its stand-in for that is no picture still to come, which a frame
+    /// counts and a folder gone to waits for (GitHub's runner has no icon
+    /// theme: every row was counted not known, every step waited its
+    /// hold out).
+    #[test]
+    fn an_icon_the_theme_lacks_is_known_not_to_come() {
+        use super::Found;
+        let mut cache = IconCache::default();
+        let answer = |cache: &mut IconCache, want: Want| cache.answer(want, 20);
+        assert_eq!(answer(&mut cache, Want::Folder), Found::NotYet, "missed");
+        assert!(cache.wanted.contains(&(Want::Folder, 20)));
+        // Asked (`request`): on its way, not asked again.
+        let asked: Vec<_> = cache.wanted.drain().collect();
+        cache.asking.extend(asked);
+        assert_eq!(answer(&mut cache, Want::Folder), Found::NotYet);
+        assert!(cache.wanted.is_empty(), "not asked twice");
+        // Answered: none in the theme, and a picture for another.
+        let pic = Pic::Theme(Arc::from(Path::new("/icons/text.svg")));
+        let text = Want::Named("text-x-generic".into());
+        cache.asking.insert((text.clone(), 20));
+        if let Ok(mut results) = cache.results.lock() {
+            results.push(((Want::Folder, 20), None));
+            results.push(((text.clone(), 20), Some(pic.clone())));
+        }
+        assert!(cache.absorb(), "a picture arrived");
+        assert!(cache.asking.is_empty());
+        assert_eq!(answer(&mut cache, Want::Folder), Found::Lacks);
+        assert_eq!(answer(&mut cache, text), Found::Pic(pic));
+        assert!(cache.wanted.is_empty(), "known: asked no more");
+        // Another theme: not known again.
+        cache.set_theme(Some("Another".into()));
+        assert_eq!(answer(&mut cache, Want::Folder), Found::NotYet);
+        cache.set_theme(None);
+    }
+
+    /// A row's stand-in is counted as an icon still to come only where it
+    /// is (`frames`): not where the theme has none.
+    #[test]
+    fn a_stand_in_for_good_is_no_icon_to_come() {
+        use super::{Found, entry_picture};
+        let theme = crate::theme::Theme::light();
+        crate::frames::begin(true);
+        let _ = entry_picture(&Found::Lacks, false, 16., super::Mark::None, false, &theme);
+        assert_eq!(crate::frames::unknown(), 0);
+        let _ = entry_picture(&Found::NotYet, true, 16., super::Mark::None, true, &theme);
+        assert_eq!(crate::frames::unknown(), 1);
+        crate::frames::begin(false);
     }
 
     /// What a picker draws apart is its own, keyed by its window's cache
