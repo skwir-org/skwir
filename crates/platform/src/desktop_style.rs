@@ -137,6 +137,33 @@ pub struct DesktopStyle {
     /// whose look gpui reads as the window opens.
     #[serde(default)]
     pub dark: Option<bool>,
+    /// The portal did not answer in time: what it alone says (`accent`,
+    /// `more_contrast`, `dark`) is unread, not unsaid. A reading that found
+    /// it silent (at a login where it starts late) keeps what was said of
+    /// those before (`over`) until one hears it, as one does once it starts
+    /// (ADR-071, 8, amended 2026-12-07).
+    #[serde(default)]
+    pub portal_unread: bool,
+}
+
+impl DesktopStyle {
+    /// This reading, what it left unread (`portal_unread`) as `before`
+    /// said it, where anything was said before: a portal silent at a
+    /// reading changes nothing it says, the look kept for the first frame
+    /// included.
+    #[must_use]
+    pub fn over(self, before: Option<&DesktopStyle>) -> DesktopStyle {
+        match before {
+            Some(before) if self.portal_unread => DesktopStyle {
+                accent: before.accent,
+                more_contrast: before.more_contrast,
+                dark: before.dark,
+                portal_unread: before.portal_unread,
+                ..self
+            },
+            _ => self,
+        }
+    }
 }
 
 /// The hours a time format of Windows writes (`HH:mm`, `h:mm tt`): its
@@ -1052,10 +1079,19 @@ mod imp {
             .then(|| portal_string(INTERFACE, CLOCK_FORMAT))
             .flatten()
             .and_then(|format| clock_hours(&format));
+        let accent = appearance("accent-color").and_then(accent);
+        let more_contrast =
+            appearance("contrast").and_then(|value| u32::try_from(value).ok()) == Some(1);
+        let dark = appearance(COLOR_SCHEME)
+            .and_then(|value| u32::try_from(value).ok())
+            .and_then(prefers_dark);
+        // Silent before they were all answered, the portal said none of
+        // them: unread (a portal falling silent among them leaves all three
+        // unread, the ones heard as well).
+        let portal_unread = whole && silent.get();
         DesktopStyle {
-            accent: appearance("accent-color").and_then(accent),
-            more_contrast: appearance("contrast").and_then(|value| u32::try_from(value).ok())
-                == Some(1),
+            accent,
+            more_contrast,
             font_px: named.interface_px,
             monospace_px: named.monospace_px,
             // Where the interface's font was read: none when none was, a
@@ -1072,9 +1108,8 @@ mod imp {
             gtk_colors: gtk_colors.apart(),
             qt_colors: qt_colors.apart(),
             hours,
-            dark: appearance(COLOR_SCHEME)
-                .and_then(|value| u32::try_from(value).ok())
-                .and_then(prefers_dark),
+            dark,
+            portal_unread,
         }
     }
 
@@ -1175,6 +1210,8 @@ mod imp {
             let now = read_from(asking.as_ref(), &*self.own);
             drop(asking);
             let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+            // A portal silent this time says what it said (`over`).
+            let now = now.over(said.as_ref());
             if said.as_ref() != Some(&now) {
                 *said = Some(now.clone());
                 (self.changed.lock().unwrap_or_else(PoisonError::into_inner))(now);
@@ -2294,7 +2331,39 @@ mod tests {
             // One call given up on, the others not made: well under the
             // seven waits asking each would take.
             assert!(started.elapsed() < Duration::from_millis(900));
-            assert_eq!(style, DesktopStyle::default());
+            // What the portal alone says is unread, not unsaid.
+            assert_eq!(
+                style,
+                DesktopStyle {
+                    portal_unread: true,
+                    ..DesktopStyle::default()
+                }
+            );
+            // Over what was said before, it keeps it: the look kept for the
+            // first frame, the accent, the contrast; what other sources say
+            // (the fonts) is this reading's.
+            let before = DesktopStyle {
+                accent: Some([0.2, 0.4, 0.6]),
+                more_contrast: true,
+                dark: Some(true),
+                font: Some("Cantarell".into()),
+                ..DesktopStyle::default()
+            };
+            assert_eq!(
+                style.clone().over(Some(&before)),
+                DesktopStyle {
+                    font: None,
+                    ..before.clone()
+                }
+            );
+            // With nothing said before, nothing; a reading that heard the
+            // portal stands whatever was said before.
+            assert_eq!(style.clone().over(None), style);
+            let heard = DesktopStyle {
+                dark: Some(false),
+                ..DesktopStyle::default()
+            };
+            assert_eq!(heard.clone().over(Some(&before)), heard);
         }
 
         fn serve(answering: impl zbus::object_server::Interface) -> (Connection, Connection) {
@@ -2445,6 +2514,7 @@ mod tests {
                     text_scaling: None,
                     hours: None,
                     dark: None,
+                    portal_unread: false,
                 }
             );
             // The desktop's own settings name a font before the portal.

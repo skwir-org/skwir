@@ -190,7 +190,11 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
    and wakes the window. With the cache deleted, the first frames are
    Skwir's own until the answer arrives. The look the desktop prefers
    (the portal's `color-scheme`) is among the answers kept (amended
-   2026-12-06): Automatic follows it, else the window's appearance. The fonts are tokens of the
+   2026-12-06): Automatic follows it, else the window's appearance. A
+   reading that finds the portal silent (it starts late at a login, and
+   is waited for five seconds) leaves what the portal alone says, the
+   look, the accent and the contrast, as it was said: unread, not unsaid
+   (`DesktopStyle::portal_unread`, `over`; amended 2026-12-07). The fonts are tokens of the
    theme (ADR-073): what was read last, resolved against the text
    system with the rest of the look, Skwir's candidates taking over when
    it does not load (`AGENTS.md`: always an explicit family), and
@@ -810,3 +814,25 @@ issue #35); 2026-12-07 (text keeps its side of a fill).
       chosen rows dark gray on its blue (Lc 41.9), the case the amendment
       above set out to end; nor the accent keeping white below 3:1 on the
       chrome, which loosens the guard.
+- 2026-12-07, **a silent portal is unread** (the review of the same
+  day). A reading that found the portal silent (`Answer::Silent`: no
+  answer within five seconds, at a login where it starts late) left the
+  look, the accent and the contrast as no preference, the same as a
+  portal that answers 0: the kept look gave way to the window's
+  appearance (light where gpui's own reading of the portal had not come
+  either), the accent and the contrast to none, and the cache was
+  written over, so the next start's first frame was light again, issue
+  #35's flash, until the portal was heard.
+  - **Decided:** what the portal alone says is unread at such a reading
+    (`DesktopStyle::portal_unread`, kept with the rest), and the reading
+    is laid over what was said before (`DesktopStyle::over`): in the
+    follower's own memory (`Following::read_again`), so nothing is told,
+    and in the window's (`desktop_style::said_now`), so the first reading
+    of a start keeps the look of the last. A reading that hears the
+    portal stands as it is, no preference included. Where nothing was
+    said before (the cache deleted), an unread look is none, as before.
+  - **Checked:** the portal's tests (a portal that hangs: unread; laid
+    over what was said, the look, accent and contrast kept, the fonts
+    this reading's; a reading that heard it stands), and the window's
+    (`a_silent_portal_leaves_the_look_kept`: a kept dark look and more
+    contrast stay, nothing told, until a reading hears light).

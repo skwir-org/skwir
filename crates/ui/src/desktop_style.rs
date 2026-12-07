@@ -75,13 +75,16 @@ static WORN: AtomicU64 = AtomicU64::new(0);
 /// Wear what the system says now when it differs from what was said, and
 /// keep it for the next start (a reading that says the same writes
 /// nothing). `asked`: the reading's turn, where readings may overlap
-/// (`read_again`); a follower's come in turn.
+/// (`read_again`); a follower's come in turn. What a portal silent at the
+/// reading left unread stays as it was said, the look kept from the last
+/// run included (`DesktopStyle::over`).
 fn said_now(app: &App, style: DesktopStyle, asked: Option<u64>) {
     if let Some(asked) = asked
         && WORN.fetch_max(asked, Ordering::AcqRel) > asked
     {
         return;
     }
+    let style = style.over(said().as_ref());
     let bytes = serde_json::to_vec(&style);
     if set(style) {
         if let Ok(bytes) = bytes {
@@ -697,6 +700,53 @@ mod tests {
         assert_eq!(appearance(Dark), Light);
         set(DesktopStyle::default());
         assert_eq!(appearance(Dark), Dark);
+    }
+
+    /// A reading that found the portal silent (at a login where it starts
+    /// late) leaves what the portal alone says as it was said: the look
+    /// kept from the last run, its accent and its contrast stay, and nothing
+    /// changes, until a reading hears it.
+    #[test]
+    fn a_silent_portal_leaves_the_look_kept() {
+        use gpui::WindowAppearance::{Dark, Light};
+        let (_tmp, app) = app();
+        let kept = DesktopStyle {
+            dark: Some(true),
+            more_contrast: true,
+            ..teal()
+        };
+        let bytes = serde_json::to_vec(&kept).unwrap();
+        app.cache.namespace("ui").put(KEPT, &bytes).unwrap();
+        take_kept(&app);
+        assert_eq!(appearance(Light), Dark);
+        let before = revision();
+        said_now(
+            &app,
+            DesktopStyle {
+                accent: None,
+                more_contrast: false,
+                dark: None,
+                portal_unread: true,
+                ..teal()
+            },
+            None,
+        );
+        assert_eq!(revision(), before, "nothing changed");
+        assert_eq!(appearance(Light), Dark);
+        let desktop = colors(&app.settings);
+        assert_eq!(desktop.contrast, Contrast::More);
+        assert_eq!(desktop.accent, teal().accent.map(hsla));
+        // Heard at last: light.
+        said_now(
+            &app,
+            DesktopStyle {
+                dark: Some(false),
+                ..teal()
+            },
+            None,
+        );
+        assert_eq!(appearance(Light), Light);
+        assert_eq!(colors(&app.settings).contrast, Contrast::Normal);
     }
 
     #[test]
