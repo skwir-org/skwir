@@ -43,7 +43,7 @@ the pinned player's keys and the preview's player in a window not tried
    a check, Anywhere in the window, in the bar (`KeyEditor::anywhere`),
    for an action whose keys work in a place.
 3. **F6 goes round the pinned player too**, after the preview, while it
-   shows. Escape goes back to the files from every part (the preview,
+   shows, then Activity while it is open (2026-12-07). Escape goes back to the files from every part (the preview,
    its picture, map and model, the pinned player), but in peek, a viewer,
    the whole screen and another program's dialog, whose Escape closes
    them (the user's choice). The preview's player leaves the whole screen
@@ -77,8 +77,11 @@ the pinned player's keys and the preview's player in a window not tried
 
 - The reporter's case: from the files, Alt+M then Space plays or pauses,
   Escape comes back; or keys of their own for "Player: play or pause"
-  and its kin, anywhere. The desktop's media keys reach a film in the
-  preview now as they reach a track.
+  and its kin, anywhere. The window's keys for the player and the
+  palette's Player rows reach a film in the preview now as they reach a
+  track; the desktop's media keys reach what is announced to it (the pin,
+  else a track the preview plays): a film in the preview, never
+  announced, takes them only pinned (corrected 2026-12-07).
 - Alt+F, Alt+S, Alt+P, Alt+M, Alt+T and Alt+D are taken in every place
   but the terminal; Alt+A is the dialog's inside it.
 - A Mac has the commands and no keys for them: the palette offers each
@@ -89,6 +92,9 @@ the pinned player's keys and the preview's player in a window not tried
   shows is in place, at the end of the sync that settles the window
   (`keys_shown::Wanted`), however long that takes; a click, another key
   or the keyboard moving meanwhile drops it (2026-12-07).
+- Activity, open over the files, is a part as the others (2026-12-07):
+  last in F6's round, outlined, the files quiet while it has the
+  keyboard; Alt+A folds it from inside.
 - A dialog open over the files takes the keys: the window's (these Alt
   keys, F6, Ctrl+L) do nothing behind it (`Shell::dialog_takes`,
   2026-12-07).

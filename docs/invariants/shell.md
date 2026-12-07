@@ -1331,7 +1331,11 @@ asks the direction.
   back to the files and leaves it open; folded, or folding itself, with
   the keyboard, it gives the keyboard back (`Shell::close_activity`;
   folding itself as a frame is drawn, once it is, unless the keyboard
-  went elsewhere meanwhile).
+  went elsewhere meanwhile). Open, it is a part the keyboard goes to as
+  the others (ADR-164): last in F6's round (its first button), outlined
+  where a key took the keyboard there, the files chosen quietly
+  meanwhile (`keys_shown::Part::Activity`); its Alt key, Alt+A, folds
+  it from inside.
   **It opens by itself for a long action** (amended 2026-11-07): once an
   action asked in this window has been under way, waiting or running,
   for `ui.activity_unfold_ms` (1.5 s by default, a slider under the
@@ -1791,7 +1795,8 @@ asks the direction.
 - F6 (`ui.focus_next_part`) goes round the parts of the window shown,
   as in other applications: the sidebar, the files, the timeline, the
   preview (what it shows takes the keys, `Shell::shown_focus`), the
-  pinned player (ADR-164), a part not shown passed.
+  pinned player (ADR-164), Activity while it is open, a part not shown
+  passed.
   Forward only: Shift+F6 is the split's. The terminal is not one of them:
   its programs have F6, and F4 takes the keyboard in and out of it.
   `ui.focus_sidebar` (the palette's) brings a sidebar put away back.
@@ -1803,7 +1808,9 @@ asks the direction.
   A part shown first takes the keyboard once what it shows is in place
   (`keys_shown::Wanted`, at the end of the sync that settles the window),
   never on a guess of frames; a click, another key or the keyboard
-  moving meanwhile drops it. Escape goes back to the files from every
+  moving meanwhile drops it. Alt+D is the exception, as Ctrl+L: pressed
+  in the address it begins it afresh (the path shown, selected), as in
+  browsers; Escape gives the keyboard back. Escape goes back to the files from every
   part (in peek, a viewer, the whole screen and another program's dialog
   it closes them, as before). The panels' own keys (F9, F11, F7) stay
   toggles; a new part that takes the keyboard joins F6's round, Escape

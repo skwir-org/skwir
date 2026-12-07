@@ -712,6 +712,16 @@ impl Shell {
         self.activity_open() && !self.files_covered()
     }
 
+    /// Activity's own keyboard while it is drawn: a part of the window F6
+    /// goes round, outlined where a key took the keyboard to it
+    /// (`keys_shown`), the files chosen quietly meanwhile.
+    pub(crate) fn activity_keys(&self) -> Option<FocusHandle> {
+        self.activity
+            .panel
+            .clone()
+            .filter(|_| self.activity_shown())
+    }
+
     /// Whether what covers the whole window, drawn in its tree rather than
     /// deferred, is up: Settings, the shortcuts, About, peek, the preview
     /// on the whole screen. A deferred draw paints after all of them, so
@@ -1840,6 +1850,7 @@ fn panel(
         .capture_any_mouse_down(|_, window, _| window.prevent_default())
         // What is under it is not pressed through it.
         .occlude()
+        .relative()
         .w(sized(400.))
         .min_h_0()
         .max_h(sized(PANEL_MOST))
@@ -1854,7 +1865,14 @@ fn panel(
         // Its rows scroll, beside their scrollbar.
         .overflow_hidden()
         .child(heading)
-        .child(scrolled("activity", body, &reveal));
+        .child(scrolled("activity", body, &reveal))
+        // Outlined while it holds the keyboard a key moved here, rounded
+        // as it is (issue #36).
+        .children(
+            shell
+                .keys_outline(crate::keys_shown::Part::Activity, theme)
+                .map(gpui::Styled::rounded_lg),
+        );
     let column = div()
         .flex()
         .flex_col()

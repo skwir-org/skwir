@@ -2877,14 +2877,16 @@ impl Shell {
 
     /// `ui.focus_next_part` (F6): the keyboard goes round the parts of the
     /// window shown, as F6 does in other applications: the sidebar, the
-    /// files, the preview (what it shows takes the keys, `shown_focus`). A
-    /// part not shown is passed; the files, the address field theirs, are
+    /// files, the timeline, the preview (what it shows takes the keys,
+    /// `shown_focus`), the pinned player, Activity. A part not shown is
+    /// passed; the files, the address field theirs, are
     /// always there. The terminal is not one of them: its programs have F6
     /// (Midnight Commander's Move), and F4 takes the keyboard in and out.
     fn focus_next_part(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The files: never the Folders pane, which is no tab's (ADR-154),
         // and is the sidebar's (ADR-155).
         const FILES: usize = 1;
+        const ACTIVITY: usize = 5;
         let sidebar = (self.sidebar_shown(window) && !self.sidebar_hidden)
             .then(|| self.sidebar_keys.focus.clone());
         let files = self
@@ -2904,7 +2906,15 @@ impl Shell {
             .dock_shown()
             .then(|| self.player.focus.clone())
             .flatten();
-        let parts = [sidebar, Some(files), self.timeline_focus(), preview, player];
+        // Activity, open over the files (ADR-114).
+        let parts = [
+            sidebar,
+            Some(files),
+            self.timeline_focus(),
+            preview,
+            player,
+            self.activity_keys(),
+        ];
         let here = parts
             .iter()
             .position(|part| {
@@ -2921,6 +2931,11 @@ impl Shell {
         }
         if let Some(focus) = &parts[next] {
             window.focus(focus, cx);
+            // Activity itself is no stop: its first button is, as
+            // `ui.activity` gives it.
+            if next == ACTIVITY {
+                window.focus_next(cx);
+            }
         }
         cx.notify();
     }

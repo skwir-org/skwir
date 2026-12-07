@@ -58,11 +58,12 @@ like `AGENTS.md`.
   web's combobox: a reader hears the option the keys reach, and echoes
   what is typed.
 - **Every part takes the keyboard** without the pointer: F6 goes round
-  the sidebar, the files, the timeline and the preview
-  (`ui.focus_next_part`, shell.md), F4 in and out of the terminal, Tab
-  along the toolbars. Each part that takes it is a group or a list named
-  by what it is: the pinned player by its track ("Pinned player: …",
-  `just a11y-check` reaches it by F6 where a media worker is built).
+  the sidebar, the files, the timeline, the preview, the pinned player
+  and Activity (`ui.focus_next_part`, shell.md), F4 in and out of the
+  terminal, Tab along the toolbars. Each part that takes it is a group or
+  a list named by what it is: the pinned player by its track ("Pinned
+  player: …", `just a11y-check` reaches it by F6 where a media worker is
+  built).
 - The window is named by the active pane's location ("‹location› —
   skwir", `Shell::sync_title`).
 - **The window says the language its words are said in** (ADR-139): the

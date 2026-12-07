@@ -1,11 +1,11 @@
 //! Where the keyboard is, shown (issue #36): the part of the window that
 //! holds it, found once a frame (`Shell::keys_part`). While another part
-//! holds it (the sidebar, the preview, the player, the timeline, the other
-//! pane), the files' selection is drawn on `highlight`, their own colors on
-//! it, as Dolphin and Finder draw a list that has not the keyboard
-//! (`Look::quiet`); a menu, a dialog or a field of the pane takes nothing
-//! from them. The part a key moved the keyboard to (F6, Escape, a part's
-//! Alt key) is outlined in the accent until a press of the pointer
+//! holds it (the sidebar, the preview, the player, the timeline, Activity,
+//! the other pane), the files' selection is drawn on `highlight`, their
+//! own colors on it, as Dolphin and Finder draw a list that has not the
+//! keyboard (`Look::quiet`); a menu, a dialog or a field of the pane takes
+//! nothing from them. The part a key moved the keyboard to (F6, Escape, a
+//! part's Alt key) is outlined in the accent until a press of the pointer
 //! (`Shell::keys_by_key`), as a browser outlines what Tab reached and not
 //! what was clicked: set where keys arrive (`Shell::key_ran`), once the
 //! keyboard is in another part, never by what an agent, the palette or a
@@ -30,6 +30,8 @@ pub(crate) enum Part {
     Preview,
     Player,
     Timeline,
+    /// What runs, open over the files (ADR-114).
+    Activity,
     /// Nothing of these: a menu, a dialog, the terminal, no focus.
     #[default]
     Elsewhere,
@@ -59,7 +61,7 @@ enum Takes {
 
 /// The commands that move the keyboard from one part to another, whose
 /// keys outline where it went.
-pub(crate) const MOVES: [&str; 8] = [
+pub(crate) const MOVES: [&str; 9] = [
     "ui.focus_next_part",
     "ui.focus_pane",
     "ui.focus_sidebar",
@@ -68,6 +70,7 @@ pub(crate) const MOVES: [&str; 8] = [
     "ui.focus_timeline",
     "ui.focus_other_pane",
     "ui.media_escape",
+    "ui.activity",
 ];
 
 impl Shell {
@@ -93,6 +96,8 @@ impl Shell {
             Part::Preview
         } else if holds(&self.timeline_focus()) {
             Part::Timeline
+        } else if holds(&self.activity_keys()) {
+            Part::Activity
         } else {
             Part::Elsewhere
         }

@@ -1629,7 +1629,7 @@ commands_media_control = Player: control
 
 commands_media_control_description = Play, pause, seek or set the volume of what the preview plays
 
-# A window command's title: leave full screen, else close the preview.
+# A window command's title: leave full screen, else give the keyboard back to the files.
 commands_media_escape = Player: leave
 
 commands_media_escape_files_description = Leave full screen, else go back to the files

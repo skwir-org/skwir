@@ -3917,7 +3917,7 @@ pub fn declare_all(app: &App) {
         "ui.media_escape",
         words!(
             commands_media_escape = "Player: leave",
-            note = "A window command's title: leave full screen, else close the preview."
+            note = "A window command's title: leave full screen, else give the keyboard back to the files."
         ),
         words!(
             commands_media_escape_files_description =

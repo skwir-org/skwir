@@ -1015,6 +1015,50 @@ def pinned_player(w):
           hears(w, "document frame 'a note.txt' focused"))
 
 
+def activity_part(w):
+    """Activity, open, is a part the keyboard goes to (ADR-164): Alt+A
+    gives its first button the keyboard, Escape gives it back to the files
+    and leaves it open, F6 reaches it last, and Alt+A in it folds it."""
+    def in_activity():
+        return "Activity" in within(w.focused())
+
+    def on_files():
+        node = w.focused()
+        return (node is not None and node.get_role_name() in ("list item", "list box")
+                and not in_activity())
+
+    w.cmd("ui.focus_pane")
+    check("the files have the keyboard", until(on_files) or print("  heard:", said(w.focused())))
+    w.keys("alt+a")
+    check("Alt+A: Activity open, its first button given the keyboard",
+          until(lambda: in_activity() and w.focused().get_role_name() == "button")
+          or print("  heard:", said(w.focused()), within(w.focused())))
+    w.keys("Escape")
+    check("Escape: the files, Activity left open",
+          until(on_files) or print("  heard:", said(w.focused())))
+
+    def round_to_activity():
+        for _ in range(7):
+            w.keys("F6")
+            if until(in_activity, 3):
+                return True
+        print("  heard:", said(w.focused()), within(w.focused()))
+        return False
+
+    check("F6 round the parts: Activity, open, last", round_to_activity())
+    w.keys("F6")
+    check("F6 from Activity: round to the sidebar",
+          until(lambda: within(w.focused())[:1] == ["Sidebar"]
+                or "Sidebar" in within(w.focused()))
+          or print("  heard:", said(w.focused()), within(w.focused())))
+    w.keys("alt+a")
+    check("Alt+A with the keyboard elsewhere: Activity's first button again",
+          until(in_activity) or print("  heard:", said(w.focused())))
+    w.keys("alt+a")
+    check("Alt+A in it: folded, the keyboard back to the files",
+          until(on_files) or print("  heard:", said(w.focused())))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--xvfb", required=True, help="the Xvfb program")
@@ -1032,6 +1076,7 @@ def main():
         w.start()
         run(w)
         pinned_player(w)
+        activity_part(w)
         print("a11y: passed")
     finally:
         if args.keep:
