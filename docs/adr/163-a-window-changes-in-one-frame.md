@@ -129,7 +129,9 @@ folder gone to is filled) and the held preview of 2026-12-06
    different frames, which reads again a file shown before and after, or
    which draws a folder's rows without their icons. The look at a start
    is checked against a settings portal of its own (ADR-071 amended
-   2026-12-06).
+   2026-12-06). Each step is checked twice, the second time with every
+   job of the workers made late (`SKWIR_SLOW_WORKERS`; amended
+   2026-12-07), so that a race a fast machine wins is lost every time.
 
 ## Consequences
 

@@ -1598,6 +1598,16 @@ asks the direction.
   (`Pane::entry`). Whatever draws a row or a tile reads them so, its
   picture included (`Shell::thumb`: one made already is shown, none is
   asked for, its path being no location's now).
+- **No hold counts on a worker being quick.** What the window waits for
+  from the workers (a folder's entries, a search's results, the icons, a
+  preview) may come after any sync: whether a part is ready is read from
+  what it holds (`Shell::settle`), never from a result that a fast
+  machine has by the next frame. `just frames-check` checks each step
+  twice, as it comes and with slow workers: skwir is started with
+  `SKWIR_SLOW_WORKERS` (`skwir_core::scheduler`), each job taken 20 to
+  40 ms after it was queued, the delays drawn from a seed that a failure
+  says (`--seed` runs them again). There such a race (a search drawn
+  before its walk sent anything) is lost every time.
 - **An order that waits for its reading says so** (ADR-121, amended):
   while the listing reads what its order needs of the entries
   (`Listing::reading`), the footer adds "Reading… N of M" once it has

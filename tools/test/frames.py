@@ -6,6 +6,7 @@ changes in one frame, never through a state between two (the user's rule,
     just frames-check                       # finds Xvfb, Mesa and D-Bus through Nix
     tools/test/frames.py --xvfb X --icd I --dbus D --xdotool T [--skwir B]
                          [--only a,b] [--keep] [--report] [--cpus 0]
+                         [--pass plain|slow] [--slow 20-40] [--seed N]
 
 skwir is started on an X display of its own with `RUST_LOG` tracing
 `skwir_ui::frames`, which says what each frame draws (crates/ui/src/
@@ -43,16 +44,36 @@ portal answers (said, not failed), a second draws every frame dark.
 is: what coincides by luck on a fast machine (a folder's icons read
 already) does not there.
 
+Everything is checked twice, each pass in a window of its own: as it
+comes (`plain`), then with slow workers (`slow`): skwir started with
+`SKWIR_SLOW_WORKERS` (crates/core/src/scheduler.rs), each job of its
+workers taken from 20 to 40 ms after it was queued (`--slow`), the
+delays drawn from a seed (`--seed`, else one at random, said in the
+pass's header and in each failure). What the window waits for from its
+workers (a folder's entries, a search's results, icons, a preview) then
+comes after its syncs, and a race a fast machine almost always wins (a
+search drawn before its walk sent anything, c3c2d03a) is lost every
+time: here, not on GitHub's runner at a release. The floor is longer
+than a frame; the ceiling keeps a step's jobs one after another (a
+folder's listing, its icons, the preview) within the window's hold
+(150 ms), where every rule holds whole: with 20 to 60 ms, steps went past
+it and were checked as waits. A failure says its pass; `--pass plain` or
+`--pass slow` runs one, and `--seed` with the seed a failure said runs
+its delays again.
+
 Nothing of the user's is touched: everything lives under
 ~/.cache/skwir-tests/frames-*, with XDG folders, a runtime folder and a
-session bus of its own. `--keep` leaves the last window up, `--report`
-says the failures without failing.
+session bus of its own, removed at the end with what the window started
+(skwird, which a search starts and which writes its index a minute after
+its last client). `--keep` leaves the last window up, `--report` says the
+failures without failing.
 """
 
 import argparse
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
 import signal
@@ -69,6 +90,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 QUIET = 1.2
 LONGEST = 20.0
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# The slow pass's delays, in milliseconds (`SKWIR_SLOW_WORKERS`).
+SLOW = "20-40"
 
 
 def fail(why):
@@ -186,11 +209,14 @@ class Portal:
 
 
 class Window:
-    def __init__(self, args, root, display, files, portal=None):
+    def __init__(self, args, root, display, files, portal=None, slow=None):
         self.args = args
         self.root = root
         self.display = display
         self.files = files
+        # `SKWIR_SLOW_WORKERS` for the window alone (its workers made late),
+        # never for `skwir cmd`.
+        self.slow = slow
         self.runtime = root / "rt"
         self.procs = []
         self.bus = None
@@ -199,6 +225,8 @@ class Window:
         self.read_at = 0
         self.frames = []
         self.asked = []
+        # When the check last did something to the window (`settled`).
+        self.acted = 0.0
 
     def env(self):
         drop = {"WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS"}
@@ -220,9 +248,9 @@ class Window:
         )
         return env
 
-    def spawn(self, argv, log, cpus=None):
+    def spawn(self, argv, log, cpus=None, env=None):
         proc = subprocess.Popen(
-            argv, env=self.env(), stdin=subprocess.DEVNULL,
+            argv, env=self.env() | (env or {}), stdin=subprocess.DEVNULL,
             stdout=open(self.root / log, "a"), stderr=subprocess.STDOUT,
             start_new_session=True,
             preexec_fn=(lambda: os.sched_setaffinity(0, cpus)) if cpus else None,
@@ -264,10 +292,17 @@ class Window:
         self.frames, self.asked = [], []
         if self.portal:
             self.portal.restart()
-        self.app = self.spawn([self.args.skwir, str(where)], "skwir.log", self.args.cpus)
+        slow = {"SKWIR_SLOW_WORKERS": self.slow} if self.slow else None
+        self.app = self.spawn([self.args.skwir, str(where)], "skwir.log", self.args.cpus, slow)
+        self.acted = time.time()
         if not self.until(lambda: self.frames, 60):
             said = self.log.read_text(errors="replace")[-3000:]
             fail(f"the window drew no frame; it said:\n{said}")
+        # The scheduler says so as its pool starts, before any frame: a
+        # pass said slow and not is no pass.
+        if self.slow and "slow workers (SKWIR_SLOW_WORKERS=" not in self.log.read_text(
+                errors="replace"):
+            fail(f"SKWIR_SLOW_WORKERS={self.slow}: the window did not say its workers are slow")
 
     def read(self):
         """The frames said since last read."""
@@ -299,12 +334,14 @@ class Window:
         return False
 
     def settled(self):
-        """Frames until what is drawn has not changed for `QUIET`."""
+        """Frames until what is drawn has not changed for `QUIET` since the
+        check last acted (`acted`: a start, a command, a key): at once
+        where it has not since the last settle, the time waited then not
+        waited again before a step."""
         started = time.time()
         while time.time() - started < LONGEST:
-            time.sleep(0.05)
             self.read()
-            changed = started
+            changed = self.acted
             last = None
             for frame in self.frames:
                 now = signature(frame)
@@ -313,6 +350,7 @@ class Window:
                     last = now
             if time.time() - changed >= QUIET:
                 return
+            time.sleep(0.05)
         fail("the window never settled")
 
     def kept_look(self):
@@ -331,6 +369,7 @@ class Window:
                                   json.dumps({"names": [name]})],
                                  env=self.env(), capture_output=True, text=True, timeout=60)
             if run.returncode == 0:
+                self.acted = time.time()
                 return
             if time.time() > deadline:
                 fail(f"`skwir cmd select {name}`: {run.stderr.strip() or run.stdout.strip()}")
@@ -347,6 +386,7 @@ class Window:
             fail("no window to press keys in")
         subprocess.run([xdotool, "windowfocus", "--sync", wid[0]], env=env, check=True)
         subprocess.run([xdotool, "key", "--window", wid[0], key], env=env, check=True)
+        self.acted = time.time()
 
     def cmd(self, command, args=None):
         argv = [self.args.skwir, "cmd", command]
@@ -356,6 +396,7 @@ class Window:
                              timeout=60)
         if run.returncode != 0:
             fail(f"`skwir cmd {command}`: {run.stderr.strip() or run.stdout.strip()}")
+        self.acted = time.time()
 
     def quick(self, *calls):
         """Commands run one right after the other, meant to come within the
@@ -406,6 +447,7 @@ class Window:
                       "params": {"name": command.replace(".", "__"), "arguments": args,
                                  "_meta": {"skwir/plan": "print"}}})
                 result = answer(number)
+                self.acted = time.time()
                 if result.get("isError"):
                     fail(f"`{command}` refused: {result.get('content')}")
         # Longer than the hold (a slow machine), they are steps of their
@@ -437,6 +479,51 @@ class Window:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
+        self.end_left()
+
+    def left_running(self):
+        """What the window started and still runs, in a process group of
+        its own (skwird, which skwird's client starts so), outliving it:
+        known by the runtime folder its environment names, this check's
+        alone. A zombie has ended."""
+        mine = f"XDG_RUNTIME_DIR={self.runtime}".encode()
+        found = []
+        for proc in pathlib.Path("/proc").iterdir():
+            if not proc.name.isdigit() or int(proc.name) == os.getpid():
+                continue
+            try:
+                environ = (proc / "environ").read_bytes()
+                state = (proc / "stat").read_text().rsplit(")", 1)[1].split()[0]
+            except (OSError, IndexError):
+                continue
+            if state != "Z" and mine in environ.split(b"\0"):
+                found.append(int(proc.name))
+        return found
+
+    def end_left(self):
+        """End what the window left running before its root is removed:
+        skwird, which a search starts, serves a minute after its last
+        client, then writes its index into the window's cache, a folder
+        left behind once the root is gone. Asked to end, waited for."""
+        left = self.left_running()
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        deadline = time.time() + 10
+        while left and time.time() < deadline:
+            time.sleep(0.05)
+            left = self.left_running()
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        deadline = time.time() + 5
+        while left and time.time() < deadline:
+            time.sleep(0.05)
+            left = self.left_running()
 
 
 def start_display(args):
@@ -645,6 +732,25 @@ class Step:
             if lost:
                 self.faults.append(f"pane {i + 1} held its rows without their marks: "
                                    f"{runs(lost)}")
+
+    def drawn(self):
+        """Each frame of the step, after the one before it, as the check
+        reads it: its hold (`+` past it), each pane's rows and first row
+        (`held`: the folder left), the preview's file and body (`held`: the
+        file left), and the icons drawn unknown and unread. Said with a
+        failure, to tell a flash from a check expecting too much."""
+        def said(frame):
+            hold = f"hold {frame.get('hold', 0)}{'+' if frame.get('past_hold') else ''}"
+            panes = "; ".join(f"{p.get('rows')} {p.get('first')}{' held' if p.get('held') else ''}"
+                              for p in frame["panes"])
+            p = frame["preview"]
+            preview = (f"{p.get('file')} {p.get('body')}{' held' if p.get('held') else ''}"
+                       if p["open"] else "closed")
+            icons = f"{frame['icons']['unknown']},{frame['icons']['waiting']}"
+            return f"{hold} | {panes} | {preview} | icons {icons}"
+        lines = [f"before: {said(self.before)}"]
+        lines += [f"{i + 1}: {said(f)}" for i, f in enumerate(self.frames)]
+        return lines
 
     def ends(self, want):
         """Where the step ended is where it says it ends."""
@@ -872,7 +978,7 @@ def keys_steps(w):
     return results
 
 
-def look(args, base, display):
+def look(args, base, display, slow=None):
     """The look at a start: the portal says dark, a second late. Nothing
     kept, the first frames are light until it answers (said); kept, every
     frame is dark."""
@@ -880,7 +986,7 @@ def look(args, base, display):
     files = root / "home" / "files"
     files.mkdir(parents=True)
     (files / "a.txt").write_text("a\n")
-    w = Window(args, root, display, files)
+    w = Window(args, root, display, files, slow=slow)
     notes = []
     try:
         w.start_bus(scheme=1, delay=1.0)
@@ -910,6 +1016,56 @@ def look(args, base, display):
     return notes
 
 
+def one_pass(args, base, display, only, name, slow=None):
+    """Every step checked in a window of its own, its workers slow where
+    `slow` says (`SKWIR_SLOW_WORKERS`), each result said with the pass's
+    `name`: what failed."""
+    failed = []
+    if not only or "look" in only:
+        for note in look(args, base, display, slow):
+            print(f"look, {name}: {note}")
+            if note.startswith("FAULT"):
+                failed.append("look: " + note.removeprefix("FAULT: "))
+    if only == ["look"]:
+        return failed
+    root = pathlib.Path(tempfile.mkdtemp(prefix="frames-", dir=base))
+    files = root / "home" / "files"
+    f1, f2, far, kinds, quick = fixture(files)
+    w = Window(args, root, display, files, slow=slow)
+    try:
+        w.start_bus()
+        w.start(f1)
+        if not only or any(word != "keys" for word in only):
+            for step in run_steps(w, f1, f2, far, kinds, quick):
+                if only and not any(word in step.name for word in only):
+                    continue
+                said = "PASS" if not step.faults else "FAIL"
+                print(f"{said}  {name}: {step.name}  ({len(step.frames)} frames)")
+                for fault in step.faults:
+                    print(f"      {fault}")
+                for note in step.notes:
+                    print(f"      note: {note}")
+                if step.faults:
+                    print("      frames drawn:")
+                    for line in step.drawn():
+                        print(f"        {line}")
+                    failed.append(step.name)
+        if not only or "keys" in only:
+            w.cmd("navigate", {"location": str(f1)})
+            w.settled()
+            for step, passed, said in keys_steps(w):
+                print(f"{'PASS' if passed else 'FAIL'}  {name}: keys: {step}  ({said})")
+                if not passed:
+                    failed.append(f"keys: {step}")
+    finally:
+        if args.keep:
+            print(f"kept: {root} on {display}")
+        else:
+            w.stop()
+            shutil.rmtree(root, ignore_errors=True)
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--xvfb", required=True)
@@ -922,55 +1078,45 @@ def main():
     parser.add_argument("--cpus", type=lambda said: {int(c) for c in said.split(",")},
                         help="the window on these processors alone (e.g. 0): a slow machine, "
                              "as a shared runner is")
+    parser.add_argument("--pass", dest="passes", choices=("plain", "slow"), action="append",
+                        help="run this pass alone: as it comes (plain), or with slow workers "
+                             "(slow); both by default")
+    parser.add_argument("--slow", default=SLOW,
+                        help=f"the slow pass's delay of each job, in ms: a range or one "
+                             f"(default {SLOW})")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="the slow pass's seed (default: one at random, said)")
     parser.add_argument("--report", action="store_true", help="say failures, exit 0")
     args = parser.parse_args()
+    if args.keep and args.passes != ["plain"] and args.passes != ["slow"]:
+        parser.error("--keep leaves one window up: give one --pass")
+    seed = args.seed if args.seed is not None else random.randrange(1 << 32)
+    passes = [("plain", None), ("slow", f"{args.slow}:{seed}")]
+    passes = [(name, slow) for name, slow in passes if not args.passes or name in args.passes]
 
     base = pathlib.Path.home() / ".cache" / "skwir-tests"
     base.mkdir(parents=True, exist_ok=True)
     xvfb, display = start_display(args)
-    faults = 0
+    failed = []
     try:
         only = [word for word in args.only.split(",") if word]
-        if not only or "look" in only:
-            for note in look(args, base, display):
-                print(f"look: {note}")
-                faults += note.startswith("FAULT")
-        if only == ["look"]:
-            return
-        root = pathlib.Path(tempfile.mkdtemp(prefix="frames-", dir=base))
-        files = root / "home" / "files"
-        f1, f2, far, kinds, quick = fixture(files)
-        w = Window(args, root, display, files)
-        try:
-            w.start_bus()
-            w.start(f1)
-            if not only or any(word != "keys" for word in only):
-                for step in run_steps(w, f1, f2, far, kinds, quick):
-                    if only and not any(word in step.name for word in only):
-                        continue
-                    said = "PASS" if not step.faults else "FAIL"
-                    print(f"{said}  {step.name}  ({len(step.frames)} frames)")
-                    for fault in step.faults:
-                        print(f"      {fault}")
-                    for note in step.notes:
-                        print(f"      note: {note}")
-                    faults += bool(step.faults)
-            if not only or "keys" in only:
-                w.cmd("navigate", {"location": str(f1)})
-                w.settled()
-                for name, passed, said in keys_steps(w):
-                    print(f"{'PASS' if passed else 'FAIL'}  keys: {name}  ({said})")
-                    faults += not passed
-        finally:
-            if args.keep:
-                print(f"kept: {root} on {display}")
-            else:
-                w.stop()
-                shutil.rmtree(root, ignore_errors=True)
+        for name, slow in passes:
+            said = f"SKWIR_SLOW_WORKERS={slow}" if slow else "workers as they come"
+            print(f"== the {name} pass: {said}", flush=True)
+            try:
+                failed += [f"{name} ({said}): {step}"
+                           for step in one_pass(args, base, display, only, name, slow)]
+            except SystemExit as stopped:
+                # What could not go on (`fail`) says its pass too.
+                if isinstance(stopped.code, str):
+                    raise SystemExit(f"{stopped.code}\n(the {name} pass: {said})") from None
+                raise
     finally:
         if not args.keep:
             os.killpg(xvfb.pid, signal.SIGTERM)
-    if faults and not args.report:
+    for failure in failed:
+        print(f"FAILED  {failure}")
+    if failed and not args.report:
         sys.exit(1)
 
 

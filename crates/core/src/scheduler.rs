@@ -1,5 +1,23 @@
 //! A priority work queue: viewport-visible work first, everything cancellable,
 //! every task timed so slow providers can be surfaced.
+//!
+//! **Slow workers**, for the window's checks alone (`just frames-check`'s
+//! slow pass, `tools/test/frames.py`): with [`SLOW_WORKERS`] set where
+//! skwir starts (`<least>[-<most>][:<seed>]`, in milliseconds), a worker
+//! takes each job no sooner than that long after it was queued. What the
+//! window waits for from the workers (a folder's entries, a search's
+//! results, icons, a preview) then comes after its syncs, as on a slow
+//! machine, so a race that a fast machine wins is lost every time. Each
+//! job's delay is drawn from `least..=most` by the seed and the job's
+//! number (`Slow::delay`): the same seed gives the same delays, and a
+//! range lets a job queued later run before one queued earlier. Every
+//! job is delayed, so new work is delayed too. A job waits in the queue
+//! (`Queue::later`), and the pool's timer moves it to the heap once due
+//! (`make_late`): no thread sleeps for it. The caller, the window's thread
+//! among them, queues and goes on, and the workers stay free meanwhile:
+//! work comes late, the pool does not get smaller. The variable is read
+//! once (`slow_workers`). Unset, queueing a job costs one test of a field.
+//! It is not a setting, and never meant for a user's skwir.
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -68,6 +86,115 @@ const LINGER: Duration = Duration::from_secs(2);
 /// are ten times a release's. Only what is used is ever committed.
 pub const WORKER_STACK: usize = 8 << 20;
 
+/// The variable that makes every job of skwir's late (see the module's
+/// doc): `40` starts each job 40 ms after it was queued, `20-40:7` each
+/// from 20 to 40 ms after, drawn from seed 7 (0 where none is given).
+pub const SLOW_WORKERS: &str = "SKWIR_SLOW_WORKERS";
+
+/// How late jobs start with slow workers ([`SLOW_WORKERS`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Slow {
+    least: Duration,
+    most: Duration,
+    seed: u64,
+}
+
+impl Slow {
+    /// `<least>[-<most>][:<seed>]`, in milliseconds; `None` for anything
+    /// else, and for no delay at all (`0`).
+    fn parse(said: &str) -> Option<Slow> {
+        let (range, seed) = match said.trim().split_once(':') {
+            Some((range, seed)) => (range, seed.trim().parse().ok()?),
+            None => (said.trim(), 0),
+        };
+        let (least, most) = if let Some((least, most)) = range.split_once('-') {
+            (least.trim().parse().ok()?, most.trim().parse().ok()?)
+        } else {
+            let ms = range.parse().ok()?;
+            (ms, ms)
+        };
+        (least <= most && most > 0).then(|| Slow {
+            least: Duration::from_millis(least),
+            most: Duration::from_millis(most),
+            seed,
+        })
+    }
+
+    /// How long job `seq` waits after it is queued: from `least` to
+    /// `most`, the same for the same seed and number.
+    fn delay(&self, seq: u64) -> Duration {
+        let span =
+            u64::try_from(self.most.saturating_sub(self.least).as_micros()).unwrap_or(u64::MAX);
+        if span == 0 {
+            return self.least;
+        }
+        let drawn = mix(self.seed ^ mix(seq)) % span.saturating_add(1);
+        self.least + Duration::from_micros(drawn)
+    }
+}
+
+/// The step of `SplitMix64`: a number drawn from another, the same each
+/// time.
+const fn mix(z: u64) -> u64 {
+    let z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// Whether jobs start late, as [`SLOW_WORKERS`] says: read the first time
+/// a pool starts, and said once as a warning, so that a run made slow
+/// says so in its log (`frames.py` looks for it).
+fn slow_workers() -> Option<Slow> {
+    static SLOW: std::sync::OnceLock<Option<Slow>> = std::sync::OnceLock::new();
+    *SLOW.get_or_init(|| {
+        let said = std::env::var(SLOW_WORKERS).ok()?;
+        let slow = Slow::parse(&said);
+        match slow {
+            Some(slow) => tracing::warn!(
+                "slow workers ({SLOW_WORKERS}={said}): each job starts {} to {} ms \
+                 after it is queued, seed {}",
+                slow.least.as_millis(),
+                slow.most.as_millis(),
+                slow.seed
+            ),
+            None if matches!(said.trim(), "" | "0") => {}
+            None => tracing::warn!(
+                "{SLOW_WORKERS}={said:?} is not <least>[-<most>][:<seed>] in milliseconds: \
+                 jobs start as usual"
+            ),
+        }
+        slow
+    })
+}
+
+/// A job not due yet, with slow workers: soonest first in `Queue::later`.
+struct Later {
+    due: Instant,
+    task: Task,
+}
+
+impl PartialEq for Later {
+    fn eq(&self, other: &Self) -> bool {
+        self.due == other.due && self.task.seq == other.task.seq
+    }
+}
+impl Eq for Later {}
+impl PartialOrd for Later {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Later {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // A max-heap: the soonest due wins, then the first queued.
+        other
+            .due
+            .cmp(&self.due)
+            .then(other.task.seq.cmp(&self.task.seq))
+    }
+}
+
 struct Task {
     priority: Priority,
     seq: u64,
@@ -122,6 +249,9 @@ struct Queue {
     /// No worker is ever started in place of a held one
     /// (`Scheduler::without_stand_ins`).
     no_stand_ins: bool,
+    /// Jobs not due yet, with slow workers alone ([`SLOW_WORKERS`]): the
+    /// pool's timer moves each to `heap` once due (`make_late`).
+    later: BinaryHeap<Later>,
 }
 
 /// A lane's jobs running, and those waiting their turn.
@@ -191,9 +321,12 @@ impl Queue {
         }
     }
 
-    /// Jobs waiting: in the queue, or for their lane's turn.
+    /// Jobs waiting: in the queue, for their lane's turn, or not due yet
+    /// (slow workers).
     fn waiting_jobs(&self) -> usize {
-        self.heap.len() + self.lanes.values().map(|l| l.parked.len()).sum::<usize>()
+        self.heap.len()
+            + self.later.len()
+            + self.lanes.values().map(|l| l.parked.len()).sum::<usize>()
     }
 
     /// Whether no job of this machine's (the shared lane) runs or waits:
@@ -201,6 +334,7 @@ impl Queue {
     fn idle_here(&self) -> bool {
         !self.began.values().any(|(lane, _)| lane.is_shared())
             && !self.heap.iter().any(|task| task.lane.is_shared())
+            && !self.later.iter().any(|later| later.task.lane.is_shared())
     }
 
     /// Whether to start a worker in place of one held: work waits, no
@@ -283,6 +417,11 @@ struct Inner {
     slow_threshold: Duration,
     /// The pool's own workers, besides those standing in (`STUCK`).
     workers: usize,
+    /// How late its jobs start, with slow workers alone ([`SLOW_WORKERS`]).
+    slow: Option<Slow>,
+    /// Told when a job sooner than those not due yet is queued, and at
+    /// the shutdown: the timer of a slow pool waits on it (`make_late`).
+    due: Condvar,
 }
 
 /// The shared scheduler. Cheap to clone. When the last clone is dropped
@@ -308,9 +447,11 @@ impl Drop for Owner {
             for lane in q.lanes.values_mut() {
                 queued.extend(std::mem::take(&mut lane.parked));
             }
+            queued.extend(std::mem::take(&mut q.later).into_iter().map(|l| l.task));
             queued
         };
         self.0.cv.notify_all();
+        self.0.due.notify_all();
         // Jobs can own handles and resources: drop them outside the lock.
         drop(queued);
     }
@@ -333,6 +474,10 @@ impl Scheduler {
     }
 
     fn start(workers: usize, no_stand_ins: bool) -> Self {
+        Self::start_slow(workers, no_stand_ins, slow_workers())
+    }
+
+    fn start_slow(workers: usize, no_stand_ins: bool, slow: Option<Slow>) -> Self {
         let workers = if workers == 0 {
             std::thread::available_parallelism()
                 .map_or(2, |n| n.get().saturating_sub(1).clamp(2, 8))
@@ -351,6 +496,8 @@ impl Scheduler {
             stats: Mutex::new(std::collections::HashMap::new()),
             slow_threshold: Duration::from_millis(100),
             workers,
+            slow,
+            due: Condvar::new(),
         });
         {
             let mut pools = POOLS.lock();
@@ -364,6 +511,13 @@ impl Scheduler {
                 .stack_size(WORKER_STACK)
                 .spawn(move || worker(&inner, false))
                 .expect("spawn worker");
+        }
+        if slow.is_some() {
+            let inner = Arc::clone(&inner);
+            std::thread::Builder::new()
+                .name("skwir-workers-late".into())
+                .spawn(move || make_late(&inner))
+                .expect("spawn the slow workers' timer");
         }
         Scheduler {
             _owner: Arc::new(Owner(Arc::clone(&inner))),
@@ -710,23 +864,77 @@ fn push(
         }),
     };
     let seq = inner.seq.fetch_add(1, AtomicOrdering::Relaxed);
-    let mut q = inner.queue.lock();
-    q.heap.push(Task {
+    let task = Task {
         priority,
         seq,
         label,
         cancel,
         lane,
         job,
-    });
+    };
+    let mut q = inner.queue.lock();
+    if let Some(slow) = inner.slow {
+        // Late (slow workers): queued until due, for the pool's timer to
+        // move; never waited for here, on whichever thread queues it.
+        let due = Instant::now() + slow.delay(seq);
+        let sooner = q.later.peek().is_none_or(|next| due < next.due);
+        q.later.push(Later { due, task });
+        drop(q);
+        if sooner {
+            inner.due.notify_one();
+        }
+        return;
+    }
+    q.heap.push(task);
+    queued(inner, q, 1);
+}
+
+/// `count` jobs were put in the heap under `q`: wake workers for them, and
+/// stand in for a held one where work waits.
+fn queued(inner: &Arc<Inner>, mut q: parking_lot::MutexGuard<'_, Queue>, count: usize) {
     let another = q.wants_another(inner.workers);
     let look = !another && q.wants_a_look(inner.workers);
     drop(q);
-    inner.cv.notify_one();
+    if count == 1 {
+        inner.cv.notify_one();
+    } else {
+        inner.cv.notify_all();
+    }
     if another {
         start_standing_in(inner);
     } else if look {
         look_later(inner);
+    }
+}
+
+/// The timer of a pool with slow workers ([`SLOW_WORKERS`]): moves each job
+/// to the heap once due, as `push` would have at once, and ends with the
+/// pool. The only thread that waits for a job's delay, and it runs none.
+fn make_late(inner: &Arc<Inner>) {
+    loop {
+        let mut q = inner.queue.lock();
+        loop {
+            if q.shutdown {
+                return;
+            }
+            match q.later.peek().map(|next| next.due) {
+                Some(due) if due <= Instant::now() => break,
+                Some(due) => {
+                    inner.due.wait_until(&mut q, due);
+                }
+                None => inner.due.wait(&mut q),
+            }
+        }
+        let now = Instant::now();
+        let mut count = 0;
+        while q.later.peek().is_some_and(|next| next.due <= now) {
+            let Some(Later { task, .. }) = q.later.pop() else {
+                break;
+            };
+            q.heap.push(task);
+            count += 1;
+        }
+        queued(inner, q, count);
     }
 }
 
@@ -1528,5 +1736,153 @@ mod tests {
         });
         let dropped_on = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(dropped_on.as_deref(), Some("skwir-worker-0"));
+    }
+
+    /// `SKWIR_SLOW_WORKERS` read as its doc says: a delay, or a range and
+    /// a seed; nothing else, and no delay at all, makes jobs late.
+    #[test]
+    fn slow_workers_are_read_as_said() {
+        let ms = Duration::from_millis;
+        assert_eq!(
+            Slow::parse("40"),
+            Some(Slow {
+                least: ms(40),
+                most: ms(40),
+                seed: 0
+            })
+        );
+        assert_eq!(
+            Slow::parse(" 20-60:7 "),
+            Some(Slow {
+                least: ms(20),
+                most: ms(60),
+                seed: 7
+            })
+        );
+        for refused in ["", "0", "0-0", "60-20", "slow", "20-", "20:x", "-5"] {
+            assert_eq!(Slow::parse(refused), None, "{refused:?}");
+        }
+    }
+
+    /// Each job's delay is within the range, the same for a seed and a
+    /// job's number, and spread over the range: a job queued later may
+    /// start sooner. Another seed, other delays.
+    #[test]
+    fn a_seed_draws_the_same_delays_within_the_range() {
+        let (least, most) = (Duration::from_millis(20), Duration::from_millis(60));
+        let slow = Slow {
+            least,
+            most,
+            seed: 7,
+        };
+        let drawn: Vec<Duration> = (0..1000).map(|seq| slow.delay(seq)).collect();
+        assert!(drawn.iter().all(|d| (least..=most).contains(d)));
+        assert_eq!(
+            drawn,
+            (0..1000).map(|seq| slow.delay(seq)).collect::<Vec<_>>()
+        );
+        let quarter = most.saturating_sub(least) / 4;
+        assert!(drawn.iter().any(|d| *d < least + quarter));
+        assert!(drawn.iter().any(|d| *d > most.saturating_sub(quarter)));
+        assert!(
+            drawn.windows(2).any(|pair| pair[1] < pair[0]),
+            "never in order"
+        );
+        let other = Slow { seed: 8, ..slow };
+        assert_ne!(
+            drawn,
+            (0..1000).map(|seq| other.delay(seq)).collect::<Vec<_>>()
+        );
+        let fixed = Slow {
+            most: least,
+            ..slow
+        };
+        assert!((0..100).all(|seq| fixed.delay(seq) == least));
+    }
+
+    /// With slow workers, a job starts on a worker no sooner than its
+    /// delay after it was queued, and whoever queues it (the window's
+    /// thread among them) goes on at once: nothing waits for the delay
+    /// but the job. Meanwhile it is pending, and waited for as idle.
+    #[test]
+    fn slow_workers_start_jobs_late_and_keep_no_one_waiting() {
+        let late = Duration::from_millis(300);
+        let scheduler = Scheduler::start_slow(
+            2,
+            false,
+            Some(Slow {
+                least: late,
+                most: late,
+                seed: 0,
+            }),
+        );
+        let (tx, rx) = crossbeam_channel::bounded(3);
+        let queued = Instant::now();
+        for _ in 0..3 {
+            let tx = tx.clone();
+            scheduler.spawn(Priority::Visible, "late", CancelToken::new(), move || {
+                let on = std::thread::current().name().map(str::to_owned);
+                tx.send((Instant::now(), on)).unwrap();
+            });
+        }
+        let took = queued.elapsed();
+        assert!(took < late / 3, "queueing waited {took:?}");
+        let pending = scheduler.pending();
+        let idle = scheduler.wait_idle(Duration::ZERO);
+        // Read before any could be due: all three wait, not one runs.
+        if queued.elapsed() < late {
+            assert_eq!(pending, 3);
+            assert!(!idle, "jobs not due yet are waited for");
+        }
+        for _ in 0..3 {
+            let (began, on) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(
+                began.duration_since(queued) >= late,
+                "began {:?} after",
+                began.duration_since(queued)
+            );
+            assert!(
+                on.as_deref()
+                    .is_some_and(|on| on.starts_with("skwir-worker")),
+                "ran on {on:?}"
+            );
+        }
+        assert!(scheduler.wait_idle(Duration::from_secs(5)));
+    }
+
+    /// A slow pool dropped lets go of its jobs not due yet, unrun, and its
+    /// timer ends with its workers.
+    #[test]
+    fn a_dropped_slow_pool_lets_go_of_jobs_not_due() {
+        let token = Arc::new(());
+        let late = Duration::from_secs(60);
+        let scheduler = Scheduler::start_slow(
+            1,
+            false,
+            Some(Slow {
+                least: late,
+                most: late,
+                seed: 0,
+            }),
+        );
+        let ran = Arc::new(AtomicU64::new(0));
+        let (held, count) = (Arc::clone(&token), Arc::clone(&ran));
+        scheduler.spawn(Priority::Normal, "late", CancelToken::new(), move || {
+            count.fetch_add(1, AtomicOrdering::SeqCst);
+            drop(held);
+        });
+        assert_eq!(Arc::strong_count(&token), 2);
+        let inner = Arc::downgrade(&scheduler.inner);
+        drop(scheduler);
+        assert_eq!(Arc::strong_count(&token), 1, "let go of");
+        assert_eq!(ran.load(AtomicOrdering::SeqCst), 0, "run though not due");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while inner.strong_count() > 0 {
+            assert!(
+                Instant::now() < deadline,
+                "the timer or a worker holds the pool"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }
