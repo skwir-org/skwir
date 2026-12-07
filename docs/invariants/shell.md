@@ -1582,7 +1582,10 @@ asks the direction.
   the hold running), "Loading…" said in time.
   A file revealed meanwhile is brought into view as its folder shows
   (`PaneUi::scroll_once_shown`). Any command ends the wait first
-  (`Shell::admit_here`): what it acts on is the folder gone to. Their
+  (`Shell::admit_here`): what it acts on is the folder gone to. A row
+  picked by its place (a key's move, the track the player follows) is
+  one of its rows, adopted first where the folder left is drawn
+  (`Shell::rows_acted_on`), never one of those. Their
   entries are the pane's to draw only (`Pane::drawn_entry`: the listing
   the window says it draws, `App::drawn`, kept drawable wherever the pane
   keeps it or, let go of, its location closed, `Pane::drawn_left`, until

@@ -683,6 +683,19 @@ impl ListState {
         }
     }
 
+    /// Where its rows are not those of the listing `pane` shows (the files
+    /// of the folder left held, or let go of with no sync since), the next
+    /// `sync` adopts that listing, whatever was drawn: a command reads them
+    /// (`Shell::rows_acted_on`). Whether they were not.
+    pub(crate) fn adopt_next(&mut self, pane: &skwir_core::workspace::Pane) -> bool {
+        if self.listing == Some(pane.listing.id()) {
+            return false;
+        }
+        self.held = None;
+        self.hold_ended = true;
+        true
+    }
+
     fn reset(&mut self) {
         self.sorted = std::sync::Arc::from([]);
         self.listed = std::sync::Arc::from([]);
@@ -1598,6 +1611,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
+        // A row of the folder gone to, the files of the one left drawn or
+        // not (ADR-163): a row picked while its hold runs (the track the
+        // player follows) is one of its rows.
+        self.rows_acted_on(self.pane, window, cx);
         self.ui_mut().list.heading = None;
         let len = self.ui().list.sorted.len();
         if len == 0 {
@@ -3016,5 +3033,55 @@ mod tests {
         assert!(list.next_icons().is_empty(), "gone with the hold ended");
         list.set_next_icons(vec![icon()]);
         assert!(list.next_icons().is_empty());
+    }
+
+    /// What a command reads of the rows is the folder gone to (ADR-163):
+    /// held, the files of the folder left give way to it at the next sync;
+    /// a step the list has not seen yet is adopted, not held; rows that are
+    /// the pane's stay, and the next step is held again.
+    #[test]
+    fn a_command_reads_the_rows_of_the_folder_gone_to() {
+        use skwir_core::{App, Location, app::AppConfig};
+        let tmp = tempfile::tempdir().unwrap();
+        let (first, second) = (tmp.path().join("l'été"), tmp.path().join("second one"));
+        for dir in [&first, &second] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("a file.txt"), b"x").unwrap();
+        }
+        let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+        let pane = app.workspace.read().active_id();
+        let sync = |list: &mut super::ListState| {
+            list.sync(app.workspace.read().pane(pane).unwrap());
+        };
+        let adopt =
+            |list: &mut super::ListState| list.adopt_next(app.workspace.read().pane(pane).unwrap());
+        let shows_pane = |list: &super::ListState| {
+            let ws = app.workspace.read();
+            let p = ws.pane(pane).unwrap();
+            list.listing() == Some(p.listing.id()) && *list.sorted == *p.order()
+        };
+        let mut list = super::ListState::default();
+        app.navigate(pane, &Location::from_path(&first)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        sync(&mut list);
+        app.drawn(pane, list.listing().unwrap());
+        assert!(!adopt(&mut list), "the pane's rows: nothing to adopt");
+        app.navigate(pane, &Location::from_path(&second)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        app.keep_locations(pane, &[]);
+        sync(&mut list);
+        assert!(list.holding(), "the next step is held all the same");
+        assert!(adopt(&mut list));
+        sync(&mut list);
+        assert!(!list.holding());
+        assert!(shows_pane(&list), "the folder gone to's rows");
+        app.drawn(pane, list.listing().unwrap());
+        // A step the list has not seen: adopted at once, never held.
+        app.navigate(pane, &Location::from_path(&first)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        assert!(adopt(&mut list));
+        sync(&mut list);
+        assert!(!list.holding());
+        assert!(shows_pane(&list));
     }
 }

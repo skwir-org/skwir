@@ -122,7 +122,10 @@ folder gone to is filled) and the held preview of 2026-12-06
   kinds of files. Up to 150 ms more before a folder ready sooner shows,
   where its preview is slower (the user's choice).
 - A command still ends the hold first (`Shell::admit_here`): what it
-  acts on is what is gone to, drawn as it stands.
+  acts on is what is gone to, drawn as it stands. A row picked by its
+  place (a key's move) is the folder gone to's, its rows adopted first
+  (`Shell::rows_acted_on`; amended 2026-12-07: the rows of the folder
+  left were read, and an id they alone list was selected: nothing).
 - A tab shown and its preview change in two steps: the preview follows
   the tab drawn (`drawn_pane`), so its switch begins once the tab is
   shown, and holds the file left beside the new tab up to the hold. No

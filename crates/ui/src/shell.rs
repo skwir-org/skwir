@@ -3623,9 +3623,20 @@ impl Shell {
             self.present(false, window, cx);
         }
         // What a command acts on is the folder gone to: the files of the
-        // one left, drawn while it is filled, go at the next sync.
-        for ui in self.holders_mut() {
-            ui.list.end_hold();
+        // one left, drawn while it is filled, go. The shell's own commands
+        // read the window's rows (a key's move): its lists adopt the
+        // folders gone to now (`rows_acted_on`). The core's read the panes,
+        // and the next sync shows the folder each is in by then, never one
+        // only passed through.
+        if name.starts_with("ui.") {
+            let ids: Vec<PaneId> = self.holders().map(|ui| ui.id).collect();
+            for id in ids {
+                self.rows_acted_on(id, window, cx);
+            }
+        } else {
+            for ui in self.holders_mut() {
+                ui.list.end_hold();
+            }
         }
         true
     }

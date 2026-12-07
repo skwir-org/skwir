@@ -118,6 +118,34 @@ impl Shell {
         cx.notify();
     }
 
+    /// The rows of pane `id` a command reads are those of the listing it
+    /// shows (ADR-163: what a command acts on is the folder gone to): where
+    /// the window still draws the files of the folder left, or let them go
+    /// with no sync since, its list adopts the folder gone to now. A row
+    /// picked by its place among them (a key's move, the track the player
+    /// follows) is then one of the folder gone to, never one of the folder
+    /// left, which the pane no longer lists.
+    pub(crate) fn rows_acted_on(
+        &mut self,
+        id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let app = std::sync::Arc::clone(&self.app);
+        let adopt = {
+            let ws = app.workspace.read();
+            let Some(pane) = ws.pane(id) else {
+                return;
+            };
+            self.holders_mut()
+                .find(|ui| ui.id == id)
+                .is_some_and(|ui| ui.list.adopt_next(pane))
+        };
+        if adopt {
+            self.with_pane(id, |this| this.sync_list(id, window, cx));
+        }
+    }
+
     /// Whether the first rows of the folder pane `id` goes to can be drawn
     /// with their icons as its view draws them (`PaneView::icon_sizes`):
     /// each icon known (the theme read on a worker) and its pixels read, in
@@ -141,7 +169,7 @@ impl Shell {
                     .and_then(|view| view.icon_sizes(this));
                 // Its rows chosen are drawn on the selection where the
                 // files hold the keyboard (`Look::on_selection`).
-                sizes.map(|sizes| (sizes, this.chosen_quietly()))
+                sizes.map(|sizes| (sizes, this.chosen_quietly(id)))
             })
             .flatten();
         let Some(((asked, drawn), quiet)) = sizes else {
