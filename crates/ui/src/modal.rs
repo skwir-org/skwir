@@ -208,7 +208,9 @@ impl Shell {
 /// binding before any key's listener. So what is open in the dialog (a
 /// dropdown's list) binds Escape in its own key context (`lists`), never
 /// in a listener, which this binding would run before. The panel keeps
-/// its presses.
+/// its presses. The window's own keys do nothing while it is open (an Alt
+/// key, F6, Ctrl+L): only what walks a dialog and its own run
+/// (`Shell::dialog_takes`), as above Settings.
 /// `priority` orders deferred overlays (menus above dialogs).
 pub fn modal(
     panel: Stateful<Div>,

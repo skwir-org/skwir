@@ -82,6 +82,9 @@ the pinned player's keys and the preview's player in a window not tried
 - Alt+F, Alt+S, Alt+P, Alt+M, Alt+T and Alt+D are taken in every place
   but the terminal; Alt+A is the dialog's inside it.
 - A Mac has the commands and no keys for them.
+- A dialog open over the files takes the keys: the window's (these Alt
+  keys, F6, Ctrl+L) do nothing behind it (`Shell::dialog_takes`,
+  2026-12-07).
 
 ## Checked
 

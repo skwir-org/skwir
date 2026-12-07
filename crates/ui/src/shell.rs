@@ -3488,10 +3488,16 @@ impl Shell {
 
     /// A key's command. One this window does not run (a dialog's,
     /// ADR-144, 1) is left to the key, which does what it would with
-    /// nothing bound to it: a binding below it, a field's typing.
+    /// nothing bound to it: a binding below it, a field's typing. One
+    /// that is not the dialog's open over the files does nothing
+    /// (`dialog_takes`).
     fn on_run_command(&mut self, a: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
         if !self.runs_here(&a.name, &a.args) || self.sidebar_key_from_folders(a, window) {
             cx.propagate();
+            return;
+        }
+        if !self.dialog_takes(&a.name) {
+            tracing::debug!(name = %a.name, "not run: a dialog is open over the window");
             return;
         }
         self.run(&a.name, a.args.clone(), window, cx);
@@ -4016,6 +4022,9 @@ impl Shell {
     /// from elsewhere, which waits for the dialog to close; what is asked
     /// above Settings (a list's record, a password, ADR-086) is walked and
     /// answered by the keys pressed in it (`keyed`), and by them alone.
+    /// What is asked from elsewhere waits too while another dialog is open
+    /// over the files, as a key pressed meanwhile does nothing
+    /// (`dialog_takes`).
     fn takes_now(&self, name: &str, keyed: bool) -> bool {
         // A field's own edit, from its menu, is the field's, in whatever
         // dialog it is: it acts on the field that has the keyboard.
@@ -4039,18 +4048,22 @@ impl Shell {
         } else if self.about.is_some() {
             name == "ui.about"
         } else {
-            true
+            keyed || self.dialog_takes(name)
         }
     }
 
     /// What a form, a prompt, a confirmation or a choice is walked and
     /// answered with (`keymap`'s rows of their places, and the window's
-    /// Tab): nothing else runs while one is asked above Settings.
+    /// Tab; a dropdown's popup in it): nothing else runs while one is
+    /// asked above Settings.
     fn walks_a_dialog(name: &str) -> bool {
         matches!(
             name,
             "ui.toolbar_next"
                 | "ui.toolbar_prev"
+                | "ui.toolbar_first"
+                | "ui.toolbar_last"
+                | "ui.toolbar_submenu"
                 | "ui.toolbar_activate"
                 | "ui.toolbar_close"
                 | "ui.accept"
@@ -4058,6 +4071,45 @@ impl Shell {
                 | "ui.choose_option"
         ) || name.starts_with("ui.form_")
             || name.starts_with("ui.field_")
+    }
+
+    /// Whether `name`, a key's or asked from elsewhere, is the dialog's
+    /// open over the files (a question, a prompt, a form, a choice, the
+    /// palette, the tag editor, the bulk rename, a plan to look over),
+    /// true while none is: what walks a dialog, its own keys, F1's list of
+    /// them, a menu it opened. Nothing of the window behind its scrim runs
+    /// meanwhile (an Alt key, F6, Ctrl+L, a tab's Alt+digit): the keyboard
+    /// would leave the dialog open, its Escape and Enter then the window's.
+    /// What is pressed in it with the pointer (a tag's color in the tag
+    /// editor) is its own and runs as ever. Settings, the F1 overview and
+    /// About keep their own rule (`takes_now`).
+    fn dialog_takes(&self, name: &str) -> bool {
+        let open = self.palette.is_some()
+            || self.choose.is_some()
+            || self.tag_editor.is_some()
+            || self.bulk.is_some()
+            || self.prompt.is_some()
+            || self.form.is_some()
+            || self.confirm.is_some()
+            || (self.review_focus.is_some() && !self.reviews.is_empty());
+        !open
+            || Self::walks_a_dialog(name)
+            || matches!(
+                name,
+                "ui.list_move"
+                    | "ui.shortcuts"
+                    | "ui.tag_editor_apply"
+                    | "ui.rename_bulk_next"
+                    | "ui.rename_bulk_prev"
+                    | "ui.rename_bulk_case"
+                    | "ui.review_apply"
+                    | "ui.review_cancel"
+                    | "ui.review_choose"
+                    | "ui.review_toggle"
+                    | "ui.review_unsure"
+            )
+            || (name == "ui.palette" && self.palette.is_some())
+            || (self.menu.is_some() && name.starts_with("ui.menu_"))
     }
 
     /// A switch as it stands: the change waiting to be saved, else the

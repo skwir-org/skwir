@@ -215,6 +215,13 @@ Views are in [views.md](views.md); what locations decide, in
   wheel opened over its button to show what it turns (a player's volume)
   takes none until a press in it or the keyboard uses it
   (`toolbar::Passing`, the popup's own state, gone with it).
+- **A dialog open over the files takes the keys** (a question, a
+  prompt, a form, a choice, the palette, the tag editor, the bulk rename,
+  a plan to look over): what walks a dialog and its own run, F1's list of
+  its keys and a menu it opened too; the window's (an Alt key, F6,
+  Ctrl+L, Alt+1–9) do nothing, and what an agent or a script asks of the
+  window waits for it to close (`Shell::dialog_takes`, as `takes_now`
+  does above Settings). A dialog's keys are named in that one list.
 - **A press cancels a tooltip waiting to show** (gpui patch 0038): what
   the press opens is never covered by the tooltip of what was pressed.
   A tooltip already shown goes at the press, as upstream has it.
