@@ -189,12 +189,12 @@ pkgname = skwir-full
 
 pkgname = skwir-mermaid
 	pkgdesc = A transitional package: skwir-documents holds Mermaid diagrams now; it can be removed
-	depends = skwir-documents=0.9.1
+	depends = skwir-documents>=0.9.1
 
 pkgname = skwir-math
 	pkgdesc = A transitional package: skwir-documents holds the formulas now; it can be removed
-	depends = skwir-documents=0.9.1
+	depends = skwir-documents>=0.9.1
 
 pkgname = skwir-minimal
 	pkgdesc = A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit
-	depends = skwir-base=0.9.1
+	depends = skwir-base>=0.9.1

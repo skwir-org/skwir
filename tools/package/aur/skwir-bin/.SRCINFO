@@ -235,6 +235,6 @@ pkgname = skwir-full-bin
 
 pkgname = skwir-minimal-bin
 	pkgdesc = A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit
-	depends = skwir-base-bin=0.9.1
+	depends = skwir-base-bin>=0.9.1
 	provides = skwir-minimal=0.9.1
 	conflicts = skwir-minimal

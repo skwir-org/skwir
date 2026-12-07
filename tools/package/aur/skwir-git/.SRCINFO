@@ -221,18 +221,18 @@ pkgname = skwir-full-git
 
 pkgname = skwir-mermaid-git
 	pkgdesc = A transitional package: skwir-documents holds Mermaid diagrams now; it can be removed
-	depends = skwir-documents-git=0.1.0.r0.g34a7b9b
+	depends = skwir-documents-git>=0.1.0.r0.g34a7b9b
 	provides = skwir-mermaid=0.1.0.r0.g34a7b9b
 	conflicts = skwir-mermaid
 
 pkgname = skwir-math-git
 	pkgdesc = A transitional package: skwir-documents holds the formulas now; it can be removed
-	depends = skwir-documents-git=0.1.0.r0.g34a7b9b
+	depends = skwir-documents-git>=0.1.0.r0.g34a7b9b
 	provides = skwir-math=0.1.0.r0.g34a7b9b
 	conflicts = skwir-math
 
 pkgname = skwir-minimal-git
 	pkgdesc = A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit
-	depends = skwir-base-git=0.1.0.r0.g34a7b9b
+	depends = skwir-base-git>=0.1.0.r0.g34a7b9b
 	provides = skwir-minimal=0.1.0.r0.g34a7b9b
 	conflicts = skwir-minimal

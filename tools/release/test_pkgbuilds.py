@@ -104,7 +104,7 @@ class Pkgbuilds(unittest.TestCase):
                 for key in ("depends", "optdepends"):
                     # skwir's own packages by the base's names, the
                     # system's alike.
-                    released = [re.sub(r"^(skwir(?:-[a-z]+)*)(?=$|:|=)",
+                    released = [re.sub(r"^(skwir(?:-[a-z]+)*)(?=$|:|[<>=])",
                                        lambda m: m[1] + "-bin" if m[1] in ours else m[1], d)
                                 for d in srcinfo(RELEASE, name, key)]
                     self.assertEqual(srcinfo(BIN, f"{name}-bin", key), released, key)

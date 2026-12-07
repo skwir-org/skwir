@@ -291,17 +291,20 @@ package_skwir-full() {
 # their files now: an AUR helper that updates what is installed, with
 # `pacman -U`, which leaves `replaces` to repositories, updates them to
 # these and installs that one in the same transaction, which takes their
-# files. Once skwir is updated they can be removed.
+# files. Once skwir is updated they can be removed. Each asks that one from
+# below alone (ADR-041, amended 2026-12-07): holding nothing, it mixes no
+# builds, and once the base no longer makes it, the one a system kept lets
+# every later one in, where `=$pkgver` would stop each update after.
 package_skwir-mermaid() {
   pkgdesc='A transitional package: skwir-documents holds Mermaid diagrams now; it can be removed'
-  depends=("skwir-documents=$pkgver")
+  depends=("skwir-documents>=$pkgver")
   cd "$pkgbase-$pkgver"
   _licences skwir-mermaid
 }
 
 package_skwir-math() {
   pkgdesc='A transitional package: skwir-documents holds the formulas now; it can be removed'
-  depends=("skwir-documents=$pkgver")
+  depends=("skwir-documents>=$pkgver")
   cd "$pkgbase-$pkgver"
   _licences skwir-math
 }
@@ -313,7 +316,7 @@ package_skwir-math() {
 # sweep of orphans leaves it.
 package_skwir-minimal() {
   pkgdesc='A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit'
-  depends=("skwir-base=$pkgver")
+  depends=("skwir-base>=$pkgver")
   cd "$pkgbase-$pkgver"
   _licences skwir-minimal
 }

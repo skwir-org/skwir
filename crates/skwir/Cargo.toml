@@ -433,12 +433,16 @@ assets = []
 # oldlibs, is one apt moves a package's mark of installed by hand from
 # (`APT::Move-Autobit-Sections`): updated to one of these, the package it
 # brings is marked so in its place, and it as installed automatically, so
-# that removing it, or `apt autoremove`, leaves skwir-base.
+# that removing it, or `apt autoremove`, leaves skwir-base. Each asks its
+# holder from below alone (ADR-041, amended 2026-12-07): it holds no file a
+# partial update could mix, and once a release no longer makes it, the one
+# a system kept must let every later holder in, where an upper bound would
+# keep skwir back at each update after.
 [package.metadata.deb.variants.skwir-djvulibre]
 name = "skwir-djvulibre"
 section = "oldlibs"
 extended-description = "A transitional package: skwir-documents holds the DjVuLibre reader now. Once skwir is updated it can be removed."
-depends = "skwir-documents (>= 0.9.1-1), skwir-documents (<< 0.9.1-1.~)"
+depends = "skwir-documents (>= 0.9.1-1)"
 recommends = ""
 suggests = ""
 assets = []
@@ -447,7 +451,7 @@ assets = []
 name = "skwir-mermaid"
 section = "oldlibs"
 extended-description = "A transitional package: skwir-documents holds the Mermaid diagrams' helper now. Once skwir is updated it can be removed."
-depends = "skwir-documents (>= 0.9.1-1), skwir-documents (<< 0.9.1-1.~)"
+depends = "skwir-documents (>= 0.9.1-1)"
 recommends = ""
 suggests = ""
 assets = []
@@ -456,7 +460,7 @@ assets = []
 name = "skwir-math"
 section = "oldlibs"
 extended-description = "A transitional package: skwir-documents holds the formulas' helper now. Once skwir is updated it can be removed."
-depends = "skwir-documents (>= 0.9.1-1), skwir-documents (<< 0.9.1-1.~)"
+depends = "skwir-documents (>= 0.9.1-1)"
 recommends = ""
 suggests = ""
 assets = []
@@ -465,7 +469,7 @@ assets = []
 name = "skwir-minimal"
 section = "oldlibs"
 extended-description = "A transitional package: skwir-minimal is called skwir-base now, the program and the archive helper. Once skwir is updated it can be removed."
-depends = "skwir-base (>= 0.9.1-1), skwir-base (<< 0.9.1-1.~)"
+depends = "skwir-base (>= 0.9.1-1)"
 recommends = ""
 suggests = ""
 assets = []

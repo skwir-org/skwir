@@ -242,7 +242,8 @@ package_skwir-full-bin() {
 
 # skwir-base-bin's name up to 0.9.1, the release's empty skwir-minimal:
 # an AUR helper updates it to this and brings skwir-base-bin in the same
-# transaction, which takes its files. It may install skwir-base-bin as a
+# transaction, which takes its files; it asks skwir-base-bin from below
+# alone, as ../PKGBUILD's does. It may install skwir-base-bin as a
 # dependency of it: marked as installed explicitly (`pacman -D
 # --asexplicit skwir-base-bin`), it stays when this is removed with what
 # it needed (`pacman -Rs`), and a sweep of orphans leaves it.
@@ -250,6 +251,6 @@ package_skwir-minimal-bin() {
   provides=("skwir-minimal=$pkgver")
   conflicts=('skwir-minimal')
   pkgdesc='A transitional package: skwir-minimal is skwir-base now; it can be removed once skwir-base is marked explicit'
-  depends=("skwir-base-bin=$pkgver")
+  depends=("skwir-base-bin>=$pkgver")
   _unpack skwir-minimal
 }

@@ -15,7 +15,9 @@ where one of them is missing; skwir's packages ask each other at their
 own version; Debian's GVfs backends one of three alternatives, so that
 apt's `upgrade` updates skwir from 0.7.2. Amended 2026-12-06 (issue
 #35): `skwir-minimal` is `skwir-base`, the package every other builds on,
-its old name made again empty so that an update brings it.
+its old name made again empty so that an update brings it. Amended
+2026-12-07 (the review before 0.9.2): a package merged into another asks
+it from below alone.
 
 ## Context
 
@@ -392,7 +394,8 @@ features.
     tells apart only once a call fails. Every relation of one of skwir's
     packages to another (a helper's package to `skwir-minimal` and
     `skwir-print`, a tier to its packages, a merged package to
-    `skwir-documents`) carries the version:
+    `skwir-documents`, from below alone since 2026-12-07) carries the
+    version:
     - Arch: `skwir-minimal=$pkgver`, which makepkg fills; `skwir-git`'s
       and `skwir-bin`'s alike, with their names.
     - Debian: `skwir-minimal (>= V-1), skwir-minimal (<< V-1.~)`, the
@@ -520,3 +523,20 @@ features.
       `skwir-git`'s updates (they need a release's uploaded packages
       and the AUR), what reason paru or yay gives `skwir-base` (the
       roots have neither), Fedora's packages signed.
+  - **A package merged into another asks it from below alone, amended
+    2026-12-07** (the review before 0.9.2). Asked at its own version
+    (2026-12-01, above), the empty package a system keeps would hold its
+    holder at that version once a release no longer makes it, as PLAN
+    plans for `skwir-minimal`: apt's `upgrade`, which never removes a
+    package, would then keep `skwir-base`, and with it every package of
+    skwir's, back at every release after, saying only that they were
+    kept back; pacman would refuse the new `skwir-base` (it breaks the
+    dependency the empty one has). An empty package holds no file a
+    partial update could mix with another build's, so it asks its holder
+    from below alone: Debian's `skwir-base (>= V-1)` (`packages.py pin`
+    writes it as before; Ubuntu's `1ubuntu24.04` is above `1`), Arch's
+    `skwir-base>=$pkgver`, `skwir-git`'s and `skwir-bin`'s alike, for
+    `skwir-minimal`, `skwir-djvulibre`, `skwir-mermaid` and `skwir-math`.
+    test_packages.py holds them to it, and every other relation between
+    skwir's packages to both bounds. Made so in 0.9.2, the copies systems
+    keep take it at that update, whichever release drops them later.

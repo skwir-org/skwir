@@ -142,7 +142,10 @@ class Formats(unittest.TestCase):
         # two builds: Debian's the version and the revision deb.sh gives
         # (Ubuntu's adding to it), Fedora's the version and the release,
         # Arch's `$pkgver`. Debian's and Fedora's are written at the
-        # version bump, the workspace's.
+        # version bump, the workspace's. A merged package made again asks
+        # its holder from below alone (ADR-041, amended 2026-12-07): it
+        # holds nothing to mix, and the one a system keeps once it is no
+        # longer made must let every later holder in.
         version = workspace_version()
         # `packages.py pin` writes it, and changes nothing more.
         text = packages.METADATA.read_text()
@@ -155,8 +158,9 @@ class Formats(unittest.TestCase):
                 for needed in ours & set(relation(config["depends"])):
                     asked = [item for item in relation_items(config["depends"])
                              if item.split()[0] == needed]
-                    self.assertEqual(asked, [f"{needed} (>= {version}-{revision})",
-                                             f"{needed} (<< {version}-{revision}.~)"])
+                    below = [f"{needed} (>= {version}-{revision})"]
+                    self.assertEqual(asked, below if name in packages.merged()
+                                     else [*below, f"{needed} (<< {version}-{revision}.~)"])
         rpm = metadata("generate-rpm")
         for name, config in rpm.items():
             requires = config.get("requires", rpm["skwir"]["requires"])
@@ -168,7 +172,8 @@ class Formats(unittest.TestCase):
             with self.subTest(format="arch", package=name):
                 for word in self.arch_array(name, "depends"):
                     if re.split(r"[<>=]", word)[0] in ours:
-                        self.assertRegex(word, r"^[a-z-]+=\$pkgver$")
+                        self.assertRegex(word, r"^[a-z-]+>=\$pkgver$" if name in packages.merged()
+                                         else r"^[a-z-]+=\$pkgver$")
 
     def arch_array(self, name, key):
         """A package's array `key`, as its function sets it."""

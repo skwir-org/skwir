@@ -55,7 +55,9 @@ tier skwir-full             skwir skwir-wasm skwir-poppler skwir-mupdf
 # `skwir` and `skwir-git`, the latter's with its suffix) and `bin` where
 # the AUR's `skwir-bin` had a `-bin` twin of it too (one package up to
 # 0.7.2). Debian's and Arch's make it again, empty, depending on the
-# other, and the other breaks or conflicts with it before that version:
+# other from below alone (a copy a system keeps once it is no longer made
+# lets every later one in), and the other breaks or conflicts with it
+# before that version:
 # an update that removes nothing (apt's `upgrade`, an AUR helper's
 # `pacman -U`) then updates it and brings the other, which takes its
 # files in the same transaction; it can be removed afterwards. Fedora's
