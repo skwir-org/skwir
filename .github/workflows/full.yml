@@ -1,7 +1,13 @@
 name: full checks
-# Expensive fallback; normal releases are checked and packaged locally (ADR-053).
+# Expensive fallback; normal releases are checked and packaged locally
+# (ADR-053). Also nightly, on main, when main moved since the last night
+# it was checked (ADR-053 amended 2026-12-07): what changes outside the
+# code (an advisory published, a runner's tools) shows within a day, not
+# on release day.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * *"
 
 concurrency:
   group: full-${{ github.ref }}
@@ -19,10 +25,48 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
+  # Whether to check: always when asked by hand; at night only when no
+  # run of this workflow finished on main's commit yet (a night's, or one
+  # asked by hand, as a release's rehearsal on a check branch), so a
+  # quiet week costs one short job a night. A run cancelled (no runner
+  # taken, as GitHub's macOS ones at times) is no check: the next night
+  # checks that commit again.
+  changed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.moved.outputs.run }}
+    steps:
+      - id: moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" != schedule ]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          checked=$(gh api "repos/$REPO/actions/workflows/full.yml/runs?head_sha=$SHA&status=completed&per_page=50" \
+            --jq "[.workflow_runs[] | select(.id != $RUN and (.conclusion == \"success\" or .conclusion == \"failure\"))] | length")
+          if [ "$checked" -gt 0 ]; then
+            echo "main is $SHA, already checked by $checked run(s): nothing to check"
+            echo run=false >> "$GITHUB_OUTPUT"
+          else
+            echo "main is $SHA, never checked: checking"
+            echo run=true >> "$GITHUB_OUTPUT"
+          fi
+
   # What `just lint-all`, `just test-all`, `just smoke` and the rest check
   # locally, inside the flake's dev shell, in four jobs that run at once:
   # each has a runner's disk and cores to itself.
   check:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -87,6 +131,8 @@ jobs:
   # container, installed there and checked (`tools/package/try.sh` does the
   # same from any Linux, in a fresh root of each).
   linux-packages:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     uses: ./.github/workflows/packages.yml
 
   # The other systems, natively (ADR-035). Their failures are 5b's
@@ -96,6 +142,8 @@ jobs:
   # builds with the runner's MSVC; which Windows toolchain ships is 5b's
   # decision.
   native:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -147,4 +195,6 @@ jobs:
   # the app built from this tree: the one macOS check that runs Skwir's
   # window. A failure here is a finding as the native jobs' are.
   macos-reveal:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     uses: ./.github/workflows/macos-reveal.yml
