@@ -3484,17 +3484,12 @@ impl Shell {
     /// until the next one's first answer, or `HOLD`: header, bars and
     /// content then change in one frame.
     pub fn sync_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .preview
-            .pending
-            .as_ref()
-            .is_some_and(PreviewState::switch_due)
-        {
-            self.finish_switch(window, cx);
-        }
         // While a switch waits, what follows the selection follows the next
         // file: the sync runs on its state (its type, its ways, its icon,
-        // what it asks), the file left drawn between syncs alone.
+        // what it asks), the file left drawn between syncs alone. Past its
+        // time too: a step back to the file held, though the hold is due,
+        // is still one (`step_back`), nothing of the next file drawn yet (a
+        // slow machine draws the frame before for longer than the hold).
         let waiting = self.preview.pending.take().map(|mut pending| {
             pending.next.swap(&mut self.preview);
             pending
@@ -3540,6 +3535,17 @@ impl Shell {
             }
             (AfterSync::Begin, _, Some(switching)) => self.hold_or_switch(switching, window, cx),
             _ => {}
+        }
+        // Past its time, the switch is made as it stands, its wait said,
+        // whatever else waits (`Shell::settle` makes it with the rest
+        // where the window's hold is still there).
+        if self
+            .preview
+            .pending
+            .as_ref()
+            .is_some_and(PreviewState::switch_due)
+        {
+            self.finish_switch(window, cx);
         }
     }
 

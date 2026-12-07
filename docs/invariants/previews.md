@@ -1238,7 +1238,9 @@ is still to come are in `docs/preview-frame.md`.
     held, its time counting; what was asked in between is let go of. A
     step back to the file held (A, B, then A again) is no switch: it is
     shown on as drawn, its scroll, page, zoom and player's place, nothing
-    read again (`Shell::step_back`, `preview::Back`).
+    read again (`Shell::step_back`, `preview::Back`); so too past the
+    hold's time while nothing of B is drawn yet (a slow machine drawing
+    the frame between): the sync looks for it before it makes the switch.
   - Held, the file left is drawn under its own key
     (`PreviewState::drawn_key`, which all that draws reads, never `key`):
     its elements keep their ids (`shown`: its scroll stays), and never

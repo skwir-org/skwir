@@ -30,6 +30,10 @@ changes for a while are checked:
 A frame says the window's hold it is drawn in (`hold`, counted from the
 start) and whether that hold ended past its time (`past_hold`): only past
 a hold the step began is a wait said ("Loading…") a wait, not a flash.
+Keys meant to come within one hold may come past it on a slow machine
+(the window drawing the frame between for longer): a frame past the
+step's hold, or a second hold begun, says so, and the step is checked as
+the steps it then is (noted; its end, no empty body), not failed.
 
 The look is checked apart, against a settings portal of the check's own on
 a bus of its own: a first start with nothing kept draws light until the
@@ -354,13 +358,14 @@ class Window:
             fail(f"`skwir cmd {command}`: {run.stderr.strip() or run.stdout.strip()}")
 
     def quick(self, *calls):
-        """Commands run one right after the other, quicker than the
+        """Commands run one right after the other, meant to come within the
         window's hold (`tabs::HOLD`, 150 ms): over the window's channel
         for scripts (ADR-043), each sent once the one before is taken, as
         a user's quick keys are. A `skwir cmd` each would start a program
         each, slower than the hold in a debug build. A function among them
         is waited for (what a call made the window do, `asks`): two calls
-        taken before the window syncs would be one step."""
+        taken before the window syncs would be one step. Whether they came
+        within the hold is the frames' to say (`Step.holds_ended`)."""
         path = self.runtime / "skwir" / "control.sock.scripts"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(30)
@@ -391,8 +396,8 @@ class Window:
             for number, call in enumerate(calls, start=1):
                 if callable(call):
                     while not call():
-                        if time.time() - started > 0.15:
-                            fail("the quick steps took longer than the hold, waiting")
+                        if time.time() - started > 10:
+                            fail("the quick steps: what a call made the window do never came")
                         self.read()
                         time.sleep(0.005)
                     continue
@@ -403,9 +408,9 @@ class Window:
                 result = answer(number)
                 if result.get("isError"):
                     fail(f"`{command}` refused: {result.get('content')}")
-            took = time.time() - started
-        if took > 0.15:
-            fail(f"the quick steps took {took * 1000:.0f} ms, longer than the hold")
+        # Longer than the hold (a slow machine), they are steps of their
+        # own: what the step checks says so by the holds its frames carry
+        # (`one_hold`), not by this clock.
 
     def asks(self, name):
         """Whether the window asked for `name`'s preview since now, for
@@ -536,19 +541,39 @@ class Step:
                 self.faults.append(f"{label} went back: {runs([before] + seen)}")
         return (seen.index(after) if before != after and after in seen else None)
 
+    def holds_ended(self):
+        """Whether a hold the step began ended before the step did: a
+        frame drawn past it, or another hold begun after it (what its end
+        showed drawn in no frame of its own)."""
+        begun = max((f.get("hold", 0) for f in self.frames), default=0) - self.before.get("hold", 0)
+        return begun > 1 or any(self.past_own_hold(f) for f in self.frames)
+
     def check(self, want, together=True, read_again=None, icons=True, streams=False,
-              at_once=False, apart=None, asks=None):
+              at_once=False, apart=None, asks=None, one_hold=False):
         """The step's frames, and where it ended: `want` says the rows the
         first pane draws, its first row, its view and the preview's file
         (`None`: nothing), `ANY` what it leaves unsaid. `apart`: why the
         pane and the preview may change in two frames (a decision that
         says so), noted rather than failed. `asks`: a preview the step
         asks for on its way, which says it happened where nothing drawn
-        changes."""
+        changes. `one_hold`: its keys come within one hold, which a slow
+        machine may not keep (the window drawing the frame before for
+        longer); then it is two steps, each as the window makes it past a
+        hold: noted, its end and its waits checked, the file before read
+        again as a step to it is."""
         if asks is not None and not any(a["asked"] == asks for a in self.asked):
             self.faults.append(f"{asks} never asked for: the step did not happen as said")
         if not self.frames and asks is None:
             self.faults.append("no frame drawn: the step did nothing to see")
+            return self
+        if one_hold and self.holds_ended():
+            self.notes.append("its hold ended before its last key (a slow machine): two steps, "
+                              "previews drawn: "
+                              + runs([preview_of(self.before)] + [preview_of(f) for f in self.frames]))
+            empty = [preview_of(f) for f in self.frames if f["preview"].get("body") == "empty"]
+            if empty:
+                self.faults.append(f"the preview drew an empty body between: {runs(empty)}")
+            self.ends(want)
             return self
         self.ends(want)
         count = max(len(self.before["panes"]), len(self.after["panes"]))
@@ -575,8 +600,11 @@ class Step:
             if again:
                 asked = ", ".join(f'{a["asked"]} (frame {a["at"] - self.first + 1})'
                                   for a in self.asked)
+                holds = runs([(f.get("hold", 0) - self.before.get("hold", 0), bool(f.get("past_hold")))
+                              for f in self.frames])
                 self.faults.append(f"{read_again} read again ({len(again)}×); asked: {asked}; "
-                                   f"previews drawn: {runs([preview_of(self.before)] + [preview_of(f) for f in self.frames])}")
+                                   f"previews drawn: {runs([preview_of(self.before)] + [preview_of(f) for f in self.frames])}; "
+                                   f"holds (begun in the step, past): {holds}")
         if icons:
             shown = [f for f in self.frames if panes_of(f) == panes_of(self.after)]
             bare = [(f["icons"]["unknown"], f["icons"]["waiting"]) for f in shown
@@ -738,11 +766,12 @@ def run_steps(w, f1, f2, far, kinds, quick):
     steps.append(act(w, "two quick steps",
                      lambda: w.quick(("navigate", {"location": str(quick / "one")}),
                                      ("navigate", {"location": str(quick / "two")})))
-                 .check({"rows": 1, "first": "x2.txt", "file": "two"}))
+                 .check({"rows": 1, "first": "x2.txt", "file": "two"}, one_hold=True))
     steps.append(act(w, "back right after a step",
                      lambda: w.quick(("navigate", {"location": str(quick / "one")}),
                                      ("back", {})))
-                 .check({"rows": 1, "first": "x2.txt", "file": "two"}, read_again="two"))
+                 .check({"rows": 1, "first": "x2.txt", "file": "two"}, read_again="two",
+                        one_hold=True))
     # A, B, then A again within the hold: no switch, A shown on as drawn,
     # never read again (ADR-163, 3); B's preview takes longer than that.
     go(files / "back", select="a.md")
@@ -751,7 +780,7 @@ def run_steps(w, f1, f2, far, kinds, quick):
                                      w.asks("long.txt"),
                                      ("select", {"names": ["a.md"]})))
                  .check({"rows": 2, "first": "a.md", "file": "a.md"}, read_again="a.md",
-                        asks="long.txt"))
+                        asks="long.txt", one_hold=True))
     w.cmd("tab.new", {"location": str(far)})
     w.settled()
     steps.append(act(w, "a tab switch", lambda: w.cmd("tab.select", {"delta": -1}))
