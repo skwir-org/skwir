@@ -1618,7 +1618,7 @@ const GO_TO_KEYS: &[(&str, &str, Option<&str>)] = &[
     ("alt-d", "ui.focus_address", None),
 ];
 /// None on a Mac: Option and a letter types a character there (ß, π,
-/// µ) and Control with Option is VoiceOver's. The commands are offered,
+/// µ) and Control with Option is `VoiceOver`'s. The commands are offered,
 /// for keys of one's own.
 #[cfg(target_os = "macos")]
 const GO_TO_KEYS: &[(&str, &str, Option<&str>)] = &[];
