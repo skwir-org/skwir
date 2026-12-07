@@ -415,6 +415,212 @@ fn a_folded_group_leaves_what_the_pane_shows() {
     assert_eq!(images(&app), Some(2), "another criterion forgot it");
 }
 
+/// A field guide grouped by kind, shown in the active pane: its folder
+/// `sketches` (which holds a folder and a file), two pictures and a text.
+fn grouped_field_guide(tmp: &std::path::Path) -> (Arc<App>, PaneId, std::path::PathBuf) {
+    let app = App::new(AppConfig::ephemeral(tmp.join("state"))).unwrap();
+    app.plugins
+        .add(Arc::new(skwir_plugin_query::QueryPlugin::default()), &app);
+    let root = tmp.join("field guide");
+    std::fs::create_dir_all(root.join("sketches").join("margins")).unwrap();
+    std::fs::write(root.join("sketches").join("heron's wing.txt"), "wing").unwrap();
+    for name in ["dunes.jpg", "aurora.png", "packing list.txt"] {
+        std::fs::write(root.join(name), name).unwrap();
+    }
+    let pane = app.workspace.read().active_id();
+    app.navigate(pane, &Location::from_path(&root)).unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    run(&app, "group", &serde_json::json!({ "by": "kind" }));
+    assert!(pump_until(&app, pane, settled), "grouped");
+    (app, pane, root)
+}
+
+/// How many entries each group of the pane shows, by its label: none for
+/// a folded one.
+fn group_lens(app: &App, pane: PaneId) -> Vec<(String, usize)> {
+    let ws = app.workspace.read();
+    ws.pane(pane)
+        .unwrap()
+        .groups()
+        .iter()
+        .map(|s| (s.group.as_ref().unwrap().label.to_string(), s.len))
+        .collect()
+}
+
+/// The names the pane has selected, A to Z.
+fn selected_names(p: &Pane) -> Vec<String> {
+    let mut names: Vec<String> = p
+        .selection
+        .iter()
+        .filter_map(|id| p.entry(id))
+        .map(|e| e.name_str().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Gone up from a folder whose group the pane keeps folded in the folder
+/// above (folds are the pane's, kept from folder to folder): the group
+/// opens and the folder left is selected, as it is where nothing is
+/// folded (ADR-131, 2), so the columns view keeps its column. The folder
+/// above listed anew (the list), or kept beside the pane and adopted as
+/// it stands (the columns, `kept`).
+#[test]
+fn going_up_opens_the_folded_group_of_the_folder_left() {
+    going_up_opens_the_folded_group(false);
+    going_up_opens_the_folded_group(true);
+}
+
+fn going_up_opens_the_folded_group(kept: bool) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, pane, root) = grouped_field_guide(tmp.path());
+    app.navigate(pane, &Location::from_path(root.join("sketches")))
+        .unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    assert!(pump_until(&app, pane, settled), "grouped below");
+    if kept {
+        let up = Location::from_path(&root);
+        app.keep_locations(pane, std::slice::from_ref(&up));
+        assert!(
+            pump_until(&app, pane, |p| p
+                .kept(&up)
+                .is_some_and(|l| l.is_complete() && !l.is_sorting())),
+            "the folder above kept, listed"
+        );
+    }
+    // Folders, the first group there as above.
+    run(
+        &app,
+        "group_fold",
+        &serde_json::json!({ "group": 0, "mode": "fold" }),
+    );
+    assert_eq!(group_lens(&app, pane)[0], ("Folders".to_owned(), 0));
+    run(&app, "up", &serde_json::json!({}));
+    assert!(
+        pump_until(&app, pane, |p| selected_names(p) == ["sketches"]),
+        "the folder left selected"
+    );
+    assert_eq!(
+        group_lens(&app, pane),
+        [
+            ("Folders".to_owned(), 1),
+            ("Images".to_owned(), 2),
+            ("Text and code".to_owned(), 1)
+        ],
+        "its group open"
+    );
+}
+
+/// A selection asked of a folded group's files opens that group and no
+/// other (ADR-131, 2): by ids, as a band let go over a column beside the
+/// pane's or a heading pressed there selects (the columns view, the pane
+/// going to that column's folder, its listing adopted as it stands); by
+/// names, as a script selects.
+#[test]
+fn a_selection_asked_in_a_folded_group_opens_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, pane, root) = grouped_field_guide(tmp.path());
+    let id_of = |name: &str| {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        p.listing
+            .find_by_name(std::ffi::OsStr::new(name))
+            .unwrap()
+            .id
+    };
+    let (aurora, dunes) = (id_of("aurora.png"), id_of("dunes.jpg"));
+    // Images and Text and code folded.
+    run(
+        &app,
+        "group_fold",
+        &serde_json::json!({ "group": 0, "mode": "fold_others" }),
+    );
+    let lens = |app: &App| {
+        group_lens(app, pane)
+            .into_iter()
+            .map(|(_, len)| len)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lens(&app), [1, 0, 0]);
+    // By names: the text's group opens, the pictures' stays folded.
+    run(
+        &app,
+        "select",
+        &serde_json::json!({ "names": ["packing list.txt"] }),
+    );
+    assert_eq!(lens(&app), [1, 0, 1]);
+    assert_eq!(
+        selected_names(app.workspace.read().pane(pane).unwrap()),
+        ["packing list.txt"]
+    );
+    // The folder above kept beside the pane, as the columns view keeps
+    // it, and the pane gone into `sketches`.
+    let up = Location::from_path(&root);
+    app.navigate(pane, &Location::from_path(root.join("sketches")))
+        .unwrap();
+    app.keep_locations(pane, std::slice::from_ref(&up));
+    assert!(
+        pump_until(&app, pane, |p| p.listing.is_complete()
+            && p.kept(&up)
+                .is_some_and(|l| l.is_complete() && !l.is_sorting())),
+        "the folder above kept, listed"
+    );
+    // A band let go over the pictures of the column of the folder above:
+    // the pane goes there, adopting its listing, then selects them.
+    run(
+        &app,
+        "navigate",
+        &serde_json::json!({ "location": up.arg(), "pane": pane }),
+    );
+    run(
+        &app,
+        "select",
+        &serde_json::json!({ "ids": [dunes, aurora], "mode": "replace", "pane": pane }),
+    );
+    assert_eq!(
+        selected_names(app.workspace.read().pane(pane).unwrap()),
+        ["aurora.png", "dunes.jpg"],
+        "selected at once, their group open"
+    );
+    assert_eq!(
+        group_lens(&app, pane)[1],
+        ("Images".to_owned(), 2),
+        "the pictures' group open"
+    );
+}
+
+/// A file pressed in a column beside the pane's (or a path typed, a link
+/// followed) is selected once listed, its folded group opened
+/// (`navigate` with `select`, `Pane::select_revealed`).
+#[test]
+fn a_file_revealed_in_a_folded_group_opens_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, pane, root) = grouped_field_guide(tmp.path());
+    // Images folded, then the pane gone into `sketches`.
+    run(
+        &app,
+        "group_fold",
+        &serde_json::json!({ "group": 1, "mode": "fold" }),
+    );
+    app.navigate(pane, &Location::from_path(root.join("sketches")))
+        .unwrap();
+    assert!(app.pump_until_complete(pane, Duration::from_secs(5)));
+    run(
+        &app,
+        "navigate",
+        &serde_json::json!({
+            "location": Location::from_path(&root).arg(),
+            "pane": pane,
+            "select": "dunes.jpg",
+        }),
+    );
+    assert!(
+        pump_until(&app, pane, |p| selected_names(p) == ["dunes.jpg"]),
+        "the file selected"
+    );
+    assert_eq!(group_lens(&app, pane)[1], ("Images".to_owned(), 2));
+}
+
 /// Sorted by dimensions, each picture's size is read from its header on
 /// demand and the order follows it, largest first, what says none (a text)
 /// the lowest; grouped by them, in classes of megapixels.

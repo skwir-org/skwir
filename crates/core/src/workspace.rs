@@ -1098,7 +1098,8 @@ enum Revealing {
     Asked,
     /// Listed a moment after the listing is complete: kept until it is.
     Coming,
-    /// The way back down, gone up from it: selected only if shown.
+    /// The way back down, gone up from it: selected only if shown, its
+    /// group opened where it is folded.
     WayDown,
 }
 
@@ -3994,7 +3995,9 @@ impl Pane {
 
     /// `reveal` the way back down, gone up from it (`App::way_down`):
     /// selected only if shown, so a hidden folder left turns no hidden
-    /// files on and a folder the filter leaves out is not selected.
+    /// files on and a folder the filter leaves out is not selected; one in
+    /// a folded group opens it (`open_folds_among`), as the selection
+    /// asked of it.
     pub fn reveal_way_down(&mut self, name: OsString) {
         self.reveal_as(vec![name], Revealing::WayDown);
     }
@@ -4026,6 +4029,10 @@ impl Pane {
             .collect();
         if found.len() == names.len() || (complete && !found.is_empty()) {
             let chosen: Vec<EntryId> = if how == Revealing::WayDown {
+                // Its group folded, it is opened (ADR-131, 2): the folder
+                // gone up from stays shown and selected, and the columns
+                // view keeps its column.
+                self.open_folds_among(&found);
                 found.into_iter().filter(|id| self.is_shown(*id)).collect()
             } else {
                 found
@@ -4041,10 +4048,12 @@ impl Pane {
 
     /// Select `ids` alone, entries asked for by their names (a path typed,
     /// a jump, a link followed): a choice. A hidden one turns hidden files
-    /// on in the pane, or it would be selected unseen and let go of at
-    /// once (`retain_shown`). Whether it turned them on.
+    /// on in the pane, and one in a folded group opens it
+    /// (`open_folds_among`), or it would be selected unseen and let go of
+    /// at once (`retain_shown`). Whether it turned hidden files on.
     pub fn select_revealed(&mut self, ids: &[EntryId]) -> bool {
         let unhide = self.show_hidden_among(ids);
+        self.open_folds_among(ids);
         self.selection.set(ids.iter().copied());
         unhide
     }
@@ -4056,8 +4065,54 @@ impl Pane {
     /// selects its own in turn. Whether it turned hidden files on.
     pub fn select_made(&mut self, ids: &[EntryId]) -> bool {
         let unhide = self.show_hidden_among(ids);
+        self.open_folds_among(ids);
         self.selection.select_followed(ids);
         unhide
+    }
+
+    /// Open the folded groups that hold one of `ids` (ADR-131, 2): a
+    /// selection asked of a folded group's files opens it first, as one
+    /// of a hidden file turns hidden files on (`show_hidden_among`), so
+    /// nothing is selected unseen. Whether it opened one. The folded
+    /// groups' entries are walked only when one of `ids` is among them.
+    pub(crate) fn open_folds_among(&mut self, ids: &[EntryId]) -> bool {
+        if !self.any_folded() {
+            return false;
+        }
+        let folded = self.folded_entries();
+        let asked: crate::hashing::Set<EntryId> = ids
+            .iter()
+            .copied()
+            .filter(|id| folded.contains(id))
+            .collect();
+        if asked.is_empty() {
+            return false;
+        }
+        let unfolded = self.found_order(self.flat_order());
+        let spans = self.groups_of(&unfolded);
+        let mut opened = false;
+        for span in spans.iter() {
+            let key = fold_key(span.group.as_deref());
+            let holds = || {
+                unfolded
+                    .get(span.start..span.start + span.len)
+                    .is_some_and(|entries| entries.iter().any(|id| asked.contains(id)))
+            };
+            if self.folds.groups.contains(&key) && holds() {
+                self.folds.groups.remove(&key);
+                opened = true;
+            }
+        }
+        if opened {
+            self.folds.version += 1;
+        }
+        opened
+    }
+
+    /// Whether `id` is shown but for its group being folded: what a
+    /// selection asked of it shows (`open_folds_among`).
+    pub(crate) fn is_folded_away(&self, id: EntryId) -> bool {
+        self.folded_entries().contains(&id)
     }
 
     /// Turn hidden files on where one of `ids` is hidden, and they are not

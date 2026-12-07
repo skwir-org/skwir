@@ -4,7 +4,9 @@ Status: accepted, 2026-11-11, on the user's answers to four questions
 asked after ADR-130's phase 4 (headings pointer-only; phase 5 left).
 Built on 2026-11-11 and run on Linux. Amends ADR-130, decisions 9 and
 12, and its phase 5. Amended 2026-12-06 on the user's three answers: the
-columns view draws the headings (below).
+columns view draws the headings (below); and 2026-12-07, in the review
+before 0.9.2: a selection asked of a folded group's files opens it
+(below).
 
 ## Context
 
@@ -148,3 +150,33 @@ Rejected: headings in the folder shown's column alone (the columns beside
 it grouped with nothing to say so, which is what the user saw), and
 headings that only label (a folded group, from the list, shown whole
 under the columns with a heading that cannot fold it).
+
+## Amended 2026-12-07: a selection opens its group
+
+Folds are the pane's, kept from folder to folder (2), and under the
+columns Left and Right are how one moves: gone up from a folder whose
+group was folded above, the folder left was neither shown nor selected,
+and its column went with it; a heading pressed in a column beside the
+pane's, or a band let go over its files there, took the pane to that
+folder with nothing selected, the group being folded there.
+
+- **A selection asked of a folded group's files opens that group
+  first**, as one asked of a hidden file by its name turns hidden files
+  on (`Pane::open_folds_among`): the way back down gone up from it
+  (`App::select_way_down`, which still turns no hidden files on), the
+  `select` command (a heading or a band beside the pane's, a script's
+  ids or names), what is asked by its name (`Pane::select_revealed`: a
+  path typed, a link followed, a file pressed in a column beside) and
+  what a plan put there (`Pane::select_made`). Only the groups holding
+  them open; a rename followed into a folded group stays out of it, and
+  is said (`Pane::show_renamed`).
+- **The columns beside the folder shown draw their groups whole**, a
+  heading's files under it whatever the pane folds: the folds are of the
+  folder shown, and a column beside is another folder.
+
+Left open: going Right into the folder under the cursor, a group the
+pane keeps folded, drawn whole in that column, folds as the pane arrives.
+The columns beside could fold as the pane would there instead, each
+showing what the pane will once there; their headings have no chevron
+(the folds are the pane's), so a folded group's files would be reached
+only by going there and opening it.

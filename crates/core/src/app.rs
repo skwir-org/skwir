@@ -1884,7 +1884,8 @@ impl App {
     /// way back down is selected once listed, as every file manager does
     /// (Nautilus and Dolphin whatever led there). Quietly: only where it is
     /// shown (`Pane::reveal_way_down`), never a hidden folder turning
-    /// hidden files on.
+    /// hidden files on; its group opened where it is folded (ADR-131, 2),
+    /// so the columns view keeps the column of the folder left.
     fn select_way_down(&self, pane: PaneId, from: Option<&Location>, to: &Location) {
         let Some(name) = from.and_then(|from| self.way_down(to, from)) else {
             return;
@@ -5832,8 +5833,9 @@ mod builtin {
                             // Nothing acts on what cannot be seen: a dot
                             // file while hidden files are off, a name the
                             // filter leaves out (`Pane::select_revealed`
-                            // shows it first).
-                            Some(id) if !p.is_shown(id) => anyhow::bail!(words!(
+                            // shows it first). One in a folded group is
+                            // shown once its group opens, below.
+                            Some(id) if !p.is_shown(id) && !p.is_folded_away(id) => anyhow::bail!(words!(
                                 app_select_not_shown = "`{ $name }` is not shown: hidden, or left out by the filter",
                                 name = n.display().to_string(),
                                 note = "An error answered to a script or an agent: the name as it gave it."
@@ -5847,6 +5849,11 @@ mod builtin {
                         }
                     }
                 }
+                // A selection asked of a folded group's files opens it
+                // first (ADR-131, 2), as a name hidden is shown first: a
+                // heading pressed in a column beside the pane's, a band
+                // let go there (the columns view), a script's ids.
+                p.open_folds_among(&ids);
                 match a.mode {
                     SelectMode::Replace => p.selection.set(ids),
                     SelectMode::Add => ids.into_iter().for_each(|id| p.selection.add(id)),

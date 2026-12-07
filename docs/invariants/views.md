@@ -194,7 +194,11 @@ around the views is in [shell.md](shell.md).
   does not show (a dot file while hidden files are off, a name the filter
   leaves out) and lets go of an id it does not show (`Pane::is_shown`):
   Delete must never take what cannot be seen. Showing a hidden entry by
-  name turns hidden files on first (`Pane::select_revealed`).
+  name turns hidden files on first (`Pane::select_revealed`), and a
+  selection asked of a folded group's files opens that group first
+  (`Pane::open_folds_among`, ADR-131 amended): `select`, the way back
+  down gone up from it, what is asked by name and what a plan put there.
+  A rename followed into a folded group stays out (below).
 - **What a view draws beside the listing is lent to the pane**
   (`Pane::lend`, ADR-116): shown while lent, so selected and acted on as
   any entry, but in no order. Select all, Invert selection, ranges,
@@ -412,7 +416,8 @@ around the views is in [shell.md](shell.md).
   - Right goes into it and never opens a file (Enter does); arriving from
     it (Right, Open, a double click), the first entry is selected once
     listed, unless something was meanwhile (`ColumnsView::land`). Left is
-    `up`, the folder left selected. On a heading the keys stop on, Left
+    `up`, the folder left selected, its group opened where the pane folds
+    it, so its column stays. On a heading the keys stop on, Left
     folds it and Right opens it, as in the list (ADR-131, 1).
   - A click on a folder selects it, and its column follows. A press in
     that column goes into it, the row pressed selected there (`navigate`
