@@ -530,6 +530,13 @@ pub struct Shell {
     /// the pointer (`keys_shown`, issue #36).
     pub(crate) keys_at: crate::keys_shown::Part,
     pub(crate) keys_by_key: bool,
+    /// The part a key asked the keyboard away from, until it holds it no
+    /// more: where it went is outlined then, at once or once drawn
+    /// (`Shell::key_ran`).
+    pub(crate) keys_leaving: Option<crate::keys_shown::Part>,
+    /// A part a key asked for that is not drawn yet, given the keyboard
+    /// once it is (`keys_shown::Wanted`).
+    pub(crate) keys_wanted: Option<crate::keys_shown::Wanted>,
     pub key_hints: keymap::Hints,
     /// What `key_hints` and GPUI's bindings were built from.
     pub(crate) keys: Installed,
@@ -1037,6 +1044,8 @@ impl Shell {
             settled_due: false,
             keys_at: crate::keys_shown::Part::default(),
             keys_by_key: false,
+            keys_leaving: None,
+            keys_wanted: None,
             key_hints: keymap::Hints::new(keymap.hints),
             keys: Installed {
                 stamp: keymap.stamp,
@@ -2913,9 +2922,9 @@ impl Shell {
     }
 
     /// `ui.focus_preview`: the keyboard to what the preview shows, the
-    /// preview turned on first where it is off (its keys taken once it is
-    /// drawn); from it, back to the files (issue #36). A preview that takes
-    /// no keys (a folder's) says so.
+    /// preview turned on first where it is off, given once what it shows
+    /// is in place (`want_keys`); from it, back to the files (issue #36).
+    /// A preview that takes no keys (a folder's) says so.
     fn focus_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self
             .shown_focus()
@@ -2924,88 +2933,44 @@ impl Shell {
             window.focus(&self.ui().focus, cx);
             return cx.notify();
         }
-        if self.preview.preview_on {
-            self.focus_shown(window, cx);
+        self.preview_switch_on(window, cx);
+        self.want_keys(crate::keys_shown::Part::Preview, window, cx);
+    }
+
+    /// `ui.focus_player`: the keyboard to the pinned player, else to what
+    /// the preview plays; from there, back to the files (issue #36). The
+    /// pin in the footer, the panel is opened first, its dock taking the
+    /// keyboard once drawn (`want_keys`). With nothing to play, said.
+    fn focus_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let holds = [&self.player.focus, &self.preview.media.focus]
+            .into_iter()
+            .flatten()
+            .any(|focus| focus.contains_focused(window, cx));
+        if holds {
+            window.focus(&self.ui().focus, cx);
             return cx.notify();
         }
-        self.preview_switch_on(window, cx);
-        let shell = cx.weak_entity();
-        crate::activity::once_drawn(window, move |window, cx| {
-            let _ = shell.update(cx, |this, cx| this.focus_shown(window, cx));
-        });
-        cx.notify();
-    }
-
-    /// The keyboard to what the preview shows, where it takes keys; else
-    /// said.
-    fn focus_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.shown_focus() {
-            Some(focus) => window.focus(&focus, cx),
-            None => self.set_status(
-                words!(
-                    shell_preview_takes_no_keys = "What the preview shows takes no keys",
-                    note = "Said where the keyboard is asked to go to the preview (Alt+P) and what it shows has no keys of its own: a folder, Properties."
-                ),
-                false,
-                cx,
-            ),
+        if self.pin_place() == Some(crate::player::PinPlace::Strip) {
+            self.preview_switch_on(window, cx);
         }
-    }
-
-    /// `ui.focus_player`: the keyboard to the pinned player at the panel's
-    /// foot, else to what the preview plays; from there, back to the files
-    /// (issue #36). With nothing to play, said.
-    fn focus_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let player = self
-            .dock_shown()
-            .then(|| self.player.focus.clone())
-            .flatten()
-            .or_else(|| {
-                self.preview
-                    .media
-                    .focus
-                    .clone()
-                    .filter(|_| self.preview.preview_on || self.preview.peek)
-            });
-        match player {
-            Some(focus) if focus.contains_focused(window, cx) => {
-                window.focus(&self.ui().focus, cx);
-            }
-            Some(focus) => window.focus(&focus, cx),
-            None => self.set_status(
-                words!(
-                    shell_no_player = "Nothing is playing or ready to play",
-                    note = "Said where the keyboard is asked to go to the player (Alt+M) and neither the pinned player nor the preview has one."
-                ),
-                false,
-                cx,
-            ),
-        }
-        cx.notify();
+        self.want_keys(crate::keys_shown::Part::Player, window, cx);
     }
 
     /// `ui.focus_timeline`: the keyboard to the timeline, opened first where
-    /// it is closed (its keys taken once it is drawn); from it, back to the
-    /// files (issue #36).
+    /// it is closed, given once it is drawn (`want_keys`); from it, back to
+    /// the files (issue #36).
     fn focus_timeline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.timeline_focus() {
-            Some(focus) if focus.contains_focused(window, cx) => {
-                window.focus(&self.ui().focus, cx);
-            }
-            Some(focus) => window.focus(&focus, cx),
-            None => {
-                self.toggle_timeline(cx);
-                let shell = cx.weak_entity();
-                crate::activity::once_drawn(window, move |window, cx| {
-                    let _ = shell.update(cx, |this, cx| {
-                        if let Some(focus) = this.timeline_focus() {
-                            window.focus(&focus, cx);
-                        }
-                    });
-                });
-            }
+        if self
+            .timeline_focus()
+            .is_some_and(|focus| focus.contains_focused(window, cx))
+        {
+            window.focus(&self.ui().focus, cx);
+            return cx.notify();
         }
-        cx.notify();
+        if !self.timeline().open {
+            self.toggle_timeline(cx);
+        }
+        self.want_keys(crate::keys_shown::Part::Timeline, window, cx);
     }
 
     /// Directory shown by the other pane, for Shift+F5/F6 and the shelf buttons.
@@ -3492,7 +3457,8 @@ impl Shell {
     /// ADR-144, 1) is left to the key, which does what it would with
     /// nothing bound to it: a binding below it, a field's typing. One
     /// that is not the dialog's open over the files does nothing
-    /// (`dialog_takes`).
+    /// (`dialog_takes`). Only keys reach here: where one takes the
+    /// keyboard to another part, that part is outlined (`key_ran`).
     fn on_run_command(&mut self, a: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
         if !self.runs_here(&a.name, &a.args) || self.sidebar_key_from_folders(a, window) {
             cx.propagate();
@@ -3502,7 +3468,11 @@ impl Shell {
             tracing::debug!(name = %a.name, "not run: a dialog is open over the window");
             return;
         }
+        // Another key drops what a key asked before (`keys_wanted`).
+        self.keys_wanted = None;
+        let from = self.keys_part(window, cx);
         self.run(&a.name, a.args.clone(), window, cx);
+        self.key_ran(&a.name, from);
     }
 
     /// A key's command, before any part of the window takes it (ADR-066):
@@ -3893,9 +3863,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A key moving the keyboard to another part outlines where it went.
+        // A move of the keyboard asked anew, by any way, drops the part one
+        // asked before was to take it once drawn (`keys_wanted`).
         if crate::keys_shown::MOVES.contains(&name) {
-            self.keys_by_key = true;
+            self.keys_wanted = None;
         }
         self.carry_out_asked(name, args, None, window, cx);
     }
@@ -5842,6 +5813,9 @@ impl Shell {
         // What waits for the window to change as one changes now, together,
         // once all of it is ready or the hold is due (ADR-163).
         self.settle(window, cx);
+        // A part a key asked for, shown first, takes the keyboard once what
+        // it shows is in place (`keys_wanted`, ADR-164).
+        self.give_wanted_keys(window, cx);
     }
 
     /// The pane `id`'s files as its listing has them (`ListState::sync`),
@@ -6324,7 +6298,7 @@ impl Render for Shell {
         crate::frames::begin(recorded);
         self.sync(window, cx);
         // Where the keyboard is, for what this frame draws of it.
-        self.keys_at = self.keys_part(window, cx);
+        self.keys_found(window, cx);
         // What of the title bar skwir draws, read before anything is
         // built: the rows that hold the window's tools hold its buttons
         // (ADR-138).
@@ -6507,10 +6481,10 @@ impl Render for Shell {
             // Before anything under the pointer: a popup closed by this
             // press notes it (`note_dismissed`).
             // A press is a sign of the user the harvest waits for (ADR-092).
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.presses += 1;
                 // The pointer moves the keyboard as it likes: no outline.
-                this.keys_by_key = false;
+                this.keys_pressed(cx);
                 this.app.note_input();
             }))
             // The mouse's side buttons, where no pane under the pointer
@@ -6678,10 +6652,10 @@ impl Shell {
             .on_action(cx.listener(Self::open_field_menu))
             .on_modifiers_changed(cx.listener(Self::on_modifiers))
             // A press is a sign of the user the harvest waits for (ADR-092).
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.presses += 1;
                 // The pointer moves the keyboard as it likes: no outline.
-                this.keys_by_key = false;
+                this.keys_pressed(cx);
                 this.app.note_input();
             }))
             // The mouse's side buttons go back to the file a link was

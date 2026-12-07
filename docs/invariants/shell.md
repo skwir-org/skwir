@@ -1798,7 +1798,11 @@ asks the direction.
   sidebar, Alt+P the preview, Alt+M the player, Alt+T the timeline, Alt+A
   Activity, Alt+D the address (`keymap::GO_TO_KEYS`, none on a Mac; the
   palette has each, for keys of one's own); each shows its part where it
-  is hidden and, pressed there, gives the keyboard back to the files. Escape goes back to the files from every
+  is hidden and, pressed there, gives the keyboard back to the files.
+  A part shown first takes the keyboard once what it shows is in place
+  (`keys_shown::Wanted`, at the end of the sync that settles the window),
+  never on a guess of frames; a click, another key or the keyboard
+  moving meanwhile drops it. Escape goes back to the files from every
   part (in peek, a viewer, the whole screen and another program's dialog
   it closes them, as before). The panels' own keys (F9, F11, F7) stay
   toggles; a new part that takes the keyboard joins F6's round, Escape
@@ -1809,7 +1813,9 @@ asks the direction.
   `highlight` in their own colors: never derive another); a menu, a
   dialog or a field holds it for nobody. The part a key moved it to is
   outlined (`Shell::keys_outline`, laid over the part, which is
-  `relative`) until a press of the pointer. A part that can hold the
+  `relative`) until a press of the pointer, which takes it away at once:
+  set where keys arrive (`Shell::key_ran`), once the keyboard is in
+  another part, never by an agent, the palette or a click. A part that can hold the
   keyboard draws the outline and is one of `keys_shown::Part`.
 - In the sidebar (`Sidebar` context, `ui.sidebar_key`): arrows walk,
   Enter opens and returns the keyboard, Menu, Alt+arrows move, F2,
