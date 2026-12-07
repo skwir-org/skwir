@@ -301,6 +301,12 @@ impl Reveal {
         Due::Looks
     }
 
+    /// Whether it is about to select a file in `pane` (`Shell::selects_soon`):
+    /// a link's or a plan's, nothing of it selected yet.
+    fn selects_soon(&self, pane: PaneId) -> bool {
+        self.pane == pane && self.how == Revealing::Select && self.selected.is_none()
+    }
+
     /// What plan `plan` put or renamed.
     fn of(mut self, plan: skwir_core::op::PlanId) -> Self {
         self.plan = Some(plan);
@@ -2180,18 +2186,20 @@ impl Shell {
         true
     }
 
-    /// Select what `reveal_path` or a plan's end is waiting for, as the
-    /// listing has it: those listed so far, then all once all are, unless
-    /// something else was selected in between.
     /// Whether a file is about to be selected in `pane`: a link's, a plan's
     /// (`reveal`), waiting for its folder to be listed. What `pane` shows
     /// until then is not what it is going to show (`preview::Target`).
+    /// Once it selected those listed so far, the selection is what it shows,
+    /// the others coming or not.
     pub(crate) fn selects_soon(&self, pane: PaneId) -> bool {
         self.reveal
             .as_ref()
-            .is_some_and(|reveal| reveal.pane == pane && reveal.how == Revealing::Select)
+            .is_some_and(|reveal| reveal.selects_soon(pane))
     }
 
+    /// Select what `reveal_path` or a plan's end is waiting for, as the
+    /// listing has it: those listed so far, then all once all are, unless
+    /// something else was selected in between.
     fn take_reveal(&mut self, cx: &mut Context<Self>) {
         let Some(pane) = self.reveal.as_ref().map(|reveal| reveal.pane) else {
             return;
@@ -5892,14 +5900,12 @@ impl Shell {
         if self.ui().list.holding() {
             self.hold_until(window, cx);
         }
-        if replaced && let Some(listing) = self.ui().list.listing() {
+        if replaced {
             for v in self.ui_mut().views.values_mut() {
                 v.reset();
             }
-            // The folder gone to drawn: kept drawable whatever the pane
-            // goes to next, until the window draws another; the files of
-            // the one left go.
-            app.drawn(id, listing);
+            // The folder gone to drawn: the files of the one left go.
+            app.let_left_go(id);
         }
         // A file revealed while the folder left was drawn, brought into view
         // as its folder shows.
@@ -7206,6 +7212,25 @@ mod tests {
         let mut left = Reveal::new(PaneId(1), Vec::new());
         left.lifetime.cancel();
         assert!(matches!(left.due(true, Instant::now()), Due::Goes));
+    }
+
+    /// What a link or a plan is about to select makes its pane's preview
+    /// not known yet (ADR-163, 2) until it selected some of it: from then
+    /// on the selection is what the preview shows, the others coming or
+    /// not. A rename followed selects nothing; another pane is not its.
+    #[test]
+    fn a_reveal_selects_soon_until_it_selected_some() {
+        use super::Reveal;
+        use skwir_core::workspace::PaneId;
+        let names = || vec!["l'été.txt".into(), "two words.md".into()];
+        let mut reveal = Reveal::new(PaneId(1), names());
+        assert!(reveal.selects_soon(PaneId(1)));
+        assert!(!reveal.selects_soon(PaneId(2)));
+        // One of the two listed and selected; the other waited for.
+        reveal.selected = Some(7);
+        assert!(!reveal.selects_soon(PaneId(1)));
+        let renamed = Reveal::renamed(PaneId(1), names(), None);
+        assert!(!renamed.selects_soon(PaneId(1)));
     }
 
     /// A rename is followed to the name it ends at: a bulk rename's cycle

@@ -368,9 +368,11 @@ enum Target {
 
 /// The pane moved and what it will show is not known yet: until when what
 /// is drawn stays (the window's hold, whose wake lets it go then), for the
-/// listing the pane moved to. Past it, it stays as said for that listing:
-/// a folder that fills for long, or a search that streams, with nothing
-/// selected, holds once, not again at each sync.
+/// listing the pane moved to. Past it, it stays as said for that listing,
+/// what the pane has shown meanwhile: a folder that fills for long with
+/// nothing selected, or a plan's files waited for, holds once, not again
+/// at each sync. Only a file known since, shown, ends it.
+#[derive(Clone, Copy)]
 struct Unsure {
     until: std::time::Instant,
     listing: Option<u64>,
@@ -3512,8 +3514,14 @@ impl Shell {
         self.preview.switching = Some(Switching {
             left,
             // The pane moved before the file was known: the hold counts
-            // from then.
-            until: self.preview.unsure.take().map(|unsure| unsure.until),
+            // from then. Past it (what the pane had shown meanwhile), the
+            // step is one of its own, held as any.
+            until: self
+                .preview
+                .unsure
+                .take()
+                .filter(Unsure::holds)
+                .map(|unsure| unsure.until),
             key,
         });
     }
@@ -3718,12 +3726,17 @@ impl Shell {
             }
             _ => cx.global::<Theme>().code.clone(),
         };
-        // Nothing selected: where the pane is (`here`). A link's file about
-        // to be selected, or an entry not listed yet, is not known yet.
+        // Nothing selected: where the pane is (`here`). A link's or a
+        // plan's file about to be selected, or an entry not listed yet, is
+        // not known yet: what is drawn stays for the window's hold, and
+        // past it the preview shows what the pane has (ADR-163, 2): the
+        // cursor's entry where it is listed, else where the pane is.
         let cursor = self.cursor_id();
-        let current = if self.selects_soon(self.pane) {
-            Target::NotYet
-        } else if let Some(id) = cursor {
+        let soon = self.selects_soon(self.pane);
+        if soon && self.unsure_holds(window, cx) {
+            return;
+        }
+        let current = if let Some(id) = cursor {
             let ws = self.app.workspace.read();
             ws.pane(self.pane).map_or(Target::Nothing, |pane| {
                 let Some((key, version, e)) =
@@ -3793,11 +3806,11 @@ impl Shell {
             current
         };
         // Past the hold with nothing selected yet, the folder as it fills.
-        let current = match current {
+        let (current, past) = match current {
             Target::NotYet if cursor.is_none() && !self.unsure_holds(window, cx) => {
-                self.here(code, window, cx)
+                (self.here(code, window, cx), true)
             }
-            current => current,
+            current => (current, soon),
         };
         let (seen, key, version, entry) = match current {
             Target::Shown(seen, key, version, entry) => (seen, key, version, entry),
@@ -3817,7 +3830,14 @@ impl Shell {
                 return;
             }
         };
+        // Shown past the hold while the pane is as unsure as it was: the
+        // hold it had stays had (`Unsure`), not begun again at each sync
+        // until what it waits for comes.
+        let unsure = if past { self.preview.unsure } else { None };
         self.sync_shown(cursor, seen, key, version, entry, window, cx);
+        if unsure.is_some() {
+            self.preview.unsure = unsure;
+        }
     }
 
     /// The header's name for `entry`, as it is reached: where the pane is

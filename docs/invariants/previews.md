@@ -1208,14 +1208,18 @@ is still to come are in `docs/preview-frame.md`.
   between two files.
   - **What the preview is to show is an entry, nothing, or not known
     yet** (`preview::Target`). Not known yet: a link's or a plan's file
-    about to be selected (`Shell::selects_soon`), the cursor's entry not
-    listed while the listing fills, nothing selected while the folder
-    fills (Back's, Up's cursor put back once listed), the folder gone to
-    not read yet (`Shell::here`). It keeps what is drawn untouched, for
-    the window's hold once per listing (`Unsure`); past it, the folder as
-    it fills, else nothing. Only nothing (a search with nothing selected,
-    a volume let go of, the panel closed) lets go at once
-    (`show_nothing`). Never compute "nothing" for a pane on its way.
+    about to be selected, none of them selected yet
+    (`Shell::selects_soon`), the cursor's entry not listed while the
+    listing fills, nothing selected while the folder fills (Back's, Up's
+    cursor put back once listed), the folder gone to not read yet
+    (`Shell::here`). It keeps what is drawn untouched, for the window's
+    hold once per listing (`Unsure`, which what is shown past it does
+    not end); past it, what the pane has: the cursor's entry (its wait
+    said while it is not listed), or with nothing selected the folder as
+    it fills (its wait said while it is not read). Only nothing (a search
+    with nothing selected, a volume let go of, the panel closed) lets go
+    at once (`show_nothing`). Never compute "nothing" for a pane on its
+    way.
   - **The same file is the same preview, however it is reached.** A
     folder selected in its parent and the folder entered have one key and
     one version (no size, no grammars for a folder); its name is said as
