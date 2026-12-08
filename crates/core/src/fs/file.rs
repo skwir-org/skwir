@@ -233,6 +233,37 @@ fn not_regular() -> io::Error {
     )
 }
 
+/// Fill `buf` from `file` at `offset`, whatever the file's position:
+/// threads read one file at once, each where it needs (an index's rows,
+/// a model's). Unix's `pread`; Windows' positioned read, which moves the
+/// file's position as it reads, so a reader of this file asks only here.
+///
+/// # Errors
+/// When the read fails, or the file ends before `buf` is full
+/// (`UnexpectedEof`).
+pub fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        let mut done = 0;
+        while done < buf.len() {
+            let n = std::os::windows::fs::FileExt::seek_read(
+                file,
+                &mut buf[done..],
+                offset + done as u64,
+            )?;
+            if n == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            done += n;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

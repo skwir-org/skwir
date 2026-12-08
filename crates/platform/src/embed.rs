@@ -15,6 +15,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
+use skwir_core::fs::file::read_exact_at;
 
 /// How a model's files are read.
 #[derive(Clone, Debug)]
@@ -309,31 +310,6 @@ fn tensor_of(file: &mut File, name: &str) -> Result<(u64, usize, usize)> {
         "tensor {name} runs past the file"
     );
     Ok((at, count, width))
-}
-
-/// Fills `buf` from `file` at `offset`, whatever the file's position, so
-/// that threads read one file at once.
-fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
-    }
-    #[cfg(windows)]
-    {
-        let mut done = 0;
-        while done < buf.len() {
-            let n = std::os::windows::fs::FileExt::seek_read(
-                file,
-                &mut buf[done..],
-                offset + done as u64,
-            )?;
-            if n == 0 {
-                return Err(std::io::ErrorKind::UnexpectedEof.into());
-            }
-            done += n;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
