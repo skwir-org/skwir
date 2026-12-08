@@ -368,6 +368,7 @@ mod tests {
         bytes
     }
 
+    #[cfg(unix)] // Asked by the Unix test alone (a socket, links).
     fn png(picture: &RgbImage) -> Vec<u8> {
         let mut bytes = Vec::new();
         image::codecs::png::PngEncoder::new(&mut bytes)
@@ -487,6 +488,7 @@ mod tests {
         (app, decoder)
     }
 
+    #[cfg(unix)] // Asked by the Unix test alone (a socket, links).
     fn asked(app: &App, path: &Path) -> Option<u64> {
         app.fields
             .get(PHASH, path, &CancelToken::new())

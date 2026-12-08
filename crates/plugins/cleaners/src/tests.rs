@@ -1016,6 +1016,7 @@ impl Looks {
         }
     }
 
+    #[cfg(unix)] // Asked by the Unix test alone.
     fn names_asked(&self) -> Vec<String> {
         let mut names: Vec<String> = self
             .asked
@@ -1069,6 +1070,7 @@ fn looks_app(dir: &Path, looks: &Arc<Looks>) -> Arc<App> {
 /// Some looks, and copies of them a few bits apart.
 const LOOKS_A: u64 = 0x9d3a_51c7_e2f0_486b;
 const LOOKS_B: u64 = 0x13f8_a06c_5b29_d7e4;
+#[cfg(unix)] // Used by the Unix test alone.
 const LOOKS_C: u64 = 0x6e45_c91b_07ad_f238;
 
 /// Of each group of pictures that look alike, the one with the most pixels

@@ -1,6 +1,8 @@
 //! Similar pictures found end to end (ADR-091, ADR-095, 7): the index
 //! plugin reads each picture's looks from the thumbnail the thumbnails
 //! plugin makes of it, and the cleaners group them into a plan to review.
+//! Unix's alone, as its tests were written: not yet tried under Wine.
+#![cfg(unix)]
 
 mod common;
 
@@ -139,7 +141,6 @@ fn app_in(dir: &std::path::Path) -> Arc<App> {
 /// which is kept (the most pixels), each starting left out in the review;
 /// another scene, a picture of one color and a text file are not, and
 /// the note says the one of one color was left out.
-#[cfg(unix)]
 #[test]
 fn copies_of_a_picture_are_found_through_their_thumbnails() {
     let tmp = common::home_tempdir();
@@ -198,7 +199,6 @@ fn declares(schema: &serde_json::Value, name: &str) -> bool {
 /// them too, and given back (`apply_plan`, `plan_diff`) keeps them; the
 /// schema agents read declares them. `--apply` still waits for the
 /// review, which no window here can show: nothing is applied.
-#[cfg(unix)]
 #[test]
 fn a_script_is_shown_how_sure_each_step_of_similar_pictures_is() {
     use serde_json::{Value, json};
