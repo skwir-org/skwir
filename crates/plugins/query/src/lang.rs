@@ -314,6 +314,12 @@ pub enum Term {
         east: f64,
         text: String,
     },
+    /// About this, by meaning (ADR-094, 5): the files an index of meaning
+    /// ranks nearest to it (`hints::MEANING`), as written. Not a test of a
+    /// file but where the search starts: once in a query, and only among
+    /// the terms it ANDs ([`Query::about`]), every other term then
+    /// filtering what was ranked. Holds of every file it is asked of.
+    About(String),
 }
 
 /// What is wrong in a search's text: its words, said in the reader's
@@ -349,10 +355,10 @@ impl std::error::Error for ParseError {}
 
 /// The keys a word can start with. Only these open a quote after their
 /// colon; any other word with a colon (`http://x`, `a:'b`) is a name.
-const KEYS: [&str; 21] = [
+const KEYS: [&str; 22] = [
     "name", "ext", "type", "mime", "kind", "tag", "comment", "rating", "content", "size",
     "modified", "created", "accessed", "taken", "in", "depth", "hidden", "excluded", "case",
-    "near", "inside",
+    "near", "inside", "about",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -625,6 +631,9 @@ pub fn parse_in(text: &str, now: SystemTime, cal: &Calendar) -> Result<Query, Pa
     if p.pos < rest.len() {
         return Err(unexpected_paren());
     }
+    if let Some(e) = &expr {
+        about_once(e)?;
+    }
     let root_given = root.is_some();
     let root =
         root.unwrap_or_else(|| skwir_core::os_path::home().unwrap_or_else(|| PathBuf::from("/")));
@@ -639,6 +648,39 @@ pub fn parse_in(text: &str, now: SystemTime, cal: &Calendar) -> Result<Query, Pa
         root_given,
         within,
     })
+}
+
+/// Refuse `about:` anywhere but once among the terms `e` ANDs: it says
+/// where the search starts (what an index of meaning ranks), which no OR
+/// nor NOT can widen, and a search starts from one ranking.
+fn about_once(e: &Expr) -> Result<(), ParseError> {
+    let is_about = |t: &Term| matches!(t, Term::About(_));
+    let top: &[Expr] = match e {
+        Expr::And(items) => items,
+        e => std::slice::from_ref(e),
+    };
+    let mut at_top = 0;
+    for item in top {
+        match item {
+            Expr::Term(Term::About(_)) => at_top += 1,
+            item if item.any_term(&is_about) => {
+                return Err(ParseError::new(words!(
+                    query_about_inside = "{ $key } cannot be negated nor joined with OR",
+                    key = "about:",
+                    note = "An error in a search's text: about: (a search by meaning) was put after NOT or beside OR. key: a key of the search language, as written; NOT and OR are the search language's words."
+                )));
+            }
+            _ => {}
+        }
+    }
+    if at_top > 1 {
+        return Err(ParseError::new(words!(
+            query_about_once = "{ $key } can be given only once",
+            key = "about:",
+            note = "An error in a search's text: a search by meaning has one about: term. key: a key of the search language, as written."
+        )));
+    }
+    Ok(())
 }
 
 /// The place an `in:` names when it is not a folder: a scheme of two
@@ -888,6 +930,7 @@ impl Parser<'_> {
             "comment" => Ok(Term::Comment(v.to_lowercase())),
             "rating" => parse_rating(&format!(":{v}")),
             "content" => Ok(Term::Content(parse_content(v, w.quoted, cs)?)),
+            "about" => Ok(Term::About(v.to_owned())),
             "near" => parse_near(v),
             "inside" => parse_inside(v),
             "size" => parse_size(&format!(":{v}")),
@@ -1506,6 +1549,7 @@ impl fmt::Display for Term {
                 write!(f, "content:{}", quoted(p.text.as_bytes()))
             }
             Term::Content(p) => write!(f, "content:{}", quote(&p.text)),
+            Term::About(text) => write!(f, "about:{}", quote(text)),
         }
     }
 }
@@ -1725,15 +1769,36 @@ impl Query {
     }
 
     /// Terms that read the file itself: what it contains, where and when
-    /// it says it was taken. What a listing knows of a file cannot decide
-    /// them.
+    /// it says it was taken, what it is about (what an index read of it).
+    /// What a listing knows of a file cannot decide them.
     pub fn reads_files(&self) -> bool {
         self.any(&|t| {
             matches!(
                 t,
-                Term::Content(_) | Term::Near { .. } | Term::Inside { .. } | Term::Taken { .. }
+                Term::Content(_)
+                    | Term::Near { .. }
+                    | Term::Inside { .. }
+                    | Term::Taken { .. }
+                    | Term::About(_)
             )
         })
+    }
+
+    /// What the search is about (`about:`, ADR-094, 5), as written: once
+    /// at most, among the terms it ANDs, as the parser holds it. A search
+    /// by meaning then starts from what an index of meaning ranks, never
+    /// walking.
+    pub fn about(&self) -> Option<&str> {
+        fn about(e: &Expr) -> Option<&str> {
+            match e {
+                Expr::Term(Term::About(text)) => Some(text.as_str()),
+                _ => None,
+            }
+        }
+        match self.expr.as_ref()? {
+            Expr::And(items) => items.iter().find_map(about),
+            e => about(e),
+        }
     }
 
     /// The substrings every match's name contains, when the expression is
@@ -2224,6 +2289,9 @@ impl Term {
                 }
                 yes_no(c.position().is_some_and(|at| self.holds(at)))
             }
+            // Where the search starts, not a test: what reaches a test was
+            // ranked (`Query::about`).
+            Term::About(_) => Verdict::Yes,
             // The clock as it reads: digits order as the clocks do, and a
             // day's bounds are its midnights on the clock.
             Term::Taken { after, before, .. } => {
@@ -2931,6 +2999,45 @@ mod tests {
         // Alone, it is a key waiting for its tag.
         assert!(parse_at("#", now()).is_err());
         assert!(parse_at("dunes #", now()).is_err());
+    }
+
+    /// `about:` takes a word or a quoted text, read back as written; it
+    /// is where a search by meaning starts, so once, and only among the
+    /// terms the search ANDs; it holds of every file, reads what an index
+    /// read of the files, and is no filter.
+    #[test]
+    fn about_is_said_once_among_what_the_search_ands() {
+        let p = q("about:bills ext:pdf");
+        assert_eq!(p.about(), Some("bills"));
+        assert!(p.reads_files() && !p.needs_content());
+        let text = "l'été \"bills\" \\ ü";
+        let written = Query {
+            expr: Some(Expr::Term(Term::About(text.to_owned()))),
+            ..q("")
+        }
+        .to_string();
+        assert_eq!(q(&written).about(), Some(text), "{written}");
+        assert_eq!(q(&format!("{written} type:file")).about(), Some(text));
+        assert_eq!(q("bills").about(), None);
+        for (bad, says) in [
+            ("about:bills about:taxes", "can be given only once"),
+            (
+                "about:bills OR ext:pdf",
+                "cannot be negated nor joined with OR",
+            ),
+            (
+                "(about:bills OR x) y",
+                "cannot be negated nor joined with OR",
+            ),
+            ("-about:bills", "cannot be negated nor joined with OR"),
+            ("about:", "expects a value"),
+        ] {
+            let e = parse_at(bad, now()).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        let path = Path::new("/x/it's é.txt");
+        let c = Candidate::new(path.file_name().unwrap(), EntryKind::File, path, None);
+        assert_eq!(q("about:bills").expr.unwrap().eval(&c, false), Verdict::Yes);
     }
 
     #[test]

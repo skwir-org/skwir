@@ -448,6 +448,19 @@ sends by itself:
   index hints, the walk answers. One exception: whether a folder holds
   anything a lens keeps is answered by an index that covers it
   (`HintProvider::covers`, ADR-126), as the sidebar's counts are.
+- **A search by meaning never walks** (`about:`, ADR-094, 5). It asks
+  `Hints::scored(MEANING, …)` for at most `MEANING_LIMIT` (200) files
+  below its root and admits each as the walk would (`Reach`: hidden
+  files, depth, exclusions counted); every other term filters them after
+  the ranking, so `about:bills type:pdf` shows the PDFs among the best
+  200, not the best 200 PDFs. Each row carries `keys::SCORE`, never
+  stored, sent again with every Added, Renamed and Updated (a row's
+  metadata is replaced whole). A plan's changes read a result again (it
+  keeps its score), follow a rename and take out what went; no file is
+  ever added: F5 asks the index again. Where no index answers for the
+  root, the search fails with an error that names no plugin. Its answer
+  rests on `Hints::coverage`: the strongest coverage that answers, as of
+  a time included, with that index's unread.
 - **A names index answers where it proves it (ADR-050, ADR-150).** A
   search asks the names indexes (`skwir_core::names`: plocate's, skwird's)
   whether they cover its root, the strongest proof first, with what of

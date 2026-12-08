@@ -233,6 +233,21 @@ impl LocationProvider for QueryProvider {
         true
     }
 
+    /// A search by meaning (`about:`) is shown nearest first, as its
+    /// index ranked it (`keys::SCORE`), whatever the pane was sorted by:
+    /// any other order of its few files says nothing a ranking does not.
+    fn order(&self, location: &Location) -> Option<skwir_core::orders::Order> {
+        lang::parse(&location.rest)
+            .ok()?
+            .about()
+            .map(|_| skwir_core::orders::Order {
+                key: skwir_core::location::SortKey::Score,
+                ascending: false,
+                group: skwir_core::grouping::GroupBy::None,
+                group_ascending: true,
+            })
+    }
+
     /// The tags its `tag:` terms ask of every match.
     fn tags_shown(&self, location: &Location) -> Vec<String> {
         lang::parse(&location.rest)
@@ -544,6 +559,15 @@ struct Results {
     /// read and keep that id. Read again as asked once told
     /// (`Results::followed`).
     moving: HashMap<EntryId, u64>,
+    /// A search by meaning's ranking (ADR-094, 5): each file ranked, by
+    /// the path the walk would find it at, with its score, as the run that
+    /// asked the index admitted it (`Shared::ranked`).
+    ranking: HashMap<PathBuf, f64>,
+    /// The score of each result ranked, by its id (`keys::SCORE`): told
+    /// with every row of it sent (added, renamed, read again), since a row
+    /// told anew replaces what the listing held of it. Follows a result
+    /// renamed; goes with it.
+    scores: HashMap<EntryId, f64>,
 }
 
 /// A row asked to be read (`Results::asked`).
@@ -633,7 +657,11 @@ impl Results {
     /// (`Listing::upsert`).
     fn insert(&mut self, id: EntryId, path: PathBuf, filled: bool) {
         let kept = self.filled.contains(&id);
+        let score = self.scores.get(&id).copied();
         let kept = self.remove(id).is_some() && kept;
+        if let Some(score) = score {
+            self.scores.insert(id, score);
+        }
         let path: Arc<Path> = Arc::from(path);
         match self.by_path.get_mut(&*path) {
             Some(ids) => ids.push(id),
@@ -658,7 +686,38 @@ impl Results {
         }
         self.filled.remove(&id);
         self.moving.remove(&id);
+        self.scores.remove(&id);
         Some(path)
+    }
+
+    /// `entry`, told at `path`, with its score where its search ranks
+    /// (`keys::SCORE`): its own, kept by its id, else the ranking's at
+    /// `path`, kept by its id from then on. None in any other search.
+    fn score(&mut self, entry: &mut Entry, path: &Path) {
+        let score = if let Some(score) = self.scores.get(&entry.id) {
+            *score
+        } else {
+            let Some(&score) = self.ranking.get(path) else {
+                return;
+            };
+            self.scores.insert(entry.id, score);
+            score
+        };
+        entry.metadata.set(
+            skwir_core::entry::keys::SCORE,
+            skwir_core::entry::Value::Float(score),
+            skwir_core::entry::Provenance::Plugin {
+                name: Arc::from(crate::ID),
+            },
+        );
+    }
+
+    /// `old`'s score is `new`'s: one result told under another id (a file
+    /// renamed). Before `old` is taken out.
+    fn rescore(&mut self, old: EntryId, new: EntryId) {
+        if let Some(score) = self.scores.get(&old).copied() {
+            self.scores.insert(new, score);
+        }
     }
 
     /// Whether a result other than `id` is at `path`.
@@ -674,6 +733,9 @@ impl Results {
     fn clear(&mut self) -> Vec<EntryId> {
         self.by_path.clear();
         self.filled.clear();
+        // Asked again by the run after.
+        self.ranking.clear();
+        self.scores.clear();
         // The rechecks to tell them were the old walk's, ended with it.
         self.moving.clear();
         for asked in self.asked.values_mut() {
@@ -1527,6 +1589,14 @@ fn consider(
 /// takes (`ignore`'s own bound).
 const HINTED_THREADS: usize = 12;
 
+/// The most files a search by meaning (`about:`, ADR-094, 5) asks its
+/// index for: the nearest, best first. Every other term filters these
+/// after the ranking, so `about:bills type:pdf` shows the PDFs among the
+/// 200 files nearest to "bills", never the 200 nearest PDFs: a term that
+/// leaves few is better said in the words searched, or a narrower folder
+/// searched. Enough to look over; a ranking is worth little past it.
+pub const MEANING_LIMIT: usize = 200;
+
 /// Consider each of `items` (what an index named, admitted as the walk
 /// would find it) on at most `threads` threads, each with its stats; one
 /// thread, this one.
@@ -1879,10 +1949,11 @@ impl Shared {
                 let floor = self.tickets.floor();
                 let entries: Vec<Entry> = batch
                     .into_iter()
-                    .filter_map(|(entry, path)| {
+                    .filter_map(|(mut entry, path)| {
                         if !results.stands(&path, ticket) {
                             return None;
                         }
+                        results.score(&mut entry, &path);
                         results.insert(entry.id, path, entry.metadata.is_filled());
                         // Told bare after a pane asked it read (a walk
                         // again): read again.
@@ -2022,6 +2093,11 @@ impl Shared {
         };
         let deferred = Deferred::new(self, q, &batcher);
         let below = self.below(q);
+        // By meaning: what an index ranks, never a walk.
+        if let Some(about) = q.about() {
+            self.ranked(q, about, &below, &batcher, &deferred);
+            return;
+        }
         if self.first.is_some()
             && let Some(name) = q.root.file_name()
         {
@@ -2468,25 +2544,107 @@ impl Shared {
             }
             admitted.extend(reach.admit(&real, &mut hinted));
         }
-        // Each may be read whole (a file the index could not read, up to
-        // 128 MiB): on threads as the walk reads a tree here, bounded as
-        // its walker is; a remote's on this job's thread, in its lane
-        // (R2T-3), and a search for its first match alone, as the walk
-        // reads it (R3I-8).
-        let threads = if self.lane().is_shared() && self.first.is_none() {
-            std::thread::available_parallelism()
-                .map_or(1, std::num::NonZero::get)
-                .min(HINTED_THREADS)
-        } else {
-            1
-        };
-        consider_all(q, admitted, threads, batcher, deferred);
+        consider_all(q, admitted, self.hinted_threads(), batcher, deferred);
         tracing::debug!(
             hinted = hinted.len(),
             took_us = started.elapsed().as_micros() as u64,
             "search hints considered"
         );
         (hinted, true)
+    }
+
+    /// How many threads consider what an index named. Each may be read
+    /// whole (a file the index could not read, up to 128 MiB): on threads
+    /// as the walk reads a tree here, bounded as its walker is; a remote's
+    /// on this job's thread, in its lane (R2T-3), and a search for its
+    /// first match alone, as the walk reads it (R3I-8).
+    fn hinted_threads(&self) -> usize {
+        if self.lane().is_shared() && self.first.is_none() {
+            std::thread::available_parallelism()
+                .map_or(1, std::num::NonZero::get)
+                .min(HINTED_THREADS)
+        } else {
+            1
+        }
+    }
+
+    /// Search by meaning (`about:`, ADR-094, 5): the files an index of
+    /// meaning ranks nearest to `about` below the root, at most
+    /// [`MEANING_LIMIT`], each considered as the walk would have found it
+    /// (`Reach`: hidden files, depth, what walks leave out, counted), every
+    /// other term testing it, each sent with its score (`keys::SCORE`).
+    /// Never walks: what no index ranked is not found, whatever it holds.
+    /// Its answer rests on that index as far as it answers (as of when it
+    /// read, with what it could not read); none covering the root, the
+    /// search fails, saying so.
+    fn ranked(
+        &self,
+        q: &Query,
+        about: &str,
+        below: &Below,
+        batcher: &Batcher<'_>,
+        deferred: &Deferred<'_>,
+    ) {
+        use skwir_core::hints::MEANING;
+        let cancel = batcher.cancel;
+        // Indexes know real paths; the walk goes through the root as typed.
+        let real_root = skwir_core::os_path::canonical(&q.root).ok();
+        let Some((real_root, ranking)) = real_root.and_then(|root| {
+            let ranking = self
+                .ctx
+                .hints
+                .scored(MEANING, about, &root, MEANING_LIMIT, cancel)?;
+            Some((root, ranking))
+        }) else {
+            let _walk = self.walk.lock();
+            if !cancel.is_cancelled() {
+                self.tx
+                    .send(ListingEvent::Error(skwir_core::ListingError::new(words!(
+                        query_no_meaning_index = "no index of meaning covers { $path }",
+                        path = q.root.as_path(),
+                        note = "A search by meaning (about:) in a folder no index of what files are about covers. path: the folder searched."
+                    ))));
+            }
+            return;
+        };
+        let mut reach = Reach::new(q, &real_root, below);
+        let mut considered = HashSet::new();
+        let mut admitted = Vec::new();
+        let mut scores = HashMap::with_capacity(ranking.len());
+        for (real, score) in ranking {
+            if cancel.is_cancelled() {
+                return;
+            }
+            if let Some(found) = reach.admit(&real, &mut considered) {
+                scores.insert(found.0.clone(), f64::from(score));
+                admitted.push(found);
+            }
+        }
+        // Before any is sent: each takes its score as it is (`publish`).
+        self.results.lock().ranking = scores;
+        consider_all(q, admitted, self.hinted_threads(), batcher, deferred);
+        deferred.finish();
+        batcher.flush();
+        self.left_out(cancel, reach.left_out());
+        let (proof, unread) = self.ctx.hints.coverage(MEANING, &real_root).map_or(
+            // Ranked, but not said as of when: as of a time not known.
+            (Proof::AsOf { at: None }, 0),
+            |(coverage, unread)| (coverage.names, unread),
+        );
+        self.rests_on(
+            cancel,
+            Some(RestsOn {
+                by: words!(
+                    query_meaning_index = "the index of meaning",
+                    note = "What answered a search by meaning (about:), said in its footer and its tooltip: the index Skwir keeps of what files are about."
+                ),
+                proof,
+                unread: unread + batcher.unread.count(),
+            }),
+        );
+        self.walked_without(cancel, None);
+        deferred.finish();
+        batcher.finish();
     }
 
     /// Check again, as the walk would, the files `changes` touched under
@@ -2558,7 +2716,12 @@ impl Shared {
         }
         let mut seen: HashSet<PathBuf> = again.iter().map(|(p, ..)| p.clone()).collect();
         let mut arrived_folders = Vec::new();
-        for change in changes {
+        // A search by meaning shows what its index ranked when asked: a
+        // result changed is read again and keeps its score, one renamed
+        // is followed, one gone taken out, but a file that came is never
+        // added, matched or not (F5 asks the index again).
+        let ranked = q.about().is_some();
+        for change in changes.iter().filter(|_| !ranked) {
             let arrived = match change {
                 Change::Metadata { path, .. }
                 | Change::Create { path, .. }
@@ -2637,13 +2800,18 @@ impl Shared {
                     continue;
                 }
                 match (matched, was) {
-                    (Some(entry), Some((id, _))) if entry.id != id => {
+                    (Some(mut entry), Some((id, _))) if entry.id != id => {
+                        results.rescore(id, entry.id);
+                        results.score(&mut entry, &path);
                         results.remove(id);
                         results.insert(entry.id, path, entry.metadata.is_filled());
                         asked_again.extend(results.told(entry.id, floor));
                         renamed.push((id, entry));
                     }
-                    (Some(entry), _) => {
+                    // Not a result it held: never added by meaning.
+                    (Some(_), None) if ranked => {}
+                    (Some(mut entry), _) => {
+                        results.score(&mut entry, &path);
                         results.insert(entry.id, path, entry.metadata.is_filled());
                         asked_again.extend(results.told(entry.id, floor));
                         added.push(entry);
@@ -2671,7 +2839,9 @@ impl Shared {
             }
         }
         self.read_again(asked_again);
-        self.discover(&q, arrived_folders, &seen, cancel, &mut reached);
+        if !ranked {
+            self.discover(&q, arrived_folders, &seen, cancel, &mut reached);
+        }
     }
 
     /// A directory arriving can contain results the search never knew.
@@ -2881,9 +3051,12 @@ impl Shared {
             stood
         };
         let mut updated = Vec::with_capacity(read.found.len());
-        for (entry, ticket) in read.found {
+        for (mut entry, ticket) in read.found {
             if stands(&mut results, entry.id, ticket) {
                 results.filled.insert(entry.id);
+                if let Some(path) = asked.get(&entry.id) {
+                    results.score(&mut entry, path);
+                }
                 updated.push(entry);
             }
         }
@@ -2979,6 +3152,16 @@ mod tests {
         expr: &str,
         metadata: Arc<skwir_core::metadata::MetadataProviders>,
     ) -> (Arc<QueryLocation>, Location) {
+        open_hinted(root, expr, metadata, Arc::default())
+    }
+
+    /// [`open_with`], the indexes asked first being `hints`.
+    fn open_hinted(
+        root: &Path,
+        expr: &str,
+        metadata: Arc<skwir_core::metadata::MetadataProviders>,
+        hints: Arc<skwir_core::hints::Hints>,
+    ) -> (Arc<QueryLocation>, Location) {
         let location = crate::location_for(expr, Some(root));
         let ctx = OpenContext {
             scheduler: skwir_core::scheduler::Scheduler::new(2),
@@ -2987,7 +3170,7 @@ mod tests {
             waker: None,
             metadata,
             fields: Arc::default(),
-            hints: Arc::default(),
+            hints,
             names: Arc::default(),
             companions: Arc::default(),
             hidden_shown: false,
@@ -3993,5 +4176,331 @@ mod tests {
         assert_eq!(open.path_of(renamed), Some(b));
         assert_eq!(open.path_of(id), None);
         assert!(open.shared.results.lock().moving.is_empty(), "let go of");
+    }
+
+    /// An index of meaning standing in (ADR-094, 5): ranks fixed files
+    /// (real paths) whatever the words, as of a time, with files it could
+    /// not read; held where `gate` is given until the test lets it go.
+    struct Meaning {
+        ranked: Vec<(PathBuf, f32)>,
+        gate: Option<(
+            crossbeam_channel::Sender<()>,
+            crossbeam_channel::Receiver<()>,
+        )>,
+    }
+
+    impl skwir_core::hints::HintProvider for Meaning {
+        fn id(&self) -> &'static str {
+            "meaning"
+        }
+        fn candidates(&self, _: &str, _: &str, _: &Path, _: &CancelToken) -> Option<Vec<PathBuf>> {
+            None
+        }
+        fn coverage(&self, key: &str, _: &Path) -> Option<Coverage> {
+            (key == skwir_core::hints::MEANING).then(|| Coverage::as_of(Some(meaning_as_of())))
+        }
+        fn unread(&self, key: &str, _: &Path) -> u64 {
+            if key == skwir_core::hints::MEANING {
+                1204
+            } else {
+                0
+            }
+        }
+        fn scored(
+            &self,
+            key: &str,
+            _: &str,
+            _: &Path,
+            limit: usize,
+            _: &CancelToken,
+        ) -> Option<Vec<(PathBuf, f32)>> {
+            if key != skwir_core::hints::MEANING {
+                return None;
+            }
+            if let Some((asked, release)) = &self.gate {
+                asked.send(()).unwrap();
+                release.recv().unwrap();
+            }
+            Some(self.ranked.iter().take(limit).cloned().collect())
+        }
+    }
+
+    fn meaning_as_of() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_007)
+    }
+
+    /// Files whose names hold quotes, accents and spaces, below a root
+    /// that does too, with the score the stand-in ranks each by: a hidden
+    /// one, one deeper, and one every other term would keep that it ranks
+    /// not.
+    const MEANING_TREE: [(&str, Option<f32>); 6] = [
+        ("l'été \"bills\".pdf", Some(0.9)),
+        ("it's a bill.txt", Some(0.8)),
+        ("sub dir ü/deep ü.pdf", Some(0.7)),
+        ("near é.pdf", Some(0.5)),
+        (".hidden bill.pdf", Some(0.95)),
+        ("unranked bills.pdf", None),
+    ];
+
+    /// [`MEANING_TREE`] made below a folder of its own: the folder, the
+    /// root, and what the stand-in ranks.
+    fn meaning_tree() -> (tempfile::TempDir, PathBuf, Vec<(PathBuf, f32)>) {
+        let tmp = home_tempdir();
+        let root = tmp.path().join("it's \"bills\" é");
+        std::fs::create_dir_all(root.join("sub dir ü")).unwrap();
+        for (name, _) in MEANING_TREE {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let ranked = MEANING_TREE
+            .iter()
+            .filter_map(|(name, score)| Some((real.join(name), (*score)?)))
+            .collect();
+        (tmp, root, ranked)
+    }
+
+    fn open_meaning(root: &Path, expr: &str, meaning: Meaning) -> (Arc<QueryLocation>, Location) {
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register("test", Arc::new(meaning));
+        open_hinted(root, expr, Arc::default(), hints)
+    }
+
+    fn score(e: &Entry) -> Option<f64> {
+        match e.metadata.value(skwir_core::entry::keys::SCORE) {
+            Some(skwir_core::entry::Value::Float(score)) => Some(*score),
+            _ => None,
+        }
+    }
+
+    /// What a search by meaning found, until complete: each file by its
+    /// path below `root` with its score, and what its answer rests on.
+    fn scored(open: &QueryLocation, root: &Path) -> (BTreeMap<String, f64>, Option<RestsOn>) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let (mut found, mut rests_on) = (BTreeMap::new(), None);
+        loop {
+            match open
+                .rx
+                .recv_deadline(deadline)
+                .expect("the search completes")
+            {
+                ListingEvent::Added(batch) => {
+                    for e in batch {
+                        let path = open.path_of(e.id).unwrap();
+                        let name = path.strip_prefix(root).unwrap().to_string_lossy();
+                        found.insert(name.into_owned(), score(&e).expect("a score"));
+                    }
+                }
+                ListingEvent::RestsOn(on) => rests_on = on,
+                ListingEvent::Complete => return (found, rests_on),
+                ListingEvent::Error(e) => panic!("{e}"),
+                _ => {}
+            }
+        }
+    }
+
+    /// Each file as the stand-in scores it.
+    fn scores_of(names: &[&str]) -> BTreeMap<String, f64> {
+        names
+            .iter()
+            .map(|name| {
+                let (_, score) = MEANING_TREE.iter().find(|(n, _)| n == name).unwrap();
+                ((*name).to_owned(), f64::from(score.unwrap()))
+            })
+            .collect()
+    }
+
+    /// A search by meaning shows what its index ranks, each with its
+    /// score, never what it does not rank, whatever it holds; every other
+    /// term filters the ranking, hidden files left out unless asked for;
+    /// its answer rests on the index as of when it read.
+    #[test]
+    fn a_search_by_meaning_shows_what_its_index_ranks_filtered_by_the_rest() {
+        let (_tmp, root, ranked) = meaning_tree();
+        let meaning = || Meaning {
+            ranked: ranked.clone(),
+            gate: None,
+        };
+        let (open, _) = open_meaning(&root, "about:bills", meaning());
+        let (found, rests_on) = scored(&open, &root);
+        assert_eq!(
+            found,
+            scores_of(&[
+                "l'été \"bills\".pdf",
+                "it's a bill.txt",
+                "sub dir ü/deep ü.pdf",
+                "near é.pdf",
+            ]),
+            "the ranked, no hidden file, none unranked"
+        );
+        let rests_on = rests_on.expect("rests on the index");
+        assert_eq!(
+            rests_on.proof,
+            Proof::AsOf {
+                at: Some(meaning_as_of())
+            }
+        );
+        assert_eq!(rests_on.unread, 1204);
+        assert_eq!(rests_on.by.english(), "the index of meaning");
+
+        let (open, _) = open_meaning(&root, "about:bills ext:pdf", meaning());
+        assert_eq!(
+            scored(&open, &root).0,
+            scores_of(&["l'été \"bills\".pdf", "sub dir ü/deep ü.pdf", "near é.pdf"]),
+            "the PDFs among the ranked, never the one unranked"
+        );
+        let (open, _) = open_meaning(&root, "about:bills ext:pdf hidden:true", meaning());
+        assert_eq!(
+            scored(&open, &root).0,
+            scores_of(&[
+                "l'été \"bills\".pdf",
+                "sub dir ü/deep ü.pdf",
+                "near é.pdf",
+                ".hidden bill.pdf",
+            ]),
+            "hidden files asked for"
+        );
+        let (open, _) = open_meaning(&root, "about:bills depth:1", meaning());
+        assert!(
+            !scored(&open, &root).0.contains_key("sub dir ü/deep ü.pdf"),
+            "as deep as the walk would go"
+        );
+    }
+
+    /// With no index of meaning covering the root, the search fails,
+    /// saying so, and finds nothing.
+    #[test]
+    fn a_search_by_meaning_no_index_covers_says_so() {
+        let (_tmp, root, _) = meaning_tree();
+        let (open, _) = open_with(&root, "about:bills", Arc::default());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match open.rx.recv_deadline(deadline).expect("the search ends") {
+                ListingEvent::Error(e) => {
+                    let said = e.message.english();
+                    assert!(said.starts_with("no index of meaning covers"), "{said}");
+                    assert!(said.contains("it's \"bills\" é"), "{said}");
+                    break;
+                }
+                ListingEvent::Added(_) | ListingEvent::Complete => panic!("found something"),
+                _ => {}
+            }
+        }
+    }
+
+    /// A search by meaning ended while its index ranks sends nothing.
+    #[test]
+    fn a_search_by_meaning_cancelled_sends_nothing() {
+        let (_tmp, root, ranked) = meaning_tree();
+        let (asked, asked_rx) = crossbeam_channel::bounded(1);
+        let (release, release_rx) = crossbeam_channel::bounded(1);
+        let (open, _) = open_meaning(
+            &root,
+            "about:bills",
+            Meaning {
+                ranked,
+                gate: Some((asked, release_rx)),
+            },
+        );
+        asked_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        open.close();
+        release.send(()).unwrap();
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        let sent: Vec<ListingEvent> = open.rx.try_iter().collect();
+        assert!(
+            !sent.iter().any(|event| matches!(
+                event,
+                ListingEvent::Added(_) | ListingEvent::Complete | ListingEvent::RestsOn(_)
+            )),
+            "{sent:?}"
+        );
+    }
+
+    /// What a plan does to a search by meaning's results: one changed is
+    /// read again and keeps its score, one renamed is followed with it,
+    /// one gone is taken out; a file that came, even one that would
+    /// match, is never added (F5 asks the index again). A row read keeps
+    /// its score too.
+    #[test]
+    fn a_search_by_meaning_follows_its_results_and_adds_none() {
+        let (_tmp, root, ranked) = meaning_tree();
+        let (open, location) = open_meaning(&root, "about:bills", Meaning { ranked, gate: None });
+        assert_eq!(scored(&open, &root).0.len(), 4);
+        let searches = followed(&open, location);
+        let idle = || assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+
+        let (from, to) = (root.join("it's a bill.txt"), root.join("it's a bill ü.txt"));
+        let id = result_at(&open, &from);
+        std::fs::rename(&from, &to).unwrap();
+        searches.changed(&[Change::Rename {
+            from,
+            to: to.clone(),
+        }]);
+        idle();
+        let renamed: Vec<(EntryId, Entry)> = open
+            .rx
+            .try_iter()
+            .flat_map(|event| match event {
+                ListingEvent::Renamed(pairs) => pairs,
+                _ => Vec::new(),
+            })
+            .collect();
+        assert_eq!(renamed.len(), 1);
+        assert_eq!(renamed[0].0, id);
+        assert_eq!(score(&renamed[0].1), Some(f64::from(0.8_f32)));
+        assert_eq!(open.path_of(renamed[0].1.id), Some(to));
+
+        let near = root.join("near é.pdf");
+        let came = root.join("new bills é.pdf");
+        std::fs::write(&came, "x").unwrap();
+        searches.changed(&[
+            Change::Metadata {
+                path: near.clone(),
+                field: "tags".into(),
+                words: None,
+            },
+            Change::Create {
+                path: came,
+                directory: false,
+                words: None,
+            },
+        ]);
+        idle();
+        let added: Vec<Entry> = open
+            .rx
+            .try_iter()
+            .flat_map(|event| match event {
+                ListingEvent::Added(entries) => entries,
+                _ => Vec::new(),
+            })
+            .collect();
+        assert_eq!(added.len(), 1, "read again, nothing new: {added:?}");
+        assert_eq!(open.path_of(added[0].id), Some(near.clone()));
+        assert_eq!(score(&added[0]), Some(f64::from(0.5_f32)));
+
+        let near_id = result_at(&open, &near);
+        open.hydrate(&[near_id], Priority::Visible);
+        idle();
+        let updated: Vec<Entry> = open
+            .rx
+            .try_iter()
+            .flat_map(|event| match event {
+                ListingEvent::Updated(entries) => entries,
+                _ => Vec::new(),
+            })
+            .collect();
+        assert_eq!(updated.len(), 1);
+        assert_eq!(score(&updated[0]), Some(f64::from(0.5_f32)));
+
+        let gone = root.join("l'été \"bills\".pdf");
+        let gone_id = result_at(&open, &gone);
+        std::fs::remove_file(&gone).unwrap();
+        searches.changed(&[Change::Trash { path: gone }]);
+        idle();
+        assert!(
+            open.rx
+                .try_iter()
+                .any(|event| matches!(event, ListingEvent::Removed(ids) if ids == [gone_id]))
+        );
+        assert_eq!(open.path_of(gone_id), None);
     }
 }

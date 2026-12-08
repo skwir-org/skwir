@@ -510,6 +510,13 @@ pub mod keys {
     /// one color. Read on demand by the index plugin, never at hydration.
     /// Similar pictures are found by it (ADR-095, 7).
     pub const PHASH: &str = "index.phash";
+    /// How near a search by meaning ranked the file (ADR-094, 5:
+    /// `hints::HintProvider::scored`), `Value::Float`, higher nearer and
+    /// compared only with the others of that search. Set by the search on
+    /// every entry it sends (`SortKey::Score` orders by it), never read
+    /// from the file nor written to a store: it says nothing of the file
+    /// outside that search.
+    pub const SCORE: &str = "score";
     /// What the entry is to its repository (ADR-134: `vcs::State::word`),
     /// `Value::Text`, or `Value::Bool(false)` where a whole answer says it
     /// is as the last commit has it; a folder's, the strongest below it.

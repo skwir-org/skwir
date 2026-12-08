@@ -2331,11 +2331,16 @@ impl App {
         let follows_hidden = self
             .provider(&location.scheme)
             .is_some_and(|provider| provider.follows_hidden(&location));
+        // The order it asks where nothing remembers one (a search by
+        // meaning's), asked of its provider with no lock held.
+        let located = self
+            .provider(&location.scheme)
+            .and_then(|provider| provider.order(&location));
         let (kept, hidden_shown, reads, folders_only) = {
             let mut ws = self.workspace.write();
-            // Sorted as the place remembers, else as the pane does
-            // (ADR-132), from the first listing on.
-            let order = ws.order_of(pane, &location);
+            // Sorted as the place remembers, else as it asks, else as the
+            // pane does (ADR-132), from the first listing on.
+            let order = ws.order_of(pane, &location).or(located);
             let p = ws.pane_mut(pane).ok_or_else(no_pane)?;
             if !how.stands(p) {
                 return Ok(());
@@ -2375,7 +2380,11 @@ impl App {
         } else {
             p.replace_open(open, listing, lensed);
         }
-        p.show_order(order, view);
+        match (order, located) {
+            // Never remembered: a sort chosen there goes with it.
+            (None, Some(located)) => p.show_located(located),
+            _ => p.show_order(order, view),
+        }
         p.set_listed_hidden(follows_hidden.then_some(hidden_shown));
         then(p, &location);
         drop(ws);

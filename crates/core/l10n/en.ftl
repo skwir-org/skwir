@@ -2835,6 +2835,12 @@ sort_largest = Largest
 # A sort's direction inside a sentence: Sort by size, largest first.
 sort_largest_first = largest first
 
+# A sort's direction by relevance (a search by meaning's ranking), on a button: the farthest from the words searched first.
+sort_least_relevant = Least relevant
+
+# A sort's direction inside a sentence: Sort by relevance, least relevant first.
+sort_least_relevant_first = least relevant first
+
 # A sort's direction, on a button: longest first.
 sort_longest = Longest
 
@@ -2846,6 +2852,12 @@ sort_lowest = Lowest
 
 # A sort's direction inside a sentence: Sort by rating, lowest first.
 sort_lowest_first = lowest first
+
+# A sort's direction by relevance (a search by meaning's ranking), on a button: the nearest to the words searched first.
+sort_most_relevant = Most relevant
+
+# A sort's direction inside a sentence: Sort by relevance, most relevant first.
+sort_most_relevant_first = most relevant first
 
 # A sort's direction, on a button: newest first.
 sort_newest = Newest
@@ -2894,6 +2906,9 @@ sort_phrase_owner = owner
 
 # Inside a sentence: Sort by rating.
 sort_phrase_rating = rating
+
+# Inside a sentence: Sort by relevance (a search by meaning's ranking).
+sort_phrase_score = relevance
 
 # Inside a sentence: Sort by size.
 sort_phrase_size = size
@@ -2957,6 +2972,9 @@ sort_title_owner = Owner
 
 # A column's header and a sort's name: the stars a file was given.
 sort_title_rating = Rating
+
+# A sort's name: how near a search by meaning (about:) ranked each file to the words searched.
+sort_title_score = Relevance
 
 # A column's header and a sort's name.
 sort_title_size = Size

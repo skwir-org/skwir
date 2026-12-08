@@ -677,6 +677,15 @@ around the views is in [shell.md](shell.md).
   over the pane's own, never in its place (`PaneUi::own_under_lens`):
   the list or grid left for it is still the pane's own when a view is
   chosen from it, as it would be from that view.
+- **A location may ask an order where nothing remembers one**
+  (`LocationProvider::order`: a search by meaning's, by `SortKey::Score`,
+  best first). It is shown as a remembered order is, from the first
+  listing (`App::open_in`, `Pane::show_located`), the pane's own set
+  aside, but never remembered (`keeps_order` is false): a sort chosen
+  there is the pane's while it shows it and is written nowhere, and the
+  pane's own comes back once the pane goes elsewhere. `SortKey::Score`
+  is not among `ALL`: Sort by offers it only where the shown location
+  asks it (`Shell::sort_keys`), and Group by never does.
 - **A folder comes read for an order that reads it** (ADR-120,
   amended): a pane sorted or grouped by what a stat or the metadata
   providers say (`SortSpec::needs`: what a stat gives, or the providers'

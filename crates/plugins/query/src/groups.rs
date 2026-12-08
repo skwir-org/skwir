@@ -90,6 +90,7 @@ fn keyer(
         SortKey::Dimensions => (by_dimensions(), None),
         SortKey::Duration => (by_duration(), None),
         SortKey::Vcs => (by_vcs(), None),
+        SortKey::Score => (by_score(), None),
     }
 }
 
@@ -808,6 +809,37 @@ fn by_vcs() -> Keyer {
             .map_or_else(|| Arc::clone(&unknown), |(_, group)| Arc::clone(group)),
         Known::Committed => Arc::clone(&unchanged),
         Known::Not => Arc::clone(&unknown),
+    })
+}
+
+/// By whether a search by meaning ranked it (`keys::SCORE`): its scores
+/// say how near each file is to the words searched, as one index measures
+/// it, which no band of them says alike for every index; so one group of
+/// what was ranked, and Not ranked the lowest. No term keeps them: a score
+/// is no file's own.
+fn by_score() -> Keyer {
+    let ranked = Arc::new(Group::ranked(
+        1,
+        &words!(
+            query_group_ranked = "Ranked by meaning",
+            note = "A group's heading, grouped by relevance: the files a search by meaning (about:) ranked."
+        )
+        .say(),
+    ));
+    let not = Arc::new(Group::ranked(
+        0,
+        &words!(
+            query_group_not_ranked = "Not ranked",
+            note = "A group's heading, grouped by relevance: files no search by meaning ranked."
+        )
+        .say(),
+    ));
+    Arc::new(move |e: &Of<'_>| {
+        if e.metadata.value(keys::SCORE).is_some() {
+            Arc::clone(&ranked)
+        } else {
+            Arc::clone(&not)
+        }
     })
 }
 

@@ -1,5 +1,14 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
+# An error in a search's text: about: (a search by meaning) was put after NOT or beside OR. key: a key of the search language, as written; NOT and OR are the search language's words.
+query_about_inside = { $key } cannot be negated nor joined with OR
+
+# An error of a search by meaning (about:) whose in: names a place that is no folder (recent:, a tag). key: a key of the search language; place: what in: names. Both as written.
+query_about_not_within_place = { $key } searches folders, not { $place }
+
+# An error in a search's text: a search by meaning has one about: term. key: a key of the search language, as written.
+query_about_once = { $key } can be given only once
+
 # The button that filters the folder with a value typed in a chip.
 query_accept_filter = Filter
 
@@ -324,6 +333,9 @@ query_group_no_owner = No owner
 # A group's heading, grouped by tags: files with none.
 query_group_no_tags = No tags
 
+# A group's heading, grouped by relevance: files no search by meaning ranked.
+query_group_not_ranked = Not ranked
+
 # A group's heading, grouped by kind: files of no kind (images, documents…).
 query_group_other_kind = Other
 
@@ -341,6 +353,9 @@ query_group_over_1_hour = Over 1 hour
 
 # A group's heading, grouped by a picture's dimensions: MP, megapixels.
 query_group_over_24_mp = Over 24 MP
+
+# A group's heading, grouped by relevance: the files a search by meaning (about:) ranked.
+query_group_ranked = Ranked by meaning
 
 # A group's heading, grouped by Git state: files nothing was said of (in no repository, not read yet).
 query_group_state_unknown = Not known
@@ -492,6 +507,9 @@ query_location_description = { $shape }: the search for one facet's value (`tag`
 # An error in a search's text. term: the term typed, as written (size<0).
 query_matches_nothing = { $term } matches nothing
 
+# What answered a search by meaning (about:), said in its footer and its tooltip: the index Skwir keeps of what files are about.
+query_meaning_index = the index of meaning
+
 # An error in a search's text: a parenthesis opened and never closed.
 query_missing_paren = missing `)`
 
@@ -526,6 +544,9 @@ query_no_facet = no facet `{ $facet }`
 
 # An error of a value given a search's Kind chip: kind, as given, is no kind: of the search language.
 query_no_kind = no kind `{ $kind }`
+
+# A search by meaning (about:) in a folder no index of what files are about covers. path: the folder searched.
+query_no_meaning_index = no index of meaning covers { $path }
 
 query_no_pane = no such pane
 
@@ -1161,6 +1182,9 @@ query_value_true = True
 
 # What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits).
 query_waits_contents = what files contain
+
+# What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits): about:, a search by meaning.
+query_waits_meaning = what files are about
 
 # What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits).
 query_waits_places = where pictures were taken

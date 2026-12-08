@@ -1715,7 +1715,7 @@ mod tests {
     use skwir_core::app::AppConfig;
     use skwir_core::location::ListingEvent;
     use std::collections::BTreeSet;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
 
     /// Words carried as data (or text) in JSON, read back in English.
@@ -2222,6 +2222,110 @@ mod tests {
 
     /// A terminal or a command run from a search works in the folder that
     /// holds the selection: the search itself is no folder.
+    /// An index of meaning standing in: ranks these files (real paths)
+    /// whatever the words, as of no time it says.
+    struct Ranking(Vec<(PathBuf, f32)>);
+
+    impl skwir_core::hints::HintProvider for Ranking {
+        fn id(&self) -> &'static str {
+            "ranking"
+        }
+        fn candidates(&self, _: &str, _: &str, _: &Path, _: &CancelToken) -> Option<Vec<PathBuf>> {
+            None
+        }
+        fn scored(
+            &self,
+            key: &str,
+            _: &str,
+            _: &Path,
+            limit: usize,
+            _: &CancelToken,
+        ) -> Option<Vec<(PathBuf, f32)>> {
+            (key == skwir_core::hints::MEANING)
+                .then(|| self.0.iter().take(limit).cloned().collect())
+        }
+    }
+
+    /// A search by meaning run as the address field runs it: shown best
+    /// first, whatever the pane was sorted by, its other terms filtering
+    /// the ranking, never what was not ranked; the pane's own order back
+    /// once it shows a folder. Refused within a place that is no folder.
+    #[test]
+    fn a_search_by_meaning_is_shown_best_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("it's \"bills\" é");
+        std::fs::create_dir(&root).unwrap();
+        let files = [
+            ("l'été bills.pdf", Some(0.6)),
+            ("it's a bill.txt", Some(0.9)),
+            ("near é.pdf", Some(0.8)),
+            ("far ü.pdf", Some(0.1)),
+            ("unranked bills.pdf", None),
+        ];
+        for (name, _) in files {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let ranked = files
+            .iter()
+            .filter_map(|(name, score)| Some((real.join(name), (*score)?)))
+            .collect();
+        let app = App::new(AppConfig::ephemeral(tmp.path())).unwrap();
+        app.plugins.add(Arc::new(QueryPlugin::default()), &app);
+        app.hints.register("test", Arc::new(Ranking(ranked)));
+        let pane = app.workspace.read().active_id();
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        let own = app.workspace.read().pane(pane).unwrap().sort;
+        assert_eq!(own.key, skwir_core::location::SortKey::Name);
+        let shown = || -> Vec<String> {
+            let ws = app.workspace.read();
+            let p = ws.pane(pane).unwrap();
+            p.order()
+                .iter()
+                .filter_map(|id| p.entry(*id))
+                .map(|e| e.name_str().into_owned())
+                .collect()
+        };
+        let search = |expr: &str| {
+            app.dispatch(&Invocation::with_args(
+                "query.search",
+                &serde_json::json!({ "expr": expr, "root": root }),
+            ))
+            .unwrap();
+            assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        };
+
+        search("about:bills");
+        assert_eq!(
+            shown(),
+            [
+                "it's a bill.txt",
+                "near é.pdf",
+                "l'été bills.pdf",
+                "far ü.pdf"
+            ]
+        );
+        let sort = app.workspace.read().pane(pane).unwrap().sort;
+        assert_eq!(
+            (sort.key, sort.ascending),
+            (skwir_core::location::SortKey::Score, false)
+        );
+        search("about:\"what bills say\" ext:pdf");
+        assert_eq!(shown(), ["near é.pdf", "l'été bills.pdf", "far ü.pdf"]);
+
+        app.navigate(pane, &Location::from_path(&root)).unwrap();
+        assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+        assert_eq!(app.workspace.read().pane(pane).unwrap().sort, own);
+
+        let within = location_for("about:bills in:recent:", None);
+        let refused = app.open_location(&within).err().expect("refused");
+        assert!(
+            format!("{refused:#}").contains("about: searches folders, not recent:"),
+            "{refused:#}"
+        );
+    }
+
     #[test]
     fn a_search_works_in_the_folder_of_its_selection() {
         let tmp = tempfile::tempdir().unwrap();

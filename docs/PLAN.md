@@ -183,7 +183,7 @@ Binding, from ADR-000 (AGENTS.md has the working rules):
 | [Names indexed by skwird](#names-indexed-by-skwird) | C built 2026-10-20; skwird's client copied 2026-11-23 (ADR-050 amended); the user's choices made that day (ADR-150); A built that day (the coverage type, the names indexes' seam, plocate behind it), B too (the `skwird` plugin, checked in a window), E (Kept live, the Index page) and F (`just skwird-check`); D built (D1 the whole disk as typed, D2 sizes and times asked of an index, D3 Usage from folder totals, D4 the tags index's checks from the journal, D5 the journal through the seam; the harvest's own use waits for Phase 7); skwird's phases 1 to 3 done | — |
 | [Remote folders](#remote-folders) | A to F built and checked on Linux 2026-10-21 (ADR-077); G's list for the night of 2026-10-23 built (ADR-080 amended, ADR-084); devices listed before they are mounted 2026-10-26 (ADR-096); what is left in G | — |
 | [Colors and font from the desktop](#colors-and-font-from-the-desktop) | A to D and the fonts by role built 2026-10-19 and 20; E (macOS, Windows) and Skwir's palettes (F) built 2026-11-05; the desktop shells' colors (G) 2026-11-07 (ADR-071, ADR-073) | — |
-| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`), brought up to date 2026-12-01 (the plugins `index` and `ai`, an AI group, the text a core field); steps A and B built on Linux the night of 2026-12-01 (documents' text, the harvest, the index of contents, `skwir index`, the while-closed switch, the Index page's section), C in part (the cleaners, plans to review); the night of 2026-12-04, with the review before 0.9.0: C but similar pictures (`StepMark` and the review's checkboxes, plans held to what was seen), A's slides, OpenDocument sheets and Palm books, the readers' text without drawing, B's footer count, the display's own idle notice without a window and skwird's journal read in place of a walk; the night of 2026-12-08: the harvest's per-index reads, catch-up and proof, similar pictures (C done), and D begun (the static model chosen and read in process, packs found and fetched by the platform, `hints::scored`) | D's store, indexer and terms, E to H left |
+| [Indexing and AI (Phase 7)](#indexing-and-ai-phase-7) | designed and accepted 2026-10-26 (ADR-089 to ADR-095, `docs/indexing-and-ai.md`), brought up to date 2026-12-01 (the plugins `index` and `ai`, an AI group, the text a core field); steps A and B built on Linux the night of 2026-12-01 (documents' text, the harvest, the index of contents, `skwir index`, the while-closed switch, the Index page's section), C in part (the cleaners, plans to review); the night of 2026-12-04, with the review before 0.9.0: C but similar pictures (`StepMark` and the review's checkboxes, plans held to what was seen), A's slides, OpenDocument sheets and Palm books, the readers' text without drawing, B's footer count, the display's own idle notice without a window and skwird's journal read in place of a walk; the night of 2026-12-08: the harvest's per-index reads, catch-up and proof, similar pictures (C done), and D begun (the static model chosen and read in process, packs found and fetched by the platform, `hints::scored`, the store of vectors searched exactly, `about:`, which waits for an index to rank) | D's indexer, `like:` and Find Similar, E to H left |
 | [Grammars and printing](#grammars-and-printing) | G0 to G8 and P1 to P6 built 2026-10-31 to 11-01 (ADR-110, ADR-111); P7, right to left and a booklet bound on the right, 2026-11-18 | — |
 | [Smaller copies](#smaller-copies) | S1 to S6 built 2026-11-01 (ADR-112) | — |
 | [Speed and time left](#speed-and-time-left) | T1 to T5 built 2026-11-02 (ADR-113), two layers for a mount that sends after 2026-11-17 | — |
@@ -5789,6 +5789,23 @@ Linux the night of 2026-12-01 (STATUS-LOG, that night's entry):
   ones measured), a budget for the grouping in `just bench-check`, and
   agents' plan data, which carries no marks, threshold or left-out
   start.
+- **D, begun 2026-12-08:** the static model chosen by `skwir-bench
+  embed` (ADR-094 as amended) and read in process
+  (`skwir_platform::embed`); packs found, checked and fetched by the
+  platform (`packs`, ADR-093 as amended), the `semantic` plugin's pack
+  offered; `hints::scored` and `Hints::coverage`; the store of vectors
+  (`semantic::store`, searched exactly, f32 or int8, measured by
+  `skwir-bench vectors`); `about:` in the query plugin, ordered by
+  `SortKey::Score` through `LocationProvider::order`, which waits for an
+  index to rank. Left: the user's choices on the vectors (columns, int8,
+  a 1-bit pass, threads) and on sharing fulltext's per-root lifecycle;
+  the indexer, `semantic.fetch` and the plugin itself; `like:`, Find
+  Similar by meaning and by looks; `static_embed_us` and
+  `vector_search_us`; `about:` in completion and the field reference, an
+  offer to index a root no index covers, the footer's own "by meaning"
+  words; the store's writer holding a segment's offsets and filter (10
+  MB a million rows merged), and one row a path (text chunks need
+  several).
 Measured ahead: the
 trigram index (`skwir-bench trigram`, 2026-10-10; ADR-050's context has
 the numbers). Deviations from the Phase 7 plan of 2026-09-18, each

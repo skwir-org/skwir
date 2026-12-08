@@ -21,11 +21,16 @@ use skwir_core::workspace::{Lens, ReadFilter};
 use crate::facets;
 use crate::lang::{self, Candidate, Expr, Term, Verdict};
 
-/// Whether `t` is read from the file itself: only a search tells it.
+/// Whether `t` is read from the file itself (what an index of meaning
+/// read of it too): only a search tells it.
 fn reads_file(t: &Term) -> bool {
     matches!(
         t,
-        Term::Content(_) | Term::Near { .. } | Term::Inside { .. } | Term::Taken { .. }
+        Term::Content(_)
+            | Term::Near { .. }
+            | Term::Inside { .. }
+            | Term::Taken { .. }
+            | Term::About(_)
     )
 }
 
@@ -129,6 +134,7 @@ enum Waits {
     Contents,
     Taken,
     Places,
+    Meaning,
 }
 
 impl Waits {
@@ -147,6 +153,10 @@ impl Waits {
             Waits::Places => words!(
                 query_waits_places = "where pictures were taken",
                 note = "What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits)."
+            ),
+            Waits::Meaning => words!(
+                query_waits_meaning = "what files are about",
+                note = "What a filter leaves to a search (Enter), an item of a list placed after “Only a search can tell” (omnibox_waits): about:, a search by meaning."
             ),
         }
     }
@@ -185,6 +195,8 @@ pub fn read_filter(text: &str) -> Option<ReadFilter> {
         if item.any_term(&reads_file) {
             let what = if item.any_term(&|t| matches!(t, Term::Content(_))) {
                 Waits::Contents
+            } else if item.any_term(&|t| matches!(t, Term::About(_))) {
+                Waits::Meaning
             } else if item.any_term(&|t| matches!(t, Term::Taken { .. })) {
                 Waits::Taken
             } else {

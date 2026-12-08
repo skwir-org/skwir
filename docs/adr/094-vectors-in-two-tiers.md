@@ -3,7 +3,9 @@
 Status: accepted, 2026-10-26, the user's choice
 (`docs/indexing-and-ai.md`). Being built since 2026-12-08: the static
 model read in process (`skwir_platform::embed`), measured and chosen, its
-pack offered; the store, the indexer, the terms and `scored` not yet.
+pack offered; `scored`, the store (searched exactly, f32 or int8) and
+`about:`, which waits for an index to rank. Not built: the indexer,
+`like:`, Find Similar by meaning and by looks, the dense tier.
 Amended 2026-12-08 (below, "Amendments"): the model measured and chosen,
 the search exact and nothing memory-mapped, the user's choice.
 Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's

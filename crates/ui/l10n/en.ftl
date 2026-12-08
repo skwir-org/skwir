@@ -443,6 +443,12 @@ address_layout_preview = Preview
 # A row of the More menu: where split panes go (Auto, side by side, one above the other).
 address_layout_split = Split
 
+# A sort's direction after its criterion, in the View menu's row: Relevance, least relevant.
+address_least_relevant = least relevant
+
+# A sort by relevance, a search by meaning's ranking (about:): the files farthest from the words searched first.
+address_least_relevant_first = Least relevant first
+
 # The View menu's row of Usage's map: how many levels of folders it draws.
 address_levels = Levels
 
@@ -463,6 +469,12 @@ address_more = More
 
 # A button of the View menu, in Usage: its map draws more levels of folders.
 address_more_levels = More levels (or Ctrl and the wheel)
+
+# A sort's direction after its criterion, in the View menu's row: Relevance, most relevant.
+address_most_relevant = most relevant
+
+# A sort by relevance, a search by meaning's ranking (about:): the files nearest to the words searched first.
+address_most_relevant_first = Most relevant first
 
 # A heading of the menu of the buttons beside the address: Back, Forward, Up.
 address_navigation_buttons = Navigation buttons

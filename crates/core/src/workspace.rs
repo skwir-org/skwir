@@ -1149,6 +1149,12 @@ pub struct Pane {
     /// shows a place that remembers none (`show_order`). None while it
     /// shows its own.
     own: Option<Order>,
+    /// Whether `sort` shows the order the location shown asks
+    /// (`LocationProvider::order`: a search by meaning's), which nothing
+    /// remembers: set aside in `own` as a remembered order sets the pane's
+    /// own aside, but a sort chosen meanwhile is not that location's to
+    /// remember (`keeps_order` is false), and goes with it.
+    located: bool,
     /// The view the place shown remembers (ADR-132), which the shell shows
     /// in place of the pane's own where both are views a folder may
     /// remember; none where it remembers none.
@@ -2347,6 +2353,7 @@ impl Pane {
             selection: Selection::default(),
             sort: SortSpec::default(),
             own: None,
+            located: false,
             place_view: None,
             keys: None,
             keys_for: None,
@@ -3484,7 +3491,7 @@ impl Pane {
     /// Whether the place shown remembers its order (ADR-132): `sort` is
     /// that place's, the pane's own set aside.
     pub fn keeps_order(&self) -> bool {
-        self.own.is_some()
+        self.own.is_some() && !self.located
     }
 
     /// The pane's own sort: what it shows where no place remembers an
@@ -3508,6 +3515,23 @@ impl Pane {
         self.own = kept.map(|_| self.own.unwrap_or_else(|| Order::of(self.sort)));
         self.place_view = view.filter(|_| kept.is_some());
         self.sort = sort;
+        self.located = false;
+    }
+
+    /// Show `order`, the one the location shown asks where nothing
+    /// remembers one (`LocationProvider::order`), as a remembered order is
+    /// shown, its own set aside, but never remembered: what the user sorts
+    /// it by meanwhile is not written for that location, and the pane's
+    /// own comes back once it shows another (`show_order`).
+    pub(crate) fn show_located(&mut self, order: Order) {
+        self.show_order(Some(order), None);
+        self.located = true;
+    }
+
+    /// Whether it shows the order its location asks
+    /// (`LocationProvider::order`), not one remembered nor its own.
+    pub fn shows_located(&self) -> bool {
+        self.located
     }
 
     /// The view the place shown remembers (ADR-132), if it remembers one.
@@ -6880,7 +6904,12 @@ impl Workspace {
             if let Some(shown) = pane.location().cloned()
                 && at.is_none_or(|at| at == &shown)
             {
-                pane.show_order(orders.of(&shown), orders.view_of(&shown));
+                match orders.of(&shown) {
+                    // The order its location asks, which no record holds,
+                    // stays (`Pane::show_located`).
+                    None if pane.located => {}
+                    kept => pane.show_order(kept, orders.view_of(&shown)),
+                }
             } else if at.is_none() {
                 pane.show_order(None, None);
             }

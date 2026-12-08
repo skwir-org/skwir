@@ -616,6 +616,17 @@ pub trait LocationProvider: Send + Sync {
         false
     }
 
+    /// The order a location is shown in where nothing remembers one
+    /// (ADR-132): a search by meaning's, by `SortKey::Score`, its ranking
+    /// meaningless in any other. Shown as a remembered order is (from the
+    /// first listing on, the pane's own set aside), but never remembered:
+    /// a sort chosen there stays the pane's while it shows it, and the
+    /// pane's own comes back once it goes elsewhere (`Pane::show_located`).
+    /// None, the default: the pane's own. Answered from the text alone.
+    fn order(&self, _location: &Location) -> Option<crate::orders::Order> {
+        None
+    }
+
     /// Whether what `location` lists is shown as it comes (ADR-120): a
     /// search's results, and what is gathered from several sources (the
     /// trash of every volume, servers nearby), each an answer of its own,
@@ -1129,6 +1140,11 @@ pub enum SortKey {
     /// the last commit has it, then what is not known, the ignored last
     /// (`vcs::State::rank`).
     Vcs,
+    /// How near a search by meaning ranked it (`keys::SCORE`, ADR-094, 5),
+    /// the nearest first: the order such a search is shown in
+    /// (`LocationProvider::order`). Not among `ALL`: what no search
+    /// ranked has no score, so no menu offers it elsewhere.
+    Score,
 }
 
 impl SortKey {
@@ -1327,6 +1343,10 @@ impl SortKey {
                 sort_title_vcs = "Git",
                 note = "A column's header and a sort's name: the file's state in Git (changed, new). Git is a program's name."
             ),
+            SortKey::Score => words!(
+                sort_title_score = "Relevance",
+                note = "A sort's name: how near a search by meaning (about:) ranked each file to the words searched."
+            ),
         }
     }
 
@@ -1403,6 +1423,10 @@ impl SortKey {
                 sort_phrase_vcs = "Git state",
                 note =
                     "Inside a sentence: Sort by Git state (changed, new). Git is a program's name."
+            ),
+            SortKey::Score => words!(
+                sort_phrase_score = "relevance",
+                note = "Inside a sentence: Sort by relevance (a search by meaning's ranking)."
             ),
         }
     }
@@ -1530,6 +1554,28 @@ impl SortKey {
                     ),
                 ),
             ],
+            SortKey::Score => [
+                (
+                    words!(
+                        sort_least_relevant = "Least relevant",
+                        note = "A sort's direction by relevance (a search by meaning's ranking), on a button: the farthest from the words searched first."
+                    ),
+                    words!(
+                        sort_least_relevant_first = "least relevant first",
+                        note = "A sort's direction inside a sentence: Sort by relevance, least relevant first."
+                    ),
+                ),
+                (
+                    words!(
+                        sort_most_relevant = "Most relevant",
+                        note = "A sort's direction by relevance (a search by meaning's ranking), on a button: the nearest to the words searched first."
+                    ),
+                    words!(
+                        sort_most_relevant_first = "most relevant first",
+                        note = "A sort's direction inside a sentence: Sort by relevance, most relevant first."
+                    ),
+                ),
+            ],
             SortKey::Name
             | SortKey::Kind
             | SortKey::Type
@@ -1583,6 +1629,7 @@ impl SortKey {
             SortKey::Dimensions => differs(keys::DIMENSIONS),
             SortKey::Duration => differs(keys::DURATION),
             SortKey::Vcs => differs(keys::VCS),
+            SortKey::Score => differs(keys::SCORE),
             // What it is or leads to changed, so its type may have.
             SortKey::Kind | SortKey::Type => old.typed() != new.typed(),
         }
@@ -2879,6 +2926,7 @@ fn value_of(
             u64::from(crate::vcs::State::rank(crate::vcs::State::known(e))),
             None,
         ),
+        SortKey::Score => (score_rank(e), None),
         // Its path's words: a folder's files together, its subfolders' after.
         SortKey::Folder => (
             0,
@@ -2886,6 +2934,24 @@ fn value_of(
                 .map(|folder| Arc::from(crate::collate::sort_key(folder.as_os_str()))),
         ),
     }
+}
+
+/// How near a search by meaning ranked `e` (`keys::SCORE`), as a sort by
+/// Score ranks it: the score's order kept whole in a number from 1 (a
+/// float's bits, the negative ones turned over, as `f64::total_cmp` orders
+/// them); none the lowest.
+fn score_rank(e: &Entry) -> u64 {
+    use crate::entry::{Value, keys};
+    let Some(&Value::Float(score)) = e.metadata.value(keys::SCORE) else {
+        return 0;
+    };
+    let bits = score.to_bits();
+    let ordered = if bits >> 63 == 1 {
+        !bits
+    } else {
+        bits | 1 << 63
+    };
+    ordered.max(1)
 }
 
 /// A picture's size in pixels as a sort by Dimensions ranks it: its area,

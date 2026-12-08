@@ -482,8 +482,23 @@ impl Shell {
     /// one. The View menu offers these, and the palette only their sorts.
     pub fn sort_keys(&self) -> Vec<SortKey> {
         let sorter = !self.app.registry.sorters.all().is_empty();
+        // The order the location shown asks (`LocationProvider::order`: a
+        // search by meaning's relevance), offered there alone, to go back
+        // to once sorted otherwise.
+        // Asked of its provider once the workspace's lock is let go of.
+        let shown = self
+            .app
+            .workspace
+            .read()
+            .pane(self.pane)
+            .and_then(|p| p.location().cloned());
+        let asked = shown
+            .and_then(|at| self.app.provider(&at.scheme)?.order(&at))
+            .map(|order| order.key)
+            .filter(|key| !SortKey::ALL.contains(key));
         SortKey::ALL
             .into_iter()
+            .chain(asked)
             .filter(|key| match key {
                 SortKey::Rating => self.column_applies(Detail::Rating),
                 SortKey::Vcs => self.column_applies(Detail::Vcs),
@@ -501,12 +516,16 @@ impl Shell {
     }
 
     /// What the pane can be grouped by here: what it sorts by, while the
-    /// sorter, which makes every group, is there; nothing else.
+    /// sorter, which makes every group, is there; nothing else. Not the
+    /// order a location asks (a search by meaning's relevance), whose
+    /// files are all in one group.
     pub fn group_keys(&self) -> Vec<SortKey> {
         if self.app.registry.sorters.all().is_empty() {
             return Vec::new();
         }
-        self.sort_keys()
+        let mut keys = self.sort_keys();
+        keys.retain(|key| SortKey::ALL.contains(key));
+        keys
     }
 
     /// Whether `detail` can be shown here: Rating only while ratings are

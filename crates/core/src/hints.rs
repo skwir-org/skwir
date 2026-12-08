@@ -128,6 +128,23 @@ impl Hints {
             .max_by_key(|c| c.names.strength())
     }
 
+    /// The strongest coverage an index says of all of `root` for `key`
+    /// where it answers at all (`Proof::answers`: live, checked, or as of a
+    /// time), with the files that index could not read
+    /// ([`HintProvider::unread`]), both of the one provider. What a search
+    /// with no walk to fall back on rests on, and says: one by meaning
+    /// (ADR-094, 5) shows the ranking an index as of 14:02 gives, never
+    /// more. A search that walks what an index does not prove asks
+    /// [`Hints::proven`].
+    pub fn coverage(&self, key: &str, root: &Path) -> Option<(crate::coverage::Coverage, u64)> {
+        self.list
+            .all()
+            .iter()
+            .filter_map(|p| Some((p.coverage(key, root).filter(|c| c.names.answers())?, p)))
+            .max_by_key(|(coverage, _)| coverage.names.strength())
+            .map(|(coverage, p)| (coverage, p.unread(key, root)))
+    }
+
     /// The files the provider whose coverage [`Hints::proven`] gives could
     /// not read ([`HintProvider::unread`]).
     pub fn unread(&self, key: &str, root: &Path) -> u64 {
@@ -295,6 +312,52 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    /// Says a coverage of every root, and how many files it could not read.
+    struct Covering(crate::coverage::Proof, u64);
+
+    impl HintProvider for Covering {
+        fn id(&self) -> &'static str {
+            "covering"
+        }
+        fn candidates(&self, _: &str, _: &str, _: &Path, _: &CancelToken) -> Option<Vec<PathBuf>> {
+            None
+        }
+        fn coverage(&self, _: &str, _: &Path) -> Option<crate::coverage::Coverage> {
+            Some(crate::coverage::Coverage {
+                names: self.0,
+                attrs: self.0,
+                holes: Vec::new(),
+            })
+        }
+        fn unread(&self, _: &str, _: &Path) -> u64 {
+            self.1
+        }
+    }
+
+    /// A coverage as of a time answers, which `proven` leaves out; of two,
+    /// the stronger, with what that one could not read; one not covered
+    /// answers nothing.
+    #[test]
+    fn the_strongest_coverage_that_answers_is_said_with_its_unread() {
+        use crate::coverage::{Proof, Why};
+        let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_007);
+        let hints = Hints::default();
+        let root = Path::new("/r");
+        assert_eq!(hints.coverage(MEANING, root), None, "nobody to ask");
+        hints.register("a", Arc::new(Covering(Proof::NotCovered(Why::Outside), 9)));
+        assert_eq!(hints.coverage(MEANING, root), None, "not covered");
+        hints.register("b", Arc::new(Covering(Proof::AsOf { at: Some(at) }, 1204)));
+        let (coverage, unread) = hints.coverage(MEANING, root).unwrap();
+        assert_eq!(
+            (coverage.names, unread),
+            (Proof::AsOf { at: Some(at) }, 1204)
+        );
+        assert_eq!(hints.proven(MEANING, root), None, "as of proves nothing");
+        hints.register("c", Arc::new(Covering(Proof::Checked { at }, 3)));
+        let (coverage, unread) = hints.coverage(MEANING, root).unwrap();
+        assert_eq!((coverage.names, unread), (Proof::Checked { at }, 3));
     }
 
     #[test]

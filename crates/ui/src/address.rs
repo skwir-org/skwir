@@ -432,6 +432,26 @@ fn direction_said(key: skwir_core::SortKey, up: bool) -> (Words, Words) {
                 note = "A sort's direction after its criterion, in the View menu's row: Git, Changes last."
             ),
         ),
+        (SortKey::Score, true) => (
+            words!(
+                address_least_relevant_first = "Least relevant first",
+                note = "A sort by relevance, a search by meaning's ranking (about:): the files farthest from the words searched first."
+            ),
+            words!(
+                address_least_relevant = "least relevant",
+                note = "A sort's direction after its criterion, in the View menu's row: Relevance, least relevant."
+            ),
+        ),
+        (SortKey::Score, false) => (
+            words!(
+                address_most_relevant_first = "Most relevant first",
+                note = "A sort by relevance, a search by meaning's ranking (about:): the files nearest to the words searched first."
+            ),
+            words!(
+                address_most_relevant = "most relevant",
+                note = "A sort's direction after its criterion, in the View menu's row: Relevance, most relevant."
+            ),
+        ),
         (
             SortKey::Name
             | SortKey::Kind
@@ -551,6 +571,8 @@ fn caption_tip(key: skwir_core::SortKey) -> Words {
             address_caption_vcs = "Whether each tile says its state in Git under its name",
             note = "The tooltip of a row of the grid's Under names: whether tiles say the file's state in Git."
         ),
+        // No caption says a score (`grid::CAPTIONS`): its criterion's name.
+        SortKey::Score => key.title_words(),
     }
 }
 

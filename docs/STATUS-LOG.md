@@ -29266,3 +29266,37 @@ D. Every commit local.
   higher 240 s on (anon +3.6, the code it ran +2.8), never given back.
   The bench's `embed` now embeds what the `semantic` plugin does
   (`chunk::of_path`). Checked: the bench's tests and clippy.
+- **The store of vectors** (d2d4354c, f0beb1d3): a root's vectors for
+  one model in segments written once and a list, searched exactly by
+  blocks of 1 MiB, nothing mapped; dead rows ranges a scan skips; names
+  sorted by path, a Bloom filter read only to add or forget; every part
+  hashed, a damaged segment left out; merged by tiers of eight (a
+  million rows flushed at the harvest's checkpoints wrote 2.9 times the
+  store's bytes; tiers of four 4.4, of sixteen 2.5). `skwir-bench
+  vectors`, made-up unit vectors, one thread, k = 50, warm (two runs
+  under loads of 3 to 10, other builds running): 100,000 x 256 f32 19 to
+  37 ms, int8 10 to 22; 100,000 x 1024 f32 70 to 83, int8 32 to 33; a
+  million x 256 f32 163 to 179, int8 90 to 114; a million x 1024 f32
+  0.77 to 1.07 s, int8 0.31 to 0.44 s; cold, a million x 1024 f32 5.5 s
+  on a disk not shared. int8 3.6 to 3.9 times smaller, recall@50 0.986
+  to 0.995 of f32's on random vectors. A 1-bit pass rescoring 2,000 was
+  6 to 27 times faster warm but missed 16 to 39 % of the top 50 on
+  random vectors (none on the embed bench's names); four threads 2.3 to
+  2.9 times faster; an AVX2 int8 kernel halves the dot product (an
+  `unsafe` call, not taken). A search adds no memory beyond its 1 MiB
+  buffer; writing holds 5 to 14 MiB. Checked: 10 tests of the store (each
+  part damaged in turn, a check removed and its test failing), under
+  Wine too; clippy for Linux and Windows.
+- **`about:`** (ADR-094, 5): a search by meaning, which never walks:
+  `Hints::scored` asked for 200 files, each admitted as the walk would,
+  filtered by the other terms, each row carrying `keys::SCORE`; ordered
+  best first by `SortKey::Score`, which the location asks
+  (`LocationProvider::order`, `Pane::show_located`: never remembered,
+  the pane's own back elsewhere); its footer from `Hints::coverage`
+  (the strongest coverage, as of a time included). No index answers it
+  yet: tested with a stand-in ranking names with quotes, accents and
+  spaces (the order, a filter, an unranked file never shown, hidden
+  files, no index, a cancel, a rename followed and nothing added), and
+  through `query.search`. Checked: core's, the query plugin's and the
+  shell's tests (2417 passed), plugins_toggle, clippy. Not checked: the
+  View menu's Relevance row in a window.

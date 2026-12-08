@@ -484,3 +484,125 @@ fn a_dialog_showing_companions_keeps_its_hidden_files_for_the_next() {
         .unwrap();
     assert!(sort_of(&app, next).show_hidden);
 }
+
+/// `ranked:` lists nothing and asks to be shown best first, as a search
+/// by meaning does (`LocationProvider::order`).
+struct Ranked;
+
+struct RankedOpen {
+    location: Location,
+    rx: crossbeam_channel::Receiver<skwir_core::location::ListingEvent>,
+    _sink: skwir_core::location::EventSink,
+}
+
+impl skwir_core::location::OpenLocation for RankedOpen {
+    fn location(&self) -> &Location {
+        &self.location
+    }
+    fn events(&self) -> &crossbeam_channel::Receiver<skwir_core::location::ListingEvent> {
+        &self.rx
+    }
+    fn hydrate(&self, _: &[skwir_core::entry::EntryId], _: skwir_core::scheduler::Priority) {}
+    fn path_of(&self, _: skwir_core::entry::EntryId) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn refresh(&self) {}
+    fn close(&self) {}
+}
+
+impl skwir_core::location::LocationProvider for Ranked {
+    fn scheme(&self) -> &'static str {
+        "ranked"
+    }
+    fn open(
+        &self,
+        location: &Location,
+        ctx: skwir_core::location::OpenContext,
+    ) -> anyhow::Result<std::sync::Arc<dyn skwir_core::location::OpenLocation>> {
+        let (sink, rx) = ctx.channel();
+        sink.send(skwir_core::location::ListingEvent::Complete);
+        Ok(std::sync::Arc::new(RankedOpen {
+            location: location.clone(),
+            rx,
+            _sink: sink,
+        }))
+    }
+    fn order(&self, _: &Location) -> Option<Order> {
+        Some(best_first())
+    }
+}
+
+fn best_first() -> Order {
+    Order {
+        key: SortKey::Score,
+        ascending: false,
+        group: GroupBy::None,
+        group_ascending: true,
+    }
+}
+
+fn show(app: &App, location: &str) {
+    run(app, "navigate", serde_json::json!({ "location": location }));
+    assert!(app.pump_until_complete(active(app), Duration::from_secs(10)));
+}
+
+/// A location that asks an order opens in it, its pane's own set aside;
+/// a sort chosen there stays the pane's while it shows it, remembered by
+/// no place and written nowhere; elsewhere the pane's own comes back, and
+/// Back opens it in the order it asks again.
+#[test]
+fn a_location_that_asks_an_order_opens_in_it_and_remembers_none() {
+    let dir = home_tempdir();
+    tree(dir.path());
+    let plain = dir.path().join("plain folder");
+    let app = app(dir.path());
+    app.register_provider("test", std::sync::Arc::new(Ranked));
+    navigate(&app, &plain);
+    let pane = active(&app);
+    run(
+        &app,
+        "sort",
+        serde_json::json!({ "key": "size", "ascending": false }),
+    );
+    let own = sort_of(&app, pane);
+    let ranked = "ranked:l'été \"bills\"";
+
+    show(&app, ranked);
+    assert_eq!(Order::of(sort_of(&app, pane)), best_first());
+    {
+        let ws = app.workspace.read();
+        let p = ws.pane(pane).unwrap();
+        assert!(p.shows_located() && !p.keeps_order());
+        assert_eq!(p.own_sort(), own, "its own set aside, kept for its tab");
+    }
+    // Sorted otherwise there: the pane's, not the place's.
+    run(&app, "sort", serde_json::json!({ "key": "name" }));
+    assert_eq!(sort_of(&app, pane).key, SortKey::Name);
+    assert_eq!(
+        app.workspace
+            .read()
+            .orders(false)
+            .of(&Location::parse(ranked)),
+        None
+    );
+    let kept = app.settings.get::<toml::Value>(ORDERS);
+    assert!(
+        kept.as_ref()
+            .and_then(toml::Value::as_array)
+            .is_none_or(Vec::is_empty),
+        "nothing written: {kept:?}"
+    );
+
+    navigate(&app, &plain);
+    assert_eq!(sort_of(&app, pane), own);
+    assert!(!app.workspace.read().pane(pane).unwrap().shows_located());
+
+    run(&app, "back", serde_json::json!({}));
+    assert!(app.pump_until_complete(pane, Duration::from_secs(10)));
+    assert_eq!(
+        app.workspace.read().pane(pane).unwrap().location(),
+        Some(&Location::parse(ranked))
+    );
+    assert_eq!(Order::of(sort_of(&app, pane)), best_first());
+    assert_eq!(app.workspace.read().pane(pane).unwrap().own_sort(), own);
+}

@@ -99,6 +99,17 @@ pub fn open(
             note = "An error of a search whose in: names another search."
         )
     );
+    // What an index of meaning ranks is files below a folder; a place's
+    // listing is no folder it ranks in.
+    anyhow::ensure!(
+        query.about().is_none(),
+        skwir_core::words!(
+            query_about_not_within_place = "{ $key } searches folders, not { $place }",
+            key = "about:",
+            place = place.to_string(),
+            note = "An error of a search by meaning (about:) whose in: names a place that is no folder (recent:, a tag). key: a key of the search language; place: what in: names. Both as written."
+        )
+    );
     let provider = app.provider(&place.scheme).ok_or_else(|| {
         anyhow::anyhow!(skwir_core::words!(
             query_nothing_opens = "nothing opens { $place }: a folder is written as its whole path",
