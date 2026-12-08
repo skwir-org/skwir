@@ -1935,7 +1935,7 @@ fn follow_moves(record: &mut Record, moves: &[(PathBuf, PathBuf)]) {
                 .iter()
                 .any(|(_, last)| old > *last && new <= *last);
             if !behind {
-                record.files.entry(new).or_insert(kept);
+                record.files.insert_absent(new, kept);
             }
         }
     }
@@ -2786,24 +2786,15 @@ fn stale_in(
         return 0;
     }
     let keys = keys_of(indexers);
-    let mut marked = 0;
-    for (rel, kept) in &mut record.files {
-        if kept.state != State::Read {
-            continue;
-        }
+    record.files.mark_stale(|rel| {
         let Some(name) = rel.file_name() else {
-            continue;
+            return false;
         };
-        let again = keys.iter().any(|key| match fields.answerer(key, name) {
+        keys.iter().any(|key| match fields.answerer(key, name) {
             Some(provider) => moved.contains(provider.id()) || (gone && provider.fallback(key)),
             None => gone,
-        });
-        if again {
-            kept.state = State::Stale;
-            marked += 1;
-        }
-    }
-    marked
+        })
+    })
 }
 
 /// Changes a journal may tell for a run to read them in place of a walk:
@@ -3211,12 +3202,102 @@ struct Kept {
     state: State,
 }
 
+impl Kept {
+    fn is_read(&self) -> bool {
+        self.state == State::Read
+    }
+}
+
+/// The files of a root's record, by path under the root, and how many of
+/// them were read, kept as they change: a run says its counts after every
+/// batch, which a count over every file would make quadratic in the files
+/// of the root (AGENTS.md, "Scale"). Read as the map it holds; changed
+/// only through its methods, which keep the count.
+#[derive(Default)]
+struct Files {
+    map: BTreeMap<PathBuf, Kept>,
+    /// How many of `map`'s files are [`State::Read`].
+    read: u64,
+}
+
+impl std::ops::Deref for Files {
+    type Target = BTreeMap<PathBuf, Kept>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.map
+    }
+}
+
+impl<'a> IntoIterator for &'a Files {
+    type Item = (&'a PathBuf, &'a Kept);
+    type IntoIter = std::collections::btree_map::Iter<'a, PathBuf, Kept>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.map.iter()
+    }
+}
+
+impl From<BTreeMap<PathBuf, Kept>> for Files {
+    fn from(map: BTreeMap<PathBuf, Kept>) -> Self {
+        let read = map.values().filter(|kept| kept.is_read()).count() as u64;
+        Files { map, read }
+    }
+}
+
+impl Files {
+    /// The files read, and those not read (too large, a read that failed,
+    /// stale).
+    fn counts(&self) -> (u64, u64) {
+        (self.read, self.map.len() as u64 - self.read)
+    }
+
+    fn insert(&mut self, rel: PathBuf, kept: Kept) -> Option<Kept> {
+        self.read += u64::from(kept.is_read());
+        let was = self.map.insert(rel, kept);
+        self.read -= u64::from(was.is_some_and(|was| was.is_read()));
+        was
+    }
+
+    /// `kept` at `rel` unless the record says something there already.
+    fn insert_absent(&mut self, rel: PathBuf, kept: Kept) {
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.map.entry(rel) {
+            self.read += u64::from(kept.is_read());
+            slot.insert(kept);
+        }
+    }
+
+    fn remove(&mut self, rel: &Path) -> Option<Kept> {
+        let was = self.map.remove(rel);
+        self.read -= u64::from(was.is_some_and(|was| was.is_read()));
+        was
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.read = 0;
+    }
+
+    /// Mark [`State::Stale`] each file read that `stale` says of its path:
+    /// how many it marked.
+    fn mark_stale(&mut self, mut stale: impl FnMut(&Path) -> bool) -> usize {
+        let mut marked = 0;
+        for (rel, kept) in &mut self.map {
+            if kept.is_read() && stale(rel) {
+                kept.state = State::Stale;
+                marked += 1;
+            }
+        }
+        self.read -= marked as u64;
+        marked
+    }
+}
+
 /// What a root's runs read, kept in the cache: each file's path under the
 /// root, its version when read, and whether it was; when the last whole
 /// run began; the folders left out.
 #[derive(Default)]
 struct Record {
-    files: BTreeMap<PathBuf, Kept>,
+    files: Files,
     checked: Option<SystemTime>,
     holes: Vec<Hole>,
     /// The indexes that hold every file it says read: one that came since
@@ -3282,12 +3363,7 @@ fn time_of(at: u64) -> Option<SystemTime> {
 
 impl Record {
     fn counts(&self) -> (u64, u64) {
-        let read = self
-            .files
-            .values()
-            .filter(|k| k.state == State::Read)
-            .count() as u64;
-        (read, self.files.len() as u64 - read)
+        self.files.counts()
     }
 
     /// What the record says, read back: as of when its last whole run
@@ -3492,7 +3568,7 @@ impl Record {
             );
         }
         at.bytes.is_empty().then_some(Record {
-            files,
+            files: Files::from(files),
             checked,
             holes,
             indexers,
@@ -6497,5 +6573,140 @@ mod tests {
             .filter(|_| saves.due(BATCH_FILES, quick))
             .collect();
         assert_eq!(writes, [32, 64, 96]);
+    }
+
+    /// Answers as `Bytes` does, in a version after its.
+    struct Newer;
+    impl FieldProvider for Newer {
+        fn id(&self) -> &'static str {
+            "bytes"
+        }
+        fn version(&self) -> u32 {
+            2
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn accepts(&self, _: &str, _: &OsStr) -> bool {
+            true
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            Ok(crate::fields::text_of([std::fs::read_to_string(path)?]))
+        }
+    }
+
+    /// The files a record says read, and those not, counted one by one.
+    fn recount(record: &Record) -> (u64, u64) {
+        let read = record.files.values().filter(|kept| kept.is_read()).count() as u64;
+        (read, record.files.len() as u64 - read)
+    }
+
+    /// What the root's status says of its files, as the run kept it, is
+    /// what a count of its record says.
+    fn counted_again(h: &Harvest, f: &Fixture) {
+        let record = Record::load(&f.slot, &h.key_of(&f.root).unwrap()).unwrap();
+        let status = h.status(&f.root);
+        assert_eq!((status.read, status.unread), recount(&record));
+        assert_eq!(record.counts(), recount(&record));
+    }
+
+    /// The counts a record keeps as its files change are what a count of
+    /// them says, after runs with an index catching up, moves (one across
+    /// where it went), files a plan let go of or gone, reads that fail,
+    /// files too large, an index that cannot keep what it is handed, and
+    /// stale marks.
+    #[test]
+    fn the_counts_a_record_keeps_are_a_count_of_its_files() {
+        let f = fixture();
+        many(&f, 100, "many");
+        let late = f.root.join("zz/l'hiver à venir.txt");
+        std::fs::create_dir_all(late.parent().unwrap()).unwrap();
+        std::fs::write(&late, "late text").unwrap();
+        let first = Arc::new(Index::default());
+        let h = harvest(&first);
+        assert!(run(&f, &h, &Always).whole);
+        counted_again(&h, &f);
+        // An index comes; its run ends after a batch.
+        let second = Arc::new(Index::default());
+        h.register(
+            "second",
+            Arc::new(Follows(Arc::clone(&second))) as Arc<dyn Indexer>,
+        );
+        let index = Arc::clone(&second);
+        let once = Until(Box::new(move || index.handed.load(Ordering::SeqCst) > 0));
+        assert!(!run(&f, &h, &once).whole);
+        counted_again(&h, &f);
+        // Moves, one across where it went; a file trashed by a plan, one
+        // gone unseen, one whose read fails, one too large.
+        let moved = f.root.join("aa/où l'on va.txt");
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::rename(&late, &moved).unwrap();
+        let renamed = (
+            f.root.join("d'été 050.txt"),
+            f.root.join("d'été 050 bis.txt"),
+        );
+        std::fs::rename(&renamed.0, &renamed.1).unwrap();
+        let trashed = f.root.join("d'été 060.txt");
+        std::fs::remove_file(&trashed).unwrap();
+        std::fs::remove_file(f.root.join("d'été 070.txt")).unwrap();
+        std::fs::write(f.root.join("broken d'été.txt"), "fails").unwrap();
+        std::fs::write(f.root.join("large d'été.txt"), "x".repeat(2048)).unwrap();
+        h.observe(&[
+            crate::op::Change::Move {
+                from: late,
+                to: moved,
+            },
+            crate::op::Change::Rename {
+                from: renamed.0,
+                to: renamed.1,
+            },
+            crate::op::Change::Trash { path: trashed },
+        ]);
+        assert!(run(&f, &h, &Always).whole);
+        counted_again(&h, &f);
+        let status = h.status(&f.root);
+        assert!(status.read > 0 && status.unread >= 4, "{status:?}");
+        // Stale marks, a move and a forget, on the record as read back (a
+        // copy: the harvest's own is on disk still).
+        let mut record = Record::load(&f.slot, &h.key_of(&f.root).unwrap()).unwrap();
+        let newer = Fields::default();
+        newer.register("test", Arc::new(Newer));
+        let indexers = h.indexers.all();
+        let now = providers_of(&newer, &indexers);
+        assert!(stale_in(&mut record, &newer, &indexers, &now) > 0);
+        assert_eq!(record.counts(), recount(&record));
+        follow_moves(
+            &mut record,
+            &[(PathBuf::from("sub"), PathBuf::from("sous l'arbre"))],
+        );
+        forget_in_record(&mut record, &[PathBuf::from("d'été 080.txt")]);
+        assert_eq!(record.counts(), recount(&record));
+        record.files.clear();
+        assert_eq!(record.counts(), (0, 0));
+        // An index that refuses a batch, then one that cannot make what it
+        // was handed durable: what was handed is taken out of the record.
+        let picky = Arc::new(Picky {
+            index: Arc::new(Index::default()),
+            refuses: std::sync::atomic::AtomicBool::new(true),
+            full: std::sync::atomic::AtomicBool::new(false),
+        });
+        h.register("picky", Arc::clone(&picky) as Arc<dyn Indexer>);
+        let before = h.status(&f.root).read;
+        assert!(!run(&f, &h, &Always).whole);
+        counted_again(&h, &f);
+        assert!(h.status(&f.root).read < before);
+        h.unregister_owner("picky");
+        assert!(run(&f, &h, &Always).whole);
+        counted_again(&h, &f);
+        let unsaved = Arc::new(Unsaved {
+            index: Arc::new(Index::default()),
+            keeps: std::sync::atomic::AtomicBool::new(false),
+            asked: AtomicUsize::new(0),
+        });
+        h.register("unsaved", Arc::clone(&unsaved) as Arc<dyn Indexer>);
+        let before = h.status(&f.root).read;
+        assert!(!run(&f, &h, &Always).whole);
+        counted_again(&h, &f);
+        assert!(h.status(&f.root).read < before);
     }
 }
