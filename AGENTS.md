@@ -244,6 +244,9 @@ working in an area, also read that area's rules (see
     freedesktop trash, `/proc`; for what Windows has and Wine lacks (its
     shell's trash, alternate streams), ask
     `skwir_core::system::under_wine` and say why the test passes there.
+    What only such tests use (a helper, a constant) is behind the same
+    `cfg`, or the file is (`#![cfg(unix)]`): elsewhere it is unused, which
+    `just check-cross` refuses.
   - Windows code is tried under Wine (`just test-windows`: its own prefix
     and XDG folders, no display). What Wine cannot answer, and everything
     for macOS but other programs' reveals (which GitHub's runners run in
