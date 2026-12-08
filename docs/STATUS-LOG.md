@@ -29311,3 +29311,23 @@ D. Every commit local.
   for the keys an index will ask. Text reading did not slow tonight:
   `harvest_text_us` at e9b0525d against 4dcd6cdf, alternated, best runs
   215 to 229 ms against 219 to 228.
+- **Reviews of the night's harvest and `about:`**, by two read-only
+  reviewers, their faults proven by tests in copies of the tree, then
+  fixed:
+  - the harvest (6b91cb98): a file Skwir moved behind an index catching
+    up was never handed to it, which then said it held every file;
+    files read for the indexes catching up alone went to every index
+    catching up, one holding them taking a read with none of its keys
+    as no text (latent while fulltext's is the only indexer); a cursor
+    could move back; the record was written every 32 batches, every 8 s
+    of slow files (now 2048 files or 30 s of reading). Five tests, four
+    failing on the code before; core, index and fulltext tests (1348
+    passed).
+  - `about:` (43def272, fb557b0c): a ranked file tagged or renamed while
+    the index was asked was lost; a file put at a result's name (a copy
+    with Replace, an editor's save, a rename onto it) left two results at
+    one name in every search, one stale until F5; the ranking was set
+    without the walk's lock; a root no index covers said "as of" an
+    unknown time, where it now says "partly read by" (`not_covered` to
+    agents). Eight tests, seven failing on the code before; the query
+    plugin's tests (192 passed), the new ones 40 times in a row.
