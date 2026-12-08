@@ -131,7 +131,10 @@ a11y-check *args:
 # state between two (no empty preview, no other file, pane and preview
 # together, nothing read again, no row without its icon), and the look a
 # desktop prefers drawn from the first frame; a display, a session bus and
-# a settings portal of its own. `--only <words>` runs some, `--report` fails none.
+# a settings portal of its own. `--only <words>` runs some, `--pass
+# plain|slow` one pass, `--seed N` a slow pass's delays again, `--report`
+# fails none.
+# Each frame of the real window, step by step, as it comes and with slow workers.
 frames-check *args:
     #!/usr/bin/env bash
     set -euo pipefail
