@@ -10,9 +10,10 @@
 //!   (`skwir_platform::document`), page by page.
 //!
 //! It also answers `keys::HASH`, a file's BLAKE3, from the same read where
-//! the file was held whole. Everything is read on demand, on a worker, by
-//! whoever asks (a search's `content:`, Properties, the harvest), never at
-//! hydration.
+//! the file was held whole, and a picture's looks (`keys::PHASH`, `looks`)
+//! from its thumbnail. Everything is read on demand, on a worker, by
+//! whoever asks (a search's `content:`, Properties, the harvest, the
+//! cleaners), never at hydration.
 
 use std::ffi::OsStr;
 use std::io::Read;
@@ -30,6 +31,7 @@ use skwir_core::words;
 
 mod closed;
 mod folders;
+mod looks;
 mod run;
 
 /// The plugin's id.
@@ -74,6 +76,7 @@ impl Plugin for IndexPlugin {
     fn register(&self, app: &App) {
         app.fields.register(ID, Arc::new(Bytes));
         app.fields.register(ID, Arc::new(Pages));
+        app.fields.register(ID, Arc::new(looks::Looks::new(app)));
         // The folders first, then how they are read.
         folders::register(&self.runner.folders, app);
         run::declare(app);
