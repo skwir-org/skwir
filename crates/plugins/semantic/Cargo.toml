@@ -1,0 +1,23 @@
+[package]
+name = "skwir-plugin-semantic"
+description = "skwir plugin: files found by meaning, a static model's vectors of their names searched exactly (ADR-094)"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+skwir-core.workspace = true
+skwir-platform = { workspace = true, features = ["embed", "packs"] }
+anyhow.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+# The offered pack's manifest, compiled in.
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -134,6 +134,7 @@ skwir-plugin-updates = { path = "crates/plugins/updates" }
 skwir-plugin-skwird = { path = "crates/plugins/skwird" }
 skwir-plugin-index = { path = "crates/plugins/index" }
 skwir-plugin-fulltext = { path = "crates/plugins/fulltext" }
+skwir-plugin-semantic = { path = "crates/plugins/semantic" }
 skwir-plugin-cleaners = { path = "crates/plugins/cleaners" }
 
 # UI toolkit (ADR-001): Zed's gpui at a commit of its main branch, vendored
