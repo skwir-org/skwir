@@ -29308,7 +29308,11 @@ D. Every commit local.
   by a thread but live, or freed from another thread. The fields'
   memory is not it (the harvest asks only the text there, which it never
   remembers); f824a92d keeps what a harvest reads out of it all the same,
-  for the keys an index will ask. Text reading did not slow tonight:
+  for the keys an index will ask. The harvest's thread, asleep 15
+  minutes after a run, keeps what fulltext's let-go frees of the index
+  it built (made to release every 30 s while it waits, it gives back
+  0.9 MiB at 300 s, six runs; nothing at 90 s, the index open); some
+  2.5 MiB stays, its pages dirty (LazyFree 0). Text reading did not slow tonight:
   `harvest_text_us` at e9b0525d against 4dcd6cdf, alternated, best runs
   215 to 229 ms against 219 to 228.
 - **Reviews of the night's harvest and `about:`**, by two read-only
