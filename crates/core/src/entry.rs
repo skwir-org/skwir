@@ -504,6 +504,12 @@ pub mod keys {
     /// How long a sound or a film lasts, in milliseconds (`Value::UInt`),
     /// read on demand (ADR-131), never at hydration.
     pub const DURATION: &str = "duration";
+    /// A picture's looks (ADR-091): a 64-bit perceptual hash of its
+    /// thumbnail (`Value::UInt`), alike for a copy resized, re-encoded or
+    /// lightly edited, unlike for another picture; none for a picture of
+    /// one color. Read on demand by the index plugin, never at hydration.
+    /// Similar pictures are found by it (ADR-095, 7).
+    pub const PHASH: &str = "index.phash";
     /// What the entry is to its repository (ADR-134: `vcs::State::word`),
     /// `Value::Text`, or `Value::Bool(false)` where a whole answer says it
     /// is as the last commit has it; a folder's, the strongest below it.

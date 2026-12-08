@@ -165,6 +165,77 @@ impl std::fmt::Display for Busy {
 
 impl std::error::Error for Busy {}
 
+/// What the providers made of a request, asked one after the other
+/// ([`Ran::of`]).
+struct Ran {
+    /// The picture, and the provider that drew it.
+    produced: Option<(usize, Image)>,
+    /// The provider that was busy, which the request waits for.
+    busy: Option<(usize, Busy)>,
+    /// Whether anything that makes thumbnails tried: a file only a cache
+    /// takes (a text file) failed nothing worth remembering.
+    tried: bool,
+}
+
+impl Ran {
+    /// `providers` asked for `req` one after the other from the one at
+    /// `from` (`tried` already by those before), until one draws it whole,
+    /// one is busy or `cancel` stops them; none where the file is
+    /// remembered as one nothing could draw (`failed_before`). What a
+    /// worker of the service runs (`Thumbnails::work_one`), and a caller
+    /// on its own thread (`Thumbnails::made_now`).
+    fn of(
+        providers: &[Arc<dyn ThumbnailProvider>],
+        req: &ThumbRequest,
+        cancel: &CancelToken,
+        from: usize,
+        tried: bool,
+        failed_before: bool,
+    ) -> Ran {
+        let mut ran = Ran {
+            produced: None,
+            busy: None,
+            tried,
+        };
+        for (i, p) in providers.iter().enumerate().skip(from) {
+            if cancel.is_cancelled() || failed_before {
+                break;
+            }
+            if !p.accepts(req) {
+                continue;
+            }
+            match p.thumbnail(req, cancel) {
+                Ok(Some(img)) if img.is_whole() => {
+                    ran.produced = Some((i, img));
+                    break;
+                }
+                Ok(Some(img)) => {
+                    // No picture can be drawn of it: the next one tries.
+                    tracing::debug!(
+                        provider = p.id(),
+                        width = img.width,
+                        height = img.height,
+                        bytes = img.bytes(),
+                        "a thumbnail of the wrong size"
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => match e.downcast::<Busy>() {
+                    Ok(b) => {
+                        ran.busy = Some((i, b));
+                        break;
+                    }
+                    Err(e) => {
+                        tracing::debug!(provider = p.id(), path = %req.entry.path.display(), "thumbnail failed: {e:#}");
+                    }
+                },
+            }
+            ran.tried |= p.stage() != Stage::Cache;
+        }
+        ran
+    }
+}
+
 /// What the UI gets back synchronously.
 #[derive(Clone, Debug)]
 pub enum ThumbState {
@@ -900,50 +971,21 @@ impl Thumbnails {
             .iter()
             .map(|(_, _, p)| Arc::clone(p))
             .collect();
-        let mut produced: Option<(usize, Image)> = None;
         // Remembered as one nothing could draw, as it is and with the tools
         // there are: no provider is run again for it.
         let failed_before = resume.is_none() && providers.iter().any(|p| p.failed_before(&req));
-        // Whether anything that makes thumbnails tried: a file only a cache
-        // takes (a text file) failed nothing worth remembering.
-        let mut tried = resume.is_some_and(|r| r.tried);
-        let mut busy = None;
-        let from = resume.map_or(0, |r| r.provider);
-        for (i, p) in providers.iter().enumerate().skip(from) {
-            if cancel.is_cancelled() || failed_before {
-                break;
-            }
-            if !p.accepts(&req) {
-                continue;
-            }
-            match p.thumbnail(&req, &cancel) {
-                Ok(Some(img)) if img.is_whole() => {
-                    produced = Some((i, img));
-                    break;
-                }
-                Ok(Some(img)) => {
-                    // No picture can be drawn of it: the next one tries.
-                    tracing::debug!(
-                        provider = p.id(),
-                        width = img.width,
-                        height = img.height,
-                        bytes = img.bytes(),
-                        "a thumbnail of the wrong size"
-                    );
-                }
-                Ok(None) => {}
-                Err(e) => match e.downcast::<Busy>() {
-                    Ok(b) => {
-                        busy = Some((i, b));
-                        break;
-                    }
-                    Err(e) => {
-                        tracing::debug!(provider = p.id(), path = %req.entry.path.display(), "thumbnail failed: {e:#}");
-                    }
-                },
-            }
-            tried |= p.stage() != Stage::Cache;
-        }
+        let Ran {
+            produced,
+            busy,
+            tried,
+        } = Ran::of(
+            &providers,
+            &req,
+            &cancel,
+            resume.map_or(0, |r| r.provider),
+            resume.is_some_and(|r| r.tried),
+            failed_before,
+        );
         // The providers ran without unwinding.
         std::mem::forget(unwound);
         let cancelled = cancel.is_cancelled();
@@ -1026,6 +1068,92 @@ impl Thumbnails {
         }
         drop(kept);
         true
+    }
+
+    /// `req`'s thumbnail made on the caller's thread, which waits for it:
+    /// for a caller that works on a worker of its own and draws nothing (a
+    /// field read from a picture's thumbnail, ADR-091), in its own lane (a
+    /// remote's, where the service's one worker would wait behind it). The
+    /// providers run as a worker runs them ([`Ran::of`]), a busy one waited
+    /// for; a picture made is kept by the caches tried before the provider
+    /// that drew it, a file without one remembered so, as a worker does.
+    /// What the service holds is answered from it, and what is made is
+    /// not kept in memory: what the windows were made and have not taken
+    /// stays. `Ok(None)` for a file no provider draws.
+    ///
+    /// # Errors
+    /// When `cancel` or the service's lifetime stops it: nothing is
+    /// remembered of the file.
+    pub fn made_now(
+        &self,
+        req: &ThumbRequest,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Arc<Image>>> {
+        let key = req.key();
+        let generation = {
+            let mut s = self.state.lock();
+            if let Some(img) = s.ready(&key, false) {
+                return Ok(Some(img));
+            }
+            if s.unavailable.contains(&key) {
+                return Ok(None);
+            }
+            s.providers
+        };
+        let cancel = cancel.linked(&self.lifetime);
+        let providers: Vec<Arc<dyn ThumbnailProvider>> = self
+            .providers
+            .read()
+            .iter()
+            .map(|(_, _, p)| Arc::clone(p))
+            .collect();
+        if !crate::fs::reach::lane(&req.entry.path).is_shared() {
+            // Each begun says its server answers (`Scheduler::stalled`).
+            crate::scheduler::progress();
+        }
+        let mut ran = Ran::of(
+            &providers,
+            req,
+            &cancel,
+            0,
+            false,
+            providers.iter().any(|p| p.failed_before(req)),
+        );
+        // A busy provider is waited for, and asked again from it on.
+        while let Some((from, busy)) = ran.busy.take() {
+            let (free, freed) = std::sync::mpsc::channel();
+            let stopped = free.clone();
+            let _stopped = cancel.on_cancel(move || {
+                let _ = stopped.send(());
+            });
+            busy.when_free(Box::new(move || {
+                let _ = free.send(());
+            }));
+            let _ = freed.recv();
+            anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
+            ran = Ran::of(&providers, req, &cancel, from, ran.tried, false);
+        }
+        anyhow::ensure!(!cancel.is_cancelled(), "cancelled");
+        if let Some((drew, img)) = ran.produced {
+            let img = Arc::new(img);
+            self.state.lock().decoded += 1;
+            for p in &providers[..drew] {
+                p.store(req, &img);
+            }
+            return Ok(Some(img));
+        }
+        let mut s = self.state.lock();
+        // Providers changed while it ran: the next ask tries the new set.
+        if s.providers == generation {
+            s.mark_unavailable(key);
+            drop(s);
+            if ran.tried {
+                for p in &providers {
+                    p.store_failure(req);
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Called with no lock held, as the executor's (a waker may call back).
@@ -1692,6 +1820,105 @@ mod tests {
                 rgba: Arc::from(vec![0u8; 16]),
             }))
         }
+    }
+
+    /// A thumbnail made now is made on its caller's thread, by the
+    /// providers in order, the cache before the one that drew it keeping
+    /// it, and not kept in memory (what the windows were made stays); a
+    /// file no provider draws is remembered so and not asked again.
+    #[test]
+    fn a_thumbnail_made_now_is_made_on_its_caller_s_thread() {
+        let t = Thumbnails::new(Scheduler::new(2));
+        let cache = Fake::new("cache", Stage::Generate, false);
+        let decoder = Fake::new("decoder", Stage::Generate, true);
+        t.register("core", cache.clone());
+        t.register("core", decoder.clone());
+        let (on, drew) = std::sync::mpsc::channel();
+        *decoder.during.lock() = Some(Box::new(move || {
+            let _ = on.send(std::thread::current().id());
+        }));
+        let cancel = CancelToken::new();
+        let img = t.made_now(&req(1), &cancel).unwrap().expect("drawn");
+        assert_eq!((img.width, img.height), (2, 2));
+        assert_eq!(drew.try_recv(), Ok(std::thread::current().id()));
+        assert_eq!(cache.stored.load(Ordering::Relaxed), 1, "kept by the cache");
+        assert_eq!(t.stats().2, 0, "nothing kept in memory");
+        // Nothing draws another: remembered, asked of no provider again.
+        decoder.produce.store(false, Ordering::Relaxed);
+        assert!(t.made_now(&req(2), &cancel).unwrap().is_none());
+        let calls = decoder.calls.load(Ordering::Relaxed);
+        assert!(t.made_now(&req(2), &cancel).unwrap().is_none());
+        assert_eq!(decoder.calls.load(Ordering::Relaxed), calls);
+        assert!(matches!(
+            t.get(req(2), Priority::Visible),
+            ThumbState::Unavailable
+        ));
+    }
+
+    /// A thumbnail made now stops when it is cancelled, while its provider
+    /// runs or while a busy one is waited for, and nothing is remembered
+    /// of the file: asked again, it is made. A busy provider freed is asked
+    /// again from it on.
+    #[test]
+    fn a_thumbnail_made_now_stops_when_cancelled_and_waits_for_a_busy_provider() {
+        let t = Thumbnails::new(Scheduler::new(2));
+        let (slow, held) = holding();
+        t.register("core", slow.clone());
+        let cancel = CancelToken::new();
+        let making = {
+            let (t, cancel) = (Arc::clone(&t), cancel.clone());
+            std::thread::spawn(move || t.made_now(&req(1), &cancel).map(|img| img.is_some()))
+        };
+        held.taken();
+        cancel.cancel();
+        held.release();
+        assert!(making.join().unwrap().is_err(), "cancelled: an error");
+        let again = CancelToken::new();
+        assert!(t.made_now(&req(1), &again).unwrap().is_some(), "made");
+        // A busy provider: waited for, until free or cancelled.
+        let t = Thumbnails::new(Scheduler::new(2));
+        let earlier = Fake::new("earlier", Stage::Generate, false);
+        let turned = Arc::new(Turned {
+            free: AtomicBool::new(false),
+            calls: AtomicUsize::new(0),
+            waiting: Arc::default(),
+        });
+        t.register("core", earlier.clone());
+        t.register("core", turned.clone());
+        let wait_for_turn = || {
+            for _ in 0..2500 {
+                if !turned.waiting.lock().is_empty() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            panic!("never waited");
+        };
+        let cancel = CancelToken::new();
+        let making = {
+            let (t, cancel) = (Arc::clone(&t), cancel.clone());
+            std::thread::spawn(move || t.made_now(&req(1), &cancel).map(|img| img.is_some()))
+        };
+        wait_for_turn();
+        cancel.cancel();
+        assert!(making.join().unwrap().is_err(), "cancelled while waiting");
+        turned.waiting.lock().clear();
+        let making = {
+            let t = Arc::clone(&t);
+            std::thread::spawn(move || t.made_now(&req(3), &CancelToken::new()))
+        };
+        wait_for_turn();
+        turned.free.store(true, Ordering::Relaxed);
+        let waiting = std::mem::take(&mut *turned.waiting.lock());
+        for then in waiting {
+            then();
+        }
+        assert!(making.join().unwrap().unwrap().is_some(), "made once free");
+        assert_eq!(
+            earlier.calls.load(Ordering::Relaxed),
+            2,
+            "once a request, not again once free"
+        );
     }
 
     #[test]
