@@ -20,6 +20,12 @@ use crate::cancel::CancelToken;
 /// whose text may match it (ADR-090).
 pub const CONTENT: &str = "content";
 
+/// The key of what files mean (`about:`, ADR-094): a hint's value is the
+/// text asked, and an index by meaning ranks the files it holds by how near
+/// their meaning is ([`HintProvider::scored`]), never naming every file
+/// that may match: a search by meaning shows its ranking, and never walks.
+pub const MEANING: &str = "meaning";
+
 /// Answers, from an index, which files may have a value in a field.
 pub trait HintProvider: Send + Sync {
     fn id(&self) -> &'static str;
@@ -55,6 +61,24 @@ pub trait HintProvider: Send + Sync {
     /// of contents: the search then says what it could not read).
     fn unread(&self, _key: &str, _root: &Path) -> u64 {
         0
+    }
+
+    /// The files under `root` it ranks best for `value` of the field `key`
+    /// ([`MEANING`]), at most `limit`, best first, each with its score
+    /// (higher is nearer; compared only with its own others), or `None`
+    /// when it has nothing to say for them. A ranking, not every file with
+    /// the value as [`candidates`](Self::candidates) names: a search shows
+    /// it by its score (`entry::keys::SCORE`), as far as its coverage says.
+    /// Blocking: asked on the search's worker, which can cancel.
+    fn scored(
+        &self,
+        _key: &str,
+        _value: &str,
+        _root: &Path,
+        _limit: usize,
+        _cancel: &CancelToken,
+    ) -> Option<Vec<(PathBuf, f32)>> {
+        None
     }
 }
 
@@ -118,6 +142,45 @@ impl Hints {
             .map_or(0, |(_, unread)| unread)
     }
 
+    /// Every provider's ranking for `value` ([`HintProvider::scored`]),
+    /// each file once at its best score, only those under `root`, best
+    /// first, at most `limit`; `None` when no provider had anything to
+    /// say. One provider ranks a key as a rule (the `semantic` plugin's);
+    /// scores of two are compared as they are.
+    pub fn scored(
+        &self,
+        key: &str,
+        value: &str,
+        root: &Path,
+        limit: usize,
+        cancel: &CancelToken,
+    ) -> Option<Vec<(PathBuf, f32)>> {
+        let mut said = false;
+        let mut best: std::collections::HashMap<PathBuf, f32> = std::collections::HashMap::new();
+        for p in self.list.all() {
+            if cancel.is_cancelled() {
+                return None;
+            }
+            let Some(ranked) = p.scored(key, value, root, limit, cancel) else {
+                continue;
+            };
+            said = true;
+            for (path, score) in ranked {
+                if path.starts_with(root) && path != root {
+                    let kept = best.entry(path).or_insert(score);
+                    *kept = kept.max(score);
+                }
+            }
+        }
+        if !said {
+            return None;
+        }
+        let mut out: Vec<(PathBuf, f32)> = best.into_iter().collect();
+        out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out.truncate(limit);
+        Some(out)
+    }
+
     /// Every provider's candidates, once each, only those under `root`;
     /// `None` when no provider had anything to say.
     pub fn candidates(
@@ -164,6 +227,74 @@ mod tests {
                 .as_ref()
                 .map(|paths| paths.iter().map(PathBuf::from).collect())
         }
+    }
+
+    /// Ranks fixed files.
+    struct Ranked(Vec<(&'static str, f32)>);
+
+    impl HintProvider for Ranked {
+        fn id(&self) -> &'static str {
+            "ranked"
+        }
+        fn candidates(&self, _: &str, _: &str, _: &Path, _: &CancelToken) -> Option<Vec<PathBuf>> {
+            None
+        }
+        fn scored(
+            &self,
+            _: &str,
+            _: &str,
+            _: &Path,
+            limit: usize,
+            _: &CancelToken,
+        ) -> Option<Vec<(PathBuf, f32)>> {
+            Some(
+                self.0
+                    .iter()
+                    .take(limit)
+                    .map(|(path, score)| (PathBuf::from(path), *score))
+                    .collect(),
+            )
+        }
+    }
+
+    /// Rankings are merged best first, each file once at its best score,
+    /// under the root, cut at the limit; none said, none merged.
+    #[test]
+    fn rankings_are_merged_best_first_and_cut_at_the_limit() {
+        let hints = Hints::default();
+        let cancel = CancelToken::new();
+        let root = Path::new("/r");
+        assert_eq!(hints.scored(MEANING, "bills", root, 3, &cancel), None);
+        hints.register("a", Arc::new(Fixed(Some(vec!["/r/named"]))));
+        assert_eq!(hints.scored(MEANING, "bills", root, 3, &cancel), None);
+        hints.register(
+            "b",
+            Arc::new(Ranked(vec![
+                ("/r/l'été.pdf", 0.9),
+                ("/elsewhere/x", 0.95),
+                ("/r/b", 0.4),
+            ])),
+        );
+        hints.register(
+            "c",
+            Arc::new(Ranked(vec![("/r/b", 0.7), ("/r/c", 0.5), ("/r", 1.0)])),
+        );
+        let ranked = hints.scored(MEANING, "bills", root, 3, &cancel).unwrap();
+        assert_eq!(
+            ranked,
+            [
+                (PathBuf::from("/r/l'été.pdf"), 0.9),
+                (PathBuf::from("/r/b"), 0.7),
+                (PathBuf::from("/r/c"), 0.5),
+            ]
+        );
+        assert_eq!(
+            hints
+                .scored(MEANING, "bills", root, 1, &cancel)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
