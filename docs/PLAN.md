@@ -5810,8 +5810,9 @@ Linux the night of 2026-12-01 (STATUS-LOG, that night's entry):
   minutes, `semantic.fetch` and `semantic.source`; `about:` the best 200
   that pass the other terms, ordered by `SortKey::Score`; Skwir's copy
   a release of `skwir-org/skwir-models` (published 2026-12-08, its files
-  of their pinned hashes). Left: a real fetch from GitHub by Skwir's own
-  client and the question seen in a window; `like:`, Find Similar
+  of their pinned hashes, fetched from it by the plugin's own code,
+  `just models-check --fetch skwir`). Left: the question seen in a
+  window; `like:`, Find Similar
   by meaning (and by looks, F); `static_embed_us` and
   `vector_search_us`; a path already held not embedded again when its
   content changes (a batched `Store::held`); a moved folder's names

@@ -11,6 +11,14 @@
 //! and hash and whether they are the pinned ones, and how long each step
 //! took. Exits with an error where one is not pinned, its `[[files]]` as
 //! the manifest would say them on the error output.
+//!
+//! With `--fetch`: the pack the plugin offers fetched as the plugin fetches
+//! it, from the servers `--fetch` names (`skwir`, its release, or
+//! `original`, its authors', made smaller here), into `<dir>/fetched/`:
+//! what the plugin's own download does against the real servers. Prints
+//! each step and the server it read, and each file's size and hash. Skwir's
+//! copy fetched by falling back to its original fails: the server that
+//! answered is what is checked.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -24,10 +32,26 @@ use skwir_platform::packs::{self, Manifest, Pack};
 pub struct Options {
     /// Where the originals are kept and the packs made.
     pub dir: PathBuf,
+    /// Instead of making the packs: the plugin's fetched from these
+    /// servers.
+    pub fetch: Option<Servers>,
+}
+
+/// The servers a fetch reads, as the plugin's setting names them
+/// (`semantic.source`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Servers {
+    /// Skwir's release of the pack.
+    Skwir,
+    /// Its authors' original, made smaller here.
+    Original,
 }
 
 pub fn run(opts: &Options) -> Result<()> {
     std::fs::create_dir_all(&opts.dir)?;
+    if let Some(from) = opts.fetch {
+        return fetched(&opts.dir, from);
+    }
     let mut pinned = true;
     for offer in &offered() {
         pinned &= check(&opts.dir, offer)?;
@@ -42,6 +66,94 @@ pub fn run(opts: &Options) -> Result<()> {
 /// The packs the plugins offer made smaller.
 fn offered() -> Vec<Manifest> {
     vec![skwir_plugin_semantic::pack::offered()]
+}
+
+/// The pack the plugin offers, fetched into `dir/fetched/` as the plugin
+/// fetches it (`fetch::from_servers`: its client, its runtime, its
+/// request), from where `from` says. Fails where Skwir's copy was asked and
+/// the original was read.
+fn fetched(dir: &Path, from: Servers) -> Result<()> {
+    use skwir_plugin_semantic::fetch;
+    use std::sync::Mutex;
+
+    let own = dir.join("fetched");
+    if own.exists() {
+        std::fs::remove_dir_all(&own)?;
+    }
+    let source = match from {
+        Servers::Skwir => packs::Source::Offered,
+        Servers::Original => packs::Source::Original,
+    };
+    let cancel = CancelToken::new();
+    // Each step and server read, as told, and why it fell back.
+    let steps = Mutex::new(Vec::<(packs::Step, Option<String>)>::new());
+    let fell_back = Mutex::new(None::<String>);
+    let progress = |fetched: &packs::Fetched| {
+        let now = (fetched.step, fetched.server.clone());
+        let mut steps = steps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if steps.last() != Some(&now) {
+            eprintln!("{:?} from {}", now.0, now.1.as_deref().unwrap_or("here"));
+            steps.push(now);
+        }
+        if let Some(why) = &fetched.fell_back {
+            *fell_back
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(why.english());
+        }
+    };
+    let started = Instant::now();
+    let pack = fetch::from_servers(&own, source, &cancel, &progress)?;
+    let fetch_ms = started.elapsed().as_millis();
+    let fell_back = fell_back
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let steps = steps
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+    let mut pinned = true;
+    for file in &pack.manifest.files {
+        let (size, sha256) = packs::pin(&pack.path(&file.path), &cancel)?;
+        let same = size == file.size && sha256 == file.sha256;
+        pinned &= same;
+        println!(
+            "{}",
+            serde_json::json!({
+                "pack": pack.manifest.id,
+                "file": file.path,
+                "size": size,
+                "sha256": sha256,
+                "pinned": same,
+            })
+        );
+    }
+    println!(
+        "{}",
+        serde_json::json!({
+            "pack": pack.manifest.id,
+            "fetched_from": match from {
+                Servers::Skwir => fetch::FROM_SKWIR,
+                Servers::Original => fetch::FROM_ORIGINAL,
+            },
+            "steps": steps
+                .iter()
+                .map(|(step, server)| serde_json::json!({
+                    "step": format!("{step:?}"),
+                    "server": server,
+                }))
+                .collect::<Vec<_>>(),
+            "fell_back": fell_back,
+            "bytes": pack.manifest.files.iter().map(|file| file.size).sum::<u64>(),
+            "fetch_ms": fetch_ms,
+        })
+    );
+    ensure!(pinned, "a file fetched is not the one its manifest pins");
+    if let Some(why) = fell_back {
+        anyhow::bail!("Skwir's copy could not be had, its original was read: {why}");
+    }
+    Ok(())
 }
 
 /// The release that holds `offer`'s files, by its tag: every file at

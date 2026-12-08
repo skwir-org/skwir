@@ -137,6 +137,11 @@ enum Cmd {
         /// Where the originals are kept and the packs made.
         #[arg(long)]
         dir: PathBuf,
+        /// Instead: the pack the plugin offers fetched as the plugin
+        /// fetches it, from Skwir's release or its original, into
+        /// `dir/fetched/`. Fails where Skwir's copy fell back.
+        #[arg(long, value_enum)]
+        fetch: Option<models::Servers>,
     },
     /// What an exact search of vectors costs (ADR-094,
     /// `skwir_plugin_semantic::store`): stores of made-up unit vectors
@@ -346,7 +351,7 @@ fn main() -> Result<()> {
             models,
             dump,
         })?,
-        Cmd::Models { dir } => models::run(&models::Options { dir })?,
+        Cmd::Models { dir, fetch } => models::run(&models::Options { dir, fetch })?,
         Cmd::Harvest { runs } => harvest::report(&cli.root, usize::from(runs))?,
         Cmd::Vectors {
             rows,

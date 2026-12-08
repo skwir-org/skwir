@@ -204,5 +204,8 @@ same bytes either way.
    its manifest pins, and leaves what its release holds in
    `skwir-models/<tag>/`, to upload. Run when a pack's manifest, the
    shrink or the notice changes: a change that alters the bytes is a new
-   pack (a new id, a new release), never a release replaced.
+   pack (a new id, a new release), never a release replaced. With
+   `--fetch skwir` (or `original`) it fetches the offered pack instead, as
+   the plugin does (`fetch::from_servers`), from the real servers into
+   `fetched/` there, and fails where Skwir's copy fell back.
 

@@ -29476,5 +29476,11 @@ D. Every commit local.
   `https`, and is of its pinned size and SHA-256. Skwir's client follows
   any redirect that stays `https`, to another host too, five at most: by
   reading `http.rs`, whose own test redirects within one local server.
-- **Not run:** a fetch by Skwir's own client (`packs::fetch`) from
-  GitHub, the question in a real window.
+- **Fetched by the plugin's code** (`fetch::from_servers`, its client
+  and request; `just models-check --fetch skwir|original`, new, into
+  `~/.cache/skwir-tests/models/fetched/`): from Skwir's release, one step,
+  `github.com`, no fallback, 30.1 MB in 1.4 s; from the original alone
+  (`semantic.source = original`), `huggingface.co` then made here, in
+  4.9 s. Both times the four files of their pinned sizes and SHA-256, and
+  nothing left of the staging folders.
+- **Not run:** the question in a real window.

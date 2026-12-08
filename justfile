@@ -527,8 +527,9 @@ bench-check *args:
 # made smaller by the platform's code, checked against the hashes its
 # manifest pins, and left in skwir-models/<tag>/ there, to upload as its
 # release. Downloads the originals (434 MB) the first time: run on purpose.
-models-check:
-    cargo run --release -p skwir-bench -- models --dir "$HOME/.cache/skwir-tests/models"
+# `--fetch skwir` (or `original`) fetches the pack instead, as the plugin does.
+models-check *args:
+    cargo run --release -p skwir-bench -- models --dir "$HOME/.cache/skwir-tests/models" {{args}}
 
 # Idle memory and first frame (ADR-033) on this display; close other skwir first.
 idle-pss:
