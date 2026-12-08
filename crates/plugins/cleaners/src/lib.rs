@@ -1,10 +1,10 @@
-//! skwir plugin: cleaners (ADR-095, 7). Duplicate files, empty folders and
-//! old downloads found below a folder, each answered as a plan whose steps
-//! put what was found in the trash, never delete it: whoever asked reviews
-//! it before it applies, and Undo brings it all back. No model: what is
-//! found is found by rules a person can check (the same bytes, nothing
-//! inside, not modified for so many days). Nothing is read until a
-//! command is asked.
+//! skwir plugin: cleaners (ADR-095, 7). Duplicate files, pictures that
+//! look alike, empty folders and old downloads found below a folder, each
+//! answered as a plan whose steps put what was found in the trash, never
+//! delete it: whoever asked reviews it before it applies, and Undo brings
+//! it all back. No model: what is found is found by rules a person can
+//! check (the same bytes, looks a few bits apart, nothing inside, not
+//! modified for so many days). Nothing is read until a command is asked.
 //!
 //! Each command walks below its folder as searches do (`walk`): never
 //! through a link, never into a private folder nor one the exclusions keep
@@ -33,8 +33,10 @@ use skwir_core::words;
 use skwir_core::words::{Arg, List, Words};
 use skwir_core::workspace::PaneId;
 
+mod alike;
 mod duplicates;
 mod empty_folders;
+mod similar;
 mod stale_downloads;
 mod walk;
 
@@ -97,13 +99,13 @@ impl Plugin for CleanersPlugin {
     fn title(&self) -> Words {
         words!(
             cleaners_plugin_title = "Cleaners",
-            note = "A plugin's name on the Plugins page: it finds duplicate files, empty folders and old downloads, and offers to put them in the trash."
+            note = "A plugin's name on the Plugins page: it finds duplicate files, similar pictures, empty folders and old downloads, and offers to put them in the trash."
         )
     }
 
     fn description(&self) -> Words {
         words!(
-            cleaners_plugin_description = "Finds duplicate files, empty folders and old downloads, and offers to put them in the trash: you review what it found before anything moves",
+            cleaners_plugin_description = "Finds duplicate files, similar pictures, empty folders and old downloads, and offers to put them in the trash: you review what it found before anything moves",
             note = "What the Cleaners plugin does, under its name on the Plugins page."
         )
     }
@@ -125,6 +127,7 @@ impl Plugin for CleanersPlugin {
             before.cancel();
         }
         duplicates::register(app, &lifetime, &self.scans);
+        similar::register(app, &lifetime, &self.scans);
         empty_folders::register(app, &lifetime, &self.scans);
         stale_downloads::register(app, &lifetime, &self.scans);
     }
@@ -276,7 +279,7 @@ fn made(
             cleaners_under_way =
                 "{ $task } is under way already: what it finds is proposed for review once it ends",
             task = title(&folder),
-            note = "Said where a cleaner (duplicates, empty folders, old downloads) is asked again of a folder it looks through already. task: what it does, as Activity names it (Find duplicates in “Photos”)."
+            note = "Said where a cleaner (duplicates, similar pictures, empty folders, old downloads) is asked again of a folder it looks through already. task: what it does, as Activity names it (Find duplicates in “Photos”)."
         )));
     };
     // Gone from Activity once the plan is made, or given up.
@@ -317,7 +320,7 @@ fn trashable(folder: &Path) -> anyhow::Result<()> {
         words!(
             cleaners_no_trash_there = "{ $folder } is in a network folder a program mounts, which keeps no trash: what a cleaner finds goes to the trash",
             folder = folder,
-            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a server's folder mounted by a program (sshfs, rclone, GVfs), where nothing can be put in a trash. folder: its path."
+            note = "An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a server's folder mounted by a program (sshfs, rclone, GVfs), where nothing can be put in a trash. folder: its path."
         )
     );
     anyhow::ensure!(
@@ -325,7 +328,7 @@ fn trashable(folder: &Path) -> anyhow::Result<()> {
         words!(
             cleaners_in_trash = "{ $folder } is in the trash",
             folder = folder,
-            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder inside a trash. folder: its path."
+            note = "An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a folder inside a trash. folder: its path."
         )
     );
     Ok(())

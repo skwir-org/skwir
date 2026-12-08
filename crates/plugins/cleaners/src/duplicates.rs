@@ -123,7 +123,7 @@ pub(crate) struct Found {
 }
 
 impl Found {
-    fn file(&self) -> FileId {
+    pub(crate) fn file(&self) -> FileId {
         self.identity.0
     }
 
@@ -131,13 +131,13 @@ impl Found {
         self.identity.1
     }
 
-    fn modified(&self) -> u64 {
+    pub(crate) fn modified(&self) -> u64 {
         self.identity.2
     }
 
     /// How names are ordered to choose one: the shortest path first, then
     /// by its name, then by the whole path (all by their bytes).
-    fn order(&self) -> (usize, &[u8], &[u8]) {
+    pub(crate) fn order(&self) -> (usize, &[u8], &[u8]) {
         (
             self.path.as_os_str().len(),
             self.path

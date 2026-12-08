@@ -1,6 +1,6 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
-# An error: a cleaner (duplicates, empty folders, old downloads) was stopped while it looked through a folder, by the user or as Skwir closed.
+# An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was stopped while it looked through a folder, by the user or as Skwir closed.
 cleaners_cancelled = stopped before the end
 
 # Said under a step of the review of a plan putting duplicate files in the trash: why this copy goes. kept: the copy kept, by its path below the folder looked through.
@@ -88,7 +88,7 @@ cleaners_empty_within = { $count ->
        *[other] { $count } empty folders within them go with them.
     }
 
-# An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder inside a trash. folder: its path.
+# An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a folder inside a trash. folder: its path.
 cleaners_in_trash = { $folder } is in the trash
 
 # The last item of a list of files or folders a cleaner's plan names: how many more it does not name.
@@ -100,7 +100,7 @@ cleaners_more = { $count ->
 # An error: old downloads were asked for, and the desktop names no Downloads folder, or it is not there.
 cleaners_no_downloads = there is no Downloads folder
 
-# An error: a cleaner (duplicates, empty folders, old downloads) was asked of a server's folder mounted by a program (sshfs, rclone, GVfs), where nothing can be put in a trash. folder: its path.
+# An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a server's folder mounted by a program (sshfs, rclone, GVfs), where nothing can be put in a trash. folder: its path.
 cleaners_no_trash_there = { $folder } is in a network folder a program mounts, which keeps no trash: what a cleaner finds goes to the trash
 
 # Three sentences of what the review says of a cleaner's plan, one after the other: each is a whole sentence of its own.
@@ -110,16 +110,73 @@ cleaners_note_three = { $first } { $second } { $third }
 cleaners_note_two = { $first } { $second }
 
 # What the Cleaners plugin does, under its name on the Plugins page.
-cleaners_plugin_description = Finds duplicate files, empty folders and old downloads, and offers to put them in the trash: you review what it found before anything moves
+cleaners_plugin_description = Finds duplicate files, similar pictures, empty folders and old downloads, and offers to put them in the trash: you review what it found before anything moves
 
-# A plugin's name on the Plugins page: it finds duplicate files, empty folders and old downloads, and offers to put them in the trash.
+# A plugin's name on the Plugins page: it finds duplicate files, similar pictures, empty folders and old downloads, and offers to put them in the trash.
 cleaners_plugin_title = Cleaners
 
 # An error: a cleaner could not list the folder it was asked to look through. folder: its path; error: what the system said.
 cleaners_root_not_read = { $folder } could not be read: { $error }
 
-# An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder the Exclusions page keeps private. root: the folder's path.
+# An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a folder the Exclusions page keeps private. root: the folder's path.
 cleaners_root_private = { $root } is private: nothing in it is looked through
+
+# A command's title (the palette, F1's list): look below a folder for pictures that look alike (resized or re-encoded copies), and offer to put all but the best of each group in the trash.
+cleaners_similar = Find similar pictures to trash
+
+# What the command Find similar pictures to trash does, read by agents and in F1's list of actions. distance is the argument's name, as written.
+cleaners_similar_description = Pictures below a folder that look alike, by a hash of their looks read from their thumbnails: resized, re-encoded or lightly edited copies. Of each group the one with the most pixels is kept, then the one modified first; the others are offered for the trash, each marked unsure and left out until checked in the review (plan, reviewed). Hard links are one file. distance (0 to 16, 10 when omitted) is in how many of 64 bits two pictures may differ
+
+# Said in the review of a plan putting pictures that look alike in the trash: which pictures stay. groups: how many groups of pictures; kept: the pictures kept, by their paths below the folder looked through.
+cleaners_similar_kept = { $groups ->
+        [one] Of pictures that look alike, the one with the most pixels is kept, then the one modified first: { $kept }.
+       *[other] Of each group of pictures that look alike, the one with the most pixels is kept, then the one modified first: { $kept }.
+    }
+
+# Said under a step of the review of a plan putting pictures that look alike in the trash: why this picture goes. kept: the picture kept, by its path below the folder looked through.
+cleaners_similar_mark = Looks like { $kept }, which is kept
+
+# Said under a step of the review of a plan putting pictures that look alike in the trash: why this picture goes. kept: the picture kept, by its path below the folder looked through.
+cleaners_similar_mark_larger = Looks like { $kept }, which is kept: it has more pixels
+
+# Said under a step of the review of a plan putting pictures that look alike in the trash: why this picture goes, the kept one having as many pixels. kept: the picture kept, by its path below the folder looked through.
+cleaners_similar_mark_older = Looks like { $kept }, which is kept: it was modified first
+
+# An error: similar pictures were asked for, and no plugin reads what pictures look like (a hash of their thumbnails): Index, a plugin's name, is off. Settings, Plugins is where it is turned on.
+cleaners_similar_no_looks = Similar pictures are told by their looks, which the Index plugin reads, and it is off: turn it on in Settings, Plugins
+
+# An error: a search for pictures that look alike found none. root: the folder looked through.
+cleaners_similar_none = no similar pictures below { $root }
+
+# An error: a search for pictures that look alike found none, but could not read some pictures (no thumbnail could be made of them). root: the folder looked through; count: how many pictures.
+cleaners_similar_none_unread = { $count ->
+        [one] no similar pictures below { $root }; { $count } picture could not be read
+       *[other] no similar pictures below { $root }; { $count } pictures could not be read
+    }
+
+# Said in the review of a plan putting pictures that look alike in the trash: pictures of a single color (blank) are never taken as alike.
+cleaners_similar_plain = { $count ->
+        [one] { $count } picture of one color is left out: it has no looks to compare.
+       *[other] { $count } pictures of one color are left out: they have no looks to compare.
+    }
+
+# An action's title: putting pictures that look like others kept in the trash. Begins in lower case: said inside other words too (undo move 3 similar pictures to the trash).
+cleaners_similar_title = { $count ->
+        [one] move { $count } similar picture to the trash
+       *[other] move { $count } similar pictures to the trash
+    }
+
+# An error said to an agent or a script that asked for similar pictures with too large a distance: distance is the argument's name, as written; most: the largest allowed.
+cleaners_similar_too_far = distance is at most { $most }
+
+# Said in the review of a plan putting pictures that look alike in the trash: pictures whose looks could not be read (no thumbnail could be made of them).
+cleaners_similar_unread = { $count ->
+        [one] { $count } picture could not be read, and is left out.
+       *[other] { $count } pictures could not be read, and are left out.
+    }
+
+# What the window's Activity panel says while pictures that look alike are looked for, below a folder: folder is its name.
+cleaners_similar_working = Find similar pictures in { $folder }
 
 # A command's title (the palette, F1's list): look in the Downloads folder for files untouched for a long while, and offer to put them in the trash.
 cleaners_stale_downloads = Find old downloads to trash
@@ -163,5 +220,5 @@ cleaners_stale_unsure = { $count ->
        *[other] { $count } files dated in the future are left out.
     }
 
-# Said where a cleaner (duplicates, empty folders, old downloads) is asked again of a folder it looks through already. task: what it does, as Activity names it (Find duplicates in “Photos”).
+# Said where a cleaner (duplicates, similar pictures, empty folders, old downloads) is asked again of a folder it looks through already. task: what it does, as Activity names it (Find duplicates in “Photos”).
 cleaners_under_way = { $task } is under way already: what it finds is proposed for review once it ends

@@ -86,7 +86,7 @@ pub(crate) fn walk(
         words!(
             cleaners_root_private = "{ $root } is private: nothing in it is looked through",
             root = root,
-            note = "An error: a cleaner (duplicates, empty folders, old downloads) was asked of a folder the Exclusions page keeps private. root: the folder's path."
+            note = "An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was asked of a folder the Exclusions page keeps private. root: the folder's path."
         )
     );
     let below = scope.left_out.below(root, reach::of(root).is_none());
@@ -267,6 +267,6 @@ fn not_read(folder: &Path, error: &std::io::Error) -> anyhow::Error {
 pub(crate) fn cancelled() -> skwir_core::words::Words {
     words!(
         cleaners_cancelled = "stopped before the end",
-        note = "An error: a cleaner (duplicates, empty folders, old downloads) was stopped while it looked through a folder, by the user or as Skwir closed."
+        note = "An error: a cleaner (duplicates, similar pictures, empty folders, old downloads) was stopped while it looked through a folder, by the user or as Skwir closed."
     )
 }

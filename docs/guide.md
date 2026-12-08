@@ -497,6 +497,17 @@ configuration names is run, and nothing is written to it.
 - **Plans.** A change to many files, and anything an agent or a plugin
   proposes, is shown as steps to review first. `Enter` applies it,
   `Escape` dismisses it.
+- **Cleaners**, in the palette, look through a folder and everything
+  below it (the pane's; for old downloads, the Downloads folder), and
+  propose what they find for the Trash, as a plan to review: **Find
+  duplicates to trash** (the same contents: the oldest copy is kept),
+  **Find similar pictures to trash** (pictures that look alike, as
+  copies resized, saved again or lightly edited do: of each group, the
+  one with the most pixels is kept, and each other one starts unchecked,
+  for `Space` to check what goes), **Find empty folders to trash** and
+  **Find old downloads to trash**. Each runs in Activity, where it can
+  be stopped. A file with several names is one file. Duplicates and
+  similar pictures are told by what the Index plugin reads.
 
 ## Other places
 

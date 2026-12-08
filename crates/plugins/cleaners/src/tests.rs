@@ -987,3 +987,554 @@ fn what_is_hidden_below_the_root_is_never_taken() {
     let empty = plan(&app, "cleaners.empty_folders", &home.join(".config")).unwrap();
     assert_eq!(trashed(&empty), under(&home, &[".config/empty"]));
 }
+
+/// The head of a PNG `width` × `height`, then `rest`: what a picture's
+/// header says of its size, the looks being a test's own.
+fn png(width: u32, height: u32, rest: &[u8]) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&height.to_be_bytes());
+    bytes.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    bytes.extend_from_slice(rest);
+    bytes
+}
+
+/// A picture's looks as a test says them, by its name (`None`: one of a
+/// single color; a name not said: not read), counting what it is asked.
+/// It takes every name, so the cleaner alone keeps to pictures.
+#[derive(Default)]
+struct Looks {
+    said: std::collections::HashMap<&'static str, Option<u64>>,
+    asked: parking_lot::Mutex<Vec<PathBuf>>,
+}
+
+impl Looks {
+    fn of(said: &[(&'static str, Option<u64>)]) -> Self {
+        Looks {
+            said: said.iter().copied().collect(),
+            ..Looks::default()
+        }
+    }
+
+    fn names_asked(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .asked
+            .lock()
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl FieldProvider for Looks {
+    fn id(&self) -> &'static str {
+        "test-looks"
+    }
+
+    fn keys(&self) -> &'static [&'static str] {
+        &[keys::PHASH]
+    }
+
+    fn accepts(&self, _key: &str, _name: &OsStr) -> bool {
+        true
+    }
+
+    fn read(
+        &self,
+        _key: &str,
+        path: &Path,
+        _cancel: &CancelToken,
+    ) -> anyhow::Result<Option<Value>> {
+        self.asked.lock().push(path.to_owned());
+        let name = path.file_name().unwrap().to_string_lossy();
+        match self.said.get(name.as_ref()) {
+            Some(looks) => Ok(looks.map(Value::UInt)),
+            None => anyhow::bail!("no thumbnail made of it"),
+        }
+    }
+}
+
+/// An app of the test's own with the plugin on and `looks` reading
+/// pictures' looks.
+fn looks_app(dir: &Path, looks: &Arc<Looks>) -> Arc<App> {
+    let app = App::new(AppConfig::ephemeral(dir.join("app"))).unwrap();
+    app.fields
+        .register("test", Arc::clone(looks) as Arc<dyn FieldProvider>);
+    app.plugins.add(Arc::new(CleanersPlugin::default()), &app);
+    app
+}
+
+/// Some looks, and copies of them a few bits apart.
+const LOOKS_A: u64 = 0x9d3a_51c7_e2f0_486b;
+const LOOKS_B: u64 = 0x13f8_a06c_5b29_d7e4;
+const LOOKS_C: u64 = 0x6e45_c91b_07ad_f238;
+
+/// Of each group of pictures that look alike, the one with the most pixels
+/// is kept, then the one modified first; the others are offered for the
+/// trash, each marked unsure and saying why. A hard link is one picture:
+/// never alike to itself, and where its file goes every name of it goes. A
+/// picture alike only to one taken is no part of the group (no chain).
+/// What is no picture is never asked, nor what a private folder holds; a
+/// picture of one color, or one not read, is left out and said.
+#[cfg(unix)]
+#[test]
+fn similar_pictures_keep_the_best_and_offer_the_others_unsure() {
+    let tmp = base();
+    let root = tmp.path().join("pictures ‘alike’");
+    // Group A: the largest is kept, however new.
+    file(&root.join("it's big.png"), &png(4000, 3000, b"1"), 1);
+    file(&root.join("a.png"), &png(2000, 1500, b"2"), 30);
+    file(&root.join("copies/a “small”.jpg"), &png(500, 375, b"3"), 10);
+    folder(&root.join("links"));
+    std::fs::hard_link(root.join("a.png"), root.join("links/same as a.png")).unwrap();
+    // Group B: as many pixels, the one modified first is kept.
+    file(&root.join("b old.png"), &png(800, 600, b"4"), 100);
+    file(&root.join("b new café.png"), &png(800, 600, b"5"), 2);
+    // A chain: x looks like y, y like z, z not like x: z stays.
+    file(&root.join("x.png"), &png(900, 900, b"6"), 9);
+    file(&root.join("y.png"), &png(800, 800, b"7"), 9);
+    file(&root.join("z.png"), &png(700, 700, b"8"), 9);
+    // Two names of one picture, like nothing else.
+    file(&root.join("solo.png"), &png(100, 100, b"9"), 9);
+    std::fs::hard_link(root.join("solo.png"), root.join("solo link.png")).unwrap();
+    file(&root.join("blank.png"), &png(100, 100, b"10"), 9);
+    file(&root.join("broken.png"), b"not a picture's bytes", 9);
+    file(&root.join("notes.txt"), b"no picture", 9);
+    file(&root.join("private stuff/.private"), b"", 3);
+    file(
+        &root.join("private stuff/a copy.png"),
+        &png(2000, 1500, b"11"),
+        1,
+    );
+    let looks = Arc::new(Looks::of(&[
+        ("it's big.png", Some(LOOKS_A)),
+        ("a.png", Some(LOOKS_A ^ 0b101)),
+        ("same as a.png", Some(LOOKS_A ^ 0b101)),
+        ("a “small”.jpg", Some(LOOKS_A ^ 0b1110_0000)),
+        ("b old.png", Some(LOOKS_B)),
+        ("b new café.png", Some(LOOKS_B ^ 1 << 40)),
+        ("x.png", Some(LOOKS_C)),
+        ("y.png", Some(LOOKS_C ^ 0x3f)),
+        ("z.png", Some(LOOKS_C ^ 0xfff)),
+        ("solo.png", Some(!LOOKS_A)),
+        ("solo link.png", Some(!LOOKS_A)),
+        ("blank.png", None),
+        ("a copy.png", Some(LOOKS_A)),
+    ]));
+    let app = looks_app(tmp.path(), &looks);
+
+    let plan = plan(&app, "cleaners.similar_pictures", &root).unwrap();
+    let mut got = trashed(&plan);
+    got.sort();
+    let mut expected = under(
+        &root,
+        &[
+            "a.png",
+            "b new café.png",
+            "copies/a “small”.jpg",
+            "links/same as a.png",
+            "y.png",
+        ],
+    );
+    expected.sort();
+    assert_eq!(got, expected);
+    assert_eq!(plan.title.english(), "move 5 similar pictures to the trash");
+    let kept = plan.clone().keeping(&[true, false, false, false, false]);
+    assert_eq!(kept.title.english(), "move 1 similar picture to the trash");
+    // Each unsure, starting left out, the closer the surer, and saying why.
+    assert!(plan.unsure_below() >= 1.0 && plan.unsure_left_out);
+    let said: std::collections::HashMap<PathBuf, (String, f32)> =
+        trashed(&plan).into_iter().zip(marks(&plan)).collect();
+    let (reason, sure) = &said[&root.join("b new café.png")];
+    assert_eq!(
+        reason,
+        "Looks like b old.png, which is kept: it was modified first"
+    );
+    assert!((*sure - (1.0 - 2.0 / 33.0)).abs() < 1e-6, "{sure}");
+    let (reason, _) = &said[&root.join("links/same as a.png")];
+    assert_eq!(
+        reason,
+        "Looks like it's big.png, which is kept: it has more pixels"
+    );
+    let (_, farther) = &said[&root.join("copies/a “small”.jpg")];
+    assert!(farther < sure && *farther < 1.0, "{farther}");
+    assert_eq!(
+        said[&root.join("y.png")].0,
+        "Looks like x.png, which is kept: it has more pixels"
+    );
+    let note = english(plan.note.as_ref());
+    assert!(
+        note.contains("the one with the most pixels is kept"),
+        "{note}"
+    );
+    assert!(note.contains("it's big.png"), "{note}");
+    assert!(note.contains("1 picture could not be read"), "{note}");
+    assert!(
+        note.contains("1 picture of one color is left out"),
+        "{note}"
+    );
+    // Asked once a picture (one name of each file), never of what is no
+    // picture, nor in a private folder.
+    assert_eq!(
+        looks.names_asked(),
+        [
+            "a “small”.jpg",
+            "a.png",
+            "b new café.png",
+            "b old.png",
+            "blank.png",
+            "broken.png",
+            "it's big.png",
+            "solo.png",
+            "x.png",
+            "y.png",
+            "z.png"
+        ]
+    );
+}
+
+/// Where nothing reads a picture's looks, nothing is walked and the error
+/// says what is missing; a distance past the most is refused.
+#[test]
+fn without_looks_no_picture_is_alike_and_the_error_says_why() {
+    let tmp = base();
+    let root = tmp.path().join("no looks");
+    file(&root.join("a.png"), &png(10, 10, b""), 9);
+    let app = app(tmp.path(), true);
+    let said =
+        Words::of_error(plan(&app, "cleaners.similar_pictures", &root).unwrap_err()).english();
+    assert!(
+        said.contains("which the Index plugin reads, and it is off"),
+        "{said}"
+    );
+    let looks = Arc::new(Looks::of(&[("a.png", Some(LOOKS_A))]));
+    let app = looks_app(&tmp.path().join("second"), &looks);
+    let args = serde_json::json!({ "root": PathArg::from(root.as_path()), "distance": 17 });
+    let error = app
+        .dispatch(&Invocation::with_args("cleaners.similar_pictures", &args))
+        .unwrap_err();
+    assert_eq!(Words::of_error(error).english(), "distance is at most 16");
+    assert!(looks.asked.lock().is_empty());
+    let said =
+        Words::of_error(plan(&app, "cleaners.similar_pictures", &root).unwrap_err()).english();
+    assert!(said.starts_with("no similar pictures below"), "{said}");
+}
+
+/// A distance asked is kept to: pictures 3 bits apart are alike at 3, not
+/// at 2.
+#[test]
+fn the_distance_asked_is_kept_to() {
+    let tmp = base();
+    let root = tmp.path().join("near ‘enough’");
+    file(&root.join("one.png"), &png(20, 20, b"1"), 30);
+    file(&root.join("two.png"), &png(20, 20, b"2"), 10);
+    let looks = Arc::new(Looks::of(&[
+        ("one.png", Some(LOOKS_B)),
+        ("two.png", Some(LOOKS_B ^ 0b111)),
+    ]));
+    let app = looks_app(tmp.path(), &looks);
+    let at = |distance: u32| {
+        let args =
+            serde_json::json!({ "root": PathArg::from(root.as_path()), "distance": distance });
+        match app.dispatch(&Invocation::with_args("cleaners.similar_pictures", &args)) {
+            Ok(Outcome::Plan(plan)) => trashed(&plan),
+            Ok(other) => panic!("no plan but {other:?}"),
+            Err(_) => Vec::new(),
+        }
+    };
+    assert_eq!(at(3), under(&root, &["two.png"]));
+    assert!(at(2).is_empty());
+}
+
+/// A step left out in the review is not applied and not in the undo; undo
+/// brings back what went, and the tree is as it was.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_similar_picture_left_out_stays_and_undo_restores_the_rest() {
+    let tmp = base();
+    let root = tmp.path().join("undo ‘alike’");
+    file(&root.join("kept.png"), &png(1000, 800, b"kept"), 30);
+    file(&root.join("sub/copy “one”.png"), &png(500, 400, b"one"), 2);
+    file(&root.join("sub/copy two.png"), &png(250, 200, b"two"), 2);
+    let looks = Arc::new(Looks::of(&[
+        ("kept.png", Some(LOOKS_A)),
+        ("copy “one”.png", Some(LOOKS_A ^ 1)),
+        ("copy two.png", Some(LOOKS_A ^ 3)),
+    ]));
+    let app = looks_app(tmp.path(), &looks);
+    let plan = plan(&app, "cleaners.similar_pictures", &root).unwrap();
+    assert_eq!(
+        trashed(&plan),
+        under(&root, &["sub/copy two.png", "sub/copy “one”.png"])
+    );
+    let kept = plan.keeping(&[true, false]);
+    let cancel = CancelToken::new();
+    let done = app.executor.execute_blocking(&kept, &cancel);
+    assert_eq!(done.applied, 1, "{:?}", done.error);
+    assert!(!root.join("sub/copy two.png").exists());
+    assert!(root.join("sub/copy “one”.png").exists());
+    // Gone from the copy left out: undo would not touch it.
+    std::fs::remove_file(root.join("sub/copy “one”.png")).unwrap();
+    let undone = app.executor.undo_blocking(&cancel).expect("an undo");
+    assert!(undone.error.is_none(), "{:?}", undone.error);
+    assert_eq!(undone.applied, 1);
+    assert_eq!(
+        std::fs::read(root.join("sub/copy two.png")).unwrap(),
+        png(250, 200, b"two")
+    );
+    assert!(!root.join("sub/copy “one”.png").exists());
+    assert_eq!(
+        std::fs::read(root.join("kept.png")).unwrap(),
+        png(1000, 800, b"kept")
+    );
+}
+
+/// A small generator of numbers, the same at every run (xorshift64*).
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    /// `hash` with `bits` of its bits flipped, each one once.
+    fn flipped(&mut self, hash: u64, bits: u32) -> u64 {
+        let mut flipped = hash;
+        while (flipped ^ hash).count_ones() < bits {
+            flipped ^= 1 << (self.next() % 64);
+        }
+        flipped
+    }
+}
+
+/// The groups as a comparison of each with each makes them: the files that
+/// look like another, by their order, each keeping every file not taken
+/// within the distance.
+fn grouped_slowly(hashes: &[u64], distance: u32) -> Vec<crate::alike::Alike> {
+    let near = |a: usize, b: usize| (hashes[a] ^ hashes[b]).count_ones() <= distance;
+    let alike: Vec<usize> = (0..hashes.len())
+        .filter(|&a| (0..hashes.len()).any(|b| b != a && near(a, b)))
+        .collect();
+    let mut taken = vec![false; hashes.len()];
+    let mut groups = Vec::new();
+    for &kept in &alike {
+        if taken[kept] {
+            continue;
+        }
+        taken[kept] = true;
+        let others: Vec<(usize, u32)> = alike
+            .iter()
+            .filter(|&&other| !taken[other] && near(kept, other))
+            .map(|&other| (other, (hashes[kept] ^ hashes[other]).count_ones()))
+            .collect();
+        for (other, _) in &others {
+            taken[*other] = true;
+        }
+        if !others.is_empty() {
+            groups.push(crate::alike::Alike { kept, others });
+        }
+    }
+    groups
+}
+
+/// The groups the multi-index makes are those a comparison of each with
+/// each makes, at every distance, among clusters, bursts, equal hashes and
+/// lone ones.
+#[test]
+fn the_multi_index_groups_as_comparing_each_with_each() {
+    let mut dice = Dice(0x5eed_1234_abcd_0001);
+    for distance in [0, 1, 3, 4, 7, 10, 12, 16] {
+        let mut hashes: Vec<u64> = Vec::new();
+        for _ in 0..60 {
+            let centre = dice.next();
+            hashes.push(centre);
+            for _ in 0..dice.next() % 6 {
+                let bits = u32::try_from(dice.next() % 20).unwrap();
+                hashes.push(dice.flipped(centre, bits));
+            }
+            if dice.next().is_multiple_of(5) {
+                hashes.push(centre);
+            }
+        }
+        for _ in 0..300 {
+            hashes.push(dice.next());
+        }
+        let by_index = |files: Vec<usize>| {
+            let mut files = files;
+            files.sort_unstable();
+            Ok(files)
+        };
+        let fast = crate::alike::group(&hashes, distance, by_index, &CancelToken::new()).unwrap();
+        assert_eq!(fast, grouped_slowly(&hashes, distance), "at {distance}");
+    }
+}
+
+/// Every way of cutting the 64 bits finds, from each hash, every other
+/// within the distance and only those, each once: the radii's steps sum to
+/// the distance and one, the widths to 64, none wider than 16.
+#[test]
+fn every_layout_finds_what_comparing_finds() {
+    use crate::alike::{Index, Layout};
+    let mut dice = Dice(0x1a70_u64 << 32 | 7);
+    let mut hashes: Vec<u64> = Vec::new();
+    for _ in 0..40 {
+        let centre = dice.next();
+        hashes.push(centre);
+        for _ in 0..4 {
+            let bits = u32::try_from(dice.next() % 18).unwrap();
+            hashes.push(dice.flipped(centre, bits));
+        }
+    }
+    hashes.sort_unstable();
+    hashes.dedup();
+    for distance in 0..=16 {
+        for count in 4..=16 {
+            for n in [hashes.len(), 100_000, 10_000_000] {
+                let layout = Layout::spread(count, n, distance);
+                let steps: u32 = layout
+                    .blocks
+                    .iter()
+                    .filter_map(|block| block.radius.map(|radius| radius + 1))
+                    .sum();
+                assert_eq!(steps, distance + 1, "{layout:?}");
+                assert_eq!(layout.blocks.iter().map(|b| b.width).sum::<u32>(), 64);
+                assert!(layout.blocks.iter().all(|block| block.width <= 16));
+                let mut index = Index::laid_out(&hashes, distance, &layout);
+                for at in (0..hashes.len()).step_by(7) {
+                    let mut found = Vec::new();
+                    index.near(at, |other, apart| found.push((other, apart)));
+                    found.sort_unstable();
+                    let expected: Vec<(usize, u32)> = (0..hashes.len())
+                        .filter(|&other| other != at)
+                        .map(|other| (other, (hashes[at] ^ hashes[other]).count_ones()))
+                        .filter(|&(_, apart)| apart <= distance)
+                        .collect();
+                    assert_eq!(found, expected, "{layout:?} from {at}");
+                }
+            }
+        }
+    }
+    let chosen = Layout::for_hashes(101_000, 10);
+    eprintln!("for 101,000 hashes within 10 bits: {chosen:?}");
+    assert!(chosen.blocks.iter().all(|block| block.width <= 16));
+}
+
+/// This thread's time on a CPU, where the system says it (Linux): what a
+/// measurement reads on a machine busy with other work.
+fn cpu_time() -> Option<Duration> {
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let nanos = stat.split_whitespace().next()?.parse::<u64>().ok()?;
+    Some(Duration::from_nanos(nanos))
+}
+
+/// A measurement, not a test: the time on a CPU of marking which of
+/// 101,000 random hashes are within 10 bits of another, by the layout
+/// chosen and by others, each thrice.
+#[test]
+#[ignore = "a measurement: run alone, in a release build"]
+fn measure_layouts() {
+    use crate::alike::{Block, Index, Layout};
+    let mut dice = Dice(0x0dd5_eed5_0000_0001);
+    let mut hashes: Vec<u64> = (0..101_000).map(|_| dice.next()).collect();
+    hashes.sort_unstable();
+    hashes.dedup();
+    let n = hashes.len();
+    let even = |count: u32, radius: u32| Layout {
+        blocks: (0..count)
+            .map(|block| Block {
+                width: 64 / count + u32::from(block < 64 % count),
+                radius: Some(radius),
+            })
+            .collect(),
+    };
+    let layouts = [
+        ("chosen", Layout::for_hashes(n, 10)),
+        ("4 blocks, 2 2 2 1", Layout::spread(4, n, 10)),
+        ("4 blocks, 2 each", even(4, 2)),
+        ("5 blocks, spread", Layout::spread(5, n, 10)),
+        ("6 blocks, spread", Layout::spread(6, n, 10)),
+        ("8 blocks, spread", Layout::spread(8, n, 10)),
+    ];
+    for round in 0..3 {
+        for (name, layout) in &layouts {
+            let before = cpu_time();
+            let index = Index::laid_out(&hashes, 10, layout);
+            let mut near = vec![false; n];
+            index.mark_near(&mut near, &CancelToken::new()).unwrap();
+            let took = before.zip(cpu_time()).map(|(b, a)| a.saturating_sub(b));
+            let met = near.iter().filter(|near| **near).count();
+            eprintln!("round {round}, {name}: {took:?} on a CPU, {met} near");
+        }
+    }
+}
+
+/// 100,000 random looks and 1,000 copies a few bits from some of them are
+/// grouped without comparing each with each, in under a second in a
+/// release build: nearly every copy with its picture (random looks meet
+/// within 10 bits too, some 50 pairs among 100,000: a picture taken first
+/// by one of those leaves its copy apart, or alone where it looks like no
+/// other), each within the distance of the one kept, none in two groups.
+/// That the groups are those a comparison of each with each makes is
+/// `the_multi_index_groups_as_comparing_each_with_each`.
+#[test]
+fn a_hundred_thousand_pictures_are_grouped_quickly() {
+    let mut dice = Dice(0x0dd5_eed5_0000_0001);
+    let mut hashes: Vec<u64> = (0..100_000).map(|_| dice.next()).collect();
+    for original in 0..1000 {
+        let bits = u32::try_from(1 + dice.next() % 8).unwrap();
+        let copy = dice.flipped(hashes[original * 97], bits);
+        hashes.push(copy);
+    }
+    let distance = crate::similar::DISTANCE;
+    let (started, before) = (std::time::Instant::now(), cpu_time());
+    let groups = crate::alike::group(
+        &hashes,
+        distance,
+        |mut files| {
+            files.sort_unstable();
+            Ok(files)
+        },
+        &CancelToken::new(),
+    )
+    .unwrap();
+    let took = started.elapsed();
+    let cpu = before.zip(cpu_time()).map(|(b, a)| a.saturating_sub(b));
+    eprintln!(
+        "100,000 + 1,000 looks grouped in {took:?} ({cpu:?} on a CPU): {} groups",
+        groups.len()
+    );
+    let mut group_of = std::collections::HashMap::new();
+    for (at, group) in groups.iter().enumerate() {
+        assert!(group_of.insert(group.kept, at).is_none());
+        for &(other, apart) in &group.others {
+            assert!(group_of.insert(other, at).is_none());
+            assert_eq!(apart, (hashes[group.kept] ^ hashes[other]).count_ones());
+            assert!(apart <= distance);
+        }
+    }
+    let mut apart = 0;
+    for original in 0..1000 {
+        let (picture, copy) = (original * 97, 100_000 + original);
+        if !group_of.contains_key(&copy) || group_of.get(&picture) != group_of.get(&copy) {
+            apart += 1;
+        }
+    }
+    eprintln!("copies apart from their picture: {apart} of 1,000");
+    assert!(apart <= 10, "{apart}");
+    // Judged by the time on a CPU where there is one (a machine busy with
+    // other work stretches the rest): some 0.3 s in a release build where
+    // it was measured (2026-12-08), a second allowed for slower machines; a
+    // debug build runs the same loops some ten times slower.
+    let most = if cfg!(debug_assertions) {
+        Duration::from_secs(30)
+    } else {
+        Duration::from_secs(1)
+    };
+    let spent = cpu.unwrap_or(took);
+    assert!(spent < most, "{spent:?}");
+}
