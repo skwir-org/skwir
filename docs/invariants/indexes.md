@@ -70,9 +70,18 @@ text field and its readers, the index and fulltext plugins; not yet
   keys alone, and the others are handed nothing again. The record keeps
   the indexes that hold every file, and how far each catching up went
   (the last file, in the order of their paths, it made durable): a run
-  that ends before, as a pause ends it, is gone on with from there, and
-  such a run walks, as a journal's changes alone would hand it nothing
-  else. One that caught up holds every file once a run is whole
+  that ends before, as a pause ends it, is gone on with from there,
+  never back (a run that ends among the files read again for every
+  index, before where it went, leaves it there), and such a run walks,
+  as a journal's changes alone would hand it nothing else. A file one of
+  Skwir's plans moves from after where an index catching up went to at
+  or before it was never handed to that index, and is read again for
+  every index. Each file read for the indexes catching up alone is
+  handed to those it was read for, never to another catching up, which
+  holds it already; one that cannot be read for them (too large now, a
+  read that failed) is handed unread to the indexes of names among them
+  alone, and counts as not read until a run reads it for every index.
+  One that caught up holds every file once a run is whole
   (`harvest::Status::holds_all`). A record of a layout before, which
   does not say what its files were read with, is read again whole, for
   every index.
@@ -235,6 +244,11 @@ text field and its readers, the index and fulltext plugins; not yet
   which would pass unseen); a text file read as a stream asks the pace
   every 32 MB of it, and one the pace ends within is read again by the
   next run. The pause after input is a budget (`harvest_yield_us`).
+- A run writes its root's record (every index's checkpoint first) every
+  2048 files handed or 30 s of reading, whichever comes first
+  (`SAVE_FILES`, `SAVE_READING`), never by batches: a batch of slow
+  files may be one file, and each write is the whole record and a
+  segment of the index of contents.
 - `posix_fadvise(DONTNEED)` after extracting a file over a megabyte (not
   built: what the harvest reads stays in the page cache as any read's,
   a text file streamed up to `index.max_mb` included); one file at a
