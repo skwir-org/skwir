@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use parking_lot::{Mutex, RwLock};
 
@@ -47,6 +47,11 @@ use crate::walks::LeftOut;
 pub const BATCH_FILES: usize = 64;
 /// Bytes read at most between two looks at the [`Pace`].
 pub const BATCH_BYTES: u64 = 32 << 20;
+/// How long a batch reads at most before the [`Pace`] is looked at again
+/// (the file under way finished first): a file read by a helper (a PDF)
+/// costs a process, and 64 of them seconds, longer than the pace's quiet
+/// after an input, which would then pass unseen.
+pub const BATCH_TIME: Duration = Duration::from_millis(250);
 /// How long a paused harvest waits before asking the pace again.
 const PAUSED_FOR: Duration = Duration::from_millis(500);
 /// Batches between two writes of a root's record, so a run cut short
@@ -1396,9 +1401,11 @@ impl Harvest {
             // Read for the indexes that came alone, handed to them alone.
             let mut caught = Vec::new();
             let mut bytes = 0;
+            let reading = Instant::now();
             while at < to_read.len()
                 && batch.len() + named.len() + caught.len() < BATCH_FILES
                 && bytes < BATCH_BYTES
+                && reading.elapsed() < BATCH_TIME
             {
                 let (rel, found, only_came) = to_read[at];
                 at += 1;
@@ -4086,6 +4093,55 @@ mod tests {
         // The notes, the plan and the one that fails: the picture and the
         // file too large never opened.
         assert_eq!(f.reads.load(Ordering::SeqCst), 3);
+    }
+
+    /// An index of names slow to say what it wants: a file costs it
+    /// `SLOW` (as a file read by a helper costs a process).
+    struct Slow;
+    const SLOW: Duration = Duration::from_millis(30);
+    impl Indexer for Slow {
+        fn id(&self) -> &'static str {
+            "slow"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[]
+        }
+        fn wants(&self, _: &OsStr, _: u64) -> bool {
+            std::thread::sleep(SLOW);
+            true
+        }
+        fn index(&self, _: &Path, _: &[Harvested], _: &CancelToken) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn forget(&self, _: &Path, _: &[PathBuf]) {}
+    }
+
+    /// Counts how often it is asked.
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+    impl Pace for Counting {
+        fn may_read(&self) -> Result<(), Paused> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    /// A batch of slow files ends once it has read for `BATCH_TIME`, far
+    /// fewer than its count: the pace is asked again within it, as an
+    /// input in the meantime must be seen.
+    #[test]
+    fn a_batch_of_slow_files_ends_in_its_time() {
+        let f = fixture();
+        for n in 0..15 {
+            std::fs::write(f.root.join(format!("more {n}.txt")), "more").unwrap();
+        }
+        let h = Harvest::gated(Arc::default());
+        h.register("slow", Arc::new(Slow) as Arc<dyn Indexer>);
+        let pace = Counting::default();
+        assert!(run(&f, &h, &pace).whole);
+        // Twenty files at 30 ms, 600 ms: three batches at least, where
+        // their count alone (64) makes one.
+        assert!(pace.0.load(Ordering::SeqCst) >= 3);
     }
 
     /// Takes what it is handed, but makes it durable only while `keeps`.

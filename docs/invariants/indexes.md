@@ -222,10 +222,13 @@ text field and its readers, the index and fulltext plugins; not yet
   `docs/PORTING.md`); the helper likewise when the harvest calls it.
 - Before every batch, `harvest::Pace` holds: no input to Skwir for two
   seconds (`App::last_input`), load below the core count, not on battery
-  unless Always, no memory pressure. A batch is at most 64 files or
-  32 MB; a text file read as a stream asks the pace every 32 MB of it,
-  and one the pace ends within is read again by the next run. The pause
-  after input is a budget (`harvest_yield_ms`).
+  unless Always, no memory pressure. A batch is at most 64 files,
+  32 MB, or what it read in 250 ms, the file under way finished
+  (`BATCH_TIME`: a file read by a helper, a PDF, costs a process, and 64
+  of them seconds, longer than the two seconds an input is waited out,
+  which would pass unseen); a text file read as a stream asks the pace
+  every 32 MB of it, and one the pace ends within is read again by the
+  next run. The pause after input is a budget (`harvest_yield_us`).
 - `posix_fadvise(DONTNEED)` after extracting a file over a megabyte (not
   built: what the harvest reads stays in the page cache as any read's,
   a text file streamed up to `index.max_mb` included); one file at a
