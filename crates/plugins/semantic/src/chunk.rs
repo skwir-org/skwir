@@ -12,6 +12,23 @@ use std::path::Path;
 /// How many folders above a file are read with its name.
 pub const FOLDERS: usize = 2;
 
+/// How chunks are made: advanced when what is embedded of a file changes,
+/// so that the vectors made before are told apart from the new ones as
+/// another model's are (`vectors::Shape`), and every file is embedded
+/// again.
+/// 2: the root's own name is no longer read.
+pub const VERSION: u32 = 2;
+
+/// The chunk of `path`, a file under `root`, as [`of_path`] makes it of
+/// what is below the root: nothing of the root is read with it, its own
+/// name included. A vector is kept by its path below the root, so a root
+/// renamed, or a drive mounted elsewhere, keeps vectors right; and the
+/// root's name says nothing of one file it holds (a home folder's is its
+/// user's).
+pub fn of_file(root: &Path, path: &Path) -> String {
+    of_path(path.strip_prefix(root).unwrap_or(path))
+}
+
 /// The chunk of `path`: its name's stem after its last [`FOLDERS`]
 /// folders' names, each as words. Names that are not UTF-8 are read with
 /// their invalid bytes replaced.
@@ -83,5 +100,26 @@ mod tests {
         assert_eq!(chunk("l'été/notes.tar.gz"), "l'été / notes");
         assert_eq!(chunk("/.bashrc"), "bashrc");
         assert_eq!(chunk("CV.pdf"), "CV");
+    }
+
+    /// Nothing of the root is read with a file's name, its own name
+    /// included: rows are kept by their path below it, so a root renamed
+    /// or a drive mounted elsewhere keeps vectors right, and a home
+    /// folder's name (its user's) is in none.
+    #[test]
+    fn a_chunk_never_reads_the_root() {
+        let root = Path::new("/home/someone/Documents");
+        let chunk = |rel: &str| of_file(root, &root.join(rel));
+        assert_eq!(chunk("CV.pdf"), "CV");
+        assert_eq!(chunk("Factures/FactureEau.pdf"), "Factures / Facture Eau");
+        assert_eq!(chunk("a/b/c/l'été.txt"), "b / c / l'été");
+        assert_eq!(of_file(Path::new("/"), Path::new("/notes.md")), "notes");
+        let elsewhere = Path::new("/media/drive/Documents copy");
+        assert_eq!(
+            of_file(elsewhere, &elsewhere.join("Factures/FactureEau.pdf")),
+            chunk("Factures/FactureEau.pdf")
+        );
+        // Vectors made of the root's name are told apart.
+        assert_eq!(VERSION, 2);
     }
 }

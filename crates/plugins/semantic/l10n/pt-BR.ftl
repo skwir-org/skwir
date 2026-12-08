@@ -1,0 +1,121 @@
+# Catálogo de português (Brasil) de semantic, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
+
+# draft
+semantic_fell_back = Não foi possível obter a cópia do Skwir ({ $error }): o original do modelo está sendo baixado de { $server }
+
+# draft
+semantic_fetch = Baixar o modelo das pesquisas semânticas
+
+# draft
+semantic_fetch_button = Baixar
+
+# draft
+semantic_fetch_description = Baixar o modelo de que as pesquisas semânticas (about:) precisam para a pasta de dados do Skwir, do servidor que `semantic.source` indica: a cópia do Skwir em { $offered } (`skwir`, o padrão; o original em { $original } onde ela não puder ser obtida), ou só o original, reduzido aqui (`original`). Cada arquivo é conferido com o tamanho e o hash registrados; nada mais é enviado nem baixado. Mostrado na Atividade, com Cancelar, até o modelo estar no lugar; as pesquisas semânticas respondem a partir da próxima leitura das pastas indexadas (`index.build` as lê agora).
+
+# draft
+semantic_fetch_now = Baixar
+
+# draft
+semantic_fetch_stopped = O download do modelo das pesquisas semânticas foi interrompido
+
+# draft
+semantic_fetched = O modelo está no lugar: as pesquisas semânticas respondem assim que as pastas indexadas forem lidas
+
+# draft
+semantic_fetching = Download do modelo das pesquisas semânticas de { $server }
+
+# draft
+semantic_fetching_already = O modelo das pesquisas semânticas já está sendo baixado
+
+# draft
+semantic_fetching_original = Download do original do modelo das pesquisas semânticas de { $server }
+
+# draft
+semantic_making = Redução do modelo das pesquisas semânticas
+
+# draft
+semantic_model_absent = Não está neste computador: { $size } de { $server } ou, onde a cópia do Skwir não puder ser obtida, o original, { $original_size } de { $original }
+
+# draft
+semantic_model_absent_alone = Não está neste computador: { $size } de { $server }
+
+# draft
+semantic_model_absent_original = Não está neste computador: { $size } de { $server }, reduzido aqui
+
+# draft
+semantic_model_fetching = Sendo baixado: a Atividade mostra o andamento
+
+# draft
+semantic_model_in_place = Neste computador
+
+# draft
+semantic_model_unread = Não foi possível ler o modelo: { $error }
+
+# draft
+semantic_models = Modelo
+
+# draft
+semantic_models_description_first = As pesquisas semânticas precisam deste modelo neste computador.
+
+# draft
+semantic_models_description_more = Ele é baixado uma vez, quando você pede, do servidor escolhido abaixo: nada mais é enviado nem baixado.
+
+# draft
+semantic_models_list = Modelo das pesquisas semânticas
+
+# draft
+semantic_models_list_description = O modelo de que as pesquisas semânticas (about:) precisam, como a página Índice o lista: seu id, nome, estado (neste computador, sendo baixado, ausente, ou por que não pôde ser lido) e se Baixar é oferecido, de memória
+
+# draft
+semantic_models_name = Modelo
+
+# draft
+semantic_models_state = Estado
+
+# draft
+semantic_no_model = Nenhum modelo para achar arquivos pelo significado: baixe-o
+
+# draft
+semantic_plugin_description = Pesquisas semânticas (about:) acham arquivos pelo que seus nomes dizem, em muitas línguas: um índice do significado dos nomes, feito por um modelo baixado uma vez
+
+# draft
+semantic_plugin_title = Índice semântico
+
+# draft
+semantic_question = As pesquisas semânticas precisam de um modelo, { $size } de { $server } ou, onde a cópia do Skwir não puder ser obtida, o original, { $original_size } de { $original }: baixar agora?
+
+# draft
+semantic_question_alone = As pesquisas semânticas precisam de um modelo, { $size } de { $server }: baixar agora?
+
+# draft
+semantic_question_original = As pesquisas semânticas precisam de um modelo, { $size } de { $server }, reduzido aqui: baixar agora?
+
+# draft
+semantic_read_now = Ler agora
+
+# draft
+semantic_room_mb = Espaço para o índice semântico
+
+# draft
+semantic_room_mb_description_first = Em megabytes, no cache.
+
+# draft
+semantic_room_mb_description_more = Passando disso, nada mais é lido para ele até que se abra espaço.
+
+# draft
+semantic_section = Índice semântico
+
+# draft
+semantic_source = De onde vem o modelo
+
+# draft
+semantic_source_description_first = De qualquer forma, o modelo é o mesmo, conferido arquivo por arquivo.
+
+# draft
+semantic_source_description_more = Onde a cópia do Skwir não puder ser obtida, o original é baixado e reduzido aqui.
+
+# draft
+semantic_source_original = O original, { $size } de { $server }, reduzido aqui
+
+# draft
+semantic_source_skwir = A cópia do Skwir, { $size } de { $server }

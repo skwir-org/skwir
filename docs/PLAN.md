@@ -5793,23 +5793,33 @@ Linux the night of 2026-12-01 (STATUS-LOG, that night's entry):
   ones measured), a budget for the grouping in `just bench-check`, and
   agents' plan data, which carries no marks, threshold or left-out
   start.
-- **D, begun 2026-12-08:** the static model chosen by `skwir-bench
-  embed` (ADR-094 as amended) and read in process
-  (`skwir_platform::embed`); packs found, checked and fetched by the
-  platform (`packs`, ADR-093 as amended), the `semantic` plugin's pack
-  offered; `hints::scored` and `Hints::coverage`; the store of vectors
-  (`semantic::store`, searched exactly, f32 or int8, measured by
-  `skwir-bench vectors`); `about:` in the query plugin, ordered by
-  `SortKey::Score` through `LocationProvider::order`, which waits for an
-  index to rank. Left: the user's choices on the vectors (columns, int8,
-  a 1-bit pass, threads) and on sharing fulltext's per-root lifecycle;
-  the indexer, `semantic.fetch` and the plugin itself; `like:`, Find
-  Similar by meaning and by looks; `static_embed_us` and
-  `vector_search_us`; `about:` in completion and the field reference, an
-  offer to index a root no index covers, the footer's own "by meaning"
-  words; the store's writer holding a segment's offsets and filter (10
-  MB a million rows merged), and one row a path (text chunks need
-  several).
+- **D, built 2026-12-08 (Linux):** the static model chosen by
+  `skwir-bench embed` (ADR-094 as amended) and read in process
+  (`skwir_platform::embed`); its pack Skwir's copy made smaller (256
+  int8 columns, 27.5 MB), the original from Hugging Face the second
+  server and the same bytes (`packs::shrink`, `packs::fetch`, ADR-093
+  amended 2026-12-08; `just models-check`); `hints::scored` and
+  `Hints::coverage` (which says why none answers); the store of vectors
+  (`semantic::store`, exact, int8, slices shared with the workers, AVX2
+  where the processor has it, merged apart from the index's lock,
+  searched below a folder in one pass: a million rows of 256 in 15 ms
+  warm on 8 workers); the `semantic` plugin (Finding group, off by
+  default): an index of names below each root per model
+  (`harvest::Rooted<Vectors>`), fed names alone, renames followed
+  without a read, its model read when used and let go of after 3
+  minutes, `semantic.fetch` and `semantic.source`; `about:` the best 200
+  that pass the other terms, ordered by `SortKey::Score`. Left: Skwir's
+  copy uploaded as a release of `skwir-org/skwir-models` (the user's;
+  until then the original is fetched and made smaller), and a real fetch
+  from GitHub and the question seen in a window; `like:`, Find Similar
+  by meaning (and by looks, F); `static_embed_us` and
+  `vector_search_us`; a path already held not embedded again when its
+  content changes (a batched `Store::held`); a moved folder's names
+  embedded under its root's lock, unmeasured; folders' own names; a
+  pack's Remove; `about:` in completion and the field reference, an
+  offer to index a root no index covers; the store's writer holding a
+  segment's offsets and filter (10 MB a million rows merged), and one
+  row a path (text chunks need several).
 Measured ahead: the
 trigram index (`skwir-bench trigram`, 2026-10-10; ADR-050's context has
 the numbers). Deviations from the Phase 7 plan of 2026-09-18, each

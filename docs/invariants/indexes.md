@@ -324,8 +324,12 @@ text field and its readers, the index and fulltext plugins; not yet
   and the journal spares both where skwird keeps the root.
 - Skwir's own plans tell the indexers what they changed
   (`Executor::observe`): renames and moves re-key where every indexer
-  says it follows renames (the index of contents does), trashing
-  forgets, writes re-read. What the plans let go of (trashed, deleted,
+  says it follows renames (the index of contents does, and the index of
+  meaning, which reads names alone: it keeps a move pending, with no
+  look at a file, and embeds the new names under the index's own lock
+  when next used; failing that, the index says it holds nothing), so an
+  indexer that does not makes every index read a moved file again;
+  trashing forgets, writes re-read. What the plans let go of (trashed, deleted,
   moved out) is kept per root, 4096 paths at most (past them every file
   of the root is read again), and the next run's record forgets it, so
   a file put back by Undo, the same size and time, is read again. These

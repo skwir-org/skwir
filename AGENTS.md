@@ -196,10 +196,14 @@ working in an area, also read that area's rules (see
   carry it through commands and results. Never redirect a delayed action
   to whichever pane is active when it finishes. Layout callbacks that use
   shell state restore the intended pane with `Shell::with_pane`.
-- **Network.** Two plugins make requests, each only once the user chose
-  it: `map-tiles` (ADR-020), for a background that downloads, and
+- **Network.** Three plugins make requests, each only once the user
+  chose it: `map-tiles` (ADR-020), for a background that downloads;
   `updates` (ADR-142), once a day for a copy downloaded from the website
-  whose user said yes; nothing a file names is fetched. Their HTTP client
+  whose user said yes; and `semantic` (ADR-093), a model pack the user
+  fetches, Skwir's copy from its release in `skwir-org/skwir-models`, or
+  its original from Hugging Face, made smaller here, where Skwir's cannot
+  be had or the user chose so (`semantic.source`). Nothing a file names
+  is fetched. Their HTTP client
   is the platform's (`skwir_platform::http`, its `http` feature, for them
   alone). The core has no network layer, and Skwir speaks no
   file-system protocol: a remote folder is a mount an installed tool

@@ -1,0 +1,868 @@
+//! The plugin with a stand-in model (`model::tests::Words`): fed by the
+//! harvest with names alone, asked by meaning, turned off and on with a
+//! run under way, its indexes let go of and opened again, its model
+//! changed.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use skwir_core::app::AppConfig;
+use skwir_core::command::Invocation;
+use skwir_core::harvest::{Always, Pace, Paused, Run, Scope, Summary};
+use skwir_core::permissions::Privacy;
+use skwir_core::walks::LeftOut;
+
+use super::*;
+use crate::model::Embed;
+use crate::model::tests::Words;
+use crate::vectors::Shape;
+
+/// A folder of the test's own, never in `/tmp` (tmpfs).
+fn base() -> tempfile::TempDir {
+    let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
+    std::fs::create_dir_all(&base).unwrap();
+    tempfile::tempdir_in(base).unwrap()
+}
+
+/// The stand-in model: French words read as their English ones.
+fn stand_in() -> Words {
+    Words {
+        dims: 64,
+        alike: vec![
+            ("facture", "invoice"),
+            ("factures", "invoices"),
+            ("vacances", "holidays"),
+            ("plage", "beach"),
+            ("recette", "recipe"),
+        ],
+    }
+}
+
+/// The stand-in model `name`.
+fn words(name: &str) -> Model {
+    Model::with(name.to_owned(), Shape::of(name, 64), None, || {
+        Ok(Arc::new(stand_in()) as Arc<dyn Embed>)
+    })
+}
+
+/// A tree of names in French and English, with characters that need
+/// care.
+fn tree(root: &Path) {
+    for rel in [
+        "Factures/2024/facture eau mars.pdf",
+        "Factures/2024/l'électricité.pdf",
+        "Vacances/plage “été”.jpg",
+        "Vacances/IMG_0412.jpg",
+        "Cuisine/recette tarte.md",
+        "notes/holidays plan.txt",
+        "notes/invoice.txt",
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"x").unwrap();
+    }
+}
+
+/// An app with the plugin on, its model in use.
+fn app_with(dir: &Path, plugin: &Arc<SemanticPlugin>) -> Arc<App> {
+    let app = App::new(AppConfig::ephemeral(dir.join("state"))).unwrap();
+    app.settings
+        .set("plugins.semantic.enabled", toml::Value::Boolean(true));
+    app.plugins.add(Arc::clone(plugin) as Arc<dyn Plugin>, &app);
+    until("the model in use", || plugin.in_use().is_some());
+    app
+}
+
+fn until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::park_timeout(Duration::from_millis(10));
+    }
+}
+
+/// A run over `roots`, at `pace`.
+fn run_at(app: &App, roots: &[PathBuf], pace: &dyn Pace) -> Summary {
+    run_keeping(app, roots, pace, Privacy::folders([]))
+}
+
+/// A run over `roots`, at `pace`, never entering what `privacy` keeps.
+fn run_keeping(app: &App, roots: &[PathBuf], pace: &dyn Pace, privacy: Privacy) -> Summary {
+    let scope = Scope {
+        roots: roots.to_vec(),
+        hidden: false,
+        max_bytes: 1 << 20,
+        left_out: Arc::new(LeftOut::none()),
+        privacy,
+    };
+    let slot = app.cache.namespace("index");
+    app.harvest.run(&Run {
+        scope: &scope,
+        fields: &app.fields,
+        slot: &slot,
+        pace,
+        cancel: &CancelToken::new(),
+        names: None,
+        only: None,
+    })
+}
+
+fn run(app: &App, roots: &[PathBuf]) -> Summary {
+    run_at(app, roots, &Always)
+}
+
+/// The hints of meaning the plugin registered.
+fn meaning(plugin: &SemanticPlugin, app: &App) -> Meaning {
+    Meaning {
+        state: Arc::clone(&plugin.state),
+        harvest: Arc::clone(&app.harvest),
+    }
+}
+
+/// What the index of meaning says it rests on for a search in `root`:
+/// `None` where it says nothing (outside every folder indexed).
+fn proof(hints: &Meaning, root: &Path) -> Option<Proof> {
+    hints.coverage(MEANING, root).map(|coverage| coverage.names)
+}
+
+/// The folders indexed, as the settings name them and a start reads back
+/// before any run.
+fn indexed(app: &App, roots: &[PathBuf]) {
+    app.harvest.read_back(roots, &app.cache.namespace("index"));
+}
+
+/// Not read for the model in use: a folder indexed it cannot answer for
+/// yet.
+const UNREAD: Option<Proof> = Some(Proof::NotCovered(skwir_core::coverage::Why::Unread));
+
+/// The files `about` ranks first under `root`, as names.
+fn ranked(hints: &Meaning, about: &str, root: &Path, limit: usize) -> Option<Vec<String>> {
+    hints
+        .scored(MEANING, about, root, limit, &CancelToken::new())
+        .map(|ranked| {
+            ranked
+                .into_iter()
+                .map(|(path, _)| {
+                    assert!(path.starts_with(root), "{} outside", path.display());
+                    path.file_name().unwrap().to_string_lossy().into_owned()
+                })
+                .collect()
+        })
+}
+
+/// Fed with names alone (no file opened, nothing read but the names), the
+/// index answers a search by meaning across the two languages, best
+/// first, with the harvest's proof; asked from above its root it answers
+/// for the root below, from a folder of the root for that folder alone,
+/// however far down the root's ranking its files are.
+#[test]
+fn names_are_indexed_and_found_by_meaning() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    assert!(app.harvest.ids().contains(&ID));
+    let hints = meaning(&plugin, &app);
+    // Outside every folder indexed: nothing said, nothing ranked.
+    assert_eq!(proof(&hints, &root), None);
+    assert_eq!(ranked(&hints, "invoice", &root, 10), None);
+    // Indexed, no index yet: not read, never outside.
+    indexed(&app, std::slice::from_ref(&root));
+    assert_eq!(ranked(&hints, "invoice", &root, 10), Some(Vec::new()));
+    assert_eq!(proof(&hints, &root), UNREAD);
+
+    let summary = run(&app, std::slice::from_ref(&root));
+    assert!(summary.whole, "{summary:?}");
+    let in_use = plugin.in_use().unwrap();
+    assert!(in_use.indexes.holds(&root));
+    let best = ranked(&hints, "invoice", &root, 3).unwrap();
+    assert_eq!(best.len(), 3);
+    assert!(
+        best[..2].contains(&"facture eau mars.pdf".to_owned())
+            && best[..2].contains(&"invoice.txt".to_owned()),
+        "{best:?}"
+    );
+    let coverage = hints.coverage(MEANING, &root).unwrap();
+    assert!(
+        matches!(coverage.names, Proof::Checked { .. }),
+        "{coverage:?}"
+    );
+    // From above: the root below answers, no proof for what is above it.
+    let above = ranked(&hints, "invoice", tmp.path(), 3).unwrap();
+    assert_eq!(above, best);
+    assert!(hints.coverage(MEANING, tmp.path()).is_none());
+    // From a folder: its files alone, however few of the root's best.
+    let holidays = ranked(&hints, "beach holidays", &root.join("Vacances"), 2).unwrap();
+    assert_eq!(holidays.len(), 2, "{holidays:?}");
+    assert_eq!(holidays[0], "plage “été”.jpg");
+    let one = ranked(&hints, "invoice", &root.join("Cuisine"), 5).unwrap();
+    assert_eq!(one, ["recette tarte.md"]);
+    // Words the model knows nothing of: nothing is near them.
+    assert_eq!(ranked(&hints, "!!!", &root, 5), Some(Vec::new()));
+}
+
+/// No model found: no index is fed, nothing is read for it, a search by
+/// meaning in a folder indexed is told it is not read (never outside the
+/// folders indexed), and why is said.
+#[test]
+fn without_a_model_nothing_is_fed() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| None));
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    app.settings
+        .set("plugins.semantic.enabled", toml::Value::Boolean(true));
+    app.plugins
+        .add(Arc::clone(&plugin) as Arc<dyn Plugin>, &app);
+    until("why none is said", || plugin.why_none().is_some());
+    assert!(!app.harvest.ids().contains(&ID));
+    assert!(app.hints.ids().contains(&ID));
+    indexed(&app, std::slice::from_ref(&root));
+    run(&app, std::slice::from_ref(&root));
+    let hints = meaning(&plugin, &app);
+    assert_eq!(ranked(&hints, "invoice", &root, 5), Some(Vec::new()));
+    assert_eq!(proof(&hints, &root), UNREAD);
+    assert_eq!(proof(&hints, &root.join("notes")), UNREAD);
+    assert_eq!(proof(&hints, tmp.path()), None);
+    assert!(!app.cache.namespace(ID).folder("models").exists());
+}
+
+/// Turns the plugin off at its second ask, then lets the run go on.
+struct OffAtSecond {
+    asked: AtomicUsize,
+    off: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Pace for OffAtSecond {
+    fn may_read(&self) -> Result<(), Paused> {
+        if self.asked.fetch_add(1, Ordering::SeqCst) == 1 {
+            (self.off)();
+        }
+        Ok(())
+    }
+}
+
+/// Turned off while a run hands it files, it keeps none of what comes
+/// after and is not said to hold the root; turned on again, the next run
+/// hands it every file, and a search finds them all.
+#[test]
+fn turned_off_during_a_run_it_catches_up_once_on_again() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    // Batches enough: 64 files each.
+    for i in 0..200 {
+        let path = root.join(format!("d{}/facture {i}.pdf", i % 5));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"x").unwrap();
+    }
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let first = plugin.in_use().unwrap();
+    let weak = Arc::downgrade(&app);
+    let pace = OffAtSecond {
+        asked: AtomicUsize::new(0),
+        off: Box::new(move || {
+            if let Some(app) = weak.upgrade() {
+                app.plugins.set_enabled(ID, false, &app);
+            }
+        }),
+    };
+    let summary = run_at(&app, std::slice::from_ref(&root), &pace);
+    assert!(!summary.whole, "{summary:?}");
+    assert!(plugin.in_use().is_none());
+    assert!(!first.indexes.is_on());
+    assert!(!first.indexes.marked(&root));
+    assert!(!app.harvest.ids().contains(&ID));
+
+    app.plugins.set_enabled(ID, true, &app);
+    until("the model in use again", || plugin.in_use().is_some());
+    let summary = run(&app, std::slice::from_ref(&root));
+    assert!(summary.whole, "{summary:?}");
+    let in_use = plugin.in_use().unwrap();
+    assert!(in_use.indexes.holds(&root));
+    let index = in_use.indexes.existing(&root).unwrap();
+    assert_eq!(index.read().rows(), 200);
+    let all = ranked(&meaning(&plugin, &app), "invoice", &root, 500).unwrap();
+    assert_eq!(all.len(), 200);
+}
+
+/// What a plan told an index let go of (a file trashed) is told to it
+/// again as it opens: a search no longer finds the file; one put back
+/// meanwhile at its path keeps its vector.
+#[test]
+fn an_index_let_go_of_opens_again_with_what_plans_told_it() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let in_use = plugin.in_use().unwrap();
+    let invoice = root.join("notes/invoice.txt");
+    let bill = root.join("Factures/2024/facture eau mars.pdf");
+    std::fs::remove_file(&invoice).unwrap();
+    std::fs::remove_file(&bill).unwrap();
+    app.harvest.observe(&[
+        skwir_core::op::Change::Trash {
+            path: invoice.clone(),
+        },
+        skwir_core::op::Change::Trash { path: bill.clone() },
+    ]);
+    // Let go of, unwritten; the bill put back meanwhile.
+    in_use.indexes.let_go_unused(Duration::ZERO);
+    std::fs::write(&bill, b"x").unwrap();
+    let hints = meaning(&plugin, &app);
+    let best = ranked(&hints, "invoice", &root, 20).unwrap();
+    assert!(!best.contains(&"invoice.txt".to_owned()), "{best:?}");
+    assert!(
+        best.contains(&"facture eau mars.pdf".to_owned()),
+        "{best:?}"
+    );
+    assert_eq!(best.len(), 6);
+}
+
+/// Another model starts on a folder of its own: nothing rests on it until
+/// a run hands it every file, what a run of the one before hands is
+/// refused, and the folders of the one before go as the next run begins.
+#[test]
+fn another_model_starts_anew_and_the_one_before_goes() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let second = Arc::new(AtomicBool::new(false));
+    let which = Arc::clone(&second);
+    let plugin = Arc::new(SemanticPlugin::with_model(move || {
+        Some(words(if which.load(Ordering::SeqCst) {
+            "words-b"
+        } else {
+            "words-a"
+        }))
+    }));
+    let app = app_with(tmp.path(), &plugin);
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let first = plugin.in_use().unwrap();
+    let corner = app.cache.namespace(ID).folder("models");
+    let first_folder = corner.join(&first.model.shape.print);
+    assert!(first_folder.is_dir());
+    let hints = meaning(&plugin, &app);
+    assert!(matches!(proof(&hints, &root), Some(Proof::Checked { .. })));
+
+    second.store(true, Ordering::SeqCst);
+    let lifetime = plugin.state.lifetime.lock().clone();
+    plugin.state.look(&lifetime);
+    let now = plugin.in_use().unwrap();
+    assert_eq!(now.model.id, "words-b");
+    assert!(!first.indexes.is_on());
+    // Nothing proved for it yet: no index of it holds the root, which is
+    // not read for it.
+    assert_eq!(proof(&hints, &root), UNREAD);
+    assert_eq!(ranked(&hints, "invoice", &root, 5), Some(Vec::new()));
+
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    assert!(now.indexes.holds(&root));
+    assert!(!first_folder.exists(), "the model before's folder stays");
+    assert!(corner.join(&now.model.shape.print).is_dir());
+    let best = ranked(&hints, "invoice", &root, 2).unwrap();
+    assert!(best.contains(&"invoice.txt".to_owned()), "{best:?}");
+    assert!(matches!(proof(&hints, &root), Some(Proof::Checked { .. })));
+}
+
+/// What the Index page's list of models says: the line's state and
+/// whether Fetch is offered.
+fn listed(app: &App) -> (serde_json::Value, bool) {
+    let Outcome::Value(list) = app.dispatch(&Invocation::new(fetch::MODELS)).unwrap() else {
+        panic!("the list answers a value");
+    };
+    let line = &list["records"][0];
+    let offered = line["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|action| action["command"] == fetch::FETCH);
+    (line["state"].clone(), offered)
+}
+
+/// With no model, the Index page says so and offers Fetch; fetched, the
+/// model is in use at once, the fetch shown in Activity meanwhile (a task
+/// a step, its title naming the server read), falling back said once, a
+/// second fetch refused while one is under way, and the folders indexed
+/// offered to be read now. Cancelled from Activity, nothing is used and
+/// it says it was stopped.
+#[test]
+fn the_model_fetched_as_asked_is_used_at_once() {
+    use skwir_platform::packs::{Fetched, Step};
+    use std::sync::OnceLock;
+
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let there = Arc::new(AtomicBool::new(false));
+    let found = Arc::clone(&there);
+    let fetched = Arc::clone(&there);
+    let cancel_it = Arc::new(AtomicBool::new(false));
+    let cancels = Arc::clone(&cancel_it);
+    let app_of: Arc<OnceLock<Weak<App>>> = Arc::default();
+    let seen = Arc::clone(&app_of);
+    let titles: Arc<Mutex<Vec<String>>> = Arc::default();
+    let shown = Arc::clone(&titles);
+    let again: Arc<Mutex<Option<String>>> = Arc::default();
+    let refused = Arc::clone(&again);
+    let plugin = Arc::new(
+        SemanticPlugin::with_model(move || found.load(Ordering::SeqCst).then(|| words("words")))
+            .fetching_with(move |_source, cancel, progress| {
+                let app = seen.get().unwrap().upgrade().unwrap();
+                let tell =
+                    |step,
+                     server: Option<&str>,
+                     done,
+                     fell_back: Option<skwir_core::words::Words>| {
+                        progress(&Fetched {
+                            step,
+                            server: server.map(str::to_owned),
+                            done,
+                            total: 100,
+                            fell_back,
+                        });
+                        shown
+                            .lock()
+                            .extend(app.tasks.running().iter().map(|t| t.title.say()));
+                    };
+                tell(Step::Offered, Some("copy.example"), 10, None);
+                let asked = app.dispatch(&Invocation::new(fetch::FETCH));
+                *refused.lock() = asked.err().map(|e| e.to_string());
+                if cancels.load(Ordering::SeqCst) {
+                    let id = app.tasks.running()[0].id;
+                    assert!(app.tasks.cancel(id));
+                    anyhow::ensure!(!cancel.is_cancelled(), "stopped");
+                }
+                let why = skwir_core::words::Words::as_written("no answer".to_owned());
+                tell(
+                    Step::Original,
+                    Some("original.example"),
+                    50,
+                    Some(why.clone()),
+                );
+                tell(Step::Original, Some("original.example"), 90, Some(why));
+                tell(Step::Making, None, 100, None);
+                fetched.store(true, Ordering::SeqCst);
+                Ok(())
+            }),
+    );
+    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+    app_of.set(Arc::downgrade(&app)).unwrap();
+    app.settings
+        .set("plugins.semantic.enabled", toml::Value::Boolean(true));
+    app.plugins
+        .add(Arc::clone(&plugin) as Arc<dyn Plugin>, &app);
+    until("why none is said", || plugin.why_none().is_some());
+    let (state, offered) = listed(&app);
+    assert_eq!(
+        state,
+        fetch::absent(skwir_platform::packs::Source::Offered).to_data()
+    );
+    assert!(offered);
+    // The original chosen: what is said is what it reads, larger.
+    app.settings.set(
+        fetch::SOURCE,
+        toml::Value::String(fetch::FROM_ORIGINAL.to_owned()),
+    );
+    let (original, _) = listed(&app);
+    assert_eq!(
+        original,
+        fetch::absent(skwir_platform::packs::Source::Original).to_data()
+    );
+    assert_ne!(original, state);
+    assert!(
+        fetch::read_from(skwir_platform::packs::Source::Original).0
+            > 10 * fetch::read_from(skwir_platform::packs::Source::Offered).0
+    );
+    app.settings.set(
+        fetch::SOURCE,
+        toml::Value::String(fetch::FROM_SKWIR.to_owned()),
+    );
+
+    // Cancelled from Activity: nothing used, said stopped.
+    cancel_it.store(true, Ordering::SeqCst);
+    let stopped = app.dispatch(&Invocation::new(fetch::FETCH)).unwrap_err();
+    assert!(stopped.to_string().contains("stopped"), "{stopped}");
+    assert!(plugin.in_use().is_none());
+    assert!(app.tasks.running().is_empty());
+    assert!(listed(&app).1, "Fetch offered again");
+    titles.lock().clear();
+    app.take_notifications();
+
+    cancel_it.store(false, Ordering::SeqCst);
+    app.dispatch(&Invocation::new(fetch::FETCH)).unwrap();
+    assert!(
+        again
+            .lock()
+            .as_deref()
+            .is_some_and(|said| said.contains("being fetched already")),
+        "{again:?}"
+    );
+    let titles = titles.lock().clone();
+    assert_eq!(
+        titles,
+        [
+            "Fetch the model of searches by meaning from copy.example",
+            "Fetch the original of the model of searches by meaning from original.example",
+            "Fetch the original of the model of searches by meaning from original.example",
+            "Make the model of searches by meaning smaller",
+        ],
+        "one task at a time, named for its server"
+    );
+    assert!(app.tasks.running().is_empty());
+    let in_use = plugin.in_use().expect("the model in use once fetched");
+    assert_eq!(in_use.model.id, "words");
+    assert!(app.harvest.ids().contains(&ID));
+    let (state, offered) = listed(&app);
+    assert!(!offered);
+    assert_ne!(
+        state,
+        fetch::absent(skwir_platform::packs::Source::Offered).to_data()
+    );
+    let said: Vec<String> = app
+        .take_notifications()
+        .iter()
+        .map(|n| n.text.say())
+        .collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        said[0].contains("original is read from original.example"),
+        "{said:?}"
+    );
+    assert!(said[1].starts_with("The model is in place"), "{said:?}");
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let best = ranked(&meaning(&plugin, &app), "invoice", &root, 2).unwrap();
+    assert!(best.contains(&"invoice.txt".to_owned()), "{best:?}");
+}
+
+/// A look for the model begun before a quick off and on, ending after
+/// the plugin was turned off, never counts as this start's question:
+/// on again, it is asked.
+#[test]
+fn a_look_ending_after_off_leaves_the_question_to_the_next_start() {
+    let state = State::new(
+        Finding::Given(Box::new(|| None)),
+        Arc::new(|_, _, _| anyhow::bail!("nothing to fetch here")),
+    );
+    let lifetime = state.lifetime.lock().clone();
+    // Off, while the look is under way.
+    state.stop();
+    assert!(!state.asks(&lifetime, true));
+    // On again: this start asks, once.
+    let lifetime = CancelToken::new();
+    *state.lifetime.lock() = lifetime.clone();
+    assert!(state.asks(&lifetime, true));
+    assert!(!state.asks(&lifetime, true));
+}
+
+/// The segments of every index under `dir`, the newest last.
+fn segments(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "vec") {
+                found.push(path);
+            }
+        }
+    }
+    found.sort_by_key(|path| {
+        path.file_stem()
+            .and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.parse::<u64>().ok())
+    });
+    found
+}
+
+/// A segment lost from under an index, its list still naming it (removed,
+/// or cut short): a search tries the index again from disk once, then
+/// ranks nothing and says the root is not read, which the next run builds
+/// again; never an answer without the rows it lost under the harvest's
+/// proof.
+#[test]
+fn a_segment_lost_from_disk_is_never_answered_for() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let hints = meaning(&plugin, &app);
+    let models = app.cache.namespace(ID).folder("models");
+    let lose: [&dyn Fn(&Path); 2] = [
+        &|segment| std::fs::remove_file(segment).unwrap(),
+        &|segment| {
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(segment)
+                .unwrap();
+            let len = file.metadata().unwrap().len();
+            file.set_len(len / 2).unwrap();
+        },
+    ];
+    for lose in lose {
+        assert!(run(&app, std::slice::from_ref(&root)).whole);
+        let best = ranked(&hints, "invoice", &root, 2).unwrap();
+        assert!(best.contains(&"invoice.txt".to_owned()), "{best:?}");
+        assert!(matches!(proof(&hints, &root), Some(Proof::Checked { .. })));
+        lose(&segments(&models).pop().unwrap());
+        assert_eq!(ranked(&hints, "invoice", &root, 2), Some(Vec::new()));
+        assert_eq!(proof(&hints, &root), UNREAD);
+    }
+    // Built again by the next run.
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let again = ranked(&hints, "invoice", &root, 2).unwrap();
+    assert!(again.contains(&"invoice.txt".to_owned()), "{again:?}");
+}
+
+/// Answers `keys::TEXT` of every file from its bytes, counting its reads.
+struct Bytes(Arc<AtomicUsize>);
+
+impl skwir_core::fields::FieldProvider for Bytes {
+    fn id(&self) -> &'static str {
+        "bytes"
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[skwir_core::entry::keys::TEXT]
+    }
+    fn accepts(&self, _: &str, _: &OsStr) -> bool {
+        true
+    }
+    fn read(
+        &self,
+        _: &str,
+        path: &Path,
+        _: &CancelToken,
+    ) -> anyhow::Result<Option<skwir_core::Value>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(skwir_core::fields::text_of([std::fs::read_to_string(
+            path,
+        )?]))
+    }
+}
+
+/// A stand-in for the index of contents beside it (fulltext's): the
+/// files it holds, by path, following renames as fulltext does.
+#[derive(Default)]
+struct Content {
+    held: Mutex<std::collections::BTreeSet<PathBuf>>,
+}
+
+impl Indexer for Content {
+    fn id(&self) -> &'static str {
+        "content"
+    }
+    fn keys(&self) -> &'static [&'static str] {
+        &[skwir_core::entry::keys::TEXT]
+    }
+    fn wants(&self, _: &OsStr, _: u64) -> bool {
+        true
+    }
+    fn index(&self, _: &Path, batch: &[Harvested], _: &CancelToken) -> anyhow::Result<()> {
+        self.held
+            .lock()
+            .extend(batch.iter().map(|file| file.path.clone()));
+        Ok(())
+    }
+    fn forget(&self, _: &Path, paths: &[PathBuf]) {
+        let mut held = self.held.lock();
+        for path in paths {
+            held.retain(|kept| !kept.starts_with(path));
+        }
+    }
+    fn rename(&self, _: &Path, from: &Path, to: &Path) {
+        let mut held = self.held.lock();
+        let moved: Vec<PathBuf> = held
+            .iter()
+            .filter(|kept| kept.starts_with(from))
+            .cloned()
+            .collect();
+        for old in moved {
+            held.remove(&old);
+            held.insert(to.join(old.strip_prefix(from).unwrap()));
+        }
+    }
+    fn follows_renames(&self) -> bool {
+        true
+    }
+}
+
+/// The stand-in index of contents beside the plugin's, and how many
+/// files were read for it.
+fn with_content(app: &App) -> (Arc<Content>, Arc<AtomicUsize>) {
+    let reads = Arc::new(AtomicUsize::new(0));
+    app.fields
+        .register("content", Arc::new(Bytes(Arc::clone(&reads))));
+    let content = Arc::new(Content::default());
+    app.harvest
+        .register("content", Arc::clone(&content) as Arc<dyn Indexer>);
+    (content, reads)
+}
+
+/// How the stand-in model fails a name holding "poison".
+#[derive(Clone, Copy, Debug)]
+enum Poison {
+    /// An error making its vector.
+    Fails,
+    /// A vector not made of numbers.
+    NotNumbers,
+    /// Its rows, read from the model's file, could not be read.
+    ModelUnread,
+}
+
+struct Poisoned(Poison);
+
+impl Embed for Poisoned {
+    fn embed(&self, text: &str) -> anyhow::Result<Option<Vec<f32>>> {
+        if !text.contains("poison") {
+            return stand_in().embed(text);
+        }
+        match self.0 {
+            Poison::Fails => anyhow::bail!("a name the model chokes on"),
+            Poison::NotNumbers => Ok(Some(vec![f32::NAN; 64])),
+            Poison::ModelUnread => Err(anyhow::Error::new(crate::model::Unread(
+                std::io::Error::other("a read of the model's rows that failed").into(),
+            ))),
+        }
+    }
+}
+
+/// A name the model fails on (an error, a vector not made of numbers) is
+/// left out alone: the batch it came in is kept by every index, the root
+/// proved read, the others found by meaning. A model whose file cannot be
+/// read fails as a model: said on the Index page, none in use.
+#[test]
+fn a_name_the_model_fails_on_is_left_out_alone() {
+    for poison in [Poison::Fails, Poison::NotNumbers, Poison::ModelUnread] {
+        let tmp = base();
+        let root = tmp.path().join("Documents");
+        for rel in ["a/invoice.txt", "a/poison.txt", "b/notes.md"] {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let plugin = Arc::new(SemanticPlugin::with_model(move || {
+            Some(Model::with(
+                "poisoned".to_owned(),
+                Shape::of("poisoned", 64),
+                None,
+                move || Ok(Arc::new(Poisoned(poison)) as Arc<dyn Embed>),
+            ))
+        }));
+        let app = app_with(tmp.path(), &plugin);
+        let (content, _) = with_content(&app);
+        let summary = run(&app, std::slice::from_ref(&root));
+        if let Poison::ModelUnread = poison {
+            assert!(plugin.in_use().is_none(), "{poison:?}");
+            assert!(plugin.why_none().is_some(), "{poison:?}");
+            continue;
+        }
+        assert!(summary.whole, "{poison:?}: {summary:?}");
+        let status = app.harvest.status(&root);
+        assert!(
+            matches!(status.proof, Proof::Checked { .. }),
+            "{poison:?}: {status:?}"
+        );
+        assert_eq!(content.held.lock().len(), 3, "{poison:?}");
+        let mut found = ranked(&meaning(&plugin, &app), "invoice notes", &root, 10).unwrap();
+        found.sort();
+        assert_eq!(found, ["invoice.txt", "notes.md"], "{poison:?}");
+        assert!(plugin.why_none().is_none(), "{poison:?}");
+    }
+}
+
+/// Files a plan renamed or moved, a folder and what it holds among them,
+/// are followed rather than read again: the index of contents beside,
+/// which follows renames too, keeps them without a read, and the index of
+/// meaning finds them by their new names, as soon as it is told and after
+/// the next run, never at their old.
+#[test]
+fn renames_are_followed_without_reading_a_file_again() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let (content, reads) = with_content(&app);
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let read = reads.load(Ordering::SeqCst);
+    assert_eq!(read, 7);
+    let (invoice, bill) = (root.join("notes/invoice.txt"), root.join("notes/bill.txt"));
+    let (holidays, moved) = (root.join("Vacances"), root.join("Cuisine/Vacances “été”"));
+    std::fs::rename(&invoice, &bill).unwrap();
+    std::fs::rename(&holidays, &moved).unwrap();
+    app.harvest.observe(&[
+        skwir_core::op::Change::Rename {
+            from: invoice,
+            to: bill.clone(),
+        },
+        skwir_core::op::Change::Move {
+            from: holidays,
+            to: moved.clone(),
+        },
+    ]);
+    let hints = meaning(&plugin, &app);
+    let best = |about: &str, limit: usize| -> Vec<PathBuf> {
+        hints
+            .scored(MEANING, about, &root, limit, &CancelToken::new())
+            .unwrap()
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect()
+    };
+    for when in ["as told", "after a run"] {
+        assert_eq!(best("bill", 1), std::slice::from_ref(&bill), "{when}");
+        assert_eq!(
+            best("beach holidays", 1),
+            [moved.join("plage “été”.jpg")],
+            "{when}"
+        );
+        let all = best("invoice", 20);
+        assert_eq!(all.len(), 7, "{when}: {all:?}");
+        assert!(all.iter().all(|path| path.exists()), "{when}: {all:?}");
+        if when == "as told" {
+            assert!(run(&app, std::slice::from_ref(&root)).whole);
+            assert_eq!(
+                reads.load(Ordering::SeqCst),
+                read,
+                "files renamed were read again"
+            );
+            assert!(content.held.lock().contains(&bill));
+        }
+    }
+    let status = app.harvest.status(&root);
+    assert!(matches!(status.proof, Proof::Checked { .. }), "{status:?}");
+}
+
+/// Asked in a folder the harvest left out of a folder indexed (a private
+/// one, ADR-044), the index of meaning says why it covers nothing there,
+/// never that it is outside the folders indexed.
+#[test]
+fn a_folder_left_out_says_why_it_is_not_covered() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let private = root.join("Privé “x”");
+    std::fs::create_dir_all(private.join("deeper")).unwrap();
+    std::fs::write(private.join("deeper/journal.txt"), b"x").unwrap();
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let summary = run_keeping(
+        &app,
+        std::slice::from_ref(&root),
+        &Always,
+        Privacy::folders([private.clone()]),
+    );
+    assert!(summary.whole, "{summary:?}");
+    let hints = meaning(&plugin, &app);
+    assert!(matches!(proof(&hints, &root), Some(Proof::Checked { .. })));
+    let left_out = Some(Proof::NotCovered(skwir_core::coverage::Why::Private));
+    assert_eq!(proof(&hints, &private), left_out);
+    assert_eq!(proof(&hints, &private.join("deeper")), left_out);
+}

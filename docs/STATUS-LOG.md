@@ -29411,3 +29411,45 @@ D. Every commit local.
   measured within 4 %, p95 equal.
 - Not run: a processor without AVX2 (the portable path through the
   bench's knob); macOS and Windows compiled only.
+
+## 2026-12-08: D's indexer, the `semantic` plugin (ADR-093, ADR-094)
+
+- **The plugin** (Finding group, off by default): an index of each
+  file's name with the names of its folders below the root (never the
+  root's own: a home root's name is the user's, and a root moved keeps
+  its rows), 256 int8 values a name, per model and root
+  (`harvest::Rooted<Vectors>`, the model its `Context`, 64167bb7), fed
+  by the harvest names alone; `about:` answered through the hints of
+  meaning with the harvest's proof. Its model read when first used, let
+  go of after 3 minutes. Renames followed without a read: kept pending,
+  made under the index's lock by the next user with the model at hand.
+- **The model fetched** by `semantic.fetch` alone (an agent's call asks
+  first), from Skwir's copy or the original (`semantic.source`); the
+  Index page's line and a question once a start, while on without a
+  model, name both servers and sizes. A stand-in fetcher in the tests;
+  `just models-check` ran `packs::fetch` against Hugging Face (436 MB in
+  9.2 s, made smaller in 965 ms, every pin equal).
+- **Checked:** the crate's 46 tests (a stand-in multilingual model);
+  `meaning_index` with the real pack through `query.search`: among ten
+  French and English names, `about:recipe`, `about:vacances` and
+  `about:invoice` each rank their pair first across the two languages,
+  resting on Checked; asked in a folder, its files alone; an agent's
+  fetch asked first, refused fetches nothing; plugins_toggle.
+- **A review** of the plugin, read only, by the store's author: five
+  faults fixed before the commit, each after a test that failed on the
+  code before: a search error only logged while the coverage still
+  proved the root; one name the model failed on failing the batch for
+  every index (fulltext's proof lost with it, every run); the merge
+  holding the index's write lock throughout, a plan's completion and
+  searches waiting; a search below a folder rescanning the root up to
+  nine times; a fetch ending late clearing a newer one's place. And: no
+  index followed renames once semantic was on (every moved file read
+  again by fulltext), a replay statting under the plugin's shared locks,
+  "outside the folders indexed" said of an indexed root not read yet
+  (8cf66812), a flush over another Skwir's list, the root's name in
+  every vector, a quick off/on leaving the next start's question
+  unasked. The store's new tests were each shown to catch a mutation of
+  the code they guard (six).
+- **Not run:** a real download from GitHub (the release not uploaded),
+  the question in a real window, a fetch stopped by turning the plugin
+  off, the merge and the search below a folder timed.

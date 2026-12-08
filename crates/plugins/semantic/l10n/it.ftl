@@ -1,0 +1,121 @@
+# Italian catalog of skwir-plugin-semantic, drafted by a model from en.ftl (ADR-139, docs/glossary-it.md): every message is a draft until reviewed.
+
+# draft
+semantic_fell_back = Non è stato possibile ottenere la copia di Skwir ({ $error }): l’originale del modello viene scaricato da { $server }
+
+# draft
+semantic_fetch = Scarica il modello delle ricerche semantiche
+
+# draft
+semantic_fetch_button = Scarica
+
+# draft
+semantic_fetch_description = Scarica il modello di cui le ricerche semantiche (about:) hanno bisogno nella cartella dei dati di Skwir, dal server indicato da `semantic.source`: la copia di Skwir su { $offered } (`skwir`, l’impostazione predefinita; l’originale su { $original } dove non è possibile ottenerla), oppure il solo originale, ridotto qui (`original`). Ogni file viene verificato rispetto alla dimensione e all’hash registrati; nient’altro viene inviato o scaricato. Mostrato in Attività, con Annulla, finché il modello non è al suo posto; le ricerche semantiche rispondono dalla prossima lettura delle cartelle indicizzate (`index.build` le legge subito).
+
+# draft
+semantic_fetch_now = Scarica
+
+# draft
+semantic_fetch_stopped = Il download del modello delle ricerche semantiche è stato interrotto
+
+# draft
+semantic_fetched = Il modello è al suo posto: le ricerche semantiche rispondono una volta lette le cartelle indicizzate
+
+# draft
+semantic_fetching = Download del modello delle ricerche semantiche da { $server }
+
+# draft
+semantic_fetching_already = Il modello delle ricerche semantiche è già in fase di download
+
+# draft
+semantic_fetching_original = Download dell’originale del modello delle ricerche semantiche da { $server }
+
+# draft
+semantic_making = Riduzione del modello delle ricerche semantiche
+
+# draft
+semantic_model_absent = Non presente su questo computer: { $size } da { $server }, oppure, dove la copia di Skwir non è disponibile, il suo originale, { $original_size } da { $original }
+
+# draft
+semantic_model_absent_alone = Non presente su questo computer: { $size } da { $server }
+
+# draft
+semantic_model_absent_original = Non presente su questo computer: { $size } da { $server }, ridotto qui
+
+# draft
+semantic_model_fetching = Download in corso: Attività mostra a che punto è
+
+# draft
+semantic_model_in_place = Su questo computer
+
+# draft
+semantic_model_unread = Impossibile leggere il modello: { $error }
+
+# draft
+semantic_models = Modello
+
+# draft
+semantic_models_description_first = Le ricerche semantiche hanno bisogno di questo modello su questo computer.
+
+# draft
+semantic_models_description_more = Viene scaricato una sola volta, quando lo chiedi, dal server scelto qui sotto: nient’altro viene inviato o scaricato.
+
+# draft
+semantic_models_list = Modello delle ricerche semantiche
+
+# draft
+semantic_models_list_description = Il modello di cui le ricerche semantiche (about:) hanno bisogno, come lo elenca la pagina Indice: il suo identificativo, il nome, lo stato (su questo computer, in download, assente, o perché non è stato possibile leggerlo) e se Scarica è proposto, dalla memoria
+
+# draft
+semantic_models_name = Modello
+
+# draft
+semantic_models_state = Stato
+
+# draft
+semantic_no_model = Nessun modello per trovare i file in base al significato: scaricalo
+
+# draft
+semantic_plugin_description = Le ricerche semantiche (about:) trovano i file in base a ciò che dicono i loro nomi, in molte lingue: un indice del significato dei loro nomi, creato da un modello scaricato una sola volta
+
+# draft
+semantic_plugin_title = Indice semantico
+
+# draft
+semantic_question = Le ricerche semantiche hanno bisogno di un modello, { $size } da { $server }, oppure, dove la copia di Skwir non è disponibile, il suo originale, { $original_size } da { $original }: scaricarlo ora?
+
+# draft
+semantic_question_alone = Le ricerche semantiche hanno bisogno di un modello, { $size } da { $server }: scaricarlo ora?
+
+# draft
+semantic_question_original = Le ricerche semantiche hanno bisogno di un modello, { $size } da { $server }, ridotto qui: scaricarlo ora?
+
+# draft
+semantic_read_now = Leggile ora
+
+# draft
+semantic_room_mb = Spazio per l’indice semantico
+
+# draft
+semantic_room_mb_description_first = In megabyte, nella cache.
+
+# draft
+semantic_room_mb_description_more = Oltre questo limite, non si legge più nulla per l’indice finché non si libera spazio.
+
+# draft
+semantic_section = Indice semantico
+
+# draft
+semantic_source = Provenienza del modello
+
+# draft
+semantic_source_description_first = In entrambi i casi il modello è lo stesso, verificato file per file.
+
+# draft
+semantic_source_description_more = Dove la copia di Skwir non è disponibile, l’originale viene scaricato e ridotto qui.
+
+# draft
+semantic_source_original = L’originale, { $size } da { $server }, ridotto qui
+
+# draft
+semantic_source_skwir = La copia di Skwir, { $size } da { $server }

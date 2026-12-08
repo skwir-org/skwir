@@ -366,10 +366,11 @@ control plugin's `run`:
   point nothing is mounted on, a Windows share by its server's name) is
   never read: private, and an agent's call naming one is refused before
   anything else (ADR-044, amended 2026-10-25).
-- Only `map-tiles` and `updates` make requests of their own (`AGENTS.md`,
-  "Engineering rules"): `updates.check` asks the site at once, so an
-  agent's call asks the user first (`Effect::Acts`), and `updates.latest`
-  answers from memory; the `remote` plugin reaches servers through the
+- Only `map-tiles`, `updates` and `semantic` make requests of their own
+  (`AGENTS.md`, "Engineering rules"): `updates.check` asks the site at
+  once and `semantic.fetch` downloads the model of searches by meaning,
+  so an agent's call of either asks the user first (`Effect::Acts`);
+  `updates.latest` answers from memory; the `remote` plugin reaches servers through the
   tools it starts (ADR-077), and connects an address an agent opens only
   once the user allowed it (`Asker::Connection`): the server is told who
   the user is.

@@ -1,0 +1,118 @@
+# Made from the code by `just words` (tools/words/extract.py): never edit by hand.
+
+# Said while the model of searches by meaning is fetched: Skwir's copy failed, so the authors' original is downloaded instead and made smaller here. error: what failed; server: the website read now, as written (huggingface.co).
+semantic_fell_back = Skwir's copy of the model could not be had ({ $error }): its original is read from { $server }
+
+# An action's name in F1's list and for agents: download the model that searches by meaning (about:) need.
+semantic_fetch = Fetch the Model of Searches by Meaning
+
+# A button on the model's line in Settings › Index: download the model of searches by meaning.
+semantic_fetch_button = Fetch
+
+# Read by agents and in F1's list of actions. semantic.source, skwir, original, about: and index.build are written as is; offered and original: websites, as written (github.com, huggingface.co).
+semantic_fetch_description = Download the model searches by meaning (about:) need into Skwir's data folder, from the server `semantic.source` names: Skwir's copy at { $offered } (`skwir`, the default; its original at { $original } where it cannot be had), or the original alone, made smaller here (`original`). Each file is checked against its pinned size and hash; nothing else is sent or fetched. Shown in Activity, with Cancel, until the model is in place; searches by meaning answer from the next time the folders indexed are read (`index.build` reads them now).
+
+# A button of the question asking whether to download the model of searches by meaning.
+semantic_fetch_now = Fetch
+
+# Said where fetching the model of searches by meaning was cancelled.
+semantic_fetch_stopped = Fetching the model of searches by meaning was stopped
+
+# Said once the model of searches by meaning was fetched. The folders indexed are those of Settings › Index.
+semantic_fetched = The model is in place: searches by meaning answer once the folders indexed are read
+
+# A task in Activity: the model of searches by meaning downloaded from Skwir's copy. server: the website, as written (github.com).
+semantic_fetching = Fetch the model of searches by meaning from { $server }
+
+# Said where fetching the model of searches by meaning is asked again while it is under way.
+semantic_fetching_already = The model of searches by meaning is being fetched already
+
+# A task in Activity: the authors' original of the model of searches by meaning downloaded, to be made smaller here. server: the website, as written (huggingface.co).
+semantic_fetching_original = Fetch the original of the model of searches by meaning from { $server }
+
+# A task in Activity: the original model, downloaded, is made smaller on this computer.
+semantic_making = Make the model of searches by meaning smaller
+
+# How the model of searches by meaning stands, on its line in Settings › Index, beside its Fetch button: not fetched yet. It comes from Skwir's copy, or, where that fails, from its authors' original, larger, made smaller here. size and original_size: what each downloads; server and original: the websites, as written (github.com, huggingface.co).
+semantic_model_absent = Not on this computer: { $size } from { $server }, or, where Skwir's copy cannot be had, its original, { $original_size } from { $original }
+
+# How the model of searches by meaning stands, on its line in Settings › Index, beside its Fetch button: not fetched yet. size: what fetching it downloads; server: the website, as written (github.com).
+semantic_model_absent_alone = Not on this computer: { $size } from { $server }
+
+# How the model of searches by meaning stands, on its line in Settings › Index, beside its Fetch button: not fetched yet. It comes from its authors' original, made smaller on this computer, as the setting chooses. size: what it downloads; server: the website, as written (huggingface.co).
+semantic_model_absent_original = Not on this computer: { $size } from { $server }, made smaller here
+
+# How the model of searches by meaning stands, on its line in Settings › Index: it is being downloaded, which Activity shows.
+semantic_model_fetching = Being fetched: Activity shows how far
+
+# How the model of searches by meaning stands, on its line in Settings › Index: it is there and in use.
+semantic_model_in_place = On this computer
+
+# Why searches by meaning find nothing: the model that makes the index of meaning is there but could not be read (damaged). error: what failed.
+semantic_model_unread = The model could not be read: { $error }
+
+# A setting's title on the Index page: the model that makes the index of meaning, with whether it is on this computer and a button fetching it.
+semantic_models = Model
+
+# What the Index page says of the model of searches by meaning.
+semantic_models_description_first = Searches by meaning need this model on this computer.
+
+# What a setting's description says after its first sentence, in its tooltip.
+semantic_models_description_more = It is fetched once, when you ask, from the server chosen below: nothing else is sent or fetched.
+
+# An action's title, in F1's list of actions and for agents: what the Index page lists of the model that searches by meaning (about:) need, and how it stands.
+semantic_models_list = Model of Searches by Meaning
+
+# Read by agents and in F1's list of actions. about: is written as is (the search's word); Fetch: the button's name, as the Index page shows it.
+semantic_models_list_description = The model searches by meaning (about:) need, as the Index page lists it: its id, name, how it stands (on this computer, being fetched, not there, or why it could not be read) and whether Fetch is offered, from memory
+
+# A field of a line in the list of models: the model's name.
+semantic_models_name = Model
+
+# A field of a line in the list of models: whether the model is on this computer, being fetched, or could not be read.
+semantic_models_state = State
+
+# Why searches by meaning find nothing: the model that makes the index of meaning is not on this computer yet. Fetching it is the plugin's command.
+semantic_no_model = No model to find files by meaning: fetch it
+
+semantic_plugin_description = Searches by meaning (about:) find files by what their names say, in any of many languages: an index of their names' meaning, made by a model fetched once
+
+semantic_plugin_title = Index of Meaning
+
+# A question in a toast that stays, while the plugin of searches by meaning is on and its model is not on this computer. It comes from Skwir's copy, or, where that fails, from its authors' original, larger, made smaller here. size and original_size: what each downloads; server and original: the websites, as written (github.com, huggingface.co).
+semantic_question = Searches by meaning need a model, { $size } from { $server }, or, where Skwir's copy cannot be had, its original, { $original_size } from { $original }: fetch it now?
+
+# A question in a toast that stays, while the plugin of searches by meaning is on and its model is not on this computer. size: what fetching it downloads; server: the website, as written (github.com).
+semantic_question_alone = Searches by meaning need a model, { $size } from { $server }: fetch it now?
+
+# A question in a toast that stays, while the plugin of searches by meaning is on and its model is not on this computer. It comes from its authors' original, made smaller on this computer, as the setting chooses. size: what it downloads; server: the website, as written (huggingface.co).
+semantic_question_original = Searches by meaning need a model, { $size } from { $server }, made smaller here: fetch it now?
+
+# A button of the notice saying the model of searches by meaning is in place: read the folders indexed now.
+semantic_read_now = Read Them Now
+
+# A setting's title on the Index page: how many megabytes the index of what files' names mean may take in the cache.
+semantic_room_mb = Room for the index of meaning
+
+semantic_room_mb_description_first = In megabytes, in the cache.
+
+# What a setting's description says after its first sentence, in its tooltip.
+semantic_room_mb_description_more = Past it, nothing more is read for it until room is made.
+
+# A heading of a section of the settings, on the Index page: the index of what files' names mean, which searches by meaning (about:) ask.
+semantic_section = Index of meaning
+
+# A setting's title on the Index page: which server the model of searches by meaning is fetched from.
+semantic_source = Where the model comes from
+
+# What the setting of where the model is fetched from says first.
+semantic_source_description_first = Either way the model is the same, checked file by file.
+
+# What a setting's description says after its first sentence, in its tooltip.
+semantic_source_description_more = Where Skwir's copy cannot be had, the original is read and made smaller here.
+
+# A choice of where the model of searches by meaning is fetched from: its authors' original, larger, made smaller on this computer. size: what it downloads; server: a website's name, as written (huggingface.co).
+semantic_source_original = The original, { $size } from { $server }, made smaller here
+
+# A choice of where the model of searches by meaning is fetched from: Skwir's own copy of it, made smaller, the original read where it cannot be had. size: what it downloads; server: a website's name, as written (github.com).
+semantic_source_skwir = Skwir's copy, { $size } from { $server }

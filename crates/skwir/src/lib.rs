@@ -49,6 +49,9 @@ fn built_in() -> Vec<Arc<dyn Plugin>> {
         Arc::new(skwir_plugin_index::IndexPlugin::default()),
         // The index of what files hold, which answers `content:` (ADR-090).
         Arc::new(skwir_plugin_fulltext::FulltextPlugin::default()),
+        // The index of what files' names mean, which answers `about:`
+        // (ADR-094): off until the user turns it on.
+        Arc::new(skwir_plugin_semantic::SemanticPlugin::default()),
         Arc::new(skwir_plugin_shelf::ShelfPlugin::default()),
         Arc::new(skwir_plugin_rename_bulk::RenameBulkPlugin),
         Arc::new(skwir_plugin_edit_as_buffer::EditAsBufferPlugin::default()),

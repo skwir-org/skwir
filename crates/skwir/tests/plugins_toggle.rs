@@ -204,6 +204,7 @@ fn every_plugin_built_in_names_its_group() {
         ("fulltext", Group::Finding),
         ("index", Group::Finding),
         ("jump", Group::Finding),
+        ("semantic", Group::Finding),
         ("skwird", Group::Finding),
         ("timeline", Group::Finding),
         ("usage", Group::Finding),

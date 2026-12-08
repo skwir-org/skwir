@@ -9,8 +9,12 @@ rust-version.workspace = true
 
 [dependencies]
 skwir-core.workspace = true
-skwir-platform = { workspace = true, features = ["embed", "packs"] }
+skwir-platform = { workspace = true, features = ["embed", "packs", "http"] }
 anyhow.workspace = true
+# The Index page's list of models, as data.
+serde_json.workspace = true
+# The one download (`semantic.fetch`) runs on a runtime of its thread's own.
+tokio = { version = "1", features = ["rt", "time", "net"] }
 parking_lot.workspace = true
 tracing.workspace = true
 # The offered pack's manifest, compiled in.
