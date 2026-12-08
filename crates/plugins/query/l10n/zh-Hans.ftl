@@ -1,6 +1,15 @@
 # Simplified Chinese catalog of skwir-plugin-query, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
 
 # draft
+query_about_inside = { $key } 不能取反，也不能用 OR 连接
+
+# draft
+query_about_not_within_place = { $key } 只搜索文件夹，不搜索 { $place }
+
+# draft
+query_about_once = { $key } 只能使用一次
+
+# draft
 query_accept_filter = 筛选
 
 # draft
@@ -340,6 +349,9 @@ query_group_no_owner = 无所有者
 query_group_no_tags = 无标签
 
 # draft
+query_group_not_ranked = 未排名
+
+# draft
 query_group_other_kind = 其他
 
 # draft
@@ -356,6 +368,9 @@ query_group_over_1_hour = 超过 1 小时
 
 # draft
 query_group_over_24_mp = 大于 24 MP
+
+# draft
+query_group_ranked = 按语义排名
 
 # draft
 query_group_state_unknown = 未知
@@ -511,6 +526,9 @@ query_location_description = { $shape }：从 `root` 或主文件夹开始，查
 query_matches_nothing = { $term } 不匹配任何内容
 
 # draft
+query_meaning_index = 语义索引
+
+# draft
 query_missing_paren = 缺少 `)`
 
 # draft
@@ -548,6 +566,9 @@ query_no_facet = 没有维度 `{ $facet }`
 
 # draft
 query_no_kind = 没有种类 `{ $kind }`
+
+# draft
+query_no_meaning_index = 没有语义索引涵盖 { $path }
 
 # draft
 query_no_pane = 没有这个窗格
@@ -1240,6 +1261,9 @@ query_value_true = 是
 
 # draft
 query_waits_contents = 文件包含的内容
+
+# draft
+query_waits_meaning = 文件的主题
 
 # draft
 query_waits_places = 照片的拍摄地点

@@ -444,6 +444,12 @@ address_layout_preview = 预览
 address_layout_split = 分屏
 
 # draft
+address_least_relevant = 从低到高
+
+# draft
+address_least_relevant_first = 从低到高
+
+# draft
 address_levels = 层数
 
 # draft
@@ -466,6 +472,12 @@ address_more = 更多
 
 # draft
 address_more_levels = 增加层数（或按住 Ctrl 滚动滚轮）
+
+# draft
+address_most_relevant = 从高到低
+
+# draft
+address_most_relevant_first = 从高到低
 
 # draft
 address_navigation_buttons = 导航按钮

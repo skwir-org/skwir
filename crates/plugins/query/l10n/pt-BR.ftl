@@ -1,6 +1,15 @@
 # Catálogo de português (Brasil) de query, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
 
 # draft
+query_about_inside = { $key } não pode ser negado nem unido com OR
+
+# draft
+query_about_not_within_place = { $key } pesquisa em pastas, não em { $place }
+
+# draft
+query_about_once = { $key } só pode aparecer uma vez
+
+# draft
 query_accept_filter = Filtrar
 
 # draft
@@ -367,6 +376,9 @@ query_group_no_owner = Sem dono
 query_group_no_tags = Sem etiquetas
 
 # draft
+query_group_not_ranked = Não classificados
+
+# draft
 query_group_other_kind = Outros
 
 # draft
@@ -383,6 +395,9 @@ query_group_over_1_hour = Acima de 1 hora
 
 # draft
 query_group_over_24_mp = Acima de 24 MP
+
+# draft
+query_group_ranked = Classificados por relevância
 
 # draft
 query_group_state_unknown = Desconhecido
@@ -541,6 +556,9 @@ query_location_description = { $shape }: a pesquisa pelo valor de uma faceta (`t
 query_matches_nothing = { $term } não corresponde a nada
 
 # draft
+query_meaning_index = o índice semântico
+
+# draft
 query_missing_paren = falta `)`
 
 # draft
@@ -582,6 +600,9 @@ query_no_facet = nenhuma faceta `{ $facet }`
 
 # draft
 query_no_kind = nenhuma categoria `{ $kind }`
+
+# draft
+query_no_meaning_index = nenhum índice semântico cobre { $path }
 
 # draft
 query_no_pane = não existe esse painel
@@ -1280,6 +1301,9 @@ query_value_true = Verdadeiro
 
 # draft
 query_waits_contents = o que os arquivos contêm
+
+# draft
+query_waits_meaning = do que tratam os arquivos
 
 # draft
 query_waits_places = onde as imagens foram tiradas

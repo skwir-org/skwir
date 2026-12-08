@@ -3041,6 +3041,12 @@ sort_largest = Più grande
 sort_largest_first = più grande per primo
 
 # draft
+sort_least_relevant = Meno pertinenti
+
+# draft
+sort_least_relevant_first = meno pertinenti per primi
+
+# draft
 sort_longest = Più lunga
 
 # draft
@@ -3051,6 +3057,12 @@ sort_lowest = Più bassa
 
 # draft
 sort_lowest_first = più bassa per prima
+
+# draft
+sort_most_relevant = Più pertinenti
+
+# draft
+sort_most_relevant_first = più pertinenti per primi
 
 # draft
 sort_newest = Più recente
@@ -3099,6 +3111,9 @@ sort_phrase_owner = proprietario
 
 # draft
 sort_phrase_rating = valutazione
+
+# draft
+sort_phrase_score = pertinenza
 
 # draft
 sort_phrase_size = dimensione
@@ -3162,6 +3177,9 @@ sort_title_owner = Proprietario
 
 # draft
 sort_title_rating = Valutazione
+
+# draft
+sort_title_score = Pertinenza
 
 # draft
 sort_title_size = Dimensione

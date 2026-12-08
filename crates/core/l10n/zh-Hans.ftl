@@ -3003,6 +3003,12 @@ sort_largest = 从大到小
 sort_largest_first = 从大到小
 
 # draft
+sort_least_relevant = 从低到高
+
+# draft
+sort_least_relevant_first = 从低到高
+
+# draft
 sort_longest = 从长到短
 
 # draft
@@ -3013,6 +3019,12 @@ sort_lowest = 从低到高
 
 # draft
 sort_lowest_first = 从低到高
+
+# draft
+sort_most_relevant = 从高到低
+
+# draft
+sort_most_relevant_first = 从高到低
 
 # draft
 sort_newest = 从新到旧
@@ -3061,6 +3073,9 @@ sort_phrase_owner = 所有者
 
 # draft
 sort_phrase_rating = 评分
+
+# draft
+sort_phrase_score = 相关度
 
 # draft
 sort_phrase_size = 大小
@@ -3124,6 +3139,9 @@ sort_title_owner = 所有者
 
 # draft
 sort_title_rating = 评分
+
+# draft
+sort_title_score = 相关度
 
 # draft
 sort_title_size = 大小

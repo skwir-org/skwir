@@ -417,6 +417,9 @@ query_value_symlink = Ligação
 query_waits_contents = o que os ficheiros contêm
 
 # draft
+query_waits_meaning = do que tratam os ficheiros
+
+# draft
 query_when_placeholder = Uma data, um intervalo ou um período: 2026-05, 2026-01-01..2026-03-31, <30d
 
 # draft

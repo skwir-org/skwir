@@ -463,6 +463,12 @@ address_layout_preview = Aperçu
 address_layout_split = Vue divisée
 
 # draft
+address_least_relevant = moins pertinents
+
+# draft
+address_least_relevant_first = Moins pertinents d’abord
+
+# draft
 address_levels = Niveaux
 
 # draft
@@ -485,6 +491,12 @@ address_more = Plus
 
 # draft
 address_more_levels = Plus de niveaux (ou Ctrl et la molette)
+
+# draft
+address_most_relevant = plus pertinents
+
+# draft
+address_most_relevant_first = Plus pertinents d’abord
 
 # draft
 address_navigation_buttons = Boutons de navigation

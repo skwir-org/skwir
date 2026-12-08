@@ -1,6 +1,15 @@
 # Italian catalog of skwir-plugin-query, drafted by a model from en.ftl (ADR-139, docs/glossary-it.md): every message is a draft until reviewed.
 
 # draft
+query_about_inside = { $key } non può essere negato né unito con OR
+
+# draft
+query_about_not_within_place = { $key } cerca nelle cartelle, non in { $place }
+
+# draft
+query_about_once = { $key } può essere indicato una sola volta
+
+# draft
 query_accept_filter = Filtra
 
 # draft
@@ -363,6 +372,9 @@ query_group_no_owner = Nessun proprietario
 query_group_no_tags = Nessuna etichetta
 
 # draft
+query_group_not_ranked = Non classificati
+
+# draft
 query_group_other_kind = Altro
 
 # draft
@@ -379,6 +391,9 @@ query_group_over_1_hour = Oltre 1 ora
 
 # draft
 query_group_over_24_mp = Oltre 24 MP
+
+# draft
+query_group_ranked = Classificati per pertinenza
 
 # draft
 query_group_state_unknown = Sconosciuto
@@ -537,6 +552,9 @@ query_location_description = { $shape }: la ricerca per il valore di una sfaccet
 query_matches_nothing = { $term } non corrisponde a nulla
 
 # draft
+query_meaning_index = l’indice semantico
+
+# draft
 query_missing_paren = manca `)`
 
 # draft
@@ -578,6 +596,9 @@ query_no_facet = nessuna sfaccettatura `{ $facet }`
 
 # draft
 query_no_kind = nessun genere `{ $kind }`
+
+# draft
+query_no_meaning_index = nessun indice semantico copre { $path }
 
 # draft
 query_no_pane = nessun riquadro del genere
@@ -1276,6 +1297,9 @@ query_value_true = Sì
 
 # draft
 query_waits_contents = cosa contengono i file
+
+# draft
+query_waits_meaning = di cosa parlano i file
 
 # draft
 query_waits_places = dove sono state scattate le immagini
