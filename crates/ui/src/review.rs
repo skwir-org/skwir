@@ -184,6 +184,8 @@ pub(crate) struct Marks {
     kept: Vec<bool>,
     /// Under it a mark is unsure (`Plan::unsure_below`).
     threshold: f32,
+    /// Whether the unsure start left out (`Plan::unsure_left_out`).
+    unsure_left_out: bool,
     /// The line the keys are on (`ui.list_move`), whose step Space keeps or
     /// leaves out.
     cursor: usize,
@@ -201,6 +203,7 @@ impl Marks {
             each: plan.steps.iter().map(|step| step.mark().cloned()).collect(),
             kept: vec![true; plan.steps.len()],
             threshold: plan.unsure_below(),
+            unsure_left_out: plan.unsure_left_out,
             cursor: 0,
             marked: 0,
             kept_count: 0,
@@ -223,8 +226,8 @@ impl Checked {
     }
 
     /// The dry run of a plan of `asked` steps, as `reviewed` says it, their
-    /// marks `marks`. Counts what Apply applies once, here, on the review's
-    /// worker.
+    /// marks `marks`, the unsure left out where they start so. Counts what
+    /// Apply applies once, here, on the review's worker.
     fn of(reviewed: Reviewed, marks: Option<Marks>, asked: usize) -> Self {
         let Reviewed {
             diff,
@@ -256,7 +259,7 @@ impl Checked {
             marks
         });
         let home = skwir_core::os_path::home();
-        Checked {
+        let mut checked = Checked {
             folder: shared_folder(&diff.steps).map(|folder| {
                 let said = skwir_core::os_path::from_home_given(&folder, home.as_deref());
                 (folder, said)
@@ -269,7 +272,15 @@ impl Checked {
             left,
             conflicting,
             marks,
+        };
+        if checked
+            .marks
+            .as_ref()
+            .is_some_and(|marks| marks.unsure_left_out)
+        {
+            checked.leave_out_unsure();
         }
+        checked
     }
 
     /// The step asked that line `line` comes from.
@@ -1548,6 +1559,7 @@ mod tests {
             ],
             kept: vec![true; 4],
             threshold: 0.5,
+            unsure_left_out: false,
             cursor: 0,
             marked: 0,
             kept_count: 0,
@@ -1575,6 +1587,87 @@ mod tests {
         assert!(!checked.applicable(), "its conflict kept again");
     }
 
+    /// A plan whose unsure steps start left out (`Plan::leaving_unsure_out`,
+    /// ADR-095: pictures that look alike): its review starts with them
+    /// unchecked, the sure and the unmarked kept, and Apply applies none of
+    /// them until checked; with every step unsure, nothing is applied until
+    /// one is.
+    #[test]
+    fn unsure_steps_start_left_out_where_the_plan_says_so() {
+        use skwir_core::Plan;
+        use skwir_core::op::{EntryRef, Operation, Seen, Trash};
+        let pending = StepStatus::Pending { reversible: true };
+        let at = |name: &str| PathBuf::from(format!("/data/it's “{name}”"));
+        let why = || Words::as_written("looks like the one kept");
+        let step = |name: &str, sure: Option<f32>| -> Box<dyn Operation> {
+            let trash = skwir_core::op::AsSeen::new(
+                Trash {
+                    entry: EntryRef::new(skwir_core::FileId::new(1, 1), at(name)),
+                },
+                Seen::new(),
+            );
+            match sure {
+                Some(sure) => Box::new(trash.marked(StepMark::new(sure, why()))),
+                None => Box::new(trash),
+            }
+        };
+        let plan = Plan::with_steps(
+            Words::as_written("move them to the trash"),
+            vec![
+                step("a", Some(0.9)),
+                step("b", Some(0.3)),
+                step("c", None),
+                step("d", Some(0.2)),
+            ],
+        )
+        .leaving_unsure_out();
+        let lines = |names: &[&str]| -> Vec<(Change, StepStatus)> {
+            names
+                .iter()
+                .map(|name| (Change::Trash { path: at(name) }, pending.clone()))
+                .collect()
+        };
+        let mut checked = Checked::of(reviewed(lines(&["a", "b", "c", "d"])), Marks::of(&plan), 4);
+        let left = |checked: &Checked| -> Vec<Option<bool>> {
+            (0..4)
+                .map(|step| checked.left_out(step).map(|(_, by_user)| by_user))
+                .collect()
+        };
+        assert_eq!(left(&checked), [None, Some(true), None, Some(true)]);
+        assert_eq!(checked.marked_kept(), Some((1, 3)));
+        assert!(checked.leaves_any() && checked.applicable());
+        let applied = plan.clone().leaving_out(|step| checked.left_out(step));
+        let paths: Vec<PathBuf> = applied
+            .steps
+            .iter()
+            .flat_map(|step| {
+                step.describe()
+                    .paths()
+                    .map(PathBuf::from)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(paths, [at("a"), at("c")]);
+        assert!(checked.toggle(1), "checked by the user");
+        assert_eq!(left(&checked), [None, None, None, Some(true)]);
+        // Without the plan's word, all start kept.
+        let plan = Plan::with_steps(
+            Words::as_written("t"),
+            vec![step("b", Some(0.3)), step("d", Some(0.2))],
+        );
+        let checked = Checked::of(reviewed(lines(&["b", "d"])), Marks::of(&plan), 2);
+        assert_eq!(checked.marked_kept(), Some((2, 2)));
+        // Every step unsure: nothing to apply until one is checked.
+        let plan = plan.leaving_unsure_out();
+        let mut checked = Checked::of(reviewed(lines(&["b", "d"])), Marks::of(&plan), 2);
+        assert_eq!(checked.marked_kept(), Some((0, 2)));
+        assert!(!checked.keeps_any() && !checked.applicable());
+        assert!(checked.toggle(1));
+        assert!(checked.applicable());
+        let applied = plan.leaving_out(|step| checked.left_out(step));
+        assert_eq!(applied.steps.len(), 1);
+    }
+
     /// A step the review shows left out (what it acts on changed since the
     /// plan was made) has no box, is not counted, and Apply leaves it out
     /// whatever it reads then (review R2A-2); with every step so, nothing
@@ -1599,6 +1692,7 @@ mod tests {
             each: vec![Some(StepMark::new(0.9, why())); 3],
             kept: vec![true; 3],
             threshold: 0.5,
+            unsure_left_out: false,
             cursor: 0,
             marked: 0,
             kept_count: 0,

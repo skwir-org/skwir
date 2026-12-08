@@ -1348,6 +1348,12 @@ pub struct Plan {
     /// what the review's "Leave out the unsure" unchecks. `None` for
     /// [`UNSURE_BELOW`].
     pub threshold: Option<f32>,
+    /// Whether its unsure steps start left out in its review, for the user
+    /// to check those they want ([`Plan::leaving_unsure_out`]): where a
+    /// guess is never knowing (pictures that look alike, ADR-095, 7). Its
+    /// review alone reads it: what applies a plan without one applies its
+    /// steps, as it applies them whatever their marks.
+    pub unsure_left_out: bool,
     /// Its title for a number of steps ([`Plan::titled_by`]): said again as
     /// steps are left out (`leaving_out`, its run's `op::seen`), so the
     /// History and Undo count what is applied.
@@ -1604,6 +1610,7 @@ impl Plan {
             asks_review: false,
             asked_for_good: false,
             threshold: None,
+            unsure_left_out: false,
             title_of: None,
             left_out: Vec::new(),
         }
@@ -1656,6 +1663,14 @@ impl Plan {
     #[must_use]
     pub fn with_threshold(mut self, threshold: f32) -> Self {
         self.threshold = Some(threshold);
+        self
+    }
+
+    /// The same plan, its unsure steps starting left out in its review
+    /// ([`Plan::unsure_left_out`]).
+    #[must_use]
+    pub fn leaving_unsure_out(mut self) -> Self {
+        self.unsure_left_out = true;
         self
     }
 
