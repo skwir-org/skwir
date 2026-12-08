@@ -29300,3 +29300,14 @@ D. Every commit local.
   through `query.search`. Checked: core's, the query plugin's and the
   shell's tests (2417 passed), plugins_toggle, clippy. Not checked: the
   View menu's Relevance row in a window.
+- **What a run leaves in memory**, not found: on Xvfb, dist builds, the
+  growth after one run is all in mimalloc's arenas and grows with the
+  root (22.6 to 26.1 MiB on 2,642 files, 22.4 to 29.4 on 10,568); with
+  `release_now` after the run, and `release_on_workers` too, the same
+  (anon 66.6 against 66.8 MiB, six runs each), so it is not memory kept
+  by a thread but live, or freed from another thread. The fields'
+  memory is not it (the harvest asks only the text there, which it never
+  remembers); f824a92d keeps what a harvest reads out of it all the same,
+  for the keys an index will ask. Text reading did not slow tonight:
+  `harvest_text_us` at e9b0525d against 4dcd6cdf, alternated, best runs
+  215 to 229 ms against 219 to 228.
