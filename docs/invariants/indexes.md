@@ -38,7 +38,11 @@ text field and its readers, the index and fulltext plugins; not yet
 - A claim never skips the scan; a proof does (ADR-050). Under a covered
   root a search considers what the index names and nothing else; under
   any other it hints and scans, or, for meaning, lists what it has and
-  says what it leaves out.
+  says what it leaves out: the coverage of the index that covers its
+  root, its holes counted as left out; where none covers it (an index of
+  `~/Documents` asked of `~`), not covered (`Proof::NotCovered`), never
+  an "as of" it cannot prove, and never an error while an index of
+  meaning answers.
   One exception, whether a folder a lens filters leads anywhere (ADR-126,
   10): the tags index that covers it answers, as the sidebar's counts
   are, since only whether the folder shows is at stake, never what a

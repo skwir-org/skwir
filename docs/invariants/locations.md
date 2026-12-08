@@ -435,7 +435,11 @@ sends by itself:
   descendants through the initial search's traversal rules and depth
   measured from the search root; discoveries stream without clearing or
   completing the listing again. Known descendants follow their renamed
-  parent without being published twice. A search checks a plan's
+  parent without being published twice. Another file put at a result's
+  name (a copy or a link onto it, a rename onto it, an editor's save) is
+  read there as that result: renamed to the file read where it is
+  another, and any other result held at the name taken out. One name,
+  one row. A search checks a plan's
   changes again only when a change names a path at or below its folder,
   or a folder above it; it then follows only the results at or below
   the paths the change names (a path-ordered map), never every result.
@@ -455,12 +459,22 @@ sends by itself:
   the ranking, so `about:bills type:pdf` shows the PDFs among the best
   200, not the best 200 PDFs. Each row carries `keys::SCORE`, never
   stored, sent again with every Added, Renamed and Updated (a row's
-  metadata is replaced whole). A plan's changes read a result again (it
-  keeps its score), follow a rename and take out what went; no file is
-  ever added: F5 asks the index again. Where no index answers for the
-  root, the search fails with an error that names no plugin. Its answer
-  rests on `Hints::coverage`: the strongest coverage that answers, as of
-  a time included, with that index's unread.
+  metadata is replaced whole). The ranking is held by the path the walk
+  would find each file at, and the run's read begins as it is held,
+  under the walk's lock (`Results::hold_ranking`): what a plan moved
+  while the index was asked is followed there first. A plan's changes
+  read a result again (it keeps its score), follow a rename, take out
+  what went, and read a ranked file where a plan put it or put another
+  file at its name (`Results::rerank`); a file the index did not rank is
+  never added: F5 asks the index again. Where no index of meaning
+  answers at all, the search fails with an error that names no plugin.
+  Its answer rests on `Hints::coverage` as far as it covers the root: the
+  strongest coverage that answers, as of a time included, with that
+  index's unread, its holes counted as left out (`LeftOut`), since no
+  walk answers there. Where none covers the root, or its hole is the
+  root, the search lists what the index ranks below and says not covered
+  (`Proof::NotCovered`: "partly read by" in the footer, `not_covered` to
+  agents); it is no error.
 - **A names index answers where it proves it (ADR-050, ADR-150).** A
   search asks the names indexes (`skwir_core::names`: plocate's, skwird's)
   whether they cover its root, the strongest proof first, with what of
