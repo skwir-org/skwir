@@ -57,8 +57,6 @@ pub mod diagram;
 pub mod document;
 #[cfg(feature = "embed")]
 pub mod embed;
-#[cfg(feature = "packs")]
-pub mod packs;
 pub mod exec;
 pub mod exif;
 pub mod facts;
@@ -99,6 +97,8 @@ pub mod open;
 pub mod os_release;
 pub mod package;
 pub mod packaged;
+#[cfg(feature = "packs")]
+pub mod packs;
 pub mod picture;
 pub mod places;
 mod png_rows;

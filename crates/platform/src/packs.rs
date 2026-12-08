@@ -640,6 +640,9 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(names, ["words"]);
-        assert_eq!(find_in(std::slice::from_ref(&own), Some(&own), "words").unwrap(), pack);
+        assert_eq!(
+            find_in(std::slice::from_ref(&own), Some(&own), "words").unwrap(),
+            pack
+        );
     }
 }
