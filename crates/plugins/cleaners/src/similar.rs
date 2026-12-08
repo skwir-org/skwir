@@ -6,7 +6,9 @@
 //! database), never by a list of extensions; anything else below the root
 //! is never asked. Its looks are a 64-bit perceptual hash, a field another
 //! plugin reads from its thumbnail (`keys::PHASH`, through `App::fields`,
-//! kept by the file's identity: a picture hashed once is not read again).
+//! kept on disk by the file's identity: a picture hashed once is not read
+//! again; read in bulk, `Fields::answer_all_in_bulk`, never held in the
+//! fields' memory).
 //! Two pictures look alike where their hashes differ in at most `distance`
 //! bits ([`DISTANCE`] by default, measured: resized, re-encoded as a
 //! coarser JPEG, slightly cropped or brightened copies within it, other
@@ -200,8 +202,10 @@ fn plan(
         &found,
         distance,
         |name| {
+            // Every picture below the root, once: kept on disk, never in
+            // the fields' memory.
             let looks = fields
-                .answer_all(&[keys::PHASH], &name.path, Some(name.identity), cancel)
+                .answer_all_in_bulk(&[keys::PHASH], &name.path, Some(name.identity), cancel)
                 .pop()
                 .flatten();
             walk::read_on();
@@ -223,8 +227,9 @@ fn plan(
 /// neither says.
 fn pixels_of(fields: &Fields, name: &Found, cancel: &CancelToken) -> u64 {
     let said = fields
-        .get_all(&[keys::DIMENSIONS], &name.path, Some(name.identity), cancel)
+        .answer_all_in_bulk(&[keys::DIMENSIONS], &name.path, Some(name.identity), cancel)
         .pop()
+        .flatten()
         .flatten();
     let sides = match said {
         Some(Value::List(sides)) => match sides.as_slice() {

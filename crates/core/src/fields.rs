@@ -221,6 +221,19 @@ struct Stream<'a> {
     streamed: bool,
 }
 
+/// How [`Fields::answer`] reads a file, and whether its answers are
+/// remembered in memory beside the disk.
+enum Reading<'a, 's> {
+    /// By its path, as the window asks: remembered.
+    Asked,
+    /// By its path, once for every file below a root (a cleaner's,
+    /// [`Fields::answer_all_in_bulk`]): kept on disk alone.
+    InBulk,
+    /// From what was read of it once (the harvest's), the text of a key
+    /// handed piece by piece where a stream is given: kept on disk alone.
+    Held(&'a Arc<Held>, Option<&'a mut Stream<'s>>),
+}
+
 /// What `provider` says of `read` (keys it answers, in order): from `held`
 /// where the file was held, `stream`'s key handed piece by piece where the
 /// provider reads it so ([`FieldProvider::stream_held`]); else from `path`.
@@ -529,7 +542,14 @@ impl Fields {
     pub fn get_read(&self, key: &str, path: &Path, cancel: &CancelToken) -> Read {
         let mut declined = Vec::new();
         let answer = self
-            .answer(&[key], path, None, None, Some(&mut declined), cancel)
+            .answer(
+                &[key],
+                path,
+                None,
+                Reading::Asked,
+                Some(&mut declined),
+                cancel,
+            )
             .pop()
             .flatten();
         if !declined.is_empty() {
@@ -575,7 +595,26 @@ impl Fields {
         known: Option<Identity>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
-        self.answer(keys, path, known, None, None, cancel)
+        self.answer(keys, path, known, Reading::Asked, None, cancel)
+    }
+
+    /// [`Fields::answer_all`] for a read in bulk, of every file below a
+    /// root once (a cleaner's hashes, a picture's looks): what it answers
+    /// is kept on disk, never remembered in memory, as what a harvest
+    /// reads ([`Fields::answer_all_held`]), where it would stay after the
+    /// sweep and push out what the window asks again (up to `REMEMBERED`
+    /// answers, then all cleared). An answer remembered already is given
+    /// as it is; the window asking a file later reads its answer from the
+    /// disk and remembers it then. Where nothing is kept on disk (tests,
+    /// tools), memory is all.
+    pub fn answer_all_in_bulk(
+        &self,
+        keys: &[&str],
+        path: &Path,
+        known: Option<Identity>,
+        cancel: &CancelToken,
+    ) -> Vec<Option<Option<Value>>> {
+        self.answer(keys, path, known, Reading::InBulk, None, cancel)
     }
 
     /// [`Fields::get_all`] for a file read once into `held`, whose
@@ -610,7 +649,7 @@ impl Fields {
             keys,
             &held.whereabouts().now(),
             Some(identity),
-            Some((held, None)),
+            Reading::Held(held, None),
             None,
             cancel,
         )
@@ -644,7 +683,7 @@ impl Fields {
             keys,
             &held.whereabouts().now(),
             Some(identity),
-            Some((held, Some(&mut stream))),
+            Reading::Held(held, Some(&mut stream)),
             None,
             cancel,
         );
@@ -708,25 +747,30 @@ impl Fields {
     #[allow(clippy::option_option)]
     // `declining`: where a caller takes a declined file back itself
     // (`get_read`), the keys whose reader declined it, no fallback asked.
-    // `held`: what was read of the file, with the key whose text the caller
-    // takes piece by piece (`answer_all_streamed`).
+    // `reading`: by its path, as asked or in bulk, or what was read of the
+    // file, with the key whose text the caller takes piece by piece
+    // (`answer_all_streamed`).
     fn answer(
         &self,
         keys: &[&str],
         path: &Path,
         known: Option<Identity>,
-        held: Option<(&Arc<Held>, Option<&mut Stream<'_>>)>,
+        reading: Reading<'_, '_>,
         declining: Option<&mut Vec<usize>>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
-        let (held, mut stream) = held.map_or((None, None), |(held, stream)| (Some(held), stream));
-        // A file read once for an index (the harvest, the only one to hand
-        // what it holds) is read for every file below a root, once: what
-        // it answers is kept on disk, never remembered in memory, where it
+        let (held, mut stream, bulk) = match reading {
+            Reading::Asked => (None, None, false),
+            Reading::InBulk => (None, None, true),
+            Reading::Held(held, stream) => (Some(held), stream, true),
+        };
+        // A file read in bulk (for an index, the harvest's held reads; for
+        // a cleaner) is read for every file below a root, once: what it
+        // answers is kept on disk, never remembered in memory, where it
         // would stay after the run (some 450 bytes a file, up to
         // `REMEMBERED` answers) and push out what the window asks again.
         // Where nothing is kept on disk (tests, tools), memory is all.
-        let remembers = held.is_none() || self.cache.is_none();
+        let remembers = !bulk || self.cache.is_none();
         let mut answers = vec![None; keys.len()];
         // A link is asked as what it leads to, which is what is read.
         let (content, identity) = if let Some(identity) = known {
@@ -1784,6 +1828,75 @@ mod tests {
         );
         assert_eq!(reads.load(Ordering::SeqCst), 1);
         assert_eq!(fields.remembered.lock().len(), 1);
+    }
+
+    /// Answers of files read in bulk (a cleaner's hashes, every file below
+    /// a root once) are kept on disk, never remembered in memory, as a
+    /// harvest's: asked in bulk again, from the disk; an answer the window
+    /// remembered already is given as it is; asked by the window, the
+    /// answer kept is read from the disk, then remembered.
+    #[test]
+    fn what_is_read_in_bulk_is_kept_on_disk_never_in_memory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("l'été “copies”.bin");
+        let other = tmp.path().join("it's ü.bin");
+        std::fs::write(&file, "bytes").unwrap();
+        std::fs::write(&other, "more bytes").unwrap();
+        let cache = crate::cache::Cache::new(tmp.path().join("cache"));
+        let fields = Fields::new(cache.namespace("fields"));
+        let reads = Arc::new(AtomicUsize::new(0));
+        fields.register(
+            "cleaner",
+            Arc::new(Measured {
+                reads: Arc::clone(&reads),
+            }),
+        );
+        let cancel = CancelToken::new();
+        let identity = identity_of(&file).unwrap();
+        let in_bulk = |path: &Path, known| {
+            fields
+                .answer_all_in_bulk(&["size-read"], path, known, &cancel)
+                .pop()
+                .flatten()
+                .flatten()
+        };
+        assert_eq!(in_bulk(&file, Some(identity)), Some(Value::UInt(5)));
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert!(fields.remembered.lock().is_empty(), "nothing in memory");
+        assert_eq!(in_bulk(&file, None), Some(Value::UInt(5)));
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "kept on disk");
+        assert!(fields.remembered.lock().is_empty());
+        // Asked by the window: the answer kept, remembered from then on.
+        assert_eq!(
+            fields.get("size-read", &file, &cancel),
+            Some(Value::UInt(5))
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert_eq!(fields.remembered.lock().len(), 1);
+        // What the window remembered is given as it is; another file read
+        // in bulk is not remembered beside it.
+        assert_eq!(in_bulk(&file, Some(identity)), Some(Value::UInt(5)));
+        assert_eq!(in_bulk(&other, None), Some(Value::UInt(10)));
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        assert_eq!(fields.remembered.lock().len(), 1);
+
+        // Where nothing is kept on disk, memory is all.
+        let memory = Fields::default();
+        memory.register(
+            "cleaner",
+            Arc::new(Measured {
+                reads: Arc::clone(&reads),
+            }),
+        );
+        assert_eq!(
+            memory
+                .answer_all_in_bulk(&["size-read"], &file, None, &cancel)
+                .pop()
+                .flatten()
+                .flatten(),
+            Some(Value::UInt(5))
+        );
+        assert_eq!(memory.remembered.lock().len(), 1);
     }
 
     /// Answers a file's size as read from what is held, counting reads.

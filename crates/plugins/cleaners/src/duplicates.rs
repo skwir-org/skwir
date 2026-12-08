@@ -7,9 +7,10 @@
 //! folder of raw pictures of one size is told apart without reading them
 //! whole), and only files alike in their size and both ends are asked
 //! their contents: their hash (`keys::HASH`, BLAKE3), through the fields
-//! (`App::fields`), which keep what was read by the file's identity, so a
-//! file read once (by the index, Properties, an earlier run) is not read
-//! again. A file whose ends or hash could not be read is left out, and
+//! (`App::fields`), which keep what was read on disk by the file's
+//! identity, so a file read once (by the index, Properties, an earlier
+//! run) is not read again; read in bulk (`Fields::answer_all_in_bulk`),
+//! never held in the fields' memory. A file whose ends or hash could not be read is left out, and
 //! the note says how many. How far the hashing went is Activity's.
 //! Where nothing reads a file's hash (the Index plugin off), the command
 //! says so before anything is walked.
@@ -320,9 +321,12 @@ fn plan(fields: &Fields, scope: &Scope, root: &Path, task: &Task) -> anyhow::Res
             ends
         },
         |name| {
+            // Every file of a size shared below the root, once: kept on
+            // disk, never in the fields' memory.
             let hash = fields
-                .get_all(&[keys::HASH], &name.path, Some(name.identity), cancel)
+                .answer_all_in_bulk(&[keys::HASH], &name.path, Some(name.identity), cancel)
                 .pop()
+                .flatten()
                 .flatten();
             walk::read_on();
             hash.and_then(|value| value.as_str().map(str::to_owned))
