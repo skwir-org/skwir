@@ -1753,9 +1753,11 @@ refusals; the windowless sign of the user not tried on GNOME (logind's
 hint), KDE (its idle notice), macOS or Windows (compiled only), nor
 started by a real systemd timer (tests never touch the user's
 manager); the harvest's memory measured in a debug window on synthetic
-text alone; a run leaves skwir's idle memory higher for good (some
-450 bytes a file in mimalloc's arenas, 2026-12-08, cause not found, see
-STATUS-LOG). The text of documents: its speed measured with debug
+text alone; a run leaves some 4 MiB of skwir's idle memory behind once
+its index is let go of (10,568 files, 2026-12-08, by heap dumps: under
+1 MiB live after b5f7317a, the rest free space in the pages of the
+worker that ran it, which the allocator keeps), the second run's PSS
+not compared, the machine swapping (STATUS-LOG). The text of documents: its speed measured with debug
 helpers and a PDF alone (not release builds, not a DjVu), and not again
 after its runs were bounded (f0fd0bc9); the 10 s budget never seen to
 fire on a slow document, nor a helper older than the request seen to

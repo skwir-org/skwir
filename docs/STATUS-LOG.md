@@ -29335,3 +29335,45 @@ D. Every commit local.
     unknown time, where it now says "partly read by" (`not_covered` to
     agents). Eight tests, seven failing on the code before; the query
     plugin's tests (192 passed), the new ones 40 times in a row.
+
+## 2026-12-08: what a run leaves in memory, found; the record appended
+
+- **The record appended** (25afa678, layout 9): a save writes what
+  changed since the record was read or written (the files changed, the
+  head where it changed, each frame hashed), the record whole only where
+  what is appended would outgrow it or its file is not as the run left
+  it. 200 saves of 64 files wrote at most four times the record in all,
+  20 times less than writing it whole each time; a save cut off is read
+  up to its last whole frame. skwir-core's tests (1301).
+- **Heap dumps of a test run**, without root: a holder process started
+  the dist build on Xvfb as its child (Yama's scope 1 lets a process read
+  its descendants' memory), sampled its PSS every 10 s and dumped its
+  resident anonymous pages on demand; an analyzer read mimalloc 3.3.2's
+  page meta (separate, 120 bytes a 64 KiB slice, at arena + 136) for the
+  blocks live, free and by owning thread, and named blocks by the root's
+  names. A run over 10,568 synthetic text files (n8-bench-root4),
+  `index.background = "always"`, load 10 to 45 on 20 threads:
+  - before the run 70.7 MiB anonymous PSS; after it, the index open,
+    81.3; once fulltext let go of its index (180 s), 74.9 at once, then
+    74.7: 4.0 MiB left, all in mimalloc's arenas (written pages 16.1 to
+    20.1 MiB; glibc's heap, lavapipe's, unchanged). Of the 71 MiB more
+    the dumps held, all-zero pages: memory read and never written,
+    mapped to the zero page, which no PSS counts.
+  - the let-go gave back the sweeper's abandoned pages (2.1 MiB live, the
+    merged index) and 20 of the worker's pages; the harvest's thread owned
+    no page after the run, its own released (5b8f290f: it now waits
+    through `scheduler::wait_releasing`, which releases as the indexes'
+    let-go asks).
+  - what stayed: 1.2 MiB live, the rest free space in 44 pages of the
+    worker that ran the run, held by those blocks. Of the live: 2,642
+    names (the root's distinct ones), as many types and a 224 KiB table,
+    `mime::by_name`'s cache of the last 4,096 names a thread typed, kept
+    by every worker for its life (b5f7317a keeps it on the window's
+    thread alone); compiled regexes, made once; small blocks of many
+    kinds.
+  - a second run with b5f7317a: 0.87 MiB live after the let-go (1.17
+    before), no name kept. Its PSS cannot be compared with the first's:
+    the machine swapped (23 GB of swap in use, rust-analyzer's 9.4 GB),
+    82 MiB of the idle test window among it, from about 4.5 minutes in.
+    The free space a run's temporaries leave in pages kept by a few live
+    blocks (some 2.6 MiB here) is the allocator's, and stays.
