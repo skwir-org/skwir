@@ -29453,3 +29453,12 @@ D. Every commit local.
 - **Not run:** a real download from GitHub (the release not uploaded),
   the question in a real window, a fetch stopped by turning the plugin
   off, the merge and the search below a folder timed.
+- **The day's checks, at bb1f2c36:** `cargo fmt --all --check`, `just
+  lint`, `just check-cross` (Windows, its media helper, macOS: green
+  once three Unix-only tests' helpers were put behind their `cfg`,
+  8427d6dd), the default suite (5141 passed, 49 skipped). In a first
+  run at load 28 on 20 threads, `plugins_toggle`'s group test (its 10 s
+  wait for idle jobs) and `remote_askpass`'s window prompt failed; each
+  passed alone five times in a row and in the whole run after. Not run:
+  `just release-check` (the user's, before a release), `test-windows`,
+  the workers' suites.
