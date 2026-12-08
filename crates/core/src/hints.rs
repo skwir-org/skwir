@@ -135,14 +135,28 @@ impl Hints {
     /// with no walk to fall back on rests on, and says: one by meaning
     /// (ADR-094, 5) shows the ranking an index as of 14:02 gives, never
     /// more. A search that walks what an index does not prove asks
-    /// [`Hints::proven`].
+    /// [`Hints::proven`]. Where none answers, why one does not, as it says
+    /// it (`NotCovered`: not read yet, say, a reason before "outside", with
+    /// nothing unread): an index that covers the root and cannot answer yet
+    /// is not said to be outside it.
     pub fn coverage(&self, key: &str, root: &Path) -> Option<(crate::coverage::Coverage, u64)> {
-        self.list
-            .all()
+        use crate::coverage::{Proof, Why};
+        let all = self.list.all();
+        let said: Vec<_> = all
             .iter()
-            .filter_map(|p| Some((p.coverage(key, root).filter(|c| c.names.answers())?, p)))
+            .filter_map(|p| Some((p.coverage(key, root)?, p)))
+            .collect();
+        if let Some((coverage, p)) = said
+            .iter()
+            .filter(|(coverage, _)| coverage.names.answers())
             .max_by_key(|(coverage, _)| coverage.names.strength())
-            .map(|(coverage, p)| (coverage, p.unread(key, root)))
+        {
+            return Some((coverage.clone(), p.unread(key, root)));
+        }
+        said.into_iter()
+            .map(|(coverage, _)| coverage)
+            .max_by_key(|coverage| coverage.names != Proof::NotCovered(Why::Outside))
+            .map(|coverage| (coverage, 0))
     }
 
     /// The files the provider whose coverage [`Hints::proven`] gives could
@@ -337,17 +351,32 @@ mod tests {
     }
 
     /// A coverage as of a time answers, which `proven` leaves out; of two,
-    /// the stronger, with what that one could not read; one not covered
-    /// answers nothing.
+    /// the stronger, with what that one could not read; where none
+    /// answers, why, a reason before "outside", with nothing unread.
     #[test]
     fn the_strongest_coverage_that_answers_is_said_with_its_unread() {
         use crate::coverage::{Proof, Why};
         let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_007);
         let hints = Hints::default();
         let root = Path::new("/r");
-        assert_eq!(hints.coverage(MEANING, root), None, "nobody to ask");
+        let names = |hints: &Hints| {
+            hints
+                .coverage(MEANING, root)
+                .map(|(c, unread)| (c.names, unread))
+        };
+        assert_eq!(names(&hints), None, "nobody to ask");
         hints.register("a", Arc::new(Covering(Proof::NotCovered(Why::Outside), 9)));
-        assert_eq!(hints.coverage(MEANING, root), None, "not covered");
+        assert_eq!(
+            names(&hints),
+            Some((Proof::NotCovered(Why::Outside), 0)),
+            "outside"
+        );
+        hints.register("u", Arc::new(Covering(Proof::NotCovered(Why::Unread), 9)));
+        assert_eq!(
+            names(&hints),
+            Some((Proof::NotCovered(Why::Unread), 0)),
+            "one covering it, not read yet, says so before one outside it"
+        );
         hints.register("b", Arc::new(Covering(Proof::AsOf { at: Some(at) }, 1204)));
         let (coverage, unread) = hints.coverage(MEANING, root).unwrap();
         assert_eq!(

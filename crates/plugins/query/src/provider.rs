@@ -2882,6 +2882,8 @@ impl Shared {
         // no walk answers there. One that covers less than the root (it
         // ranks what it read below), or none that says, is no proof.
         let (proof, unread_by_index, holes) = match self.ctx.hints.coverage(MEANING, &real_root) {
+            // No index answers here yet, and one says why (not read yet).
+            Some((coverage, _)) if !coverage.names.answers() => (coverage.names, 0, 0),
             Some((coverage, unread)) => {
                 match coverage.holes.iter().find(|hole| hole.path == real_root) {
                     Some(hole) => (Proof::NotCovered(hole.why), unread, 0),
@@ -5244,8 +5246,9 @@ mod tests {
     /// (`docs/invariants/indexes.md`): where none says it covers the root
     /// (it ranks what it read below), what it ranks is listed, not
     /// covered; the holes of one that covers it are said left out; one
-    /// whose hole is the root covers none of it; and one that ranks only
-    /// files elsewhere lists nothing, not covered, with no error.
+    /// whose hole is the root covers none of it; one that covers it and has
+    /// not read it says so; and one that ranks only files elsewhere lists
+    /// nothing, not covered, with no error.
     #[test]
     fn a_search_by_meaning_says_what_its_index_does_not_cover() {
         let (tmp, root, ranked) = meaning_tree();
@@ -5299,13 +5302,27 @@ mod tests {
             }],
             ..Coverage::as_of(Some(meaning_as_of()))
         };
-        let open = open_covering(ranked, Some(none));
+        let open = open_covering(ranked.clone(), Some(none));
         let (found, rests_on, _) = said(&open, &root);
         assert_eq!(found, all);
         assert_eq!(
             rests_on.expect("said").proof,
             Proof::NotCovered(Why::Denied)
         );
+
+        // One covering the root that has not read it yet (its model
+        // fetched since, or changed): not read, never "outside".
+        let unread = Coverage {
+            names: Proof::NotCovered(Why::Unread),
+            attrs: Proof::NotCovered(Why::Unread),
+            holes: Vec::new(),
+        };
+        let open = open_covering(ranked, Some(unread));
+        let (found, rests_on, left_out) = said(&open, &root);
+        assert_eq!(found, all, "what it has, listed");
+        let rests_on = rests_on.expect("said");
+        assert_eq!(rests_on.proof, Proof::NotCovered(Why::Unread));
+        assert_eq!((rests_on.unread, left_out), (0, Some(0)));
 
         let elsewhere = skwir_core::os_path::canonical(tmp.path())
             .unwrap()
