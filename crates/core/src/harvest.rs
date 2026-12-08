@@ -870,9 +870,13 @@ impl Harvest {
             .map_or_else(Vec::new, |status| status.unread_files_below(path).to_vec())
     }
 
-    /// The root of the scope `path` is under, with its status: what a
-    /// search below a root asks.
-    pub fn covering(&self, path: &Path) -> Option<(PathBuf, Status)> {
+    /// The root of the scope `path` is under, with its status as the index
+    /// `id` may rest on it: what a search below a root asks of the index
+    /// that answers it. Its proof is the root's only where that index
+    /// holds every file it stands for (`Status::holds_all`); an index
+    /// catching up (its plugin turned on since, or one that lost what it
+    /// held) proves nothing until a run is whole.
+    pub fn covering(&self, id: &str, path: &Path) -> Option<(PathBuf, Status)> {
         let covering = self
             .status
             .read()
@@ -880,7 +884,13 @@ impl Harvest {
             .filter(|(root, _)| path.starts_with(root))
             .max_by_key(|(root, _)| root.as_os_str().len())
             .map(|(root, status)| (root.clone(), status.clone()));
-        covering.map(|(root, status)| (root, self.now(status)))
+        covering.map(|(root, status)| {
+            let mut status = self.now(status);
+            if !status.holds_all(id) {
+                status.proof = Proof::NotCovered(Why::Unread);
+            }
+            (root, status)
+        })
     }
 
     /// Forget what is known of every root but `roots` (a root taken out of
@@ -1196,45 +1206,64 @@ impl Harvest {
             None => {}
         }
         // Every file read again for every index where the record does not
-        // say what its files were read with (a layout before), or one no
-        // longer holds what it was handed.
+        // say what its files were read with (a layout before).
         let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
         ids.sort_unstable();
         let providers = providers_of(run.fields, indexers);
-        // Every index asked, never skipped for another reason to read anew:
-        // one that no longer holds what it was handed empties itself as it
-        // answers, which a run must find done.
-        let held: Vec<bool> = indexers.iter().map(|i| i.holds(root)).collect();
-        let anew = record.providers.is_none() || held.contains(&false);
+        let anew = record.providers.is_none();
         if anew {
             record.files.clear();
             record.checked = None;
             record.indexers.clear();
+            record.catching.clear();
         }
+        // Every index asked, never skipped for another reason: one that no
+        // longer holds what it was handed (damaged, deleted) empties itself
+        // as it answers, which a run must find done, and catches up as one
+        // that came since.
+        let held: Vec<&str> = indexers
+            .iter()
+            .filter(|i| i.holds(root))
+            .map(|i| i.id())
+            .collect();
         // An index gone since holds nothing more; one that came since (its
         // plugin turned on) is handed every file the others hold, read for
         // its own keys alone, and holds them once a run is whole: the
-        // others are read nothing again for it.
-        record.indexers.retain(|id| ids.contains(id));
-        let came: Vec<&'static str> = if record.files.is_empty() {
-            Vec::new()
-        } else {
-            indexers
-                .iter()
-                .map(|i| i.id())
-                .filter(|id| !record.indexers.iter().any(|held| held == id))
-                .collect()
-        };
+        // others are read nothing again for it. Where one ended before, the
+        // next goes on from the last file it made durable.
+        record.indexers.retain(|id| held.contains(&id.as_str()));
+        record
+            .catching
+            .retain(|(id, _)| held.contains(&id.as_str()) && !record.indexers.contains(id));
         if record.files.is_empty() {
             record.indexers.clone_from(&ids);
+            record.catching.clear();
         }
+        let came: Vec<(&'static str, Option<PathBuf>)> = indexers
+            .iter()
+            .map(|i| i.id())
+            .filter(|id| !record.indexers.iter().any(|holds| holds == id))
+            .map(|id| {
+                let from = record
+                    .catching
+                    .iter()
+                    .find(|(by, _)| by == id)
+                    .map(|(_, last)| last.clone());
+                (id, from)
+            })
+            .collect();
+        // Whether `rel` is still to hand to the index `id` catching up.
+        let catches = |id: &str, rel: &Path| {
+            came.iter()
+                .any(|(by, from)| *by == id && from.as_deref().is_none_or(|last| rel > last))
+        };
         // A provider of what they ask answering in another version than
         // it did, come or gone since: the files it answers are read again,
         // the rest kept, and meanwhile said not read.
         let staled = stale_in(&mut record, run.fields, indexers, &providers);
         record.providers = Some(providers);
         self.set_status(root, |s| {
-            if anew || staled > 0 || !s.proof.answers() {
+            if anew || !came.is_empty() || staled > 0 || !s.proof.answers() {
                 *s = record.status_as_of(root);
             }
             s.running = true;
@@ -1255,10 +1284,12 @@ impl Harvest {
         let every =
             Duration::from_secs(self.walks_every.load(std::sync::atomic::Ordering::Relaxed));
         let walked_lately = walked_within(record.walked, began, every);
+        // An index catching up is handed what the walk finds: a journal's
+        // changes alone would hand it nothing else.
         let kept = record
             .mark
             .take()
-            .filter(|_| !anew && record.scope == fingerprint && walked_lately);
+            .filter(|_| !anew && came.is_empty() && record.scope == fingerprint && walked_lately);
         let real_root = crate::os_path::canonical(root).ok();
         let (next_mark, journal) = run
             .names
@@ -1345,7 +1376,8 @@ impl Harvest {
                 let again = record.files.get(rel).is_none_or(|kept| {
                     kept.version != found.version() || kept.state != State::Read
                 });
-                (again || !came.is_empty()).then_some((rel, found, !again))
+                let behind = came.iter().any(|(id, _)| catches(id, rel));
+                (again || behind).then_some((rel, found, !again))
             })
             .collect();
         to_read.sort_by(|a, b| a.0.cmp(b.0));
@@ -1407,18 +1439,21 @@ impl Harvest {
                 && bytes < BATCH_BYTES
                 && reading.elapsed() < BATCH_TIME
             {
-                let (rel, found, only_came) = to_read[at];
-                at += 1;
+                // A file is passed once it is done with: a cancel before
+                // it, or within its read, leaves it to the next run (and an
+                // index catching up goes on before it).
                 if run.cancel.is_cancelled() {
                     break;
                 }
+                let (rel, found, only_came) = to_read[at];
+                at += 1;
                 let path = root.join(rel);
                 let Some(name) = path.file_name() else {
                     continue;
                 };
                 let wanting: Vec<Arc<dyn Indexer>> = indexers
                     .iter()
-                    .filter(|i| !only_came || came.contains(&i.id()))
+                    .filter(|i| !only_came || catches(i.id(), rel))
                     .filter(|i| i.wants(name, found.identity.1))
                     .cloned()
                     .collect();
@@ -1458,7 +1493,10 @@ impl Harvest {
                             handed.push(rel.clone());
                             State::Read
                         }
-                        Ok(None) if run.cancel.is_cancelled() => break,
+                        Ok(None) if run.cancel.is_cancelled() => {
+                            at -= 1;
+                            break;
+                        }
                         Ok(None) => {
                             if !only_came {
                                 named.push(harvested(Vec::new(), Vec::new()));
@@ -1503,7 +1541,7 @@ impl Harvest {
                     } else {
                         &[]
                     };
-                    let behind: &[Harvested] = if came.contains(&indexer.id()) {
+                    let behind: &[Harvested] = if came.iter().any(|(id, _)| *id == indexer.id()) {
                         &caught
                     } else {
                         &[]
@@ -1545,6 +1583,13 @@ impl Harvest {
             });
             if batches % SAVE_EVERY == 0 {
                 lost |= !checkpoint(&indexers, root, &mut record, &mut handed, &mut forgot);
+                if !lost {
+                    caught_up_to(
+                        &mut record,
+                        &came,
+                        to_read[..at].last().map(|(rel, ..)| *rel),
+                    );
+                }
                 if !save_unless_forgotten(&record, run.slot, &key, forgets) {
                     dropped = true;
                     break;
@@ -1553,6 +1598,13 @@ impl Harvest {
         }
         // The record never says read what an index has not made durable.
         lost |= !checkpoint(&indexers, root, &mut record, &mut handed, &mut forgot);
+        if !lost {
+            caught_up_to(
+                &mut record,
+                &came,
+                to_read[..at].last().map(|(rel, ..)| *rel),
+            );
+        }
         let whole = at >= to_read.len()
             && !run.cancel.is_cancelled()
             && ended.is_none()
@@ -1564,6 +1616,7 @@ impl Harvest {
             let mut held: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
             held.sort_unstable();
             record.indexers = held;
+            record.catching.clear();
             // The next run asks the journal from here; a run not whole
             // leaves files unread the journal will not name: walked again.
             record.mark = next_mark;
@@ -1663,6 +1716,27 @@ fn checkpoint(
     }
     handed.clear();
     kept
+}
+
+/// Notes that the indexes catching up (`came`) were handed, and made
+/// durable, every file up to `last` (the last file of the run's order
+/// reached): the next run goes on after it.
+fn caught_up_to(
+    record: &mut Record,
+    came: &[(&'static str, Option<PathBuf>)],
+    last: Option<&PathBuf>,
+) {
+    let Some(last) = last else {
+        return;
+    };
+    for (id, _) in came {
+        if !record.indexers.iter().any(|holds| holds == id) {
+            match record.catching.iter_mut().find(|(by, _)| by == id) {
+                Some((_, at)) => at.clone_from(last),
+                None => record.catching.push(((*id).to_owned(), last.clone())),
+            }
+        }
+    }
 }
 
 /// What a whole run that began `at` proves of `root`: checked then, or
@@ -3029,9 +3103,15 @@ struct Record {
     files: BTreeMap<PathBuf, Kept>,
     checked: Option<SystemTime>,
     holes: Vec<Hole>,
-    /// The indexes its files were handed to: another set reads them all
-    /// again, so an index that came since is handed every file.
+    /// The indexes that hold every file it says read: one that came since
+    /// (or lost what it held) is handed them, read for it alone, and
+    /// joins them once a run is whole.
     indexers: Vec<String>,
+    /// The indexes catching up, and the last file, in the order of their
+    /// paths, they were handed and made durable: a run that ends before
+    /// (a pause) leaves them where they were, and the next goes on from
+    /// there. Empty in a record of a layout before.
+    catching: Vec<(String, PathBuf)>,
     /// Where the root's journal stood when its last whole run began, which
     /// the next run asks from (`names::Mark`): kept only by a whole run.
     mark: Option<crate::names::Mark>,
@@ -3057,11 +3137,12 @@ struct Record {
 }
 
 /// The record's layout: read back only when it is this one, or one before
-/// ([`MAGIC_PROVIDED`]: no `root`; [`MAGIC_WALKED`]: no `providers`
+/// ([`MAGIC_ROOTED`]: no `catching`; [`MAGIC_PROVIDED`]: no `root` either; [`MAGIC_WALKED`]: no `providers`
 /// either, so every file is read again; [`MAGIC_FULL`]: no `walked`
 /// either, so the next run walks; [`MAGIC_MARKED`]: no `full` either;
 /// [`MAGIC_BEFORE`]: no mark either).
-const MAGIC: &[u8; 8] = b"SKWHRV07";
+const MAGIC: &[u8; 8] = b"SKWHRV08";
+const MAGIC_ROOTED: &[u8; 8] = b"SKWHRV07";
 const MAGIC_PROVIDED: &[u8; 8] = b"SKWHRV06";
 const MAGIC_WALKED: &[u8; 8] = b"SKWHRV05";
 const MAGIC_FULL: &[u8; 8] = b"SKWHRV04";
@@ -3200,6 +3281,11 @@ impl Record {
             }
             None => out.push(0),
         }
+        put_len(&mut out, self.catching.len());
+        for (id, last) in &self.catching {
+            put_bytes(&mut out, id.as_bytes());
+            put_bytes(&mut out, last.as_os_str().as_encoded_bytes());
+        }
         put_len(&mut out, self.files.len());
         for (rel, kept) in &self.files {
             put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
@@ -3268,6 +3354,13 @@ impl Record {
             }
             _ => return None,
         };
+        let mut catching = Vec::new();
+        if layout >= 8 {
+            for _ in 0..at.len()? {
+                let id = String::from_utf8(at.bytes()?.to_vec()).ok()?;
+                catching.push((id, os_path(at.bytes()?)));
+            }
+        }
         let mut files = BTreeMap::new();
         for _ in 0..at.len()? {
             let rel = os_path(at.bytes()?);
@@ -3287,6 +3380,7 @@ impl Record {
             checked,
             holes,
             indexers,
+            catching,
             mark,
             scope,
             full,
@@ -3296,7 +3390,7 @@ impl Record {
         })
     }
 
-    /// A record's layout's number, 2 to 7 (`MAGIC_BEFORE` to `MAGIC`), and
+    /// A record's layout's number, 2 to 8 (`MAGIC_BEFORE` to `MAGIC`), and
     /// what follows its magic.
     fn layout(bytes: &[u8]) -> Option<(&[u8], u8)> {
         [
@@ -3305,6 +3399,7 @@ impl Record {
             MAGIC_FULL,
             MAGIC_WALKED,
             MAGIC_PROVIDED,
+            MAGIC_ROOTED,
             MAGIC,
         ]
         .into_iter()
@@ -3539,6 +3634,8 @@ mod tests {
     struct Index {
         texts: Mutex<BTreeMap<PathBuf, String>>,
         batches: AtomicUsize,
+        /// Files handed, each time it was.
+        handed: AtomicUsize,
         forgot: Mutex<Vec<PathBuf>>,
         renamed: Mutex<Vec<(PathBuf, PathBuf)>>,
         ended: Mutex<Vec<Status>>,
@@ -3555,6 +3652,7 @@ mod tests {
         }
         fn index(&self, _: &Path, batch: &[Harvested], _: &CancelToken) -> anyhow::Result<()> {
             self.batches.fetch_add(1, Ordering::SeqCst);
+            self.handed.fetch_add(batch.len(), Ordering::SeqCst);
             let mut texts = self.texts.lock();
             for h in batch {
                 let text = h.get(keys::TEXT).and_then(Value::as_str).unwrap_or("");
@@ -4011,11 +4109,71 @@ mod tests {
         let batches = second.index.batches.load(Ordering::SeqCst);
         run(&f, &h, &Always);
         assert_eq!(second.index.batches.load(Ordering::SeqCst), batches);
-        // It lost what it held (damaged, deleted): read again.
+        // It lost what it held (damaged, deleted): handed every file again,
+        // as one that came, the first nothing; the root proves nothing for
+        // it until then, and still does for the first.
         second.index.texts.lock().clear();
         second.lost.store(true, Ordering::SeqCst);
-        run(&f, &h, &Always);
+        run(&f, &h, &Never);
+        assert!(h.covering("kept", &f.root).unwrap().1.proof.answers());
+        assert!(!h.covering("losing", &f.root).unwrap().1.proof.answers());
+        let first_batches = first.batches.load(Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
         assert_eq!(second.index.texts.lock().len(), 2);
+        assert_eq!(first.batches.load(Ordering::SeqCst), first_batches);
+        second.lost.store(false, Ordering::SeqCst);
+        assert!(h.covering("losing", &f.root).unwrap().1.proof.answers());
+    }
+
+    /// Reads until `0` says to stop, then ends the run.
+    struct Until(Box<dyn Fn() -> bool + Send + Sync>);
+    impl Pace for Until {
+        fn may_read(&self) -> Result<(), Paused> {
+            if (self.0)() {
+                Err(Paused::NoIdleSignal)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// An index catching up whose run a pause ends goes on, at the next
+    /// run, after the last file it made durable: what it was handed is
+    /// not handed again, nor anything to the index that holds them all.
+    #[test]
+    fn an_index_catching_up_goes_on_where_its_run_ended() {
+        let f = fixture();
+        for n in 0..100 {
+            std::fs::write(f.root.join(format!("many {n:03}.txt")), "many").unwrap();
+        }
+        let first = Arc::new(Index::default());
+        let h = harvest(&first);
+        assert!(run(&f, &h, &Always).whole);
+        let held = first.handed.load(Ordering::SeqCst);
+        let second = Arc::new(Losing {
+            index: Arc::new(Index::default()),
+            lost: std::sync::atomic::AtomicBool::new(false),
+        });
+        h.register("second", Arc::clone(&second) as Arc<dyn Indexer>);
+        // One batch, then the run ends.
+        let index = Arc::clone(&second.index);
+        let once = Until(Box::new(move || index.handed.load(Ordering::SeqCst) > 0));
+        assert!(!run(&f, &h, &once).whole);
+        let handed = second.index.handed.load(Ordering::SeqCst);
+        assert!(handed > 0 && handed < 102, "{handed}");
+        assert!(!h.status(&f.root).holds_all("losing"));
+        // Read back as the record keeps it.
+        let h = {
+            let again = harvest(&first);
+            again.register("second", Arc::clone(&second) as Arc<dyn Indexer>);
+            again
+        };
+        assert!(run(&f, &h, &Always).whole);
+        // A hundred, the notes and the plan, each handed once.
+        assert_eq!(second.index.texts.lock().len(), 102);
+        assert_eq!(second.index.handed.load(Ordering::SeqCst), 102);
+        assert_eq!(first.handed.load(Ordering::SeqCst), held);
+        assert!(h.status(&f.root).holds_all("losing"));
     }
 
     /// An index of names: asks no key, wants every file, keeps the paths
@@ -4344,7 +4502,7 @@ mod tests {
         assert!(Record::load(&f.slot, &root_key(&f.root).unwrap()).is_none());
         assert_eq!(h.status(&f.root).proof, Proof::NotCovered(Why::Unread));
         // A root it did not know is not made one of its own by a forget.
-        assert!(other.covering(&f.root).is_none());
+        assert!(other.covering("kept", &f.root).is_none());
     }
 
     #[test]
@@ -4796,12 +4954,12 @@ mod tests {
         assert_eq!(h.roots(), std::slice::from_ref(&f.root));
         assert!(matches!(h.status(&f.root).proof, Proof::Checked { .. }));
         let inside = f.root.join("sub");
-        assert!(h.covering(&inside).unwrap().1.proof.proves());
+        assert!(h.covering("kept", &inside).unwrap().1.proof.proves());
         // Past its time: as of its check, which a search walks.
         h.proves_for(Duration::ZERO);
         std::thread::sleep(Duration::from_millis(10));
         assert!(matches!(h.status(&f.root).proof, Proof::AsOf { .. }));
-        assert!(!h.covering(&inside).unwrap().1.proof.proves());
+        assert!(!h.covering("kept", &inside).unwrap().1.proof.proves());
     }
 
     /// A names index following every root, its journal answering what it
@@ -5122,11 +5280,15 @@ mod tests {
             ..Record::default()
         };
         record.indexers.push("kept".into());
+        record
+            .catching
+            .push(("names".into(), PathBuf::from("Été/l'an.txt")));
         let bytes = record.encode();
         let back = Record::decode(&bytes).unwrap();
         assert_eq!(back.walked, record.walked);
         assert_eq!(back.providers, record.providers);
         assert_eq!(back.root, record.root);
+        assert_eq!(back.catching, record.catching);
         // What root it is of, read from its head alone.
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("record");
@@ -5137,7 +5299,17 @@ mod tests {
         // of files), then no time either.
         record.root = None;
         record.providers = None;
-        let bytes = record.encode();
+        record.catching.clear();
+        // Layout 7: no indexes catching up (their count before the files').
+        let bytes = {
+            let bytes = record.encode();
+            let end = bytes.len() - 8;
+            [&bytes[..end - 8], &bytes[end..]].concat()
+        };
+        let rooted = [MAGIC_ROOTED.as_slice(), &bytes[8..]].concat();
+        let back = Record::decode(&rooted).unwrap();
+        assert!(back.catching.is_empty());
+        assert_eq!(back.walked, record.walked);
         let end = bytes.len() - 8;
         let provided = [MAGIC_PROVIDED.as_slice(), &bytes[9..]].concat();
         let back = Record::decode(&provided).unwrap();
@@ -5154,7 +5326,7 @@ mod tests {
         assert_eq!(back.walked, None);
         assert!(back.full);
         assert_eq!(back.indexers, ["kept"]);
-        full[7] = b'8';
+        full[7] = b'9';
         assert!(Record::decode(&full).is_none());
         std::fs::write(&file, &full).unwrap();
         assert_eq!(Record::root_of(&file), Err(()));

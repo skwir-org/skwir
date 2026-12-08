@@ -64,15 +64,21 @@ text field and its readers, the index and fulltext plugins; not yet
   file the index does not read by type (a picture, sound, video, an
   archive) is not searched by content, where the walk would match its
   bytes up to its first NUL, which such files hold early.
-- An index that no longer holds what it was handed (`Indexer::holds`)
-  makes the run read every file of the root again, for every index; so
-  does a record of a layout before, which does not say what its files
-  were read with. An index registered since (its plugin turned on) is
-  handed every file the others hold, read for its own keys alone, and
-  the others are handed nothing again; the record keeps the indexes
-  that hold every file, and one that came holds them once a run is
-  whole (`harvest::Status::holds_all`): its answers rest on the root's
-  proof only then.
+- An index registered since (its plugin turned on), or one that no
+  longer holds what it was handed (`Indexer::holds`: damaged, deleted),
+  catches up: it is handed every file the others hold, read for its own
+  keys alone, and the others are handed nothing again. The record keeps
+  the indexes that hold every file, and how far each catching up went
+  (the last file, in the order of their paths, it made durable): a run
+  that ends before, as a pause ends it, is gone on with from there, and
+  such a run walks, as a journal's changes alone would hand it nothing
+  else. One that caught up holds every file once a run is whole
+  (`harvest::Status::holds_all`). A record of a layout before, which
+  does not say what its files were read with, is read again whole, for
+  every index.
+- The proof an index's answers rest on is the root's only where that
+  index holds every file: `Harvest::covering(id, path)` says nothing
+  proved for an index catching up, so a search there walks.
 - A file is read for the keys of the indexes that want it, and opened
   only where they ask one: an index of names (no key) is handed every
   file it wants unread, a file too large or unreadable for the others

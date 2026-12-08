@@ -1173,7 +1173,7 @@ impl HintProvider for Hints {
         if key != CONTENT {
             return None;
         }
-        let (index_root, status) = self.harvest.covering(root)?;
+        let (index_root, status) = self.harvest.covering(ID, root)?;
         if !self.indexes.holds(&index_root) {
             return None;
         }
@@ -1203,7 +1203,7 @@ impl Hints {
     /// whether their index is open now or not.
     fn roots_meeting(&self, root: &Path) -> Vec<PathBuf> {
         let mut roots = Vec::new();
-        if let Some((holding, _)) = self.harvest.covering(root) {
+        if let Some((holding, _)) = self.harvest.covering(ID, root) {
             roots.push(holding);
         }
         for index_root in self.harvest.roots() {
