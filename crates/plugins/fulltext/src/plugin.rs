@@ -3,33 +3,27 @@
 //! `content` (`hints::CONTENT`), with the harvest's proof where it holds
 //! all that the harvest read.
 //!
-//! An index is opened when the harvest or a search first needs it, from
-//! the plugin's corner of the cache (a folder per root,
-//! `harvest::root_key`, which says what root it is of, `harvest::KeptFor`:
-//! a folder whose root is no longer indexed is removed as a run begins,
-//! `InScope::lets_go`), and let go of a few minutes after its last use,
-//! the lists its searches read with it ([`IDLE`]). Every use first opens it again
-//! where another Skwir wrote it since (`Index::reopen_if_changed`). What
-//! it holds of
-//! a root is proved by a mark beside it, written once a run over the root
-//! ended and its index was saved: without it (deleted with the cache,
-//! found damaged), the harvest hands it every file again
-//! (`Indexer::holds`) and no search rests on it.
+//! The index of each root is kept as the harvest keeps every plugin's
+//! index of a root (`harvest::Rooted`: a folder per root in the plugin's
+//! corner of the cache, opened as a run or a search first needs it, let
+//! go of a few minutes after its last use with the lists its searches read
+//! with it, [`IDLE`], and proved by a mark once a run over the root ended
+//! and it was saved). Every use first opens it again where another Skwir
+//! wrote it since (`Index::reopen_if_changed`); a run's end merges its
+//! segments where due (`RootIndex::after_run`).
 
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use parking_lot::{Mutex, RwLock};
+use parking_lot::RwLock;
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::coverage::{Coverage, Proof};
 use skwir_core::entry::{Value, keys};
 use skwir_core::fields::Fields;
-use skwir_core::harvest::{Harvest, Harvested, InScope, Indexer, KeptFor, Status};
+use skwir_core::harvest::{Harvest, Harvested, InScope, Indexer, RootIndex, Rooted, Status};
 use skwir_core::hints::{CONTENT, HintProvider};
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::settings::{SettingSpec, page, section};
@@ -40,8 +34,6 @@ use crate::{Candidates, Doc, Index, Pattern, Version};
 /// The plugin's id.
 pub const ID: &str = "fulltext";
 const ROOM_MB: &str = "fulltext.mb";
-/// What says an index holds what the harvest read of its root.
-const HOLDS: &str = "holds";
 /// The share of an index's files past which its answer gives way to the
 /// walk: each file it names is read again to be matched, and past about
 /// a tenth of them that costs more than the search's own walk (measured
@@ -58,696 +50,85 @@ const NAMED_AT_LEAST: usize = 1_000;
 const IDLE: Duration = Duration::from_secs(180);
 
 /// The plugin: the indexes of the roots, opened as needed.
-#[derive(Default)]
 pub struct FulltextPlugin {
     indexes: Arc<Indexes>,
 }
 
-/// An index open, and when it was last asked for.
-struct Open {
-    index: Arc<RwLock<Index>>,
-    used: Instant,
-    /// Its folder: never removed while it is open.
-    folder: PathBuf,
-    /// Whether its folder says what root it is of, as the scope says now
-    /// ([`Indexes::record`]).
-    recorded: bool,
-}
+/// The indexes of the roots the harvest reads.
+type Indexes = Rooted<Index>;
 
-/// The indexes of the roots the harvest reads, each behind its own lock.
-#[derive(Default)]
-struct Indexes {
-    open: Mutex<HashMap<PathBuf, Open>>,
-    /// Whether the plugin is on: off, no index is opened, and what the
-    /// harvest hands it is refused (read again once it is back on).
-    on: AtomicBool,
-    /// Whether a thread is to let go of the indexes unused.
-    sweeping: AtomicBool,
-    /// Where they are: the plugin's corner of the cache.
-    folder: Mutex<Option<PathBuf>>,
-    /// What they may take on disk, all together.
-    room: std::sync::atomic::AtomicU64,
-    /// The plugin's while it is on: a merge stops when it is turned off.
-    lifetime: Mutex<CancelToken>,
-    /// What the indexes let go of were told outside a run and did not
-    /// write (a plan's renames and removals), by folder (a drive's by its
-    /// own, whatever path it is at): given back to each opened again,
-    /// written by the next run.
-    kept: Mutex<HashMap<PathBuf, crate::index::Unwritten>>,
-    /// The roots in scope, as the last run told them (`Indexer::roots`):
-    /// what a folder records of its root. Before any run, nothing is
-    /// recorded (a drive's would be taken for the settings').
-    scope: Mutex<Option<Arc<InScope>>>,
-    /// The roots whose index was forgotten since the last run began (Forget
-    /// the Index, a drive its owner forgot): no run makes or marks it again
-    /// until the next begins, where one reading it meanwhile would make it
-    /// again, saying it is the drive's.
-    forgotten: Mutex<std::collections::HashSet<PathBuf>>,
-    /// The roots whose drive went or is another since the last run began:
-    /// no index of theirs is found either (their key now names another
-    /// drive's), until the next run begins.
-    retaken: Mutex<std::collections::HashSet<PathBuf>>,
-    /// The harvest, whose keys name the folders (`Harvest::key_of`: a
-    /// drive's by its identity).
-    harvest: Mutex<std::sync::Weak<Harvest>>,
-}
-
-impl Indexes {
-    /// The folder of `root`'s index, named by its key: the harvest's
-    /// (`Harvest::key_of`: a drive's by its identity, wherever it is
-    /// mounted), else the last run's scope's, else the folder's own.
-    fn folder_of(&self, root: &Path) -> Option<PathBuf> {
-        let folder = self.folder.lock().clone()?;
-        let harvest = self.harvest.lock().upgrade();
-        let scope = self.scope.lock().clone();
-        let key = match (harvest, scope) {
-            (Some(harvest), _) => harvest.key_of(root),
-            (None, Some(scope)) => scope.key_of(root),
-            (None, None) => skwir_core::harvest::root_key(root),
-        };
-        Some(folder.join(key?))
-    }
-
-    fn is_on(&self) -> bool {
-        self.on.load(Ordering::Acquire)
-    }
-
-    /// The index of `root` where it is open, its use noted.
-    fn opened(&self, root: &Path) -> Option<Arc<RwLock<Index>>> {
-        let mut open = self.open.lock();
-        let open = open.get_mut(root)?;
-        open.used = Instant::now();
-        Some(Arc::clone(&open.index))
-    }
-
-    /// `root`'s index, opened where it is not yet; `None` while the
-    /// plugin is off. Says nothing of its root: only a run does
-    /// ([`Indexes::of_in_run`]).
-    fn of(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
-        if !self.is_on() {
-            return None;
-        }
-        if let Some(index) = self.opened(root) {
-            return Some(index);
-        }
-        let folder = self.folder_of(root)?;
-        Some(self.open_at(root, folder))
-    }
-
-    /// `root`'s index in `folder`, opened where it is not yet.
-    fn open_at(self: &Arc<Self>, root: &Path, folder: PathBuf) -> Arc<RwLock<Index>> {
-        let mut fresh = Index::open(&folder);
-        let index = {
-            let mut open = self.open.lock();
-            match open.entry(root.to_owned()) {
-                std::collections::hash_map::Entry::Occupied(open) => Arc::clone(&open.get().index),
-                std::collections::hash_map::Entry::Vacant(vacant) => {
-                    // What it was told before it was let go of, under the
-                    // lock it was kept under.
-                    if let Some(unwritten) = self.kept.lock().remove(&folder) {
-                        fresh.replay(unwritten);
-                    }
-                    let index = Arc::new(RwLock::new(fresh));
-                    vacant.insert(Open {
-                        index: Arc::clone(&index),
-                        used: Instant::now(),
-                        folder,
-                        recorded: false,
-                    });
-                    index
-                }
-            }
-        };
-        self.let_go_later();
-        index
-    }
-
-    /// `root`'s index as a run opens it: its folder made where there is
-    /// none, saying what root it is of from the first (no folder is made
-    /// that says nothing), and one there saying so as this run's scope
-    /// does (one written by 0.9.0 included). `None` where its folder could
-    /// not be made: what the run hands it is read again by the next.
-    fn of_in_run(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
-        if self.forgotten.lock().contains(root) {
-            return None;
-        }
-        if !self.is_on() {
-            return None;
-        }
-        // Taken alone: `folder_of` locks the scope again.
-        let scope = self.scope.lock().clone();
-        let Some(scope) = scope.filter(|scope| scope.names(root)) else {
-            let index = self.of(root)?;
-            self.record(root);
-            return Some(index);
-        };
-        // The run's folder by the run's key, whatever is at the path now (a
-        // drive put there meanwhile is another's).
-        let folder = self.folder.lock().clone()?.join(scope.key_of(root)?);
-        let open = self.open.lock().get(root).map(|open| open.folder.clone());
-        match open {
-            Some(open) if open != folder => return None,
-            Some(_) => {}
-            None => {
-                if !made(&folder, &scope.kept_for(root)) {
-                    return None;
-                }
-            }
-        }
-        let index = self.open_at(root, folder);
-        self.record(root);
-        Some(index)
-    }
-
-    /// Make the folder of `root`'s index, open, say what root it is of
-    /// (`KeptFor`), as the scope this run told says it: once while it is
-    /// open, where its folder is on disk; nothing for a root that scope
-    /// does not name. Only in a run (`of_in_run`, `ended`, `holds`): what
-    /// another open (a search, a plan) would write from a scope since
-    /// changed could take a drive for the settings' root.
-    fn record(&self, root: &Path) {
-        let Some(scope) = self.scope.lock().clone().filter(|scope| scope.names(root)) else {
-            return;
-        };
-        let folder = match self.open.lock().get(root) {
-            Some(open) if !open.recorded => open.folder.clone(),
-            _ => return,
-        };
-        if !folder.is_dir() {
-            return;
-        }
-        let kept = scope.kept_for(root);
-        // A drive's says so only in the folder its identity names.
-        if let Some(volume) = &kept.volume
-            && folder.file_name() != Some(OsStr::new(&skwir_core::harvest::volume_key(volume)))
-        {
-            return;
-        }
-        if KeptFor::read(&folder).as_ref() != Some(&kept)
-            && let Err(error) = kept.write(&folder)
-        {
-            tracing::debug!(%error, "an index of contents does not say its root");
-            return;
-        }
-        if let Some(open) = self.open.lock().get_mut(root) {
-            open.recorded = true;
-        }
-    }
-
-    /// The roots in scope as a run begins: kept to be recorded, every open
-    /// index to say its root again as this run's scope does. Under the
-    /// user's lock (`InScope::sweeps`), every folder whose root is no longer
-    /// indexed removed (`InScope::lets_go`), and one that says nothing
-    /// (made by 0.9.0) whose root is not in scope and whose index is of a
-    /// layout before or empty (built again from every file anyway: nothing
-    /// lost); what earlier removals left (`.gone-…`, `.new-…`) removed. An
-    /// index open is let go of first, unwritten, unless held (a search) or
-    /// writing: then it stays until the next run.
-    fn sweep(&self, scope: &InScope) {
-        *self.scope.lock() = Some(Arc::new(scope.clone()));
-        self.forgotten.lock().clear();
-        self.retaken.lock().clear();
-        for open in self.open.lock().values_mut() {
-            open.recorded = false;
-        }
-        if !scope.sweeps() {
-            return;
-        }
-        let Some(folder) = self.folder.lock().clone() else {
-            return;
-        };
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                continue;
-            }
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with(GONE) || name.starts_with(NEW) {
-                remove(&path);
-                continue;
-            }
-            if name.starts_with('.') {
-                continue;
-            }
-            let kept = KeptFor::read(&path);
-            let goes = match &kept {
-                Some(kept) => scope.lets_go(&name, Some(kept)),
-                None => !scope.is_live(&name) && !self.is_open(&path) && stale(&path),
-            };
-            if !goes {
-                continue;
-            }
-            let Some(gone) = self.take_away(&path) else {
-                continue;
-            };
-            remove(&gone);
-            // What plans told its index goes with it.
-            self.kept.lock().remove(&path);
-        }
-    }
-
-    /// Whether the index in `folder` is open here.
-    fn is_open(&self, folder: &Path) -> bool {
-        self.open.lock().values().any(|open| open.folder == folder)
-    }
-
-    /// Take `folder` out of the indexes' corner, under the open indexes'
-    /// lock: renamed aside (`.gone-…`), so that no index is opened there
-    /// meanwhile and its removal, which may take a while, holds no lock.
-    /// Its index, where it is open, is let go of first, unwritten; `None`,
-    /// and nothing done, where a search holds it, it is writing, or the
-    /// rename fails (Windows, a file another program holds: the next run).
-    fn take_away(&self, folder: &Path) -> Option<PathBuf> {
-        let mut open = self.open.lock();
-        let opened = open
-            .iter()
-            .find(|(_, open)| open.folder == folder)
-            .map(|(root, open)| {
-                let idle = Arc::strong_count(&open.index) == 1
-                    && open
-                        .index
-                        .try_write()
-                        .is_some_and(|index| !index.has_buffered());
-                (root.clone(), idle)
-            });
-        let gone = aside(folder, GONE)?;
-        match opened {
-            Some((_, false)) => return None,
-            Some((root, true)) => {
-                if let Some(taken) = open.remove(&root) {
-                    taken.index.write().let_go();
-                }
-            }
-            None => {}
-        }
-        match std::fs::rename(folder, &gone) {
-            Ok(()) => Some(gone),
-            Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::debug!(%error, "an index of contents of a folder no longer indexed not removed");
-                }
-                None
-            }
-        }
-    }
-
-    /// The drive `owner` names `volume` is no longer kept, by its owner's
-    /// word: every folder that says it is of it, under any key, removed,
-    /// its index let go of unwritten (waited for where held), and no run
-    /// makes it again before the next begins. By its folder, never its
-    /// path, which may hold another drive now; never one of a root the
-    /// settings name (the next run says it is theirs).
-    fn forget_asked(&self, owner: &str, volume: &str, named: &[PathBuf]) {
-        let Some(folder) = self.folder.lock().clone() else {
-            return;
-        };
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(kept) = KeptFor::read(&path)
-                .filter(|kept| kept.is_of(owner, volume) && !named.contains(&kept.path))
-            else {
-                continue;
-            };
-            let opened = {
-                let mut open = self.open.lock();
-                let root = open
-                    .iter()
-                    .find(|(_, open)| open.folder == path)
-                    .map(|(root, _)| root.clone());
-                if let Some(root) = &root {
-                    self.forgotten.lock().insert(root.clone());
-                }
-                root.and_then(|root| open.remove(&root))
-            };
-            self.forgotten.lock().insert(kept.path.clone());
-            let mut held = opened.as_ref().map(|open| open.index.write());
-            if let Some(index) = held.as_mut() {
-                index.let_go();
-            }
-            let gone = aside(&path, GONE).filter(|gone| match std::fs::rename(&path, gone) {
-                Ok(()) => true,
-                Err(error) => {
-                    tracing::debug!(%error, "an index of contents of a drive forgotten not removed");
-                    false
-                }
-            });
-            drop(held);
-            if let Some(gone) = gone {
-                remove(&gone);
-            }
-            self.kept.lock().remove(&path);
-        }
-    }
-
-    /// `root` no longer indexed, or its index forgotten: let go of
-    /// unwritten with what it was told, its mark taken away under its lock
-    /// (no search rests on it after), and its folder removed. The next run
-    /// over it, under the user's lock, finds it holding nothing and reads
-    /// every file again; nothing of it is done again on what another Skwir
-    /// writes there since.
-    fn forget_root(&self, root: &Path) {
-        self.forgotten.lock().insert(root.to_owned());
-        let open = self.open.lock().remove(root);
-        // Its folder: the one open, else the one its key names now.
-        let folder = open
-            .as_ref()
-            .map(|open| open.folder.clone())
-            .or_else(|| self.folder_of(root));
-        if let Some(folder) = &folder {
-            self.kept.lock().remove(folder);
-        }
-        let mut held = open.as_ref().map(|open| open.index.write());
-        // Writes nothing more: no merge under way makes its folder again.
-        if let Some(index) = held.as_mut() {
-            index.let_go();
-        }
-        self.mark(root, false);
-        let gone = folder.and_then(|folder| {
-            let gone = aside(&folder, GONE)?;
-            match std::fs::rename(&folder, &gone) {
-                Ok(()) => Some(gone),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => {
-                    tracing::debug!(%error, "an index of contents not removed");
-                    None
-                }
-            }
-        });
-        drop(held);
-        if let Some(gone) = gone {
-            remove(&gone);
-        }
-    }
-
-    /// The drive at `root` went, or another is there now: its index, open,
-    /// let go of, what plans told it kept for its own folder (given back
-    /// when that drive's index opens again), never handed to the next.
-    fn let_go(&self, root: &Path) {
-        // Never made, marked, taken for the run nor found again before the
-        // next run begins: the drive at that path is another now.
-        self.forgotten.lock().insert(root.to_owned());
-        self.retaken.lock().insert(root.to_owned());
-        let Some(open) = self.open.lock().remove(root) else {
-            return;
-        };
-        if let Some(mut index) = open.index.try_write() {
-            let unwritten = index.take_unwritten();
-            if !unwritten.is_empty() {
-                self.kept
-                    .lock()
-                    .entry(open.folder.clone())
-                    .or_default()
-                    .extend(unwritten);
-            }
-        }
-    }
-
-    /// The index of `root` where one is open or on disk, unopened else;
-    /// none for a root let go of since the last run began (its key now is
-    /// another drive's).
-    fn existing(self: &Arc<Self>, root: &Path) -> Option<Arc<RwLock<Index>>> {
-        if !self.is_on() || self.retaken.lock().contains(root) {
-            return None;
-        }
-        if let Some(index) = self.opened(root) {
-            return Some(index);
-        }
-        self.folder_of(root)?
-            .is_dir()
-            .then(|| self.of(root))
-            .flatten()
-    }
-
-    /// Let go of the indexes once unused for [`IDLE`], on a thread of its
-    /// own while any is open.
-    fn let_go_later(self: &Arc<Self>) {
-        if self.sweeping.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let weak = Arc::downgrade(self);
-        let spawned = std::thread::Builder::new()
-            .name("skwir-fulltext-idle".into())
-            .spawn(move || {
-                loop {
-                    let Some(wait) = weak.upgrade().map(|indexes| indexes.next_unused()) else {
-                        return;
-                    };
-                    std::thread::sleep(wait);
-                    let Some(indexes) = weak.upgrade() else {
-                        return;
-                    };
-                    if !indexes.let_go_unused(IDLE) {
-                        indexes.sweeping.store(false, Ordering::Release);
-                        // One opened as it ended: carry on.
-                        if indexes.open.lock().is_empty()
-                            || indexes.sweeping.swap(true, Ordering::AcqRel)
-                        {
-                            return;
-                        }
-                    }
-                }
-            });
-        if spawned.is_err() {
-            self.sweeping.store(false, Ordering::Release);
-        }
-    }
-
-    /// How long until an index open may be let go of: until the first
-    /// goes unused for [`IDLE`]; one unused already but held (a run, a
-    /// search) is asked again [`IDLE`] later.
-    fn next_unused(&self) -> Duration {
-        let now = Instant::now();
-        self.open
-            .lock()
-            .values()
-            .map(|open| {
-                let left = (open.used + IDLE).saturating_duration_since(now);
-                if left.is_zero() { IDLE } else { left }
-            })
-            .min()
-            .unwrap_or(IDLE)
-    }
-
-    /// Let go of the indexes unused for `idle` that no one holds and that
-    /// buffer no document (a run's, which writes them): what they were
-    /// told outside a run and did not write is kept apart, given back as
-    /// each is opened again. Whether some are still open.
-    fn let_go_unused(&self, idle: Duration) -> bool {
-        let mut open = self.open.lock();
-        let before = open.len();
-        open.retain(|_, open| {
-            if open.used.elapsed() < idle || Arc::strong_count(&open.index) > 1 {
-                return true;
-            }
-            let Some(mut index) = open.index.try_write() else {
-                return true;
-            };
-            if index.has_buffered() {
-                return true;
-            }
-            let unwritten = index.take_unwritten();
-            if !unwritten.is_empty() {
-                self.kept
-                    .lock()
-                    .entry(open.folder.clone())
-                    .or_default()
-                    .extend(unwritten);
-            }
-            false
-        });
-        let (let_go, still) = (open.len() < before, !open.is_empty());
-        drop(open);
-        if let_go {
-            skwir_core::scheduler::release_now();
-        }
-        still
-    }
-
-    /// What every index takes, open or not: their folders on disk, and
-    /// what the open ones buffered.
-    fn bytes(&self) -> u64 {
-        let on_disk = self
-            .folder
-            .lock()
-            .clone()
-            .map_or(0, |folder| folder_bytes(&folder));
-        let buffered: u64 = self
-            .all()
-            .iter()
-            .map(|(_, index)| index.read().pending_bytes())
-            .sum();
-        on_disk + buffered
-    }
-
-    /// Whether `root`'s index holds what the harvest read: its mark, and
-    /// nothing found damaged since.
-    fn holds(self: &Arc<Self>, root: &Path) -> bool {
-        self.marked(root)
-            && self
-                .existing(root)
-                .is_some_and(|index| index.read().rebuild_because().is_none())
-    }
-
-    /// Whether `root`'s index is marked as holding what the harvest read.
-    /// The mark is written and taken away under the index's lock: asked
-    /// under it, it says what the index holds as it stands.
-    fn marked(&self, root: &Path) -> bool {
-        self.folder_of(root)
-            .is_some_and(|folder| folder.join(HOLDS).is_file())
-    }
-
-    fn mark(&self, root: &Path, holds: bool) {
-        // The folder open (the run's), else the one its key names now.
-        let open = self.open.lock().get(root).map(|open| open.folder.clone());
-        let Some(folder) = open.or_else(|| self.folder_of(root)) else {
-            return;
-        };
-        let mark = folder.join(HOLDS);
-        // Forgotten since the run began: never said to hold anything.
-        if holds && self.forgotten.lock().contains(root) {
-            return;
-        }
-        let done = if holds {
-            std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&mark, b""))
-        } else {
-            match std::fs::remove_file(&mark) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            }
-        };
-        if let Err(error) = done {
-            tracing::debug!(%error, "an index's mark not written");
-        }
-    }
-
-    /// A run over `root` ended: its index saved and marked as holding
-    /// what was read, then merged where due, searches reading it
-    /// meanwhile. A merge that fails (a segment found damaged) leaves it
-    /// to be built again: unmarked, then emptied, so that no search rests
-    /// on what it no longer holds and the next run reads every file again.
-    fn ended(self: &Arc<Self>, root: &Path) {
-        let Some(index) = self.of_in_run(root) else {
-            return;
-        };
-        {
-            let mut index = index.write();
-            index.reopen_if_changed();
-            let saved = index.flush().is_ok() && index.rebuild_because().is_none();
-            self.mark(root, saved);
-            if !saved {
-                return;
-            }
-        }
-        self.record(root);
-        let cancel = self.lifetime.lock().clone();
-        match crate::merge_apart(|| index.write(), &cancel) {
-            Ok(_) => {}
-            // A segment found damaged: built again.
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-                tracing::debug!(%error, "an index of contents not merged: to be built again");
-                let mut index = index.write();
-                self.mark(root, false);
-                index.clear();
-                if let Err(error) = index.flush() {
-                    tracing::debug!(%error, "an index of contents not emptied");
-                }
-            }
-            // The system refused (no room, too many files open, a
-            // permission): what it holds stands, merged at the next run.
-            Err(error) => {
-                tracing::debug!(%error, "an index of contents not merged: merged at the next run");
-            }
-        }
-    }
-
-    /// Every index open, by root.
-    fn all(&self) -> Vec<(PathBuf, Arc<RwLock<Index>>)> {
-        self.open
-            .lock()
-            .iter()
-            .map(|(root, open)| (root.clone(), Arc::clone(&open.index)))
-            .collect()
-    }
-}
-
-/// What a folder of the indexes' corner taken away is named before it is
-/// removed, and what one being made is named until it says its root.
-const GONE: &str = ".gone-";
-const NEW: &str = ".new-";
-
-/// A name beside `folder`, in the indexes' corner, beginning `prefix`,
-/// that no other takes.
-fn aside(folder: &Path, prefix: &str) -> Option<PathBuf> {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = folder.file_name()?.to_string_lossy();
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    Some(folder.with_file_name(format!("{prefix}{name}-{}-{n}", std::process::id())))
-}
-
-/// Make `folder` where it is not, saying it is `kept`'s from the first:
-/// made aside (`.new-…`) and renamed into place. Whether it is there.
-fn made(folder: &Path, kept: &KeptFor) -> bool {
-    if folder.is_dir() {
-        return true;
-    }
-    let Some(staged) = aside(folder, NEW) else {
-        return false;
-    };
-    let done = std::fs::create_dir_all(&staged)
-        .and_then(|()| kept.write(&staged))
-        .and_then(|()| std::fs::rename(&staged, folder));
-    match done {
-        Ok(()) => true,
-        Err(error) => {
-            remove(&staged);
-            // Made meanwhile: what it says is written as it opens.
-            folder.is_dir() || {
-                tracing::debug!(%error, "an index of contents has no folder");
-                false
-            }
+impl Default for FulltextPlugin {
+    fn default() -> Self {
+        FulltextPlugin {
+            indexes: Arc::new(Rooted::new(ID, IDLE)),
         }
     }
 }
 
-/// Remove `folder` and what it holds, where it is.
-fn remove(folder: &Path) {
-    if let Err(error) = std::fs::remove_dir_all(folder)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::debug!(%error, "a folder of the indexes of contents not removed");
+impl skwir_core::harvest::Unwritten for crate::index::Unwritten {
+    fn is_empty(&self) -> bool {
+        crate::index::Unwritten::is_empty(self)
+    }
+
+    fn extend(&mut self, later: Self) {
+        crate::index::Unwritten::extend(self, later);
     }
 }
 
-/// Whether the index in `folder`, which says nothing of its root, holds
-/// nothing to keep: of a layout before (every one 0.9.0 wrote), damaged,
-/// or empty. Built again from every file anyway, wherever its root is.
-fn stale(folder: &Path) -> bool {
-    let index = Index::open(folder);
-    index.rebuild_because().is_some() || index.is_empty()
-}
+impl RootIndex for Index {
+    type Unwritten = crate::index::Unwritten;
 
-/// The bytes of the files in the folders of `folder`: every root's index.
-fn folder_bytes(folder: &Path) -> u64 {
-    let Ok(roots) = std::fs::read_dir(folder) else {
-        return 0;
-    };
-    roots
-        .flatten()
-        // Not what is being made or taken away.
-        .filter(|root| !root.file_name().as_encoded_bytes().starts_with(b"."))
-        .filter_map(|root| std::fs::read_dir(root.path()).ok())
-        .flatten()
-        .flatten()
-        .filter_map(|file| file.metadata().ok())
-        .filter(std::fs::Metadata::is_file)
-        .map(|meta| meta.len())
-        .sum()
+    fn open(folder: &Path) -> Self {
+        Index::open(folder)
+    }
+
+    fn reopen_if_changed(&mut self) {
+        Index::reopen_if_changed(self);
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Index::flush(self)
+    }
+
+    fn clear(&mut self) {
+        Index::clear(self);
+    }
+
+    fn is_empty(&self) -> bool {
+        Index::is_empty(self)
+    }
+
+    fn is_damaged(&self) -> bool {
+        self.rebuild_because().is_some()
+    }
+
+    fn has_buffered(&self) -> bool {
+        Index::has_buffered(self)
+    }
+
+    fn pending_bytes(&self) -> u64 {
+        Index::pending_bytes(self)
+    }
+
+    fn take_unwritten(&mut self) -> Self::Unwritten {
+        Index::take_unwritten(self)
+    }
+
+    fn replay(&mut self, unwritten: Self::Unwritten) {
+        Index::replay(self, unwritten);
+    }
+
+    fn let_go(&mut self) {
+        Index::let_go(self);
+    }
+
+    /// Its segments merged where due, searches reading it meanwhile: a
+    /// segment found damaged builds it again (`InvalidData`); a merge the
+    /// system refuses (no room, too many files open, a permission) leaves
+    /// what it holds, merged at the next run.
+    fn after_run(index: &RwLock<Self>, cancel: &CancelToken) -> std::io::Result<()> {
+        crate::merge_apart(|| index.write(), cancel).map(|_| ())
+    }
 }
 
 impl Plugin for FulltextPlugin {
@@ -775,10 +156,11 @@ impl Plugin for FulltextPlugin {
     }
 
     fn register(&self, app: &App) {
-        *self.indexes.folder.lock() = Some(app.cache.namespace(ID).folder("roots"));
-        *self.indexes.harvest.lock() = Arc::downgrade(&app.harvest);
-        *self.indexes.lifetime.lock() = app.lifetime().child();
-        self.indexes.on.store(true, Ordering::Release);
+        self.indexes.start(
+            app.cache.namespace(ID).folder("roots"),
+            Arc::downgrade(&app.harvest),
+            app.lifetime().child(),
+        );
         app.settings.declare(
             SettingSpec::integer(
                 ROOM_MB,
@@ -823,28 +205,17 @@ impl Plugin for FulltextPlugin {
     }
 
     fn on_disable(&self, _app: &App) {
-        // Nothing more opened, and what the harvest hands it refused.
-        self.indexes.on.store(false, Ordering::Release);
-        // A merge under way let go of, before the indexes are: one handed
-        // back after would be the old index's.
-        self.indexes.lifetime.lock().cancel();
-        // Let go of unwritten: what a run buffered is not yet in its record
-        // (its checkpoints write first), and what plans changed outside a
-        // run the next run finds again. Written here, outside the user's
-        // lock, it could write over what another Skwir's run wrote.
-        self.indexes.open.lock().clear();
-        // Told again by the next run once it is back.
-        self.indexes.scope.lock().take();
+        // Nothing more opened, what the harvest hands it refused, a merge
+        // under way let go of, and the indexes let go of unwritten.
+        self.indexes.stop();
     }
 }
 
 impl FulltextPlugin {
     fn follow_room(&self, app: &App) {
         let mb = app.settings.get::<i64>(ROOM_MB).unwrap_or(256).max(16);
-        self.indexes.room.store(
-            u64::try_from(mb).unwrap_or(256) << 20,
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        self.indexes
+            .set_room(u64::try_from(mb).unwrap_or(256) << 20);
     }
 }
 
@@ -965,16 +336,7 @@ impl Indexer for Contents {
     /// What it was handed, written: the harvest's record says next that
     /// those files were read.
     fn checkpoint(&self, root: &Path) -> anyhow::Result<()> {
-        if !self.indexes.is_on() {
-            anyhow::bail!("the index of contents is turned off");
-        }
-        let Some(index) = self.indexes.existing(root) else {
-            return Ok(());
-        };
-        let mut index = index.write();
-        index.reopen_if_changed();
-        index.flush()?;
-        Ok(())
+        Ok(self.indexes.checkpoint(root)?)
     }
 
     /// The whole root forgotten (`Harvest::forget_root`): its index let go
@@ -1016,10 +378,7 @@ impl Indexer for Contents {
 
     /// Every root's index counts, open or not.
     fn room_left(&self) -> u64 {
-        self.indexes
-            .room
-            .load(Ordering::Relaxed)
-            .saturating_sub(self.indexes.bytes())
+        self.indexes.room_left()
     }
 
     /// Saved, marked as holding what was read, and merged where due.
@@ -1031,9 +390,7 @@ impl Indexer for Contents {
     /// no longer indexed removed, under the user's lock the run holds;
     /// nothing while the plugin is off.
     fn roots(&self, scope: &InScope) {
-        if self.indexes.is_on() {
-            self.indexes.sweep(scope);
-        }
+        self.indexes.roots(scope);
     }
 
     /// The drive's folders removed, under every key: its owner's word.
@@ -1047,32 +404,9 @@ impl Indexer for Contents {
     }
 
     /// Asked as a run starts, under the user's lock: what another Skwir
-    /// wrote since is read first. While the plugin is off, nothing is
-    /// asked of it: the other indexes are not read again for it.
+    /// wrote since is read first (`Rooted::holds_as_run_begins`).
     fn holds(&self, root: &Path) -> bool {
-        if !self.indexes.is_on() {
-            return true;
-        }
-        if let Some(index) = self.indexes.existing(root) {
-            index.write().reopen_if_changed();
-            // One there says what root it is of, as this run's scope does
-            // (one written by 0.9.0 included).
-            self.indexes.record(root);
-        }
-        let holds = self.indexes.holds(root);
-        if !holds && let Some(index) = self.indexes.existing(root) {
-            // Read again from nothing, and written so at once, under the
-            // user's lock the run holds: an index emptied in memory alone
-            // (a run cancelled before its first checkpoint) would be
-            // emptied again on what another Skwir wrote since.
-            let mut index = index.write();
-            self.indexes.mark(root, false);
-            index.clear();
-            if let Err(error) = index.flush() {
-                tracing::debug!(%error, "an index of contents not emptied");
-            }
-        }
-        holds
+        self.indexes.holds_as_run_begins(root)
     }
 }
 
@@ -1135,7 +469,7 @@ impl HintProvider for Hints {
                 // unmarked under its lock, so that the next run builds it
                 // again, even once it is let go of.
                 let _held = shared.write();
-                self.indexes.mark(&index_root, false);
+                self.indexes.unmark(&index_root);
             }
             match answer {
                 Candidates::All => return None,
@@ -1222,12 +556,17 @@ mod tests {
     /// The indexes in a folder of the test's own, the plugin on, and a
     /// root to index.
     fn indexes() -> (tempfile::TempDir, Arc<Indexes>, PathBuf) {
+        indexes_until(CancelToken::new())
+    }
+
+    /// As [`indexes`], what they do after a run cancelled with
+    /// `lifetime`.
+    fn indexes_until(lifetime: CancelToken) -> (tempfile::TempDir, Arc<Indexes>, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");
         std::fs::create_dir(&root).unwrap();
-        let indexes = Arc::new(Indexes::default());
-        *indexes.folder.lock() = Some(tmp.path().join("cache"));
-        indexes.on.store(true, Ordering::Release);
+        let indexes = Arc::new(Rooted::new(ID, IDLE));
+        indexes.start(tmp.path().join("cache"), std::sync::Weak::new(), lifetime);
         (tmp, indexes, root)
     }
 
@@ -1278,7 +617,7 @@ mod tests {
         }
         // Opened again: a segment written keeps its lists in memory, one
         // opened reads them when first needed.
-        indexes.open.lock().clear();
+        indexes.drop_open();
         let index = indexes.of(&root).unwrap();
         indexes.ended(&root);
         assert!(!indexes.marked(&root));
@@ -1364,7 +703,7 @@ mod tests {
             .unwrap();
         assert_eq!(named.len(), 10, "every file of the segment");
         assert!(!indexes.marked(&root));
-        indexes.open.lock().clear();
+        indexes.drop_open();
         assert!(!indexes.holds(&root));
     }
 
@@ -1372,10 +711,11 @@ mod tests {
     /// stays as it was, marked.
     #[test]
     fn a_merge_stops_when_the_plugin_is_turned_off() {
-        let (_tmp, indexes, root) = indexes();
+        let lifetime = CancelToken::new();
+        let (_tmp, indexes, root) = indexes_until(lifetime.clone());
         let index = indexes.of(&root).unwrap();
         fill(&index, 0, MAX_SEGMENTS_PAST);
-        indexes.lifetime.lock().cancel();
+        lifetime.cancel();
         indexes.ended(&root);
         assert!(indexes.holds(&root));
         assert_eq!(index.read().segments(), MAX_SEGMENTS_PAST);
@@ -1383,127 +723,6 @@ mod tests {
 
     /// Segments enough for a merge.
     const MAX_SEGMENTS_PAST: usize = crate::MAX_SEGMENTS + 4;
-
-    /// Turned off, nothing is opened: what the harvest hands it is
-    /// refused, never written to an index let go of.
-    #[test]
-    fn turned_off_it_opens_nothing() {
-        let (_tmp, indexes, root) = indexes();
-        fill(&indexes.of(&root).unwrap(), 0, 1);
-        indexes.on.store(false, Ordering::Release);
-        indexes.open.lock().clear();
-        assert!(indexes.of(&root).is_none());
-        assert!(indexes.existing(&root).is_none());
-        assert!(indexes.open.lock().is_empty());
-        indexes.ended(&root);
-        assert!(!indexes.marked(&root));
-    }
-
-    /// An index unused is let go of, but not one someone holds, nor one
-    /// holding what is not written yet.
-    #[test]
-    fn an_index_unused_is_let_go_of() {
-        let (tmp, indexes, root) = indexes();
-        let other = tmp.path().join("other");
-        std::fs::create_dir(&other).unwrap();
-        fill(&indexes.of(&root).unwrap(), 0, 1);
-        let held = indexes.of(&other).unwrap();
-        assert!(indexes.let_go_unused(Duration::ZERO));
-        assert_eq!(indexes.all().len(), 1, "the one held stays");
-        drop(held);
-        // Buffered, not written: it stays until a run writes it.
-        let index = indexes.of(&other).unwrap();
-        index.write().add(Doc {
-            path: Path::new("new.txt"),
-            identity: b"1:9",
-            version: Version {
-                size: 3,
-                modified: 7,
-            },
-            text: b"new",
-        });
-        drop(index);
-        assert!(indexes.let_go_unused(Duration::ZERO));
-        indexes.of(&other).unwrap().write().flush().unwrap();
-        assert!(!indexes.let_go_unused(Duration::ZERO));
-        assert!(indexes.all().is_empty());
-        // Opened again, it holds what was written.
-        assert_eq!(indexes.of(&root).unwrap().read().len(), 10);
-    }
-
-    /// Two Skwirs over one cache: what each opens of a root.
-    fn second(tmp: &Path) -> Arc<Indexes> {
-        let indexes = Arc::new(Indexes::default());
-        *indexes.folder.lock() = Some(tmp.join("cache"));
-        indexes.on.store(true, Ordering::Release);
-        indexes
-    }
-
-    /// A root forgotten here while another Skwir reads it again: nothing of
-    /// the forget is done again on what the other wrote, which this one
-    /// then holds whole, and writes so.
-    #[test]
-    fn a_root_forgotten_never_empties_what_another_read_since() {
-        let (tmp, a, root) = indexes();
-        let b = second(tmp.path());
-        fill(&b.of(&root).unwrap(), 0, 2);
-        b.ended(&root);
-        assert!(a.holds(&root));
-        assert_eq!(a.of(&root).unwrap().read().len(), 20);
-        // Here: Forget the Index.
-        a.forget_root(&root);
-        assert!(!a.marked(&root));
-        assert!(a.all().is_empty());
-        assert!(!a.folder_of(&root).unwrap().exists());
-        // There, its next run: holding nothing, read again, written.
-        let index = b.of(&root).unwrap();
-        index.write().reopen_if_changed();
-        assert!(!b.holds(&root));
-        index.write().clear();
-        drop(index);
-        fill(&b.of(&root).unwrap(), 0, 2);
-        b.ended(&root);
-        // Here again: a search, then a run's end.
-        assert!(a.holds(&root));
-        assert_eq!(a.of(&root).unwrap().read().len(), 20);
-        a.ended(&root);
-        assert!(a.holds(&root));
-        assert_eq!(Index::open(&a.folder_of(&root).unwrap()).len(), 20);
-    }
-
-    /// An index told of a plan's rename outside a run is let go of all the
-    /// same, and told again as it is opened again.
-    #[test]
-    fn an_index_told_outside_a_run_is_let_go_of_and_told_again() {
-        let (_tmp, indexes, root) = indexes();
-        fill(&indexes.of(&root).unwrap(), 0, 1);
-        indexes
-            .of(&root)
-            .unwrap()
-            .write()
-            .rename(Path::new("d0/f000.txt"), Path::new("moved.txt"));
-        assert!(!indexes.let_go_unused(Duration::ZERO));
-        assert!(indexes.all().is_empty());
-        let index = indexes.of(&root).unwrap();
-        let index = index.read();
-        assert!(index.version_of(Path::new("moved.txt")).is_some());
-        assert!(index.version_of(Path::new("d0/f000.txt")).is_none());
-        assert_eq!(index.len(), 10);
-    }
-
-    /// One unused but held (a run, a search) is asked again an idle
-    /// period later, never every second.
-    #[test]
-    fn one_held_is_asked_again_an_idle_period_later() {
-        let (_tmp, indexes, root) = indexes();
-        let held = indexes.of(&root).unwrap();
-        indexes.open.lock().get_mut(&root).unwrap().used =
-            Instant::now().checked_sub(2 * IDLE).unwrap();
-        assert!(indexes.let_go_unused(IDLE));
-        assert_eq!(indexes.next_unused(), IDLE);
-        drop(held);
-        assert!(!indexes.let_go_unused(IDLE));
-    }
 
     /// A plan's rename keeps the document at its new path, so the
     /// harvest's record may follow it: the file is not read again.
@@ -1545,55 +764,12 @@ mod tests {
             indexes: Arc::clone(&indexes),
             harvest,
         };
-        assert!(indexes.all().is_empty());
         assert_eq!(hints.roots_meeting(tmp.path()), vec![root.clone()]);
         assert!(
             hints
                 .roots_meeting(&tmp.path().join("elsewhere"))
                 .is_empty()
         );
-    }
-
-    /// A run that finds the index not holding what it read empties it,
-    /// written at once; cancelled before its first checkpoint, then run
-    /// again after another Skwir built the index whole, it keeps what the
-    /// other built.
-    #[test]
-    fn a_run_cancelled_after_emptying_keeps_what_another_built() {
-        let (tmp, a, root) = indexes();
-        let b = second(tmp.path());
-        let contents = |indexes: &Arc<Indexes>| Contents {
-            indexes: Arc::clone(indexes),
-            fields: Arc::new(Fields::new(
-                skwir_core::cache::Cache::new(tmp.path().join("fields")).namespace("fields"),
-            )),
-        };
-        // Here: a run finds it unmarked, empties it, is cancelled.
-        fill(&a.of(&root).unwrap(), 0, 1);
-        assert!(!contents(&a).holds(&root));
-        assert_eq!(a.of(&root).unwrap().read().len(), 0);
-        // There: built whole, marked.
-        assert!(!contents(&b).holds(&root));
-        fill(&b.of(&root).unwrap(), 0, 2);
-        b.ended(&root);
-        // Here again: its next run holds what the other built.
-        assert!(contents(&a).holds(&root));
-        assert_eq!(a.of(&root).unwrap().read().len(), 20);
-        a.ended(&root);
-        assert!(a.holds(&root));
-        assert_eq!(Index::open(&a.folder_of(&root).unwrap()).len(), 20);
-    }
-
-    /// The room left counts every root's index on disk, open or not.
-    #[test]
-    fn the_room_counts_indexes_not_open() {
-        let (_tmp, indexes, root) = indexes();
-        assert_eq!(indexes.bytes(), 0);
-        fill(&indexes.of(&root).unwrap(), 0, 2);
-        let open = indexes.bytes();
-        assert!(open > 0);
-        indexes.open.lock().clear();
-        assert_eq!(indexes.bytes(), open);
     }
 
     /// The harvest's side of `indexes`, as a run tells it the roots.
@@ -1604,430 +780,6 @@ mod tests {
                 skwir_core::cache::Cache::new(tmp.join("fields")).namespace("fields"),
             )),
         }
-    }
-
-    /// The scope of the settings' `roots` alone, nothing asked.
-    fn settings(roots: &[&Path]) -> InScope {
-        let roots: Vec<PathBuf> = roots.iter().map(|r| r.to_path_buf()).collect();
-        InScope::new(&roots, Vec::new())
-    }
-
-    /// The drive `stick`, its owner skwird, by the identity "uuid-stick".
-    fn drive(stick: &Path) -> Vec<(Arc<str>, Vec<(PathBuf, String)>)> {
-        vec![(
-            "skwird".into(),
-            vec![(stick.to_path_buf(), "uuid-stick".to_owned())],
-        )]
-    }
-
-    /// A run's index of `root`: written, marked, let go of.
-    fn indexed(indexes: &Arc<Indexes>, root: &Path) -> PathBuf {
-        fill(&indexes.of(root).unwrap(), 0, 1);
-        indexes.ended(root);
-        indexes.open.lock().remove(root);
-        indexes.folder_of(root).unwrap()
-    }
-
-    /// A folder of the cache as though an index of `kept`'s root had been
-    /// kept there under `key`: what a root that cannot be stat-ed now left.
-    fn left_by(indexes: &Indexes, key: &str, kept: Option<&KeptFor>) -> PathBuf {
-        let folder = indexes.folder.lock().clone().unwrap().join(key);
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("1.seg"), b"synthetic").unwrap();
-        if let Some(kept) = kept {
-            kept.write(&folder).unwrap();
-        }
-        folder
-    }
-
-    /// A root taken out of the indexed folders: its index's folder is
-    /// removed as the next run begins, never while it is open, and the
-    /// room counts only what stays.
-    #[test]
-    fn a_root_no_longer_indexed_loses_its_folder_at_the_next_run() {
-        let (tmp, indexes, root) = indexes();
-        let other = tmp.path().join("other");
-        std::fs::create_dir(&other).unwrap();
-        let contents = contents(&indexes, tmp.path());
-        contents.roots(&settings(&[&root, &other]));
-        let kept = indexed(&indexes, &root);
-        let gone = indexed(&indexes, &other);
-        assert_eq!(
-            KeptFor::read(&gone),
-            Some(KeptFor {
-                path: other.clone(),
-                asked_by: None,
-                volume: None,
-            })
-        );
-        let both = indexes.bytes();
-        // Taken out while a search holds its index: kept until let go of.
-        let held = indexes.of(&other).unwrap();
-        contents.roots(&settings(&[&root]));
-        assert!(gone.is_dir());
-        // Unheld, it is let go of first.
-        drop(held);
-        contents.roots(&settings(&[&root]));
-        assert!(!gone.exists());
-        assert!(indexes.opened(&other).is_none());
-        assert!(kept.is_dir());
-        assert!(indexes.bytes() < both);
-        assert_eq!(indexes.of(&root).unwrap().read().len(), 10);
-        // Turned off, nothing is removed.
-        indexes.open.lock().clear();
-        indexes.on.store(false, Ordering::Release);
-        contents.roots(&settings(&[]));
-        assert!(kept.is_dir());
-    }
-
-    /// A root that cannot be stat-ed now (a folder on a drive unplugged)
-    /// keeps its index while it is in scope; out of scope, it goes all the
-    /// same. A drive's, keyed by its identity, stays while it is away, its
-    /// owner saying nothing or keeping it, and goes once its owner keeps it
-    /// no more; a copy of it under another key (a device number, before)
-    /// goes at once.
-    #[test]
-    fn a_root_that_cannot_be_stat_ed_keeps_its_folder_while_in_scope() {
-        let (tmp, indexes, root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let stick = tmp.path().join("STICK");
-        let on_stick = stick.join("Documents");
-        let drive_kept = KeptFor {
-            path: stick.clone(),
-            asked_by: Some("skwird".into()),
-            volume: Some("uuid-stick".into()),
-        };
-        let folder = KeptFor {
-            path: on_stick.clone(),
-            asked_by: None,
-            volume: None,
-        };
-        let drives = left_by(
-            &indexes,
-            &skwir_core::harvest::volume_key("uuid-stick"),
-            Some(&drive_kept),
-        );
-        let copy = left_by(
-            &indexes,
-            "0123456789abcdef0123456789abcdef",
-            Some(&drive_kept),
-        );
-        let folders = left_by(&indexes, "fedcba9876543210fedcba9876543210", Some(&folder));
-        let settings_and = |asked| InScope::new(&[root.clone(), on_stick.clone()], asked);
-        // Asked while mounted, unplugged since: kept, as a folder on it the
-        // settings name; its copy under a device number goes.
-        contents.roots(&settings_and(drive(&stick)));
-        assert!(drives.is_dir() && folders.is_dir());
-        assert!(!copy.exists());
-        // Away: asked by none, its owner saying nothing or keeping it.
-        contents.roots(&settings_and(Vec::new()));
-        contents.roots(&settings_and(Vec::new()).forgot("skwird", vec!["uuid-other".into()]));
-        assert!(drives.is_dir() && folders.is_dir());
-        // The folder on it out of the settings: removed, stat-ed or not.
-        contents.roots(&settings(&[&root]));
-        assert!(drives.is_dir());
-        assert!(!folders.exists());
-        // Forgotten by Skwir's word: gone.
-        contents.roots(&settings(&[&root]).forgot("skwird", vec!["uuid-stick".into()]));
-        assert!(!drives.exists());
-    }
-
-    /// A drive's index is named by its identity: the same drive at another
-    /// mount point (another device number) finds the one index it has; two
-    /// drives taking turns at one mount point keep two.
-    #[test]
-    fn a_drive_keeps_one_index_by_its_identity_wherever_it_is_mounted() {
-        let (tmp, indexes, _root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let first = tmp.path().join("first");
-        let second = tmp.path().join("second");
-        std::fs::create_dir(&first).unwrap();
-        std::fs::create_dir(&second).unwrap();
-        let at = |path: &Path, id: &str| {
-            InScope::new(
-                &[],
-                vec![("skwird".into(), vec![(path.to_path_buf(), id.to_owned())])],
-            )
-        };
-        contents.roots(&at(&first, "uuid-1"));
-        let one = indexed(&indexes, &first);
-        contents.roots(&at(&second, "uuid-1"));
-        assert_eq!(indexes.folder_of(&second), Some(one.clone()));
-        assert_eq!(indexes.of(&second).unwrap().read().len(), 10);
-        indexes.open.lock().clear();
-        contents.roots(&at(&second, "uuid-2"));
-        let two = indexed(&indexes, &second);
-        assert_ne!(one, two);
-        contents.roots(&at(&second, "uuid-2"));
-        assert!(one.is_dir() && two.is_dir());
-    }
-
-    /// A folder that says its root is one still indexed, now another folder
-    /// (a key that can be computed and differs), is removed; so is a former
-    /// root's now below a root (Documents/Work, then Documents).
-    #[test]
-    fn a_folder_of_a_root_in_scope_under_another_key_is_removed() {
-        let (tmp, indexes, root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let before = left_by(
-            &indexes,
-            "00000000000000000000000000000000",
-            Some(&KeptFor {
-                path: root.clone(),
-                asked_by: None,
-                volume: None,
-            }),
-        );
-        let below = root.join("sub");
-        std::fs::create_dir(&below).unwrap();
-        let below_key = skwir_core::harvest::root_key(&below).unwrap();
-        let below_kept = left_by(
-            &indexes,
-            &below_key,
-            Some(&KeptFor {
-                path: below.clone(),
-                asked_by: None,
-                volume: None,
-            }),
-        );
-        contents.roots(&settings(&[&root, &below]));
-        assert!(!before.exists());
-        assert!(below_kept.is_dir());
-        // Below a root, no longer one itself: its index is never opened
-        // again, let go of.
-        contents.roots(&settings(&[&root]));
-        assert!(!below_kept.exists());
-    }
-
-    /// A folder written by 0.9.0 says nothing of its root: one of a root in
-    /// scope says it once a run opens it; one of a root out of scope goes
-    /// where its index is of a layout before or empty (built again from
-    /// every file anyway), and stays where it is of this layout.
-    #[test]
-    fn a_folder_that_says_no_root_says_one_once_opened_or_goes() {
-        let (tmp, indexes, root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        // Written before any run told the roots: nothing said.
-        let folder = indexed(&indexes, &root);
-        assert_eq!(KeptFor::read(&folder), None);
-        let empty = left_by(&indexes, "11111111111111111111111111111111", None);
-        let before = left_by(&indexes, "22222222222222222222222222222222", None);
-        std::fs::write(before.join("index"), b"a list of a layout before").unwrap();
-        contents.roots(&settings(&[]));
-        assert!(folder.is_dir());
-        assert!(!empty.exists() && !before.exists());
-        contents.roots(&settings(&[&root]));
-        assert_eq!(KeptFor::read(&folder), None);
-        assert!(contents.holds(&root));
-        assert_eq!(
-            KeptFor::read(&folder),
-            Some(KeptFor {
-                path: root.clone(),
-                asked_by: None,
-                volume: None,
-            })
-        );
-    }
-
-    /// A drive kept keeps its index while it is away and its owner names
-    /// it no more, and when plugged in again before its owner answers
-    /// (skwird ended meanwhile): only its owner's word lets go of it.
-    #[test]
-    fn a_drive_kept_keeps_its_index_until_its_owner_forgets_it() {
-        let (tmp, indexes, _root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let stick = tmp.path().join("STICK");
-        let away = tmp.path().join("away");
-        std::fs::create_dir(&stick).unwrap();
-        contents.roots(&InScope::new(&[], drive(&stick)));
-        let folder = indexed(&indexes, &stick);
-        assert_eq!(
-            KeptFor::read(&folder).map(|kept| (kept.asked_by, kept.volume)),
-            Some((Some("skwird".to_owned()), Some("uuid-stick".to_owned())))
-        );
-        // Unplugged: its owner names it no more.
-        std::fs::rename(&stick, &away).unwrap();
-        contents.roots(&InScope::new(&[], Vec::new()));
-        assert!(folder.is_dir());
-        // Plugged in again, its owner silent: still kept.
-        std::fs::rename(&away, &stick).unwrap();
-        contents.roots(&InScope::new(&[], Vec::new()));
-        assert!(folder.is_dir());
-        // Its owner's word.
-        contents.forget_asked("skwird", "uuid-stick", &[]);
-        assert!(!folder.exists());
-    }
-
-    /// Opened outside a run (a plan's change on it) from a scope since
-    /// changed, an index says nothing new of its root: a drive's stays a
-    /// drive's, and is kept while it is away.
-    #[test]
-    fn an_index_opened_outside_a_run_says_nothing_new_of_its_root() {
-        let (tmp, indexes, _root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let stick = tmp.path().join("STICK");
-        std::fs::create_dir(&stick).unwrap();
-        contents.roots(&InScope::new(&[], drive(&stick)));
-        let folder = indexed(&indexes, &stick);
-        // The last run saw it away; plugged in again, a plan deletes a file
-        // on it before the next run.
-        contents.roots(&InScope::new(&[], Vec::new()));
-        contents.forget(&stick, &[stick.join("d0/f000.txt")]);
-        assert_eq!(
-            KeptFor::read(&folder).and_then(|kept| kept.asked_by),
-            Some("skwird".to_owned())
-        );
-        // Unplugged again: the next run keeps it.
-        std::fs::rename(&stick, tmp.path().join("away")).unwrap();
-        contents.roots(&InScope::new(&[], Vec::new()));
-        assert!(folder.is_dir());
-    }
-
-    /// What a removal or a making left (`.gone-…`, `.new-…`) is never
-    /// counted in the room, and goes at the next run.
-    #[test]
-    fn what_a_removal_left_goes_at_the_next_run() {
-        let (tmp, indexes, root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let corner = indexes.folder.lock().clone().unwrap();
-        let left: Vec<PathBuf> = [".gone-0123-1-0", ".new-4567-1-0"]
-            .iter()
-            .map(|name| corner.join(name))
-            .collect();
-        for folder in &left {
-            std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(folder.join("1.seg"), [0u8; 1000]).unwrap();
-        }
-        assert_eq!(indexes.bytes(), 0);
-        contents.roots(&settings(&[&root]));
-        assert!(left.iter().all(|folder| !folder.exists()));
-    }
-
-    /// A folder removed for a root still indexed under another key keeps
-    /// what plans told that root's index; one of a root out of scope lets
-    /// it go.
-    #[test]
-    fn what_plans_told_a_root_still_indexed_stays() {
-        let (tmp, indexes, root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let gone = tmp.path().join("gone");
-        let said = |path: &Path| KeptFor {
-            path: path.to_path_buf(),
-            asked_by: None,
-            volume: None,
-        };
-        let before = left_by(
-            &indexes,
-            "00000000000000000000000000000000",
-            Some(&said(&root)),
-        );
-        let out = left_by(
-            &indexes,
-            "ffffffffffffffffffffffffffffffff",
-            Some(&said(&gone)),
-        );
-        // Kept by folder: the root's own, and the two that go.
-        let own = indexes.folder_of(&root).unwrap();
-        for folder in [&own, &before, &out] {
-            indexes
-                .kept
-                .lock()
-                .insert(folder.clone(), crate::index::Unwritten::default());
-        }
-        contents.roots(&settings(&[&root]));
-        assert!(!before.exists() && !out.exists());
-        assert!(indexes.kept.lock().contains_key(&own));
-        assert!(!indexes.kept.lock().contains_key(&before));
-        assert!(!indexes.kept.lock().contains_key(&out));
-    }
-
-    /// A drive its owner's word forgot goes at the next run, unplugged as
-    /// it is; nothing forgotten of it, it stays.
-    #[test]
-    fn a_drive_its_owner_forgot_goes_at_the_next_run() {
-        let (tmp, indexes, _root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let stick = tmp.path().join("STICK");
-        std::fs::create_dir(&stick).unwrap();
-        contents.roots(&InScope::new(&[], drive(&stick)));
-        let folder = indexed(&indexes, &stick);
-        std::fs::rename(&stick, tmp.path().join("away")).unwrap();
-        let forgot = |ids: &[&str]| {
-            InScope::new(&[], Vec::new())
-                .forgot("skwird", ids.iter().map(|id| (*id).to_owned()).collect())
-        };
-        // Nothing forgotten, or another drive: kept, away as it is.
-        contents.roots(&forgot(&[]));
-        contents.roots(&forgot(&["uuid-other"]));
-        assert!(folder.is_dir());
-        contents.roots(&forgot(&["uuid-stick"]));
-        assert!(!folder.exists());
-    }
-
-    /// Another drive put at a drive's mount point: the index open of the
-    /// first is let go of (never the second's), and no folder is said to be
-    /// a drive's but the one its identity names.
-    #[test]
-    fn another_drive_at_the_same_point_never_takes_the_first_ones_index() {
-        let (tmp, indexes, _root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        let point = tmp.path().join("STICK");
-        std::fs::create_dir(&point).unwrap();
-        let at = |id: &str| {
-            InScope::new(
-                &[],
-                vec![("skwird".into(), vec![(point.clone(), id.to_owned())])],
-            )
-        };
-        contents.roots(&at("uuid-1"));
-        let one = indexed(&indexes, &point);
-        assert!(indexes.of(&point).is_some());
-        // The harvest says the drive at that path is another: let go of.
-        contents.let_go(&point);
-        assert!(indexes.opened(&point).is_none());
-        contents.roots(&at("uuid-2"));
-        let two = indexed(&indexes, &point);
-        assert_ne!(one, two);
-        assert_eq!(
-            KeptFor::read(&one).and_then(|kept| kept.volume),
-            Some("uuid-1".to_owned())
-        );
-        assert_eq!(
-            KeptFor::read(&two).and_then(|kept| kept.volume),
-            Some("uuid-2".to_owned())
-        );
-        // Open under the first's folder while the scope says the second's:
-        // never taken for the run, nor said to be the second's.
-        indexes.open.lock().clear();
-        contents.roots(&at("uuid-1"));
-        assert!(indexes.of(&point).is_some());
-        contents.roots(&at("uuid-2"));
-        assert!(indexes.of_in_run(&point).is_none());
-        assert_eq!(
-            KeptFor::read(&one).and_then(|kept| kept.volume),
-            Some("uuid-1".to_owned())
-        );
-    }
-
-    /// A root whose index is forgotten while a run reads it (Forget the
-    /// Index, a drive its owner forgot) is not made again, nor marked,
-    /// before the next run begins.
-    #[test]
-    fn a_root_forgotten_during_a_run_is_not_made_again_until_the_next() {
-        let (tmp, indexes, root) = indexes();
-        let contents = contents(&indexes, tmp.path());
-        contents.roots(&settings(&[&root]));
-        let folder = indexed(&indexes, &root);
-        assert!(indexes.of_in_run(&root).is_some());
-        contents.forget(&root, std::slice::from_ref(&root));
-        assert!(!folder.exists());
-        assert!(indexes.of_in_run(&root).is_none());
-        indexes.mark(&root, true);
-        assert!(!folder.exists());
-        // The next run reads it again.
-        contents.roots(&settings(&[&root]));
-        assert!(indexes.of_in_run(&root).is_some());
-        assert!(folder.is_dir());
     }
 
     /// Its version is its segments' layout.

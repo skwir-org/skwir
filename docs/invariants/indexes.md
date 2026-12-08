@@ -192,6 +192,14 @@ text field and its readers, the index and fulltext plugins; not yet
   open and idle is let go of first). A folder removed is renamed aside
   (`.gone-…`) under the open indexes' lock and deleted after it, what is
   left aside deleted at the next run; the room counts what stays.
+- **One index a root, kept once.** All of the above, and an index opened
+  on demand, let go of after minutes unused, told again what plans
+  changed while it was let go of, proved by its mark, and shut out from
+  a forget or a drive retaken until the next run begins, is
+  `harvest::Rooted`, over the plugin's own index (`harvest::RootIndex`:
+  open from a folder, write, clear, what it buffers and was told, what
+  it does after a run). An index of roots takes it (the index of
+  contents, the index of meaning); none keeps a copy of its own.
 - A file past `index.max_mb` (by default the previews' quick bound,
   `preview::WHOLE`; at most `preview::WHOLE_FULL`, as far as a search
   reads), a special file or a link's own entry is not read; a link's

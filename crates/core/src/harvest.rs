@@ -43,6 +43,10 @@ use crate::preview::Held;
 use crate::registry::{Contributions, OwnerGate};
 use crate::walks::LeftOut;
 
+mod rooted;
+
+pub use rooted::{HOLDS, RootIndex, Rooted, Unwritten};
+
 /// Files read at most between two looks at the [`Pace`].
 pub const BATCH_FILES: usize = 64;
 /// Bytes read at most between two looks at the [`Pace`].
