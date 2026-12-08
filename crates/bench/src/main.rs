@@ -10,6 +10,7 @@ mod harvest;
 mod measure;
 mod profiles;
 mod trigram;
+mod vectors;
 
 use std::path::PathBuf;
 
@@ -125,6 +126,51 @@ enum Cmd {
         /// Write the set as JSON there, for a model measured elsewhere.
         #[arg(long)]
         dump: Option<PathBuf>,
+    },
+    /// What an exact search of vectors costs (ADR-094,
+    /// `skwir_plugin_semantic::store`): stores of made-up unit vectors
+    /// written under `--root` (removed after each case), as `f32` and
+    /// `int8`, searched warm and cold; a 1-bit prefilter, and a scan by
+    /// threads, on plain files of the same vectors. Prints JSON lines.
+    Vectors {
+        /// Rows of a store (repeatable).
+        #[arg(long = "rows", default_values_t = [100_000usize, 1_000_000])]
+        rows: Vec<usize>,
+        /// Values of a vector (repeatable).
+        #[arg(long = "dims", default_values_t = [256usize, 1024])]
+        dims: Vec<usize>,
+        /// Queries searched warm.
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u16).range(1..))]
+        queries: u16,
+        /// Queries searched cold, each after the files are dropped.
+        #[arg(long, default_value_t = 5)]
+        cold: u16,
+        /// Rows an answer holds.
+        #[arg(long, default_value_t = 50)]
+        k: usize,
+        /// Rows a flush: the harvest's checkpoint, 32 batches of 64.
+        #[arg(long, default_value_t = 2048)]
+        flush_every: usize,
+        /// Rows the prefilter keeps to score again.
+        #[arg(long, default_value_t = 2000)]
+        candidates: usize,
+        /// Threads of the plain scan, beside one.
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Leave out the `int8` store.
+        #[arg(long)]
+        no_int8: bool,
+        /// Leave out the plain files: the prefilter and the scan by threads.
+        #[arg(long)]
+        no_prefilter: bool,
+        /// Segments of a tier merged into one, in place of the store's.
+        #[arg(long)]
+        merge_width: Option<usize>,
+        /// Write the stores, and search nothing.
+        #[arg(long)]
+        write_only: bool,
     },
     /// Measure and compare against a budgets file; exit 1 on any regression.
     Check {
@@ -281,6 +327,36 @@ fn main() -> Result<()> {
             dump,
         })?,
         Cmd::Harvest { runs } => harvest::report(&cli.root, usize::from(runs))?,
+        Cmd::Vectors {
+            rows,
+            dims,
+            queries,
+            cold,
+            k,
+            flush_every,
+            candidates,
+            threads,
+            seed,
+            no_int8,
+            no_prefilter,
+            merge_width,
+            write_only,
+        } => vectors::run(&vectors::Options {
+            root: cli.root.clone(),
+            rows,
+            dims,
+            queries: usize::from(queries),
+            cold: usize::from(cold),
+            k,
+            flush_every: flush_every.max(1),
+            candidates,
+            threads,
+            seed,
+            int8: !no_int8,
+            prefilter: !no_prefilter,
+            merge_width,
+            write_only,
+        })?,
         Cmd::Check {
             budgets,
             runs,

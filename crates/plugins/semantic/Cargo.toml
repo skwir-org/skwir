@@ -15,8 +15,9 @@ parking_lot.workspace = true
 tracing.workspace = true
 # The offered pack's manifest, compiled in.
 toml.workspace = true
-
-[dev-dependencies]
+# Segments' and the list's hashes: a damaged file is never read as one.
+blake3.workspace = true
+# A file written beside its place, then put there (`fs::file::take_place`).
 tempfile.workspace = true
 
 [lints]

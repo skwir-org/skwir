@@ -10522,6 +10522,7 @@ name = "skwir-plugin-semantic"
 version = "0.9.2"
 dependencies = [
  "anyhow",
+ "blake3",
  "parking_lot 0.12.5",
  "skwir-core",
  "skwir-platform",
