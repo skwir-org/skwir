@@ -29377,3 +29377,37 @@ D. Every commit local.
     82 MiB of the idle test window among it, from about 4.5 minutes in.
     The free space a run's temporaries leave in pages kept by a few live
     blocks (some 2.6 MiB here) is the allocator's, and stays.
+
+## 2026-12-08: a search of vectors shared with the workers, int8 with AVX2 (ADR-094)
+
+- **Slices on the workers:** a search cuts its rows in slices of a few
+  blocks, which the calling thread and the idle workers take in turn
+  (`scheduler::share`), each slice's best merged in a total order; rows
+  hashed by blocks (SKWSEM02), so each slice checks what it reads.
+- **AVX2:** int8 rows scored by the portable code compiled a second
+  time with `#[target_feature(enable = "avx2")]`, picked once by
+  `is_x86_feature_detected!`, x86_64 alone; the score loop on ymm
+  registers (sign-extend, convert, multiply, add: no fused
+  multiply-add, seen in the disassembly), each score the same to the bit
+  (a test over 13 dimensions, tails included, that sees a reordered sum).
+- **Measured** (`skwir-bench vectors --rows 100000 --rows 1000000 --dims
+  256 --no-prefilter`, k 50, 8 workers, i7-1280P, load 10.4 to 11 on 20
+  threads, 2 GB free, 20 GB of swap in use; medians of 20 warm and 5
+  cold searches, the kernels alternated query by query):
+
+  | rows | kernel | warm, 1 thread | warm, workers | cold, 1 thread | cold, workers |
+  |---|---|---|---|---|---|
+  | 100k (29 MB) | portable | 14.5 ms | 5.2 ms | 44.3 ms | 16.5 ms |
+  | 100k (29 MB) | AVX2 | 9.4 ms | 4.6 ms | 35.6 ms | 13.8 ms |
+  | 1M (293 MB) | portable | 118.2 ms | 20.0 ms | 324 ms | 74.3 ms |
+  | 1M (293 MB) | AVX2 | 69.7 ms | 14.7 ms | 267 ms | 71.0 ms |
+
+  Peak RSS 18 to 23 MB; recall against f32 0.986 (100k) and 0.987 (1M).
+  One thread's times move with the core the system gives it (a P-core or
+  an E-core): compare kernels within one run. f32 looked slower in that
+  run (the 1 GB file of a million f32 rows evicted between searches
+  under the memory pressure); its scoring instructions are unchanged,
+  and an A/B of the one change reaching it (`scan` inlined always)
+  measured within 4 %, p95 equal.
+- Not run: a processor without AVX2 (the portable path through the
+  bench's knob); macOS and Windows compiled only.

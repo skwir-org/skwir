@@ -352,9 +352,17 @@ text field and its readers, the index and fulltext plugins; not yet
 - Vector segments: per root and model; a file table, a chunk table with
   byte ranges into the text field, int8 vectors with a scale each,
   tombstones; the model's id, version and dimension in the header, so
-  another model's vectors never pass for these. Brute force with SIMD;
-  an approximate index only past a million vectors in a root, by
-  measurement.
+  another model's vectors never pass for these; the rows hashed by
+  blocks, so a search checks each block it reads. A search is exact, by
+  brute force: its rows cut in slices the calling thread and the idle
+  workers take in turn (`scheduler::share`), each keeping its best, then
+  merged in a total order (score, segment, row), so the answer is the
+  same whoever read which slice. `int8` rows are scored by one portable
+  code compiled a second time for AVX2 where the processor has it
+  (`x86_64` alone, picked at run time), each score the same to the bit.
+  An approximate index only past a million vectors in a root, by
+  measurement (a million rows of 256: 15 ms warm on 8 workers, 71 ms
+  cold, 2026-12-08).
 - A root is keyed by its folder's kept identity (`FileId::kept_as`), so a
   root moved keeps its index; a drive skwird keeps by its own identity
   (`harvest::volume_key`), so it keeps one index wherever it is mounted.

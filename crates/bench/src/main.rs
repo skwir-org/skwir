@@ -141,8 +141,9 @@ enum Cmd {
     /// What an exact search of vectors costs (ADR-094,
     /// `skwir_plugin_semantic::store`): stores of made-up unit vectors
     /// written under `--root` (removed after each case), as `f32` and
-    /// `int8`, searched warm and cold; a 1-bit prefilter, and a scan by
-    /// threads, on plain files of the same vectors. Prints JSON lines.
+    /// `int8`, searched warm and cold, by one thread and by a pool's
+    /// workers; a 1-bit prefilter, and a scan by threads, on plain files
+    /// of the same vectors. Prints JSON lines.
     Vectors {
         /// Rows of a store (repeatable).
         #[arg(long = "rows", default_values_t = [100_000usize, 1_000_000])]
@@ -182,6 +183,14 @@ enum Cmd {
         /// Write the stores, and search nothing.
         #[arg(long)]
         write_only: bool,
+        /// Workers of the pool a search is asked from, which share its
+        /// slices (0: Skwir's count).
+        #[arg(long, default_value_t = 0)]
+        workers: usize,
+        /// Blocks a slice of a search, each measured warm (0: a segment a
+        /// slice; repeatable, comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        slice_blocks: Vec<usize>,
     },
     /// Measure and compare against a budgets file; exit 1 on any regression.
     Check {
@@ -353,6 +362,8 @@ fn main() -> Result<()> {
             no_prefilter,
             merge_width,
             write_only,
+            workers,
+            slice_blocks,
         } => vectors::run(&vectors::Options {
             root: cli.root.clone(),
             rows,
@@ -368,6 +379,8 @@ fn main() -> Result<()> {
             prefilter: !no_prefilter,
             merge_width,
             write_only,
+            workers,
+            slice_blocks,
         })?,
         Cmd::Check {
             budgets,

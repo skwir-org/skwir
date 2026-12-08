@@ -4,14 +4,28 @@
 //! plugin's `<cache>/semantic/<root key>/<model fingerprint>/`).
 //!
 //! A search is exact: the query's vector is compared with every live row
-//! of every segment, read from the file by blocks of at most [`BLOCK`]
-//! bytes into one buffer, the best `k` kept in a heap; only the winners'
-//! paths are read after. A row that died (its path forgotten, or added
-//! again since) is in a dead range of its segment, which the search skips
-//! as it scans: the answer is the best `k` live rows, exactly, and no
-//! dead row takes the place of a live one. Nothing is memory-mapped, and
-//! nothing of a segment is held between searches but what the list says
-//! of it: while a search runs, the buffer and the heap.
+//! of every segment, the best `k` kept, and only the winners' paths are
+//! read after. Its rows are cut in slices of [`SLICE_BLOCKS`] blocks (a
+//! segment's last fewer, a segment never shared by two), which the
+//! calling thread and the idle workers of its pool take in turn
+//! (`scheduler::share`): each reads its rows from the file by blocks of
+//! at most [`BLOCK`] bytes into a buffer (one a thread, lent from slice
+//! to slice) and keeps its best `k` in a heap of its own, and the caller
+//! merges them. `int8` rows are scored by one portable code, compiled a
+//! second time for AVX2 where the processor has it (`avx2`, `x86_64`
+//! alone), each score the same to the bit. The caller never
+//! waits for a slice no thread began: where no worker is free, or outside
+//! a job, it reads every slice itself, and a store of one slice is read
+//! there alone. Rows are ordered by score, then the later segment, then
+//! the first row, a total order: the answer is the same whatever thread
+//! read which slice, ties included. A row that died (its path forgotten,
+//! or added again since) is in a dead range of its segment, which the
+//! search skips as it scans: the answer is the best `k` live rows,
+//! exactly, and no dead row takes the place of a live one. Nothing is
+//! memory-mapped, and nothing of a segment is held between searches but
+//! what the list says of it: while a search runs, a buffer a thread
+//! reading it, a heap a slice being read, and each slice's best until
+//! they are merged.
 //!
 //! A segment (`<number>.vec`) holds its rows in the order of their paths'
 //! bytes, in five parts, every number little-endian:
@@ -24,7 +38,10 @@
 //!   the filter, and a check of itself (the first 8 bytes of its hash);
 //! - the vectors, one row after the other: `dims` `f32`s, or an `f32`
 //!   scale then `dims` signed bytes, each value the scale times its byte
-//!   ([`Kind`]);
+//!   ([`Kind`]); hashed by blocks of [`BLOCK`] bytes' worth of whole rows
+//!   (one at least), the last fewer, their hash the hash of the blocks'
+//!   hashes in order, so that each slice of a search checks the blocks it
+//!   reads;
 //! - the names: each row's path under the root, its components'
 //!   `OsStr::as_encoded_bytes` joined by `/`, one after the other;
 //! - the offsets: where each row's name starts among the names (`u64`),
@@ -62,15 +79,20 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering as Atomic};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use parking_lot::Mutex;
 use skwir_core::CancelToken;
 use skwir_core::fs::file::read_exact_at;
+use skwir_core::scheduler::{self, Priority};
 
-/// A segment file's first bytes.
-pub const MAGIC: &[u8; 8] = b"SKWSEM01";
+/// A segment file's first bytes: `02` since its vectors are hashed by
+/// blocks.
+pub const MAGIC: &[u8; 8] = b"SKWSEM02";
 /// The list's first bytes.
 const LIST_MAGIC: &[u8; 8] = b"SKWSEML1";
 /// The most bytes a fingerprint holds.
@@ -79,8 +101,22 @@ pub const FINGERPRINT: usize = 32;
 /// names' bytes, the filter's words, three hashes and its own check.
 pub const HEADER: usize = 8 + FINGERPRINT + 4 + 4 + 8 + 8 + 8 + 32 * 3 + 8;
 /// The most bytes a search or a merge reads of a segment's vectors at
-/// once: whole rows, one at least.
-pub const BLOCK: usize = 1 << 20;
+/// once: whole rows, one at least. Part of the layout:
+/// a segment's vectors are hashed by these blocks ([`MAGIC`] changes with
+/// it). Smaller in this crate's tests, so that a few rows make many
+/// blocks and slices.
+pub const BLOCK: usize = if cfg!(test) { 1 << 12 } else { 1 << 20 };
+/// The blocks of a segment a slice of a search reads ([`Store::search`]),
+/// about 8 MiB. A slice costs some 25 µs beside its rows (its heap, its
+/// best kept and merged, a turn of the shared counter; its buffer is
+/// lent from the slice before): 100,000 rows of 256 `f32` read warm by
+/// one thread took 18.9 ms in slices of one block, 16.4 ms of eight, and
+/// 16.5 ms a segment a slice (`skwir-bench vectors --slice-blocks`,
+/// 2026-12-08, a load of 10 on 20 threads), some 2 % of an 8 MiB slice
+/// of `f32` and less of `int8`, slower a byte; and a million rows of 256
+/// `int8` values still make some forty slices, for eight threads to share
+/// evenly.
+pub const SLICE_BLOCKS: usize = 8;
 /// How many segments of one size merge into one ([`Store::merge`]): a
 /// segment's tier is the logarithm of its live rows in this base, and a
 /// tier holding this many is merged into one of the next. A row is written
@@ -206,8 +242,13 @@ fn dot_f32(row: &[u8], query: &[f32]) -> f32 {
 }
 
 /// The score of an `int8` row (its scale, then its signed bytes) against
-/// `query`: the scale times the bytes' dot product with it.
-#[inline]
+/// `query`: the scale times the bytes' dot product with it. Its sums are
+/// made in one order (each of [`LANES`] lanes in turn, then the lanes in
+/// turn, then the tail), which Rust never changes nor fuses: compiled for
+/// AVX2's registers ([`avx2`]) as for SSE2's, each score is the same to
+/// the bit.
+#[inline(always)]
+#[allow(clippy::inline_always)] // Inlined into the AVX2 entry, it is compiled for AVX2.
 fn dot_int8(row: &[u8], query: &[f32]) -> f32 {
     let Some((scale, values)) = row.split_first_chunk::<4>() else {
         return 0.0;
@@ -272,6 +313,19 @@ pub struct Store {
     written: u64,
     /// Segments of a tier merged into one ([`MERGE_WIDTH`]).
     width: usize,
+    /// Blocks a slice of a search reads ([`SLICE_BLOCKS`]).
+    slice_blocks: usize,
+    /// The code that scores `int8` rows.
+    scoring: Scoring,
+}
+
+/// The code that scores `int8` rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scoring {
+    /// The widest the processor runs: AVX2's where it has it.
+    Widest,
+    /// The portable code, whatever the processor (for a measurement).
+    Portable,
 }
 
 /// A segment as the store keeps it.
@@ -327,6 +381,63 @@ fn names_at(rows: u32, row_bytes: usize) -> u64 {
     HEADER as u64 + u64::from(rows) * row_bytes as u64
 }
 
+/// The rows of a block of rows of `row_bytes` bytes ([`BLOCK`]).
+fn block_rows(row_bytes: usize) -> u32 {
+    u32::try_from((BLOCK / row_bytes.max(1)).max(1)).unwrap_or(u32::MAX)
+}
+
+/// Whether rows `from..to` all died, among `dead` (ascending ranges,
+/// apart: rows dead side by side are one range).
+fn all_dead(dead: &[(u32, u32)], from: u32, to: u32) -> bool {
+    let i = dead.partition_point(|&(_, e)| e <= from);
+    dead.get(i).is_some_and(|&(s, e)| s <= from && e >= to)
+}
+
+/// The hash of a segment's vectors as they are written or read in order:
+/// the hash of the hashes of its blocks of `block` bytes, the last fewer.
+struct BlocksHash {
+    all: blake3::Hasher,
+    one: blake3::Hasher,
+    block: usize,
+    taken: usize,
+}
+
+impl BlocksHash {
+    fn new(block: usize) -> BlocksHash {
+        BlocksHash {
+            all: blake3::Hasher::new(),
+            one: blake3::Hasher::new(),
+            block: block.max(1),
+            taken: 0,
+        }
+    }
+
+    fn update(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let n = (self.block - self.taken).min(bytes.len());
+            self.one.update(&bytes[..n]);
+            self.taken += n;
+            bytes = &bytes[n..];
+            if self.taken == self.block {
+                self.end_block();
+            }
+        }
+    }
+
+    fn end_block(&mut self) {
+        self.all.update(self.one.finalize().as_bytes());
+        self.one.reset();
+        self.taken = 0;
+    }
+
+    fn finalize(mut self) -> [u8; 32] {
+        if self.taken > 0 {
+            self.end_block();
+        }
+        *self.all.finalize().as_bytes()
+    }
+}
+
 impl Store {
     /// The store kept in `folder` for the model `fingerprint` names, of
     /// vectors of `dims` values kept as `kind` says: empty where there is
@@ -364,6 +475,8 @@ impl Store {
             stamp: None,
             written: 0,
             width: MERGE_WIDTH,
+            slice_blocks: SLICE_BLOCKS,
+            scoring: Scoring::Widest,
         };
         match read_list(folder) {
             Ok(None) => {}
@@ -879,6 +992,37 @@ impl Store {
         self.width = width.max(2);
     }
 
+    /// Read `blocks` blocks a slice of a search in place of
+    /// [`SLICE_BLOCKS`] (`usize::MAX`: a segment a slice): for a
+    /// measurement of what a slice costs.
+    #[doc(hidden)]
+    pub fn slice_blocks(&mut self, blocks: usize) {
+        self.slice_blocks = blocks.max(1);
+    }
+
+    /// Score `int8` rows by the portable code even where the processor has
+    /// AVX2: for a measurement of what AVX2 gains.
+    #[doc(hidden)]
+    pub fn portable(&mut self, portable: bool) {
+        self.scoring = if portable {
+            Scoring::Portable
+        } else {
+            Scoring::Widest
+        };
+    }
+
+    /// The code that scores its rows: `avx2` for `int8` rows where the
+    /// processor has it (`x86_64` alone) and the store is not held to the
+    /// portable code, `portable` otherwise. For a measurement.
+    #[doc(hidden)]
+    pub fn kernel(&self) -> &'static str {
+        if self.kind == Kind::Int8 && self.scoring == Scoring::Widest && has_avx2() {
+            "avx2"
+        } else {
+            "portable"
+        }
+    }
+
     /// The segments to merge into one now (their indexes, ascending), never
     /// one left out: one whose rows all died (let go of, unread); where
     /// dead rows pass a tenth of all, every segment holding some, written
@@ -1062,13 +1206,14 @@ impl Store {
 
     /// The `k` rows whose vectors score highest against `query` (their dot
     /// product), highest first, with their paths under the root: every
-    /// live row compared, exactly. A segment found damaged as it is read
-    /// is left out of the answer.
+    /// live row compared, exactly, in slices that the calling thread and
+    /// the idle workers of its pool share (see the module's doc). A
+    /// segment found damaged as it is read is left out of the answer.
     ///
     /// # Errors
     /// A query not of the store's dimension, a read that fails (a segment
     /// merged away by another store: open it again), or `cancel`, looked
-    /// at between blocks ([`Cancelled`]).
+    /// at between slices and between blocks ([`Cancelled`]).
     pub fn search(
         &self,
         query: &[f32],
@@ -1088,91 +1233,38 @@ impl Store {
         if k == 0 {
             return Ok(Vec::new());
         }
-        match self.kind {
-            Kind::F32 => self.search_by(k, cancel, |row| dot_f32(row, query)),
-            Kind::Int8 => self.search_by(k, cancel, |row| dot_int8(row, query)),
+        let plan = Arc::new(self.plan(query, k)?);
+        let ran = {
+            let (shared, token) = (Arc::clone(&plan), cancel.clone());
+            // Asked by someone who waits for its answer: before what the
+            // pool does unasked.
+            scheduler::share(plan.slices.len(), Priority::Visible, cancel, move |s| {
+                let found = shared.slice(s, &token);
+                *shared.found[s].lock() = Some(found);
+            })
+        };
+        if !ran {
+            return Err(Cancelled.into());
         }
-    }
-
-    /// [`search`](Store::search), each row scored by `score`.
-    fn search_by(
-        &self,
-        k: usize,
-        cancel: &CancelToken,
-        score: impl Fn(&[u8]) -> f32,
-    ) -> Result<Vec<(PathBuf, f32)>> {
-        let row_bytes = self.row_bytes();
-        let block_rows = (BLOCK / row_bytes).max(1) as u32;
-        let mut buf = vec![0u8; block_rows as usize * row_bytes];
-        let mut top = Top::new(k);
-        let mut files: Vec<Option<File>> = Vec::with_capacity(self.segments.len());
-        for segment in &self.segments {
-            files.push(None);
-            let Some(shape) = segment.shape.filter(|_| !segment.is_damaged()) else {
-                continue;
-            };
-            let verifying = !segment.verified.load(Atomic::Relaxed);
-            if !verifying && segment.live_rows() == 0 {
-                continue;
-            }
-            let file = skwir_core::fs::file::open_regular(&self.segment_path(segment.number))?;
-            let mut hasher = verifying.then(blake3::Hasher::new);
-            // A segment's best are kept apart until it is found whole.
-            let mut local = Top::new(k);
-            let floor = top.floor;
-            let dead = &segment.dead;
-            let mut d = 0;
-            let mut row = 0u32;
-            while row < segment.rows {
-                if cancel.is_cancelled() {
-                    return Err(Cancelled.into());
-                }
-                let end = row.saturating_add(block_rows).min(segment.rows);
-                while d < dead.len() && dead[d].1 <= row {
-                    d += 1;
-                }
-                let all_dead = dead.get(d).is_some_and(|&(s, e)| s <= row && e >= end);
-                if all_dead && !verifying {
-                    row = end;
-                    continue;
-                }
-                let bytes = &mut buf[..(end - row) as usize * row_bytes];
-                read_exact_at(&file, bytes, names_at(row, row_bytes))?;
+        let mut top = Top::new(k, usize::MAX);
+        for read in &plan.reads {
+            let mut hasher = read.verifying.then(blake3::Hasher::new);
+            let mut hits = Vec::new();
+            for s in read.slices.clone() {
+                let found = plan.found[s]
+                    .lock()
+                    .take()
+                    .context("a slice of a search ended without its answer")??;
                 if let Some(hasher) = &mut hasher {
-                    hasher.update(bytes);
-                }
-                let mut at = row;
-                let mut j = d;
-                while at < end {
-                    while j < dead.len() && dead[j].1 <= at {
-                        j += 1;
+                    for block in &found.blocks {
+                        hasher.update(block);
                     }
-                    let live_end = match dead.get(j) {
-                        Some(&(s, e)) if s <= at => {
-                            at = e.min(end);
-                            continue;
-                        }
-                        Some(&(s, _)) => s.min(end),
-                        None => end,
-                    };
-                    let from = (at - row) as usize * row_bytes;
-                    let to = (live_end - row) as usize * row_bytes;
-                    for (r, bytes) in (at..live_end).zip(bytes[from..to].chunks_exact(row_bytes)) {
-                        let s = score(bytes);
-                        if s >= floor && s >= local.floor {
-                            local.offer(Hit {
-                                score: s,
-                                segment: segment.number,
-                                row: r,
-                            });
-                        }
-                    }
-                    at = live_end;
                 }
-                row = end;
+                hits.extend(found.hits);
             }
+            let segment = &self.segments[read.at];
             if let Some(hasher) = hasher {
-                if *hasher.finalize().as_bytes() == shape.vectors_hash {
+                if *hasher.finalize().as_bytes() == read.vectors_hash {
                     segment.verified.store(true, Atomic::Relaxed);
                 } else {
                     tracing::info!(
@@ -1184,15 +1276,13 @@ impl Store {
                     continue;
                 }
             }
-            for Reverse(hit) in local.heap {
+            // A segment's best are kept apart until it is found whole.
+            for hit in hits {
                 top.offer(hit);
-            }
-            if let Some(slot) = files.last_mut() {
-                *slot = Some(file);
             }
         }
         for (i, p) in self.pending.iter().enumerate() {
-            let s = score(&p.row);
+            let s = score(self.kind, &p.row, query);
             if s >= top.floor {
                 top.offer(Hit {
                     score: s,
@@ -1201,25 +1291,311 @@ impl Store {
                 });
             }
         }
-        let mut hits: Vec<Hit> = top.heap.into_iter().map(|Reverse(h)| h).collect();
+        let mut hits = top.into_hits();
         hits.sort_unstable_by(|a, b| b.cmp(a));
         let mut out = Vec::with_capacity(hits.len());
         for hit in hits {
             let key = if hit.segment == self.next {
                 self.pending[hit.row as usize].key.to_vec()
             } else {
-                // The segments are in the order of their numbers.
-                let i = self
-                    .segments
-                    .binary_search_by_key(&hit.segment, |s| s.number)
+                // The segments are read in the order of their numbers.
+                let read = plan
+                    .reads
+                    .binary_search_by_key(&hit.segment, |r| r.number)
                     .ok()
-                    .context("a segment gone")?;
-                let file = files[i].as_ref().context("a segment not read")?;
-                self.key_at(i, file, hit.row)?
+                    .map(|r| &plan.reads[r])
+                    .context("a segment not read")?;
+                self.key_at(read.at, &read.file, hit.row)?
             };
             out.push((path_of(&key), hit.score));
         }
         Ok(out)
+    }
+
+    /// What a search of the `k` best against `query` reads: every segment
+    /// whole and found as written, its file opened, cut in slices of
+    /// [`slice_blocks`](Store::slice_blocks) blocks, those whose rows all
+    /// died left out once the segment is checked.
+    ///
+    /// # Errors
+    /// A segment's file that cannot be opened.
+    fn plan(&self, query: &[f32], k: usize) -> Result<Plan> {
+        let row_bytes = self.row_bytes();
+        let block_rows = block_rows(row_bytes);
+        let slice_rows =
+            u32::try_from(u64::from(block_rows).saturating_mul(self.slice_blocks as u64))
+                .unwrap_or(u32::MAX);
+        let mut reads = Vec::new();
+        let mut slices = Vec::new();
+        for (at, segment) in self.segments.iter().enumerate() {
+            let Some(shape) = segment.shape.filter(|_| !segment.is_damaged()) else {
+                continue;
+            };
+            let verifying = !segment.verified.load(Atomic::Relaxed);
+            if !verifying && segment.live_rows() == 0 {
+                continue;
+            }
+            let file = skwir_core::fs::file::open_regular(&self.segment_path(segment.number))?;
+            let first = slices.len();
+            // From row 0 by whole slices, so that a slice's blocks are the
+            // segment's, as hashed.
+            let mut from = 0u32;
+            while from < segment.rows {
+                let to = from.saturating_add(slice_rows).min(segment.rows);
+                if verifying || !all_dead(&segment.dead, from, to) {
+                    slices.push(Slice {
+                        read: reads.len(),
+                        from,
+                        to,
+                    });
+                }
+                from = to;
+            }
+            reads.push(SegmentRead {
+                at,
+                number: segment.number,
+                file,
+                dead: segment.dead.clone().into_boxed_slice(),
+                verifying,
+                vectors_hash: shape.vectors_hash,
+                slices: first..slices.len(),
+            });
+        }
+        let found = (0..slices.len()).map(|_| Mutex::new(None)).collect();
+        Ok(Plan {
+            kind: self.kind,
+            #[cfg(target_arch = "x86_64")]
+            avx2: self.kernel() == "avx2",
+            query: query.into(),
+            k,
+            row_bytes,
+            block_rows,
+            reads,
+            slices,
+            found,
+            buffers: Mutex::new(Vec::new()),
+        })
+    }
+}
+
+/// Whether this processor has AVX2 ([`avx2`]): never, but on `x86_64`.
+fn has_avx2() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        avx2::detected()
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+/// `int8` rows scored with AVX2's registers, twice as wide as the SSE2
+/// every `x86_64` has: the portable code ([`Plan::scan`] with
+/// [`dot_int8`]) compiled a second time for them, nothing written by
+/// hand, its scores the same to the bit. Only on `x86_64`; every other
+/// processor runs the portable code alone.
+#[cfg(target_arch = "x86_64")]
+mod avx2 {
+    use std::sync::OnceLock;
+
+    use anyhow::Result;
+    use skwir_core::CancelToken;
+
+    use super::{Found, Plan, dot_int8};
+
+    /// Whether this processor has AVX2: asked once.
+    pub(super) fn detected() -> bool {
+        static AVX2: OnceLock<bool> = OnceLock::new();
+        *AVX2.get_or_init(|| std::arch::is_x86_feature_detected!("avx2"))
+    }
+
+    /// Slice `s` of `int8` rows, scanned by the portable code with AVX2's
+    /// registers where this processor has them.
+    #[allow(unsafe_code)] // Code compiled for AVX2 asks only that the processor has it, which `detected` checks just before.
+    pub(super) fn scan_int8(plan: &Plan, s: usize, cancel: &CancelToken) -> Result<Found> {
+        if !detected() {
+            return plan.scan(s, cancel, |row| dot_int8(row, &plan.query));
+        }
+        // SAFETY: the processor has AVX2 (`detected`), the one feature
+        // `scan_int8_avx2` is compiled for.
+        unsafe { scan_int8_avx2(plan, s, cancel) }
+    }
+
+    #[target_feature(enable = "avx2")]
+    fn scan_int8_avx2(plan: &Plan, s: usize, cancel: &CancelToken) -> Result<Found> {
+        plan.scan(s, cancel, |row| dot_int8(row, &plan.query))
+    }
+}
+
+/// The score of `row` against `query`, kept as `kind` says.
+fn score(kind: Kind, row: &[u8], query: &[f32]) -> f32 {
+    match kind {
+        Kind::F32 => dot_f32(row, query),
+        Kind::Int8 => dot_int8(row, query),
+    }
+}
+
+/// What a search reads, cut in slices, shared by the threads that take
+/// them.
+struct Plan {
+    kind: Kind,
+    /// Its `int8` rows are scored by the AVX2 entry ([`avx2`]).
+    #[cfg(target_arch = "x86_64")]
+    avx2: bool,
+    query: Box<[f32]>,
+    k: usize,
+    row_bytes: usize,
+    block_rows: u32,
+    /// In the order of their segments' numbers.
+    reads: Vec<SegmentRead>,
+    /// Each segment's in the order of their rows, one segment's after
+    /// another's.
+    slices: Vec<Slice>,
+    /// What each slice found, once it ran.
+    found: Vec<Mutex<Option<Result<Found>>>>,
+    /// Buffers of slices read, lent to the next: a thread reading several
+    /// slices of a search fills one buffer, whose pages a fresh one of a
+    /// megabyte would cost it at each slice (half a millisecond).
+    buffers: Mutex<Vec<Vec<u8>>>,
+}
+
+/// A buffer of a plan's lent to a slice, given back when it ends.
+struct Lent<'a> {
+    plan: &'a Plan,
+    buf: Vec<u8>,
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        self.plan.buffers.lock().push(std::mem::take(&mut self.buf));
+    }
+}
+
+/// A segment a search reads.
+struct SegmentRead {
+    /// Its place among the store's segments, and its number.
+    at: usize,
+    number: u64,
+    file: File,
+    /// Its dead rows as the search began.
+    dead: Box<[(u32, u32)]>,
+    /// Its vectors are checked as they are read: every block read, those
+    /// whose rows all died too.
+    verifying: bool,
+    vectors_hash: [u8; 32],
+    /// Its slices, among the plan's.
+    slices: Range<usize>,
+}
+
+/// Rows `from..to` of a segment read: from a block's first row.
+#[derive(Clone, Copy)]
+struct Slice {
+    read: usize,
+    from: u32,
+    to: u32,
+}
+
+/// What a slice found: its best `k` rows, and the hash of each block it
+/// read, in order, where its segment is checked.
+struct Found {
+    hits: Vec<Hit>,
+    blocks: Vec<[u8; 32]>,
+}
+
+impl Plan {
+    /// Slice `s` read and scored.
+    fn slice(&self, s: usize, cancel: &CancelToken) -> Result<Found> {
+        #[cfg(test)]
+        tests::slice_begins();
+        match self.kind {
+            Kind::F32 => self.scan(s, cancel, |row| dot_f32(row, &self.query)),
+            Kind::Int8 => {
+                #[cfg(target_arch = "x86_64")]
+                {
+                    if self.avx2 {
+                        return avx2::scan_int8(self, s, cancel);
+                    }
+                }
+                self.scan(s, cancel, |row| dot_int8(row, &self.query))
+            }
+        }
+    }
+
+    /// Slice `s` read by blocks into one buffer, each live row scored by
+    /// `score`, the best `k` kept. Inlined where it is called, so that the
+    /// AVX2 entry compiles it, and the scores within, for AVX2.
+    #[inline(always)]
+    #[allow(clippy::inline_always)] // Inlined into the AVX2 entry, it is compiled for AVX2.
+    fn scan(&self, s: usize, cancel: &CancelToken, score: impl Fn(&[u8]) -> f32) -> Result<Found> {
+        let Slice { read, from, to } = self.slices[s];
+        let read = &self.reads[read];
+        let row_bytes = self.row_bytes;
+        let mut buf = Lent {
+            plan: self,
+            buf: self.buffers.lock().pop().unwrap_or_default(),
+        };
+        let size = self.block_rows.min(to - from) as usize * row_bytes;
+        if buf.buf.len() < size {
+            buf.buf.resize(size, 0);
+        }
+        let mut top = Top::new(self.k, (to - from) as usize);
+        let mut blocks = Vec::new();
+        let dead = &read.dead;
+        let mut d = dead.partition_point(|&(_, e)| e <= from);
+        let mut row = from;
+        while row < to {
+            if cancel.is_cancelled() {
+                return Err(Cancelled.into());
+            }
+            let end = row.saturating_add(self.block_rows).min(to);
+            while d < dead.len() && dead[d].1 <= row {
+                d += 1;
+            }
+            let all_dead = dead.get(d).is_some_and(|&(s, e)| s <= row && e >= end);
+            if all_dead && !read.verifying {
+                row = end;
+                continue;
+            }
+            let bytes = &mut buf.buf[..(end - row) as usize * row_bytes];
+            read_exact_at(&read.file, bytes, names_at(row, row_bytes))?;
+            if read.verifying {
+                blocks.push(*blake3::hash(bytes).as_bytes());
+            }
+            let mut at = row;
+            let mut j = d;
+            while at < end {
+                while j < dead.len() && dead[j].1 <= at {
+                    j += 1;
+                }
+                let live_end = match dead.get(j) {
+                    Some(&(s, e)) if s <= at => {
+                        at = e.min(end);
+                        continue;
+                    }
+                    Some(&(s, _)) => s.min(end),
+                    None => end,
+                };
+                let lo = (at - row) as usize * row_bytes;
+                let hi = (live_end - row) as usize * row_bytes;
+                for (r, bytes) in (at..live_end).zip(bytes[lo..hi].chunks_exact(row_bytes)) {
+                    let s = score(bytes);
+                    if s >= top.floor {
+                        top.offer(Hit {
+                            score: s,
+                            segment: read.number,
+                            row: r,
+                        });
+                    }
+                }
+                at = live_end;
+            }
+            row = end;
+        }
+        Ok(Found {
+            hits: top.into_hits(),
+            blocks,
+        })
     }
 }
 
@@ -1282,12 +1658,17 @@ struct Top {
 }
 
 impl Top {
-    fn new(k: usize) -> Top {
+    /// The best `k` of `rows` rows at most.
+    fn new(k: usize, rows: usize) -> Top {
         Top {
             k,
-            heap: BinaryHeap::with_capacity(k.min(1 << 16) + 1),
+            heap: BinaryHeap::with_capacity(k.min(rows).min(1 << 16) + 1),
             floor: f32::NEG_INFINITY,
         }
+    }
+
+    fn into_hits(self) -> Vec<Hit> {
+        self.heap.into_iter().map(|Reverse(hit)| hit).collect()
     }
 
     fn offer(&mut self, hit: Hit) {
@@ -1602,7 +1983,7 @@ struct Writer {
     bloom: Vec<u64>,
     names_len: u64,
     rows: u32,
-    vectors: blake3::Hasher,
+    vectors: BlocksHash,
     /// The name written last.
     last: Vec<u8>,
 }
@@ -1627,7 +2008,7 @@ impl Writer {
             bloom: vec![0; bloom_words(rows)],
             names_len: 0,
             rows: 0,
-            vectors: blake3::Hasher::new(),
+            vectors: BlocksHash::new(block_rows(store.row_bytes()) as usize * store.row_bytes()),
             last: Vec::new(),
         })
     }
@@ -1715,7 +2096,7 @@ impl Writer {
             rows,
             names_len,
             bloom_words: bloom.len() as u64,
-            vectors_hash: *vectors.finalize().as_bytes(),
+            vectors_hash: vectors.finalize(),
             names_hash: *meta.finalize().as_bytes(),
             bloom_hash: *filter.finalize().as_bytes(),
             check: [0; 8],
@@ -1757,7 +2138,8 @@ struct Stream {
     size: usize,
     buf: Vec<u8>,
     pos: usize,
-    hasher: Option<blake3::Hasher>,
+    /// Its hash by blocks of `size` bytes, where asked.
+    hasher: Option<BlocksHash>,
 }
 
 impl Stream {
@@ -1768,7 +2150,7 @@ impl Stream {
             size: size.max(1),
             buf: Vec::new(),
             pos: 0,
-            hasher: hash.then(blake3::Hasher::new),
+            hasher: hash.then(|| BlocksHash::new(size)),
         }
     }
 
@@ -1823,7 +2205,8 @@ impl Source {
         let names = names_at(segment.rows, row_bytes);
         let offsets = names + shape.names_len;
         let verifying = !segment.verified.load(Atomic::Relaxed);
-        let block = (BLOCK / row_bytes).max(1) * row_bytes;
+        // A block hashed a read.
+        let block = block_rows(row_bytes) as usize * row_bytes;
         let mut source = Source {
             number: segment.number,
             file,
@@ -1885,17 +2268,36 @@ impl Source {
             self.ended && self.vectors.at == self.vectors.end,
             "a segment not read to its end"
         );
-        Ok(*hasher.finalize().as_bytes() == self.vectors_hash)
+        Ok(hasher.finalize() == self.vectors_hash)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashSet};
+    use std::sync::atomic::AtomicU64;
+    use std::thread::ThreadId;
+    use std::time::{Duration, Instant};
+
+    use skwir_core::scheduler::Scheduler;
 
     use super::*;
 
     const PRINT: &str = "0123456789abcdef";
+
+    /// How long each slice waits as it begins, in milliseconds, and the
+    /// threads that began one: for the tests that prove slices are shared
+    /// and cancelled (each test is a process of its own under nextest).
+    static PAUSE_MS: AtomicU64 = AtomicU64::new(0);
+    static THREADS: Mutex<Vec<ThreadId>> = Mutex::new(Vec::new());
+
+    pub(super) fn slice_begins() {
+        THREADS.lock().push(std::thread::current().id());
+        let ms = PAUSE_MS.load(Atomic::Relaxed);
+        if ms > 0 {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+    }
 
     /// A folder on the disk the tests run on, never tmpfs.
     fn scratch() -> tempfile::TempDir {
@@ -2459,5 +2861,311 @@ mod tests {
         assert_eq!(kill(&mut dead, 3, 4), 0);
         assert_eq!(kill(&mut dead, 20, 20), 0);
         assert_eq!(dead, [(0, 12)]);
+    }
+
+    /// An answer with its scores' bits: two answers alike are the same
+    /// rows in the same order with the same scores.
+    type Exact = Vec<(PathBuf, u32)>;
+
+    fn exact(hits: Vec<(PathBuf, f32)>) -> Exact {
+        hits.into_iter().map(|(p, s)| (p, s.to_bits())).collect()
+    }
+
+    /// The best `k` of `store` against `query`, every live row scored as
+    /// the store scores it, one at a time, and ordered as it orders them:
+    /// by score, then the later segment (the rows added last), then the
+    /// first row.
+    fn reference(store: &Store, query: &[f32], k: usize) -> Exact {
+        let row_bytes = store.row_bytes();
+        let mut all: Vec<(Hit, Vec<u8>)> = Vec::new();
+        for (i, segment) in store.segments.iter().enumerate() {
+            if segment.is_damaged() {
+                continue;
+            }
+            let file =
+                skwir_core::fs::file::open_regular(&store.segment_path(segment.number)).unwrap();
+            for row in 0..segment.rows {
+                if segment.dead.iter().any(|&(s, e)| s <= row && row < e) {
+                    continue;
+                }
+                let mut bytes = vec![0u8; row_bytes];
+                read_exact_at(&file, &mut bytes, names_at(row, row_bytes)).unwrap();
+                let hit = Hit {
+                    score: score(store.kind, &bytes, query),
+                    segment: segment.number,
+                    row,
+                };
+                all.push((hit, store.key_at(i, &file, row).unwrap()));
+            }
+        }
+        for (i, p) in store.pending.iter().enumerate() {
+            let hit = Hit {
+                score: score(store.kind, &p.row, query),
+                segment: store.next,
+                row: i as u32,
+            };
+            all.push((hit, p.key.to_vec()));
+        }
+        all.sort_by_key(|a| Reverse(a.0));
+        all.truncate(k);
+        all.into_iter()
+            .map(|(hit, key)| (path_of(&key), hit.score.to_bits()))
+            .collect()
+    }
+
+    /// `store`'s answer, asked from a job of `pool`: its slices shared
+    /// with the pool's idle workers.
+    fn in_pool(pool: &Scheduler, store: &Arc<Store>, query: &[f32], k: usize) -> Exact {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (store, query) = (Arc::clone(store), query.to_vec());
+        pool.spawn(Priority::Normal, "test", CancelToken::new(), move || {
+            let hits = store.search(&query, k, &CancelToken::new());
+            drop(store);
+            tx.send(hits.map(exact).map_err(|e| e.to_string())).unwrap();
+        });
+        rx.recv_timeout(Duration::from_secs(120)).unwrap().unwrap()
+    }
+
+    /// A store of four segments and rows added since, rows dead among them
+    /// (a folder forgotten, files added again), whose vectors are drawn
+    /// from five: many rows tie, within a segment and across them.
+    fn tied_store(dir: &Path, kind: Kind, dims: usize) -> (Store, Vec<Vec<f32>>) {
+        let mut rng = Rng(23);
+        let palette: Vec<Vec<f32>> = (0..5).map(|_| rng.unit(dims)).collect();
+        let mut store = Store::open(dir, PRINT, dims, kind).unwrap();
+        let mut i = 0;
+        for size in [1500, 700, 1100, 300] {
+            let rows: Vec<(PathBuf, Vec<f32>)> = (i..i + size)
+                .map(|n| (name(n), palette[(rng.next() % 5) as usize].clone()))
+                .collect();
+            store.add(&rows).unwrap();
+            store.flush().unwrap();
+            i += size;
+        }
+        let again: Vec<(PathBuf, Vec<f32>)> = (0..i)
+            .step_by(17)
+            .map(|n| (name(n), palette[n % 5].clone()))
+            .collect();
+        store.add(&again).unwrap();
+        store.forget(&[PathBuf::from("dir-4")]).unwrap();
+        (store, palette)
+    }
+
+    /// The answer read in slices, by the caller alone or shared with a
+    /// pool's workers, by slices of one block or of whole segments, is the
+    /// reference's to the bit, ties included: whatever thread read what,
+    /// the same rows in the same order.
+    #[test]
+    fn slices_answer_as_one_thread_does_ties_included() {
+        let pool = Scheduler::new(4);
+        for (kind, dims) in [(Kind::F32, 100), (Kind::Int8, 100)] {
+            let dir = scratch();
+            let (store, palette) = tied_store(dir.path(), kind, dims);
+            let mut rng = Rng(29);
+            let queries: Vec<Vec<f32>> = palette
+                .iter()
+                .take(2)
+                .cloned()
+                .chain((0..2).map(|_| rng.unit(dims)))
+                .collect();
+            let slices = store.plan(&queries[0], 1).unwrap().slices.len();
+            assert!(slices > 8, "{slices} slices");
+            let mut store = Arc::new(store);
+            for blocks in [SLICE_BLOCKS, 1, usize::MAX] {
+                Arc::get_mut(&mut store).unwrap().slice_blocks(blocks);
+                for q in &queries {
+                    for k in [1, 7, 100, 1000, 10_000] {
+                        let want = reference(&store, q, k);
+                        assert_eq!(want.len(), k.min(store.len() as usize));
+                        let here = exact(store.search(q, k, &CancelToken::new()).unwrap());
+                        assert_eq!(here, want, "{kind:?}, {blocks} blocks, k {k}, here");
+                        let shared = in_pool(&pool, &store, q, k);
+                        assert_eq!(shared, want, "{kind:?}, {blocks} blocks, k {k}, shared");
+                    }
+                }
+            }
+            // Ties cut by `k`: the best of a query in the palette are its
+            // own rows, all of one score.
+            let top = reference(&store, &queries[0], 1000);
+            assert!(top[..100].iter().all(|(_, s)| *s == top[0].1));
+        }
+    }
+
+    /// A search asked from a job is read by more than one thread, each
+    /// slice once, while the caller reads slices too.
+    #[test]
+    fn slices_are_shared_with_the_idle_workers() {
+        let dir = scratch();
+        let (store, palette) = tied_store(dir.path(), Kind::F32, 100);
+        let slices = store.plan(&palette[0], 10).unwrap().slices.len();
+        let want = reference(&store, &palette[0], 10);
+        let store = Arc::new(store);
+        // No worker stood in for one held: four threads at most.
+        let pool = Scheduler::without_stand_ins(4);
+        PAUSE_MS.store(20, Atomic::Relaxed);
+        THREADS.lock().clear();
+        assert_eq!(in_pool(&pool, &store, &palette[0], 10), want);
+        let threads = std::mem::take(&mut *THREADS.lock());
+        assert_eq!(threads.len(), slices, "each slice once");
+        let distinct: HashSet<ThreadId> = threads.iter().copied().collect();
+        assert!(
+            (2..=4).contains(&distinct.len()),
+            "{} threads",
+            distinct.len()
+        );
+        assert!(!distinct.contains(&std::thread::current().id()));
+    }
+
+    /// `int8` rows scored by the AVX2 entry and by the portable code give
+    /// the same answer to the bit, every row's score compared: dimensions
+    /// that fill the lanes and that leave a tail, and values of every
+    /// size, whose sums made in another order differ.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_scores_as_the_portable_code_to_the_bit() {
+        if !has_avx2() {
+            eprintln!("this processor has no AVX2: only the portable code runs here");
+            return;
+        }
+        let none = CancelToken::new();
+        let mut rng = Rng(37);
+        // A value from 2^-20 to 2^21 in size, either sign.
+        let wide = |rng: &mut Rng, dims: usize| -> Vec<f32> {
+            (0..dims)
+                .map(|_| {
+                    let size = 2f32.powi((rng.next() % 41) as i32 - 20);
+                    let sign = if rng.next().is_multiple_of(2) {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    sign * size * (1.0 + (rng.next() >> 41) as f32 / (1u64 << 23) as f32)
+                })
+                .collect()
+        };
+        let mut reordered = 0;
+        for dims in [1, 2, 15, 16, 17, 31, 33, 64, 100, 255, 256, 257, 300] {
+            let dir = scratch();
+            let mut store = Store::open(dir.path(), PRINT, dims, Kind::Int8).unwrap();
+            let rows: Vec<(PathBuf, Vec<f32>)> = (0..400)
+                .map(|i| {
+                    let v = if i % 2 == 0 {
+                        rng.unit(dims)
+                    } else {
+                        wide(&mut rng, dims)
+                    };
+                    (name(i), v)
+                })
+                .collect();
+            store.add(&rows).unwrap();
+            store.flush().unwrap();
+            for q in 0..6 {
+                let query = if q % 2 == 0 {
+                    rng.unit(dims)
+                } else {
+                    wide(&mut rng, dims)
+                };
+                store.portable(false);
+                assert_eq!(store.kernel(), "avx2");
+                let by_avx2 = exact(store.search(&query, 1000, &none).unwrap());
+                store.portable(true);
+                assert_eq!(store.kernel(), "portable");
+                let portable = exact(store.search(&query, 1000, &none).unwrap());
+                assert_eq!(by_avx2.len(), 400);
+                assert_eq!(by_avx2, portable, "{dims} values, query {q}");
+                // The order of the sums tells: added one by one, many
+                // scores differ in their last bits.
+                for (_, v) in &rows {
+                    let mut row = Vec::new();
+                    Kind::Int8.encode(v, &mut row);
+                    let scale = f32::from_le_bytes(row[..4].try_into().unwrap());
+                    let one_by_one = scale
+                        * row[4..]
+                            .iter()
+                            .zip(&query)
+                            .fold(0f32, |sum, (b, x)| sum + f32::from(b.cast_signed()) * x);
+                    reordered +=
+                        usize::from(one_by_one.to_bits() != dot_int8(&row, &query).to_bits());
+                }
+            }
+        }
+        assert!(reordered > 1000, "{reordered} scores change with the order");
+    }
+
+    /// Where every other worker of the pool is held, the caller reads
+    /// every slice alone and answers: it never waits for a slice no thread
+    /// began.
+    #[test]
+    fn a_busy_pool_leaves_every_slice_to_the_caller() {
+        let dir = scratch();
+        let (store, palette) = tied_store(dir.path(), Kind::F32, 100);
+        let want = reference(&store, &palette[0], 10);
+        let store = Arc::new(store);
+        let pool = Scheduler::without_stand_ins(2);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (began, holding) = std::sync::mpsc::channel();
+        pool.spawn(Priority::Visible, "hold", CancelToken::new(), move || {
+            began.send(()).unwrap();
+            let _ = held.recv();
+        });
+        holding.recv_timeout(Duration::from_secs(60)).unwrap();
+        THREADS.lock().clear();
+        let answer = in_pool(&pool, &store, &palette[0], 10);
+        let threads: HashSet<ThreadId> = THREADS.lock().iter().copied().collect();
+        drop(release);
+        assert_eq!(answer, want);
+        assert_eq!(threads.len(), 1, "the caller alone");
+    }
+
+    /// A search cancelled while its slices are read ends at the next slice
+    /// or block, saying so, having read fewer than all.
+    #[test]
+    fn a_search_cancelled_midway_ends() {
+        let dir = scratch();
+        let (store, palette) = tied_store(dir.path(), Kind::F32, 100);
+        let slices = store.plan(&palette[0], 10).unwrap().slices.len();
+        PAUSE_MS.store(30, Atomic::Relaxed);
+        THREADS.lock().clear();
+        let cancel = CancelToken::new();
+        let later = cancel.clone();
+        let canceller = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            later.cancel();
+        });
+        let t = Instant::now();
+        let err = store.search(&palette[0], 10, &cancel).unwrap_err();
+        canceller.join().unwrap();
+        assert!(err.downcast_ref::<Cancelled>().is_some(), "{err}");
+        assert!(THREADS.lock().len() < slices);
+        assert!(t.elapsed() < Duration::from_millis(30 * slices as u64));
+    }
+
+    /// A block damaged in a segment's last slice, read by a worker, leaves
+    /// the segment out of the answer, and the store no longer holds all;
+    /// another segment answers.
+    #[test]
+    fn a_damaged_block_in_any_slice_is_found() {
+        let dir = scratch();
+        let dims = 8;
+        let mut rng = Rng(31);
+        let q = rng.unit(dims);
+        let mut store = Store::open(dir.path(), PRINT, dims, Kind::F32).unwrap();
+        let rows: Vec<(PathBuf, Vec<f32>)> = (0..2000).map(|i| (name(i), q.clone())).collect();
+        store.add(&rows).unwrap();
+        store.flush().unwrap();
+        store
+            .add(&[(PathBuf::from("other/x"), rng.unit(dims))])
+            .unwrap();
+        store.flush().unwrap();
+        let row_bytes = Kind::F32.row_bytes(dims);
+        flip(&dir.path().join("0.vec"), |_| names_at(1999, row_bytes) + 3);
+        let store = Arc::new(Store::open(dir.path(), PRINT, dims, Kind::F32).unwrap());
+        assert!(store.holds());
+        assert!(store.plan(&q, 1).unwrap().reads[0].slices.len() > 1);
+        let pool = Scheduler::new(4);
+        let hits = in_pool(&pool, &store, &q, 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, PathBuf::from("other/x"));
+        assert!(!store.holds());
     }
 }

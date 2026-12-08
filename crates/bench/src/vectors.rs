@@ -14,7 +14,14 @@
 //!   checks the vectors' hash), and cold, its files dropped from the page
 //!   cache first (`fadvise`): the first search of a store opened anew,
 //!   which checks what it reads, then searches of the store kept open;
-//!   the process's peak resident memory over the searches;
+//!   each search by one thread (asked outside any job, it reads every
+//!   slice alone) and asked from a job of a pool of `--workers` (Skwir's
+//!   count where 0), its slices shared with the idle workers; `int8` rows
+//!   by the store's own code (AVX2 where the processor has it) and by the
+//!   portable code; every answer checked alike to the bit; with
+//!   `--slice-blocks`, warm
+//!   searches by slices of each count of blocks given; the process's peak
+//!   resident memory over the searches;
 //! - the `int8` answers' recall against the `f32` ones;
 //! - a 1-bit prefilter, here alone: each vector's signs in a file of their
 //!   own, scanned by the bits that differ from the query's, the best
@@ -33,11 +40,13 @@ use std::collections::BinaryHeap;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde_json::json;
 use skwir_core::CancelToken;
+use skwir_core::scheduler::{Priority, Scheduler};
 use skwir_plugin_semantic::store::{Kind, Store};
 
 /// What to measure.
@@ -58,6 +67,11 @@ pub struct Options {
     pub merge_width: Option<usize>,
     /// Write the stores, and search nothing.
     pub write_only: bool,
+    /// The pool's workers that share a search (0: Skwir's own count).
+    pub workers: usize,
+    /// Blocks a slice of a search, each measured (0: a segment a slice);
+    /// none measured where empty.
+    pub slice_blocks: Vec<usize>,
 }
 
 /// A model's fingerprint, made up.
@@ -144,92 +158,254 @@ fn store_case(
         return Ok(Vec::new());
     }
     let cancel = CancelToken::new();
+    let pool = Scheduler::new(opts.workers);
+    let k = opts.k;
+    let open = |portable: bool| -> Result<Arc<Store>> {
+        let mut store = Store::open(&dir, PRINT, dims, kind)?;
+        store.portable(portable);
+        Ok(Arc::new(store))
+    };
+    // The code that scores the rows, the store's own; beside it, for `int8`
+    // rows where the processor has AVX2, the portable code.
+    let kernels: Vec<bool> = if open(false)?.kernel() == "portable" {
+        vec![false]
+    } else {
+        vec![false, true]
+    };
 
     eprintln!("vectors: searching warm");
     let load_warm = quiet();
     let t = Instant::now();
-    let store = Store::open(&dir, PRINT, dims, kind)?;
+    let mut stores = vec![open(kernels[0])?];
     let open_warm = t.elapsed();
+    for &portable in &kernels[1..] {
+        stores.push(open(portable)?);
+    }
+    let names: Vec<&'static str> = stores.iter().map(|s| s.kernel()).collect();
     anyhow::ensure!(
-        store.holds() && store.len() == rows as u64,
+        stores.iter().all(|s| s.holds() && s.len() == rows as u64),
         "the store lost rows"
     );
     let rss_before = status_kb("VmRSS:");
     reset_peak();
-    let t = Instant::now();
-    store.search(&queries[0], opts.k, &cancel)?;
-    let first_warm = t.elapsed();
-    let mut warm = Vec::new();
+    // The first of each reads the page cache's copy and checks the
+    // vectors' hashes.
+    let mut first_warm = Vec::new();
+    for store in &stores {
+        first_warm.push(ask(None, store, &queries[0], k, &cancel)?.1);
+    }
+    // Each kernel's times by one thread and by the workers, in turn for
+    // each query, so that what the machine does meanwhile falls on all.
+    let mut warm = vec![[Vec::new(), Vec::new()]; stores.len()];
     let mut answers = Vec::new();
     for q in queries {
-        let t = Instant::now();
-        let hits = store.search(q, opts.k, &cancel)?;
-        warm.push(t.elapsed());
+        let mut first: Option<Vec<(PathBuf, f32)>> = None;
+        for (store, times) in stores.iter().zip(&mut warm) {
+            let (hits, took) = ask(None, store, q, k, &cancel)?;
+            times[0].push(took);
+            let (by_workers, took) = ask(Some(&pool), store, q, k, &cancel)?;
+            times[1].push(took);
+            let want = first.get_or_insert_with(|| hits.clone());
+            anyhow::ensure!(
+                bits_of(&hits) == bits_of(want) && bits_of(&by_workers) == bits_of(want),
+                "an answer of the workers or of another kernel is not one thread's"
+            );
+        }
         answers.push(
-            hits.iter()
+            first
+                .unwrap_or_default()
+                .iter()
                 .map(|(p, _)| number_of(p))
                 .collect::<Result<Vec<_>>>()?,
         );
     }
     let peak_warm = status_kb("VmHWM:");
+    let scanned = built.bytes as f64;
+    let warm_of = |times: &[Duration]| {
+        let median = median(times);
+        json!({
+            "median_ms": ms(median),
+            "p95_ms": ms(percentile(times, 95)),
+            "gb_per_s": (scanned / median.as_secs_f64() / 1e9 * 100.0).round() / 100.0,
+        })
+    };
+    let slices = if opts.slice_blocks.is_empty() {
+        None
+    } else {
+        eprintln!("vectors: searching warm by slices");
+        Some(by_slices(
+            opts,
+            &mut stores[0],
+            queries,
+            &pool,
+            &cancel,
+            scanned,
+        )?)
+    };
 
     eprintln!("vectors: searching cold");
     let load_cold = quiet();
-    let files = store.files();
-    drop(store);
-    let evicted = evict(&files);
-    let t = Instant::now();
-    let store = Store::open(&dir, PRINT, dims, kind)?;
-    let open_cold = t.elapsed();
-    let t = Instant::now();
-    store.search(&queries[0], opts.k, &cancel)?;
-    let first_cold = t.elapsed();
-    let mut cold = Vec::new();
-    for q in queries.iter().take(opts.cold) {
-        evict(&files);
+    let files = stores[0].files();
+    drop(stores);
+    // The first search of a store opened anew, which checks what it reads:
+    // by one thread, then by the workers, for each kernel.
+    let mut evicted = None;
+    let mut open_cold = Duration::ZERO;
+    let mut first_cold = Vec::new();
+    for (i, &portable) in kernels.iter().enumerate() {
+        evicted = evict(&files);
         let t = Instant::now();
-        store.search(q, opts.k, &cancel)?;
-        cold.push(t.elapsed());
+        let store = open(portable)?;
+        if i == 0 {
+            open_cold = t.elapsed();
+        }
+        let one = ask(None, &store, &queries[0], k, &cancel)?.1;
+        drop(store);
+        evict(&files);
+        let store = open(portable)?;
+        let shared = ask(Some(&pool), &store, &queries[0], k, &cancel)?.1;
+        first_cold.push((one, shared));
+    }
+    // Then searches of stores kept open, checked already.
+    let stores = kernels
+        .iter()
+        .map(|&portable| open(portable))
+        .collect::<Result<Vec<_>>>()?;
+    for store in &stores {
+        ask(None, store, &queries[0], k, &cancel)?;
+    }
+    let mut cold = vec![[Vec::new(), Vec::new()]; stores.len()];
+    for q in queries.iter().take(opts.cold) {
+        for (store, times) in stores.iter().zip(&mut cold) {
+            evict(&files);
+            times[0].push(ask(None, store, q, k, &cancel)?.1);
+            evict(&files);
+            times[1].push(ask(Some(&pool), store, q, k, &cancel)?.1);
+        }
     }
     let peak_all = status_kb("VmHWM:");
-    drop(store);
+    drop(stores);
 
-    let scanned = built.bytes as f64;
-    let warm_median = median(&warm);
+    let mut warm_line = serde_json::Map::new();
+    warm_line.insert("load".into(), json!(load_warm));
+    warm_line.insert("open_ms".into(), json!(ms(open_warm)));
+    warm_line.insert("queries".into(), json!(queries.len()));
+    let mut cold_line = serde_json::Map::new();
+    cold_line.insert("load".into(), json!(load_cold));
+    cold_line.insert("files_dropped".into(), json!(evicted));
+    cold_line.insert("open_ms".into(), json!(ms(open_cold)));
+    cold_line.insert("queries".into(), json!(opts.cold.min(queries.len())));
+    for (i, name) in names.iter().enumerate() {
+        warm_line.insert(
+            (*name).to_owned(),
+            json!({
+                "first_ms": ms(first_warm[i]),
+                "one": warm_of(&warm[i][0]),
+                "workers": warm_of(&warm[i][1]),
+            }),
+        );
+        cold_line.insert(
+            (*name).to_owned(),
+            json!({
+                "one": { "first_ms": ms(first_cold[i].0), "median_ms": ms(median(&cold[i][0])) },
+                "workers": { "first_ms": ms(first_cold[i].1), "median_ms": ms(median(&cold[i][1])) },
+            }),
+        );
+    }
     let line = json!({
         "case": "store",
         "rows": rows,
         "dims": dims,
         "kind": kind_name,
-        "k": opts.k,
+        "k": k,
+        "threads": pool.workers(),
+        "kernels": names,
         "write": write,
-        "warm": {
-            "load": load_warm,
-            "open_ms": ms(open_warm),
-            "first_ms": ms(first_warm),
-            "median_ms": ms(warm_median),
-            "p95_ms": ms(percentile(&warm, 95)),
-            "gb_per_s": (scanned / warm_median.as_secs_f64() / 1e9 * 100.0).round() / 100.0,
-            "queries": warm.len(),
-        },
-        "cold": {
-            "load": load_cold,
-            "files_dropped": evicted,
-            "open_ms": ms(open_cold),
-            "first_ms": ms(first_cold),
-            "median_ms": ms(median(&cold)),
-            "queries": cold.len(),
-        },
+        "warm": warm_line,
+        "cold": cold_line,
+        "slices": slices,
         "memory": {
             "rss_before_kb": rss_before,
             "peak_warm_kb": peak_warm,
             "peak_kb": peak_all,
         },
-        "recall_vs_f32": exact.map(|exact| recall(&answers, exact, opts.k)),
+        "recall_vs_f32": exact.map(|exact| recall(&answers, exact, k)),
     });
     println!("{line}");
     drop(scratch);
     Ok(answers)
+}
+
+/// An answer with its scores' bits, to compare two.
+fn bits_of(hits: &[(PathBuf, f32)]) -> Vec<(&Path, u32)> {
+    hits.iter()
+        .map(|(p, s)| (p.as_path(), s.to_bits()))
+        .collect()
+}
+
+/// `store`'s answer to `query` and the time it took: asked from a job of
+/// `pool`, as Skwir asks it, its slices shared with the pool's idle
+/// workers; or from this thread, outside any job, which reads every slice
+/// alone.
+fn ask(
+    pool: Option<&Scheduler>,
+    store: &Arc<Store>,
+    query: &[f32],
+    k: usize,
+    cancel: &CancelToken,
+) -> Result<(Vec<(PathBuf, f32)>, Duration)> {
+    let Some(pool) = pool else {
+        let t = Instant::now();
+        let hits = store.search(query, k, cancel)?;
+        return Ok((hits, t.elapsed()));
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (store, query, cancel) = (Arc::clone(store), query.to_vec(), cancel.clone());
+    pool.spawn(Priority::Visible, "bench", CancelToken::new(), move || {
+        let t = Instant::now();
+        let hits = store.search(&query, k, &cancel);
+        let took = t.elapsed();
+        // Let go of before it answers: the caller may want it alone.
+        drop(store);
+        let _ = tx.send(hits.map(|h| (h, took)).map_err(|e| e.to_string()));
+    });
+    rx.recv()?.map_err(|e| anyhow::anyhow!(e))
+}
+
+/// Warm searches of `store` by slices of each of `opts.slice_blocks`
+/// blocks, by one thread and by the workers: what a slice costs.
+fn by_slices(
+    opts: &Options,
+    store: &mut Arc<Store>,
+    queries: &[Vec<f32>],
+    pool: &Scheduler,
+    cancel: &CancelToken,
+    scanned: f64,
+) -> Result<serde_json::Value> {
+    let load = quiet();
+    let mut by = Vec::new();
+    for &blocks in &opts.slice_blocks {
+        Arc::get_mut(store)
+            .context("the store is shared")?
+            .slice_blocks(if blocks == 0 { usize::MAX } else { blocks });
+        ask(None, store, &queries[0], opts.k, cancel)?;
+        let (mut one, mut shared) = (Vec::new(), Vec::new());
+        for q in queries {
+            one.push(ask(None, store, q, opts.k, cancel)?.1);
+            shared.push(ask(Some(pool), store, q, opts.k, cancel)?.1);
+        }
+        let (one, shared) = (median(&one), median(&shared));
+        by.push(json!({
+            "blocks": if blocks == 0 { "segment".to_owned() } else { blocks.to_string() },
+            "one_ms": ms(one),
+            "one_gb_per_s": (scanned / one.as_secs_f64() / 1e9 * 100.0).round() / 100.0,
+            "workers_ms": ms(shared),
+        }));
+    }
+    Arc::get_mut(store)
+        .context("the store is shared")?
+        .slice_blocks(skwir_plugin_semantic::store::SLICE_BLOCKS);
+    Ok(json!({ "load": load, "by": by }))
 }
 
 /// What writing a store took.
