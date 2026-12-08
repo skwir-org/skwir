@@ -665,11 +665,12 @@ impl Fields {
             return;
         };
         let stamp = (generation, provider.id(), provider.version());
-        self.keep(stamp, key, identity, path, value);
+        self.keep(stamp, key, identity, path, value, true);
     }
 
-    /// Keep an answer read or taught, in memory and on disk, unless its
-    /// provider was replaced meanwhile.
+    /// Keep an answer read or taught on disk, and in memory where it
+    /// `remembers` (not what a harvest read), unless its provider was
+    /// replaced meanwhile.
     fn keep(
         &self,
         stamp: ProviderStamp,
@@ -677,6 +678,7 @@ impl Fields {
         identity: Identity,
         content: &Path,
         value: Option<Value>,
+        remembers: bool,
     ) {
         // Read again as cheaply as kept: nothing kept.
         if !self.keeps(stamp.1, key) {
@@ -696,7 +698,9 @@ impl Fields {
                 Err(error) => tracing::debug!(%error, "field not kept"),
             }
         }
-        self.remember((stamp, key.into(), identity), value);
+        if remembers {
+            self.remember((stamp, key.into(), identity), value);
+        }
     }
 
     // An answer told from none, as `answer_all` says them (public, where
@@ -716,6 +720,13 @@ impl Fields {
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
         let (held, mut stream) = held.map_or((None, None), |(held, stream)| (Some(held), stream));
+        // A file read once for an index (the harvest, the only one to hand
+        // what it holds) is read for every file below a root, once: what
+        // it answers is kept on disk, never remembered in memory, where it
+        // would stay after the run (some 450 bytes a file, up to
+        // `REMEMBERED` answers) and push out what the window asks again.
+        // Where nothing is kept on disk (tests, tools), memory is all.
+        let remembers = held.is_none() || self.cache.is_none();
         let mut answers = vec![None; keys.len()];
         // A link is asked as what it leads to, which is what is read.
         let (content, identity) = if let Some(identity) = known {
@@ -758,7 +769,9 @@ impl Fields {
                 })
                 .and_then(|bytes| serde_json::from_slice::<Option<Value>>(&bytes).ok());
             if let Some(value) = kept {
-                self.remember(memory_key, value.clone());
+                if remembers {
+                    self.remember(memory_key, value.clone());
+                }
                 answers[i] = Some(value);
                 continue;
             }
@@ -794,7 +807,7 @@ impl Fields {
                 };
                 // A text handed piece by piece: its answer is no text.
                 if !stream.as_ref().is_some_and(|s| s.streamed && s.key == key) {
-                    self.keep(stamp, key, identity, &content, value.clone());
+                    self.keep(stamp, key, identity, &content, value.clone(), remembers);
                 }
                 answers[i] = Some(value);
             }
@@ -834,7 +847,7 @@ impl Fields {
             match value {
                 Ok(value) => {
                     if !stream.as_ref().is_some_and(|s| s.streamed && s.key == key) {
-                        self.keep(stamp, key, identity, &content, value.clone());
+                        self.keep(stamp, key, identity, &content, value.clone(), remembers);
                     }
                     answers[i] = Some(value);
                 }
@@ -1727,6 +1740,87 @@ mod tests {
         );
         assert_eq!(from_path.load(Ordering::SeqCst), 0);
         assert!(cache.namespace("fields").folder("room-text").is_dir());
+    }
+
+    /// Answers of a file read once for an index (the harvest's held
+    /// reads) are kept on disk, never remembered in memory: a run over
+    /// every file of a root leaves nothing behind it in the program, and
+    /// pushes out nothing the window asked. Asked again by path, the
+    /// answer kept is read from the disk, then remembered.
+    #[test]
+    fn what_a_harvest_reads_is_kept_on_disk_never_in_memory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("l'été “notes”.bin");
+        std::fs::write(&file, "bytes").unwrap();
+        let cache = crate::cache::Cache::new(tmp.path().join("cache"));
+        let fields = Fields::new(cache.namespace("fields"));
+        let reads = Arc::new(AtomicUsize::new(0));
+        fields.register(
+            "index",
+            Arc::new(Measured {
+                reads: Arc::clone(&reads),
+            }),
+        );
+        let cancel = CancelToken::new();
+        let identity = identity_of(&file).unwrap();
+        let held = Arc::new(Held::open(&file, 1 << 20).unwrap());
+        assert_eq!(
+            fields.get_all_held(&["size-read"], &held, identity, &cancel),
+            vec![Some(Value::UInt(5))]
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert!(fields.remembered.lock().is_empty(), "nothing in memory");
+        // Asked again for an index: from the disk, still not remembered.
+        assert_eq!(
+            fields.get_all_held(&["size-read"], &held, identity, &cancel),
+            vec![Some(Value::UInt(5))]
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "kept on disk");
+        assert!(fields.remembered.lock().is_empty());
+        // Asked by the window: the answer kept, remembered from then on.
+        assert_eq!(
+            fields.get("size-read", &file, &cancel),
+            Some(Value::UInt(5))
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert_eq!(fields.remembered.lock().len(), 1);
+    }
+
+    /// Answers a file's size as read from what is held, counting reads.
+    struct Measured {
+        reads: Arc<AtomicUsize>,
+    }
+
+    impl FieldProvider for Measured {
+        fn id(&self) -> &'static str {
+            "sized"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &["size-read"]
+        }
+        fn accepts(&self, _: &str, _: &OsStr) -> bool {
+            true
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(Value::UInt(std::fs::metadata(path)?.len())))
+        }
+        fn read_held(
+            &self,
+            keys: &[&str],
+            held: &Arc<Held>,
+            cancel: &CancelToken,
+        ) -> Vec<anyhow::Result<Option<Value>>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let whole = held.whole(1 << 20, cancel);
+            keys.iter()
+                .map(|_| match &whole {
+                    Ok(Some(bytes)) => Ok(Some(Value::UInt(bytes.len() as u64))),
+                    Ok(None) => Ok(None),
+                    Err(error) => Err(anyhow::anyhow!("{error}")),
+                })
+                .collect()
+        }
     }
 
     #[test]
