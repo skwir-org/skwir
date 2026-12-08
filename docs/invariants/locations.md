@@ -452,21 +452,28 @@ sends by itself:
   index hints, the walk answers. One exception: whether a folder holds
   anything a lens keeps is answered by an index that covers it
   (`HintProvider::covers`, ADR-126), as the sidebar's counts are.
-- **A search by meaning never walks** (`about:`, ADR-094, 5). It asks
-  `Hints::scored(MEANING, …)` for at most `MEANING_LIMIT` (200) files
-  below its root and admits each as the walk would (`Reach`: hidden
-  files, depth, exclusions counted); every other term filters them after
-  the ranking, so `about:bills type:pdf` shows the PDFs among the best
-  200, not the best 200 PDFs. Each row carries `keys::SCORE`, never
-  stored, sent again with every Added, Renamed and Updated (a row's
-  metadata is replaced whole). The ranking is held by the path the walk
-  would find each file at, and the run's read begins as it is held,
-  under the walk's lock (`Results::hold_ranking`): what a plan moved
-  while the index was asked is followed there first. A plan's changes
-  read a result again (it keeps its score), follow a rename, take out
-  what went, and read a ranked file where a plan put it or put another
-  file at its name (`Results::rerank`); a file the index did not rank is
-  never added: F5 asks the index again. Where no index of meaning
+- **A search by meaning never walks** (`about:`, ADR-094, 5). It shows
+  the best `MEANING_LIMIT` (200) files below its root that pass every
+  other term, so `about:bills type:pdf` shows the 200 PDFs nearest to
+  "bills", however many other files are nearer. It asks
+  `Hints::scored(MEANING, …)` for 200 files, then, while fewer passed,
+  for four times as many each round, reading only those not given
+  before, until 200 passed or the index gives fewer than asked; the
+  run's token is looked at between rounds. Each file is admitted as the
+  walk would (`Reach`: hidden files, depth, exclusions counted), then
+  tested; a round that may pass more than the answer keeps is decided
+  whole and cut to its best by rank, and the ranking held past the last
+  file kept is let go of (`Results::rank_up_to`). Each row carries
+  `keys::SCORE`, never stored, sent again with every Added, Renamed and
+  Updated (a row's metadata is replaced whole). The ranking is held by
+  the path the walk would find each file at, and each round's read
+  begins as it is held, under the walk's lock (`Results::hold_ranking`):
+  what a plan moved while the index was asked is followed there first,
+  what was held before followed at once. A plan's changes read a result
+  again (it keeps its score), follow a rename, take out what went, and
+  read a ranked file where a plan put it or put another file at its name
+  (`Results::rerank`); a file the index did not rank is never added: F5
+  asks the index again. Where no index of meaning
   answers at all, the search fails with an error that names no plugin.
   Its answer rests on `Hints::coverage` as far as it covers the root: the
   strongest coverage that answers, as of a time included, with that

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -481,6 +481,8 @@ struct Counted {
     ),
     considered: std::sync::atomic::AtomicUsize,
     names_read: std::sync::atomic::AtomicUsize,
+    /// The files a search by meaning read, every round.
+    read_by_meaning: std::sync::atomic::AtomicUsize,
     /// The clock the names kept go by: stopped when the search opened, so
     /// what a test counts does not hang on how busy the machine is (the
     /// test of `Named` moves its clock itself).
@@ -506,6 +508,7 @@ impl Default for Counted {
             rechecked: crossbeam_channel::unbounded(),
             considered: std::sync::atomic::AtomicUsize::default(),
             names_read: std::sync::atomic::AtomicUsize::default(),
+            read_by_meaning: std::sync::atomic::AtomicUsize::default(),
             clock: Instant::now(),
         }
     }
@@ -564,16 +567,28 @@ struct Results {
     /// that asked the index begins to read (`Results::hold_ranking`), then
     /// followed where a plan puts it (`Results::rerank`). By path: another
     /// file put at a ranked one's name (a copy onto it) takes its score.
-    ranking: HashMap<PathBuf, f64>,
+    /// Grows as the run asks the index for more (`Shared::ranked`); what
+    /// it ranks past the last file its answer keeps is let go of
+    /// (`Results::rank_up_to`).
+    ranking: HashMap<PathBuf, Ranked>,
     /// What plans changed while a search by meaning's index is asked: what
     /// the ranking it gives is followed through (`Results::hold_ranking`),
-    /// as the index may not know it yet. `None` once the ranking is held.
+    /// as the index may not know it yet. `None` once that ranking is held.
     asking: Option<Vec<Change>>,
     /// The score of each result ranked, by its id (`keys::SCORE`): told
     /// with every row of it sent (added, renamed, read again), since a row
     /// told anew replaces what the listing held of it. Follows a result
     /// renamed; goes with it.
     scores: HashMap<EntryId, f64>,
+}
+
+/// A file a search by meaning's index ranked (`Results::ranking`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ranked {
+    score: f64,
+    /// Its place in the run's ranking, best first: in the order the index
+    /// gave the files, each asked of it after those it gave before.
+    rank: usize,
 }
 
 /// A row asked to be read (`Results::asked`).
@@ -703,7 +718,7 @@ impl Results {
         let score = if let Some(score) = self.scores.get(&entry.id) {
             *score
         } else {
-            let Some(&score) = self.ranking.get(path) else {
+            let Some(&Ranked { score, .. }) = self.ranking.get(path) else {
                 return;
             };
             self.scores.insert(entry.id, score);
@@ -744,42 +759,56 @@ impl Results {
         })
     }
 
-    /// Hold a search by meaning's `ranking` (best first, each path where
-    /// the walk would find it), followed through what plans changed while
-    /// its index was asked (`asking`), which it may not know yet: each
-    /// ranked file where they put it, one they took away where it was.
-    /// Returns the paths to read, best first.
-    fn hold_ranking(&mut self, ranking: Vec<(PathBuf, f64)>) -> Vec<PathBuf> {
+    /// Hold what a search by meaning's index ranked (best first, each path
+    /// where the walk would find it), beside what the run held of it
+    /// before, followed through what plans changed while its index was
+    /// asked (`asking`), which it may not know yet: each ranked file where
+    /// they put it, one they took away where it was. A file held already
+    /// there (ranked before, or a plan put it where one is) is not held
+    /// again: what changed it reads it. Returns the paths to read, best
+    /// first, each with its rank.
+    fn hold_ranking(&mut self, ranking: Vec<(PathBuf, Ranked)>) -> Vec<(PathBuf, usize)> {
         let changes = self.asking.take().unwrap_or_default();
         let follow = skwir_core::op::Follow::new(&changes);
         let mut held = HashMap::with_capacity(ranking.len());
         let mut moved = Vec::new();
-        let paths = ranking
-            .into_iter()
-            .map(|(path, score)| match follow.through(&path).at {
-                Some(at) if at != path => {
-                    moved.push((at.clone(), score));
-                    at
-                }
-                _ => {
-                    held.insert(path.clone(), score);
-                    path
-                }
-            })
-            .collect();
+        let mut paths = Vec::with_capacity(ranking.len());
+        for (path, ranked) in ranking {
+            let (at, went) = match follow.through(&path).at {
+                Some(at) if at != path => (at, true),
+                _ => (path, false),
+            };
+            if self.ranking.contains_key(&at) {
+                continue;
+            }
+            paths.push((at.clone(), ranked.rank));
+            if went {
+                moved.push((at, ranked));
+            } else {
+                held.insert(at, ranked);
+            }
+        }
         // A ranked file moved onto another's name is the file there now.
         held.extend(moved);
-        self.ranking = held;
+        self.ranking.extend(held);
         paths
     }
 
-    /// What a plan's `changes` do to a search by meaning's ranking: kept
-    /// for the ranking while its index is asked (`asking`); once held,
-    /// each ranked path followed where they put it. Returns the ranked
-    /// paths to read again, each with whether what the providers say of
-    /// it changed: those moved or changed, and those another file was put
-    /// at (a copy, a link, a rename, a move, a restore, a file made). None
-    /// but what it ranks: no file is added by meaning.
+    /// Let go of what a search by meaning's ranking holds past `rank`: no
+    /// file its answer keeps is ranked after it (`Shared::ranked`), so a
+    /// plan that changes one never adds it.
+    fn rank_up_to(&mut self, rank: usize) {
+        self.ranking.retain(|_, ranked| ranked.rank <= rank);
+    }
+
+    /// What a plan's `changes` do to a search by meaning's ranking: each
+    /// ranked path held followed where they put it, and, while its index
+    /// is asked for more (`asking`), kept for what it will give. Returns
+    /// the ranked paths to read again, each with whether what the
+    /// providers say of it changed: those moved or changed, and those
+    /// another file was put at (a copy, a link, a rename, a move, a
+    /// restore, a file made). None but what it ranks: no file is added by
+    /// meaning.
     fn rerank(
         &mut self,
         changes: &[Change],
@@ -787,25 +816,24 @@ impl Results {
     ) -> Vec<(PathBuf, bool)> {
         if let Some(asking) = &mut self.asking {
             asking.extend_from_slice(changes);
-            return Vec::new();
         }
         let mut again = Vec::new();
         let mut held = HashMap::with_capacity(self.ranking.len());
         let mut moved = Vec::new();
-        for (path, score) in self.ranking.drain() {
+        for (path, ranked) in self.ranking.drain() {
             let through = follow.through(&path);
             match through.at {
                 Some(at) if through.moved || through.changed => {
                     again.push((at.clone(), through.changed));
                     if at == path {
-                        held.insert(at, score);
+                        held.insert(at, ranked);
                     } else {
-                        moved.push((at, score));
+                        moved.push((at, ranked));
                     }
                 }
                 // Gone, kept where it was: an undo brings it back.
                 _ => {
-                    held.insert(path, score);
+                    held.insert(path, ranked);
                 }
             }
         }
@@ -1063,10 +1091,31 @@ struct Batcher<'a> {
     /// The files it could not read for `content:`: said where it rests on
     /// the index of contents (`RestsOn::unread`).
     unread: lang::Unread,
+    /// Its matches held, not sent, where it is `Some`: a search by
+    /// meaning's round that may find more than its answer keeps, cut to
+    /// the best once every file of it is decided (`Shared::ranked`).
+    held: Option<Mutex<Vec<(Entry, PathBuf)>>>,
+    /// How many matches it was handed.
+    found: AtomicUsize,
 }
 
-impl Batcher<'_> {
+impl<'a> Batcher<'a> {
     const MAX_AGE: Duration = Duration::from_millis(100);
+
+    /// A batcher of what a read that took `ticket` finds, sending each
+    /// match as found.
+    fn new(shared: &'a Shared, cancel: &'a CancelToken, ticket: u64) -> Self {
+        Batcher {
+            shared,
+            cancel,
+            pending: Mutex::new((Vec::new(), Instant::now())),
+            batch_size: shared.ctx.batch_size.max(1),
+            ticket,
+            unread: lang::Unread::default(),
+            held: None,
+            found: AtomicUsize::new(0),
+        }
+    }
 
     /// What the late terms read with, under this search's token, the files
     /// it could not read for `content:` noted.
@@ -1080,6 +1129,11 @@ impl Batcher<'_> {
 
     fn push(&self, entry: Entry, path: PathBuf) {
         if self.cancel.is_cancelled() {
+            return;
+        }
+        self.found.fetch_add(1, Ordering::Relaxed);
+        if let Some(held) = &self.held {
+            held.lock().push((entry, path));
             return;
         }
         let flush = {
@@ -1698,12 +1752,12 @@ fn consider(
 /// takes (`ignore`'s own bound).
 const HINTED_THREADS: usize = 12;
 
-/// The most files a search by meaning (`about:`, ADR-094, 5) asks its
-/// index for: the nearest, best first. Every other term filters these
-/// after the ranking, so `about:bills type:pdf` shows the PDFs among the
-/// 200 files nearest to "bills", never the 200 nearest PDFs: a term that
-/// leaves few is better said in the words searched, or a narrower folder
-/// searched. Enough to look over; a ranking is worth little past it.
+/// The most files a search by meaning (`about:`, ADR-094, 5) shows: the
+/// nearest that pass every other term, best first, so `about:bills
+/// type:pdf` shows the 200 PDFs nearest to "bills", however many other
+/// files are nearer. Its index is asked for as many first, then for four
+/// times as many each round while fewer passed (`Shared::ranked`). Enough
+/// to look over; a ranking is worth little past it.
 pub const MEANING_LIMIT: usize = 200;
 
 /// Consider each of `items` (what an index named, admitted as the walk
@@ -2198,14 +2252,7 @@ impl Shared {
             self.ranked(q, about, &self.below(q), cancel);
             return;
         }
-        let batcher = Batcher {
-            shared: self,
-            cancel,
-            pending: Mutex::new((Vec::new(), Instant::now())),
-            batch_size: self.ctx.batch_size.max(1),
-            ticket: self.tickets.take(),
-            unread: lang::Unread::default(),
-        };
+        let batcher = Batcher::new(self, cancel, self.tickets.take());
         let deferred = Deferred::new(self, q, &batcher);
         let below = self.below(q);
         if self.first.is_some()
@@ -2679,101 +2726,162 @@ impl Shared {
     }
 
     /// Search by meaning (`about:`, ADR-094, 5): the files an index of
-    /// meaning ranks nearest to `about` below the root, at most
-    /// [`MEANING_LIMIT`], each considered as the walk would have found it
-    /// (`Reach`: hidden files, depth, what walks leave out, counted), every
-    /// other term testing it, each sent with its score (`keys::SCORE`).
-    /// Never walks: what no index ranked is not found, whatever it holds.
+    /// meaning ranks nearest to `about` below the root, each considered as
+    /// the walk would have found it (`Reach`: hidden files, depth, what
+    /// walks leave out, counted) and tested by every other term, the best
+    /// [`MEANING_LIMIT`] that pass, each sent with its score
+    /// (`keys::SCORE`). Never walks: what no index ranked is not found,
+    /// whatever it holds.
     ///
-    /// The ranking is held, and its read begins (its ticket), at once under
-    /// the walk's lock: a plan learned while the index was asked is
-    /// followed (`Results::hold_ranking`), one learned after reads again
-    /// what it ranks (`Results::rerank`), and a run ended meanwhile (F5)
-    /// holds nothing. Its answer rests on that index as far as it covers
-    /// the root, never more (`docs/invariants/indexes.md`): as of when it
-    /// read, with what it could not read, the holes it says left out; one
-    /// that covers less than the root says not covered, what it ranks
-    /// listed still. No index of meaning answering at all, the search
-    /// fails, saying so.
+    /// The index is asked for [`MEANING_LIMIT`] files, then, while fewer
+    /// passed, again for four times as many, each round reading only the
+    /// files it had not given before, until enough passed or it gives
+    /// fewer than asked (it ranks no more), the run's token looked at
+    /// between rounds. A round that may find more than the answer keeps
+    /// is decided whole, then cut to its best; what the ranking holds past
+    /// the last file kept is let go of (`Results::rank_up_to`).
+    ///
+    /// Each round's ranking is held, and its read begins (its ticket), at
+    /// once under the walk's lock: a plan learned while the index was
+    /// asked is followed (`Results::hold_ranking`), one learned after
+    /// reads again what it ranks (`Results::rerank`), and a run ended
+    /// meanwhile (F5) holds nothing. Its answer rests on that index as far
+    /// as it covers the root, never more (`docs/invariants/indexes.md`):
+    /// as of when it read, with what it could not read, the holes it says
+    /// left out; one that covers less than the root says not covered, what
+    /// it ranks listed still. No index of meaning answering at all, the
+    /// search fails, saying so.
     fn ranked(&self, q: &Query, about: &str, below: &Below, cancel: &CancelToken) {
         use skwir_core::hints::MEANING;
-        // What a plan changes while the index is asked, which the ranking
-        // it gives may not know yet, is kept for it.
-        {
-            let _walk = self.walk.lock();
-            if cancel.is_cancelled() {
-                return;
-            }
-            self.results.lock().asking = Some(Vec::new());
+        if !self.asking_meaning(cancel) {
+            return;
         }
         // Indexes know real paths; the walk goes through the root as typed.
-        let real_root = skwir_core::os_path::canonical(&q.root).ok();
-        let Some((real_root, ranking)) = real_root.and_then(|root| {
-            let ranking = self
-                .ctx
-                .hints
-                .scored(MEANING, about, &root, MEANING_LIMIT, cancel)?;
-            Some((root, ranking))
-        }) else {
-            let _walk = self.walk.lock();
-            if !cancel.is_cancelled() {
-                self.results.lock().asking = None;
-                self.tx
-                    .send(ListingEvent::Error(skwir_core::ListingError::new(words!(
-                        query_no_meaning_index = "no index of meaning covers { $path }",
-                        path = q.root.as_path(),
-                        note = "A search by meaning (about:) in a folder no index of what files are about covers. path: the folder searched."
-                    ))));
-            }
+        let Ok(real_root) = skwir_core::os_path::canonical(&q.root) else {
+            self.no_meaning_index(q, cancel);
             return;
         };
-        // Each where the walk would find it.
-        let ranking: Vec<(PathBuf, f64)> = ranking
-            .into_iter()
-            .filter_map(|(real, score)| {
-                let relative = real.strip_prefix(&real_root).ok()?;
-                Some((q.root.join(relative), f64::from(score)))
-            })
-            .collect();
-        let (paths, ticket) = {
-            let _walk = self.walk.lock();
-            if cancel.is_cancelled() {
-                return;
-            }
-            let paths = self.results.lock().hold_ranking(ranking);
-            (paths, self.tickets.take())
-        };
-        let batcher = Batcher {
-            shared: self,
-            cancel,
-            pending: Mutex::new((Vec::new(), Instant::now())),
-            batch_size: self.ctx.batch_size.max(1),
-            ticket,
-            unread: lang::Unread::default(),
-        };
-        let deferred = Deferred::new(self, q, &batcher);
         let mut reach = Reach::new(q, &real_root, below);
         let mut considered = HashSet::new();
-        let mut admitted = Vec::new();
-        for path in paths {
+        // Every file the index gave, as it gave it: never read twice.
+        let mut given: HashSet<PathBuf> = HashSet::new();
+        let (mut limit, mut next_rank, mut kept, mut unread) = (MEANING_LIMIT, 0, 0, 0);
+        let mut ticket = None;
+        loop {
+            let Some(ranking) = self
+                .ctx
+                .hints
+                .scored(MEANING, about, &real_root, limit, cancel)
+            else {
+                if ticket.is_none() {
+                    self.no_meaning_index(q, cancel);
+                    return;
+                }
+                // Gone since it answered (its plugin turned off): what it
+                // gave stands.
+                let _walk = self.walk.lock();
+                if cancel.is_cancelled() {
+                    return;
+                }
+                self.results.lock().asking = None;
+                break;
+            };
+            let ranks_no_more = ranking.len() < limit;
+            // Each where the walk would find it, those given before left
+            // out.
+            let ranking: Vec<(PathBuf, Ranked)> = ranking
+                .into_iter()
+                .filter_map(|(real, score)| {
+                    let relative = real.strip_prefix(&real_root).ok()?;
+                    let path = q.root.join(relative);
+                    if !given.insert(real) {
+                        return None;
+                    }
+                    let rank = next_rank;
+                    next_rank += 1;
+                    let score = f64::from(score);
+                    Some((path, Ranked { score, rank }))
+                })
+                .collect();
+            let (paths, read) = {
+                let _walk = self.walk.lock();
+                if cancel.is_cancelled() {
+                    return;
+                }
+                let paths = self.results.lock().hold_ranking(ranking);
+                (paths, self.tickets.take())
+            };
+            ticket = Some(read);
+            let mut admitted = Vec::new();
+            let mut ranks = HashMap::with_capacity(paths.len());
+            for (path, rank) in paths {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                // Moved out of the root meanwhile: no longer below it.
+                let Ok(relative) = path.strip_prefix(&q.root) else {
+                    continue;
+                };
+                if let Some(found) = reach.admit(&real_root.join(relative), &mut considered) {
+                    ranks.insert(found.0.clone(), rank);
+                    admitted.push(found);
+                }
+            }
+            #[cfg(test)]
+            self.counted
+                .read_by_meaning
+                .fetch_add(admitted.len(), Ordering::Relaxed);
+            // What can find no more than the answer keeps is sent as found.
+            let batcher = Batcher {
+                held: (kept + admitted.len() > MEANING_LIMIT).then(Mutex::default),
+                ..Batcher::new(self, cancel, read)
+            };
+            {
+                let deferred = Deferred::new(self, q, &batcher);
+                consider_all(q, admitted, self.hinted_threads(), &batcher, &deferred);
+                deferred.finish();
+            }
+            batcher.flush();
+            unread += batcher.unread.count();
+            let mut last = ranks.values().max().copied();
+            match batcher.held {
+                None => kept += batcher.found.into_inner(),
+                Some(held) => {
+                    let mut held = held.into_inner();
+                    held.sort_by_key(|(_, path)| ranks.get(path).copied().unwrap_or(usize::MAX));
+                    held.truncate(MEANING_LIMIT - kept);
+                    kept += held.len();
+                    last = held.last().and_then(|(_, path)| ranks.get(path).copied());
+                    self.publish(cancel, held, read, false);
+                }
+            }
             if cancel.is_cancelled() {
                 return;
             }
-            // Moved out of the root meanwhile: no longer below it.
-            let Ok(relative) = path.strip_prefix(&q.root) else {
-                continue;
-            };
-            if let Some(found) = reach.admit(&real_root.join(relative), &mut considered) {
-                admitted.push(found);
+            if kept >= MEANING_LIMIT {
+                // What it ranks past the last file kept is no part of the
+                // answer: a plan making one pass never adds it.
+                if let Some(last) = last {
+                    let _walk = self.walk.lock();
+                    if cancel.is_cancelled() {
+                        return;
+                    }
+                    self.results.lock().rank_up_to(last);
+                }
+                break;
+            }
+            if ranks_no_more {
+                break;
+            }
+            limit = limit.saturating_mul(4);
+            if !self.asking_meaning(cancel) {
+                return;
             }
         }
-        consider_all(q, admitted, self.hinted_threads(), &batcher, &deferred);
-        deferred.finish();
-        batcher.flush();
         // As far as an index covers the root, the holes it says left out:
         // no walk answers there. One that covers less than the root (it
         // ranks what it read below), or none that says, is no proof.
-        let (proof, unread, holes) = match self.ctx.hints.coverage(MEANING, &real_root) {
+        let (proof, unread_by_index, holes) = match self.ctx.hints.coverage(MEANING, &real_root) {
             Some((coverage, unread)) => {
                 match coverage.holes.iter().find(|hole| hole.path == real_root) {
                     Some(hole) => (Proof::NotCovered(hole.why), unread, 0),
@@ -2795,12 +2903,38 @@ impl Shared {
                     note = "What answered a search by meaning (about:), said in its footer and its tooltip: the index Skwir keeps of what files are about."
                 ),
                 proof,
-                unread: unread + batcher.unread.count(),
+                unread: unread_by_index + unread,
             }),
         );
         self.walked_without(cancel, None);
-        deferred.finish();
-        batcher.finish();
+        self.publish(cancel, Vec::new(), ticket.unwrap_or_default(), true);
+    }
+
+    /// A search by meaning is about to ask its index: what plans change
+    /// meanwhile, which the ranking it gives may not know yet, is kept for
+    /// it (`Results::asking`). False once the run ended.
+    fn asking_meaning(&self, cancel: &CancelToken) -> bool {
+        let _walk = self.walk.lock();
+        if cancel.is_cancelled() {
+            return false;
+        }
+        self.results.lock().asking = Some(Vec::new());
+        true
+    }
+
+    /// No index of meaning answers a search by meaning of `q`'s root (or
+    /// its root cannot be read): it fails, saying so, unless it ended.
+    fn no_meaning_index(&self, q: &Query, cancel: &CancelToken) {
+        let _walk = self.walk.lock();
+        if !cancel.is_cancelled() {
+            self.results.lock().asking = None;
+            self.tx
+                .send(ListingEvent::Error(skwir_core::ListingError::new(words!(
+                    query_no_meaning_index = "no index of meaning covers { $path }",
+                    path = q.root.as_path(),
+                    note = "A search by meaning (about:) in a folder no index of what files are about covers. path: the folder searched."
+                ))));
+        }
     }
 
     /// Check again, as the walk would, the files `changes` touched under
@@ -3044,14 +3178,7 @@ impl Shared {
         arrivals.sort();
         arrivals.dedup();
         // What it finds one read, begun now: after what the recheck learned.
-        let batcher = Batcher {
-            shared: self,
-            cancel,
-            pending: Mutex::new((Vec::new(), Instant::now())),
-            batch_size: self.ctx.batch_size.max(1),
-            ticket: self.tickets.take(),
-            unread: lang::Unread::default(),
-        };
+        let batcher = Batcher::new(self, cancel, self.tickets.take());
         let deferred = Deferred::new(self, q, &batcher);
         let mut statter = Statter::default();
         let mut previous: Option<PathBuf> = None;
@@ -4876,10 +5003,38 @@ mod tests {
         assert_eq!(found.len(), 4, "{found:?}");
     }
 
+    /// `ranked` (each path with its score), ranked in that order from
+    /// `first` on.
+    fn ranks(ranked: &[(PathBuf, f64)], first: usize) -> Vec<(PathBuf, Ranked)> {
+        ranked
+            .iter()
+            .enumerate()
+            .map(|(i, (path, score))| {
+                let ranked = Ranked {
+                    score: *score,
+                    rank: first + i,
+                };
+                (path.clone(), ranked)
+            })
+            .collect()
+    }
+
+    /// What a ranking holds: each path with its score.
+    fn held_scores(results: &Results) -> BTreeMap<PathBuf, f64> {
+        results
+            .ranking
+            .iter()
+            .map(|(path, ranked)| (path.clone(), ranked.score))
+            .collect()
+    }
+
     /// A ranking held follows what plans do: kept for it while the index
     /// is asked, then each ranked path followed where a plan put it, read
     /// again where moved, changed or another file put at it; a file made
-    /// at a name it does not rank is never read.
+    /// at a name it does not rank is never read. Asked for more, what it
+    /// held is followed still, what the index gives then is followed
+    /// through what plans did meanwhile, and none held is held twice; what
+    /// it ranks past the last file kept is let go of.
     #[test]
     fn a_ranking_follows_plans_and_reads_again_only_what_it_ranks() {
         let root = Path::new("/r/it's \"é\"");
@@ -4893,14 +5048,21 @@ mod tests {
         }];
         let again = results.rerank(&asked, &skwir_core::op::Follow::new(&asked));
         assert!(again.is_empty(), "kept for the ranking: {again:?}");
-        let paths = results.hold_ranking(vec![
-            (root.join("a ü"), 0.9),
-            (root.join("c'est"), 0.5),
-            (root.join("d é"), 0.4),
-        ]);
+        let paths = results.hold_ranking(ranks(
+            &[
+                (root.join("a ü"), 0.9),
+                (root.join("c'est"), 0.5),
+                (root.join("d é"), 0.4),
+            ],
+            0,
+        ));
         assert_eq!(
             paths,
-            [root.join("b ü"), root.join("c'est"), root.join("d é")]
+            [
+                (root.join("b ü"), 0),
+                (root.join("c'est"), 1),
+                (root.join("d é"), 2)
+            ]
         );
         assert_eq!(results.asking, None);
 
@@ -4936,15 +5098,60 @@ mod tests {
                 (root.join("sub/b ü"), false),
             ])
         );
-        let ranking: BTreeMap<PathBuf, f64> = results.ranking.clone().into_iter().collect();
         assert_eq!(
-            ranking,
+            held_scores(&results),
             BTreeMap::from([
                 (root.join("sub/b ü"), 0.9),
                 (root.join("c'est"), 0.5),
                 (root.join("d é"), 0.4),
             ])
         );
+
+        // Asked for more: a plan meanwhile moves what is held at once, and
+        // is kept for what the index gives.
+        results.asking = Some(Vec::new());
+        let meanwhile = [
+            Change::Rename {
+                from: root.join("c'est"),
+                to: root.join("c'était"),
+            },
+            Change::Rename {
+                from: root.join("e ü"),
+                to: root.join("f ü"),
+            },
+        ];
+        let again: std::collections::BTreeSet<(PathBuf, bool)> = results
+            .rerank(&meanwhile, &skwir_core::op::Follow::new(&meanwhile))
+            .into_iter()
+            .collect();
+        assert_eq!(
+            again,
+            std::collections::BTreeSet::from([(root.join("c'était"), false)])
+        );
+        let paths = results.hold_ranking(ranks(
+            &[
+                // Held already where the plan put it: not again.
+                (root.join("c'était"), 0.3),
+                (root.join("e ü"), 0.2),
+                (root.join("g é"), 0.1),
+            ],
+            3,
+        ));
+        assert_eq!(paths, [(root.join("f ü"), 4), (root.join("g é"), 5)]);
+        assert_eq!(results.asking, None);
+        assert_eq!(
+            held_scores(&results),
+            BTreeMap::from([
+                (root.join("sub/b ü"), 0.9),
+                (root.join("c'était"), 0.5),
+                (root.join("d é"), 0.4),
+                (root.join("f ü"), 0.2),
+                (root.join("g é"), 0.1),
+            ])
+        );
+        results.rank_up_to(4);
+        assert!(!results.ranking.contains_key(&root.join("g é")));
+        assert_eq!(results.ranking.len(), 4);
     }
 
     /// A search by meaning's result another file was put at (a copy onto
@@ -5181,12 +5388,218 @@ mod tests {
             .lock()
             .ranking
             .iter()
-            .filter_map(|(path, score)| {
+            .filter_map(|(path, ranked)| {
                 let name = path.strip_prefix(&root).ok()?.to_string_lossy();
-                Some((name.into_owned(), *score))
+                Some((name.into_owned(), ranked.score))
             })
             .filter(|(name, _)| found.contains_key(name))
             .collect();
         assert_eq!(ranking, found, "the second run's ranking kept");
+    }
+
+    /// A stand-in index of meaning ranking `ranked` (real paths) for any
+    /// words, as of a time, noting each limit it is asked for; held as it
+    /// ranks for more than `gate`'s first until the test lets it go.
+    struct Deep {
+        ranked: Vec<(PathBuf, f32)>,
+        limits: Arc<Mutex<Vec<usize>>>,
+        gate: Option<(
+            usize,
+            crossbeam_channel::Sender<()>,
+            crossbeam_channel::Receiver<()>,
+        )>,
+    }
+
+    impl skwir_core::hints::HintProvider for Deep {
+        fn id(&self) -> &'static str {
+            "deep"
+        }
+        fn candidates(&self, _: &str, _: &str, _: &Path, _: &CancelToken) -> Option<Vec<PathBuf>> {
+            None
+        }
+        fn coverage(&self, key: &str, _: &Path) -> Option<Coverage> {
+            (key == skwir_core::hints::MEANING).then(|| Coverage::as_of(Some(meaning_as_of())))
+        }
+        fn scored(
+            &self,
+            key: &str,
+            _: &str,
+            _: &Path,
+            limit: usize,
+            _: &CancelToken,
+        ) -> Option<Vec<(PathBuf, f32)>> {
+            if key != skwir_core::hints::MEANING {
+                return None;
+            }
+            self.limits.lock().push(limit);
+            if let Some((above, asked, release)) = &self.gate
+                && limit > *above
+            {
+                asked.send(()).unwrap();
+                release.recv().unwrap();
+            }
+            Some(self.ranked.iter().take(limit).cloned().collect())
+        }
+    }
+
+    /// The score the stand-in gives the file at `rank`: each lower than
+    /// the one before.
+    fn deep_score(rank: usize) -> f32 {
+        1.0 - rank as f32 / 10_000.0
+    }
+
+    /// `notes` text files ranked first, then `bills` PDFs, below a root
+    /// whose name holds quotes and accents, as do theirs: the folder, the
+    /// root, and what the stand-in ranks.
+    fn deep_tree(notes: usize, bills: usize) -> (tempfile::TempDir, PathBuf, Vec<(PathBuf, f32)>) {
+        let tmp = home_tempdir();
+        let root = tmp.path().join("it's \"bills\" é");
+        std::fs::create_dir_all(&root).unwrap();
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        let names = (0..notes)
+            .map(|i| format!("note {i} l'été.txt"))
+            .chain((0..bills).map(|i| format!("bill {i} \"ü\".pdf")));
+        let ranked = names
+            .enumerate()
+            .map(|(rank, name)| {
+                std::fs::write(root.join(&name), "x").unwrap();
+                (real.join(name), deep_score(rank))
+            })
+            .collect();
+        (tmp, root, ranked)
+    }
+
+    /// Open `expr` below `root` on the stand-in ranking `ranked`: the
+    /// search and the limits its index is asked for.
+    fn open_deep(
+        root: &Path,
+        expr: &str,
+        ranked: Vec<(PathBuf, f32)>,
+    ) -> (Arc<QueryLocation>, Arc<Mutex<Vec<usize>>>) {
+        let limits = Arc::default();
+        let deep = Deep {
+            ranked,
+            limits: Arc::clone(&limits),
+            gate: None,
+        };
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register("test", Arc::new(deep));
+        (open_hinted(root, expr, Arc::default(), hints).0, limits)
+    }
+
+    /// The `n` best PDFs of [`deep_tree`] below `notes` text files, with
+    /// their scores.
+    fn best_bills(notes: usize, n: usize) -> BTreeMap<String, f64> {
+        (0..n)
+            .map(|i| {
+                let score = f64::from(deep_score(notes + i));
+                (format!("bill {i} \"ü\".pdf"), score)
+            })
+            .collect()
+    }
+
+    /// A search by meaning shows the best files that pass its other terms,
+    /// however many nearer ones do not: its index asked again for four
+    /// times as many while too few passed, each file read once, the
+    /// ranking let go of past the last file kept. Where enough pass at
+    /// once, it is asked once.
+    #[test]
+    fn a_search_by_meaning_shows_the_best_that_pass_however_deep() {
+        let (_tmp, root, ranked) = deep_tree(300, 250);
+        let (open, limits) = open_deep(&root, "about:bills ext:pdf", ranked.clone());
+        let (found, rests_on) = scored(&open, &root);
+        assert_eq!(found, best_bills(300, MEANING_LIMIT), "the 200 best PDFs");
+        assert_eq!(*limits.lock(), [MEANING_LIMIT, 4 * MEANING_LIMIT]);
+        assert_eq!(
+            count(&open.shared.counted.read_by_meaning),
+            550,
+            "each once"
+        );
+        assert_eq!(
+            rests_on.expect("said").proof,
+            Proof::AsOf {
+                at: Some(meaning_as_of())
+            }
+        );
+        let results = open.shared.results.lock();
+        assert_eq!(
+            results.ranking.len(),
+            300 + MEANING_LIMIT,
+            "up to the last kept"
+        );
+        assert!(
+            !results
+                .ranking
+                .contains_key(&root.join(format!("bill {MEANING_LIMIT} \"ü\".pdf")))
+        );
+        drop(results);
+
+        let (open, limits) = open_deep(&root, "about:bills", ranked);
+        let (found, _) = scored(&open, &root);
+        assert_eq!(found.len(), MEANING_LIMIT);
+        assert!(
+            found.keys().all(|name| name.starts_with("note ")),
+            "{found:?}"
+        );
+        assert_eq!(*limits.lock(), [MEANING_LIMIT], "enough at once");
+        assert_eq!(count(&open.shared.counted.read_by_meaning), MEANING_LIMIT);
+    }
+
+    /// A search by meaning stops asking once its index gives fewer files
+    /// than asked: it ranks no more. What passed is shown, or nothing, and
+    /// the search completes, saying what it rests on.
+    #[test]
+    fn a_search_by_meaning_asks_no_more_once_its_index_ranks_no_more() {
+        let (_tmp, root, ranked) = deep_tree(245, 5);
+        let (open, limits) = open_deep(&root, "about:bills ext:pdf", ranked.clone());
+        let (found, rests_on) = scored(&open, &root);
+        assert_eq!(found, best_bills(245, 5), "every PDF it ranks");
+        assert_eq!(*limits.lock(), [MEANING_LIMIT, 4 * MEANING_LIMIT]);
+        assert!(rests_on.is_some());
+
+        let (open, limits) = open_deep(&root, "about:bills ext:odt", ranked);
+        let (found, rests_on) = scored(&open, &root);
+        assert!(found.is_empty(), "{found:?}");
+        assert_eq!(*limits.lock(), [MEANING_LIMIT, 4 * MEANING_LIMIT]);
+        assert!(rests_on.is_some());
+    }
+
+    /// A search by meaning ended while its index is asked for more asks
+    /// no more, and sends nothing after: no rows, no proof, no end.
+    #[test]
+    fn a_search_by_meaning_ended_between_rounds_asks_no_more() {
+        let tmp = home_tempdir();
+        let root = tmp.path().join("l'été \"é\"");
+        std::fs::create_dir_all(&root).unwrap();
+        let real = skwir_core::os_path::canonical(&root).unwrap();
+        // Gone since the index saw them: none passes, every round asks
+        // for more.
+        let ranked = (0..2000)
+            .map(|rank| (real.join(format!("gone {rank} ü.pdf")), deep_score(rank)))
+            .collect();
+        let limits = Arc::default();
+        let (asked, asked_rx) = crossbeam_channel::bounded(1);
+        let (release, release_rx) = crossbeam_channel::bounded(1);
+        let deep = Deep {
+            ranked,
+            limits: Arc::clone(&limits),
+            gate: Some((MEANING_LIMIT, asked, release_rx)),
+        };
+        let hints = Arc::new(skwir_core::hints::Hints::default());
+        hints.register("test", Arc::new(deep));
+        let (open, _) = open_hinted(&root, "about:bills", Arc::default(), hints);
+        asked_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        open.close();
+        release.send(()).unwrap();
+        assert!(open.shared.ctx.scheduler.wait_idle(Duration::from_secs(10)));
+        assert_eq!(*limits.lock(), [MEANING_LIMIT, 4 * MEANING_LIMIT]);
+        let sent: Vec<ListingEvent> = open.rx.try_iter().collect();
+        assert!(
+            !sent.iter().any(|event| matches!(
+                event,
+                ListingEvent::Added(_) | ListingEvent::Complete | ListingEvent::RestsOn(_)
+            )),
+            "{sent:?}"
+        );
     }
 }
