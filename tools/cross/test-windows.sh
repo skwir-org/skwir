@@ -40,7 +40,9 @@ for font in "$wine_fonts"/*.ttf; do
     fi
 done
 unset DISPLAY WAYLAND_DISPLAY
-export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine
+# Each test program run by Wine, and ended once it said its result if it
+# does not end then: Wine at times hangs ending one (wine-test-runner).
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER="$(pwd)/tools/cross/wine-test-runner"
 # Tests that need what Wine lacks (its shell does not trash) skip, saying so.
 export SKWIR_TEST_UNDER_WINE=1
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target/cross}"
@@ -69,11 +71,14 @@ REAL_CARGO="$(command -v cargo)"
 export REAL_CARGO
 # What test-windows-each.sh asks to know it runs here.
 export SKWIR_WINE_HARNESS=1
-# A test program that ends while a program it started still runs leaves
-# that program, and with it the prefix's wineserver and services, running
-# for good: Windows ends what Skwir starts with Skwir (a job,
-# `KILL_ON_JOB_CLOSE`), Wine does not, and under Wine `schtasks /Query`
-# never returns (found 2026-11-26: six runs' leftovers, one two days old).
+# A test program that ends while one of its threads starts a program
+# leaves that program, and with it the prefix's wineserver and services,
+# running for good: Wine starts a program's first thread suspended and
+# lets it go once the start is told back, which a thread killed meanwhile
+# never does, and the program, never run, is in no job of Skwir's yet
+# (`KILL_ON_JOB_CLOSE`, which holds a program once started). Found
+# 2026-11-26 (six runs' leftovers, `schtasks /Query`, one two days old);
+# read 2026-12-08: such a leftover never ran (kernel32 is not loaded).
 # Each run holds the prefix shared while it tests, its programs not
 # holding it (`-o`); the run that ends with no other holding it takes it
 # alone and ends what is left there, while a run starting waits. So every

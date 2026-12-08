@@ -18,7 +18,9 @@
 # programs unlisted.
 #
 # Fails if any crate's tests fail, naming each; names, in its last lines,
-# the tests that passed only when run again (FLAKY), which fail nothing.
+# the tests that passed only when run again (FLAKY), which fail nothing,
+# and the test programs Wine did not end once they had said their result,
+# ended by the runner (wine-test-runner), their result the one they said.
 #
 # SKWIR_WINE_CRATES, a list of default members, runs those alone from the
 # same build: one crate under Wine without `-p`'s build of its own. A run
@@ -58,6 +60,7 @@ cargo metadata --format-version 1 --all-features --no-deps >"$work/metadata.json
 # tests passed, and its change notices come late when many tests share
 # it. One that fails twice fails the run.
 export NEXTEST_RETRIES="${NEXTEST_RETRIES:-1}"
+export SKWIR_WINE_ENDED="$work/ended"
 if [ -t 1 ]; then color=always; else color=never; fi
 failed=""
 for crate in $crates; do
@@ -80,6 +83,10 @@ done
 if [ -s "$work/flaky" ]; then
     echo "Passed under Wine only when run again (FLAKY):"
     sed 's/^/  /' "$work/flaky"
+fi
+if [ -s "$work/ended" ]; then
+    echo "Ended once they had said their result, Wine not ending them:"
+    sed 's/^/  /' "$work/ended"
 fi
 if [ -n "$failed" ]; then
     echo "Failed under Wine:$failed" >&2
