@@ -132,7 +132,14 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   (`Plan::keeping`): the plan proposed, its id, one undo entry. A step
   left out so is no failure: it is not applied, and not in the undo. A
   wrapper forwards what another holds (`seen`, `mark`), so a step may be
-  both.
+  both. As data a mark goes with its step (`OpData::mark`; one on several
+  as one is each one's), and the plan says its threshold and whether its
+  review starts the unsure left out (`PlanData::threshold`,
+  `unsure_left_out`); its dry run says each line's mark beside it
+  (`PlanDiff::marks`, by the step of the plan the line comes from, as
+  `Reviewed::origins` does). A plan built back from data is marked as
+  its data says, a confidence kept within 0 and 1: what an agent or a
+  script is shown of a plan, and gives back, is what its review shows.
 - **A step is data.** One that reaches the app beyond what its data says
   (the previews a PDF is made with, the readers a copy is checked with)
   holds its plugin's `plugin::AppRef`, a field no part of its data

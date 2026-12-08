@@ -94,17 +94,11 @@ fn trashed(plan: &Plan) -> Vec<std::path::PathBuf> {
     paths
 }
 
-/// A picture resized and saved again as a coarse JPEG, one slightly
-/// cropped and a hard link to the copy are found alike to the original,
-/// which is kept (the most pixels), each starting left out in the review;
-/// another scene, a picture of one color and a text file are not, and
-/// the note says the one of one color was left out.
-#[cfg(unix)]
-#[test]
-fn copies_of_a_picture_are_found_through_their_thumbnails() {
-    let tmp = common::home_tempdir();
-    let root = tmp.path().join("pictures ‘alike’ café");
-    std::fs::create_dir_all(&root).unwrap();
+/// Below `root`: a picture, a copy of it resized and saved again as a
+/// coarse JPEG with a hard link to it, a copy slightly cropped, another
+/// scene, a picture of one color and a text file.
+fn pictures(root: &std::path::Path) {
+    std::fs::create_dir_all(root).unwrap();
     let original = scene(7, 960, 720);
     original.save(root.join("it's the original.png")).unwrap();
     let half = imageops::resize(&original, 480, 360, imageops::FilterType::Triangle);
@@ -123,8 +117,12 @@ fn copies_of_a_picture_are_found_through_their_thumbnails() {
         .save(root.join("plain.png"))
         .unwrap();
     std::fs::write(root.join("notes.txt"), b"no picture").unwrap();
+}
 
-    let app = App::new(AppConfig::ephemeral(tmp.path().join("state"))).unwrap();
+/// An app of its own below `dir`, its state there, with the plugins that
+/// make thumbnails, read looks from them and find what is alike.
+fn app_in(dir: &std::path::Path) -> Arc<App> {
+    let app = App::new(AppConfig::ephemeral(dir.join("state"))).unwrap();
     for plugin in [
         Arc::new(skwir_plugin_thumbnails::ThumbnailsPlugin::default())
             as Arc<dyn skwir_core::plugin::Plugin>,
@@ -133,6 +131,21 @@ fn copies_of_a_picture_are_found_through_their_thumbnails() {
     ] {
         app.plugins.add(plugin, &app);
     }
+    app
+}
+
+/// A picture resized and saved again as a coarse JPEG, one slightly
+/// cropped and a hard link to the copy are found alike to the original,
+/// which is kept (the most pixels), each starting left out in the review;
+/// another scene, a picture of one color and a text file are not, and
+/// the note says the one of one color was left out.
+#[cfg(unix)]
+#[test]
+fn copies_of_a_picture_are_found_through_their_thumbnails() {
+    let tmp = common::home_tempdir();
+    let root = tmp.path().join("pictures ‘alike’ café");
+    pictures(&root);
+    let app = app_in(tmp.path());
     let args = serde_json::json!({ "root": PathArg::from(root.as_path()) });
     let plan = match app.dispatch(&Invocation::with_args("cleaners.similar_pictures", &args)) {
         Ok(Outcome::Plan(plan)) => plan,
@@ -161,4 +174,132 @@ fn copies_of_a_picture_are_found_through_their_thumbnails() {
         note.contains("1 picture of one color is left out"),
         "{note}"
     );
+}
+
+/// Whether a schema, anywhere in it, declares a property `name`.
+fn declares(schema: &serde_json::Value, name: &str) -> bool {
+    match schema {
+        serde_json::Value::Object(object) => {
+            object
+                .get("properties")
+                .and_then(serde_json::Value::as_object)
+                .is_some_and(|properties| properties.contains_key(name))
+                || object.values().any(|value| declares(value, name))
+        }
+        serde_json::Value::Array(values) => values.iter().any(|value| declares(value, name)),
+        _ => false,
+    }
+}
+
+/// What a script or an agent is shown of the plan (`skwir cmd` prints it,
+/// an agent's MCP call can ask it printed): each step's mark beside its
+/// line, how sure and why, the threshold under which a step is unsure,
+/// and that its review starts the unsure left out. The plan as data says
+/// them too, and given back (`apply_plan`, `plan_diff`) keeps them; the
+/// schema agents read declares them. `--apply` still waits for the
+/// review, which no window here can show: nothing is applied.
+#[cfg(unix)]
+#[test]
+fn a_script_is_shown_how_sure_each_step_of_similar_pictures_is() {
+    use serde_json::{Value, json};
+    use skwir_plugin_control::PlanMode;
+
+    let tmp = common::home_tempdir();
+    let root = tmp.path().join("pictures ‘alike’ café");
+    pictures(&root);
+    let app = app_in(tmp.path());
+    let run = |name: &str, args: Value, mode: PlanMode| {
+        let answer =
+            skwir_plugin_control::run(&app, &Invocation::with_args(name, &args), mode, &|| false)
+                .unwrap_or_else(|error| panic!("{name}: {error:#}"));
+        (answer.value, answer.failed)
+    };
+    let args = json!({ "root": PathArg::from(root.as_path()) });
+
+    // Printed, as `skwir cmd cleaners.similar_pictures` prints it.
+    let (shown, failed) = run("cleaners.similar_pictures", args.clone(), PlanMode::Print);
+    assert!(!failed, "{shown:#}");
+    let lines = shown["steps"].as_array().expect("its lines");
+    let marks = shown["marks"].as_array().expect("a mark for each line");
+    assert_eq!(lines.len(), 3, "{shown:#}");
+    assert_eq!(marks.len(), 3, "{shown:#}");
+    assert_eq!(shown["threshold"], json!(1.0));
+    assert_eq!(shown["unsure_left_out"], json!(true));
+    let mut said: Vec<(String, String)> = lines
+        .iter()
+        .zip(marks)
+        .map(|(line, mark)| {
+            assert_eq!(line[0]["change"], "trash", "{line}");
+            let confidence = mark["confidence"].as_f64().expect("how sure");
+            assert!(confidence > 0.0 && confidence < 1.0, "unsure: {mark}");
+            let path = line[0]["path"].as_str().expect("its path").to_owned();
+            let reason = mark["reason"].as_str().expect("why").to_owned();
+            (path, reason)
+        })
+        .collect();
+    said.sort();
+    let at = |name: &str| root.join(name).to_string_lossy().into_owned();
+    let because = "Looks like it's the original.png, which is kept: it has more pixels";
+    assert_eq!(
+        said,
+        [
+            (at("copy “small”.jpg"), because.to_owned()),
+            (at("cropped.png"), because.to_owned()),
+            (at("same copy.jpg"), because.to_owned()),
+        ]
+    );
+
+    // As data: each step marked, the threshold and the flag said; given
+    // back, the plan printed is the same.
+    let plan = match app.dispatch(&Invocation::with_args("cleaners.similar_pictures", &args)) {
+        Ok(Outcome::Plan(plan)) => plan,
+        other => panic!("no plan: {other:?}"),
+    };
+    let data = serde_json::to_value(plan.to_data()).unwrap();
+    assert_eq!(data["threshold"], json!(1.0));
+    assert_eq!(data["unsure_left_out"], json!(true));
+    let steps = data["steps"].as_array().expect("its steps");
+    assert_eq!(steps.len(), 3);
+    assert!(
+        steps.iter().all(
+            |step| step["mark"]["confidence"].as_f64().is_some_and(|c| c < 1.0)
+                && step["mark"]["reason"]
+                    .as_str()
+                    .is_some_and(|r| r.starts_with("Looks like "))
+        ),
+        "{data:#}"
+    );
+    for command in ["apply_plan", "plan_diff"] {
+        let (again, failed) = run(command, json!({ "plan": data }), PlanMode::Print);
+        assert!(!failed, "{again:#}");
+        assert_eq!(again["marks"], shown["marks"], "{command}");
+        assert_eq!(again["threshold"], json!(1.0), "{command}");
+        assert_eq!(again["unsure_left_out"], json!(true), "{command}");
+    }
+    let schema = app
+        .commands
+        .get("apply_plan")
+        .expect("apply_plan")
+        .args_schema
+        .get()
+        .as_value()
+        .clone();
+    for name in [
+        "mark",
+        "confidence",
+        "reason",
+        "threshold",
+        "unsure_left_out",
+    ] {
+        assert!(declares(&schema, name), "{name}: {schema:#}");
+    }
+
+    // `--apply` proposes it for review and waits, as before: with no
+    // window to show it, it is refused and nothing goes.
+    let (verdict, failed) = run("cleaners.similar_pictures", args, PlanMode::Apply);
+    assert!(failed, "{verdict:#}");
+    assert_eq!(verdict["verdict"], "unanswered", "{verdict:#}");
+    for name in ["copy “small”.jpg", "cropped.png", "same copy.jpg"] {
+        assert!(root.join(name).exists(), "{name} kept");
+    }
 }

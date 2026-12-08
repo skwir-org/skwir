@@ -1220,6 +1220,12 @@ impl<T: Kind> Operation for T {
 pub struct OpData {
     pub kind: String,
     pub args: serde_json::Value,
+    /// How sure its maker is of it, and why (ADR-095, 3): its review shows
+    /// it beside the step, with a checkbox, and "Leave out the unsure"
+    /// unchecks it under the plan's threshold (`PlanData::threshold`).
+    /// None for a step its maker did not mark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<StepMark>,
 }
 
 type OpDeserializer =
@@ -1260,10 +1266,11 @@ impl OpRegistry {
         self.kinds.write().retain(|_, (o, _)| &**o != owner);
     }
 
-    /// The step `data` says. Never several as one ([`Steps`]): a plan
-    /// lists each step it takes, which its review shows and its run
-    /// foresees and journals one by one (`Plan::to_data` writes a
-    /// [`Steps`] so).
+    /// The step `data` says, marked where it says how sure its maker was
+    /// (a confidence kept within 0 and 1). Never several as one
+    /// ([`Steps`]): a plan lists each step it takes, which its review shows
+    /// and its run foresees and journals one by one (`Plan::to_data`
+    /// writes a [`Steps`] so).
     pub fn build(&self, data: &OpData) -> anyhow::Result<Box<dyn Operation>> {
         anyhow::ensure!(
             data.kind != steps::KIND,
@@ -1285,7 +1292,14 @@ impl OpRegistry {
                 note = "Why a plan given as data is refused: no step of that kind is known (its plugin is off, or it is misspelt). kind: the identifier given."
             ))
         })?;
-        d(data.args.clone())
+        let step = d(data.args.clone())?;
+        Ok(match &data.mark {
+            Some(mark) => Box::new(Marked::boxed(
+                step,
+                StepMark::new(mark.confidence, mark.reason.clone()),
+            )),
+            None => step,
+        })
     }
 }
 
@@ -1571,6 +1585,17 @@ pub struct PlanData {
     /// when applied in the window when omitted, else nothing applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_conflict: Option<clash::Policy>,
+    /// The confidence under which a marked step is unsure (its `mark`'s
+    /// below it), what "Leave out the unsure" unchecks in its review: 0.5
+    /// when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<f32>,
+    /// Whether its review starts with its unsure steps left out, for the
+    /// user to check those to keep: where a guess is never knowing
+    /// (pictures that look alike). Only its review reads it: a plan
+    /// applied without one applies every step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure_left_out: bool,
 }
 
 /// What a review shows of a plan ([`Plan::reviewed`]).
@@ -1587,13 +1612,28 @@ pub struct Reviewed {
     pub origins: Vec<usize>,
 }
 
-/// The dry-run view of a plan: what each step will do and whether it can.
+/// The dry-run view of a plan: what each step will do and whether it can,
+/// and, where its maker marked its steps (ADR-095, 3), how sure it was of
+/// each.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PlanDiff {
     pub title: Words,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<Words>,
     pub steps: Vec<(Change, StepStatus)>,
+    /// For each of `steps`, in their order, the mark of the step of the
+    /// plan it comes from (a step unfolded is several lines, each with its
+    /// mark), or none; empty where no step is marked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<Option<StepMark>>,
+    /// The confidence under which a marked step is unsure, what "Leave out
+    /// the unsure" unchecks in its review: given where a step is marked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<f32>,
+    /// Whether its review starts with its unsure steps left out, for the
+    /// user to check those to keep (`Plan::unsure_left_out`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure_left_out: bool,
 }
 
 impl Plan {
@@ -1777,22 +1817,55 @@ impl Plan {
     /// taken settled as it says (ADR-054); saying nothing, those are its
     /// conflicts.
     pub fn diff(&self, companions: &Arc<crate::companions::Companions>) -> PlanDiff {
-        let steps = self.unfolded(companions);
-        let settled = self.on_conflict.map(|policy| {
-            clash::settle(
-                &steps,
-                &clash::Answer::all(policy),
-                &StepContext::detached().with_companions(Arc::clone(companions)),
-            )
-        });
+        let ctx = || StepContext::detached().with_companions(Arc::clone(companions));
+        let (steps, starts) = match unfold(&self.steps, &ctx()) {
+            Some((unfolded, starts)) => (std::borrow::Cow::Owned(unfolded), Some(starts)),
+            None => (std::borrow::Cow::Borrowed(&self.steps[..]), None),
+        };
+        let settled = self
+            .on_conflict
+            .map(|policy| clash::settle(&steps, &clash::Answer::all(policy), &ctx()));
+        let lines: Vec<(Change, StepStatus)> = dry_run(
+            settled.as_ref().map_or(&steps, |settled| &settled.steps),
+            companions,
+        )
+        .collect();
+        // Each line's step of the plan, where one is marked: the one its
+        // unfolded step comes from, the last to begin at or before it.
+        let origin = |line: usize| {
+            let at = settled
+                .as_ref()
+                .map_or(line, |settled| settled.origins[line]);
+            starts
+                .as_ref()
+                .map_or(at, |starts| starts.partition_point(|&s| s <= at) - 1)
+        };
+        let origins: Vec<usize> = if self.is_marked() {
+            (0..lines.len()).map(origin).collect()
+        } else {
+            Vec::new()
+        };
+        self.diff_of(lines, &origins)
+    }
+
+    /// The dry-run view of `lines`, each from the step of this plan
+    /// `origins` says: with the marks of those steps, where one is marked.
+    fn diff_of(&self, lines: Vec<(Change, StepStatus)>, origins: &[usize]) -> PlanDiff {
+        let marked = self.is_marked();
         PlanDiff {
             title: self.title.clone(),
             note: self.note.clone(),
-            steps: dry_run(
-                settled.as_ref().map_or(&steps, |settled| &settled.steps),
-                companions,
-            )
-            .collect(),
+            marks: if marked {
+                origins
+                    .iter()
+                    .map(|&i| self.steps.get(i).and_then(|step| step.mark()).cloned())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            steps: lines,
+            threshold: marked.then(|| self.unsure_below()),
+            unsure_left_out: self.unsure_left_out,
         }
     }
 
@@ -1927,11 +2000,7 @@ impl Plan {
             left_out(&mut lines, &mut origins, after);
         }
         Reviewed {
-            diff: PlanDiff {
-                title: self.title.clone(),
-                note: self.note.clone(),
-                steps: lines,
-            },
+            diff: self.diff_of(lines, &origins),
             asked,
             origins,
         }
@@ -1944,23 +2013,28 @@ impl Plan {
     }
 
     /// The plan as data, each step it takes listed on its own: several as
-    /// one ([`Steps`]) as each of them, which `from_data` builds back.
+    /// one ([`Steps`]) as each of them, which `from_data` builds back. Each
+    /// says its mark (one on several as one is each one's), and the plan
+    /// its threshold and whether its review starts the unsure left out.
     pub fn to_data(&self) -> PlanData {
-        let mut each = Vec::with_capacity(self.steps.len());
+        let mut data = Vec::with_capacity(self.steps.len());
+        let mut each = Vec::new();
         for step in &self.steps {
             steps::each_ref(step.as_ref(), &mut each);
+            let mark = step.mark();
+            data.extend(each.drain(..).map(|s| OpData {
+                kind: s.kind().into(),
+                args: s.args(),
+                mark: s.mark().or(mark).cloned(),
+            }));
         }
         PlanData {
             title: self.title.clone(),
             note: self.note.clone(),
             on_conflict: self.on_conflict,
-            steps: each
-                .into_iter()
-                .map(|s| OpData {
-                    kind: s.kind().into(),
-                    args: s.args(),
-                })
-                .collect(),
+            steps: data,
+            threshold: self.threshold,
+            unsure_left_out: self.unsure_left_out,
         }
     }
 
@@ -1973,6 +2047,8 @@ impl Plan {
         let mut plan = Plan::with_steps(data.title.clone(), steps);
         plan.note.clone_from(&data.note);
         plan.on_conflict = data.on_conflict;
+        plan.threshold = data.threshold;
+        plan.unsure_left_out = data.unsure_left_out;
         Ok(plan)
     }
 }

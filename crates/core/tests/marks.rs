@@ -129,3 +129,94 @@ fn the_steps_kept_apply_as_one_plan_with_one_undo() {
             .is_none_or(|r| r.applied == 0)
     );
 }
+
+/// A plan as data says each step's mark, its threshold and whether its
+/// review starts the unsure left out, and is built back so, a confidence
+/// given out of bounds kept within them; its dry run says each line's
+/// mark, as its review does. A plan without marks says none of it: its
+/// data and its dry run are as they were.
+#[test]
+fn a_plan_as_data_keeps_its_marks() {
+    let tmp = home_tempdir();
+    let app = app(&tmp.path().join("app"));
+    let dir = tmp.path().join("marked ‘as data’");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths: Vec<PathBuf> = ["it's sure.txt", "unsure café.txt"]
+        .iter()
+        .map(|name| dir.join(name))
+        .collect();
+    for path in &paths {
+        std::fs::write(path, b"x").unwrap();
+    }
+    let plan = marked_renames(&paths, &[0.9, 0.25]).leaving_unsure_out();
+
+    let data = serde_json::to_value(plan.to_data()).unwrap();
+    assert_eq!(data["threshold"], serde_json::json!(0.6_f32));
+    assert_eq!(data["unsure_left_out"], true);
+    assert_eq!(
+        data["steps"][0]["mark"]["confidence"],
+        serde_json::json!(0.9_f32)
+    );
+    assert_eq!(
+        data["steps"][1]["mark"]["reason"],
+        "like the files beside “unsure café.txt”"
+    );
+
+    // Given back, out of bounds: kept within them.
+    let mut given = data.clone();
+    given["steps"][0]["mark"]["confidence"] = serde_json::json!(1.7);
+    let given: skwir_core::op::PlanData = serde_json::from_value(given).unwrap();
+    let back = Plan::from_data(&given, &app.ops).unwrap();
+    let marks: Vec<Option<f32>> = back
+        .steps
+        .iter()
+        .map(|step| step.mark().map(|mark| mark.confidence))
+        .collect();
+    assert_eq!(marks, [Some(1.0), Some(0.25)]);
+    assert!((back.unsure_below() - 0.6).abs() < f32::EPSILON);
+    assert!(back.unsure_left_out);
+    assert_eq!(
+        back.steps[1].mark().unwrap().reason.english(),
+        "like the files beside “unsure café.txt”"
+    );
+
+    // Its dry run, and its review's, mark each line.
+    let diff = plan.diff(&app.companions);
+    let sure: Vec<Option<f32>> = diff
+        .marks
+        .iter()
+        .map(|mark| mark.as_ref().map(|mark| mark.confidence))
+        .collect();
+    assert_eq!(sure, [Some(0.9), Some(0.25)]);
+    assert_eq!(diff.threshold, Some(0.6));
+    assert!(diff.unsure_left_out);
+    assert_eq!(plan.reviewed(&app.companions).diff.marks, diff.marks);
+
+    // Without marks, as before.
+    let unmarked = Plan::from_data(
+        &skwir_core::op::PlanData {
+            steps: given
+                .steps
+                .iter()
+                .map(|step| skwir_core::op::OpData {
+                    mark: None,
+                    ..step.clone()
+                })
+                .collect(),
+            threshold: None,
+            unsure_left_out: false,
+            ..given
+        },
+        &app.ops,
+    )
+    .unwrap();
+    assert!(!unmarked.is_marked());
+    let shown = serde_json::to_value(unmarked.diff(&app.companions)).unwrap();
+    let data = serde_json::to_value(unmarked.to_data()).unwrap();
+    for said in [&shown, &data] {
+        for key in ["marks", "threshold", "unsure_left_out"] {
+            assert!(said.get(key).is_none(), "{key}: {said:#}");
+        }
+    }
+    assert!(data["steps"][0].get("mark").is_none(), "{data:#}");
+}

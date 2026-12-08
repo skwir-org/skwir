@@ -1525,6 +1525,9 @@ mod tests {
                 title: Words::as_written("t"),
                 note: None,
                 steps,
+                marks: Vec::new(),
+                threshold: None,
+                unsure_left_out: false,
             },
             asked: 0,
         }
@@ -1836,6 +1839,9 @@ mod tests {
                     },
                 ),
             ],
+            marks: Vec::new(),
+            threshold: None,
+            unsure_left_out: false,
         };
         let l: Vec<_> = diff
             .steps

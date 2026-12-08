@@ -14,8 +14,12 @@ use crate::words::Words;
 
 use super::{Change, Made, MadeTree, Operation, Placing, Seen, StepContext, StepStatus, footprint};
 
-/// How sure the maker of a step is of it, and why.
-#[derive(Clone, Debug, PartialEq)]
+/// How sure the maker of a step is of it, and why. As data (a plan given
+/// or shown to an agent or a script, `OpData::mark`, `PlanDiff::marks`):
+/// its reason in English where it leaves the process, as written where it
+/// comes in, its confidence kept within 0 and 1 where a step is built of
+/// it (`OpRegistry::build`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct StepMark {
     /// From 0 (a guess) to 1 (sure); kept within them.
     pub confidence: f32,

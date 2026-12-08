@@ -73,6 +73,7 @@ impl Operation for Steps {
             .map(|step| OpData {
                 kind: step.kind().to_owned(),
                 args: step.args(),
+                mark: step.mark().cloned(),
             })
             .collect();
         serde_json::to_value(steps).expect("serializable")
@@ -183,6 +184,34 @@ mod tests {
     use crate::op::{Mkdir, OpRegistry, Rmdir};
     use crate::words::Words;
 
+    /// As data, a mark on several steps as one is each one's, unless one
+    /// says its own; a step not marked says none.
+    #[test]
+    fn a_mark_on_several_as_one_is_each_ones_as_data() {
+        use crate::op::{Marked, StepMark};
+        let tmp = tempfile::tempdir().unwrap();
+        let made = |name: &str| -> Box<dyn Operation> {
+            Box::new(Mkdir {
+                path: tmp.path().join(name),
+            })
+        };
+        let mark = StepMark::new(0.4, Words::as_written("why “both”"));
+        let own = StepMark::new(0.8, Words::as_written("its own"));
+        let inner = Box::new(Marked::boxed(made("it's b"), own.clone()));
+        let both = Steps::of(vec![made("a"), inner]).unwrap();
+        let plan = crate::op::Plan::with_steps(
+            Words::as_written("t"),
+            vec![
+                Box::new(Marked::boxed(both, mark.clone())),
+                Box::new(Marked::boxed(made("c"), own.clone())),
+                made("d é"),
+            ],
+        );
+        let marks: Vec<Option<StepMark>> =
+            plan.to_data().steps.into_iter().map(|s| s.mark).collect();
+        assert_eq!(marks, [Some(mark), Some(own.clone()), Some(own), None]);
+    }
+
     #[test]
     fn several_steps_are_one_and_each_again() {
         let tmp = tempfile::tempdir().unwrap();
@@ -214,6 +243,7 @@ mod tests {
                 .build(&OpData {
                     kind: both.kind().into(),
                     args: both.args(),
+                    mark: None,
                 })
                 .is_err()
         );

@@ -223,11 +223,16 @@ ADR-045 to ADR-047 (plugins from outside) hold the reasoning.
   `--apply` as the user's own action; one that asks for review
   (`Plan::asks_review`: what a cleaner found) is proposed and answered
   with its verdict, as an agent's, and refused with no window to show
-  it. A verdict carries what the steps
-  said beside what they did (`said`: how to fold a booklet, why a copy
-  was not made), as the window's toast says it, and the steps left out
-  before it ran (`left_out`: each by its file, why, and whether the user
-  left it out in the review, ADR-095). `running` answers what
+  it. A plan printed (`PlanDiff`), and a plan as data (`PlanData`), says
+  what its review shows of how sure its maker was: each step's mark
+  (confidence and reason), the threshold under which one is unsure, and
+  whether its review starts those left out, so a script sees which steps
+  the user is likely to keep (operations.md, the marks). A verdict
+  carries what the steps said beside what they did (`said`: how to fold
+  a booklet, why a copy was not made), as the window's toast says it,
+  and the steps left out before it ran (`left_out`: each by its file,
+  why, and whether the user left it out in the review, ADR-095).
+  `running` answers what
   runs as the cards show it: each action's title, steps, bytes done and
   in all, speed and time left (ADR-113); `arriving` what they bring into
   a folder as its views show it (ADR-135): each item's name, plan, state
