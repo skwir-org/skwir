@@ -316,9 +316,18 @@ pub struct Status {
     /// failed, a provider's new version not read yet), sorted: what [`Status::unread_below`] counts. The files a
     /// full index never read are not among them (`full` says it).
     unread_files: Vec<PathBuf>,
+    /// The indexes handed every file its proof stands for: one that came
+    /// since (its plugin turned on) is not among them until a run is whole.
+    indexers: Vec<String>,
 }
 
 impl Status {
+    /// Whether the index `id` holds every file the root's proof stands
+    /// for: an index's answers rest on the proof only then.
+    pub fn holds_all(&self, id: &str) -> bool {
+        self.indexers.iter().any(|held| held == id)
+    }
+
     /// How many of the root's files at or below `path` could not be read
     /// (too large, a read that failed). Those a full index never read are
     /// not counted ([`Status::full`]).
@@ -353,6 +362,7 @@ impl Status {
             running: false,
             full: false,
             unread_files: Vec::new(),
+            indexers: Vec::new(),
         }
     }
 }
@@ -1087,9 +1097,11 @@ impl Harvest {
         if indexers.len() == before {
             return false;
         }
-        let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
-        ids.sort_unstable();
-        record.indexers = ids;
+        // Those that held every file still do; one handed the root's
+        // files in this run holds them only once the run is whole.
+        record
+            .indexers
+            .retain(|id| indexers.iter().any(|i| i.id() == id));
         true
     }
 
@@ -1178,10 +1190,9 @@ impl Harvest {
             }
             None => {}
         }
-        // Every file read again for every index where the indexes are not
-        // those it was read for, the record does not say what its files
-        // were read with (a layout before), or one no longer holds what it
-        // was handed.
+        // Every file read again for every index where the record does not
+        // say what its files were read with (a layout before), or one no
+        // longer holds what it was handed.
         let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
         ids.sort_unstable();
         let providers = providers_of(run.fields, indexers);
@@ -1189,11 +1200,28 @@ impl Harvest {
         // one that no longer holds what it was handed empties itself as it
         // answers, which a run must find done.
         let held: Vec<bool> = indexers.iter().map(|i| i.holds(root)).collect();
-        let anew = record.indexers != ids || record.providers.is_none() || held.contains(&false);
+        let anew = record.providers.is_none() || held.contains(&false);
         if anew {
             record.files.clear();
             record.checked = None;
-            record.indexers = ids;
+            record.indexers.clear();
+        }
+        // An index gone since holds nothing more; one that came since (its
+        // plugin turned on) is handed every file the others hold, read for
+        // its own keys alone, and holds them once a run is whole: the
+        // others are read nothing again for it.
+        record.indexers.retain(|id| ids.contains(id));
+        let came: Vec<&'static str> = if record.files.is_empty() {
+            Vec::new()
+        } else {
+            indexers
+                .iter()
+                .map(|i| i.id())
+                .filter(|id| !record.indexers.iter().any(|held| held == id))
+                .collect()
+        };
+        if record.files.is_empty() {
+            record.indexers.clone_from(&ids);
         }
         // A provider of what they ask answering in another version than
         // it did, come or gone since: the files it answers are read again,
@@ -1303,29 +1331,19 @@ impl Harvest {
         // Forgets handed to the indexes: made durable before a record that
         // no longer names those files is saved.
         let mut forgot = !gone.is_empty();
-        // What is to read: new, changed, or not read before.
-        let mut to_read: Vec<(&PathBuf, &Found)> = walked
+        // What is to read: new, changed, or not read before, for every
+        // index; and what the others hold, for the indexes that came alone.
+        let mut to_read: Vec<(&PathBuf, &Found, bool)> = walked
             .files
             .iter()
-            .filter(|(rel, found)| {
-                record
-                    .files
-                    .get(*rel)
-                    .is_none_or(|kept| kept.version != found.version() || kept.state != State::Read)
+            .filter_map(|(rel, found)| {
+                let again = record.files.get(rel).is_none_or(|kept| {
+                    kept.version != found.version() || kept.state != State::Read
+                });
+                (again || !came.is_empty()).then_some((rel, found, !again))
             })
             .collect();
         to_read.sort_by(|a, b| a.0.cmp(b.0));
-        let keys: Vec<&'static str> = {
-            let mut keys: Vec<&'static str> = Vec::new();
-            for indexer in indexers {
-                for key in indexer.keys() {
-                    if !keys.contains(key) {
-                        keys.push(key);
-                    }
-                }
-            }
-            keys
-        };
         let mut ended = None;
         let mut batches = 0;
         let mut at = 0;
@@ -1369,42 +1387,77 @@ impl Harvest {
                 dropped = true;
                 break;
             }
-            // A batch: files up to its count or its bytes.
+            // A batch: files up to its count or its bytes. Each is read for
+            // the keys of the indexes that want it, never opened where they
+            // ask none (an index of names); one it could not read is
+            // handed to those alone, with nothing read of it.
             let mut batch = Vec::new();
+            let mut named = Vec::new();
+            // Read for the indexes that came alone, handed to them alone.
+            let mut caught = Vec::new();
             let mut bytes = 0;
-            while at < to_read.len() && batch.len() < BATCH_FILES && bytes < BATCH_BYTES {
-                let (rel, found) = to_read[at];
+            while at < to_read.len()
+                && batch.len() + named.len() + caught.len() < BATCH_FILES
+                && bytes < BATCH_BYTES
+            {
+                let (rel, found, only_came) = to_read[at];
                 at += 1;
                 if run.cancel.is_cancelled() {
                     break;
                 }
                 let path = root.join(rel);
-                let state = if found.size > run.scope.max_bytes {
+                let Some(name) = path.file_name() else {
+                    continue;
+                };
+                let wanting: Vec<Arc<dyn Indexer>> = indexers
+                    .iter()
+                    .filter(|i| !only_came || came.contains(&i.id()))
+                    .filter(|i| i.wants(name, found.identity.1))
+                    .cloned()
+                    .collect();
+                if wanting.is_empty() {
+                    continue;
+                }
+                let file_keys = keys_of(&wanting);
+                let harvested = |fields, streamed| Harvested {
+                    path: path.clone(),
+                    identity: found.identity,
+                    fields,
+                    streamed,
+                };
+                let state = if file_keys.is_empty() {
+                    if only_came { &mut caught } else { &mut batch }
+                        .push(harvested(Vec::new(), Vec::new()));
+                    handed.push(rel.clone());
+                    State::Read
+                } else if found.size > run.scope.max_bytes {
+                    named.push(harvested(Vec::new(), Vec::new()));
                     State::TooLarge
                 } else {
                     bytes += found.size;
-                    let takers = takers(&indexers, &path, found.identity.1);
+                    let takers = takers(&wanting, &path, found.identity.1);
                     match read_one(
                         run.fields,
                         &path,
                         found.identity,
-                        &keys,
+                        &file_keys,
                         takers,
                         &pace,
                         run.cancel,
                     ) {
                         Ok(Some(read)) => {
-                            batch.push(Harvested {
-                                path,
-                                identity: found.identity,
-                                fields: read.fields,
-                                streamed: read.streamed,
-                            });
+                            if only_came { &mut caught } else { &mut batch }
+                                .push(harvested(read.fields, read.streamed));
                             handed.push(rel.clone());
                             State::Read
                         }
                         Ok(None) if run.cancel.is_cancelled() => break,
-                        Ok(None) => State::Failed,
+                        Ok(None) => {
+                            if !only_came {
+                                named.push(harvested(Vec::new(), Vec::new()));
+                            }
+                            State::Failed
+                        }
                         // The pace ended the run within the file: not
                         // reached, said nothing of.
                         Err(paused) => {
@@ -1414,6 +1467,11 @@ impl Harvest {
                         }
                     }
                 };
+                // Read for the indexes that came alone: what the others
+                // hold of it stands, unless it could not be read again.
+                if only_came && state == State::Read {
+                    continue;
+                }
                 record.files.insert(
                     rel.clone(),
                     Kept {
@@ -1430,11 +1488,23 @@ impl Harvest {
                 dropped = true;
                 break;
             }
-            if !batch.is_empty() {
+            if !batch.is_empty() || !named.is_empty() || !caught.is_empty() {
                 let mut kept = true;
                 for indexer in &indexers {
+                    let unread: &[Harvested] = if indexer.keys().is_empty() {
+                        &named
+                    } else {
+                        &[]
+                    };
+                    let behind: &[Harvested] = if came.contains(&indexer.id()) {
+                        &caught
+                    } else {
+                        &[]
+                    };
                     let wanted: Vec<Harvested> = batch
                         .iter()
+                        .chain(unread)
+                        .chain(behind)
                         .filter(|h| {
                             h.path
                                 .file_name()
@@ -1453,7 +1523,7 @@ impl Harvest {
                 if !kept {
                     // Read again at the next run; not proved meanwhile.
                     lost = true;
-                    for h in &batch {
+                    for h in batch.iter().chain(&named).chain(&caught) {
                         if let Ok(rel) = h.path.strip_prefix(root) {
                             record.files.remove(rel);
                         }
@@ -1483,6 +1553,10 @@ impl Harvest {
             && !dropped;
         if whole {
             record.checked = Some(began);
+            // The indexes that came hold every file now.
+            let mut held: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
+            held.sort_unstable();
+            record.indexers = held;
             // The next run asks the journal from here; a run not whole
             // leaves files unread the journal will not name: walked again.
             record.mark = next_mark;
@@ -1521,6 +1595,7 @@ impl Harvest {
                 status.holes.clone_from(&record.holes);
                 status.full = full;
                 status.unread_files = record.unread_files(root);
+                status.indexers.clone_from(&record.indexers);
                 if whole {
                     status.proof = proved(root, &record.holes, began);
                 } else if full {
@@ -1531,7 +1606,7 @@ impl Harvest {
                     // are unread.
                     status.unread += to_read[at..]
                         .iter()
-                        .filter(|(rel, _)| !record.files.contains_key(*rel))
+                        .filter(|(rel, _, _)| !record.files.contains_key(*rel))
                         .count() as u64;
                     if let Proof::Checked { at: checked } = status.proof {
                         status.proof = Proof::AsOf { at: Some(checked) };
@@ -2473,6 +2548,17 @@ fn providers_of(fields: &Fields, indexers: &[Arc<dyn Indexer>]) -> Vec<(String, 
     providers
 }
 
+/// The keys `indexers` ask, each once, in their order.
+fn keys_of(indexers: &[Arc<dyn Indexer>]) -> Vec<&'static str> {
+    let mut keys: Vec<&'static str> = Vec::new();
+    for key in indexers.iter().flat_map(|i| i.keys()) {
+        if !keys.contains(key) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
 /// Marks [`State::Stale`] the files `record` says read whose provider
 /// answers now in another version than the record's files were read with,
 /// or came since (`now` against the record's [`providers_of`]): each file's
@@ -2502,9 +2588,7 @@ fn stale_in(
     if moved.is_empty() && !gone {
         return 0;
     }
-    let mut keys: Vec<&'static str> = indexers.iter().flat_map(|i| i.keys()).copied().collect();
-    keys.sort_unstable();
-    keys.dedup();
+    let keys = keys_of(indexers);
     let mut marked = 0;
     for (rel, kept) in &mut record.files {
         if kept.state != State::Read {
@@ -3019,6 +3103,7 @@ impl Record {
             running: false,
             full: self.full,
             unread_files: self.unread_files(root),
+            indexers: self.indexers.clone(),
         }
     }
 
@@ -3894,14 +3979,27 @@ mod tests {
         let h = harvest(&first);
         run(&f, &h, &Always);
         assert_eq!(first.texts.lock().len(), 2);
-        // Another index comes: every file is read again, for both.
+        // Another index comes: handed every file, read for it alone; the
+        // first is handed nothing again, and keeps its proof meanwhile.
         let second = Arc::new(Losing {
             index: Arc::new(Index::default()),
             lost: std::sync::atomic::AtomicBool::new(false),
         });
         h.register("second", Arc::clone(&second) as Arc<dyn Indexer>);
-        run(&f, &h, &Always);
+        let first_batches = first.batches.load(Ordering::SeqCst);
+        let reads = f.reads.load(Ordering::SeqCst);
+        run(&f, &h, &Never);
+        let status = h.status(&f.root);
+        assert!(status.proof.answers());
+        assert!(status.holds_all("kept"));
+        assert!(!status.holds_all("losing"));
+        assert!(run(&f, &h, &Always).whole);
         assert_eq!(second.index.texts.lock().len(), 2);
+        assert_eq!(first.batches.load(Ordering::SeqCst), first_batches);
+        // Its texts from the fields' memory: only the read that fails is
+        // tried again, as every run tries it.
+        assert_eq!(f.reads.load(Ordering::SeqCst), reads + 1);
+        assert!(h.status(&f.root).holds_all("losing"));
         // Nothing new: nothing read.
         let batches = second.index.batches.load(Ordering::SeqCst);
         run(&f, &h, &Always);
@@ -3911,6 +4009,83 @@ mod tests {
         second.lost.store(true, Ordering::SeqCst);
         run(&f, &h, &Always);
         assert_eq!(second.index.texts.lock().len(), 2);
+    }
+
+    /// An index of names: asks no key, wants every file, keeps the paths
+    /// it is handed and what was read of each.
+    #[derive(Default)]
+    struct Names {
+        handed: Mutex<BTreeMap<PathBuf, usize>>,
+    }
+    impl Indexer for Names {
+        fn id(&self) -> &'static str {
+            "names"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[]
+        }
+        fn wants(&self, _: &OsStr, _: u64) -> bool {
+            true
+        }
+        fn index(&self, _: &Path, batch: &[Harvested], _: &CancelToken) -> anyhow::Result<()> {
+            let mut handed = self.handed.lock();
+            for h in batch {
+                handed.insert(h.path.clone(), h.fields.len());
+            }
+            Ok(())
+        }
+        fn forget(&self, _: &Path, paths: &[PathBuf]) {
+            let mut handed = self.handed.lock();
+            for path in paths {
+                handed.remove(path);
+            }
+        }
+    }
+
+    /// An index of names asks no key: every file it wants is handed to it
+    /// unopened, those too large or unreadable for the others too; the
+    /// others are handed only what was read for them, and alone it has no
+    /// file read.
+    #[test]
+    fn an_index_of_names_is_handed_its_files_unread() {
+        let f = fixture();
+        let names = Arc::new(Names::default());
+        let h = Harvest::gated(Arc::default());
+        h.register("names", Arc::clone(&names) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(f.reads.load(Ordering::SeqCst), 0);
+        let all = |root: &Path| {
+            [
+                "broken.txt",
+                NOTES,
+                "large.txt",
+                "sub/deeper/plan.md",
+                "sub/photo.jpg",
+            ]
+            .map(|rel| root.join(rel))
+        };
+        let handed: Vec<PathBuf> = names.handed.lock().keys().cloned().collect();
+        assert_eq!(handed, all(&f.root));
+        assert!(names.handed.lock().values().all(|read| *read == 0));
+
+        // Beside an index of contents, on a root of its own: that one is
+        // handed what was read, the names index every file still.
+        let f = fixture();
+        let names = Arc::new(Names::default());
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        h.register("names", Arc::clone(&names) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        let read: Vec<PathBuf> = kept.texts.lock().keys().cloned().collect();
+        assert_eq!(
+            read,
+            [f.root.join(NOTES), f.root.join("sub/deeper/plan.md")]
+        );
+        let handed: Vec<PathBuf> = names.handed.lock().keys().cloned().collect();
+        assert_eq!(handed, all(&f.root));
+        // The notes, the plan and the one that fails: the picture and the
+        // file too large never opened.
+        assert_eq!(f.reads.load(Ordering::SeqCst), 3);
     }
 
     /// Takes what it is handed, but makes it durable only while `keeps`.
@@ -4395,7 +4570,13 @@ mod tests {
 
         // Beside an index that takes its text whole, it is read as a
         // stream still, once: that index is handed its text as the field
-        // holds it.
+        // holds it. A root of their own, which neither was handed.
+        let f = streaming(Streams {
+            piece: "a streamed text; ".into(),
+            times: 3,
+            handed: Arc::default(),
+            tell: None,
+        });
         let kept = Arc::new(Index::default());
         let h = harvest(&kept);
         h.register("other", Arc::clone(&sinks) as Arc<dyn Indexer>);

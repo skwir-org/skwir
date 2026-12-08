@@ -64,11 +64,19 @@ text field and its readers, the index and fulltext plugins; not yet
   file the index does not read by type (a picture, sound, video, an
   archive) is not searched by content, where the walk would match its
   bytes up to its first NUL, which such files hold early.
-- An index a run's record was not read for (registered since, or one
-  that no longer holds what it was handed, `Indexer::holds`) makes the
-  run read every file of the root again: the record keeps the indexes
-  its files were handed to; so does a record of a layout before, which
-  does not say what its files were read with.
+- An index that no longer holds what it was handed (`Indexer::holds`)
+  makes the run read every file of the root again, for every index; so
+  does a record of a layout before, which does not say what its files
+  were read with. An index registered since (its plugin turned on) is
+  handed every file the others hold, read for its own keys alone, and
+  the others are handed nothing again; the record keeps the indexes
+  that hold every file, and one that came holds them once a run is
+  whole (`harvest::Status::holds_all`): its answers rest on the root's
+  proof only then.
+- A file is read for the keys of the indexes that want it, and opened
+  only where they ask one: an index of names (no key) is handed every
+  file it wants unread, a file too large or unreadable for the others
+  too; the others are handed only what was read for them.
 - A field provider of what the indexes ask that answers in another
   version than the record's files were read with
   (`FieldProvider::version`), or that came since, has read again the
