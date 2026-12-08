@@ -1755,10 +1755,7 @@ started by a real systemd timer (tests never touch the user's
 manager); the harvest's memory measured in a debug window on synthetic
 text alone; a run leaves skwir's idle memory higher for good (some
 450 bytes a file in mimalloc's arenas, 2026-12-08, cause not found, see
-STATUS-LOG); each write of a root's record is the whole record (every
-2048 files or 30 s of reading), some n²/4096 entries over a first run,
-0.5 GB written for 200,000 files, where a record written by appending
-changes would be linear (a format change). The text of documents: its speed measured with debug
+STATUS-LOG). The text of documents: its speed measured with debug
 helpers and a PDF alone (not release builds, not a DjVu), and not again
 after its runs were bounded (f0fd0bc9); the 10 s budget never seen to
 fire on a slow document, nor a helper older than the request seen to

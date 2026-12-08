@@ -259,8 +259,15 @@ text field and its readers, the index and fulltext plugins; not yet
 - A run writes its root's record (every index's checkpoint first) every
   2048 files handed or 30 s of reading, whichever comes first
   (`SAVE_FILES`, `SAVE_READING`), never by batches: a batch of slow
-  files may be one file, and each write is the whole record and a
-  segment of the index of contents.
+  files may be one file, and each write is a segment of the index of
+  contents. A write appends what changed since (`Record::save`: the
+  files changed, the head where it changed, each frame hashed) and
+  writes the record whole only where what is appended would outgrow it,
+  or where its file is not as the run left it: what a run writes stays
+  linear in what it reads (some four times the record over a first
+  run), never the whole record at each write. A save cut off leaves a
+  frame that ends short or whose hash differs: read back, what came
+  before it stands, and the next save writes it whole.
 - `posix_fadvise(DONTNEED)` after extracting a file over a megabyte (not
   built: what the harvest reads stays in the page cache as any read's,
   a text file streamed up to `index.max_mb` included); one file at a

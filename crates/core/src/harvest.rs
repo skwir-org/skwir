@@ -1586,7 +1586,7 @@ impl Harvest {
                         to_read[..at].last().map(|(rel, ..)| *rel),
                     );
                 }
-                if !save_unless_forgotten(&record, run.slot, &key, forgets) {
+                if !save_unless_forgotten(&mut record, run.slot, &key, forgets) {
                     dropped = true;
                     break;
                 }
@@ -1631,7 +1631,7 @@ impl Harvest {
         // Nor saved where the drive at its path went or is another now.
         dropped = dropped
             || self.read_no_more(scope, root)
-            || !save_unless_forgotten(&record, run.slot, &key, forgets);
+            || !save_unless_forgotten(&mut record, run.slot, &key, forgets);
         if dropped {
             summary.whole = false;
         }
@@ -1894,7 +1894,7 @@ fn note_forgotten(slot: &CacheSlot, key: &str) {
 /// Save `root`'s record unless the root was forgotten since its run began
 /// (`forgets`: the count then), asked again once it is written, so a
 /// forget between the two takes it away. Whether it is kept.
-fn save_unless_forgotten(record: &Record, slot: &CacheSlot, key: &str, forgets: u64) -> bool {
+fn save_unless_forgotten(record: &mut Record, slot: &CacheSlot, key: &str, forgets: u64) -> bool {
     if forgotten(slot, key) != forgets {
         return false;
     }
@@ -3216,12 +3216,17 @@ impl Kept {
 /// them were read, kept as they change: a run says its counts after every
 /// batch, which a count over every file would make quadratic in the files
 /// of the root (AGENTS.md, "Scale"). Read as the map it holds; changed
-/// only through its methods, which keep the count.
+/// only through its methods, which keep the count and what changed since
+/// the record was last written ([`Record::save`] appends only that).
 #[derive(Default)]
 struct Files {
     map: BTreeMap<PathBuf, Kept>,
     /// How many of `map`'s files are [`State::Read`].
     read: u64,
+    /// The paths changed since the record was last written; `None` where
+    /// it is to be written whole: never written, cleared, or changed in
+    /// more than half its files (appending them would cost about as much).
+    changed: Option<std::collections::BTreeSet<PathBuf>>,
 }
 
 impl std::ops::Deref for Files {
@@ -3242,9 +3247,14 @@ impl<'a> IntoIterator for &'a Files {
 }
 
 impl From<BTreeMap<PathBuf, Kept>> for Files {
+    /// The files as written: nothing changed since.
     fn from(map: BTreeMap<PathBuf, Kept>) -> Self {
         let read = map.values().filter(|kept| kept.is_read()).count() as u64;
-        Files { map, read }
+        Files {
+            map,
+            read,
+            changed: Some(std::collections::BTreeSet::new()),
+        }
     }
 }
 
@@ -3257,6 +3267,7 @@ impl Files {
 
     fn insert(&mut self, rel: PathBuf, kept: Kept) -> Option<Kept> {
         self.read += u64::from(kept.is_read());
+        self.note(&rel);
         let was = self.map.insert(rel, kept);
         self.read -= u64::from(was.is_some_and(|was| was.is_read()));
         was
@@ -3264,14 +3275,19 @@ impl Files {
 
     /// `kept` at `rel` unless the record says something there already.
     fn insert_absent(&mut self, rel: PathBuf, kept: Kept) {
-        if let std::collections::btree_map::Entry::Vacant(slot) = self.map.entry(rel) {
-            self.read += u64::from(kept.is_read());
-            slot.insert(kept);
+        if self.map.contains_key(&rel) {
+            return;
         }
+        self.read += u64::from(kept.is_read());
+        self.note(&rel);
+        self.map.insert(rel, kept);
     }
 
     fn remove(&mut self, rel: &Path) -> Option<Kept> {
         let was = self.map.remove(rel);
+        if was.is_some() {
+            self.note(rel);
+        }
         self.read -= u64::from(was.is_some_and(|was| was.is_read()));
         was
     }
@@ -3279,20 +3295,35 @@ impl Files {
     fn clear(&mut self) {
         self.map.clear();
         self.read = 0;
+        self.changed = None;
     }
 
     /// Mark [`State::Stale`] each file read that `stale` says of its path:
     /// how many it marked.
     fn mark_stale(&mut self, mut stale: impl FnMut(&Path) -> bool) -> usize {
-        let mut marked = 0;
+        let mut marked = Vec::new();
         for (rel, kept) in &mut self.map {
             if kept.is_read() && stale(rel) {
                 kept.state = State::Stale;
-                marked += 1;
+                marked.push(rel.clone());
             }
         }
-        self.read -= marked as u64;
-        marked
+        self.read -= marked.len() as u64;
+        for rel in &marked {
+            self.note(rel);
+        }
+        marked.len()
+    }
+
+    /// `rel` changed since the record was last written.
+    fn note(&mut self, rel: &Path) {
+        let Some(changed) = &mut self.changed else {
+            return;
+        };
+        changed.insert(rel.to_owned());
+        if changed.len() > self.map.len() / 2 {
+            self.changed = None;
+        }
     }
 }
 
@@ -3335,14 +3366,42 @@ struct Record {
     /// is ([`InScope::lets_go`]). First in the record, so that is read
     /// alone ([`Record::root_of`]). `None` in a record of a layout before.
     root: Option<KeptFor>,
+    /// What its file holds as it was last read or written: `None` where
+    /// it was not, and the next save writes it whole.
+    disk: Option<OnDisk>,
+}
+
+/// What a record's file holds as it was last read or written: its whole
+/// part, and the changes appended after it ([`Record::save`]).
+struct OnDisk {
+    /// The bytes of its whole part.
+    whole: u64,
+    /// The bytes of the changes appended after it.
+    appended: u64,
+    /// What root its whole part says it is of: what [`Record::root_of`]
+    /// reads, which a change appended never changes.
+    root: Option<KeptFor>,
+    /// Its head as it stands, changes included ([`Record::put_head`]).
+    head: Vec<u8>,
 }
 
 /// The record's layout: read back only when it is this one, or one before
-/// ([`MAGIC_ROOTED`]: no `catching`; [`MAGIC_PROVIDED`]: no `root` either; [`MAGIC_WALKED`]: no `providers`
-/// either, so every file is read again; [`MAGIC_FULL`]: no `walked`
-/// either, so the next run walks; [`MAGIC_MARKED`]: no `full` either;
-/// [`MAGIC_BEFORE`]: no mark either).
-const MAGIC: &[u8; 8] = b"SKWHRV08";
+/// ([`MAGIC_CATCHING`]: nothing appended; [`MAGIC_ROOTED`]: no `catching`
+/// either; [`MAGIC_PROVIDED`]: no `root` either; [`MAGIC_WALKED`]: no
+/// `providers` either, so every file is read again; [`MAGIC_FULL`]: no
+/// `walked` either, so the next run walks; [`MAGIC_MARKED`]: no `full`
+/// either; [`MAGIC_BEFORE`]: no mark either).
+///
+/// Its file holds the record whole, then what changed since, appended at
+/// each save ([`Record::save`]): each change a frame of its length (`u64`),
+/// then whether the head follows (`u8`) and the head as the whole part
+/// holds it (but its magic), the files changed (each its path, whether it
+/// is still there, `u8`, and its version and state where it is), then the
+/// first 8 bytes of the BLAKE3 hash of what the frame holds after its
+/// length. Read back, a frame that ends short or whose hash differs ends
+/// what is read (a save cut off): what came before stands.
+const MAGIC: &[u8; 8] = b"SKWHRV09";
+const MAGIC_CATCHING: &[u8; 8] = b"SKWHRV08";
 const MAGIC_ROOTED: &[u8; 8] = b"SKWHRV07";
 const MAGIC_PROVIDED: &[u8; 8] = b"SKWHRV06";
 const MAGIC_WALKED: &[u8; 8] = b"SKWHRV05";
@@ -3418,85 +3477,253 @@ impl Record {
         let _ = std::fs::remove_file(Self::file(slot, key));
     }
 
-    fn save(&self, slot: &CacheSlot, key: &str) {
+    /// Keep it in its file: what changed since it was last read or
+    /// written, appended, or it whole, where it was not, where what is
+    /// appended would outgrow it (so that what a run writes stays linear in
+    /// what it reads, never every file again at each save), where the file
+    /// is not as it was left, or where the root it says it is of changed.
+    /// The bytes it wrote.
+    fn save(&mut self, slot: &CacheSlot, key: &str) -> u64 {
         let file = Self::file(slot, key);
+        match self.append(&file) {
+            Ok(Some(wrote)) => return wrote,
+            Ok(None) => {}
+            Err(error) => tracing::debug!(%error, "a harvest's record's changes not appended"),
+        }
+        let bytes = self.encode();
         let write = || -> std::io::Result<()> {
             use std::io::Write as _;
             let folder = file.parent().unwrap_or(Path::new("."));
             std::fs::create_dir_all(folder)?;
             let mut staged = tempfile::NamedTempFile::new_in(folder)?;
-            staged.write_all(&self.encode())?;
+            staged.write_all(&bytes)?;
             crate::fs::file::take_place(staged, &file)
         };
-        if let Err(error) = write() {
-            tracing::debug!(%error, "a harvest's record not kept");
+        match write() {
+            Ok(()) => {
+                let mut head = Vec::new();
+                self.put_head(&mut head);
+                self.disk = Some(OnDisk {
+                    whole: bytes.len() as u64,
+                    appended: 0,
+                    root: self.root.clone(),
+                    head,
+                });
+                self.files.changed = Some(std::collections::BTreeSet::new());
+                bytes.len() as u64
+            }
+            Err(error) => {
+                tracing::debug!(%error, "a harvest's record not kept");
+                self.disk = None;
+                0
+            }
         }
+    }
+
+    /// What changed since its file was last read or written, appended to
+    /// it as one frame; `Ok(None)` where it is to be written whole
+    /// instead. The bytes it appended.
+    fn append(&mut self, file: &Path) -> std::io::Result<Option<u64>> {
+        use std::io::Write as _;
+        let (Some(disk), Some(changed)) = (&self.disk, &self.files.changed) else {
+            return Ok(None);
+        };
+        if disk.root != self.root {
+            return Ok(None);
+        }
+        let mut head = Vec::new();
+        self.put_head(&mut head);
+        let new_head = head != disk.head;
+        if changed.is_empty() && !new_head {
+            return Ok(Some(0));
+        }
+        let mut payload = Vec::with_capacity(16 + changed.len() * 48);
+        payload.push(u8::from(new_head));
+        if new_head {
+            payload.extend_from_slice(&head);
+        }
+        put_len(&mut payload, changed.len());
+        for rel in changed {
+            put_bytes(&mut payload, rel.as_os_str().as_encoded_bytes());
+            match self.files.get(rel) {
+                Some(kept) => {
+                    payload.push(1);
+                    put_kept(&mut payload, kept);
+                }
+                None => payload.push(0),
+            }
+        }
+        let mut frame = Vec::with_capacity(payload.len() + 16);
+        put_len(&mut frame, payload.len());
+        frame.extend_from_slice(&payload);
+        frame.extend_from_slice(&blake3::hash(&payload).as_bytes()[..8]);
+        let frame_len = frame.len() as u64;
+        if disk.appended + frame_len > disk.whole {
+            return Ok(None);
+        }
+        let expected = disk.whole + disk.appended;
+        let mut out = match std::fs::OpenOptions::new().append(true).open(file) {
+            Ok(out) => out,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        // Another wrote it since, or a save was cut off: written whole.
+        if out.metadata()?.len() != expected {
+            return Ok(None);
+        }
+        if let Err(error) = out.write_all(&frame) {
+            // What was written of it is a frame cut short: written whole
+            // next.
+            self.disk = None;
+            return Err(error);
+        }
+        if let Some(disk) = &mut self.disk {
+            disk.appended += frame_len;
+            disk.head = head;
+        }
+        self.files.changed = Some(std::collections::BTreeSet::new());
+        Ok(Some(frame_len))
     }
 
     fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(64 + self.files.len() * 48);
         out.extend_from_slice(MAGIC);
+        self.put_head(&mut out);
+        put_len(&mut out, self.files.len());
+        for (rel, kept) in &self.files {
+            put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
+            put_kept(&mut out, kept);
+        }
+        out
+    }
+
+    /// What it says but its files, as its whole part holds it after the
+    /// magic, and a frame where it changed.
+    fn put_head(&self, out: &mut Vec<u8>) {
         match &self.root {
             Some(root) => {
                 out.push(1);
-                root.put(&mut out);
+                root.put(out);
             }
             None => out.push(0),
         }
-        put_time(&mut out, self.checked);
-        put_len(&mut out, self.holes.len());
+        put_time(out, self.checked);
+        put_len(out, self.holes.len());
         for hole in &self.holes {
-            put_bytes(&mut out, hole.path.as_os_str().as_encoded_bytes());
+            put_bytes(out, hole.path.as_os_str().as_encoded_bytes());
             let (kind, errno) = why_code(hole.why);
             out.push(kind);
             out.extend_from_slice(&errno.to_le_bytes());
         }
-        put_len(&mut out, self.indexers.len());
+        put_len(out, self.indexers.len());
         for id in &self.indexers {
-            put_bytes(&mut out, id.as_bytes());
+            put_bytes(out, id.as_bytes());
         }
         out.extend_from_slice(&self.scope.to_le_bytes());
         match &self.mark {
             Some(mark) => {
                 out.push(1);
-                put_bytes(&mut out, mark.by.as_bytes());
-                put_bytes(&mut out, mark.token.as_bytes());
+                put_bytes(out, mark.by.as_bytes());
+                put_bytes(out, mark.token.as_bytes());
             }
             None => out.push(0),
         }
         out.push(u8::from(self.full));
-        put_time(&mut out, self.walked);
+        put_time(out, self.walked);
         match &self.providers {
             Some(providers) => {
                 out.push(1);
-                put_len(&mut out, providers.len());
+                put_len(out, providers.len());
                 for (id, version) in providers {
-                    put_bytes(&mut out, id.as_bytes());
+                    put_bytes(out, id.as_bytes());
                     out.extend_from_slice(&version.to_le_bytes());
                 }
             }
             None => out.push(0),
         }
-        put_len(&mut out, self.catching.len());
+        put_len(out, self.catching.len());
         for (id, last) in &self.catching {
-            put_bytes(&mut out, id.as_bytes());
-            put_bytes(&mut out, last.as_os_str().as_encoded_bytes());
+            put_bytes(out, id.as_bytes());
+            put_bytes(out, last.as_os_str().as_encoded_bytes());
         }
-        put_len(&mut out, self.files.len());
-        for (rel, kept) in &self.files {
-            put_bytes(&mut out, rel.as_os_str().as_encoded_bytes());
-            out.extend_from_slice(&kept.version.0.to_le_bytes());
-            out.extend_from_slice(&kept.version.1.to_le_bytes());
-            out.push(kept.state.byte());
-        }
-        out
     }
 
     fn decode(bytes: &[u8]) -> Option<Record> {
-        let (bytes, layout) = Self::layout(bytes)?;
-        let mut at = Reader { bytes };
+        let (rest, layout) = Self::layout(bytes)?;
+        let mut at = Reader { bytes: rest };
+        let mut record = Self::take_head(&mut at, layout)?;
+        let mut files = BTreeMap::new();
+        for _ in 0..at.len()? {
+            let rel = os_path(at.bytes()?);
+            files.insert(rel, take_kept(&mut at)?);
+        }
+        if layout < 9 {
+            // Nothing appended in a layout before: written whole at the
+            // next save, in this one.
+            record.files = Files::from(files);
+            return at.bytes.is_empty().then_some(record);
+        }
+        let whole = (bytes.len() - at.bytes.len()) as u64;
+        let root = record.root.clone();
+        let mut appended = 0;
+        while let Some(payload) = take_frame(&mut at) {
+            let Some((head, changed)) = Self::take_changes(payload) else {
+                break;
+            };
+            if let Some(head) = head {
+                record = Record {
+                    files: record.files,
+                    ..head
+                };
+            }
+            for (rel, kept) in changed {
+                match kept {
+                    Some(kept) => files.insert(rel, kept),
+                    None => files.remove(&rel),
+                };
+            }
+            appended += payload.len() as u64 + 16;
+        }
+        record.files = Files::from(files);
+        let mut head = Vec::new();
+        record.put_head(&mut head);
+        record.disk = Some(OnDisk {
+            whole,
+            appended,
+            root,
+            head,
+        });
+        Some(record)
+    }
+
+    /// What a frame appended holds ([`MAGIC`]): the head, where it
+    /// changed, and the files changed, each with what it is now (`None`:
+    /// gone from the record); `None` where it cannot be read whole.
+    fn take_changes(payload: &[u8]) -> Option<(Option<Record>, Vec<(PathBuf, Option<Kept>)>)> {
+        let mut at = Reader { bytes: payload };
+        let head = match at.u8()? {
+            0 => None,
+            1 => Some(Self::take_head(&mut at, 9)?),
+            _ => return None,
+        };
+        let mut changed = Vec::new();
+        for _ in 0..at.len()? {
+            let rel = os_path(at.bytes()?);
+            let kept = match at.u8()? {
+                0 => None,
+                1 => Some(take_kept(&mut at)?),
+                _ => return None,
+            };
+            changed.push((rel, kept));
+        }
+        at.bytes.is_empty().then_some((head, changed))
+    }
+
+    /// What a record of `layout` says but its files, as
+    /// [`Record::put_head`] keeps it.
+    fn take_head(at: &mut Reader<'_>, layout: u8) -> Option<Record> {
         let root = if layout >= 7 {
-            Self::take_root(&mut at).ok()?
+            Self::take_root(at).ok()?
         } else {
             None
         };
@@ -3557,22 +3784,8 @@ impl Record {
                 catching.push((id, os_path(at.bytes()?)));
             }
         }
-        let mut files = BTreeMap::new();
-        for _ in 0..at.len()? {
-            let rel = os_path(at.bytes()?);
-            let size = at.u64()?;
-            let modified = at.u64()?;
-            let state = State::of(at.u8()?)?;
-            files.insert(
-                rel,
-                Kept {
-                    version: (size, modified),
-                    state,
-                },
-            );
-        }
-        at.bytes.is_empty().then_some(Record {
-            files: Files::from(files),
+        Some(Record {
+            files: Files::default(),
             checked,
             holes,
             indexers,
@@ -3583,10 +3796,11 @@ impl Record {
             walked,
             providers,
             root,
+            disk: None,
         })
     }
 
-    /// A record's layout's number, 2 to 8 (`MAGIC_BEFORE` to `MAGIC`), and
+    /// A record's layout's number, 2 to 9 (`MAGIC_BEFORE` to `MAGIC`), and
     /// what follows its magic.
     fn layout(bytes: &[u8]) -> Option<(&[u8], u8)> {
         [
@@ -3596,6 +3810,7 @@ impl Record {
             MAGIC_WALKED,
             MAGIC_PROVIDED,
             MAGIC_ROOTED,
+            MAGIC_CATCHING,
             MAGIC,
         ]
         .into_iter()
@@ -3728,6 +3943,38 @@ fn put_len(out: &mut Vec<u8>, len: usize) {
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     put_len(out, bytes.len());
     out.extend_from_slice(bytes);
+}
+
+/// A file's version and state, as a record keeps them.
+fn put_kept(out: &mut Vec<u8>, kept: &Kept) {
+    out.extend_from_slice(&kept.version.0.to_le_bytes());
+    out.extend_from_slice(&kept.version.1.to_le_bytes());
+    out.push(kept.state.byte());
+}
+
+/// A file's version and state, as [`put_kept`] keeps them.
+fn take_kept(at: &mut Reader<'_>) -> Option<Kept> {
+    let size = at.u64()?;
+    let modified = at.u64()?;
+    let state = State::of(at.u8()?)?;
+    Some(Kept {
+        version: (size, modified),
+        state,
+    })
+}
+
+/// What the frame at `at` holds after its length, its hash checked, `at`
+/// then past it; `None`, `at` where it was, where it ends short or its
+/// hash differs: a save cut off, after which nothing is read.
+fn take_frame<'a>(at: &mut Reader<'a>) -> Option<&'a [u8]> {
+    let mut probe = Reader { bytes: at.bytes };
+    let payload = probe.bytes()?;
+    let check = probe.take(8)?;
+    if blake3::hash(payload).as_bytes()[..8] != *check {
+        return None;
+    }
+    at.bytes = probe.bytes;
+    Some(payload)
 }
 
 struct Reader<'a> {
@@ -5455,8 +5702,208 @@ mod tests {
         assert_eq!(status.unread_below(Path::new("/y")), 0);
         assert!(Record::decode(&bytes[..bytes.len() - 1]).is_none());
         let mut other = bytes.clone();
-        other[7] = b'9';
+        other[7] = b'Z';
         assert!(Record::decode(&other).is_none());
+    }
+
+    /// A cache slot of the test's own, and a record of `n` files read
+    /// kept in it whole.
+    fn kept_record(n: usize) -> (tempfile::TempDir, CacheSlot, Record) {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = crate::cache::Cache::new(tmp.path().join("cache")).namespace("harvest");
+        let mut record = Record {
+            root: Some(KeptFor {
+                path: PathBuf::from("/x"),
+                asked_by: None,
+                volume: None,
+            }),
+            ..Record::default()
+        };
+        for i in 0..n {
+            record.files.insert(
+                PathBuf::from(format!("d{}/f{i:06}.txt", i % 13)),
+                Kept {
+                    version: (i as u64, 7),
+                    state: State::Read,
+                },
+            );
+        }
+        let wrote = record.save(&slot, KEY);
+        assert_eq!(
+            wrote,
+            std::fs::metadata(Record::file(&slot, KEY)).unwrap().len()
+        );
+        (tmp, slot, record)
+    }
+
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    /// Whether two records say the same.
+    fn same(a: &Record, b: &Record) -> bool {
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        a.put_head(&mut x);
+        b.put_head(&mut y);
+        x == y
+            && a.files.len() == b.files.len()
+            && a.files
+                .iter()
+                .zip(b.files.iter())
+                .all(|((p, k), (q, l))| p == q && k.version == l.version && k.state == l.state)
+            && a.counts() == b.counts()
+    }
+
+    /// A save appends what changed since the record was read or written,
+    /// the head where it changed, and it is read back as it stands.
+    #[test]
+    fn a_record_appends_what_changed_and_is_read_back_as_it_stands() {
+        let (_tmp, slot, mut record) = kept_record(1_000);
+        let whole = std::fs::metadata(Record::file(&slot, KEY)).unwrap().len();
+        record.files.insert(
+            PathBuf::from("new/l'été.txt"),
+            Kept {
+                version: (3, 4),
+                state: State::Read,
+            },
+        );
+        record.files.remove(Path::new("d1/f000001.txt"));
+        record.files.insert(
+            PathBuf::from("d2/f000002.txt"),
+            Kept {
+                version: (2, 9),
+                state: State::Failed,
+            },
+        );
+        let wrote = record.save(&slot, KEY);
+        assert!(wrote > 0 && wrote < whole / 10, "{wrote} of {whole}");
+        let back = Record::load(&slot, KEY).unwrap();
+        assert!(same(&back, &record));
+        // The head alone: appended with nothing else.
+        record
+            .catching
+            .push(("names".into(), PathBuf::from("d5/f000500.txt")));
+        assert!(record.save(&slot, KEY) < whole / 10);
+        let back = Record::load(&slot, KEY).unwrap();
+        assert_eq!(back.catching, record.catching);
+        assert!(same(&back, &record));
+        // Nothing changed: nothing written.
+        assert_eq!(record.save(&slot, KEY), 0);
+        // Read back, it appends after what it read.
+        let mut again = Record::load(&slot, KEY).unwrap();
+        again.files.remove(Path::new("d3/f000003.txt"));
+        assert!(again.save(&slot, KEY) < whole / 10);
+        let back = Record::load(&slot, KEY).unwrap();
+        assert!(same(&back, &again));
+        assert_eq!(back.files.len(), 999);
+    }
+
+    /// What a run writes of its record over a first run stays linear in
+    /// its files: a save every 64 files writes about four times the record
+    /// in all, where writing it whole each time wrote it some n / 128
+    /// times.
+    #[test]
+    fn what_a_run_writes_of_its_record_stays_linear() {
+        let (_tmp, slot, mut record) = kept_record(0);
+        let mut wrote = 0;
+        let mut whole_each_time = 0;
+        for batch in 0..200 {
+            for i in 0..BATCH_FILES {
+                record.files.insert(
+                    PathBuf::from(format!("b{batch:03}/f{i:03}.txt")),
+                    Kept {
+                        version: (i as u64, 7),
+                        state: State::Read,
+                    },
+                );
+            }
+            wrote += record.save(&slot, KEY);
+            whole_each_time += record.encode().len() as u64;
+        }
+        let last = std::fs::metadata(Record::file(&slot, KEY)).unwrap().len();
+        assert!(wrote <= 4 * last, "{wrote} written for a record of {last}");
+        assert!(
+            wrote * 20 < whole_each_time,
+            "{wrote} against {whole_each_time}"
+        );
+        let back = Record::load(&slot, KEY).unwrap();
+        assert!(same(&back, &record));
+        assert_eq!(back.files.len(), 200 * BATCH_FILES);
+    }
+
+    /// A save cut off while appending: what came before it stands, and the
+    /// next save writes the record whole.
+    #[test]
+    fn a_record_cut_off_while_appending_is_read_up_to_its_last_whole_change() {
+        let (_tmp, slot, mut record) = kept_record(500);
+        let file = Record::file(&slot, KEY);
+        record.files.remove(Path::new("d0/f000000.txt"));
+        record.save(&slot, KEY);
+        let before = std::fs::read(&file).unwrap();
+        record.files.remove(Path::new("d1/f000001.txt"));
+        record.save(&slot, KEY);
+        let after = std::fs::read(&file).unwrap();
+        // The second change cut short, then damaged.
+        std::fs::write(&file, &after[..after.len() - 3]).unwrap();
+        let back = Record::load(&slot, KEY).unwrap();
+        assert_eq!(back.files.len(), 499);
+        assert!(back.files.contains_key(Path::new("d1/f000001.txt")));
+        let mut damaged = after.clone();
+        let last = damaged.len() - 12;
+        damaged[last] ^= 1;
+        std::fs::write(&file, &damaged).unwrap();
+        let mut back = Record::load(&slot, KEY).unwrap();
+        assert_eq!(back.files.len(), 499);
+        // Saved again: whole, as it stands.
+        back.files.remove(Path::new("d2/f000002.txt"));
+        let wrote = back.save(&slot, KEY);
+        assert!(wrote as usize > before.len() / 2);
+        let again = Record::load(&slot, KEY).unwrap();
+        assert!(same(&again, &back));
+        assert_eq!(again.files.len(), 498);
+    }
+
+    /// A record whose file another wrote since it was read is written
+    /// whole, never appended to what it no longer is.
+    #[test]
+    fn a_record_another_wrote_since_is_written_whole() {
+        let (_tmp, slot, _record) = kept_record(300);
+        let mut a = Record::load(&slot, KEY).unwrap();
+        let mut b = Record::load(&slot, KEY).unwrap();
+        a.files.remove(Path::new("d0/f000000.txt"));
+        a.save(&slot, KEY);
+        b.files.remove(Path::new("d1/f000001.txt"));
+        let wrote = b.save(&slot, KEY);
+        assert!(wrote > 1_000, "{wrote}");
+        let back = Record::load(&slot, KEY).unwrap();
+        assert!(same(&back, &b));
+        assert!(back.files.contains_key(Path::new("d0/f000000.txt")));
+    }
+
+    /// Changed in most of its files, cleared, or said of another root, a
+    /// record is written whole: its root read from its head alone stays
+    /// what it says.
+    #[test]
+    fn a_record_changed_whole_or_of_another_root_is_written_whole() {
+        let (_tmp, slot, mut record) = kept_record(400);
+        let whole = std::fs::metadata(Record::file(&slot, KEY)).unwrap().len();
+        assert_eq!(record.files.mark_stale(|_| true), 400);
+        assert!(record.files.changed.is_none());
+        assert_eq!(record.save(&slot, KEY), whole);
+        assert!(same(&Record::load(&slot, KEY).unwrap(), &record));
+        record.files.clear();
+        assert!(record.save(&slot, KEY) < whole);
+        assert_eq!(Record::load(&slot, KEY).unwrap().files.len(), 0);
+        let other = KeptFor {
+            path: PathBuf::from("/media/clé"),
+            asked_by: Some("skwird".into()),
+            volume: Some("0A1B-2C3D".into()),
+        };
+        record.root = Some(other.clone());
+        let wrote = record.save(&slot, KEY);
+        assert_eq!(
+            wrote,
+            std::fs::metadata(Record::file(&slot, KEY)).unwrap().len()
+        );
+        assert_eq!(Record::root_of(&Record::file(&slot, KEY)), Ok(Some(other)));
     }
 
     /// A record says when its root was last walked and what its files were
@@ -5522,7 +5969,7 @@ mod tests {
         assert_eq!(back.walked, None);
         assert!(back.full);
         assert_eq!(back.indexers, ["kept"]);
-        full[7] = b'9';
+        full[7] = b'Z';
         assert!(Record::decode(&full).is_none());
         std::fs::write(&file, &full).unwrap();
         assert_eq!(Record::root_of(&file), Err(()));
