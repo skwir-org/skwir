@@ -100,7 +100,9 @@ impl Runner {
         }
         let mut wait = FIRST_AFTER;
         loop {
-            if cancel.subscribe().receiver().recv_timeout(wait).is_ok() {
+            // Released meanwhile where asked: what an index built here and
+            // let go of later stays with this thread until it releases.
+            if skwir_core::scheduler::wait_releasing(cancel, wait) {
                 return;
             }
             let Some(app) = weak.upgrade() else {

@@ -961,6 +961,10 @@ static RELEASE_ASKED: AtomicU64 = AtomicU64::new(0);
 /// The pools running, whose idle workers `release_on_workers` wakes.
 static POOLS: Mutex<Vec<std::sync::Weak<Inner>>> = Mutex::new(Vec::new());
 
+/// The threads of plugins' own waiting ([`wait_releasing`]), which
+/// `release_on_workers` wakes to release too.
+static WAITING: Mutex<Vec<std::sync::Weak<crossbeam_channel::Sender<()>>>> = Mutex::new(Vec::new());
+
 /// How long a worker waits idle after its last job before it releases:
 /// long enough that a burst of jobs never pays for it.
 const RELEASE_AFTER: Duration = Duration::from_secs(1);
@@ -984,12 +988,17 @@ pub fn release_now() {
     }
 }
 
-/// Have every worker release once idle, as after a job. What another
-/// thread frees of what workers allocated stays with the workers until
-/// they release, and an idle worker may wait for its next job for hours:
-/// call this after letting go of something large that workers built (the
-/// grammars code was colored with, `code_preview`).
+/// Have every worker release once idle, as after a job, and every thread
+/// of a plugin's own waiting through [`wait_releasing`]. What another
+/// thread frees of what a thread allocated stays with that thread until it
+/// releases, and an idle worker, or a plugin's thread between its runs, may
+/// wait for hours: call this after letting go of something large that
+/// others built (the grammars code was colored with, `code_preview`; an
+/// index of a root the harvest's thread built, `harvest::Rooted`).
 pub fn release_on_workers() {
+    for waiting in WAITING.lock().iter().filter_map(std::sync::Weak::upgrade) {
+        let _ = waiting.try_send(());
+    }
     RELEASE_ASKED.fetch_add(1, AtomicOrdering::Relaxed);
     let pools: Vec<_> = POOLS
         .lock()
@@ -1001,6 +1010,33 @@ pub fn release_on_workers() {
         // waits, or is waiting and is woken.
         let _queue = inner.queue.lock();
         inner.cv.notify_all();
+    }
+}
+
+/// Wait on a thread of a plugin's own, between bursts of its work (the
+/// harvest's between runs), for `wait` or until `cancel` is cancelled,
+/// releasing what others freed of what it allocated each time
+/// [`release_on_workers`] is asked meanwhile: what it built and another
+/// thread let go of (an index of a root let go of once unused) would
+/// otherwise stay with it for as long as it waits. Whether `cancel` was
+/// cancelled.
+pub fn wait_releasing(cancel: &CancelToken, wait: Duration) -> bool {
+    let (asked, asks) = crossbeam_channel::bounded(1);
+    let asked = std::sync::Arc::new(asked);
+    {
+        let mut waiting = WAITING.lock();
+        waiting.retain(|waiting| waiting.strong_count() > 0);
+        waiting.push(std::sync::Arc::downgrade(&asked));
+    }
+    let cancelled = cancel.subscribe();
+    let until = Instant::now() + wait;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        crossbeam_channel::select! {
+            recv(cancelled.receiver()) -> _ => return true,
+            recv(asks) -> _ => release_now(),
+            default(left) => return cancel.is_cancelled(),
+        }
     }
 }
 
@@ -1712,6 +1748,40 @@ mod tests {
         std::thread::sleep(RELEASE_AFTER * 2);
         assert_eq!(released(), 3);
         drop(scheduler);
+    }
+
+    // Sets the process-wide hook, alone in its process like the tests above.
+    #[test]
+    fn a_thread_waiting_releases_when_workers_are_asked() {
+        static RELEASED: AtomicU64 = AtomicU64::new(0);
+        fn count() {
+            RELEASED.fetch_add(1, AtomicOrdering::SeqCst);
+        }
+        let released = || RELEASED.load(AtomicOrdering::SeqCst);
+        release_when_idle(count);
+        // Nothing asked: it waits its time out, releasing nothing.
+        assert!(!wait_releasing(
+            &CancelToken::new(),
+            Duration::from_millis(50)
+        ));
+        assert_eq!(released(), 0);
+        let cancel = CancelToken::new();
+        let waiting = {
+            let cancel = cancel.clone();
+            std::thread::spawn(move || wait_releasing(&cancel, Duration::from_secs(600)))
+        };
+        // Asked while it waits, as often as asked, then waiting on.
+        for n in 1..=2 {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while released() < n {
+                assert!(Instant::now() < deadline, "released {} times", released());
+                release_on_workers();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        assert!(!waiting.is_finished());
+        cancel.cancel();
+        assert!(waiting.join().unwrap());
     }
 
     #[test]

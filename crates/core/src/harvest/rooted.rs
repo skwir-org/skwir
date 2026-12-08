@@ -672,7 +672,10 @@ impl<I: RootIndex> Rooted<I> {
         let (let_go, still) = (open.len() < before, !open.is_empty());
         drop(open);
         if let_go {
+            // What was freed here of what the harvest's thread and the
+            // workers built stays with them until they release.
             crate::scheduler::release_now();
+            crate::scheduler::release_on_workers();
         }
         still
     }
