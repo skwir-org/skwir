@@ -77,8 +77,9 @@ impl skwir_core::harvest::Unwritten for crate::index::Unwritten {
 
 impl RootIndex for Index {
     type Unwritten = crate::index::Unwritten;
+    type Context = ();
 
-    fn open(folder: &Path) -> Self {
+    fn open(folder: &Path, (): &()) -> Self {
         Index::open(folder)
     }
 
@@ -158,6 +159,7 @@ impl Plugin for FulltextPlugin {
     fn register(&self, app: &App) {
         self.indexes.start(
             app.cache.namespace(ID).folder("roots"),
+            (),
             Arc::downgrade(&app.harvest),
             app.lifetime().child(),
         );
@@ -566,7 +568,12 @@ mod tests {
         let root = tmp.path().join("root");
         std::fs::create_dir(&root).unwrap();
         let indexes = Arc::new(Rooted::new(ID, IDLE));
-        indexes.start(tmp.path().join("cache"), std::sync::Weak::new(), lifetime);
+        indexes.start(
+            tmp.path().join("cache"),
+            (),
+            std::sync::Weak::new(),
+            lifetime,
+        );
         (tmp, indexes, root)
     }
 

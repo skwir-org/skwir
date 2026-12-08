@@ -108,8 +108,9 @@ impl Listed {
 
 impl RootIndex for Listed {
     type Unwritten = Told;
+    type Context = ();
 
-    fn open(folder: &Path) -> Self {
+    fn open(folder: &Path, (): &()) -> Self {
         let mut index = Listed {
             folder: folder.to_owned(),
             docs: BTreeMap::new(),
@@ -225,7 +226,7 @@ fn indexes() -> (tempfile::TempDir, Arc<Indexes>, PathBuf) {
 /// Two Skwirs over one cache: what each opens of a root.
 fn second(tmp: &Path) -> Arc<Indexes> {
     let indexes = Arc::new(Rooted::new("stand-in", IDLE));
-    indexes.start(tmp.join("cache"), Weak::new(), CancelToken::new());
+    indexes.start(tmp.join("cache"), (), Weak::new(), CancelToken::new());
     indexes
 }
 
@@ -344,7 +345,7 @@ fn a_root_forgotten_never_empties_what_another_read_since() {
     assert_eq!(a.of(&root).unwrap().read().len(), 20);
     a.ended(&root);
     assert!(a.holds(&root));
-    assert_eq!(Listed::open(&a.folder_of(&root).unwrap()).len(), 20);
+    assert_eq!(Listed::open(&a.folder_of(&root).unwrap(), &()).len(), 20);
 }
 
 /// An index told of a plan's rename outside a run is let go of all the
@@ -402,7 +403,7 @@ fn a_run_cancelled_after_emptying_keeps_what_another_built() {
     assert_eq!(a.of(&root).unwrap().read().len(), 20);
     a.ended(&root);
     assert!(a.holds(&root));
-    assert_eq!(Listed::open(&a.folder_of(&root).unwrap()).len(), 20);
+    assert_eq!(Listed::open(&a.folder_of(&root).unwrap(), &()).len(), 20);
 }
 
 /// The room left counts every root's index on disk, open or not.
@@ -842,7 +843,7 @@ fn what_an_index_finds_after_a_run_decides_whether_it_holds() {
     assert!(!indexes.marked(&root));
     assert!(!indexes.holds(&root));
     assert!(index.read().is_empty());
-    assert!(Listed::open(&folder).is_empty());
+    assert!(Listed::open(&folder, &()).is_empty());
 }
 
 /// Turned off, what an index does after a run is let go of: the token it
@@ -852,7 +853,7 @@ fn what_an_index_does_after_a_run_stops_when_turned_off() {
     let (tmp, _indexes, root) = indexes();
     let lifetime = CancelToken::new();
     let indexes = Arc::new(Rooted::<Listed>::new("stand-in", IDLE));
-    indexes.start(tmp.path().join("cache"), Weak::new(), lifetime.clone());
+    indexes.start(tmp.path().join("cache"), (), Weak::new(), lifetime.clone());
     let index = indexes.of(&root).unwrap();
     fill(&index, 0, 1);
     lifetime.cancel();
@@ -872,5 +873,5 @@ fn a_checkpoint_writes_what_was_handed() {
     assert!(index.read().has_buffered());
     indexes.checkpoint(&root).unwrap();
     assert!(!index.read().has_buffered());
-    assert!(Listed::open(&indexes.folder_of(&root).unwrap()).has("a.txt"));
+    assert!(Listed::open(&indexes.folder_of(&root).unwrap(), &()).has("a.txt"));
 }

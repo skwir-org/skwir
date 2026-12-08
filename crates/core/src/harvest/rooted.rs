@@ -48,10 +48,14 @@ pub trait RootIndex: Send + Sync + Sized + 'static {
     /// What it was told outside a run and did not write (a plan's renames
     /// and removals): kept while it is let go of, given back as it opens.
     type Unwritten: Unwritten;
+    /// What every index of the plugin opens with, given once as the plugin
+    /// starts them ([`Rooted::start`]): the model whose vectors an index
+    /// keeps, say. `()` where an index needs nothing but its folder.
+    type Context: Send + Sync + 'static;
 
     /// The index kept in `folder`: empty where there is none, or where it
     /// is of a layout before or damaged (then [`RootIndex::is_damaged`]).
-    fn open(folder: &Path) -> Self;
+    fn open(folder: &Path, context: &Self::Context) -> Self;
     /// Read again where another Skwir wrote it since.
     fn reopen_if_changed(&mut self);
     /// Write what it holds.
@@ -124,6 +128,8 @@ pub struct Rooted<I: RootIndex> {
     sweeping: AtomicBool,
     /// Where they are: the plugin's corner of the cache.
     folder: Mutex<Option<PathBuf>>,
+    /// What its indexes open with, from [`Rooted::start`].
+    context: Mutex<Option<Arc<I::Context>>>,
     /// What they may take on disk, all together.
     room: AtomicU64,
     /// The plugin's while it is on: what an index does after a run stops
@@ -162,6 +168,7 @@ impl<I: RootIndex> Rooted<I> {
             on: AtomicBool::new(false),
             sweeping: AtomicBool::new(false),
             folder: Mutex::default(),
+            context: Mutex::default(),
             room: AtomicU64::new(u64::MAX),
             lifetime: Mutex::default(),
             kept: Mutex::default(),
@@ -173,10 +180,17 @@ impl<I: RootIndex> Rooted<I> {
     }
 
     /// On, the indexes in `folder` (the plugin's corner of the cache),
-    /// named by `harvest`'s keys, what they do after a run cancelled with
-    /// `lifetime`.
-    pub fn start(&self, folder: PathBuf, harvest: Weak<Harvest>, lifetime: CancelToken) {
+    /// each opened with `context`, named by `harvest`'s keys, what they do
+    /// after a run cancelled with `lifetime`.
+    pub fn start(
+        &self,
+        folder: PathBuf,
+        context: I::Context,
+        harvest: Weak<Harvest>,
+        lifetime: CancelToken,
+    ) {
         *self.folder.lock() = Some(folder);
+        *self.context.lock() = Some(Arc::new(context));
         *self.harvest.lock() = harvest;
         *self.lifetime.lock() = lifetime;
         self.on.store(true, Ordering::Release);
@@ -254,12 +268,14 @@ impl<I: RootIndex> Rooted<I> {
             return Some(index);
         }
         let folder = self.folder_of(root)?;
-        Some(self.open_at(root, folder))
+        self.open_at(root, folder)
     }
 
-    /// `root`'s index in `folder`, opened where it is not yet.
-    fn open_at(self: &Arc<Self>, root: &Path, folder: PathBuf) -> Arc<RwLock<I>> {
-        let mut fresh = I::open(&folder);
+    /// `root`'s index in `folder`, opened where it is not yet; `None`
+    /// where the plugin never started them.
+    fn open_at(self: &Arc<Self>, root: &Path, folder: PathBuf) -> Option<Arc<RwLock<I>>> {
+        let context = self.context.lock().clone()?;
+        let mut fresh = I::open(&folder, &context);
         let index = {
             let mut open = self.open.lock();
             match open.entry(root.to_owned()) {
@@ -282,7 +298,7 @@ impl<I: RootIndex> Rooted<I> {
             }
         };
         self.let_go_later();
-        index
+        Some(index)
     }
 
     /// `root`'s index as a run opens it: its folder made where there is
@@ -317,7 +333,7 @@ impl<I: RootIndex> Rooted<I> {
                 }
             }
         }
-        let index = self.open_at(root, folder);
+        let index = self.open_at(root, folder)?;
         self.record(root);
         Some(index)
     }
@@ -383,6 +399,7 @@ impl<I: RootIndex> Rooted<I> {
         let Some(folder) = self.folder.lock().clone() else {
             return;
         };
+        let context = self.context.lock().clone();
         let Ok(entries) = std::fs::read_dir(&folder) else {
             return;
         };
@@ -402,7 +419,11 @@ impl<I: RootIndex> Rooted<I> {
             let kept = KeptFor::read(&path);
             let goes = match &kept {
                 Some(kept) => scope.lets_go(&name, Some(kept)),
-                None => !scope.is_live(&name) && !self.is_open(&path) && stale::<I>(&path),
+                None => {
+                    !scope.is_live(&name)
+                        && !self.is_open(&path)
+                        && context.as_deref().is_some_and(|c| stale::<I>(&path, c))
+                }
             };
             if !goes {
                 continue;
@@ -880,8 +901,8 @@ fn remove(folder: &Path, name: &str) {
 /// Whether the index in `folder`, which says nothing of its root, holds
 /// nothing to keep: of a layout before (every one 0.9.0 wrote), damaged,
 /// or empty. Built again from every file anyway, wherever its root is.
-fn stale<I: RootIndex>(folder: &Path) -> bool {
-    let index = I::open(folder);
+fn stale<I: RootIndex>(folder: &Path, context: &I::Context) -> bool {
+    let index = I::open(folder, context);
     index.is_damaged() || index.is_empty()
 }
 
