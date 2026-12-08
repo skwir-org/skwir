@@ -616,6 +616,9 @@ packs_manifest_broken = 模型的描述有误
 packs_not_own = 此模型是由系统或软件包安装的，不是由您安装的
 
 # draft
+packs_original_not_static = Skwir 无法缩小原始模型的矩阵
+
+# draft
 open_terminal_never_ran = 终端未运行该命令
 
 # draft

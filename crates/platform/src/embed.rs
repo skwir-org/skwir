@@ -7,15 +7,19 @@
 //! of 500 MB costs what its tokenizer holds.
 //!
 //! A model is a folder: `tokenizer.json` (Hugging Face's), the matrix in
-//! a safetensors file (f32), and what says how they are read
-//! ([`Layout`], or model2vec's `config.json`, [`StaticModel::model2vec`]).
+//! a safetensors file, and what says how they are read ([`Layout`], or
+//! model2vec's `config.json`, [`StaticModel::model2vec`]). The matrix is
+//! of f32, or of int8 with one f32 scale a row (a pack made smaller,
+//! `packs::Made`), each row read back as its values times its scale as it
+//! is read; the scales, 4 bytes a token, are held.
 
 use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use skwir_core::fs::file::read_exact_at;
+
+use crate::packs::safetensors::Header;
 
 /// How a model's files are read.
 #[derive(Clone, Debug)]
@@ -27,6 +31,9 @@ pub struct Layout {
     /// The matrix's name in it: `embeddings` (model2vec),
     /// `embedding.weight` (sentence-transformers).
     pub tensor: String,
+    /// The tensor of its scales, one f32 a row, where the matrix is of int8;
+    /// none where it is of f32.
+    pub scales: Option<String>,
     /// Whether a text's vector is made of length 1 (model2vec's
     /// `normalize`). A search compares by cosine, which this changes not.
     pub normalize: bool,
@@ -46,38 +53,83 @@ pub struct StaticModel {
     dims: usize,
 }
 
-/// The matrix: read by offset from its file, or held.
-enum Rows {
+/// The matrix: its values, read by offset from its file or held, and how
+/// they are kept.
+struct Rows {
+    bytes: Bytes,
+    values: Values,
+    count: usize,
+    /// Values of a row, as stored.
+    width: usize,
+}
+
+enum Bytes {
     File {
         file: File,
         /// Where the first row starts.
         at: u64,
-        count: usize,
-        /// Of a row, as stored.
-        width: usize,
     },
-    Held {
-        values: Vec<f32>,
-        count: usize,
-        width: usize,
+    Held(Vec<u8>),
+}
+
+/// How a matrix keeps its values.
+enum Values {
+    F32,
+    /// A byte a value, and a scale a row.
+    I8 {
+        scales: Vec<f32>,
     },
+}
+
+impl Values {
+    /// The bytes a value takes.
+    fn width(&self) -> usize {
+        match self {
+            Values::F32 => 4,
+            Values::I8 { .. } => 1,
+        }
+    }
 }
 
 impl StaticModel {
     /// Opens a model as `layout` says: its tokenizer read, its matrix's
-    /// shape checked, nothing of the matrix read.
+    /// shape checked, nothing of the matrix read but an int8 matrix's
+    /// scales.
     ///
     /// # Errors
     /// When a file cannot be read, or says otherwise than a static model
-    /// does (a matrix not of f32, not of two dimensions, fewer rows than
-    /// the tokenizer has tokens).
+    /// does (a matrix not of f32, or of int8 without its scales, not of two
+    /// dimensions, fewer rows than the tokenizer has tokens).
     pub fn open(layout: &Layout) -> Result<Self> {
         let tokenizer = tokenizers::Tokenizer::from_file(&layout.tokenizer)
             .map_err(|e| anyhow::anyhow!("{e}"))
             .with_context(|| format!("reading {}", layout.tokenizer.display()))?;
         let mut file = File::open(&layout.matrix)
             .with_context(|| format!("opening {}", layout.matrix.display()))?;
-        let (at, count, width) = tensor_of(&mut file, &layout.tensor)?;
+        let header = Header::read(&mut file)?;
+        let matrix = header.tensor(&layout.tensor)?;
+        let (values, (count, width)) = match &layout.scales {
+            None => (Values::F32, matrix.matrix("F32")?),
+            Some(scales) => {
+                let shape = matrix.matrix("I8")?;
+                let scales = header.tensor(scales)?;
+                ensure!(
+                    scales.vector("F32")? == shape.0,
+                    "{} scales for {} rows",
+                    scales.shape[0],
+                    shape.0
+                );
+                let mut bytes = vec![0; usize::try_from(scales.len)?];
+                read_exact_at(&file, &mut bytes, scales.at)?;
+                let scales = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
+                    .collect();
+                (Values::I8 { scales }, shape)
+            }
+        };
         ensure!(
             tokenizer.get_vocab_size(true) <= count,
             "the matrix has {count} rows for {} tokens",
@@ -87,9 +139,12 @@ impl StaticModel {
         let dims = layout.dims.map_or(width, |dims| dims.min(width));
         Ok(StaticModel {
             tokenizer,
-            rows: Rows::File {
-                file,
-                at,
+            rows: Rows {
+                bytes: Bytes::File {
+                    file,
+                    at: matrix.at,
+                },
+                values,
                 count,
                 width,
             },
@@ -117,6 +172,7 @@ impl StaticModel {
             tokenizer: dir.join("tokenizer.json"),
             matrix: dir.join("model.safetensors"),
             tensor: "embeddings".to_owned(),
+            scales: None,
             normalize,
             dims: None,
         })
@@ -129,9 +185,7 @@ impl StaticModel {
 
     /// How many tokens its table holds.
     pub fn tokens(&self) -> usize {
-        match &self.rows {
-            Rows::File { count, .. } | Rows::Held { count, .. } => *count,
-        }
+        self.rows.count
     }
 
     /// Reads the whole matrix into memory: for a run that embeds many
@@ -141,26 +195,11 @@ impl StaticModel {
     /// # Errors
     /// When the matrix cannot be read.
     pub fn hold(&mut self) -> Result<()> {
-        if let Rows::File {
-            file,
-            at,
-            count,
-            width,
-        } = &self.rows
-        {
-            let mut bytes = vec![0; count * width * 4];
+        let rows = &mut self.rows;
+        if let Bytes::File { file, at } = &rows.bytes {
+            let mut bytes = vec![0; rows.count * rows.width * rows.values.width()];
             read_exact_at(file, &mut bytes, *at)?;
-            let values = bytes
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| f32::from_le_bytes(*b))
-                .collect();
-            self.rows = Rows::Held {
-                values,
-                count: *count,
-                width: *width,
-            };
+            rows.bytes = Bytes::Held(bytes);
         }
         Ok(())
     }
@@ -217,27 +256,30 @@ impl StaticModel {
 
     /// Row `id`'s first [`StaticModel::dims`] values into `out`.
     fn row(&self, id: u32, out: &mut [f32], bytes: &mut Vec<u8>) -> Result<()> {
+        let rows = &self.rows;
         let id = id as usize;
-        match &self.rows {
-            Rows::Held {
-                values,
-                count,
-                width,
-            } => {
-                ensure!(id < *count, "token {id} past the matrix");
-                out.copy_from_slice(&values[id * width..id * width + out.len()]);
+        ensure!(id < rows.count, "token {id} past the matrix");
+        let value = rows.values.width();
+        let start = id * rows.width * value;
+        let len = out.len() * value;
+        let read = match &rows.bytes {
+            Bytes::Held(held) => &held[start..start + len],
+            Bytes::File { file, at } => {
+                bytes.resize(len, 0);
+                read_exact_at(file, bytes, at + start as u64)?;
+                &bytes[..]
             }
-            Rows::File {
-                file,
-                at,
-                count,
-                width,
-            } => {
-                ensure!(id < *count, "token {id} past the matrix");
-                bytes.resize(out.len() * 4, 0);
-                read_exact_at(file, bytes, at + (id * width * 4) as u64)?;
-                for (o, b) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        };
+        match &rows.values {
+            Values::F32 => {
+                for (o, b) in out.iter_mut().zip(read.as_chunks::<4>().0) {
                     *o = f32::from_le_bytes(*b);
+                }
+            }
+            Values::I8 { scales } => {
+                let scale = scales[id];
+                for (o, b) in out.iter_mut().zip(read) {
+                    *o = f32::from(b.cast_signed()) * scale;
                 }
             }
         }
@@ -261,55 +303,6 @@ fn unknown_of(tokenizer: &tokenizers::Tokenizer) -> Option<u32> {
     ["[UNK]", "<unk>"]
         .iter()
         .find_map(|token| tokenizer.token_to_id(token))
-}
-
-/// Where `name`'s values start in a safetensors file, and its shape (rows,
-/// width): a header's length (8 bytes, little-endian), the header (JSON),
-/// then the data its offsets name.
-fn tensor_of(file: &mut File, name: &str) -> Result<(u64, usize, usize)> {
-    let mut len = [0u8; 8];
-    file.read_exact(&mut len)?;
-    let len = u64::from_le_bytes(len);
-    ensure!(len <= 100 << 20, "a safetensors header of {len} bytes");
-    let mut header = vec![0; usize::try_from(len)?];
-    file.read_exact(&mut header)?;
-    let header: serde_json::Value = serde_json::from_slice(&header)?;
-    let Some(tensor) = header.get(name) else {
-        bail!("no tensor {name}");
-    };
-    let dtype = tensor.get("dtype").and_then(serde_json::Value::as_str);
-    ensure!(dtype == Some("F32"), "tensor {name} is {dtype:?}, not F32");
-    let shape: Vec<usize> = tensor
-        .get("shape")
-        .and_then(serde_json::Value::as_array)
-        .map(|dims| {
-            dims.iter()
-                .filter_map(serde_json::Value::as_u64)
-                .filter_map(|d| usize::try_from(d).ok())
-                .collect()
-        })
-        .unwrap_or_default();
-    let [count, width] = shape[..] else {
-        bail!("tensor {name} is not a matrix");
-    };
-    let offsets: Vec<u64> = tensor
-        .get("data_offsets")
-        .and_then(serde_json::Value::as_array)
-        .map(|o| o.iter().filter_map(serde_json::Value::as_u64).collect())
-        .unwrap_or_default();
-    let [begin, end] = offsets[..] else {
-        bail!("tensor {name} says not where it is");
-    };
-    ensure!(
-        end - begin == (count * width * 4) as u64,
-        "tensor {name}'s data is not its shape"
-    );
-    let at = 8 + len + begin;
-    ensure!(
-        file.metadata()?.len() >= at + (end - begin),
-        "tensor {name} runs past the file"
-    );
-    Ok((at, count, width))
 }
 
 #[cfg(test)]
@@ -382,6 +375,77 @@ mod tests {
         assert_eq!(m.embed("").unwrap(), None);
         m.hold().unwrap();
         assert_eq!(m.embed("Summer notes zzz").unwrap().unwrap(), v);
+    }
+
+    /// A matrix of int8 with a scale a row reads each row back as its
+    /// values times its scale, held or read by offset alike; one whose
+    /// scales are missing, or of another length, is refused.
+    #[test]
+    fn an_int8_matrix_is_read_back_by_its_scales() {
+        let dir = tempfile::tempdir().unwrap();
+        model(dir.path(), false);
+        // Rows (i, 2i, 3i), made int8 as a pack made smaller keeps them.
+        let (count, width) = (7, 3);
+        let mut scales = Vec::new();
+        let mut values = Vec::new();
+        let mut expected = Vec::new();
+        for i in 0..count {
+            #[allow(clippy::cast_precision_loss)]
+            let row: Vec<f32> = (1..=width).map(|j| (i * j) as f32).collect();
+            let mut q = vec![0i8; width];
+            let scale = crate::packs::quantize(&row, &mut q);
+            scales.extend_from_slice(&scale.to_le_bytes());
+            values.extend(q.iter().map(|v| v.cast_unsigned()));
+            expected.push(q.iter().map(|v| f32::from(*v) * scale).collect::<Vec<_>>());
+        }
+        let mut file = crate::packs::safetensors::header_of(&[
+            ("scales", "F32", &[count]),
+            ("embeddings", "I8", &[count, width]),
+        ])
+        .unwrap();
+        file.extend_from_slice(&scales);
+        file.extend_from_slice(&values);
+        let matrix = dir.path().join("int8.safetensors");
+        std::fs::write(&matrix, file).unwrap();
+        let layout = Layout {
+            tokenizer: dir.path().join("tokenizer.json"),
+            matrix,
+            tensor: "embeddings".to_owned(),
+            scales: Some("scales".to_owned()),
+            normalize: false,
+            dims: None,
+        };
+        let mut m = StaticModel::open(&layout).unwrap();
+        // "summer bill": rows 2 and 6.
+        let v = m.embed("summer bill").unwrap().unwrap();
+        let mean: Vec<f32> = (0..width)
+            .map(|j| [expected[2][j], expected[6][j]].iter().sum::<f32>() / 2.0)
+            .collect();
+        assert_eq!(v, mean);
+        m.hold().unwrap();
+        assert_eq!(m.embed("summer bill").unwrap().unwrap(), mean);
+        let narrower = StaticModel::open(&Layout {
+            dims: Some(2),
+            ..layout.clone()
+        })
+        .unwrap();
+        assert_eq!(narrower.embed("summer bill").unwrap().unwrap(), mean[..2]);
+
+        // Read as f32, or without its scales: refused.
+        assert!(
+            StaticModel::open(&Layout {
+                scales: None,
+                ..layout.clone()
+            })
+            .is_err()
+        );
+        assert!(
+            StaticModel::open(&Layout {
+                scales: Some("weights".to_owned()),
+                ..layout
+            })
+            .is_err()
+        );
     }
 
     /// A model that says so makes vectors of length 1.

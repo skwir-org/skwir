@@ -645,9 +645,9 @@ fn top_k(scores: &[f32], k: usize) -> Vec<usize> {
     idx
 }
 
-/// A model of `spec` (`dir` or `dir@dims`) opened as its folder says:
-/// model2vec's (`config.json`) or sentence-transformers'
-/// (`0_StaticEmbedding/`).
+/// A model of `spec` (`dir` or `dir@dims`) opened as its folder says: a
+/// pack's (`model.toml`, `skwir_platform::packs`), model2vec's
+/// (`config.json`) or sentence-transformers' (`0_StaticEmbedding/`).
 fn open(spec: &str) -> Result<(StaticModel, String)> {
     let (dir, dims) = match spec.rsplit_once('@') {
         Some((dir, dims)) => (dir, Some(dims.parse::<usize>()?)),
@@ -660,11 +660,22 @@ fn open(spec: &str) -> Result<(StaticModel, String)> {
         dims.map(|d| format!("@{d}")).unwrap_or_default()
     );
     let st = dir.join("0_StaticEmbedding");
-    let layout = if st.is_dir() {
+    let layout = if dir.join(skwir_platform::packs::MANIFEST).is_file() {
+        let id = dir.file_name().unwrap_or_default().to_string_lossy();
+        let pack =
+            skwir_platform::packs::find_in(&[dir.parent().unwrap_or(dir).to_owned()], None, &id)
+                .context("not a whole pack")?;
+        let layout = pack.static_layout().context("not a static model")?;
+        Layout {
+            dims: dims.or(layout.dims),
+            ..layout
+        }
+    } else if st.is_dir() {
         Layout {
             tokenizer: st.join("tokenizer.json"),
             matrix: st.join("model.safetensors"),
             tensor: "embedding.weight".to_owned(),
+            scales: None,
             normalize: true,
             dims,
         }
@@ -675,6 +686,7 @@ fn open(spec: &str) -> Result<(StaticModel, String)> {
             tokenizer: dir.join("tokenizer.json"),
             matrix: dir.join("model.safetensors"),
             tensor: "embeddings".to_owned(),
+            scales: None,
             normalize: config
                 .get("normalize")
                 .and_then(serde_json::Value::as_bool)

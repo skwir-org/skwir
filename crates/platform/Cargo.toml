@@ -192,7 +192,7 @@ lopdf = { version = "0.47", default-features = false }
 http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:http-body-util", "dep:bytes", "dep:rustls", "dep:rustls-platform-verifier"]
 # The static embedding model of a search by meaning (`embed`, ADR-094): a
 # token table and its matrix, read in this process.
-embed = ["dep:tokenizers"]
+embed = ["dep:tokenizers", "packs"]
 # Model packs found, verified, removed and, with `http`, fetched (`packs`,
 # ADR-093 as amended): for the plugins that use a model.
 packs = ["dep:sha2"]

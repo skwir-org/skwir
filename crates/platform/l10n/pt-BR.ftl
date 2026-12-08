@@ -625,6 +625,9 @@ packs_manifest_broken = a descrição do modelo não é coerente
 packs_not_own = este modelo foi instalado pelo sistema ou por um pacote, não por você
 
 # draft
+packs_original_not_static = o Skwir não consegue reduzir a matriz do modelo original
+
+# draft
 places_bitlocker_asks = O Windows pede a senha de uma unidade BitLocker por conta própria: abra a unidade
 
 # draft

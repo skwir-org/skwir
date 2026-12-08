@@ -8,6 +8,7 @@ mod embed;
 mod generate;
 mod harvest;
 mod measure;
+mod models;
 mod profiles;
 mod trigram;
 mod vectors;
@@ -113,9 +114,9 @@ enum Cmd {
     /// paraphrases and translations; each model's recall, speed, memory and
     /// what smaller vectors cost. Prints JSON lines, a line a model.
     Embed {
-        /// A model's folder (model2vec's, or sentence-transformers'
-        /// `StaticEmbedding`), `dir@256` to keep its first 256 dimensions
-        /// (repeatable).
+        /// A model's folder (a pack's, model2vec's, or
+        /// sentence-transformers' `StaticEmbedding`), `dir@256` to keep its
+        /// first 256 dimensions (repeatable).
         #[arg(long = "model")]
         models: Vec<String>,
         /// Names in the set.
@@ -126,6 +127,16 @@ enum Cmd {
         /// Write the set as JSON there, for a model measured elsewhere.
         #[arg(long)]
         dump: Option<PathBuf>,
+    },
+    /// Skwir's copies of the model packs the plugins offer made smaller
+    /// (ADR-093): each made from its authors' files, fetched into `dir`
+    /// once, by the platform's code, checked against the hashes its
+    /// manifest pins, and left in `dir/skwir-models/<tag>/` to upload as
+    /// its release. Prints JSON lines: each file's size and hash.
+    Models {
+        /// Where the originals are kept and the packs made.
+        #[arg(long)]
+        dir: PathBuf,
     },
     /// What an exact search of vectors costs (ADR-094,
     /// `skwir_plugin_semantic::store`): stores of made-up unit vectors
@@ -326,6 +337,7 @@ fn main() -> Result<()> {
             models,
             dump,
         })?,
+        Cmd::Models { dir } => models::run(&models::Options { dir })?,
         Cmd::Harvest { runs } => harvest::report(&cli.root, usize::from(runs))?,
         Cmd::Vectors {
             rows,

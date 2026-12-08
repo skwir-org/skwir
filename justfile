@@ -522,6 +522,14 @@ bench-list *profiles:
 bench-check *args:
     cargo run --release -p skwir-bench -- check {{args}}
 
+# Skwir's copies of the model packs the plugins offer made smaller (ADR-093
+# as amended): each original fetched once into ~/.cache/skwir-tests/models,
+# made smaller by the platform's code, checked against the hashes its
+# manifest pins, and left in skwir-models/<tag>/ there, to upload as its
+# release. Downloads the originals (434 MB) the first time: run on purpose.
+models-check:
+    cargo run --release -p skwir-bench -- models --dir "$HOME/.cache/skwir-tests/models"
+
 # Idle memory and first frame (ADR-033) on this display; close other skwir first.
 idle-pss:
     . tools/build/order-link-env.sh && cargo build --profile dist -p skwir

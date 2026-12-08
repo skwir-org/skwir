@@ -624,6 +624,9 @@ packs_manifest_broken = the model's description does not hold together
 # Why a model is not removed: only one fetched into the user's own folder is.
 packs_not_own = this model was installed by the system or a package, not by you
 
+# Why a model could not be made from its authors' files: their matrix is not of the type or shape its description says.
+packs_original_not_static = the original model's matrix is not one Skwir can make smaller
+
 # BitLocker is Windows' encryption of drives (a name).
 places_bitlocker_asks = Windows asks for a BitLocker drive's password itself: open the drive
 

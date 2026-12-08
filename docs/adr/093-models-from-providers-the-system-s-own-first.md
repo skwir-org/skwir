@@ -11,7 +11,9 @@ user's choice: the plugin is `ai` (`models` is the 3D models plugin's id
 since 2026-10-13), in a group of its own, AI (amends ADR-153); the core
 module keeps its name, `skwir_core::models`. Amended 2026-12-08, the
 user's choice: packs are the platform's, the core only glue, and each
-plugin offers the packs it needs (below, "Amendments").
+plugin offers the packs it needs; then, the same day, Skwir's own copy
+of a pack made smaller, its original a second server and the same bytes
+(below, "Amendments").
 
 ## Context
 
@@ -152,4 +154,55 @@ the platform's, not the core's, whose network layer there is none.
    file checked against its size and hash as it comes; the pack put in
    place once whole, nothing left of a fetch that failed. `AGENTS.md`'s
    network rule names it once a plugin fetches.
+
+### 2026-12-08: Skwir's copy of a pack, made smaller; its original the second server
+
+The user's choices, once the static model was chosen (ADR-094 as
+amended): its vectors are 256 int8 columns, the pack offered is Skwir's
+own copy made smaller, and the original stays one click away, with the
+same bytes either way.
+
+1. **A pack made smaller** (`packs::Made`, its manifest's `[made]`):
+   made from its original (`[made.from]`, the authors' manifest, its
+   files pinned to a revision with their sizes and hashes) by
+   `packs::shrink`: the original's tokenizer copied unchanged; the first
+   `columns` of its matrix kept, each row as int8 with one f32 scale (the
+   largest magnitude over 127, each value divided by it, rounded half to
+   even, kept within ±127, in IEEE single precision; a row whose scale is
+   0 kept as zeros); a safetensors file of an `I8` tensor and an `F32`
+   one, laid out as the safetensors library writes them (checked: its
+   0.8.0 writes the same bytes). Every step is exact: the same original
+   makes the same bytes wherever it is made, and the pack's own hashes
+   check a copy made here as they check Skwir's. The embedder reads such
+   a matrix by offset as before, a row at a time, each value its integer
+   times its row's scale (the scales, 4 bytes a token, held).
+2. **The licence** (Apache-2.0's section 4): a pack made smaller holds
+   the licence's text (`LICENSE`, carried by the platform) and a notice
+   (`NOTICE`) saying what it is made from, what was changed and how, and
+   the original's files by their hashes. A pack is made only from an
+   original under a licence whose text Skwir carries (Apache-2.0 alone
+   today); its manifest's check refuses any other.
+3. **Two servers, one way after.** Skwir's copy is a release of its own
+   in `skwir-org/skwir-models` (one a pack, tagged by its id:
+   `https://github.com/skwir-org/skwir-models/releases/download/<id>/<file>`);
+   the original is its authors' repository. `packs::fetch` reads as the
+   plugin's setting says (`semantic.source`): Skwir's copy (`skwir`, the
+   default), falling back to the original where it cannot be had (no
+   answer, an error, a server that stalls, a file not of its pinned size
+   or hash); or the original alone (`original`). An original read is made
+   smaller in the fetch's staging folder, then thrown away. Whichever was
+   read, the pack is checked against its own pinned hashes, then put in
+   place. A cancel, or a file that could not be written here, never falls
+   back. What the fetch tells as it goes (`packs::Fetched`) names its step
+   (Skwir's copy, the original, making), the server read (its host) and,
+   once it fell back, why: the window says which server it reads.
+   Every address is `https`, a redirect never leaves it (decision 4 of
+   the amendment above), and nothing else is asked of either server.
+4. **The check, `just models-check`** (`skwir-bench models`): fetches
+   each offered pack's original into `~/.cache/skwir-tests/models` once,
+   makes the pack with the platform's code, checks it against the hashes
+   its manifest pins, and leaves what its release holds in
+   `skwir-models/<tag>/`, to upload. Run when a pack's manifest, the
+   shrink or the notice changes: a change that alters the bytes is a new
+   pack (a new id, a new release), never a release replaced.
 

@@ -1,0 +1,87 @@
+# The static model the plugin offers (ADR-094, measured by `skwir-bench
+# embed` on 2026-12-08: the best of the static candidates at finding a
+# name's meaning across French and English, and the lightest to load),
+# made smaller by Skwir (ADR-093 as amended): the first 256 of its 1024
+# columns, which it was trained to be used alone (Matryoshka), each row
+# kept as int8 with one f32 scale (`skwir_platform::packs::shrink`).
+#
+# Fetched when the user asks (`skwir_platform::packs::fetch`): from
+# Skwir's release of it, a release a pack in skwir-org/skwir-models named
+# by its id; or, where that cannot be had or the user chose so, from its
+# authors' repository at a pinned revision (`[made.from]`), made smaller
+# here. The same bytes either way: `just models-check` makes them from
+# the authors' files and checks them against the hashes below, and leaves
+# what the release holds.
+id = "static-similarity-mrl-multilingual-v1-256-int8"
+title = "Static similarity, multilingual"
+task = "text-embedding"
+format = "static"
+dimension = 256
+languages = ["multilingual"]
+licence = "Apache-2.0"
+source = "https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1"
+layout = 1
+
+[static]
+tokenizer = "tokenizer.json"
+matrix = "model.safetensors"
+tensor = "embeddings"
+scales = "scales"
+normalize = true
+
+[made]
+columns = 256
+values = "int8"
+
+[made.from]
+id = "static-similarity-mrl-multilingual-v1"
+title = "Static similarity, multilingual"
+task = "text-embedding"
+format = "static"
+dimension = 1024
+languages = ["multilingual"]
+licence = "Apache-2.0"
+source = "https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1"
+layout = 1
+
+[made.from.static]
+tokenizer = "tokenizer.json"
+matrix = "model.safetensors"
+tensor = "embedding.weight"
+normalize = true
+
+[[made.from.files]]
+path = "tokenizer.json"
+size = 2563370
+sha256 = "11aaf894a4ccf3d95e8830e27c0f8152791fbbff2b988e29a265580b86edd216"
+url = "https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1/resolve/b68f4122911bcffcd6e1f695f2d99cd6788972d8/0_StaticEmbedding/tokenizer.json"
+
+[[made.from.files]]
+path = "model.safetensors"
+size = 433680480
+sha256 = "8245ab78ee71dded845a82d2270fcb9e785b29dad0e1619f69d5390c47d9ba00"
+url = "https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1/resolve/b68f4122911bcffcd6e1f695f2d99cd6788972d8/0_StaticEmbedding/model.safetensors"
+
+[[files]]
+path = "tokenizer.json"
+size = 2563370
+sha256 = "11aaf894a4ccf3d95e8830e27c0f8152791fbbff2b988e29a265580b86edd216"
+url = "https://github.com/skwir-org/skwir-models/releases/download/static-similarity-mrl-multilingual-v1-256-int8/tokenizer.json"
+
+[[files]]
+path = "model.safetensors"
+size = 27528700
+sha256 = "9e10c7f0e301651a6695443ba369f8b8729141869aa56ea0b16ac578d2a16620"
+url = "https://github.com/skwir-org/skwir-models/releases/download/static-similarity-mrl-multilingual-v1-256-int8/model.safetensors"
+
+[[files]]
+path = "LICENSE"
+size = 11358
+sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+url = "https://github.com/skwir-org/skwir-models/releases/download/static-similarity-mrl-multilingual-v1-256-int8/LICENSE"
+
+[[files]]
+path = "NOTICE"
+size = 1189
+sha256 = "e9851600a0d9ee7c50d7a8f4d985ed61137fd3d2e86b6062fa97d1b0a61f195a"
+url = "https://github.com/skwir-org/skwir-models/releases/download/static-similarity-mrl-multilingual-v1-256-int8/NOTICE"

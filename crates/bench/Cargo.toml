@@ -19,7 +19,8 @@ mimalloc = ["skwir-alloc/mimalloc"]
 [dependencies]
 skwir-alloc.workspace = true
 skwir-core.workspace = true
-skwir-platform = { workspace = true, features = ["embed"] }
+skwir-platform = { workspace = true, features = ["embed", "packs", "http"] }
+tokio = { version = "1", features = ["rt", "time", "net"] }
 skwir-plugin-query.workspace = true
 skwir-plugin-fulltext.workspace = true
 skwir-plugin-index.workspace = true

@@ -10,6 +10,15 @@
 //!
 //! A pack in the user's data folder is the user's to remove; one the
 //! system or a package put elsewhere is never removed by Skwir.
+//!
+//! A pack may be made from another, its original ([`Made`]): fewer columns
+//! of its matrix, its values made int8 ([`shrink`]), the same bytes
+//! wherever it is made. Such a pack is fetched from its own addresses, or
+//! from its original's and made here ([`Source`]), and checked against its
+//! own hashes either way.
+
+pub mod safetensors;
+mod shrink;
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +26,8 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use skwir_core::cancel::CancelToken;
 use skwir_core::words;
+
+pub use shrink::{LICENCE_FILE, NOTICE_FILE, licence_text, quantize, shrink};
 
 /// The name of a pack's manifest in its folder.
 pub const MANIFEST: &str = "model.toml";
@@ -52,8 +63,38 @@ pub struct Manifest {
     /// How a `static` pack's files are read.
     #[serde(default, rename = "static", skip_serializing_if = "Option::is_none")]
     pub static_model: Option<Static>,
+    /// How it is made from its original, where it is one made smaller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<Made>,
     /// Its files.
     pub files: Vec<File>,
+}
+
+/// How a pack is made from its original (the `[made]` table of its
+/// manifest, [`shrink`]): the first columns of the original's matrix kept,
+/// its values made int8, its tokenizer copied, the licence's text
+/// ([`LICENCE_FILE`]) and a notice of what was changed ([`NOTICE_FILE`])
+/// beside them. The pack's files are those four; its hashes are those of
+/// what the original makes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Made {
+    /// The columns of the original's matrix kept, its first ones: the
+    /// pack's dimension.
+    pub columns: usize,
+    /// How the values are kept.
+    pub values: Values,
+    /// The original, as its authors offer it: each file with its address
+    /// in a pack offered.
+    pub from: Box<Manifest>,
+}
+
+/// How a pack made smaller keeps its matrix's values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Values {
+    /// A byte each, with one f32 scale a row ([`quantize`]).
+    Int8,
 }
 
 /// How a `static` pack's files are read (model2vec's layout, and
@@ -67,6 +108,11 @@ pub struct Static {
     pub matrix: String,
     /// The matrix's tensor in it (`embeddings`, `embedding.weight`).
     pub tensor: String,
+    /// The tensor of the matrix's scales, one f32 a row, where its values
+    /// are int8 (a pack made smaller, [`Made`]): a value is its integer
+    /// times its row's scale. None for a matrix of f32.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scales: Option<String>,
     /// Whether vectors are made of unit length.
     #[serde(default)]
     pub normalize: bool,
@@ -119,31 +165,30 @@ fn check_path(path: &str) -> bool {
         && !Path::new(path).is_absolute()
 }
 
+/// Whether `hash` is a SHA-256 in lowercase hexadecimal.
+fn check_hash(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The path `path` of a pack (its folders separated by `/`) in `dir`.
+fn joined(dir: &Path, path: &str) -> PathBuf {
+    path.split('/')
+        .fold(dir.to_path_buf(), |dir, part| dir.join(part))
+}
+
 impl Manifest {
-    /// Whether it holds together: its id, its layout, its files' paths and
-    /// hashes, a `static` pack's files among them.
+    /// Whether it holds together: its id, its layout, its files' paths,
+    /// hashes and addresses (`https` alone), a `static` pack's files among
+    /// them, and what a pack made smaller says of its original.
     ///
     /// # Errors
     /// What does not hold.
     pub fn check(&self) -> anyhow::Result<()> {
-        let holds = check_id(&self.id)
-            && self.layout == LAYOUT
-            && self.dimension > 0
-            && self.files.iter().all(|file| {
-                check_path(&file.path)
-                    && file.sha256.len() == 64
-                    && file
-                        .sha256
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            })
-            && self.static_model.as_ref().is_none_or(|model| {
-                [&model.tokenizer, &model.matrix]
-                    .iter()
-                    .all(|path| self.files.iter().any(|file| file.path == **path))
-            });
         anyhow::ensure!(
-            holds,
+            self.holds(),
             words!(
                 packs_manifest_broken = "the model's description does not hold together",
                 note = "Why a model is not used: its model.toml names an id, a layout, a file or a hash Skwir cannot take."
@@ -151,13 +196,80 @@ impl Manifest {
         );
         Ok(())
     }
+
+    /// The file `path` of the pack.
+    pub fn file(&self, path: &str) -> Option<&File> {
+        self.files.iter().find(|file| file.path == path)
+    }
+
+    fn holds(&self) -> bool {
+        let paths: std::collections::HashSet<&str> =
+            self.files.iter().map(|file| file.path.as_str()).collect();
+        check_id(&self.id)
+            && self.layout == LAYOUT
+            && self.dimension > 0
+            && paths.len() == self.files.len()
+            && self.files.iter().all(|file| {
+                check_path(&file.path)
+                    && check_hash(&file.sha256)
+                    && file
+                        .url
+                        .as_deref()
+                        .is_none_or(|url| url.starts_with("https://"))
+            })
+            && self.static_model.as_ref().is_none_or(|model| {
+                [&model.tokenizer, &model.matrix]
+                    .iter()
+                    .all(|path| paths.contains(path.as_str()))
+            })
+            && self.made.as_ref().is_none_or(|made| made.holds(self))
+    }
+}
+
+impl Made {
+    /// Whether `pack`, made so, holds together with its original: a
+    /// static model's of as many columns as kept, at most the original's,
+    /// with its scales; the original's licence, whose text Skwir carries;
+    /// the original's tokenizer; and the four files a pack made smaller
+    /// holds, no other.
+    fn holds(&self, pack: &Manifest) -> bool {
+        let from = &*self.from;
+        let (Some(model), Some(original)) = (&pack.static_model, &from.static_model) else {
+            return false;
+        };
+        let same_tokenizer = match (pack.file(&model.tokenizer), from.file(&original.tokenizer)) {
+            (Some(ours), Some(theirs)) => ours.size == theirs.size && ours.sha256 == theirs.sha256,
+            _ => false,
+        };
+        let made_files = [
+            model.tokenizer.as_str(),
+            model.matrix.as_str(),
+            LICENCE_FILE,
+            NOTICE_FILE,
+        ];
+        from.made.is_none()
+            && from.holds()
+            && pack.format == "static"
+            && from.format == "static"
+            && self.columns == pack.dimension
+            && self.columns <= from.dimension
+            && original.scales.is_none()
+            && model
+                .scales
+                .as_ref()
+                .is_some_and(|scales| *scales != model.tensor)
+            && pack.licence == from.licence
+            && licence_text(&from.licence).is_some()
+            && same_tokenizer
+            && pack.files.len() == made_files.len()
+            && made_files.iter().all(|path| pack.file(path).is_some())
+    }
 }
 
 impl Pack {
     /// The path of the pack's file `path` (as its manifest names it).
     pub fn path(&self, path: &str) -> PathBuf {
-        path.split('/')
-            .fold(self.dir.clone(), |dir, part| dir.join(part))
+        joined(&self.dir, path)
     }
 
     /// What tells this pack's vectors apart from another's: its id, its
@@ -183,6 +295,7 @@ impl Pack {
             tokenizer: self.path(&model.tokenizer),
             matrix: self.path(&model.matrix),
             tensor: model.tensor.clone(),
+            scales: model.scales.clone(),
             normalize: model.normalize,
             dims: Some(self.manifest.dimension),
         })
@@ -290,23 +403,37 @@ fn read(dir: &Path, own: bool) -> Option<Pack> {
 /// # Errors
 /// The first file that does not, or could not be read; a cancel.
 pub fn verify(pack: &Pack, cancel: &CancelToken) -> anyhow::Result<()> {
-    use std::io::Read as _;
     for file in &pack.manifest.files {
-        let path = pack.path(&file.path);
-        let mut hash = Hashing::default();
-        let mut reader = std::fs::File::open(&path).with_context(|| path.display().to_string())?;
-        let mut buffer = vec![0; 1 << 20];
-        loop {
-            anyhow::ensure!(!cancel.is_cancelled(), cancelled());
-            let read = reader.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            hash.update(&buffer[..read]);
-        }
-        hash.check(file)?;
+        hashed(&pack.path(&file.path), cancel)?.check(file)?;
     }
     Ok(())
+}
+
+/// The size and SHA-256 (lowercase hexadecimal) of the file at `path`, as a
+/// manifest pins them: reads it whole, off the window's thread.
+///
+/// # Errors
+/// A file that could not be read; a cancel.
+pub fn pin(path: &Path, cancel: &CancelToken) -> anyhow::Result<(u64, String)> {
+    use sha2::Digest as _;
+    let hash = hashed(path, cancel)?;
+    Ok((hash.size, hex(&hash.hash.finalize())))
+}
+
+/// What the file at `path` hashes to.
+fn hashed(path: &Path, cancel: &CancelToken) -> anyhow::Result<Hashing> {
+    use std::io::Read as _;
+    let mut hash = Hashing::default();
+    let mut reader = std::fs::File::open(path).with_context(|| path.display().to_string())?;
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        anyhow::ensure!(!cancel.is_cancelled(), cancelled());
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(hash);
+        }
+        hash.update(&buffer[..read]);
+    }
 }
 
 /// Removes `pack` from the user's folder `own` ([`own_folder`]): never a
@@ -345,14 +472,18 @@ impl Hashing {
         let size = self.size;
         anyhow::ensure!(
             size == file.size && hex(&self.hash.finalize()) == file.sha256,
-            words!(
-                packs_file_altered = "{ $file } is not the file the model names",
-                file = file.path.clone(),
-                note = "Why a model is not used, or a fetch failed: one of its files is not of the size or hash its description says. file: the file's path in the model."
-            )
+            altered(file)
         );
         Ok(())
     }
+}
+
+fn altered(file: &File) -> skwir_core::words::Words {
+    words!(
+        packs_file_altered = "{ $file } is not the file the model names",
+        file = file.path.clone(),
+        note = "Why a model is not used, or a fetch failed: one of its files is not of the size or hash its description says. file: the file's path in the model."
+    )
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -372,84 +503,170 @@ fn cancelled() -> skwir_core::words::Words {
     )
 }
 
-/// How far a fetch went: bytes written of all its files, and their sum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Fetched {
-    pub done: u64,
-    pub total: u64,
+/// Where a fetch reads a pack made from another ([`Made`]): the setting
+/// of the plugin that offers it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    /// The pack from its own addresses; where they fail (no answer, an
+    /// error, a file not as the manifest says), its original from its
+    /// authors', made here.
+    #[default]
+    Offered,
+    /// Its original alone, from its authors' addresses, made here.
+    Original,
 }
 
-/// Fetches the pack `offer` describes (each file from its `url`) into
-/// `own` ([`own_folder`]), as the user asked: each file checked against
-/// its size and hash as it comes, the pack put in place once whole (one
-/// of its id there before replaced then), nothing left of a fetch that
-/// failed. `progress` is told as bytes come.
+/// What a fetch is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Reading the pack's files from its own addresses.
+    Offered,
+    /// Reading its original's files from their authors' addresses.
+    Original,
+    /// Making the pack from its original, here.
+    Making,
+}
+
+/// How far a fetch went, told as it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fetched {
+    pub step: Step,
+    /// The server read while files are read: its host, as the file's
+    /// address names it (`github.com`, `huggingface.co`).
+    pub server: Option<String>,
+    /// Bytes of the step done, and their sum: the files read, or the
+    /// original's matrix read to make the pack.
+    pub done: u64,
+    pub total: u64,
+    /// Why the pack's own addresses were left for its original's, once
+    /// they were: what failed there.
+    pub fell_back: Option<skwir_core::words::Words>,
+}
+
+/// Why reading a pack's files failed: what its server did (or what it
+/// sent), which another server may not do; or what happened here (a file
+/// not written, a cancel), which another server changes nothing of.
+#[cfg(feature = "http")]
+enum Failed {
+    There(anyhow::Error),
+    Here(anyhow::Error),
+}
+
+#[cfg(feature = "http")]
+impl Failed {
+    fn error(self) -> anyhow::Error {
+        match self {
+            Failed::There(error) | Failed::Here(error) => error,
+        }
+    }
+}
+
+/// Fetches the pack `offer` describes into `own` ([`own_folder`]), as the
+/// user asked: each file checked against its size and hash as it comes,
+/// the pack put in place once whole and checked (one of its id there
+/// before replaced then), nothing left of a fetch that failed. A pack made
+/// from another ([`Made`]) is read as `source` says: from its own
+/// addresses, falling back to its original's where they fail, or from its
+/// original's alone; an original read is made into the pack here
+/// ([`shrink`]), and the pack checked against its own hashes, whichever
+/// was read. Every address is `https`. `progress` is told as bytes come
+/// and as the fetch moves on, which server it reads and, once it fell
+/// back, why. Making a pack reads and writes for a while on the caller's
+/// thread: a worker's runtime.
 ///
 /// # Errors
 /// A manifest that does not hold together or names a file without its
-/// address, a download that failed, a file not as the manifest says, a
-/// cancel, or a folder that could not be written.
+/// address, a download that failed (the original's, where it fell back), a
+/// file not as the manifest says, a cancel, or a folder that could not be
+/// written.
 #[cfg(feature = "http")]
 pub async fn fetch(
     http: &crate::http::Http,
     offer: &Manifest,
     own: &Path,
+    source: Source,
     cancel: &CancelToken,
-    progress: &(dyn Fn(Fetched) + Send + Sync),
+    progress: &(dyn Fn(&Fetched) + Send + Sync),
 ) -> anyhow::Result<Pack> {
-    use std::io::Write as _;
     offer.check()?;
+    let original_only = source == Source::Original && offer.made.is_some();
+    let addressed = |manifest: &Manifest| manifest.files.iter().all(|file| file.url.is_some());
     anyhow::ensure!(
-        offer.files.iter().all(|file| file.url.is_some()),
+        (original_only || addressed(offer))
+            && offer.made.as_ref().is_none_or(|made| addressed(&made.from)),
         words!(packs_manifest_broken = "the model's description does not hold together")
     );
     std::fs::create_dir_all(own).with_context(|| own.display().to_string())?;
     let staging = own.join(format!(".fetching-{}", offer.id));
+    let original_dir = own.join(format!(".original-{}", offer.id));
     let _ = std::fs::remove_dir_all(&staging);
+    let _ = std::fs::remove_dir_all(&original_dir);
     let fetched = async {
         let staged = Pack {
             dir: staging.clone(),
             manifest: offer.clone(),
             own: true,
         };
-        let total = offer.files.iter().map(|file| file.size).sum();
-        let mut done = 0;
-        progress(Fetched { done, total });
-        for file in &offer.files {
-            let path = staged.path(&file.path);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+        let mut fell_back = None;
+        let read_offered = if original_only {
+            false
+        } else {
+            match read_files(http, &staged, Step::Offered, None, cancel, progress).await {
+                Ok(()) => true,
+                Err(Failed::There(error)) if offer.made.is_some() => {
+                    tracing::info!(
+                        pack = %offer.id,
+                        error = %format!("{error:#}"),
+                        "a model's own copy could not be had: its original is read"
+                    );
+                    fell_back = Some(skwir_core::words::Words::of_error(error));
+                    false
+                }
+                Err(failed) => return Err(failed.error()),
             }
-            let mut out = std::io::BufWriter::with_capacity(
-                1 << 20,
-                std::fs::File::create(&path).with_context(|| path.display().to_string())?,
-            );
-            let mut hash = Hashing::default();
-            let url = file.url.as_deref().unwrap_or_default();
-            http.download(url, cancel, &mut |_| {}, &mut |piece| {
-                anyhow::ensure!(!cancel.is_cancelled(), cancelled());
-                hash.update(piece);
-                anyhow::ensure!(
-                    hash.size <= file.size,
-                    words!(
-                        packs_file_altered = "{ $file } is not the file the model names",
-                        file = file.path.clone()
-                    )
-                );
-                out.write_all(piece)?;
-                done += piece.len() as u64;
-                progress(Fetched { done, total });
-                Ok(())
-            })
-            .await?;
-            out.into_inner()
-                .map_err(std::io::IntoInnerError::into_error)?
-                .sync_all()?;
-            hash.check(file)?;
+        };
+        if !read_offered && let Some(made) = &offer.made {
+            let _ = std::fs::remove_dir_all(&staging);
+            let original = Pack {
+                dir: original_dir.clone(),
+                manifest: (*made.from).clone(),
+                own: true,
+            };
+            read_files(
+                http,
+                &original,
+                Step::Original,
+                fell_back.clone(),
+                cancel,
+                progress,
+            )
+            .await
+            .map_err(Failed::error)?;
+            let mut told = Fetched {
+                step: Step::Making,
+                server: None,
+                done: 0,
+                total: 0,
+                fell_back,
+            };
+            shrink(&original, offer, &staging, cancel, &mut |done, total| {
+                told.done = done;
+                told.total = total;
+                progress(&told);
+            })?;
+            let _ = std::fs::remove_dir_all(&original_dir);
         }
+        // One way from here, whichever copy was read: checked against the
+        // pack's own hashes, then put in place.
+        verify(&staged, cancel)?;
         let mut manifest = offer.clone();
         for file in &mut manifest.files {
             file.url = None;
+        }
+        if let Some(made) = &mut manifest.made {
+            for file in &mut made.from.files {
+                file.url = None;
+            }
         }
         std::fs::write(staging.join(MANIFEST), toml::to_string(&manifest)?)?;
         let target = own.join(&offer.id);
@@ -471,8 +688,76 @@ pub async fn fetch(
     .await;
     if fetched.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
+        let _ = std::fs::remove_dir_all(&original_dir);
     }
     fetched
+}
+
+/// Reads `pack`'s files from their addresses into its folder, each
+/// checked against its size and hash as it comes, `progress` told as
+/// `step`.
+#[cfg(feature = "http")]
+async fn read_files(
+    http: &crate::http::Http,
+    pack: &Pack,
+    step: Step,
+    fell_back: Option<skwir_core::words::Words>,
+    cancel: &CancelToken,
+    progress: &(dyn Fn(&Fetched) + Send + Sync),
+) -> Result<(), Failed> {
+    use std::io::Write as _;
+    let mut told = Fetched {
+        step,
+        server: None,
+        done: 0,
+        total: pack.manifest.files.iter().map(|file| file.size).sum(),
+        fell_back,
+    };
+    for file in &pack.manifest.files {
+        let url = file.url.as_deref().unwrap_or_default();
+        told.server = url
+            .parse::<hyper::Uri>()
+            .ok()
+            .and_then(|uri| uri.host().map(str::to_owned));
+        progress(&told);
+        let path = pack.path(&file.path);
+        let create = || -> anyhow::Result<std::fs::File> {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::File::create(&path).with_context(|| path.display().to_string())
+        };
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, create().map_err(Failed::Here)?);
+        let mut hash = Hashing::default();
+        let mut not_written = false;
+        let read = http
+            .download(url, cancel, &mut |_| {}, &mut |piece| {
+                hash.update(piece);
+                anyhow::ensure!(hash.size <= file.size, altered(file));
+                if let Err(error) = out.write_all(piece) {
+                    not_written = true;
+                    return Err(anyhow::Error::new(error).context(path.display().to_string()));
+                }
+                told.done += piece.len() as u64;
+                progress(&told);
+                Ok(())
+            })
+            .await;
+        match read {
+            Err(error) if not_written => return Err(Failed::Here(error)),
+            Err(_) if cancel.is_cancelled() => {
+                return Err(Failed::Here(anyhow::anyhow!(cancelled())));
+            }
+            Err(error) => return Err(Failed::There(error)),
+            Ok(_) => {}
+        }
+        out.into_inner()
+            .map_err(std::io::IntoInnerError::into_error)
+            .and_then(|file| file.sync_all())
+            .map_err(|error| Failed::Here(error.into()))?;
+        hash.check(file).map_err(Failed::There)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -501,8 +786,10 @@ mod tests {
                 tokenizer: "tokenizer.json".into(),
                 matrix: "matrix/model.safetensors".into(),
                 tensor: "embeddings".into(),
+                scales: None,
                 normalize: true,
             }),
+            made: None,
             files: ["tokenizer.json", "matrix/model.safetensors"]
                 .map(|path| File {
                     path: path.into(),
@@ -599,50 +886,624 @@ mod tests {
         assert_ne!(pack(another).fingerprint(), one);
     }
 
-    /// A fetched pack is put in place whole, its manifest without the
-    /// addresses, and found; a file not as its manifest says leaves
-    /// nothing behind, and the pack before stands.
-    #[cfg(feature = "http")]
-    #[tokio::test]
-    async fn a_fetched_pack_is_put_in_place_once_whole() {
-        let address = crate::http::tests::files(TEXT).await;
-        let http = crate::http::tests::client();
-        let tmp = tempfile::tempdir().unwrap();
-        let own = tmp.path().join("models");
-        let mut offer = manifest("words");
-        for file in &mut offer.files {
-            file.url = Some(format!("{address}/file"));
+    /// The original of the tests' packs made smaller: a tokenizer, and a
+    /// matrix of f32 of 4 rows of 6 values, a row of zeros among them.
+    fn original_files(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("tokenizer.json"), TEXT).unwrap();
+        let rows: [[f32; 6]; 4] = [
+            [1.0, -2.0, 0.5, 9.0, 9.0, 9.0],
+            [0.0; 6],
+            [127.0, 2.5, 3.5, -1.0, -1.0, -1.0],
+            [0.031, -0.2, 0.0007, 0.19, -0.05, 0.0],
+        ];
+        let mut bytes = safetensors::header_of(&[("embedding.weight", "F32", &[4, 6])]).unwrap();
+        for value in rows.as_flattened() {
+            bytes.extend_from_slice(&value.to_le_bytes());
         }
-        let told = std::sync::Mutex::new(Vec::new());
-        let progress = |fetched: Fetched| told.lock().unwrap().push(fetched);
-        let pack = fetch(&http, &offer, &own, &CancelToken::new(), &progress)
-            .await
-            .unwrap();
-        assert_eq!(pack.dir, own.join("words"));
-        let found = find_in(std::slice::from_ref(&own), Some(&own), "words").unwrap();
-        assert_eq!(found, pack);
-        assert!(found.manifest.files.iter().all(|file| file.url.is_none()));
-        let total = 2 * TEXT.len() as u64;
+        std::fs::write(dir.join("model.safetensors"), bytes).unwrap();
+    }
+
+    /// The original's manifest, its files at `address`'s `/original/`.
+    fn original(dir: &Path, address: &str) -> Manifest {
+        let file = |path: &str| {
+            let bytes = std::fs::read(dir.join(path)).unwrap();
+            File {
+                path: path.into(),
+                size: bytes.len() as u64,
+                sha256: sha(&bytes),
+                url: Some(format!("{address}/original/{path}")),
+            }
+        };
+        Manifest {
+            id: "words".into(),
+            title: "A model".into(),
+            task: "text-embedding".into(),
+            format: "static".into(),
+            dimension: 6,
+            languages: vec!["multilingual".into()],
+            licence: "Apache-2.0".into(),
+            source: "https://example.org/a-model".into(),
+            layout: LAYOUT,
+            static_model: Some(Static {
+                tokenizer: "tokenizer.json".into(),
+                matrix: "model.safetensors".into(),
+                tensor: "embedding.weight".into(),
+                scales: None,
+                normalize: true,
+            }),
+            made: None,
+            files: vec![file("tokenizer.json"), file("model.safetensors")],
+        }
+    }
+
+    /// The pack made of `from`'s first 3 columns, its files at `address`'s
+    /// `/offered/`, its hashes unknown (`super::pin` gives them).
+    fn made_of(from: &Manifest, address: &str) -> Manifest {
+        let mut files: Vec<File> = [
+            "tokenizer.json",
+            "model.safetensors",
+            LICENCE_FILE,
+            NOTICE_FILE,
+        ]
+        .map(|path| File {
+            path: path.into(),
+            size: 0,
+            sha256: "0".repeat(64),
+            url: Some(format!("{address}/offered/{path}")),
+        })
+        .to_vec();
+        files[0].size = from.files[0].size;
+        files[0].sha256.clone_from(&from.files[0].sha256);
+        Manifest {
+            id: "words-3-int8".into(),
+            dimension: 3,
+            static_model: Some(Static {
+                tokenizer: "tokenizer.json".into(),
+                matrix: "model.safetensors".into(),
+                tensor: "embeddings".into(),
+                scales: Some("scales".into()),
+                normalize: true,
+            }),
+            made: Some(Made {
+                columns: 3,
+                values: Values::Int8,
+                from: Box::new(from.clone()),
+            }),
+            files,
+            ..from.clone()
+        }
+    }
+
+    /// The original found as a pack in `dir`.
+    fn original_pack(dir: &Path, address: &str) -> Pack {
+        Pack {
+            dir: dir.to_owned(),
+            manifest: original(dir, address),
+            own: false,
+        }
+    }
+
+    /// A pack made smaller holds together only as such: its columns its
+    /// dimension, at most the original's; its scales; the original's
+    /// tokenizer and licence (one whose text Skwir carries); the four
+    /// files, no other; every address `https`.
+    #[test]
+    fn a_made_manifest_holds_together_only_as_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        original_files(tmp.path());
+        let from = original(tmp.path(), "https://example.org");
+        let made = made_of(&from, "https://example.org");
+        made.check().unwrap();
+        let text = toml::to_string(&made).unwrap();
+        assert_eq!(toml::from_str::<Manifest>(&text).unwrap(), made);
+
+        let broken: [fn(&mut Manifest); 9] = [
+            |m| m.dimension = 4,
+            |m| {
+                m.dimension = 7;
+                m.made.as_mut().unwrap().columns = 7;
+            },
+            |m| m.static_model.as_mut().unwrap().scales = None,
+            |m| m.files[0].sha256 = "1".repeat(64),
+            |m| m.files.truncate(3),
+            |m| {
+                let extra = File {
+                    path: "extra".into(),
+                    ..m.files[3].clone()
+                };
+                m.files.push(extra);
+            },
+            |m| {
+                m.licence = "MIT".into();
+                m.made.as_mut().unwrap().from.licence = "MIT".into();
+            },
+            |m| m.files[1].url = Some("http://example.org/offered/model.safetensors".into()),
+            |m| m.made.as_mut().unwrap().from.files[1].url = Some("http://example.org/m".into()),
+        ];
+        for (i, breaks) in broken.iter().enumerate() {
+            let mut manifest = made.clone();
+            breaks(&mut manifest);
+            assert!(manifest.check().is_err(), "{i}");
+        }
+    }
+
+    /// The same original makes the same bytes, laid out as said: the
+    /// tokenizer as it is, the matrix's scales then its values, the
+    /// licence's text, a notice naming the original's files; a matrix
+    /// holding a value not finite is refused, and a cancel stops it.
+    #[test]
+    fn shrinking_twice_makes_the_same_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("original");
+        original_files(&dir);
+        let original = original_pack(&dir, "https://example.org");
+        let offer = made_of(&original.manifest, "https://example.org");
+        let (one, two) = (tmp.path().join("one"), tmp.path().join("two"));
+        let mut told = Vec::new();
+        shrink(
+            &original,
+            &offer,
+            &one,
+            &CancelToken::new(),
+            &mut |done, total| {
+                told.push((done, total));
+            },
+        )
+        .unwrap();
+        shrink(&original, &offer, &two, &CancelToken::new(), &mut |_, _| {}).unwrap();
+        assert_eq!(told.last(), Some(&(96, 96)));
+        for file in &offer.files {
+            let bytes = std::fs::read(one.join(&file.path)).unwrap();
+            assert_eq!(
+                bytes,
+                std::fs::read(two.join(&file.path)).unwrap(),
+                "{}",
+                file.path
+            );
+        }
+        assert_eq!(std::fs::read(one.join("tokenizer.json")).unwrap(), TEXT);
         assert_eq!(
-            told.lock().unwrap().last(),
-            Some(&Fetched { done: total, total })
+            std::fs::read_to_string(one.join(LICENCE_FILE)).unwrap(),
+            licence_text("Apache-2.0").unwrap()
+        );
+        let notice = std::fs::read_to_string(one.join(NOTICE_FILE)).unwrap();
+        for file in &original.manifest.files {
+            assert!(
+                notice.contains(&format!("{}  {}\n", file.sha256, file.path)),
+                "{notice}"
+            );
+        }
+        assert!(
+            notice.contains("the first 3 of the 6 values of each of\n  the 4 rows"),
+            "{notice}"
         );
 
-        // Another hash than the file's: nothing left, the pack before kept.
-        offer.files[1].sha256 = sha(b"another matrix");
-        assert!(
-            fetch(&http, &offer, &own, &CancelToken::new(), &progress)
-                .await
-                .is_err()
-        );
-        let names: Vec<_> = std::fs::read_dir(&own)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
+        let matrix = std::fs::read(one.join("model.safetensors")).unwrap();
+        let header =
+            safetensors::header_of(&[("scales", "F32", &[4]), ("embeddings", "I8", &[4, 3])])
+                .unwrap();
+        assert_eq!(&matrix[..header.len()], header.as_slice());
+        let (scales, values) = matrix[header.len()..].split_at(16);
+        let scales: Vec<f32> = scales
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
-        assert_eq!(names, ["words"]);
-        assert_eq!(
-            find_in(std::slice::from_ref(&own), Some(&own), "words").unwrap(),
-            pack
+        assert_eq!(scales, [2.0 / 127.0, 0.0, 1.0, 0.2 / 127.0]);
+        let values: Vec<i8> = values.iter().map(|b| b.cast_signed()).collect();
+        assert_eq!(&values[..9], [64, -127, 32, 0, 0, 0, 127, 2, 4]);
+        assert_eq!(values[10], -127);
+
+        // A value not finite; a cancel.
+        let mut bytes = std::fs::read(dir.join("model.safetensors")).unwrap();
+        // Row 3's first value, one of those kept.
+        let at = bytes.len() - 6 * 4;
+        bytes[at..at + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+        std::fs::write(dir.join("model.safetensors"), &bytes).unwrap();
+        let refused = shrink(
+            &original,
+            &offer,
+            &tmp.path().join("nan"),
+            &CancelToken::new(),
+            &mut |_, _| {},
         );
+        assert_eq!(
+            skwir_core::words::Words::of_error(refused.unwrap_err()).english(),
+            "the original model's matrix is not one Skwir can make smaller"
+        );
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let stopped = shrink(
+            &original,
+            &offer,
+            &tmp.path().join("stopped"),
+            &cancel,
+            &mut |_, _| {},
+        );
+        assert_eq!(
+            skwir_core::words::Words::of_error(stopped.unwrap_err()).english(),
+            "the model's fetch was stopped"
+        );
+    }
+
+    /// A local HTTPS server (the test's certificate) answering each path of
+    /// `files` with its bytes and any other with 404, noting the paths
+    /// asked.
+    #[cfg(feature = "http")]
+    async fn serve(
+        files: std::collections::HashMap<String, Vec<u8>>,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::sync::{Arc, Mutex};
+
+        use hyper::service::service_fn;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+        let certs: Vec<_> = CertificateDer::pem_slice_iter(include_bytes!("testdata/server.pem"))
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_slice(include_bytes!("testdata/server.key")).unwrap();
+        // ring, as the client's own (`http::tls_provider`).
+        #[allow(deprecated, reason = "the provider the client uses")]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let tls = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!(
+            "https://localhost:{}",
+            listener.local_addr().unwrap().port()
+        );
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (files, noted) = (Arc::new(files), Arc::clone(&asked));
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (acceptor, files, noted) =
+                    (acceptor.clone(), Arc::clone(&files), Arc::clone(&noted));
+                tokio::spawn(async move {
+                    let Ok(stream) = acceptor.accept(stream).await else {
+                        return;
+                    };
+                    let service =
+                        service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
+                            let path = request.uri().path().to_owned();
+                            noted.lock().unwrap().push(path.clone());
+                            let answer = match files.get(&path) {
+                                Some(body) => hyper::Response::builder().status(200).body(
+                                    http_body_util::Full::new(bytes::Bytes::from(body.clone())),
+                                ),
+                                None => hyper::Response::builder()
+                                    .status(404)
+                                    .body(http_body_util::Full::new(bytes::Bytes::new())),
+                            };
+                            async move { Ok::<_, std::convert::Infallible>(answer.unwrap()) }
+                        });
+                    let _ = hyper_util::server::conn::auto::Builder::new(
+                        hyper_util::rt::TokioExecutor::new(),
+                    )
+                    .serve_connection(hyper_util::rt::TokioIo::new(stream), service)
+                    .await;
+                });
+            }
+        });
+        (address, asked)
+    }
+
+    /// A stand-in for both servers: the original's files under
+    /// `/original/`, the pack's (as `made` alters them) under `/offered/`;
+    /// the offer, pinned to the pack's true bytes, its own files at
+    /// `offered` (the server's address unless given).
+    #[cfg(feature = "http")]
+    struct Servers {
+        offer: Manifest,
+        asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        /// The pack's true files.
+        made: PathBuf,
+        own: PathBuf,
+        _tmp: tempfile::TempDir,
+    }
+
+    #[cfg(feature = "http")]
+    impl Servers {
+        async fn new(alter: impl Fn(&str, &mut Vec<u8>), offered: Option<&str>) -> Servers {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("original");
+            original_files(&dir);
+            let made = tmp.path().join("made");
+            let pack = original_pack(&dir, "https://example.org");
+            shrink(
+                &pack,
+                &made_of(&pack.manifest, "https://example.org"),
+                &made,
+                &CancelToken::new(),
+                &mut |_, _| {},
+            )
+            .unwrap();
+            let mut files = std::collections::HashMap::new();
+            for (prefix, from) in [("original", &dir), ("offered", &made)] {
+                for entry in std::fs::read_dir(from).unwrap() {
+                    let entry = entry.unwrap();
+                    let name = entry.file_name().into_string().unwrap();
+                    let mut bytes = std::fs::read(entry.path()).unwrap();
+                    if prefix == "offered" {
+                        alter(&name, &mut bytes);
+                    }
+                    files.insert(format!("/{prefix}/{name}"), bytes);
+                }
+            }
+            let (address, asked) = serve(files).await;
+            let from = original(&dir, &address);
+            let mut offer = made_of(&from, offered.unwrap_or(&address));
+            for file in &mut offer.files {
+                (file.size, file.sha256) =
+                    super::pin(&made.join(&file.path), &CancelToken::new()).unwrap();
+            }
+            let own = tmp.path().join("models");
+            Servers {
+                offer,
+                asked,
+                made,
+                own,
+                _tmp: tmp,
+            }
+        }
+
+        /// Fetches the offer from `source`, `cancel` told each step: what
+        /// it gave, and each step told.
+        async fn fetch(
+            &self,
+            source: Source,
+            cancel: &CancelToken,
+            on: impl Fn(&Fetched) + Send + Sync,
+        ) -> (anyhow::Result<Pack>, Vec<Fetched>) {
+            let told = std::sync::Mutex::new(Vec::new());
+            let progress = |fetched: &Fetched| {
+                on(fetched);
+                told.lock().unwrap().push(fetched.clone());
+            };
+            let http = crate::http::tests::client();
+            let fetched = fetch(&http, &self.offer, &self.own, source, cancel, &progress).await;
+            (fetched, told.into_inner().unwrap())
+        }
+
+        /// Whether a path under `prefix` was asked.
+        fn asked(&self, prefix: &str) -> bool {
+            self.asked
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|path| path.starts_with(prefix))
+        }
+
+        /// The pack fetched is the pack made, found where it was put, its
+        /// manifest without addresses, nothing else left in the folder.
+        fn check_fetched(&self, pack: &Pack) {
+            assert_eq!(pack.dir, self.own.join(&self.offer.id));
+            for file in &self.offer.files {
+                assert_eq!(
+                    std::fs::read(pack.path(&file.path)).unwrap(),
+                    std::fs::read(self.made.join(&file.path)).unwrap(),
+                    "{}",
+                    file.path
+                );
+            }
+            let found = find_in(
+                std::slice::from_ref(&self.own),
+                Some(&self.own),
+                &self.offer.id,
+            )
+            .unwrap();
+            assert_eq!(&found, pack);
+            verify(&found, &CancelToken::new()).unwrap();
+            assert!(found.manifest.files.iter().all(|file| file.url.is_none()));
+            let made = found.manifest.made.as_ref().unwrap();
+            assert!(made.from.files.iter().all(|file| file.url.is_none()));
+            assert_eq!(self.left(), std::slice::from_ref(&self.offer.id));
+        }
+
+        /// What the folder of packs holds.
+        fn left(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(&self.own)
+                .map(|entries| {
+                    entries
+                        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        }
+    }
+
+    /// The steps told, each once, in order.
+    #[cfg(feature = "http")]
+    fn steps(told: &[Fetched]) -> Vec<Step> {
+        let mut steps: Vec<Step> = told.iter().map(|fetched| fetched.step).collect();
+        steps.dedup();
+        steps
+    }
+
+    /// A pack fetched from its own addresses is put in place whole and
+    /// found, its manifest without the addresses; its original is never
+    /// asked. Fetched again with a file not as its manifest says, and no
+    /// original to fall back to, nothing is left and the pack before stands.
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_pack_is_fetched_from_its_own_addresses() {
+        let servers = Servers::new(|_, _| {}, None).await;
+        let (fetched, told) = servers
+            .fetch(Source::Offered, &CancelToken::new(), |_| {})
+            .await;
+        let pack = fetched.unwrap();
+        servers.check_fetched(&pack);
+        assert!(!servers.asked("/original/"));
+        assert_eq!(steps(&told), [Step::Offered]);
+        let last = told.last().unwrap();
+        assert_eq!(last.server.as_deref(), Some("localhost"));
+        assert_eq!((last.done, last.fell_back.is_some()), (last.total, false));
+        let total: u64 = servers.offer.files.iter().map(|file| file.size).sum();
+        assert_eq!(last.total, total);
+
+        // A pack that is no made one fails as it is: nothing to fall back to.
+        let mut plain = servers.offer.clone();
+        plain.made = None;
+        plain.id = "plain".into();
+        plain.files[1].sha256 = sha(b"another matrix");
+        let http = crate::http::tests::client();
+        let failed = fetch(
+            &http,
+            &plain,
+            &servers.own,
+            Source::Offered,
+            &CancelToken::new(),
+            &|_| {},
+        )
+        .await;
+        assert_eq!(
+            skwir_core::words::Words::of_error(failed.unwrap_err()).english(),
+            "model.safetensors is not the file the model names"
+        );
+        assert_eq!(servers.left(), std::slice::from_ref(&servers.offer.id));
+        assert!(!servers.asked("/original/"));
+    }
+
+    /// Where its own addresses fail (no server, a file not as the manifest
+    /// says, an error), a pack is made from its original, says why it fell
+    /// back and which server it reads, and is the same pack.
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_pack_falls_back_to_its_original_where_its_own_fail() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let down = format!("https://localhost:{}", closed.local_addr().unwrap().port());
+        drop(closed);
+        let altered = |name: &str, bytes: &mut Vec<u8>| {
+            if name == "model.safetensors" {
+                let last = bytes.len() - 1;
+                bytes[last] ^= 1;
+            }
+        };
+        let cases: [(Servers, &str); 3] = [
+            (
+                Servers::new(|_, _| {}, Some(&down)).await,
+                "the server refused the connection",
+            ),
+            (
+                Servers::new(altered, None).await,
+                "model.safetensors is not the file the model names",
+            ),
+            (
+                Servers::new(
+                    |name, bytes| {
+                        if name == "NOTICE" {
+                            bytes.extend_from_slice(b"more");
+                        }
+                    },
+                    None,
+                )
+                .await,
+                "NOTICE is not the file the model names",
+            ),
+        ];
+        for (servers, why) in cases {
+            let (fetched, told) = servers
+                .fetch(Source::Offered, &CancelToken::new(), |_| {})
+                .await;
+            servers.check_fetched(&fetched.unwrap());
+            assert!(servers.asked("/original/"), "{why}");
+            assert_eq!(steps(&told), [Step::Offered, Step::Original, Step::Making]);
+            let original = told.iter().find(|f| f.step == Step::Original).unwrap();
+            assert_eq!(original.server.as_deref(), Some("localhost"));
+            let said = original.fell_back.as_ref().unwrap().english();
+            assert_eq!(said, why);
+            let making = told.last().unwrap();
+            assert_eq!((making.step, making.done), (Step::Making, making.total));
+            assert!(making.fell_back.is_some());
+        }
+        // A server that answers an error.
+        let servers = Servers::new(|_, _| {}, None).await;
+        let mut offer = servers.offer.clone();
+        offer.files[2].url = offer.files[2].url.as_ref().map(|url| format!("{url}-gone"));
+        let told = std::sync::Mutex::new(Vec::new());
+        let http = crate::http::tests::client();
+        let pack = fetch(
+            &http,
+            &offer,
+            &servers.own,
+            Source::Offered,
+            &CancelToken::new(),
+            &|f: &Fetched| {
+                told.lock().unwrap().push(f.clone());
+            },
+        )
+        .await
+        .unwrap();
+        servers.check_fetched(&pack);
+        let told = told.into_inner().unwrap();
+        let fell_back = told.iter().find_map(|f| f.fell_back.clone()).unwrap();
+        assert_eq!(fell_back.english(), "the server answered 404");
+    }
+
+    /// Asked to read the original alone, a fetch never asks the pack's own
+    /// addresses, and makes the same pack.
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_pack_is_made_from_its_original_alone_when_asked() {
+        let servers = Servers::new(|_, _| {}, None).await;
+        let (fetched, told) = servers
+            .fetch(Source::Original, &CancelToken::new(), |_| {})
+            .await;
+        servers.check_fetched(&fetched.unwrap());
+        assert!(!servers.asked("/offered/"));
+        assert_eq!(steps(&told), [Step::Original, Step::Making]);
+        assert!(told.iter().all(|f| f.fell_back.is_none()));
+    }
+
+    /// A cancel in any step ends the fetch, never falls back, and leaves
+    /// nothing; the pack fetched before stands.
+    #[cfg(feature = "http")]
+    #[tokio::test]
+    async fn a_cancel_in_each_step_leaves_nothing() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let down = format!("https://localhost:{}", closed.local_addr().unwrap().port());
+        drop(closed);
+        for (source, step, offered) in [
+            (Source::Offered, Step::Offered, None),
+            (Source::Offered, Step::Original, Some(down.as_str())),
+            (Source::Offered, Step::Making, Some(down.as_str())),
+            (Source::Original, Step::Original, None),
+            (Source::Original, Step::Making, None),
+        ] {
+            let servers = Servers::new(|_, _| {}, offered).await;
+            let before = servers
+                .fetch(Source::Original, &CancelToken::new(), |_| {})
+                .await
+                .0
+                .unwrap();
+            servers.asked.lock().unwrap().clear();
+            let cancel = CancelToken::new();
+            let (fetched, told) = servers
+                .fetch(source, &cancel, |fetched| {
+                    if fetched.step == step && (fetched.done > 0 || step == Step::Making) {
+                        cancel.cancel();
+                    }
+                })
+                .await;
+            let said = skwir_core::words::Words::of_error(fetched.unwrap_err()).english();
+            assert_eq!(said, "the model's fetch was stopped", "{step:?}");
+            assert!(
+                steps(&told).ends_with(&[step]),
+                "{step:?}: {:?}",
+                steps(&told)
+            );
+            if step == Step::Offered {
+                assert!(!servers.asked("/original/"));
+            }
+            servers.check_fetched(&before);
+        }
     }
 }

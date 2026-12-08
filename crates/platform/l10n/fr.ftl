@@ -623,6 +623,9 @@ packs_manifest_broken = la description du modèle n’est pas cohérente
 packs_not_own = ce modèle a été installé par le système ou par un paquet, pas par vous
 
 # draft
+packs_original_not_static = Skwir ne sait pas réduire la matrice du modèle d’origine
+
+# draft
 open_terminal_never_ran = le terminal n’a pas exécuté la commande
 
 # draft
