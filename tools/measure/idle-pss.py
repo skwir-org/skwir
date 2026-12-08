@@ -96,7 +96,23 @@ def others_running(binary):
     return found
 
 
-def start(binary, target, xdg, idle, log):
+def threads(pid):
+    """Each thread's name and stack pointer (`/proc/<pid>/task/*/syscall`,
+    which a parent may read of its child), to tell their stacks among
+    the anonymous mappings."""
+    lines = []
+    for task in sorted(Path(f"/proc/{pid}/task").iterdir()):
+        try:
+            name = (task / "comm").read_text().strip()
+            fields = (task / "syscall").read_text().split()
+        except OSError:
+            continue
+        sp = fields[-2] if len(fields) >= 3 else "?"
+        lines.append(f"{task.name}\t{sp}\t{name}\n")
+    return "".join(lines)
+
+
+def start(binary, target, xdg, idle, log, smaps=False):
     env = dict(os.environ, RUST_LOG="skwir_ui=info", NO_COLOR="1",
                XDG_CONFIG_HOME=str(xdg / "config"),
                XDG_CACHE_HOME=str(xdg / "cache"),
@@ -114,6 +130,10 @@ def start(binary, target, xdg, idle, log):
             sys.exit(f"skwir exited during the run; see {log}")
         result = breakdown(app.pid, binary)
         result["idle CPU %"] = cpu
+        if smaps:
+            Path(log).with_suffix(".smaps").write_text(
+                Path(f"/proc/{app.pid}/smaps").read_text())
+            Path(log).with_suffix(".threads").write_text(threads(app.pid))
         frame = FIRST_FRAME.search(Path(log).read_text())
         result["first frame ms"] = float(frame.group(1)) if frame else float("nan")
         return result
@@ -144,6 +164,9 @@ def main():
                         help="a file the warm-up start must leave, under the XDG "
                         "folders (cache/skwir/1/index/harvest/*.*): none, and "
                         "nothing is measured")
+    parser.add_argument("--smaps", action="store_true",
+                        help="keep each measured start's smaps and its threads' "
+                        "stack pointers beside its log (with --keep)")
     parser.add_argument("--keep", action="store_true",
                         help="keep the scratch folder (XDG folders, logs), and say where")
     parser.add_argument("--json", type=Path,
@@ -182,7 +205,7 @@ def main():
             print(f"the warm-up start left no {args.warm_ready}: nothing measured",
                   file=sys.stderr)
             return 2
-        runs = [start(binary, target, xdg, args.idle, scratch / f"log-{n}.txt")
+        runs = [start(binary, target, xdg, args.idle, scratch / f"log-{n}.txt", args.smaps)
                 for n in range(1, args.runs + 1)]
     finally:
         if args.keep:
