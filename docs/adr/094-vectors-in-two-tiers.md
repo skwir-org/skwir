@@ -1,7 +1,11 @@
 # ADR-094: Vectors in two tiers, `about:` and `like:`, and the vector index
 
 Status: accepted, 2026-10-26, the user's choice
-(`docs/indexing-and-ai.md`). Not built.
+(`docs/indexing-and-ai.md`). Being built since 2026-12-08: the static
+model read in process (`skwir_platform::embed`), measured and chosen, its
+pack offered; the store, the indexer, the terms and `scored` not yet.
+Amended 2026-12-08 (below, "Amendments"): the model measured and chosen,
+the search exact and nothing memory-mapped, the user's choice.
 Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
 `semantic` and `models-small` items. Brought up to date 2026-12-01: the
 hints' proof was built with ADR-150 (`HintProvider::coverage`), so
@@ -81,3 +85,50 @@ by default, its dense tier through the `ai` plugin's providers
   synthetic set keeps no real name.
 - Natural language in the address (`query.ask`) builds on `about:` and
   is ADR-095's.
+
+## Amendments
+
+### 2026-12-08: the static model measured; exact search, nothing mapped
+
+`skwir-bench embed` measured the candidates on 100,000 synthetic names
+(89 concepts, each named in French and English with variations of case,
+separators, accents, dates, copies and numbers, among noise; 178
+queries, each in the language of its files, "paraphrase", or only in the
+other, "translation"), scoring hit@10, P@10 and MRR@10 (2026-12-08,
+`docs/STATUS-LOG.md`):
+
+| Model | Paraphrase | Translation | All | Loaded |
+| --- | --- | --- | --- | --- |
+| words alone (overlap, by rarity) | 0.58 / 0.49 / 0.53 | 0.12 / 0.10 / 0.12 | 0.43 / 0.36 / 0.39 | |
+| potion-base-8M (English) | 0.69 / 0.52 / 0.59 | 0.22 / 0.17 / 0.20 | 0.53 / 0.40 / 0.46 | 0.1 s, +6.8 MiB |
+| potion-retrieval-32M (English) | 0.73 / 0.55 / 0.62 | 0.22 / 0.17 / 0.18 | 0.56 / 0.42 / 0.47 | 0.1 s |
+| potion-multilingual-128M | 0.84 / 0.59 / 0.70 | 0.73 / 0.49 / 0.56 | 0.80 / 0.55 / 0.65 | 1.2 to 7.1 s, +513 MiB |
+| M2V_multilingual_output | 0.83 / 0.48 / 0.69 | 0.68 / 0.38 / 0.48 | 0.78 / 0.45 / 0.62 | 0.6 to 3.7 s, +81 MiB |
+| static-similarity-mrl-multilingual-v1, 1024 | 0.81 / 0.57 / 0.68 | 0.70 / 0.53 / 0.57 | 0.77 / 0.56 / 0.64 | 0.1 s |
+| the same, its first 256 columns | 0.81 / 0.55 / 0.66 | 0.68 / 0.52 / 0.56 | 0.77 / 0.54 / 0.63 | 0.1 to 0.3 s, +12.7 MiB |
+| multilingual-e5-small (dense, the reference) | 0.84 / 0.61 / 0.73 | 0.67 / 0.43 / 0.54 | 0.78 / 0.55 / 0.67 | |
+
+Each cell is hit@10 / P@10 / MRR@10. Load times ran under machine loads up to
+15, two runs each; the memory, in a process of its own for each model.
+
+1. **The static model is sentence-transformers'
+   static-similarity-mrl-multilingual-v1** (Apache-2.0): within a few
+   hundredths of the best static candidate and of the dense reference
+   on names, the best at P@10 across languages, and its WordPiece
+   tokenizer costs megabytes where potion-multilingual's Unigram one of
+   500,000 pieces costs 513 MiB and seconds to load, which an in-process
+   tier cannot carry. Its pack is the `semantic` plugin's offer
+   (ADR-093 as amended). On names the static tier alone comes this close
+   to the dense model: a dense rerank is for text chunks, not names.
+2. **Nothing memory-mapped** (decision 1's matrix, decision 4's
+   segments, decision 6): the matrix's rows are read by offset, one read
+   a token, and the tokenizer is held while the model is in use; a search
+   reads a root's vectors from the disk by blocks into one buffer.
+3. **The search is exact** (decision 4), the user's choice: every vector
+   of the root is compared with the query's, the best kept in a bounded
+   heap; vectors are kept as the model makes them (f32, all its
+   columns). Fewer columns (the model was trained for its first 256:
+   −0.00 to −0.02 above), int8 (no loss measured on this set), a 1-bit
+   prefilter rescored exactly, or an approximate index, are the user's
+   to choose from measurements of their cost and gain, not taken before.
+

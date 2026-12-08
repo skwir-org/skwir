@@ -1,13 +1,17 @@
 # ADR-093: Models come from providers, the system's own first; the helper is sandboxed; a model pack is the one download
 
 Status: accepted, 2026-10-26, the user's choice
-(`docs/indexing-and-ai.md`). Not built.
+(`docs/indexing-and-ai.md`). Packs built 2026-12-08 (found, verified,
+removed, fetched: `skwir_platform::packs`); the providers, the helper and
+the gate not built.
 Applies ADR-044 (model providers are code from outside: same rules) and
 amends ADR-020's rule that only `map-tiles` makes requests, for one act
 of the user's: fetching a model pack. Brought up to date 2026-12-01, the
 user's choice: the plugin is `ai` (`models` is the 3D models plugin's id
 since 2026-10-13), in a group of its own, AI (amends ADR-153); the core
-module keeps its name, `skwir_core::models`.
+module keeps its name, `skwir_core::models`. Amended 2026-12-08, the
+user's choice: packs are the platform's, the core only glue, and each
+plugin offers the packs it needs (below, "Amendments").
 
 ## Context
 
@@ -112,3 +116,40 @@ module keeps its name, `skwir_core::models`.
   measured by `skwir-bench embed` and `images` before any is the
   catalogue's default; licences are checked by `just deny` and the
   notices.
+
+## Amendments
+
+### 2026-12-08: packs in the platform, each plugin offering its own
+
+The user's choice, when the first pack was needed (the `semantic`
+plugin's static model): what finds, checks and fetches a model is one
+module both the search by meaning and the `ai` plugin use, and it is
+the platform's, not the core's, whose network layer there is none.
+
+1. **`skwir_platform::packs`** (its feature `packs`) finds a pack in the
+   user's data folder, the system's, then what a package carries beside
+   the program (`share/skwir/models`), the first whole one (its files
+   there at their sizes); one whose manifest names another layout, an
+   id not its folder's or a path out of the pack is left out. `verify`
+   checks its files' hashes; `remove` removes a pack from the user's
+   folder alone, never one the system or a package put elsewhere;
+   `Pack::fingerprint` tells one model's vectors from another's.
+2. **The core is glue:** `skwir_core::models` keeps decision 1 (tasks,
+   providers, the gate every call goes through); it neither finds, reads
+   nor fetches a pack.
+3. **Each plugin offers its packs:** a manifest compiled into the plugin
+   that needs it, its files' addresses pinned to a revision with their
+   sizes and hashes (the `semantic` plugin's,
+   `crates/plugins/semantic/packs/`). The repository's catalogue
+   (decision 4's `tools/models/catalogue.toml`) and `ai.fetch` are
+   replaced by each plugin's own Fetch (`semantic.fetch`…), which the AI
+   page lists with every pack found.
+4. **The one download** (decision 5) stands, made by the plugin that
+   offers the pack when the user asks, through `packs::fetch` and the
+   platform's HTTP client (`Http::download`: streamed to the disk,
+   redirects followed but never from `https` to `http`, a server silent
+   for 30 s given up, a cancel seen within a quarter of a second); each
+   file checked against its size and hash as it comes; the pack put in
+   place once whole, nothing left of a fetch that failed. `AGENTS.md`'s
+   network rule names it once a plugin fetches.
+
