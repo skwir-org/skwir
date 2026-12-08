@@ -170,6 +170,9 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+# The tokenizers of the static embedding models (ADR-094), in Rust alone:
+# no Oniguruma, no C++ suffix arrays, no progress bars, no downloads.
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 toml = "1"
 rustix = { version = "1", features = ["fs"] }
 rayon = "1"

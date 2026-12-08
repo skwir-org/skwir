@@ -25,6 +25,7 @@
 //! - [`uri`]: `file://` URIs escaped as the desktop escapes them.
 //! - [`links`]: addresses and paths found in plain text, and the files they name.
 //! - [`process`]: bounded tool runs, and children started without waiting on them.
+//! - `embed` (its feature): the static embedding model of a search by meaning, read in process.
 
 // Tests run from a console: no console window to keep away.
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
@@ -53,6 +54,8 @@ pub mod desktop_style;
 mod devices;
 pub mod diagram;
 pub mod document;
+#[cfg(feature = "embed")]
+pub mod embed;
 pub mod exec;
 pub mod exif;
 pub mod facts;
