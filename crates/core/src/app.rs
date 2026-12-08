@@ -5231,8 +5231,9 @@ fn say_rests_on(answer: &mut serde_json::Value, rests_on: Option<&crate::locatio
         Proof::Live { .. } => "live",
         Proof::Checked { .. } => "checked",
         Proof::AsOf { .. } => "as_of",
-        // A walk answered there: it rests on no index.
-        Proof::NotCovered(_) => return,
+        // A search by meaning under a root its index has not read all of
+        // (ADR-094, 5): what it ranks, no walk answering the rest.
+        Proof::NotCovered(_) => "not_covered",
     };
     let at = rests_on.proof.at().and_then(seconds);
     let mut index = serde_json::json!({ "by": rests_on.by, "proof": proof, "at": at });

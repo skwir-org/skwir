@@ -8636,6 +8636,12 @@ status_looking = { $items } · 正在查找文件夹…
 status_no_index = 无索引
 
 # draft
+status_not_covered = { $index } 仅读取了部分
+
+# draft
+status_not_covered_tip = 在 { $index } 中找到，它尚未读取此文件夹的全部内容：未读取的内容不在此结果中。
+
+# draft
 status_nothing_to_paste = 没有可粘贴的内容
 
 # draft

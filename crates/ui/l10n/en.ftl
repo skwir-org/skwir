@@ -8081,6 +8081,12 @@ status_looking = { $items } · Looking in folders…
 # In a search's footer, after its count, when the search went through the folders one by one because the index that would answer it is not installed (skwird). Its tooltip says why; a click opens Settings at Index, where the window offers Settings.
 status_no_index = no index
 
+# In a pane's footer, after its count, when the index that answered a search (the index of meaning) has not read all of the folder searched: the folder was read in part. index: what answered.
+status_not_covered = partly read by { $index }
+
+# The tooltip of a footer's "partly read by": index: what answered (the index of meaning).
+status_not_covered_tip = Found in { $index }, which has not read all of this folder: what it has not read is not in this answer.
+
 # Said when Paste is asked and nothing waits to be pasted.
 status_nothing_to_paste = Nothing to paste
 

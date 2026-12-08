@@ -113,10 +113,12 @@ pub const HEIGHT: f32 = 26.;
 /// checked Today 14:02`, `index as of Today 03:00`, then what answered and
 /// what that leaves out. The moment is said as the list says its dates
 /// (`format::friendly_arg`), the exact one as written; what answered as
-/// its plugin said it. Nothing where no index answered.
-fn rests_on_said(rests_on: &RestsOn, now: &jiff::ZonedDateTime) -> Option<(Words, Words)> {
+/// its plugin said it; `partly read by` where it has not read all of the
+/// folder searched (a search by meaning, ADR-094, 5). Nothing where no
+/// index answered: then no `RestsOn` is said.
+fn rests_on_said(rests_on: &RestsOn, now: &jiff::ZonedDateTime) -> (Words, Words) {
     let index = || rests_on.by.clone();
-    Some(match rests_on.proof {
+    match rests_on.proof {
         Proof::Live { .. } => (
             words!(
                 status_live = "index up to date",
@@ -181,9 +183,25 @@ fn rests_on_said(rests_on: &RestsOn, now: &jiff::ZonedDateTime) -> Option<(Words
                         database)."
             ),
         ),
-        // A walk answered there.
-        Proof::NotCovered(_) => return None,
-    })
+        // A search by meaning, under a root its index has not read all of
+        // (ADR-094, 5): no walk answers what it left out.
+        Proof::NotCovered(_) => (
+            words!(
+                status_not_covered = "partly read by { $index }",
+                index = index(),
+                note = "In a pane's footer, after its count, when the index that answered a \
+                        search (the index of meaning) has not read all of the folder searched: \
+                        the folder was read in part. index: what answered."
+            ),
+            words!(
+                status_not_covered_tip = "Found in { $index }, which has not read all of this \
+                                          folder: what it has not read is not in this answer.",
+                index = index(),
+                note = "The tooltip of a footer's \"partly read by\": index: what answered (the \
+                        index of meaning)."
+            ),
+        ),
+    }
 }
 
 /// The footer of the pane being rendered; `window` adds the window's own
@@ -396,7 +414,7 @@ pub(crate) fn render(
     });
     // An index's answer says how far it is proven (ADR-050, ADR-150): as
     // of when, what was made, renamed or removed since not in it.
-    let as_of = rests_on.and_then(|r| rests_on_said(&r, &skwir_core::locale::now()));
+    let as_of = rests_on.map(|r| rests_on_said(&r, &skwir_core::locale::now()));
     // What a search walked past (ADR-125): said, never silently.
     let left_out = (left_out > 0).then(|| {
         words!(
@@ -831,8 +849,7 @@ mod tests {
                     unread: 0,
                 },
                 &now,
-            )
-            .expect("an index answered");
+            );
             (text.english(), tip.english())
         };
 
@@ -866,17 +883,12 @@ mod tests {
         assert_eq!(text, "index up to date");
         assert!(tip.ends_with("the files as they are now."), "{tip}");
 
-        assert!(
-            rests_on_said(
-                &RestsOn {
-                    by: Words::as_written("skwird's index"),
-                    proof: Proof::NotCovered(skwir_core::coverage::Why::Denied),
-                    unread: 0,
-                },
-                &now,
-            )
-            .is_none(),
-            "a walk answered: nothing said"
+        // A search by meaning under a root its index has not read all of.
+        let (text, tip) = said(
+            "the index of meaning",
+            Proof::NotCovered(skwir_core::coverage::Why::Outside),
         );
+        assert_eq!(text, "partly read by the index of meaning");
+        assert!(tip.ends_with("is not in this answer."), "{tip}");
     }
 }

@@ -8957,6 +8957,12 @@ status_looking = { $items } · Recherche dans les dossiers…
 status_no_index = sans index
 
 # draft
+status_not_covered = lu en partie par { $index }
+
+# draft
+status_not_covered_tip = Résultats tirés de { $index }, qui n’a pas lu tout ce dossier : ce qu’il n’a pas lu n’apparaît pas dans cette réponse.
+
+# draft
 status_nothing_to_paste = Rien à coller
 
 # draft

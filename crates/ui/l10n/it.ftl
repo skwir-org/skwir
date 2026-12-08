@@ -8963,6 +8963,12 @@ status_looking = { $items } · Ricerca nelle cartelle…
 status_no_index = senza indice
 
 # draft
+status_not_covered = letta in parte da { $index }
+
+# draft
+status_not_covered_tip = Ha risposto { $index }, che non ha letto tutta questa cartella: ciò che non ha letto non è in questa risposta.
+
+# draft
 status_nothing_to_paste = Niente da incollare
 
 # draft

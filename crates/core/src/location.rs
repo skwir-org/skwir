@@ -202,8 +202,11 @@ impl fmt::Display for Location {
 pub struct RestsOn {
     /// What answered: "plocate's database", said where it is shown.
     pub by: Words,
-    /// How far its answer is proven: live, checked or as of a time, never
-    /// "not covered" (a walk answers there, and rests on nothing).
+    /// How far its answer is proven: live, checked or as of a time; not
+    /// covered only for a search by meaning, which has no walk to fall
+    /// back on and lists what its index ranks below a root it has not
+    /// read all of (ADR-094, 5). Elsewhere a walk answers there, and
+    /// rests on nothing.
     pub proof: crate::coverage::Proof,
     /// The files the answer did not look into: those an index could not
     /// read (`HintProvider::unread`), and, under the index of contents, those

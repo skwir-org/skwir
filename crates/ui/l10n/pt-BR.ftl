@@ -8964,6 +8964,12 @@ status_looking = { $items } · Procurando nas pastas…
 status_no_index = sem índice
 
 # draft
+status_not_covered = lida em parte por { $index }
+
+# draft
+status_not_covered_tip = Encontrado em { $index }, que não leu toda esta pasta: o que ele não leu não está nesta resposta.
+
+# draft
 status_nothing_to_paste = Nada para colar
 
 # draft
