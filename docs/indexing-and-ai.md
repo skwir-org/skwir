@@ -413,7 +413,9 @@ text layer, the documents plugin, EPUB, email) hand it to
 `Fields::teach(keys::TEXT, identity, text)` once they have it, on their
 worker. The index then grows from what the user looks at with
 background indexing off. The thumbnail service likewise offers the
-perceptual hash of what it decoded (`index.phash`).
+perceptual hash of what it decoded (`index.phash`; not built: the index
+plugin reads it from the smallest thumbnail on demand, made on the
+field's worker, 2026-12-08).
 
 ### `fulltext`
 
@@ -579,7 +581,9 @@ Moves proposed by what is already there, ending in a plan.
 Deterministic, no model, each a plan: `cleaners.duplicates {root}`
 (by `keys::HASH`; the kept copy is the oldest name, the rest trashed;
 hard links are not duplicates: `FileId` tells), `cleaners.similar_pictures
-{root, distance}` (by `index.phash`), `cleaners.empty_folders {root}`,
+{root, pane, distance}` (by `index.phash`, within 10 bits by default,
+measured; the most pixels kept; every step unsure and starting left
+out), `cleaners.empty_folders {root}`,
 `cleaners.stale_downloads {root, older_than}` (the Downloads folder's
 files untouched for the period; `trash`, never `delete`). All [plans].
 

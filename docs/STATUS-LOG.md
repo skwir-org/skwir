@@ -29185,3 +29185,66 @@ run first on its commit there.
   the skwird its window started before removing its root: 44 runs left
   no `frames-*` folder (two before the change left two). skwir-core's
   tests: 1258 passed, 4 new.
+
+## 2026-12-08: the harvest's wrap-up, similar pictures, D begun (ADR-091, 093, 094, 095)
+
+The night after 0.9.2, as the user asked: Phase 7's wrap-up, then step
+D. Every commit local.
+
+- **A provider's new version** (e9b0525d): only the files it answers
+  are read again (`Fields::answerer`), counted not read until then.
+- **Each file read for the indexes that want it** (3b5b701c): its keys
+  are those of the indexers that want it alone; an index of names (no
+  key) is handed files unopened, those too large or unreadable too. An
+  index come since, or one that lost what it held, catches up alone,
+  from where its last run stopped (the record's layout 8, a cursor an
+  index, moved at each checkpoint), the others not read again; a run
+  that catches up walks. The proof is an index's (`Harvest::covering`):
+  `fulltext` proves only where it holds every file.
+- **A batch ends after 250 ms of reading** (0c10be66, `BATCH_TIME`):
+  measured in release under a load of 9 to 11, an input as a batch of
+  PDFs begins paused the harvest after 263 to 268 ms, where it took 5.8
+  to 7.0 s and did not pause; 96 PDFs read in 12 or 13 batches, the
+  longest 285 to 291 ms.
+- **The static model, read in process** (1985161a,
+  `skwir_platform::embed`): the tokenizer held, the matrix's rows read
+  by offset, nothing mapped. **Packs** (94c8a2eb, `packs`): found in the
+  user's, the system's and the package's folders, checked, removed from
+  the user's alone, fetched by `Http::download` (streamed, never from
+  `https` to `http`, given up after 30 s of silence, a cancel seen
+  within 250 ms), each file checked as it comes, put in place whole.
+  ADR-093 amended (ebcfec9f): the user chose the platform for packs,
+  the core as glue, each plugin offering its own.
+- **The model chosen** (`skwir-bench embed`, ADR-094 amended): 100,000
+  synthetic names, 89 concepts named in French and English, 178 queries.
+  hit@10 / P@10 / MRR@10 over all: words alone 0.43 / 0.36 / 0.39;
+  potion-base-8M 0.53 / 0.40 / 0.46; potion-multilingual-128M 0.80 /
+  0.55 / 0.65 (its tokenizer +513 MiB, 1.2 to 7.1 s to load);
+  static-similarity-mrl-multilingual-v1 0.77 / 0.56 / 0.64 (0.1 s), at
+  256 columns 0.77 / 0.54 / 0.63; multilingual-e5-small (dense) 0.78 /
+  0.55 / 0.67. int8 vectors scored as f32 within 0.006 for every model;
+  a search of the 100,000 in memory at 1024 columns took 68 ms in f32,
+  32 ms in int8 and 5 ms with a 1-bit pass rescored in int8, its scores
+  the same. The search stays exact (the user's choice) until the user
+  chooses from these. The `semantic` plugin begun (6f7dc541): a name's
+  chunk (its stem and two folders above, as words) and its pack, pinned
+  to a revision with its files' sizes and hashes. `hints::scored` and
+  `MEANING` (ee405d1d): a ranking merged from the providers, each file
+  at its best score.
+- **Similar pictures** (21d6232f, 92f2000e, ca3fbdc6, 7833ba96,
+  ba6e3dd1): `index.phash`, pHash's DCT hash (the 8 x 8 from (1, 1)) of
+  the smallest thumbnail, made on the field's worker
+  (`Thumbnails::made_now`), none for a picture of one color, 115 us a
+  thumbnail (median, release); `cleaners.similar_pictures {root, pane,
+  distance}`, grouped by a multi-index with a radius per block (100,000
+  hashes and 1,000 copies in 0.31 to 0.37 s of CPU, release; 3.5 s
+  debug); the most pixels kept, then modified first; every step unsure
+  and starting left out (`Plan::leaving_unsure_out`). The distance, 10,
+  measured on 48 synthetic pictures of six kinds and 16 variants of
+  each: 82.3 % of copies within it and none of 325,992 unrelated pairs
+  (at 12, one pair of smooth gradients; at 16, 204); imagehash's (0, 0)
+  variant finds 86.7 % but takes 564 pairs for alike, 562 of them pages
+  of text. Checked: core's 1263 tests, the review's, the index's and
+  cleaners' 48, plugins_toggle, an end-to-end test through the three
+  plugins (1.6 s); clippy. Not checked: a real window, real
+  photographs, the cross-compiles.

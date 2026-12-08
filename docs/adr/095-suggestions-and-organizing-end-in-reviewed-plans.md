@@ -9,8 +9,10 @@ date 2026-12-01: `suggest`, `organize` and `agent` are in the AI group
 ADR-091's as amended; Narrow by is Quick filters (ADR-107). Point 7
 built on Linux the same night (the cleaners: duplicates, empty folders, stale
 downloads, plans that ask to be reviewed, `Plan::asks_review`). Point 3
-(`StepMark`, the review's checkboxes) built 2026-12-04 (Amendments). Not
-built: similar pictures (no perceptual hash yet), points 1, 2, 4 to 6.
+(`StepMark`, the review's checkboxes) built 2026-12-04 (Amendments).
+Similar pictures built 2026-12-08 (`cleaners.similar_pictures` by
+`index.phash`, every step unsure and starting left out,
+`Plan::leaving_unsure_out`). Not built: points 1, 2, 4 to 6.
 
 ## Context
 
