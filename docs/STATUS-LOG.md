@@ -29483,4 +29483,5 @@ D. Every commit local.
   (`semantic.source = original`), `huggingface.co` then made here, in
   4.9 s. Both times the four files of their pinned sizes and SHA-256, and
   nothing left of the staging folders.
-- **Not run:** the question in a real window.
+- **In a window** (the user, 2026-12-09): the question asked and the
+  pack fetched as it says.
