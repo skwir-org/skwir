@@ -67,13 +67,19 @@ text field and its readers, the index and fulltext plugins; not yet
 - An index a run's record was not read for (registered since, or one
   that no longer holds what it was handed, `Indexer::holds`) makes the
   run read every file of the root again: the record keeps the indexes
-  its files were handed to. So does a field provider of what the
-  indexes ask that answers in another version than the record's files
-  were read with (`FieldProvider::version`): the record keeps those
-  providers' versions, and one of a layout before is read as answered
-  otherwise. A provider come or gone changes no other's answer: the
-  fingerprint makes the run walk (below), which reads what is wanted
-  anew and lets go of what is no more.
+  its files were handed to; so does a record of a layout before, which
+  does not say what its files were read with.
+- A field provider of what the indexes ask that answers in another
+  version than the record's files were read with
+  (`FieldProvider::version`), or that came since, has read again the
+  files it answers, never every file: the record keeps those providers'
+  versions, and each file's provider is the one a read of its name
+  chooses (`Fields::answerer`, by type, the readers before the
+  fallback). A provider gone since leaves its files to the fallback or
+  to none: those are read again too. Until read again, such a file is
+  counted as not read (`harvest`'s stale state), so a search resting on
+  the index reads it as the walk would; the root's proof stands for the
+  rest. The fingerprint makes the run walk (below).
 
 ## Scope
 

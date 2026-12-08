@@ -25,7 +25,7 @@
 //! token between files.
 
 use std::any::Any;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -299,7 +299,8 @@ pub struct Status {
     pub proof: Proof,
     /// The folders below it left out, and why.
     pub holes: Vec<Hole>,
-    /// Files read, and those not read (too large, a read that failed).
+    /// Files read, and those not read (too large, a read that failed,
+    /// read by a provider that answers otherwise since and not yet again).
     pub read: u64,
     pub unread: u64,
     /// Why it waits, while it does.
@@ -312,7 +313,7 @@ pub struct Status {
     /// Kept in the root's record.
     pub full: bool,
     /// The files below it its runs could not read (too large, a read that
-    /// failed), sorted: what [`Status::unread_below`] counts. The files a
+    /// failed, a provider's new version not read yet), sorted: what [`Status::unread_below`] counts. The files a
     /// full index never read are not among them (`full` says it).
     unread_files: Vec<PathBuf>,
 }
@@ -1178,9 +1179,9 @@ impl Harvest {
             None => {}
         }
         // Every file read again for every index where the indexes are not
-        // those it was read for, a provider of what they ask answers in
-        // another version than it did, or one no longer holds what it was
-        // handed.
+        // those it was read for, the record does not say what its files
+        // were read with (a layout before), or one no longer holds what it
+        // was handed.
         let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
         ids.sort_unstable();
         let providers = providers_of(run.fields, indexers);
@@ -1188,17 +1189,19 @@ impl Harvest {
         // one that no longer holds what it was handed empties itself as it
         // answers, which a run must find done.
         let held: Vec<bool> = indexers.iter().map(|i| i.holds(root)).collect();
-        let anew = record.indexers != ids
-            || answers_otherwise(record.providers.as_deref(), &providers)
-            || held.contains(&false);
+        let anew = record.indexers != ids || record.providers.is_none() || held.contains(&false);
         if anew {
             record.files.clear();
             record.checked = None;
             record.indexers = ids;
         }
+        // A provider of what they ask answering in another version than
+        // it did, come or gone since: the files it answers are read again,
+        // the rest kept, and meanwhile said not read.
+        let staled = stale_in(&mut record, run.fields, indexers, &providers);
         record.providers = Some(providers);
         self.set_status(root, |s| {
-            if anew || !s.proof.answers() {
+            if anew || staled > 0 || !s.proof.answers() {
                 *s = record.status_as_of(root);
             }
             s.running = true;
@@ -2470,19 +2473,56 @@ fn providers_of(fields: &Fields, indexers: &[Arc<dyn Indexer>]) -> Vec<(String, 
     providers
 }
 
-/// Whether a provider of `now` answers in another version than the one a
-/// record's files were read with (`before`): every file is read again, as
-/// what it answered then is not what it answers now. A record that does not
-/// say (of a layout before) answered otherwise. A provider come or gone
-/// changes no answer of the others: the fingerprint makes the run walk, and
-/// the walk reads what is wanted anew and lets go of what is no more.
-fn answers_otherwise(before: Option<&[(String, u32)]>, now: &[(String, u32)]) -> bool {
-    let Some(before) = before else {
-        return true;
+/// Marks [`State::Stale`] the files `record` says read whose provider
+/// answers now in another version than the record's files were read with,
+/// or came since (`now` against the record's [`providers_of`]): each file's
+/// provider is the one a read of its name chooses ([`Fields::answerer`]),
+/// so a provider's new version reads again only what it answers, never
+/// every file. A provider gone since leaves what it answered to the
+/// fallback, or to none: the files the fallback answers now, or none, are
+/// read again too. A record that does not say what its files were read
+/// with marks nothing: the run reads every file anew. How many it marked.
+fn stale_in(
+    record: &mut Record,
+    fields: &Fields,
+    indexers: &[Arc<dyn Indexer>],
+    now: &[(String, u32)],
+) -> usize {
+    let Some(before) = record.providers.as_deref() else {
+        return 0;
     };
-    let before: HashMap<&str, u32> = before.iter().map(|(id, v)| (id.as_str(), *v)).collect();
-    now.iter()
-        .any(|(id, version)| before.get(id.as_str()).is_some_and(|was| was != version))
+    let was: HashMap<&str, u32> = before.iter().map(|(id, v)| (id.as_str(), *v)).collect();
+    let moved: HashSet<&str> = now
+        .iter()
+        .filter(|(id, version)| was.get(id.as_str()) != Some(version))
+        .map(|(id, _)| id.as_str())
+        .collect();
+    let is: HashSet<&str> = now.iter().map(|(id, _)| id.as_str()).collect();
+    let gone = was.keys().any(|id| !is.contains(id));
+    if moved.is_empty() && !gone {
+        return 0;
+    }
+    let mut keys: Vec<&'static str> = indexers.iter().flat_map(|i| i.keys()).copied().collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let mut marked = 0;
+    for (rel, kept) in &mut record.files {
+        if kept.state != State::Read {
+            continue;
+        }
+        let Some(name) = rel.file_name() else {
+            continue;
+        };
+        let again = keys.iter().any(|key| match fields.answerer(key, name) {
+            Some(provider) => moved.contains(provider.id()) || (gone && provider.fallback(key)),
+            None => gone,
+        });
+        if again {
+            kept.state = State::Stale;
+            marked += 1;
+        }
+    }
+    marked
 }
 
 /// Changes a journal may tell for a run to read them in place of a walk:
@@ -2857,6 +2897,10 @@ enum State {
     TooLarge,
     /// Its read failed: read again at the next run.
     Failed,
+    /// Read by a provider whose version moved since ([`stale_in`]): read
+    /// again by the run, and until then counted as not read, so a search
+    /// resting on the index reads it as the walk would.
+    Stale,
 }
 
 impl State {
@@ -2865,6 +2909,7 @@ impl State {
             State::Read => 0,
             State::TooLarge => 1,
             State::Failed => 2,
+            State::Stale => 3,
         }
     }
 
@@ -2873,6 +2918,7 @@ impl State {
             0 => State::Read,
             1 => State::TooLarge,
             2 => State::Failed,
+            3 => State::Stale,
             _ => return None,
         })
     }
@@ -2908,8 +2954,9 @@ struct Record {
     /// stands for a walk only within a day of it ([`walked_within`]).
     walked: Option<SystemTime>,
     /// The providers of what the indexes ask, with their versions, as its
-    /// files were read ([`providers_of`]); `None` in a record of a layout
-    /// before, which is read as answered otherwise ([`answers_otherwise`]).
+    /// files were read ([`providers_of`]), which says what a provider that
+    /// moved since has read again ([`stale_in`]); `None` in a record of a
+    /// layout before, whose files are all read anew.
     providers: Option<Vec<(String, u32)>>,
     /// What root it is of, as the last run's scope said ([`KeptFor`]): a
     /// record of a root no longer read is let go of as an index's folder
@@ -4900,18 +4947,69 @@ mod tests {
         }
     }
 
-    /// A provider of what the indexes ask answering in another version:
-    /// every file is handed to them again, as it answers now; one of what
-    /// they do not ask, or nothing moved, hands nothing.
+    /// A reader of text whose version can move: of the names ending in
+    /// `suffix`, or of every name as the fallback.
+    struct Reader {
+        id: &'static str,
+        suffix: Option<&'static str>,
+        version: Arc<std::sync::atomic::AtomicU32>,
+    }
+    impl Reader {
+        fn of(
+            id: &'static str,
+            suffix: Option<&'static str>,
+        ) -> (Arc<Self>, Arc<std::sync::atomic::AtomicU32>) {
+            let version = Arc::new(std::sync::atomic::AtomicU32::new(1));
+            let reader = Reader {
+                id,
+                suffix,
+                version: Arc::clone(&version),
+            };
+            (Arc::new(reader), version)
+        }
+    }
+    impl FieldProvider for Reader {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+        fn version(&self) -> u32 {
+            self.version.load(Ordering::SeqCst)
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn accepts(&self, _: &str, name: &OsStr) -> bool {
+            self.suffix
+                .is_none_or(|suffix| name.to_string_lossy().ends_with(suffix))
+        }
+        fn fallback(&self, _: &str) -> bool {
+            self.suffix.is_none()
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            anyhow::ensure!(
+                !path.to_string_lossy().contains("broken"),
+                "a read that fails"
+            );
+            Ok(crate::fields::text_of([std::fs::read_to_string(path)?]))
+        }
+    }
+
+    /// A provider of what the indexes ask answering in another version,
+    /// or come or gone since: the files it answers are handed to them
+    /// again, counted as not read until then, never every file; one of
+    /// what they do not ask, or nothing moved, hands nothing.
     #[test]
-    fn a_provider_answering_in_another_version_has_every_file_read_again() {
+    fn a_provider_answering_in_another_version_has_its_files_read_again() {
         let f = fixture();
-        let text = Arc::new(std::sync::atomic::AtomicU32::new(1));
+        let notes = f.root.join(NOTES);
+        let plan = f.root.join("sub/deeper/plan.md");
+        // A reader of `.md` names first, every file's fallback after.
+        f.fields.unregister_owner("test");
+        let (md, md_version) = Reader::of("md", Some(".md"));
+        f.fields.register("md", md);
+        let (all, all_version) = Reader::of("all", None);
+        f.fields.register("all", all);
         let other = Arc::new(std::sync::atomic::AtomicU32::new(1));
-        f.fields.register(
-            "text",
-            Arc::new(Silent(&[keys::TEXT], "silent", Arc::clone(&text))),
-        );
         f.fields.register(
             "other",
             Arc::new(Silent(&["test.other"], "elsewhere", Arc::clone(&other))),
@@ -4919,18 +5017,54 @@ mod tests {
         let kept = Arc::new(Index::default());
         let h = harvest(&kept);
         assert!(run(&f, &h, &Always).whole);
-        assert_eq!(kept.texts.lock().len(), 2);
+        let read: Vec<PathBuf> = kept.texts.lock().keys().cloned().collect();
+        assert_eq!(read, [notes.as_path(), plan.as_path()]);
         let batches = kept.batches.load(Ordering::SeqCst);
         run(&f, &h, &Always);
         other.store(2, Ordering::SeqCst);
         run(&f, &h, &Always);
         assert_eq!(kept.batches.load(Ordering::SeqCst), batches);
-        // Its text's provider in another version: every file again.
+        let unread = h.status(&f.root).unread;
+
+        // The reader of `.md` in another version: its file alone, said
+        // not read while a run that reads nothing ends, the rest proved.
         kept.texts.lock().clear();
-        text.store(2, Ordering::SeqCst);
+        md_version.store(2, Ordering::SeqCst);
+        run(&f, &h, &Never);
+        let status = h.status(&f.root);
+        assert_eq!(status.unread, unread + 1);
+        assert_eq!(status.unread_files_below(&plan), [plan.as_path()]);
+        assert!(status.proof.answers());
         assert!(run(&f, &h, &Always).whole);
-        assert_eq!(kept.texts.lock().len(), 2);
+        let read: Vec<PathBuf> = kept.texts.lock().keys().cloned().collect();
+        assert_eq!(read, [plan.as_path()]);
         assert!(matches!(h.status(&f.root).proof, Proof::Checked { .. }));
+        assert_eq!(h.status(&f.root).unread, unread);
+
+        // The fallback in another version: what it answers, not the plan.
+        kept.texts.lock().clear();
+        all_version.store(2, Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
+        let read: Vec<PathBuf> = kept.texts.lock().keys().cloned().collect();
+        assert_eq!(read, [notes.as_path()]);
+
+        // A reader of `.txt` names come: the notes it takes from the
+        // fallback.
+        kept.texts.lock().clear();
+        let (txt, _) = Reader::of("txt", Some(".txt"));
+        f.fields.register("txt", txt);
+        assert!(run(&f, &h, &Always).whole);
+        let read: Vec<PathBuf> = kept.texts.lock().keys().cloned().collect();
+        assert_eq!(read, [notes.as_path()]);
+
+        // The reader of `.md` gone: the plan, the fallback's now; the
+        // notes, still the reader of `.txt`'s, kept.
+        kept.texts.lock().clear();
+        f.fields.unregister_owner("md");
+        assert!(run(&f, &h, &Always).whole);
+        let read: Vec<PathBuf> = kept.texts.lock().keys().cloned().collect();
+        assert_eq!(read, [plan]);
+
         // Then nothing more.
         let batches = kept.batches.load(Ordering::SeqCst);
         run(&f, &h, &Always);

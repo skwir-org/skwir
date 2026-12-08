@@ -505,6 +505,13 @@ impl Fields {
             .is_some_and(|(_, provider)| !provider.fallback(key))
     }
 
+    /// The provider that answers `key` for a file named `name`, as a read
+    /// would choose it: what the harvest asks of a file read by a provider
+    /// whose version moved since.
+    pub(crate) fn answerer(&self, key: &str, name: &OsStr) -> Option<Arc<dyn FieldProvider>> {
+        self.provider(key, name).map(|(_, provider)| provider)
+    }
+
     /// The value of `key` for the file at `path`: remembered, kept in the
     /// cache, or read now. On a worker, in `path`'s lane
     /// (`fs::reach::lane`, ADR-077): it may stat and read the file, which
