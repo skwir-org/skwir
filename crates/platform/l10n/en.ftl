@@ -384,8 +384,14 @@ highlight_not_found = { $theme } (not found)
 # A choice of which grammars color code: the tree-sitter grammars found, unless only bat's know the language.
 highlight_tree_sitter_first = Tree-sitter first
 
+# Why a download failed: the server redirected it too many times, nowhere, or from a secure address to one that is not.
+http_bad_redirect = the server sent the request elsewhere, where it is not followed
+
 # Why a request failed: the connection was lost before the server's whole answer came.
 http_broke_off = the connection to the server broke off
+
+# Why a download ended: it was cancelled.
+http_cancelled = the download was stopped
 
 # Why a request failed: no network, or none that leads to the server.
 http_no_route = the network does not reach the server
@@ -398,6 +404,12 @@ http_not_secure = no secure connection to the server could be made
 
 # Why a request failed: nothing listens at the server's address.
 http_refused = the server refused the connection
+
+# Why a download failed: nothing came from the server for a while.
+http_stalled = the server stopped sending
+
+# Why a download failed: the server's answer is not the file. status: its HTTP status, a number (404: not found).
+http_status = the server answered { $status }
 
 # Why a request was not made: what makes them broke down.
 http_stopped = the requests stopped
@@ -599,6 +611,18 @@ open_with_package_not_an_application = { $app } is no application
 
 # An agent or a script asked to open files with a Mac's application (a folder shown as one file) where the system has none.
 open_with_package_not_yet = Opening files with an application package is not available on { $system } yet
+
+# Why fetching a model ended: it was cancelled.
+packs_cancelled = the model's fetch was stopped
+
+# Why a model is not used, or a fetch failed: one of its files is not of the size or hash its description says. file: the file's path in the model.
+packs_file_altered = { $file } is not the file the model names
+
+# Why a model is not used: its model.toml names an id, a layout, a file or a hash Skwir cannot take.
+packs_manifest_broken = the model's description does not hold together
+
+# Why a model is not removed: only one fetched into the user's own folder is.
+packs_not_own = this model was installed by the system or a package, not by you
 
 # BitLocker is Windows' encryption of drives (a name).
 places_bitlocker_asks = Windows asks for a BitLocker drive's password itself: open the drive

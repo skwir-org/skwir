@@ -1,5 +1,6 @@
 //! The HTTP client of the plugins that make requests (ADR-020: map
-//! tiles; ADR-142: whether a new version is out), moved here from
+//! tiles; ADR-142: whether a new version is out; ADR-093 as amended: a
+//! model pack the user fetches, `Http::download`), moved here from
 //! `map-tiles` once a second plugin needed it (the `http` feature): HTTP/2
 //! where the server speaks it, negotiated in TLS, so every tile of a view
 //! travels at once on one connection; HTTP/1.1 otherwise, on a few
@@ -37,6 +38,14 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 const IDLE: Duration = Duration::from_secs(60);
 /// A server answered within this: its connection is surely still open.
 const WARM: Duration = Duration::from_secs(50);
+/// A download whose server sends nothing for this long is given up: its
+/// length has no deadline, as a large file on a slow link takes long.
+const STALL: Duration = Duration::from_secs(30);
+/// How often a download waiting for the server looks whether it was
+/// cancelled.
+const LOOK: Duration = Duration::from_millis(250);
+/// Redirects a download follows at most.
+const REDIRECTS: usize = 5;
 
 /// What a server answered.
 pub struct Answer {
@@ -243,6 +252,137 @@ impl Http {
     }
 }
 
+impl Http {
+    /// GET `url` and hand its body to `write` piece by piece as it comes,
+    /// told first its length where the server says it (`length`): a file
+    /// larger than any answer held in memory (a model pack). Redirects are
+    /// followed (five at most), never from `https` to `http`. The answer
+    /// has no deadline of its own, only a server that sends nothing for
+    /// 30 s (`STALL`), or one that does not answer the request within the
+    /// client's deadline, is given up; `cancel` is looked at between
+    /// pieces and while waiting. Returns the bytes written.
+    ///
+    /// # Errors
+    /// No answer, an answer not 200 (said by its status), a server that
+    /// stalled, a cancel, or what `write` refused.
+    pub async fn download(
+        &self,
+        url: &str,
+        cancel: &skwir_core::cancel::CancelToken,
+        length: &mut (dyn FnMut(Option<u64>) + Send),
+        write: &mut (dyn FnMut(&[u8]) -> anyhow::Result<()> + Send),
+    ) -> anyhow::Result<u64> {
+        use hyper::header::{CONTENT_LENGTH, LOCATION};
+        let mut uri: hyper::Uri = url
+            .parse()
+            .context(words!(http_not_address = "not an address"))?;
+        let mut redirects = 0;
+        let response = loop {
+            let mut request = hyper::Request::get(uri.clone())
+                .body(Empty::<Bytes>::new())
+                .context(words!(http_not_address = "not an address"))?;
+            request
+                .headers_mut()
+                .insert(USER_AGENT, self.user_agent.clone());
+            let response = tokio::time::timeout(self.deadline, self.client.request(request))
+                .await
+                .map_err(|_| {
+                    anyhow::anyhow!(words!(http_timed_out = "the server did not answer in time"))
+                })?
+                .map_err(|error| {
+                    tracing::debug!("http: {error:#}");
+                    anyhow::Error::new(unreached(&error))
+                })?;
+            if !response.status().is_redirection() {
+                break response;
+            }
+            redirects += 1;
+            let next = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|location| resolve(&uri, location));
+            match next {
+                Some(next) if redirects <= REDIRECTS && !downgrades(&uri, &next) => uri = next,
+                _ => {
+                    return Err(anyhow::anyhow!(words!(
+                        http_bad_redirect =
+                            "the server sent the request elsewhere, where it is not followed",
+                        note = "Why a download failed: the server redirected it too many times, nowhere, or from a secure address to one that is not."
+                    )));
+                }
+            }
+        };
+        let status = response.status().as_u16();
+        if status != 200 {
+            return Err(anyhow::anyhow!(words!(
+                http_status = "the server answered { $status }",
+                status = status.to_string(),
+                note = "Why a download failed: the server's answer is not the file. status: its HTTP status, a number (404: not found)."
+            )));
+        }
+        length(
+            response
+                .headers()
+                .get(CONTENT_LENGTH)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse().ok()),
+        );
+        let mut body = response.into_body();
+        let mut written = 0u64;
+        let mut waited = Duration::ZERO;
+        loop {
+            if cancel.is_cancelled() {
+                return Err(anyhow::anyhow!(words!(
+                    http_cancelled = "the download was stopped",
+                    note = "Why a download ended: it was cancelled."
+                )));
+            }
+            let Ok(frame) = tokio::time::timeout(LOOK, body.frame()).await else {
+                waited += LOOK;
+                if waited >= STALL {
+                    return Err(anyhow::anyhow!(words!(
+                        http_stalled = "the server stopped sending",
+                        note = "Why a download failed: nothing came from the server for a while."
+                    )));
+                }
+                continue;
+            };
+            waited = Duration::ZERO;
+            let Some(frame) = frame else {
+                return Ok(written);
+            };
+            let frame = frame.map_err(|error| {
+                tracing::debug!("http: the download broke off: {error}");
+                anyhow::anyhow!(broke_off())
+            })?;
+            if let Ok(data) = frame.into_data() {
+                write(&data)?;
+                written += data.len() as u64;
+            }
+        }
+    }
+}
+
+/// `location` (absolute, or relative to `base`) as an address.
+fn resolve(base: &hyper::Uri, location: &str) -> Option<hyper::Uri> {
+    let uri: hyper::Uri = location.parse().ok()?;
+    if uri.scheme().is_some() {
+        return Some(uri);
+    }
+    let mut parts = hyper::http::uri::Parts::default();
+    parts.scheme = base.scheme().cloned();
+    parts.authority = base.authority().cloned();
+    parts.path_and_query = uri.path_and_query().cloned();
+    hyper::Uri::from_parts(parts).ok()
+}
+
+/// Whether going from `from` to `to` leaves a secure address for one
+/// that is not.
+fn downgrades(from: &hyper::Uri, to: &hyper::Uri) -> bool {
+    from.scheme_str() == Some("https") && to.scheme_str() != Some("https")
+}
+
 /// Why a request got no answer: its connection (none made, or one lost
 /// before the answer), tried once more; or anything else.
 enum Failure {
@@ -314,7 +454,7 @@ fn broke_off() -> skwir_core::words::Words {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -379,8 +519,108 @@ mod tests {
         (address, connections, h2)
     }
 
+    /// A local HTTPS server of downloads: `/file` is `body`, `/moved`
+    /// redirects to it, `/plain` redirects to an `http` address, anything
+    /// else is not found.
+    pub(crate) async fn files(body: &'static [u8]) -> String {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+        let certs: Vec<_> = CertificateDer::pem_slice_iter(include_bytes!("testdata/server.pem"))
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_slice(include_bytes!("testdata/server.key")).unwrap();
+        let mut tls = rustls::ServerConfig::builder_with_provider(super::tls_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!(
+            "https://localhost:{}",
+            listener.local_addr().unwrap().port()
+        );
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let stream = acceptor.accept(stream).await.unwrap();
+                    let service = service_fn(
+                        move |request: hyper::Request<hyper::body::Incoming>| async move {
+                            let answer = hyper::Response::builder();
+                            let answer = match request.uri().path() {
+                                "/file" => answer.status(200),
+                                "/moved" => answer.status(302).header("location", "/file"),
+                                "/plain" => answer
+                                    .status(302)
+                                    .header("location", "http://localhost:1/file"),
+                                _ => answer.status(404),
+                            };
+                            let body = if request.uri().path() == "/file" {
+                                Bytes::from_static(body)
+                            } else {
+                                Bytes::new()
+                            };
+                            Ok::<_, std::convert::Infallible>(
+                                answer.body(http_body_util::Full::new(body)).unwrap(),
+                            )
+                        },
+                    );
+                    let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
+                        .serve_connection(hyper_util::rt::TokioIo::new(stream), service)
+                        .await;
+                });
+            }
+        });
+        address
+    }
+
+    /// What a download of `url` wrote and was told of its length.
+    async fn downloaded(
+        url: &str,
+        cancel: &skwir_core::cancel::CancelToken,
+    ) -> anyhow::Result<(Vec<u8>, Option<u64>)> {
+        let mut got = Vec::new();
+        let mut told = None;
+        client()
+            .download(url, cancel, &mut |length| told = length, &mut |piece| {
+                got.extend_from_slice(piece);
+                Ok(())
+            })
+            .await?;
+        Ok((got, told))
+    }
+
+    /// A download is handed its body as it comes, its length told first,
+    /// through a redirect; a redirect from `https` to `http` is not
+    /// followed, a file not found is said by its status, and a cancelled
+    /// download ends.
+    #[tokio::test]
+    async fn a_download_follows_a_redirect_and_hands_its_body() {
+        static BODY: [u8; 300_000] = [7; 300_000];
+        let address = files(&BODY).await;
+        let cancel = skwir_core::cancel::CancelToken::new();
+        let (got, told) = downloaded(&format!("{address}/moved"), &cancel)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), BODY.len());
+        assert_eq!(told, Some(BODY.len() as u64));
+        let plain = downloaded(&format!("{address}/plain"), &cancel).await;
+        assert_eq!(
+            said(plain),
+            "the server sent the request elsewhere, where it is not followed"
+        );
+        let missing = downloaded(&format!("{address}/gone"), &cancel).await;
+        assert_eq!(said(missing), "the server answered 404");
+        cancel.cancel();
+        let stopped = downloaded(&format!("{address}/file"), &cancel).await;
+        assert_eq!(said(stopped), "the download was stopped");
+    }
+
     /// A client trusting the test's certificate authority, and only it.
-    fn client() -> Http {
+    pub(crate) fn client() -> Http {
         use rustls::pki_types::{CertificateDer, pem::PemObject};
         let mut roots = rustls::RootCertStore::empty();
         for cert in CertificateDer::pem_slice_iter(include_bytes!("testdata/ca.pem")) {
@@ -501,9 +741,9 @@ mod tests {
     }
 
     /// What a failed request says, in English.
-    fn said(answer: anyhow::Result<Answer>) -> String {
+    fn said<T>(answer: anyhow::Result<T>) -> String {
         match answer {
-            Ok(answer) => panic!("answered {}", answer.status),
+            Ok(_) => panic!("answered"),
             Err(error) => skwir_core::words::Words::of_error(error).english(),
         }
     }

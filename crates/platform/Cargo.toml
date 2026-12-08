@@ -47,6 +47,8 @@ two-face.workspace = true
 tempfile.workspace = true
 serde_json.workspace = true
 tokenizers = { workspace = true, optional = true }
+# A model pack's files checked against their hashes (`packs`).
+sha2 = { workspace = true, optional = true }
 jiff.workspace = true
 scraper = "0.29"
 # The versions scraper itself builds on: publisher stylesheets are parsed and
@@ -191,6 +193,9 @@ http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:htt
 # The static embedding model of a search by meaning (`embed`, ADR-094): a
 # token table and its matrix, read in this process.
 embed = ["dep:tokenizers"]
+# Model packs found, verified, removed and, with `http`, fetched (`packs`,
+# ADR-093 as amended): for the plugins that use a model.
+packs = ["dep:sha2"]
 
 [lints]
 workspace = true

@@ -9959,6 +9959,7 @@ dependencies = [
  "selectors",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "skrifa 0.44.0",
  "skwir-core",
  "syntect",
