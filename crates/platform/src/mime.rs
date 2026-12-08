@@ -117,17 +117,23 @@ impl fmt::Display for Mime {
 /// database hands the ties back in no particular order. What such a file
 /// really holds is for [`identify`] to say, where the bytes can be read.
 pub fn by_name(name: &OsStr) -> Option<Mime> {
-    // The names this thread typed lately: the rows a frame draws (their
-    // icons, the Type column, the thumbnails asked) are typed again at
-    // every frame, and a name several types claim (`.ogg`, `.ts`) costs
+    // The names the window's thread typed lately: the rows a frame draws
+    // (their icons, the Type column, the thumbnails asked) are typed again
+    // at every frame, and a name several types claim (`.ogg`, `.ts`) costs
     // the database a comparison of each with each. The database does not
-    // change while skwir runs. Forgotten whole when full.
+    // change while skwir runs. Forgotten whole when full. Kept on the
+    // window's thread alone: a worker types each file once (a search's
+    // walk, the harvest's run), and what it kept would stay for its life,
+    // up to KEPT names, and hold the pages it was made among.
     const KEPT: usize = 4096;
     thread_local! {
         static TYPED: std::cell::RefCell<std::collections::HashMap<std::ffi::OsString, Option<Mime>>> =
             std::cell::RefCell::default();
     }
     let typed = |name: &OsStr| database::representative(candidates(name));
+    if !skwir_core::scheduler::on_window_thread() {
+        return typed(name);
+    }
     TYPED
         .try_with(|kept| {
             if let Some(found) = kept.borrow().get(name) {
