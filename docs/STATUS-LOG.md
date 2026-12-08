@@ -29462,3 +29462,19 @@ D. Every commit local.
   passed alone five times in a row and in the whole run after. Not run:
   `just release-check` (the user's, before a release), `test-windows`,
   the workers' suites.
+
+## 2026-12-08: Skwir's copy of the model pack published
+
+- **Published** by the user: the release
+  `static-similarity-mrl-multilingual-v1-256-int8` of
+  `skwir-org/skwir-models` (its first commit a README saying what the
+  repository holds; the release's description the notice's: what it is
+  made from, what was changed, how to make it again, the four hashes).
+- **Checked:** each of the four files downloaded by curl from the
+  address the manifest pins (`https` only, redirects too): each
+  redirected once, to `release-assets.githubusercontent.com`, over
+  `https`, and is of its pinned size and SHA-256. Skwir's client follows
+  any redirect that stays `https`, to another host too, five at most: by
+  reading `http.rs`, whose own test redirects within one local server.
+- **Not run:** a fetch by Skwir's own client (`packs::fetch`) from
+  GitHub, the question in a real window.
