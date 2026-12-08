@@ -110,7 +110,7 @@ cleaners_note_three = { $first } { $second } { $third }
 cleaners_note_two = { $first } { $second }
 
 # draft
-cleaners_plugin_description = Trova file duplicati, cartelle vuote e vecchi download, e propone di spostarli nel cestino: esamini ciò che ha trovato prima che qualcosa venga spostato
+cleaners_plugin_description = Trova file duplicati, immagini simili, cartelle vuote e vecchi download, e propone di spostarli nel cestino: esamini ciò che ha trovato prima che qualcosa venga spostato
 
 # draft
 cleaners_plugin_title = Strumenti di pulizia
@@ -120,6 +120,63 @@ cleaners_root_not_read = non è stato possibile leggere { $folder }: { $error }
 
 # draft
 cleaners_root_private = { $root } è privata: niente al suo interno viene esaminato
+
+# draft
+cleaners_similar = Trova le immagini simili da spostare nel cestino
+
+# draft
+cleaners_similar_description = Le immagini sotto una cartella che si somigliano, in base a un hash del loro aspetto letto dalle miniature: copie ridimensionate, ricodificate o leggermente ritoccate. Di ogni gruppo viene conservata quella con più pixel, poi quella modificata per prima; le altre vengono proposte per il cestino, ciascuna contrassegnata come incerta e tralasciata finché non viene spuntata nella revisione (piano, da esaminare). I collegamenti fisici sono un solo file. distance (da 0 a 16, 10 se omessa) indica in quanti dei 64 bit possono differire due immagini
+
+# draft
+cleaners_similar_kept = { $groups ->
+        [one] Tra le immagini che si somigliano viene conservata quella con più pixel, poi quella modificata per prima: { $kept }.
+       *[other] Di ogni gruppo di immagini che si somigliano viene conservata quella con più pixel, poi quella modificata per prima: { $kept }.
+    }
+
+# draft
+cleaners_similar_mark = Simile a { $kept }, l’immagine conservata
+
+# draft
+cleaners_similar_mark_larger = Simile a { $kept }, l’immagine conservata: ha più pixel
+
+# draft
+cleaners_similar_mark_older = Simile a { $kept }, l’immagine conservata: è stata modificata per prima
+
+# draft
+cleaners_similar_no_looks = Le immagini simili si riconoscono dal loro aspetto, che legge il plugin Indice, ed è disattivato: attivalo in Impostazioni, Plugin
+
+# draft
+cleaners_similar_none = nessuna immagine simile sotto { $root }
+
+# draft
+cleaners_similar_none_unread = { $count ->
+        [one] nessuna immagine simile sotto { $root }; { $count } immagine non è leggibile
+       *[other] nessuna immagine simile sotto { $root }; { $count } immagini non sono leggibili
+    }
+
+# draft
+cleaners_similar_plain = { $count ->
+        [one] { $count } immagine di un solo colore viene tralasciata: il suo aspetto non offre nulla da confrontare.
+       *[other] { $count } immagini di un solo colore vengono tralasciate: il loro aspetto non offre nulla da confrontare.
+    }
+
+# draft
+cleaners_similar_title = { $count ->
+        [one] sposta { $count } immagine simile nel cestino
+       *[other] sposta { $count } immagini simili nel cestino
+    }
+
+# draft
+cleaners_similar_too_far = distance deve essere al massimo { $most }
+
+# draft
+cleaners_similar_unread = { $count ->
+        [one] { $count } immagine non è leggibile e viene tralasciata.
+       *[other] { $count } immagini non sono leggibili e vengono tralasciate.
+    }
+
+# draft
+cleaners_similar_working = Ricerca di immagini simili in { $folder }
 
 # draft
 cleaners_stale_downloads = Trova i vecchi download da spostare nel cestino

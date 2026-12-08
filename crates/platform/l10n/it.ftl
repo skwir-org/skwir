@@ -385,7 +385,13 @@ highlight_not_found = { $theme } (non trovato)
 highlight_tree_sitter_first = Prima tree-sitter
 
 # draft
+http_bad_redirect = il server ha reindirizzato la richiesta altrove, dove non viene seguita
+
+# draft
 http_broke_off = la connessione al server si è interrotta
+
+# draft
+http_cancelled = il download è stato interrotto
 
 # draft
 http_no_route = la rete non raggiunge il server
@@ -398,6 +404,12 @@ http_not_secure = non è stato possibile stabilire una connessione sicura con il
 
 # draft
 http_refused = il server ha rifiutato la connessione
+
+# draft
+http_stalled = il server ha smesso di inviare
+
+# draft
+http_status = il server ha risposto { $status }
 
 # draft
 http_stopped = le richieste si sono interrotte
@@ -596,6 +608,18 @@ open_with_package_not_an_application = { $app } non è un’applicazione
 
 # draft
 open_with_package_not_yet = Aprire file con un pacchetto di applicazione non è ancora disponibile su { $system }
+
+# draft
+packs_cancelled = il download del modello è stato interrotto
+
+# draft
+packs_file_altered = { $file } non è il file indicato dal modello
+
+# draft
+packs_manifest_broken = la descrizione del modello non è coerente
+
+# draft
+packs_not_own = questo modello è stato installato dal sistema o da un pacchetto, non da te
 
 # draft
 open_terminal_never_ran = il terminale non ha eseguito il comando

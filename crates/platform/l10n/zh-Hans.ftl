@@ -385,7 +385,13 @@ highlight_not_found = { $theme }（未找到）
 highlight_tree_sitter_first = Tree-sitter 优先
 
 # draft
+http_bad_redirect = 服务器将请求重定向到了别处，不予跟随
+
+# draft
 http_broke_off = 与服务器的连接中断了
+
+# draft
+http_cancelled = 下载已停止
 
 # draft
 http_no_route = 网络无法到达服务器
@@ -398,6 +404,12 @@ http_not_secure = 无法与服务器建立安全连接
 
 # draft
 http_refused = 服务器拒绝了连接
+
+# draft
+http_stalled = 服务器停止了发送
+
+# draft
+http_status = 服务器返回了 { $status }
 
 # draft
 http_stopped = 请求已停止
@@ -590,6 +602,18 @@ open_with_package_not_an_application = { $app }不是应用程序
 
 # draft
 open_with_package_not_yet = { $system } 暂不支持用应用程序包打开文件
+
+# draft
+packs_cancelled = 模型的下载已停止
+
+# draft
+packs_file_altered = { $file } 不是模型所指定的文件
+
+# draft
+packs_manifest_broken = 模型的描述有误
+
+# draft
+packs_not_own = 此模型是由系统或软件包安装的，不是由您安装的
 
 # draft
 open_terminal_never_ran = 终端未运行该命令

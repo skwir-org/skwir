@@ -148,7 +148,13 @@ grammars_too_deep_skwir = uma pasta demasiado profunda: o Skwir só lê as pasta
 highlight_default = Predefinido
 
 # draft
+http_bad_redirect = o servidor redirecionou o pedido para outro lugar, onde não é seguido
+
+# draft
 http_broke_off = a ligação ao servidor caiu
+
+# draft
+http_cancelled = a transferência foi interrompida
 
 # draft
 http_not_secure = não foi possível estabelecer uma ligação segura ao servidor
@@ -230,6 +236,15 @@ open_with_package_not_an_application = { $app } não é uma aplicação
 
 # draft
 open_with_package_not_yet = Abrir ficheiros com um pacote de aplicação ainda não está disponível em { $system }
+
+# draft
+packs_cancelled = a transferência do modelo foi interrompida
+
+# draft
+packs_file_altered = { $file } não é o ficheiro que o modelo indica
+
+# draft
+packs_not_own = este modelo foi instalado pelo sistema ou por um pacote, não por si
 
 # draft
 places_bitlocker_asks = O Windows pede a palavra-passe de uma unidade BitLocker por conta própria: abra a unidade

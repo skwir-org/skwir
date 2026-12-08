@@ -385,7 +385,13 @@ highlight_not_found = { $theme } (introuvable)
 highlight_tree_sitter_first = Tree-sitter d’abord
 
 # draft
+http_bad_redirect = le serveur a redirigé la requête ailleurs, où elle n’est pas suivie
+
+# draft
 http_broke_off = la connexion au serveur a été interrompue
+
+# draft
+http_cancelled = le téléchargement a été arrêté
 
 # draft
 http_no_route = le réseau n’atteint pas le serveur
@@ -398,6 +404,12 @@ http_not_secure = aucune connexion sécurisée au serveur n’a pu être établi
 
 # draft
 http_refused = le serveur a refusé la connexion
+
+# draft
+http_stalled = le serveur a cessé d’envoyer
+
+# draft
+http_status = le serveur a répondu { $status }
 
 # draft
 http_stopped = les requêtes se sont arrêtées
@@ -597,6 +609,18 @@ open_with_package_not_an_application = { $app } n’est pas une application
 
 # draft
 open_with_package_not_yet = Ouvrir des fichiers avec un paquet d’application n’est pas encore disponible sous { $system }
+
+# draft
+packs_cancelled = le téléchargement du modèle a été arrêté
+
+# draft
+packs_file_altered = { $file } n’est pas le fichier que nomme le modèle
+
+# draft
+packs_manifest_broken = la description du modèle n’est pas cohérente
+
+# draft
+packs_not_own = ce modèle a été installé par le système ou par un paquet, pas par vous
 
 # draft
 open_terminal_never_ran = le terminal n’a pas exécuté la commande

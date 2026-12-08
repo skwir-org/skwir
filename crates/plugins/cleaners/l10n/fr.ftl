@@ -110,7 +110,7 @@ cleaners_note_three = { $first } { $second } { $third }
 cleaners_note_two = { $first } { $second }
 
 # draft
-cleaners_plugin_description = Trouve les fichiers en double, les dossiers vides et les vieux téléchargements, et propose de les mettre à la corbeille : vous examinez ce qu’il a trouvé avant que rien ne bouge
+cleaners_plugin_description = Trouve les fichiers en double, les images similaires, les dossiers vides et les vieux téléchargements, et propose de les mettre à la corbeille : vous examinez ce qu’il a trouvé avant que rien ne bouge
 
 # draft
 cleaners_plugin_title = Outils de nettoyage
@@ -120,6 +120,63 @@ cleaners_root_not_read = { $folder } n’a pas pu être lu : { $error }
 
 # draft
 cleaners_root_private = { $root } est privé : rien n’y est parcouru
+
+# draft
+cleaners_similar = Trouver les images similaires à mettre à la corbeille
+
+# draft
+cleaners_similar_description = Les images sous un dossier qui se ressemblent, d’après une empreinte de leur aspect lue dans leurs vignettes : copies redimensionnées, réencodées ou légèrement retouchées. De chaque groupe, celle qui a le plus de pixels est gardée, puis celle modifiée en premier ; les autres sont proposées pour la corbeille, chacune marquée comme incertaine et laissée de côté tant qu’elle n’est pas cochée dans la revue (plan, à examiner). Des liens physiques sont un seul fichier. distance (de 0 à 16, 10 si elle est omise) indique en combien des 64 bits deux images peuvent différer
+
+# draft
+cleaners_similar_kept = { $groups ->
+        [one] Parmi les images qui se ressemblent, celle qui a le plus de pixels est gardée, puis celle modifiée en premier : { $kept }.
+       *[other] De chaque groupe d’images qui se ressemblent, celle qui a le plus de pixels est gardée, puis celle modifiée en premier : { $kept }.
+    }
+
+# draft
+cleaners_similar_mark = Ressemble à { $kept }, l’image gardée
+
+# draft
+cleaners_similar_mark_larger = Ressemble à { $kept }, l’image gardée : elle a plus de pixels
+
+# draft
+cleaners_similar_mark_older = Ressemble à { $kept }, l’image gardée : elle a été modifiée en premier
+
+# draft
+cleaners_similar_no_looks = Les images similaires se reconnaissent à leur aspect, que lit le module Index, et il est désactivé : activez-le dans Paramètres, Modules
+
+# draft
+cleaners_similar_none = aucune image similaire sous { $root }
+
+# draft
+cleaners_similar_none_unread = { $count ->
+        [one] aucune image similaire sous { $root } ; { $count } image n’a pas pu être lue
+       *[other] aucune image similaire sous { $root } ; { $count } images n’ont pas pu être lues
+    }
+
+# draft
+cleaners_similar_plain = { $count ->
+        [one] { $count } image d’une seule couleur est laissée de côté : son aspect n’offre rien à comparer.
+       *[other] { $count } images d’une seule couleur sont laissées de côté : leur aspect n’offre rien à comparer.
+    }
+
+# draft
+cleaners_similar_title = { $count ->
+        [one] mettre { $count } image similaire à la corbeille
+       *[other] mettre { $count } images similaires à la corbeille
+    }
+
+# draft
+cleaners_similar_too_far = distance vaut au plus { $most }
+
+# draft
+cleaners_similar_unread = { $count ->
+        [one] { $count } image n’a pas pu être lue, et est laissée de côté.
+       *[other] { $count } images n’ont pas pu être lues, et sont laissées de côté.
+    }
+
+# draft
+cleaners_similar_working = Recherche d’images similaires dans { $folder }
 
 # draft
 cleaners_stale_downloads = Trouver les vieux téléchargements à mettre à la corbeille

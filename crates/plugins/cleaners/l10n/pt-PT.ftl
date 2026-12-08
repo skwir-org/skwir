@@ -73,7 +73,31 @@ cleaners_no_downloads = não há pasta Transferências
 cleaners_no_trash_there = { $folder } está numa pasta de rede que um programa monta, que não tem Lixo: o que um limpador encontra vai para o Lixo
 
 # draft
-cleaners_plugin_description = Encontra ficheiros duplicados, pastas vazias e transferências antigas, e propõe pô-los no Lixo: revê o que encontrou antes de alguma coisa sair do lugar
+cleaners_plugin_description = Encontra ficheiros duplicados, imagens semelhantes, pastas vazias e transferências antigas, e propõe pô-los no Lixo: revê o que encontrou antes de alguma coisa sair do lugar
+
+# draft
+cleaners_similar = Encontrar imagens semelhantes para o Lixo
+
+# draft
+cleaners_similar_description = Imagens abaixo de uma pasta que se parecem, por um hash da aparência lido das miniaturas: cópias redimensionadas, recodificadas ou ligeiramente editadas. De cada grupo, a de mais píxeis é mantida, depois a modificada primeiro; as restantes são propostas para o Lixo, cada uma indicada como incerta e deixada de fora até ser marcada na revisão (plano, revisto). Ligações físicas são um só ficheiro. distance (de 0 a 16, 10 quando omitida) indica em quantos dos 64 bits duas imagens podem diferir
+
+# draft
+cleaners_similar_kept = { $groups ->
+        [one] Das imagens que se parecem, a de mais píxeis é mantida, depois a modificada primeiro: { $kept }.
+       *[other] De cada grupo de imagens que se parecem, a de mais píxeis é mantida, depois a modificada primeiro: { $kept }.
+    }
+
+# draft
+cleaners_similar_mark_larger = Semelhante a { $kept }, a imagem mantida: tem mais píxeis
+
+# draft
+cleaners_similar_no_looks = As imagens semelhantes são reconhecidas pela aparência, que o plugin Índice lê, e está desligado: ative-o em Definições, Plugins
+
+# draft
+cleaners_similar_title = { $count ->
+        [one] mover { $count } imagem semelhante para o Lixo
+       *[other] mover { $count } imagens semelhantes para o Lixo
+    }
 
 # draft
 cleaners_stale_downloads = Encontrar transferências antigas para o Lixo

@@ -385,7 +385,13 @@ highlight_not_found = { $theme } (não encontrado)
 highlight_tree_sitter_first = Tree-sitter primeiro
 
 # draft
+http_bad_redirect = o servidor redirecionou a requisição para outro lugar, onde ela não é seguida
+
+# draft
 http_broke_off = a conexão com o servidor caiu
+
+# draft
+http_cancelled = o download foi interrompido
 
 # draft
 http_no_route = a rede não alcança o servidor
@@ -398,6 +404,12 @@ http_not_secure = não foi possível fazer uma conexão segura com o servidor
 
 # draft
 http_refused = o servidor recusou a conexão
+
+# draft
+http_stalled = o servidor parou de enviar
+
+# draft
+http_status = o servidor respondeu { $status }
 
 # draft
 http_stopped = as requisições pararam
@@ -599,6 +611,18 @@ open_with_package_not_an_application = { $app } não é um aplicativo
 
 # draft
 open_with_package_not_yet = Abrir arquivos com um pacote de aplicativo ainda não está disponível em { $system }
+
+# draft
+packs_cancelled = o download do modelo foi interrompido
+
+# draft
+packs_file_altered = { $file } não é o arquivo que o modelo indica
+
+# draft
+packs_manifest_broken = a descrição do modelo não é coerente
+
+# draft
+packs_not_own = este modelo foi instalado pelo sistema ou por um pacote, não por você
 
 # draft
 places_bitlocker_asks = O Windows pede a senha de uma unidade BitLocker por conta própria: abra a unidade

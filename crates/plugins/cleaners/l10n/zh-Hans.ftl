@@ -82,7 +82,7 @@ cleaners_note_three = { $first }{ $second }{ $third }
 cleaners_note_two = { $first }{ $second }
 
 # draft
-cleaners_plugin_description = 查找重复文件、空文件夹和旧的下载文件，并提议将它们移到回收站：在任何内容移动之前，您都会先审阅它找到的内容
+cleaners_plugin_description = 查找重复文件、相似图片、空文件夹和旧的下载文件，并提议将它们移到回收站：在任何内容移动之前，您都会先审阅它找到的内容
 
 # draft
 cleaners_plugin_title = 清理工具
@@ -92,6 +92,48 @@ cleaners_root_not_read = 无法读取 { $folder }：{ $error }
 
 # draft
 cleaners_root_private = { $root } 为私密文件夹：不会查看其中的任何内容
+
+# draft
+cleaners_similar = 查找要移到回收站的相似图片
+
+# draft
+cleaners_similar_description = 某个文件夹下外观相似的图片，按从缩略图读取的外观哈希值判断：缩放过、重新编码过或稍加编辑过的副本。每组保留像素最多的一张，像素一样多时保留最先修改的一张；其余的提议移到回收站，每张都标为不确定，在审阅中勾选之前会被略过（计划，需审阅）。硬链接是同一个文件。distance（0 到 16，省略时为 10）表示两张图片的 64 位中最多可以有几位不同
+
+# draft
+cleaners_similar_kept = 每组外观相似的图片中保留像素最多的一张，像素一样多时保留最先修改的一张：{ $kept }。
+
+# draft
+cleaners_similar_mark = 与 { $kept } 相似，保留的是后者
+
+# draft
+cleaners_similar_mark_larger = 与 { $kept } 相似，保留的是后者：后者的像素更多
+
+# draft
+cleaners_similar_mark_older = 与 { $kept } 相似，保留的是后者：后者最先修改
+
+# draft
+cleaners_similar_no_looks = 相似图片依据外观识别，而读取外观的“索引”插件已停用：请在“设置 › 插件”中启用它
+
+# draft
+cleaners_similar_none = { $root } 下没有相似图片
+
+# draft
+cleaners_similar_none_unread = { $root } 下没有相似图片；有 { $count } 张图片无法读取
+
+# draft
+cleaners_similar_plain = 已略过 { $count } 张单一颜色的图片：它们没有可比较的外观。
+
+# draft
+cleaners_similar_title = 将 { $count } 张相似图片移到回收站
+
+# draft
+cleaners_similar_too_far = distance 至多为 { $most }
+
+# draft
+cleaners_similar_unread = 有 { $count } 张图片无法读取，已略过。
+
+# draft
+cleaners_similar_working = 在{ $folder }中查找相似图片
 
 # draft
 cleaners_stale_downloads = 查找要移到回收站的旧下载文件

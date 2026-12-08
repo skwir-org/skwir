@@ -110,7 +110,7 @@ cleaners_note_three = { $first } { $second } { $third }
 cleaners_note_two = { $first } { $second }
 
 # draft
-cleaners_plugin_description = Encontra arquivos duplicados, pastas vazias e downloads antigos, e oferece colocá-los na lixeira: você revisa o que ele encontrou antes de qualquer coisa se mover
+cleaners_plugin_description = Encontra arquivos duplicados, imagens semelhantes, pastas vazias e downloads antigos, e oferece colocá-los na lixeira: você revisa o que ele encontrou antes de qualquer coisa se mover
 
 # draft
 cleaners_plugin_title = Limpeza
@@ -120,6 +120,63 @@ cleaners_root_not_read = { $folder } não pôde ser lida: { $error }
 
 # draft
 cleaners_root_private = { $root } é privada: nada nela é olhado
+
+# draft
+cleaners_similar = Encontrar imagens semelhantes para a lixeira
+
+# draft
+cleaners_similar_description = Imagens abaixo de uma pasta que se parecem, por um hash da aparência lido das miniaturas: cópias redimensionadas, recodificadas ou levemente editadas. De cada grupo, a de mais pixels é mantida, depois a modificada primeiro; as demais são propostas para a lixeira, cada uma indicada como incerta e deixada de fora até ser marcada na revisão (plano, revisado). Links físicos são um arquivo só. distance (de 0 a 16, 10 quando omitida) indica em quantos dos 64 bits duas imagens podem diferir
+
+# draft
+cleaners_similar_kept = { $groups ->
+        [one] Das imagens que se parecem, a de mais pixels é mantida, depois a modificada primeiro: { $kept }.
+       *[other] De cada grupo de imagens que se parecem, a de mais pixels é mantida, depois a modificada primeiro: { $kept }.
+    }
+
+# draft
+cleaners_similar_mark = Semelhante a { $kept }, a imagem mantida
+
+# draft
+cleaners_similar_mark_larger = Semelhante a { $kept }, a imagem mantida: tem mais pixels
+
+# draft
+cleaners_similar_mark_older = Semelhante a { $kept }, a imagem mantida: foi modificada primeiro
+
+# draft
+cleaners_similar_no_looks = Imagens semelhantes são reconhecidas pela aparência, que o plugin Índice lê, e ele está desligado: ative-o em Configurações, Plugins
+
+# draft
+cleaners_similar_none = nenhuma imagem semelhante abaixo de { $root }
+
+# draft
+cleaners_similar_none_unread = { $count ->
+        [one] nenhuma imagem semelhante abaixo de { $root }; { $count } imagem não pôde ser lida
+       *[other] nenhuma imagem semelhante abaixo de { $root }; { $count } imagens não puderam ser lidas
+    }
+
+# draft
+cleaners_similar_plain = { $count ->
+        [one] { $count } imagem de uma só cor fica de fora: não há nada a comparar na sua aparência.
+       *[other] { $count } imagens de uma só cor ficam de fora: não há nada a comparar na sua aparência.
+    }
+
+# draft
+cleaners_similar_title = { $count ->
+        [one] mover { $count } imagem semelhante para a lixeira
+       *[other] mover { $count } imagens semelhantes para a lixeira
+    }
+
+# draft
+cleaners_similar_too_far = distance é no máximo { $most }
+
+# draft
+cleaners_similar_unread = { $count ->
+        [one] { $count } imagem não pôde ser lida, e fica de fora.
+       *[other] { $count } imagens não puderam ser lidas, e ficam de fora.
+    }
+
+# draft
+cleaners_similar_working = Procura de imagens semelhantes em { $folder }
 
 # draft
 cleaners_stale_downloads = Encontrar downloads antigos para a lixeira
