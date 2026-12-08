@@ -304,10 +304,13 @@ impl Element for Beside {
     ) {
         // Texts that run out of their row are drawn over what is beside it
         // (a toast's glyph, at the left, where the line is laid against its
-        // end): said, for the window checks to find (`just a11y-check`).
+        // end): said, for the window checks to find (`just a11y-check`),
+        // once for each row so laid, not again each frame it is drawn.
         let texts = window.layout_bounds(laid.texts);
         let slack = px(0.5);
-        if texts.left() < row.left() - slack || texts.right() > row.right() + slack {
+        if (texts.left() < row.left() - slack || texts.right() > row.right() + slack)
+            && ran_out_anew(row, texts)
+        {
             tracing::warn!(
                 texts = ?texts,
                 row = ?row,
@@ -341,10 +344,68 @@ impl Element for Beside {
     }
 }
 
+/// How many rows whose texts ran out are remembered as said: a row laid
+/// so is said once, a row laid otherwise again (wider, another text), and
+/// the memory is forgotten whole once full.
+const RAN_OUT_SAID: usize = 64;
+
+/// Whether texts running out of `row` as `texts` lie were not said yet
+/// (`prepaint`): drawn again each frame, a row laid the same is said once,
+/// wherever it is drawn (a toast sliding in moves it whole), as the row's
+/// size and where the texts lie in it say. The window's thread alone lays
+/// rows out.
+fn ran_out_anew(row: Bounds<Pixels>, texts: Bounds<Pixels>) -> bool {
+    thread_local! {
+        static SAID: std::cell::RefCell<std::collections::HashSet<[u32; 6]>> =
+            std::cell::RefCell::default();
+    }
+    let key = [
+        row.size.width,
+        row.size.height,
+        texts.origin.x - row.origin.x,
+        texts.origin.y - row.origin.y,
+        texts.size.width,
+        texts.size.height,
+    ]
+    .map(|v| f32::from(v).to_bits());
+    SAID.with_borrow_mut(|said| {
+        if said.len() >= RAN_OUT_SAID {
+            said.clear();
+        }
+        said.insert(key)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Widths;
-    use gpui::px;
+    use super::{RAN_OUT_SAID, Widths, ran_out_anew};
+    use gpui::{Bounds, point, px, size};
+
+    /// Texts running out of a row are said once while the row is drawn
+    /// the same, frame after frame and wherever it moves (a toast sliding
+    /// in), and again once laid otherwise; the memory never grows past
+    /// its bound.
+    #[test]
+    fn texts_running_out_are_said_once_a_row() {
+        let laid = |x: f32, width: f32| {
+            (
+                Bounds::new(point(px(x), px(10.)), size(px(width), px(40.))),
+                Bounds::new(point(px(x - 12.), px(10.)), size(px(width + 12.), px(40.))),
+            )
+        };
+        let (row, texts) = laid(20., 200.);
+        assert!(ran_out_anew(row, texts));
+        assert!(!ran_out_anew(row, texts), "said again the next frame");
+        let (moved, moved_texts) = laid(60., 200.);
+        assert!(!ran_out_anew(moved, moved_texts), "said again sliding in");
+        let (wider, wider_texts) = laid(20., 240.);
+        assert!(ran_out_anew(wider, wider_texts), "another row unsaid");
+        for width in 0..RAN_OUT_SAID * 2 {
+            #[allow(clippy::cast_precision_loss, reason = "a few hundred widths")]
+            let (row, texts) = laid(0., 300. + width as f32);
+            assert!(ran_out_anew(row, texts));
+        }
+    }
 
     /// A choice's buttons (120 px) else its dropdown (80 px), beside a
     /// revert slot: the end is as wide as either with the slot, and
