@@ -11,8 +11,9 @@ bound. Built on Linux the same day: the scope, the pace (input, load,
 battery, memory pressure; macOS and Windows read none of the machine's
 signals yet), Off by default, the room of the text and of the index,
 the runs' threads at the lowest priority; a drive's one answer covering
-its contents (the user's choice). Not built: `posix_fadvise`, the
-budget `harvest_yield_ms`.
+its contents (the user's choice). The budget `harvest_yield_us` set
+2026-12-08 (`skwir-bench harvest`, a batch bound by `BATCH_TIME`). Not
+built: `posix_fadvise`.
 
 ## Context
 
@@ -71,7 +72,7 @@ budget `harvest_yield_ms`.
 6. **Budgets,** in `budgets.toml` once measured and kept by
    `just bench-check`: `extract_text_us`, `trigram_segment_us`,
    `trigram_query_us`, `static_embed_us`, `vector_search_us`,
-   `harvest_yield_ms` (from the user's input to the harvest pausing, at
+   `harvest_yield_us` (from the user's input to the harvest pausing, at
    most one batch); and `just idle-pss` with the indexes' plugins and
    the AI group's (ADR-153 as amended) on and idle equal to the
    baseline.

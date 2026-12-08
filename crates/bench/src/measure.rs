@@ -165,11 +165,25 @@ pub struct Report {
     /// opened, or let go of unused, which reads only what the word needs
     /// of the segment's file (layout 1 read every list).
     pub trigram_first: Stat,
+    /// A thousand text files' text through the providers
+    /// (`Fields::get_all`, ADR-091), each stat-ed and read
+    /// (`harvest::budgets`).
+    pub extract_text: Stat,
+    /// One ten-page PDF's text through the providers, by the helper beside
+    /// the bench: measured only where there is one.
+    pub extract_pdf: Stat,
+    /// A run of the harvest (ADR-092) over some 2,600 text files, every
+    /// one new, read and handed to the index of contents.
+    pub harvest_text: Stat,
+    /// From the user's input, as a batch of large text files begins (32
+    /// MiB, or `BATCH_TIME` of reading), to the harvest asking its pace
+    /// again, where it pauses.
+    pub harvest_yield: Stat,
 }
 
 impl Report {
     /// Each measurement by its key in the budgets file.
-    fn metrics(&self) -> [(&'static str, &Stat); 42] {
+    fn metrics(&self) -> [(&'static str, &Stat); 46] {
         [
             ("first_batch_us", &self.first_batch),
             ("list_getdents_us", &self.list_getdents),
@@ -213,13 +227,17 @@ impl Report {
             ("trigram_segment_us", &self.trigram_segment),
             ("trigram_query_us", &self.trigram_query),
             ("trigram_first_us", &self.trigram_first),
+            ("extract_text_us", &self.extract_text),
+            ("extract_pdf_us", &self.extract_pdf),
+            ("harvest_text_us", &self.harvest_text),
+            ("harvest_yield_us", &self.harvest_yield),
         ]
     }
 }
 
 /// The measurements made in memory or in a scratch folder of their own:
 /// they read no generated tree.
-const OWN_DATA: [&str; 15] = [
+const OWN_DATA: [&str; 19] = [
     "tags_index_learn_us",
     "tags_index_tally_us",
     "tags_index_change_us",
@@ -235,10 +253,14 @@ const OWN_DATA: [&str; 15] = [
     "trigram_segment_us",
     "trigram_query_us",
     "trigram_first_us",
+    "extract_text_us",
+    "extract_pdf_us",
+    "harvest_text_us",
+    "harvest_yield_us",
 ];
 
 /// The measurements of the flat tree alone.
-const FLAT_ONLY: [&str; 21] = [
+const FLAT_ONLY: [&str; 25] = [
     "folder_whole_us",
     "collate_keys_us",
     "collate_keys_folded_us",
@@ -260,6 +282,10 @@ const FLAT_ONLY: [&str; 21] = [
     "trigram_segment_us",
     "trigram_query_us",
     "trigram_first_us",
+    "extract_text_us",
+    "extract_pdf_us",
+    "harvest_text_us",
+    "harvest_yield_us",
 ];
 
 /// The metrics a run measures, by their keys in the budgets file: those
@@ -311,7 +337,7 @@ pub struct Budgets {
 
 impl Stat {
     /// Nothing measured: a metric that does not apply to the profile.
-    const NONE: Stat = Stat {
+    pub(crate) const NONE: Stat = Stat {
         min_us: 0,
         median_us: 0,
         runs: 0,
@@ -1678,6 +1704,18 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
     } else {
         (Stat::NONE, Stat::NONE, Stat::NONE)
     };
+    let harvest = [
+        "extract_text_us",
+        "extract_pdf_us",
+        "harvest_text_us",
+        "harvest_yield_us",
+    ];
+    let [extract_text, extract_pdf, harvest_text, harvest_yield] =
+        if flat && harvest.iter().any(|m| want(m)) {
+            crate::harvest::budgets(root, runs, want)
+        } else {
+            [Stat::NONE, Stat::NONE, Stat::NONE, Stat::NONE]
+        };
     Report {
         files: profile.file_count(),
         runs,
@@ -1740,6 +1778,10 @@ pub fn run(root: &Path, profile: Profile, runs: usize, only: &Only) -> Report {
         trigram_segment,
         trigram_query,
         trigram_first,
+        extract_text,
+        extract_pdf,
+        harvest_text,
+        harvest_yield,
     }
 }
 
@@ -1850,6 +1892,10 @@ mod tests {
         assert!(!only.wants("tags_fill_us"));
         assert!(!only.reads_tree(Profile::Flat100k), "a scratch folder");
         assert!(!only.reads_tree(Profile::Deep1m));
+        // The harvest's files are its own (`harvest::data`), not a tree's.
+        let harvest =
+            Only::named(vec!["harvest_yield_us".into(), "extract_text_us".into()]).unwrap();
+        assert!(!harvest.reads_tree(Profile::Flat100k));
         let selection = Only::named(vec!["entry_at_selection_us".into()]).unwrap();
         assert!(selection.reads_tree(Profile::Flat100k));
         assert!(!selection.reads_tree(Profile::Images10k), "the flat tree's");

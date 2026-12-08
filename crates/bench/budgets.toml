@@ -112,6 +112,33 @@ folder_whole_us = 200_000
 trigram_segment_us = 700_000
 trigram_query_us = 1_100
 trigram_first_us = 3_000
+# The harvest (ADR-089, ADR-092) and the text it reads (ADR-091), on files
+# the bench makes (`harvest::data`), through the index and fulltext
+# plugins in an app of their own, its cache a fresh scratch folder each
+# run, at the bench's priority (a window's run takes the lowest). Sixteen
+# rounds' minima of 5 runs, 2026-12-08, under loads of 1 to 59 (other
+# agents' builds and browsers, 20 threads).
+# A thousand text files' text asked of `Fields::get_all` (12 MB): 15.3 to
+# 248.6 ms, the slowest at a load of 59.
+extract_text_us = 500_000
+# One run over 2,642 text files of made-up text (31 MiB), all new: walked,
+# read in 41 batches, indexed, the segment written, the root's record
+# saved: 0.21 to 1.90 s, the slowest at a load of 59. With their pages
+# dropped from the page cache first (`skwir-bench harvest`, two reports at
+# loads of 6 to 10): 0.61 to 1.53 s, against 0.36 to 0.96 s warm.
+harvest_text_us = 4_000_000
+# From the user's input, as a batch of large text files begins, to the
+# harvest asking its pace again and pausing: the batch reads 32 MiB or for
+# `BATCH_TIME` (250 ms), whichever comes first, and is indexed first. 87.0
+# to 265 ms under loads of 1 to 27 (ten rounds since the time bound,
+# 0c10be66); before it, a whole 32 MiB batch, 245 to 843 ms under loads of
+# 24 to 59. A run where the input had passed when the pace was asked again
+# (no pause) is not counted.
+harvest_yield_us = 600_000
+# extract_pdf_us, a ten-page PDF's text by the helper, has no budget: it
+# is measured only where `skwir-pdf-worker` was built beside the bench,
+# which `bench-check` does not build. 20.8 to 362 ms under loads of 1 to
+# 59.
 
 [deep1m]
 first_batch_us = 500

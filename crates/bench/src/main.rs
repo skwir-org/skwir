@@ -4,7 +4,9 @@
 //!
 //! Trees are generated under `bench-data/` (git-ignored) and never committed.
 
+mod embed;
 mod generate;
+mod harvest;
 mod measure;
 mod profiles;
 mod trigram;
@@ -94,6 +96,35 @@ enum Cmd {
         /// Runs of each query, by the index and by the scan, alternated.
         #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u16).range(1..))]
         runs: u16,
+    },
+    /// Measure the harvest (ADR-089, ADR-092) and the text it reads
+    /// (ADR-091) on files made under `--root` (`harvest/`): text files'
+    /// and a PDF's text through the providers, the harvest's runs over text
+    /// files (their pages in the page cache, then dropped) and PDFs (files
+    /// a second), the pause after the user's input, the CPU taken while
+    /// paused. Prints JSON lines: counts, sizes and times, never a path.
+    Harvest {
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u16).range(1..))]
+        runs: u16,
+    },
+    /// Which static model finds a file by the meaning of its name
+    /// (ADR-094): a made-up set of names in English and French, asked by
+    /// paraphrases and translations; each model's recall, speed, memory and
+    /// what smaller vectors cost. Prints JSON lines, a line a model.
+    Embed {
+        /// A model's folder (model2vec's, or sentence-transformers'
+        /// `StaticEmbedding`), `dir@256` to keep its first 256 dimensions
+        /// (repeatable).
+        #[arg(long = "model")]
+        models: Vec<String>,
+        /// Names in the set.
+        #[arg(long, default_value_t = 100_000)]
+        names: usize,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Write the set as JSON there, for a model measured elsewhere.
+        #[arg(long)]
+        dump: Option<PathBuf>,
     },
     /// Measure and compare against a budgets file; exit 1 on any regression.
     Check {
@@ -238,6 +269,18 @@ fn main() -> Result<()> {
                 (None, None) => anyhow::bail!("a folder, or --synthetic"),
             }
         }
+        Cmd::Embed {
+            models,
+            names,
+            seed,
+            dump,
+        } => embed::run(&embed::Options {
+            names,
+            seed,
+            models,
+            dump,
+        })?,
+        Cmd::Harvest { runs } => harvest::report(&cli.root, usize::from(runs))?,
         Cmd::Check {
             budgets,
             runs,

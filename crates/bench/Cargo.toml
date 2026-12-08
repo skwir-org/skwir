@@ -19,9 +19,11 @@ mimalloc = ["skwir-alloc/mimalloc"]
 [dependencies]
 skwir-alloc.workspace = true
 skwir-core.workspace = true
-skwir-platform.workspace = true
+skwir-platform = { workspace = true, features = ["embed"] }
 skwir-plugin-query.workspace = true
 skwir-plugin-fulltext.workspace = true
+skwir-plugin-index.workspace = true
+skwir-plugin-semantic.workspace = true
 skwir-plugin-tags.workspace = true
 skwir-plugin-xmp.workspace = true
 skwir-plugin-tagspaces.workspace = true

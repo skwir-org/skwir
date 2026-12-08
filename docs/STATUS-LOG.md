@@ -29248,3 +29248,21 @@ D. Every commit local.
   cleaners' 48, plugins_toggle, an end-to-end test through the three
   plugins (1.6 s); clippy. Not checked: a real window, real
   photographs, the cross-compiles.
+- **The harvest measured** (`skwir-bench harvest`, budgets set): files
+  the bench makes, read through the index and fulltext plugins in an
+  app of their own, at the bench's priority; sixteen rounds' minima of 5
+  runs under loads of 1 to 59 (other builds the whole night).
+  `extract_text_us`, a thousand text files' text (12 MB), 15.3 to
+  248.6 ms, budget 500 ms; `harvest_text_us`, a run over 2,642 new text
+  files (31 MiB, 41 batches), 0.21 to 1.90 s, budget 4 s, and with
+  their pages dropped first 0.61 to 1.53 s against 0.36 to 0.96 s warm;
+  `harvest_yield_us`, from an input as a large batch begins to the
+  harvest pausing, 87 to 265 ms in ten rounds since `BATCH_TIME`, where
+  it took 245 to 843 ms before, budget 600 ms; a ten-page PDF's text by
+  the helper 20.8 to 362 ms, no budget (`bench-check` builds no
+  helper). `tools/measure/idle-pss.py` takes settings, a location, a
+  longer warm-up and a file it must leave, for an index's idle cost:
+  one background run over a current root left skwir's own share 6.4 MiB
+  higher 240 s on (anon +3.6, the code it ran +2.8), never given back.
+  The bench's `embed` now embeds what the `semantic` plugin does
+  (`chunk::of_path`). Checked: the bench's tests and clippy.

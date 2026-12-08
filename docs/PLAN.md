@@ -5660,7 +5660,7 @@ plugin off.
   opens. *Done when:* a `content:` search under a checked root answers
   without scanning and says as of when and how many files are not
   read; `just idle-pss` with `fulltext` on and idle equals the
-  baseline; `harvest_yield_ms`, `trigram_segment_us` and
+  baseline; `harvest_yield_us`, `trigram_segment_us` and
   `trigram_query_us` are set; `skwir-bench harvest` reports.
 - **C. Cleaners, and steps that can be left out** (ADR-095, points 3 and
   7). `StepMark` in the core, the review's reasons, bars and checkboxes,
@@ -5766,9 +5766,11 @@ Linux the night of 2026-12-01 (STATUS-LOG, that night's entry):
   read in place of a walk where it keeps a root and says every change,
   after its barrier (01a1bd7b, 9c66e764), the check's table of folders
   not built on purpose (ADR-089, 5: the journal spares what it would);
-  a plan's renames followed and what Undo puts back read again. Left:
-  `fadvise`, `harvest_yield_ms`, `skwir-bench harvest`, cold
-  measurements, and the rest under [What is left](#what-is-left)
+  a plan's renames followed and what Undo puts back read again. Then,
+  2026-12-08: `skwir-bench harvest` and the budgets `extract_text_us`,
+  `harvest_text_us` and `harvest_yield_us`, measured warm and with the
+  pages dropped (STATUS-LOG). Left: `fadvise`, and the rest under
+  [What is left](#what-is-left)
   ("Phase 7 after the review before 0.9.0").
 - **C, built:** the cleaners (duplicates, empty
   folders, stale downloads), plans that ask to be reviewed

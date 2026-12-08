@@ -13,7 +13,13 @@ GPU vendor and on how many other GPU clients map it, not on skwir.
 
     tools/measure/idle-pss.py [--binary target/dist/skwir] [--runs 3]
 
-Exits 1 when the median own share is over the budget. Another process
+Exits 1 when the median own share is over the budget. For a comparison
+(a plugin's idle cost, an index built), the starts can be given settings
+(`--settings`), open another folder or a location (`--open`), and a longer
+warm-up start (`--warm-idle`), so what a setting starts a while after the
+window opens (the index's first background run, a minute in) is done
+before the measured starts, which `--warm-ready` checks by a file it
+leaves; `--json` adds the runs to a file. Another process
 running the same binary file shares its pages and lowers the reading, so
 it refuses to start while one does; a skwir built before (its file since
 replaced, the one the user keeps open) maps another file, and shares no
@@ -21,6 +27,7 @@ more with the one measured than any program does. Each instance it starts
 is stopped by its own pid.
 """
 import argparse
+import json
 import os
 import re
 import shutil
@@ -89,14 +96,14 @@ def others_running(binary):
     return found
 
 
-def start(binary, folder, xdg, idle, log):
+def start(binary, target, xdg, idle, log):
     env = dict(os.environ, RUST_LOG="skwir_ui=info", NO_COLOR="1",
                XDG_CONFIG_HOME=str(xdg / "config"),
                XDG_CACHE_HOME=str(xdg / "cache"),
                XDG_STATE_HOME=str(xdg / "state"),
                XDG_DATA_HOME=str(xdg / "data"))
     with open(log, "w") as out:
-        app = subprocess.Popen([binary, str(folder)], env=env,
+        app = subprocess.Popen([binary, str(target)], env=env,
                                stdout=out, stderr=subprocess.STDOUT)
     try:
         time.sleep(idle - 5)
@@ -127,6 +134,21 @@ def main():
     parser.add_argument("--binary", default=str(root / "target/dist/skwir"))
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--idle", type=float, default=15.0)
+    parser.add_argument("--settings", type=Path,
+                        help="a settings.toml every start reads")
+    parser.add_argument("--open", help="what each start opens (a folder or a "
+                        "location), in place of a folder of four entries")
+    parser.add_argument("--warm-idle", type=float,
+                        help="how long the warm-up start idles (--idle's by default)")
+    parser.add_argument("--warm-ready", metavar="GLOB",
+                        help="a file the warm-up start must leave, under the XDG "
+                        "folders (cache/skwir/1/index/harvest/*.*): none, and "
+                        "nothing is measured")
+    parser.add_argument("--keep", action="store_true",
+                        help="keep the scratch folder (XDG folders, logs), and say where")
+    parser.add_argument("--json", type=Path,
+                        help="add the runs, as one line of JSON, to this file")
+    parser.add_argument("--label", default="", help="the line's label (--json)")
     args = parser.parse_args()
     binary = os.path.realpath(args.binary)
     if others := others_running(binary):
@@ -149,13 +171,24 @@ def main():
         # are, with no question standing.
         (xdg / "state" / "skwir").mkdir(parents=True)
         (xdg / "state" / "skwir" / "state.toml").write_text("[core]\nplugins_asked = true\n")
+        if args.settings:
+            (xdg / "config" / "skwir").mkdir(parents=True)
+            shutil.copyfile(args.settings, xdg / "config" / "skwir" / "settings.toml")
+        target = args.open or folder
 
         print("warm-up start (fills the caches)")
-        start(binary, folder, xdg, args.idle, scratch / "log-0.txt")
-        runs = [start(binary, folder, xdg, args.idle, scratch / f"log-{n}.txt")
+        start(binary, target, xdg, args.warm_idle or args.idle, scratch / "log-0.txt")
+        if args.warm_ready and not list(xdg.glob(args.warm_ready)):
+            print(f"the warm-up start left no {args.warm_ready}: nothing measured",
+                  file=sys.stderr)
+            return 2
+        runs = [start(binary, target, xdg, args.idle, scratch / f"log-{n}.txt")
                 for n in range(1, args.runs + 1)]
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        if args.keep:
+            print(f"scratch kept: {scratch}")
+        else:
+            shutil.rmtree(scratch, ignore_errors=True)
 
     rows = ["anonymous", "binary", "GPU buffers", "other files and libraries",
             "own share", "GPU driver code", "total"]
@@ -166,6 +199,10 @@ def main():
         print(f"{row:28}" + "".join(f"{run[row]:9.1f}" for run in runs))
 
     own = statistics.median(run["own share"] for run in runs)
+    if args.json:
+        with open(args.json, "a") as out:
+            out.write(json.dumps({"label": args.label, "time": time.time(),
+                                  "load": os.getloadavg()[0], "runs": runs}) + "\n")
     verdict = "within" if own <= OWN_BUDGET_MIB else "OVER"
     print(f"\nown share, median: {own:.1f} MiB, {verdict} the {OWN_BUDGET_MIB:.0f} MiB budget")
     return 0 if own <= OWN_BUDGET_MIB else 1
