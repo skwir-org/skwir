@@ -1,13 +1,16 @@
 # ADR-094: Vectors in two tiers, `about:` and `like:`, and the vector index
 
 Status: accepted, 2026-10-26, the user's choice
-(`docs/indexing-and-ai.md`). Being built since 2026-12-08: the static
-model read in process (`skwir_platform::embed`), measured and chosen, its
-pack offered; `scored`, the store (searched exactly, f32 or int8) and
-`about:`, which waits for an index to rank. Not built: the indexer,
-`like:`, Find Similar by meaning and by looks, the dense tier.
+(`docs/indexing-and-ai.md`). Built on Linux 2026-12-08 and 2026-12-09:
+the static model read in process (`skwir_platform::embed`), measured and
+chosen, its pack offered; `scored`, the store (searched exactly, int8),
+the indexes of names and of texts' passages, `about:`, `like:` and Find
+Similar by meaning; the budgets. Not built: Find Similar by looks and
+pictures (step F), the dense tier (step E), a passage shown beside a
+file found by it.
 Amended 2026-12-08 (below, "Amendments"): the model measured and chosen,
-the search exact and nothing memory-mapped, the user's choice.
+the search exact and nothing memory-mapped, the user's choice; and
+2026-12-09: `like:`, texts' passages, several rows a file.
 Amends ADR-026 (hints gain a proof and a score) and takes Phase 7's
 `semantic` and `models-small` items. Brought up to date 2026-12-01: the
 hints' proof was built with ADR-150 (`HintProvider::coverage`), so
@@ -134,3 +137,68 @@ Each cell is hit@10 / P@10 / MRR@10. Load times ran under machine loads up to
    prefilter rescored exactly, or an approximate index, are the user's
    to choose from measurements of their cost and gain, not taken before.
 
+### 2026-12-09: `like:`, texts' passages, several rows a file
+
+1. **`like:"path"`** ranks the files nearest a file in meaning
+   (decision 5), through the hints' `LIKE` key (`skwir_core::hints`),
+   whose value is the file's canonical path and whose coverage is
+   `MEANING`'s: one index answers both. The file is searched by its own
+   vectors: its name's, made as its row is (below the folder indexed
+   holding it, or of its whole path outside every one), and, while
+   texts are kept, its passages' mean (unit length again); a file found
+   at its best score among the indexes, the file itself never among
+   them. A path that is not UTF-8 is refused, said: a hint's value is
+   text.
+2. **Find Similar › By Meaning** is the `semantic` plugin's item in a
+   submenu core owns (`registry::submenus::find_similar`, filled by the
+   query plugin's items too), so it is shown only while an index of
+   meaning is on (the user's choice, 2026-12-09); it opens
+   `query.similar` by meaning, the search `like:` writes.
+3. **Texts' passages** (decision 2) are kept in an index of their own
+   for each root (the `semantic.contents` indexer, its text the
+   harvest's one read, `keys::TEXT`), under **a switch of their own, off
+   by default** (the user's choice: the static model is weakest on long
+   text until the dense tier of step E reranks it), and **of each text
+   its first 16 KiB, 64 KiB (the default), 256 KiB, 1 MiB or all of it
+   (2 MiB, `fields::TEXT_MAX`)**, a setting (the user's choice). How
+   much is read is in the index's fingerprint: a change starts it anew,
+   every text read again, as its help says. A passage is about 256
+   tokens, reckoned from its words without the model's tokenizer, ended
+   at a sentence's or a line's end, begun with the last sentence before
+   it where that is short; its byte range in the text is kept for a
+   passage shown later. A search by meaning asks both indexes, a file
+   at its best score among them; its proof is the weaker of the two.
+   Measured on a synthetic set (`skwir-bench documents`: 2,323 text
+   documents, 323 about 60 subjects, 120 questions, the real pack):
+   names alone hit@10 0.775, P@10 0.305; passages alone 0.525, 0.175;
+   merged at the best score 0.767, 0.323, finding 11 % of the documents
+   about a subject whose names say nothing of it (names alone 0.7 %,
+   passages alone 29 %): passages score lower than names, so the best
+   score mostly keeps the name's. Merged by rank (reciprocal rank
+   fusion) did worse (0.750, 0.265). The set names its subject in 2 to
+   4 of a text's sentences, where real documents carry their subject's
+   words throughout, so it likely understates what passages add; how
+   the two are weighed is left to measurements on real documents, and
+   to the dense tier (step E). Passages are made at about 3,900 a
+   second on one thread (3.8 MiB of text, the tokenizer 80 % of it):
+   at 64 KiB, about 17 ms a document.
+4. **Several rows a file.** A passage's row is named by its file's path,
+   a zero byte, then its range's start and end (`u32`, big-endian): a
+   file's rows are one run, before what is below it, and a file's rows
+   are added, forgotten and moved together (`Store::move_rows` carries
+   them on a rename as they are kept; names are embedded again). A
+   search answers the best files, each at its best row, exactly and in
+   the same total order: each segment marks where a file's rows begin,
+   and a file is scored by the slice its rows begin in. The format is
+   `SKWSEM03`, its number in the indexes' folder name
+   (`store::LAYOUT`): every index starts anew in a folder of its own,
+   the one before removed, never taken for damaged.
+5. **Budgets** `static_embed_us` and `vector_search_us` (decision's
+   Consequences), measured with the real pack, which `bench-check`
+   fetches once from Skwir's release beside `bench-data` (the user's
+   choice, over a stand-in model): ten thousand names made vectors on
+   one thread in 130 ms (budget 390 ms), the 200 best of 100,000 rows
+   in 2.83 ms (budget 8.5 ms); `vector_merge_us` (84 ms, eight
+   segments into one) and `vector_search_below_us` (0.55 ms) reported.
+   The store of several rows a file costs a store of one row a file
+   nothing measurable (alternated with `SKWSEM02`'s build).

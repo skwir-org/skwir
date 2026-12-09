@@ -82,6 +82,190 @@ fn words_of(s: &str) -> String {
     out.trim().to_owned()
 }
 
+/// How a file's text is cut into passages ([`passages`]): advanced when
+/// that changes, so that the vectors made before are told apart from the
+/// new ones (`vectors::Shape`) and every file's text is embedded again.
+pub const PASSAGES_VERSION: u32 = 1;
+
+/// About how many tokens a passage holds (ADR-094, 2), counted as
+/// [`units`] reckons them: the model's tokenizer is not asked, so that
+/// cutting reads no model.
+pub const PASSAGE_UNITS: usize = 256;
+
+/// The most of the passage before that a passage begins with: its last
+/// piece where it is this short, so a thought cut between two passages
+/// is whole in one of them.
+const OVERLAP_UNITS: usize = PASSAGE_UNITS / 4;
+
+/// The passages of `text`, of its first `cap` bytes (cut where a
+/// character ends): each about [`PASSAGE_UNITS`] tokens, ended where a
+/// sentence or a line ends, a sentence longer than that cut between its
+/// words (between its characters in a script written without spaces);
+/// each begins with the last sentence of the one before where that is
+/// short ([`OVERLAP_UNITS`]). Each is its byte range in `text`, spaces at
+/// its ends left out, and its text; one with no letter nor digit is left
+/// out.
+pub fn passages(text: &str, cap: usize) -> Vec<(std::ops::Range<u32>, &str)> {
+    let text = &text[..text.floor_char_boundary(cap.min(text.len()))];
+    let mut out = Vec::new();
+    // The pieces of the passage being made: (start, end, units).
+    let mut held: Vec<(usize, usize, usize)> = Vec::new();
+    let mut units_held = 0;
+    let emit = |held: &[(usize, usize, usize)], out: &mut Vec<_>| {
+        if let (Some(first), Some(last)) = (held.first(), held.last()) {
+            push_passage(text, first.0, last.1, out);
+        }
+    };
+    for (start, end) in sentences(text) {
+        for piece in pieces(text, start, end) {
+            if units_held + piece.2 > PASSAGE_UNITS
+                && let Some(&last) = held.last()
+            {
+                emit(&held, &mut out);
+                // The last piece again, where short: the overlap.
+                held.clear();
+                units_held = 0;
+                if last.2 <= OVERLAP_UNITS {
+                    held.push(last);
+                    units_held = last.2;
+                }
+            }
+            units_held += piece.2;
+            held.push(piece);
+        }
+    }
+    // What is left: never the overlap alone, a piece always follows it.
+    emit(&held, &mut out);
+    out
+}
+
+/// `text[start..end]`, spaces at its ends left out, as a passage, where it
+/// holds a letter or a digit.
+fn push_passage<'a>(
+    text: &'a str,
+    start: usize,
+    end: usize,
+    out: &mut Vec<(std::ops::Range<u32>, &'a str)>,
+) {
+    let raw = &text[start..end];
+    let trimmed = raw.trim();
+    if !trimmed.chars().any(char::is_alphanumeric) {
+        return;
+    }
+    let from = start + (raw.len() - raw.trim_start().len());
+    let to = from + trimmed.len();
+    // A text is at most `fields::TEXT_MAX` bytes: its offsets fit.
+    let range = u32::try_from(from).unwrap_or(u32::MAX)..u32::try_from(to).unwrap_or(u32::MAX);
+    out.push((range, trimmed));
+}
+
+/// The sentences of `text`, as byte ranges one after the other: each
+/// ended after a full stop, a question or an exclamation mark followed by
+/// a space (a CJK one by anything), or at the end of a line.
+fn sentences(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, next)| next);
+        let ends = match c {
+            '\n' | '。' | '！' | '？' => true,
+            '.' | '!' | '?' | '…' => next.is_none_or(char::is_whitespace),
+            _ => false,
+        };
+        if ends {
+            let end = at + c.len_utf8();
+            out.push((start, end));
+            start = end;
+        }
+    }
+    if start < text.len() {
+        out.push((start, text.len()));
+    }
+    out
+}
+
+/// `text[start..end]` as pieces of at most [`PASSAGE_UNITS`]: itself where
+/// it is that short, else cut between its words, a word longer than that
+/// (a script without spaces) between its characters. Each with its units.
+fn pieces(text: &str, start: usize, end: usize) -> Vec<(usize, usize, usize)> {
+    let whole = units(&text[start..end]);
+    if whole <= PASSAGE_UNITS {
+        return vec![(start, end, whole)];
+    }
+    let mut out = Vec::new();
+    let mut from = start;
+    let mut held = 0;
+    let mut at = start;
+    for word in text[start..end].split_inclusive(char::is_whitespace) {
+        let word_units = units(word);
+        if word_units > PASSAGE_UNITS {
+            // A run of characters with no space: cut between them.
+            if at > from {
+                out.push((from, at, held));
+            }
+            let mut piece_from = at;
+            let mut piece_units = 0;
+            for (offset, c) in word.char_indices() {
+                let c_units = char_units(c);
+                if piece_units + c_units > PASSAGE_UNITS && piece_units > 0 {
+                    out.push((piece_from, at + offset, piece_units));
+                    piece_from = at + offset;
+                    piece_units = 0;
+                }
+                piece_units += c_units;
+            }
+            at += word.len();
+            from = piece_from;
+            held = piece_units;
+            continue;
+        }
+        if held + word_units > PASSAGE_UNITS && at > from {
+            out.push((from, at, held));
+            from = at;
+            held = 0;
+        }
+        held += word_units;
+        at += word.len();
+    }
+    if at > from {
+        out.push((from, at, held));
+    }
+    out
+}
+
+/// About how many tokens a multilingual word-piece tokenizer makes of `text`:
+/// a word one, and one more for each eight letters past its first eight;
+/// a Chinese or Japanese character one each.
+fn units(text: &str) -> usize {
+    text.split_whitespace()
+        .map(|word| {
+            let (wide, narrow) = word.chars().fold((0usize, 0usize), |(wide, narrow), c| {
+                if is_wide(c) {
+                    (wide + 1, narrow)
+                } else {
+                    (wide, narrow + 1)
+                }
+            });
+            wide + usize::from(narrow > 0) * (1 + narrow.saturating_sub(1) / 8)
+        })
+        .sum()
+}
+
+/// What `c` counts for in a word cut between its characters.
+fn char_units(c: char) -> usize {
+    if is_wide(c) {
+        1
+    } else {
+        usize::from(!c.is_whitespace())
+    }
+}
+
+/// A Chinese character or kana: a token of its own.
+fn is_wide(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +305,74 @@ mod tests {
         );
         // Vectors made of the root's name are told apart.
         assert_eq!(VERSION, 2);
+    }
+    /// Passages cover the text in order, each a slice of it at its byte
+    /// range, about `PASSAGE_UNITS` long, ended where a sentence ends, the
+    /// next begun with the last sentence where it is short.
+    #[test]
+    fn passages_are_slices_cut_where_sentences_end() {
+        let sentence = "Le contrat de location précise le montant du loyer et des charges. ";
+        let text = sentence.repeat(60);
+        let made = passages(&text, usize::MAX);
+        assert!(made.len() > 1, "{} passages", made.len());
+        for (range, passage) in &made {
+            assert_eq!(&text[range.start as usize..range.end as usize], *passage);
+            assert!(passage.ends_with('.'), "{passage:?}");
+            assert!(units(passage) <= PASSAGE_UNITS, "{}", units(passage));
+        }
+        // Each begins with the end of the one before: the overlap.
+        for pair in made.windows(2) {
+            assert!(
+                pair[1].0.start < pair[0].0.end,
+                "{:?} {:?}",
+                pair[0].0,
+                pair[1].0
+            );
+        }
+        assert_eq!(made.first().map(|(r, _)| r.start), Some(0));
+        assert_eq!(
+            made.last().map(|(r, _)| r.end as usize),
+            Some(text.trim_end().len())
+        );
+    }
+
+    #[test]
+    fn passages_keep_to_the_cap_and_to_characters() {
+        let text = "Une facture d'électricité. ".repeat(400);
+        // A cap inside a character ('é' is two bytes) is cut before it.
+        let cap = text.find('é').expect("an é") + 1;
+        let made = passages(&text, cap);
+        assert!(made.iter().all(|(range, _)| range.end as usize <= cap));
+        let made = passages(&text, 1024);
+        assert!(made.iter().all(|(range, _)| range.end as usize <= 1024));
+        assert!(!made.is_empty());
+        assert!(passages("", 1024).is_empty());
+        assert!(passages(" \n\t — … \n", 1024).is_empty());
+    }
+
+    /// A sentence longer than a passage is cut between its words; a script
+    /// without spaces, between its characters.
+    #[test]
+    fn passages_cut_long_sentences_between_words_and_characters() {
+        let long = "mot ".repeat(PASSAGE_UNITS * 3);
+        let made = passages(&long, usize::MAX);
+        assert!(made.len() >= 3, "{}", made.len());
+        assert!(made.iter().all(|(_, p)| units(p) <= PASSAGE_UNITS));
+        let han = "電".repeat(PASSAGE_UNITS * 2 + 7);
+        let made = passages(&han, usize::MAX);
+        assert!(made.len() >= 3, "{}", made.len());
+        for (range, passage) in &made {
+            assert_eq!(&han[range.start as usize..range.end as usize], *passage);
+            assert!(units(passage) <= PASSAGE_UNITS);
+        }
+        assert_eq!(made.last().map(|(r, _)| r.end as usize), Some(han.len()));
+    }
+
+    #[test]
+    fn a_short_text_is_one_passage() {
+        let text = "  Compte rendu de la réunion du 3 mars.\nOrdre du jour : budget.  ";
+        let made = passages(text, usize::MAX);
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].1, text.trim());
     }
 }

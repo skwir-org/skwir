@@ -480,7 +480,8 @@ configuration names is run, and nothing is written to it.
   ZIP** and **Compress…** (the name's ending picks the format: `.7z`,
   `.tar.zst`…) make an archive of the selection beside it.
 - **Find Similar**, in the context menu, searches for files of the same
-  kind, day, size or tags.
+  kind, day, size or tags, and, while the index of meaning is on, of
+  the same meaning (`like:`).
 - **Delete** moves to the Trash. `Shift+Delete` deletes for good after
   asking, since it cannot be undone (and says what stays on disk when a
   file has other names). Settings › General › Deleting turns the question
@@ -633,6 +634,8 @@ it, **+ Filter** adds one, and the text can be typed as is:
 | `#print`, `tag:Places/France`, `-#draft` | with a tag, or without (`"#3"` is a name) |
 | `rating>=3`, `comment:holiday` | by rating or comment |
 | `content:"it's here"`, `content:/re+gex/i` | files containing text or a regex |
+| `about:"summer holidays"` | files whose names (and texts, when Settings › Index keeps what they say) mean something near, in any language, best first; in the folders the index of meaning keeps |
+| `like:"notes/plan.txt"` | files nearest that one in meaning, best first, never the file itself |
 | `near:45.0,6.0~5km` | files made near a point (a picture's position) |
 | `in:"~/My Files"`, `depth:2`, `hidden:true` | where and how deep to look |
 | `excluded:true` | in the folders searches leave out too (`node_modules`, tool stores) |
@@ -1108,7 +1111,7 @@ Settings are grouped by subject, whichever plugin brings them:
 | Terminal | The terminal's shell and history, and the shell commands on the selection run in |
 | Network | Every server of the sidebar's Network section (added, edited and removed as from their menus), where those added by their address are kept, and the tools that open an address, in the order tried |
 | Privacy | What leaves the machine: whether a copy downloaded from the website asks it for new versions (Updates); what agents never see is on Exclusions |
-| Index | skwird's index of names: whether a search starts it, the folders it keeps live, and the removable drives it indexes |
+| Index | skwird's index of names: whether a search starts it, the folders it keeps live, and the removable drives it indexes; the folders Skwir indexes itself, what texts say included, and its index of meaning (whether it also keeps what texts say, and how much of each) |
 | Exclusions | The files and folders skwir leaves out, by kind: of searches and tag counts, of what agents see |
 | Plugins | Every plugin by group, each group with its switch; what each may do and needs; whether what later versions add turns on |
 | Keyboard | Every action and its keys, changed where they are listed |

@@ -31,17 +31,35 @@ use crate::chunk;
 use crate::model::{Embed, vector_of};
 use crate::store::{Kind, Store};
 
+/// What a root's vectors are made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    /// Each file's name after its folders' (`chunk::of_path`): one row a
+    /// file, made of its path, so made again when it moves.
+    Names,
+    /// The passages of each file's text (`chunk::passages`): rows a file,
+    /// each with its passage's range in the text, which a move carries
+    /// as they are (`Store::move_rows`).
+    Passages,
+}
+
 /// How a root's vectors are kept for a model: what tells them from
 /// another's, their length and how their values are kept. The context
 /// each root's store is opened with (`RootIndex::Context`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shape {
-    /// The model's fingerprint and how its chunks are made
-    /// (`chunk::VERSION`): what its store keeps in each segment, and the
-    /// name of the folder its roots' stores are in.
+    /// The model's fingerprint, how its chunks are made (`chunk::VERSION`,
+    /// or `chunk::PASSAGES_VERSION` and how much of a text is read) and
+    /// how the store lays them out (`store::LAYOUT`): what its store keeps
+    /// in each segment, and the name of the folder its roots' stores are
+    /// in, so another opens a folder of its own and the one before is
+    /// removed.
     pub print: String,
+    /// The model's fingerprint alone (its pack's).
+    pub model: String,
     pub dims: usize,
     pub kind: Kind,
+    pub tier: Tier,
 }
 
 impl Shape {
@@ -50,9 +68,34 @@ impl Shape {
     /// 2026-12-08: the user's choice).
     pub fn of(model: &str, dims: usize) -> Shape {
         Shape {
-            print: format!("{model}-c{}", crate::chunk::VERSION),
+            print: format!(
+                "{model}-c{}-s{}",
+                crate::chunk::VERSION,
+                crate::store::LAYOUT
+            ),
+            model: model.to_owned(),
             dims,
             kind: Kind::Int8,
+            tier: Tier::Names,
+        }
+    }
+
+    /// The shape of the passages of files' texts, their first `kib`
+    /// KiB, made by the model this shape's names are: a cut made
+    /// otherwise, or another length read, is another index, every file's
+    /// text embedded again.
+    pub fn passages(&self, kib: u32) -> Shape {
+        let model = &self.model;
+        Shape {
+            print: format!(
+                "{model}-p{}-{kib}k-s{}",
+                crate::chunk::PASSAGES_VERSION,
+                crate::store::LAYOUT
+            ),
+            model: model.clone(),
+            dims: self.dims,
+            kind: Kind::Int8,
+            tier: Tier::Passages,
         }
     }
 }
@@ -185,6 +228,32 @@ impl Vectors {
         Ok(())
     }
 
+    /// Keep `files`' passages, each file a path under the root and its
+    /// rows (a passage's range in its text and its vector), in place of
+    /// every row kept of it: none, and it is let go of. Written at the
+    /// next flush.
+    ///
+    /// # Errors
+    /// As [`Store::add_files`]: none is kept then.
+    pub fn add_files(
+        &mut self,
+        files: &[(PathBuf, Vec<(std::ops::Range<u32>, Vec<f32>)>)],
+    ) -> anyhow::Result<()> {
+        let store = self.store.as_mut().ok_or_else(Self::refused)?;
+        store.add_files(files)?;
+        self.buffered += files.iter().map(|(_, rows)| rows.len() as u64).sum::<u64>();
+        Ok(())
+    }
+
+    /// The rows kept of the file at `rel` (under the root), as kept: its
+    /// passages' ranges and vectors, in the text's order.
+    ///
+    /// # Errors
+    /// As [`Store::rows_of`]; none where its shape was refused.
+    pub fn rows_of(&self, rel: &Path) -> anyhow::Result<Vec<(std::ops::Range<u32>, Vec<f32>)>> {
+        self.store.as_ref().ok_or_else(Self::refused)?.rows_of(rel)
+    }
+
     /// What was kept at `from` and below it (absolute, under `root`) is at
     /// `to` now, renamed or moved by a plan: noted, made once the model is
     /// at hand ([`Vectors::apply`]). Nothing is read.
@@ -248,6 +317,12 @@ impl Vectors {
                 Change::Moved { from, to } => {
                     if !gone.is_empty() {
                         store.forget(&std::mem::take(&mut gone))?;
+                    }
+                    // A passage says what it said wherever its file is.
+                    if self.shape.tier == Tier::Passages {
+                        store.move_rows(&from, &to)?;
+                        self.since_written.push(Change::Moved { from, to });
+                        continue;
                     }
                     let held = store.paths_below(&from)?;
                     if !held.is_empty() {

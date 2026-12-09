@@ -1,6 +1,30 @@
 # Catálogo de português (Brasil) de semantic, rascunhado por um modelo a partir de en.ftl (ADR-139, etapa G): toda mensagem é um rascunho até ser revisada.
 
 # draft
+semantic_contents = Indexar também o que os textos dizem
+
+# draft
+semantic_contents_all = Tudo, até { $size }
+
+# draft
+semantic_contents_description_first = As pesquisas semânticas também encontram documentos pelo que o texto deles diz.
+
+# draft
+semantic_contents_description_more = Ativá-lo lê de novo todos os documentos. O que cada um diz fica guardado no cache, no espaço reservado ao índice semântico.
+
+# draft
+semantic_contents_first = Os primeiros { $size }
+
+# draft
+semantic_contents_kib = Texto lido de cada documento
+
+# draft
+semantic_contents_kib_description_first = Quanto do texto de cada documento as pesquisas semânticas leem.
+
+# draft
+semantic_contents_kib_description_more = Ler mais encontra o que um documento longo diz mais adiante, e ocupa mais espaço. Uma mudança lê de novo todos os documentos.
+
+# draft
 semantic_fell_back = Não foi possível obter a cópia do Skwir ({ $error }): o original do modelo está sendo baixado de { $server }
 
 # draft
@@ -104,6 +128,9 @@ semantic_room_mb_description_more = Passando disso, nada mais é lido para ele a
 
 # draft
 semantic_section = Índice semântico
+
+# draft
+semantic_similar_meaning = Por significado
 
 # draft
 semantic_source = De onde vem o modelo

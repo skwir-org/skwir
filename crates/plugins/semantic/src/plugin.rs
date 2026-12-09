@@ -31,9 +31,12 @@ use skwir_core::app::{App, NotifyAction, NotifyLevel};
 use skwir_core::cancel::CancelToken;
 use skwir_core::command::{Invocation, NoArgs, Outcome, Topic};
 use skwir_core::coverage::{Coverage, Proof, Why};
+use skwir_core::entry::{Value, keys};
+use skwir_core::fields::Fields;
 use skwir_core::harvest::{Harvest, Harvested, InScope, Indexer, RootIndex, Rooted, Status};
-use skwir_core::hints::{HintProvider, MEANING};
+use skwir_core::hints::{HintProvider, LIKE, MEANING};
 use skwir_core::plugin::{Group, Plugin};
+use skwir_core::registry::{MenuItem, submenus};
 use skwir_core::scheduler::Priority;
 use skwir_core::settings::{RecordSource, SettingSpec, page};
 use skwir_core::words;
@@ -42,7 +45,7 @@ use skwir_core::words::Words;
 use crate::chunk;
 use crate::fetch::{self, Fetcher, Fetching};
 use crate::model::{Embed, IDLE, Model, Unread, vector_of};
-use crate::vectors::Vectors;
+use crate::vectors::{Tier, Vectors};
 
 /// The plugin's id.
 pub const ID: &str = "semantic";
@@ -51,6 +54,18 @@ const ROOM_MB: &str = "semantic.mb";
 const SECTION: &str = "meaning_index";
 /// What a folder being removed is named first, beside the models'.
 const GONE: &str = ".gone-";
+/// The switch of the index of what files' texts say, their passages
+/// (ADR-094, 2, as amended 2026-12-09): off until the user turns it on.
+const CONTENTS: &str = "semantic.contents";
+/// How much of each file's text that index reads, in KiB: one of
+/// [`CONTENTS_CAPS`].
+const CONTENTS_KIB: &str = "semantic.contents_kib";
+/// What [`CONTENTS_KIB`] offers; the last, the whole text field
+/// (`fields::TEXT_MAX`).
+const CONTENTS_CAPS: [u32; 5] = [16, 64, 256, 1024, 2048];
+const CONTENTS_DEFAULT_KIB: u32 = 64;
+/// The id of the indexer of files' passages, beside [`ID`] (their names').
+pub const CONTENTS_ID: &str = "semantic.contents";
 
 /// The indexes of the roots the harvest reads, for one model.
 type Indexes = Rooted<Vectors>;
@@ -173,14 +188,65 @@ struct State {
     models: RecordSource,
     /// Whether this start asked to fetch the model (`ask_quietly`).
     asked: AtomicBool,
+    /// How much of each file's text its passages are made of, in KiB,
+    /// where the user turned them on (`semantic.contents`).
+    contents: Mutex<Option<u32>>,
+    /// The fields' readers, which say what has a text (`keys::TEXT`).
+    fields: Mutex<Option<Arc<Fields>>>,
 }
 
 /// The model in use and the indexes of its vectors.
 pub struct InUse {
     pub model: Arc<Model>,
+    /// The indexes of files' names.
     pub indexes: Arc<Indexes>,
+    /// Those of files' passages, while the switch is on.
+    pub passages: RwLock<Option<Arc<Passages>>>,
     /// The folder of the models' indexes, this one's among them.
     corner: PathBuf,
+}
+
+/// The indexes of files' passages, of their texts' first `kib` KiB.
+pub struct Passages {
+    pub indexes: Arc<Indexes>,
+    pub kib: u32,
+}
+
+impl InUse {
+    /// The passages' indexes, while the switch is on.
+    pub fn passages(&self) -> Option<Arc<Passages>> {
+        self.passages.read().clone()
+    }
+
+    /// The folders its indexes are kept in, by their prints: the others in
+    /// the corner are let go of.
+    fn prints(&self) -> Vec<String> {
+        let mut prints = vec![self.model.shape.print.clone()];
+        if let Some(passages) = self.passages() {
+            prints.push(self.model.shape.passages(passages.kib).print);
+        }
+        prints
+    }
+
+    /// Let go of: its indexes, nothing more handed to them, and the
+    /// model.
+    fn stop(&self) {
+        self.indexes.stop();
+        if let Some(passages) = self.passages.write().take() {
+            passages.indexes.stop();
+        }
+        self.model.let_go();
+    }
+
+    /// What its indexes may still take of `room`, names and passages
+    /// together: each is given the whole, and takes what the other does
+    /// not.
+    fn room_left(&self, room: u64) -> u64 {
+        let taken = self
+            .passages()
+            .map_or(0, |passages| passages.indexes.bytes());
+        room.saturating_sub(self.indexes.bytes().saturating_add(taken))
+    }
 }
 
 impl State {
@@ -199,6 +265,8 @@ impl State {
             fetching: Fetching::default(),
             models: RecordSource::new(fetch::MODELS, "", "", ""),
             asked: AtomicBool::new(false),
+            contents: Mutex::default(),
+            fields: Mutex::default(),
         }
     }
 
@@ -263,23 +331,82 @@ impl State {
         let new = Arc::new(InUse {
             model: Arc::new(model),
             indexes,
+            passages: RwLock::default(),
             corner,
         });
         let before = self.in_use.write().replace(Arc::clone(&new));
         if let Some(before) = before {
-            before.indexes.stop();
-            before.model.let_go();
+            before.stop();
         }
         *self.why.lock() = None;
         self.models.changed();
+        self.install_passages(&new, &harvest, lifetime);
+    }
+
+    /// The passages' indexes of `in_use` as the switch says: started for
+    /// its length where on (in place of those of another, let go of; the
+    /// folder of theirs removed as the next run begins), stopped where
+    /// off; and the harvest handed the indexers feeding them, a file's
+    /// text read for them as the next run reads it (`Indexer::index`;
+    /// every file once, as an index that came catches up). Under
+    /// `installing`.
+    fn install_passages(
+        self: &Arc<Self>,
+        in_use: &Arc<InUse>,
+        harvest: &Arc<Harvest>,
+        lifetime: &CancelToken,
+    ) {
+        let wanted = *self.contents.lock();
+        {
+            let mut held = in_use.passages.write();
+            if held.as_ref().map(|passages| passages.kib) != wanted {
+                if let Some(before) = held.take() {
+                    before.indexes.stop();
+                }
+                if let Some(kib) = wanted {
+                    let shape = in_use.model.shape.passages(kib);
+                    let indexes: Arc<Indexes> = Arc::new(Rooted::new(CONTENTS_ID, IDLE));
+                    indexes.set_room(*self.room.lock());
+                    indexes.start(
+                        in_use.corner.join(&shape.print),
+                        shape,
+                        Arc::downgrade(harvest),
+                        lifetime.child(),
+                    );
+                    *held = Some(Arc::new(Passages { indexes, kib }));
+                }
+            }
+        }
         harvest.unregister_owner(ID);
-        harvest.register(
-            ID,
-            Arc::new(Names {
-                in_use: new,
-                state: Arc::downgrade(self),
-            }),
-        );
+        harvest.register(ID, Arc::new(Feeder::names(in_use, Arc::downgrade(self))));
+        if let (Some(passages), Some(fields)) = (in_use.passages(), self.fields.lock().clone()) {
+            harvest.register(
+                ID,
+                Arc::new(Feeder::passages(
+                    in_use,
+                    &passages,
+                    fields,
+                    Arc::downgrade(self),
+                )),
+            );
+        }
+    }
+
+    /// The switch, or the length read, changed to `contents`: the
+    /// passages' indexes made so.
+    fn set_contents(self: &Arc<Self>, contents: Option<u32>) {
+        let _installing = self.installing.lock();
+        if std::mem::replace(&mut *self.contents.lock(), contents) == contents {
+            return;
+        }
+        let lifetime = self.lifetime.lock().clone();
+        if lifetime.is_cancelled() {
+            return;
+        }
+        let (Some(in_use), Some(harvest)) = (self.in_use(), self.harvest.lock().upgrade()) else {
+            return;
+        };
+        self.install_passages(&in_use, &harvest, &lifetime);
     }
 
     /// The model of `in_use` could not be read: no longer used, its
@@ -294,8 +421,7 @@ impl State {
             now.take();
         }
         tracing::warn!(error = %format!("{error:#}"), model = %in_use.model.id, "the model of the index of meaning could not be read");
-        in_use.indexes.stop();
-        in_use.model.let_go();
+        in_use.stop();
         *self.failed.lock() = Some(in_use.model.shape.print.clone());
         *self.why.lock() = Some(words!(
             semantic_model_unread = "The model could not be read: { $error }",
@@ -316,8 +442,7 @@ impl State {
         self.asked.store(false, Ordering::Relaxed);
         let before = self.in_use.write().take();
         if let Some(before) = before {
-            before.indexes.stop();
-            before.model.let_go();
+            before.stop();
         }
         self.failed.lock().take();
     }
@@ -340,6 +465,9 @@ impl State {
         *self.room.lock() = bytes;
         if let Some(in_use) = self.in_use() {
             in_use.indexes.set_room(bytes);
+            if let Some(passages) = in_use.passages() {
+                passages.indexes.set_room(bytes);
+            }
         }
     }
 
@@ -545,11 +673,29 @@ impl Plugin for SemanticPlugin {
             .page(page::INDEX)
             .section_of(SECTION, section_title()),
         );
+        declare_contents(app);
+        app.registry.menus.add(
+            ID,
+            MenuItem::new(
+                "context",
+                words!(
+                    semantic_similar_meaning = "By Meaning",
+                    note = "An item of the context menu's Find Similar: files whose names (and texts, where they are kept) mean what the selected file's do."
+                ),
+                "search",
+                334,
+                Invocation::with_args("query.similar", &serde_json::json!({ "by": "meaning" })),
+            )
+            .when("single !place")
+            .submenu(submenus::find_similar()),
+        );
+        *self.state.fields.lock() = Some(Arc::clone(&app.fields));
         let lifetime = app.lifetime().child();
         *self.state.lifetime.lock() = lifetime.clone();
         *self.state.corner.lock() = Some(app.cache.namespace(ID).folder("models"));
         *self.state.harvest.lock() = Arc::downgrade(&app.harvest);
         self.follow_room(app);
+        *self.state.contents.lock() = contents_of(app);
         app.hints.register(
             ID,
             Arc::new(Meaning {
@@ -567,6 +713,12 @@ impl Plugin for SemanticPlugin {
         // What fetching reads, which the list of models says.
         if keys.iter().any(|key| key == fetch::SOURCE) {
             self.state.models.changed();
+        }
+        if keys
+            .iter()
+            .any(|key| key == CONTENTS || key == CONTENTS_KIB)
+        {
+            self.state.set_contents(contents_of(app));
         }
     }
 
@@ -588,6 +740,95 @@ impl Plugin for SemanticPlugin {
         // unwritten, and the model let go of.
         self.state.stop();
     }
+}
+
+/// The switch of the passages of files' texts and how much of each is
+/// read, on the Index page under the index of meaning.
+fn declare_contents(app: &App) {
+    app.settings.declare(
+        SettingSpec::toggle(
+            CONTENTS,
+            words!(
+                semantic_contents = "Also index what texts say",
+                note = "A setting's title on the Index page, under the index of meaning: whether searches by meaning (about:) also find files by what their text says, not only by their names."
+            ),
+            (
+                words!(
+                    semantic_contents_description_first = "Searches by meaning also find documents by what their text says.",
+                    note = "What the Index page says of the switch of the index of what texts say."
+                ),
+                words!(
+                    semantic_contents_description_more = "Turning it on reads every document again. What each says is kept in the cache, within the room the index of meaning may take.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            false,
+        )
+        .page(page::INDEX)
+        .section_of(SECTION, section_title()),
+    );
+    let choices = CONTENTS_CAPS
+        .iter()
+        .map(|&kib| {
+            let size = skwir_core::words::Size(u64::from(kib) << 10);
+            let label = if usize::try_from(kib).is_ok_and(|kib| kib << 10 >= skwir_core::fields::TEXT_MAX) {
+                words!(
+                    semantic_contents_all = "All of it, up to { $size }",
+                    size = size,
+                    note = "A choice of how much of each document's text the index of meaning reads: all that Skwir keeps of a text. size: that most, as a size (2 MiB)."
+                )
+            } else {
+                words!(
+                    semantic_contents_first = "The first { $size }",
+                    size = size,
+                    note = "A choice of how much of each document's text the index of meaning reads: its beginning. size: how much, as a size (64 KiB)."
+                )
+            };
+            (kib.to_string(), label)
+        })
+        .collect::<Vec<_>>();
+    app.settings.declare(
+        SettingSpec::choice_words(
+            CONTENTS_KIB,
+            words!(
+                semantic_contents_kib = "Text read of each document",
+                note = "A setting's title on the Index page, under the index of meaning: how much of each document's text is read to find it by what it says."
+            ),
+            (
+                words!(
+                    semantic_contents_kib_description_first = "How much of each document's text searches by meaning read.",
+                    note = "What the Index page says of the length of text the index of meaning reads."
+                ),
+                words!(
+                    semantic_contents_kib_description_more = "More finds what a long document says further in, and takes more room. A change reads every document again.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            &CONTENTS_DEFAULT_KIB.to_string(),
+            choices
+                .iter()
+                .map(|(value, label)| (value.as_str(), label.clone()))
+                .collect(),
+        )
+        .page(page::INDEX)
+        .section_of(SECTION, section_title()),
+    );
+}
+
+/// How much of each file's text its passages are made of, in KiB, where
+/// the switch is on: the setting's value where it is one offered, else the
+/// default.
+fn contents_of(app: &App) -> Option<u32> {
+    if !app.settings.get::<bool>(CONTENTS).unwrap_or(false) {
+        return None;
+    }
+    let kib = app
+        .settings
+        .get::<String>(CONTENTS_KIB)
+        .and_then(|kib| kib.parse::<u32>().ok())
+        .filter(|kib| CONTENTS_CAPS.contains(kib))
+        .unwrap_or(CONTENTS_DEFAULT_KIB);
+    Some(kib)
 }
 
 /// The heading of the plugin's settings on the Index page.
@@ -676,14 +917,53 @@ impl SemanticPlugin {
     }
 }
 
-/// The harvest's side: each file's name made a vector and kept in its
-/// root's index for the model it was made with.
-struct Names {
+/// The harvest's side: what a file says made vectors and kept in its
+/// root's index for the model they were made with: its name
+/// ([`Feeder::names`]), or its text's passages ([`Feeder::passages`]).
+struct Feeder {
     in_use: Arc<InUse>,
+    /// The indexes it feeds: `in_use`'s of names, or of passages.
+    indexes: Arc<Indexes>,
+    what: Fed,
     state: Weak<State>,
 }
 
-impl Names {
+/// What a [`Feeder`] makes vectors of.
+enum Fed {
+    /// Each file's name after its folders' (`chunk::of_file`).
+    Names,
+    /// The passages of each file's text, its first `kib` KiB
+    /// (`chunk::passages`); `fields` says which files have a text.
+    Passages { kib: u32, fields: Arc<Fields> },
+}
+
+impl Feeder {
+    fn names(in_use: &Arc<InUse>, state: Weak<State>) -> Feeder {
+        Feeder {
+            in_use: Arc::clone(in_use),
+            indexes: Arc::clone(&in_use.indexes),
+            what: Fed::Names,
+            state,
+        }
+    }
+
+    fn passages(
+        in_use: &Arc<InUse>,
+        passages: &Passages,
+        fields: Arc<Fields>,
+        state: Weak<State>,
+    ) -> Feeder {
+        Feeder {
+            in_use: Arc::clone(in_use),
+            indexes: Arc::clone(&passages.indexes),
+            what: Fed::Passages {
+                kib: passages.kib,
+                fields,
+            },
+            state,
+        }
+    }
+
     /// The renames told `index` of `root` made with `model`, under its
     /// lock: where they cannot be, it is unmarked, damaged until built
     /// again. The model's error where its file could not be read.
@@ -692,7 +972,7 @@ impl Names {
             Ok(()) => Ok(()),
             Err(error) => {
                 tracing::info!(error = %format!("{error:#}"), root = %root.display(), "renames not followed in an index of meaning: to be built again");
-                self.in_use.indexes.unmark(root);
+                self.indexes.unmark(root);
                 if error.is::<Unread>() {
                     Err(error)
                 } else {
@@ -702,9 +982,9 @@ impl Names {
         }
     }
 
-    /// [`Names::follow`] for `root`'s index where renames wait.
+    /// [`Feeder::follow`] for `root`'s index where renames wait.
     fn follow_now(&self, root: &Path) {
-        let Some(index) = self.in_use.indexes.existing(root) else {
+        let Some(index) = self.indexes.existing(root) else {
             return;
         };
         if !index.read().has_pending() {
@@ -732,36 +1012,127 @@ impl Names {
             state.failed(&self.in_use, error);
         }
     }
+
+    /// The vectors of `batch`'s files under `root`, made before the index
+    /// is held (a search waits for none of it): their names' rows, and
+    /// the files whose names the model knows nothing of; or each file's
+    /// passages (none: what was kept of it goes).
+    fn made(
+        &self,
+        root: &Path,
+        batch: &[Harvested],
+        model: &dyn Embed,
+        cancel: &CancelToken,
+    ) -> anyhow::Result<Made> {
+        match &self.what {
+            Fed::Names => {
+                let mut rows = Vec::with_capacity(batch.len());
+                let mut nothing = Vec::new();
+                for file in batch {
+                    let Ok(rel) = file.path.strip_prefix(root) else {
+                        continue;
+                    };
+                    match vector_of(model, &chunk::of_file(root, &file.path), &file.path)? {
+                        Some(vector) => rows.push((rel.to_owned(), vector)),
+                        // Nothing the model knows, or a name it fails on:
+                        // what was kept at its path goes, the batch's other
+                        // files kept.
+                        None => nothing.push(file.path.clone()),
+                    }
+                }
+                Ok(Made::Names { rows, nothing })
+            }
+            Fed::Passages { kib, .. } => {
+                let cap = usize::try_from(*kib)
+                    .unwrap_or(usize::MAX)
+                    .saturating_mul(1024);
+                let mut files = Vec::with_capacity(batch.len());
+                for file in batch {
+                    // A file's passages take a while: a run stopped is not
+                    // kept waiting, and reads the batch again.
+                    if cancel.is_cancelled() {
+                        anyhow::bail!("stopped");
+                    }
+                    let Ok(rel) = file.path.strip_prefix(root) else {
+                        continue;
+                    };
+                    let text = file.get(keys::TEXT).and_then(Value::as_str).unwrap_or("");
+                    let mut rows = Vec::new();
+                    for (range, passage) in chunk::passages(text, cap) {
+                        if let Some(vector) = vector_of(model, passage, &file.path)? {
+                            rows.push((range, vector));
+                        }
+                    }
+                    files.push((rel.to_owned(), rows));
+                }
+                Ok(Made::Passages(files))
+            }
+        }
+    }
 }
 
-impl Indexer for Names {
+/// What a batch was made into ([`Feeder::made`]).
+enum Made {
+    Names {
+        rows: Vec<(PathBuf, Vec<f32>)>,
+        nothing: Vec<PathBuf>,
+    },
+    Passages(Vec<(PathBuf, Vec<(std::ops::Range<u32>, Vec<f32>)>)>),
+}
+
+impl Indexer for Feeder {
     fn id(&self) -> &'static str {
-        ID
+        match self.what {
+            Fed::Names => ID,
+            Fed::Passages { .. } => CONTENTS_ID,
+        }
     }
 
     /// What it keeps of a file and how is in its folders' name (the model's
-    /// fingerprint and how chunks are made): another, and its indexes
-    /// start empty, every file handed to them again.
+    /// fingerprint, how chunks or passages are made, how much of a text is
+    /// read): another, and its indexes start empty, every file handed to
+    /// them again.
     fn version(&self) -> u32 {
         1
     }
 
-    /// None: it reads no file, the name alone.
+    /// Names: none, it reads no file. Passages: the file's text.
     fn keys(&self) -> &'static [&'static str] {
-        &[]
+        match self.what {
+            Fed::Names => &[],
+            Fed::Passages { .. } => &[keys::TEXT],
+        }
     }
 
-    /// Every file: each name says something.
-    fn wants(&self, _name: &OsStr, _size: u64) -> bool {
-        true
+    /// Names: every file, each name says something. Passages: what reads
+    /// as text, as the index of contents takes it: a document a reader
+    /// gives the text of, a text file by its type, a file whose name says
+    /// nothing (its bytes tell).
+    fn wants(&self, name: &OsStr, size: u64) -> bool {
+        match &self.what {
+            Fed::Names => true,
+            Fed::Passages { fields, .. } => {
+                if size == 0 {
+                    return false;
+                }
+                if fields.read_by_reader(keys::TEXT, name) {
+                    return true;
+                }
+                match skwir_platform::mime::by_name(name) {
+                    None => true,
+                    Some(mime) => {
+                        skwir_platform::mime::is_kind(&mime, skwir_platform::mime::Kind::Text)
+                    }
+                }
+            }
+        }
     }
 
-    /// Refused while the plugin is off or its model changed: the harvest
-    /// reads them again.
-    fn index(&self, root: &Path, batch: &[Harvested], _cancel: &CancelToken) -> anyhow::Result<()> {
-        let indexes = &self.in_use.indexes;
-        let index = indexes.of_in_run(root).ok_or_else(|| {
-            if indexes.is_on() {
+    /// Refused while the plugin is off, its model changed or the passages
+    /// turned off: the harvest reads them again.
+    fn index(&self, root: &Path, batch: &[Harvested], cancel: &CancelToken) -> anyhow::Result<()> {
+        let index = self.indexes.of_in_run(root).ok_or_else(|| {
+            if self.indexes.is_on() {
                 anyhow::anyhow!("no folder for the index of meaning of {}", root.display())
             } else {
                 anyhow::anyhow!("the index of meaning is turned off")
@@ -774,30 +1145,25 @@ impl Indexer for Names {
                 return Err(error);
             }
         };
-        // Made before the index is held: a search waits for none of it.
-        let mut rows = Vec::with_capacity(batch.len());
-        let mut nothing = Vec::new();
-        for file in batch {
-            let Ok(rel) = file.path.strip_prefix(root) else {
-                continue;
-            };
-            let made = vector_of(&*model, &chunk::of_file(root, &file.path), &file.path);
-            match made {
-                Ok(Some(vector)) => rows.push((rel.to_owned(), vector)),
-                // Nothing the model knows, or a name it fails on: what was
-                // kept at its path goes, the batch's other files kept.
-                Ok(None) => nothing.push(file.path.clone()),
-                Err(error) => {
+        let made = match self.made(root, batch, &*model, cancel) {
+            Ok(made) => made,
+            Err(error) => {
+                if error.is::<Unread>() {
                     self.failed(&error);
-                    return Err(error);
                 }
+                return Err(error);
             }
-        }
+        };
         let mut index = index.write();
         index.reopen_if_changed();
         let followed = self.follow(root, &mut index, &*model);
-        index.add(&rows)?;
-        index.forget(root, &nothing)?;
+        match made {
+            Made::Names { rows, nothing } => {
+                index.add(&rows)?;
+                index.forget(root, &nothing)?;
+            }
+            Made::Passages(files) => index.add_files(&files)?,
+        }
         drop(index);
         followed.inspect_err(|error| self.failed(error))
     }
@@ -807,18 +1173,17 @@ impl Indexer for Names {
     /// those renamed are at their new paths.
     fn checkpoint(&self, root: &Path) -> anyhow::Result<()> {
         self.follow_now(root);
-        Ok(self.in_use.indexes.checkpoint(root)?)
+        Ok(self.indexes.checkpoint(root)?)
     }
 
     /// The whole root forgotten (`Harvest::forget_root`): its index let go
     /// of unwritten, unmarked and removed.
     fn forget(&self, root: &Path, paths: &[PathBuf]) {
-        let indexes = &self.in_use.indexes;
         if paths.iter().any(|path| root.starts_with(path)) {
-            indexes.forget_root(root);
+            self.indexes.forget_root(root);
             return;
         }
-        let Some(index) = indexes.existing(root) else {
+        let Some(index) = self.indexes.existing(root) else {
             return;
         };
         let mut index = index.write();
@@ -828,12 +1193,12 @@ impl Indexer for Names {
         }
     }
 
-    /// Noted, made once the model is at hand (`Vectors::apply`): its
-    /// vectors are of the file's path, made again of the new one without a
-    /// read, so the harvest's record follows the rename and no index reads
-    /// the file again.
+    /// Noted, made once the model is at hand (`Vectors::apply`): a name's
+    /// vector is of the file's path, made again of the new one, a
+    /// passage's carried as it is; without a read, so the harvest's record
+    /// follows the rename and no index reads the file again.
     fn rename(&self, root: &Path, from: &Path, to: &Path) {
-        if let Some(index) = self.in_use.indexes.existing(root) {
+        if let Some(index) = self.indexes.existing(root) {
             index.write().rename(root, from, to);
         }
     }
@@ -842,46 +1207,52 @@ impl Indexer for Names {
         true
     }
 
-    /// Every root's index counts, open or not.
+    /// Every root's index counts, open or not, names and passages
+    /// together.
     fn room_left(&self) -> u64 {
-        self.in_use.indexes.room_left()
+        let room = self
+            .state
+            .upgrade()
+            .map_or(u64::MAX, |state| *state.room.lock());
+        self.in_use.room_left(room)
     }
 
     /// The renames told it made, saved, marked as holding what was read,
     /// and merged where due.
     fn ended(&self, root: &Path, _status: &Status) {
         self.follow_now(root);
-        self.in_use.indexes.ended(root);
+        self.indexes.ended(root);
     }
 
     /// The roots this run's indexes say they are of; the folders of roots
-    /// no longer indexed, and those of the models before, removed under
-    /// the user's lock the run holds.
+    /// no longer indexed, and those of the models (and the lengths of
+    /// texts read) before, removed under the user's lock the run holds.
     fn roots(&self, scope: &InScope) {
-        self.in_use.indexes.roots(scope);
-        if scope.sweeps() && self.in_use.indexes.is_on() {
-            remove_other_models(&self.in_use.corner, &self.in_use.model.shape.print);
+        self.indexes.roots(scope);
+        if matches!(self.what, Fed::Names) && scope.sweeps() && self.indexes.is_on() {
+            remove_other_models(&self.in_use.corner, &self.in_use.prints());
         }
     }
 
     fn forget_asked(&self, owner: &str, volume: &str, named: &[PathBuf]) {
-        self.in_use.indexes.forget_asked(owner, volume, named);
+        self.indexes.forget_asked(owner, volume, named);
     }
 
     fn let_go(&self, root: &Path) {
-        self.in_use.indexes.let_go(root);
+        self.indexes.let_go(root);
     }
 
     /// Asked as a run starts, under the user's lock: what another Skwir
     /// wrote since is read first (`Rooted::holds_as_run_begins`).
     fn holds(&self, root: &Path) -> bool {
-        self.in_use.indexes.holds_as_run_begins(root)
+        self.indexes.holds_as_run_begins(root)
     }
 }
 
-/// The folders of the models' indexes in `corner` but `print`'s: renamed
-/// aside (`.gone-…`), then removed, with what an earlier removal left.
-fn remove_other_models(corner: &Path, print: &str) {
+/// The folders of the models' indexes in `corner` but those of `prints`:
+/// renamed aside (`.gone-…`), then removed, with what an earlier removal
+/// left.
+fn remove_other_models(corner: &Path, prints: &[String]) {
     let Ok(entries) = std::fs::read_dir(corner) else {
         return;
     };
@@ -890,7 +1261,7 @@ fn remove_other_models(corner: &Path, print: &str) {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name == print || (name.starts_with('.') && !name.starts_with(GONE)) {
+        if prints.contains(&name) || (name.starts_with('.') && !name.starts_with(GONE)) {
             continue;
         }
         let gone = if name.starts_with(GONE) {
@@ -942,52 +1313,33 @@ impl HintProvider for Meaning {
     /// or its index catching up or found damaged), or the reason the
     /// harvest gives for the root or the hole `root` is in. `None` outside
     /// every folder indexed alone: only there is a search outside them.
+    /// While passages are kept too, the weaker of the two indexes': a
+    /// search by meaning asks both.
     fn coverage(&self, key: &str, root: &Path) -> Option<Coverage> {
         if key != MEANING {
             return None;
         }
-        let (index_root, status) = self.harvest.covering(ID, root)?;
-        let not_read = Coverage::not_covered(Why::Unread);
-        let Some(in_use) = self.state.in_use() else {
-            return Some(not_read);
+        let names = self.coverage_of(ID, |in_use| Some(Arc::clone(&in_use.indexes)), root)?;
+        let Some(passages) = self.state.in_use().and_then(|in_use| in_use.passages()) else {
+            return Some(names);
         };
-        if !in_use.indexes.holds(&index_root) {
-            return Some(not_read);
-        }
-        let proof = match status.proof {
-            // A folder indexed is never outside them.
-            Proof::NotCovered(Why::Outside) => return Some(not_read),
-            Proof::NotCovered(why) => return Some(Coverage::not_covered(why)),
-            proof => proof,
-        };
-        // A search inside a folder the harvest left out: why it did.
-        if let Some(hole) = status
-            .holes
-            .iter()
-            .find(|hole| root.starts_with(&hole.path))
-        {
-            return Some(Coverage::not_covered(hole.why));
-        }
-        Some(Coverage {
-            names: proof,
-            attrs: proof,
-            holes: status
-                .holes
-                .into_iter()
-                .filter(|hole| hole.path.starts_with(root))
-                .collect(),
-        })
+        let texts = self
+            .coverage_of(CONTENTS_ID, |_| Some(Arc::clone(&passages.indexes)), root)
+            .unwrap_or_else(|| Coverage::not_covered(Why::Unread));
+        Some(weaker(names, texts))
     }
 
-    /// The `limit` files under `root` whose names are nearest `value` in
-    /// meaning, best first: every index of a root holding `root` or under
-    /// it asked, whatever it holds so far (its coverage says how far it
-    /// can be trusted), their answers merged by score. Nothing inside a
-    /// folder indexed it cannot answer for yet (no model, one that could
-    /// not be read, an index not built for it or found damaged), as its
-    /// coverage says why: the search says that, never fails. `None` where
-    /// no index of meaning is there: no folder indexed holds `root`, and
-    /// none below it answers.
+    /// The `limit` files under `root` nearest `value` in meaning, best
+    /// first: for `about:` (`MEANING`), the text asked; for `like:`
+    /// (`LIKE`), the file at that path, never among them. Every index of a
+    /// root holding `root` or under it asked, whatever it holds so far
+    /// (its coverage says how far it can be trusted): the names', and the
+    /// passages' while they are kept, a file at its best score among
+    /// them. Nothing inside a folder indexed it cannot answer for yet (no
+    /// model, one that could not be read, an index not built for it or
+    /// found damaged), as its coverage says why: the search says that,
+    /// never fails. `None` where no index of meaning is there: no folder
+    /// indexed holds `root`, and none below it answers.
     fn scored(
         &self,
         key: &str,
@@ -996,110 +1348,124 @@ impl HintProvider for Meaning {
         limit: usize,
         cancel: &CancelToken,
     ) -> Option<Vec<(PathBuf, f32)>> {
-        if key != MEANING {
-            return None;
-        }
+        let like = match key {
+            MEANING => None,
+            LIKE => Some(Path::new(value)),
+            _ => return None,
+        };
         let Some(in_use) = self.state.in_use() else {
             return self.nothing_ranked(root);
         };
+        let mut tiers = vec![(Tier::Names, Arc::clone(&in_use.indexes))];
+        if let Some(passages) = in_use.passages() {
+            tiers.push((Tier::Passages, Arc::clone(&passages.indexes)));
+        }
+        let roots = self.roots_meeting(root);
         let mut model: Option<Arc<dyn Embed>> = None;
-        let mut query: Option<Option<Vec<f32>>> = None;
         let mut said = false;
-        let mut found: Vec<(PathBuf, f32)> = Vec::new();
-        for index_root in self.roots_meeting(root) {
-            if cancel.is_cancelled() {
-                return None;
-            }
-            let Some(shared) = in_use.indexes.existing(&index_root) else {
-                continue;
-            };
-            if shared.read().changed_on_disk() {
-                shared.write().reopen_if_changed();
-            }
-            if shared.read().is_damaged() {
-                continue;
-            }
-            // The model, read once an index is there to ask.
-            if model.is_none() {
-                match in_use.model.embedder() {
-                    Ok(read) => model = Some(read),
-                    Err(error) => {
-                        self.state.failed(&in_use, &error);
-                        return self.nothing_ranked(root);
-                    }
+        // Each file at its best score.
+        let mut best: std::collections::HashMap<PathBuf, f32> = std::collections::HashMap::new();
+        for (tier, indexes) in &tiers {
+            // The tier's query, made once: `None` until made, then the
+            // vector or nothing to search with.
+            let mut query: Option<Option<Vec<f32>>> = None;
+            for index_root in &roots {
+                if cancel.is_cancelled() {
+                    return None;
                 }
-            }
-            let embed = model.as_deref()?;
-            // What plans told it made first, under its lock.
-            if shared.read().has_pending() {
-                let mut index = shared.write();
-                index.reopen_if_changed();
-                if let Err(error) = index.apply(embed) {
-                    tracing::info!(error = %format!("{error:#}"), root = %index_root.display(), "renames not followed in an index of meaning: to be built again");
-                    in_use.indexes.unmark(&index_root);
-                    drop(index);
-                    if error.is::<Unread>() {
-                        self.state.failed(&in_use, &error);
-                        return self.nothing_ranked(root);
-                    }
+                let Some(shared) = indexes.existing(index_root) else {
+                    continue;
+                };
+                if shared.read().changed_on_disk() {
+                    shared.write().reopen_if_changed();
+                }
+                if shared.read().is_damaged() {
                     continue;
                 }
-            }
-            // The query's vector, made once.
-            if query.is_none() {
-                query = Some(match embed.embed(value) {
-                    Ok(Some(made)) if made.iter().all(|x| x.is_finite()) => Some(made),
-                    Ok(_) => None,
-                    Err(error) if error.is::<Unread>() => {
-                        self.state.failed(&in_use, &error);
-                        return self.nothing_ranked(root);
+                // The model, read once an index is there to ask.
+                if model.is_none() {
+                    match in_use.model.embedder() {
+                        Ok(read) => model = Some(read),
+                        Err(error) => {
+                            self.state.failed(&in_use, &error);
+                            return self.nothing_ranked(root);
+                        }
                     }
-                    Err(error) => {
-                        tracing::debug!(error = %format!("{error:#}"), "no vector made of a search by meaning");
-                        None
-                    }
-                });
-            }
-            // Nothing in it the model knows: nothing is near it.
-            let Some(Some(query)) = &query else {
-                said = true;
-                break;
-            };
-            let below = root.strip_prefix(&index_root).unwrap_or(Path::new(""));
-            let mut answer = shared.read().search_below(query, limit, below, cancel);
-            if answer.is_err() && !cancel.is_cancelled() {
-                // A segment merged away by another Skwir: its list read
-                // again, and asked once more.
-                shared.write().reopen_if_changed();
-                answer = shared.read().search_below(query, limit, below, cancel);
-            }
-            if cancel.is_cancelled() {
-                return None;
-            }
-            match answer {
-                Ok(hits) if !shared.read().is_damaged() => {
-                    said = true;
-                    found.extend(
-                        hits.into_iter()
-                            .map(|(rel, score)| (index_root.join(rel), score)),
-                    );
                 }
-                answer => {
-                    // A segment lost or found damaged as it was read: no
-                    // answer of it, and unmarked under its lock, so that no
-                    // search rests on what it no longer holds and the next
-                    // run builds it again.
-                    if let Err(error) = answer {
-                        tracing::debug!(error = %format!("{error:#}"), root = %index_root.display(), "an index of meaning not searched: to be built again");
+                let embed = model.as_deref()?;
+                // What plans told it made first, under its lock.
+                if shared.read().has_pending() {
+                    let mut index = shared.write();
+                    index.reopen_if_changed();
+                    if let Err(error) = index.apply(embed) {
+                        tracing::info!(error = %format!("{error:#}"), root = %index_root.display(), "renames not followed in an index of meaning: to be built again");
+                        indexes.unmark(index_root);
+                        drop(index);
+                        if error.is::<Unread>() {
+                            self.state.failed(&in_use, &error);
+                            return self.nothing_ranked(root);
+                        }
+                        continue;
                     }
-                    let _held = shared.write();
-                    in_use.indexes.unmark(&index_root);
+                }
+                if query.is_none() {
+                    match self.query(*tier, like, value, embed, indexes) {
+                        Ok(made) => query = Some(made),
+                        Err(error) => {
+                            self.state.failed(&in_use, &error);
+                            return self.nothing_ranked(root);
+                        }
+                    }
+                }
+                // Nothing in it the model knows: nothing is near it.
+                let Some(Some(query)) = &query else {
+                    said = true;
+                    break;
+                };
+                let below = root.strip_prefix(index_root).unwrap_or(Path::new(""));
+                // One more than asked where the file liked may be among
+                // them: it is left out.
+                let asked = limit + usize::from(like.is_some());
+                let mut answer = shared.read().search_below(query, asked, below, cancel);
+                if answer.is_err() && !cancel.is_cancelled() {
+                    // A segment merged away by another Skwir: its list read
+                    // again, and asked once more.
+                    shared.write().reopen_if_changed();
+                    answer = shared.read().search_below(query, asked, below, cancel);
+                }
+                if cancel.is_cancelled() {
+                    return None;
+                }
+                match answer {
+                    Ok(hits) if !shared.read().is_damaged() => {
+                        said = true;
+                        for (rel, score) in hits {
+                            let path = index_root.join(rel);
+                            let held = best.entry(path).or_insert(score);
+                            *held = held.max(score);
+                        }
+                    }
+                    answer => {
+                        // A segment lost or found damaged as it was read: no
+                        // answer of it, and unmarked under its lock, so that
+                        // no search rests on what it no longer holds and the
+                        // next run builds it again.
+                        if let Err(error) = answer {
+                            tracing::debug!(error = %format!("{error:#}"), root = %index_root.display(), "an index of meaning not searched: to be built again");
+                        }
+                        let _held = shared.write();
+                        indexes.unmark(index_root);
+                    }
                 }
             }
         }
         if !said {
             return self.nothing_ranked(root);
         }
+        if let Some(liked) = like {
+            best.remove(liked);
+        }
+        let mut found: Vec<(PathBuf, f32)> = best.into_iter().collect();
         found.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         found.truncate(limit);
         Some(found)
@@ -1127,6 +1493,123 @@ impl Meaning {
         }
         roots
     }
+
+    /// The coverage of `root` by the indexer `id` and the indexes `of`
+    /// gives of the model in use (see [`HintProvider::coverage`]).
+    fn coverage_of(
+        &self,
+        id: &str,
+        of: impl Fn(&InUse) -> Option<Arc<Indexes>>,
+        root: &Path,
+    ) -> Option<Coverage> {
+        let (index_root, status) = self.harvest.covering(id, root)?;
+        let not_read = Coverage::not_covered(Why::Unread);
+        let Some(indexes) = self.state.in_use().and_then(|in_use| of(&in_use)) else {
+            return Some(not_read);
+        };
+        if !indexes.holds(&index_root) {
+            return Some(not_read);
+        }
+        let proof = match status.proof {
+            // A folder indexed is never outside them.
+            Proof::NotCovered(Why::Outside) => return Some(not_read),
+            Proof::NotCovered(why) => return Some(Coverage::not_covered(why)),
+            proof => proof,
+        };
+        // A search inside a folder the harvest left out: why it did.
+        if let Some(hole) = status
+            .holes
+            .iter()
+            .find(|hole| root.starts_with(&hole.path))
+        {
+            return Some(Coverage::not_covered(hole.why));
+        }
+        Some(Coverage {
+            names: proof,
+            attrs: proof,
+            holes: status
+                .holes
+                .into_iter()
+                .filter(|hole| hole.path.starts_with(root))
+                .collect(),
+        })
+    }
+
+    /// What `tier` is searched with: for `about:` (`like` none), `value`'s
+    /// vector; for `like:`, the file's: its name's (after its folders',
+    /// below the folder indexed holding it, as its row was made), or its
+    /// passages' mean (as they were kept; none kept of it, nothing). `None`
+    /// where there is nothing to search with.
+    ///
+    /// # Errors
+    /// The model's file could not be read ([`Unread`]).
+    fn query(
+        &self,
+        tier: Tier,
+        like: Option<&Path>,
+        value: &str,
+        model: &dyn Embed,
+        indexes: &Arc<Indexes>,
+    ) -> anyhow::Result<Option<Vec<f32>>> {
+        let Some(file) = like else {
+            return vector_of(model, value, Path::new(""));
+        };
+        let holding = self.harvest.covering(ID, file).map(|(root, _)| root);
+        match tier {
+            Tier::Names => {
+                let chunk = match &holding {
+                    Some(root) => chunk::of_file(root, file),
+                    None => chunk::of_path(file),
+                };
+                vector_of(model, &chunk, file)
+            }
+            Tier::Passages => {
+                let Some(root) = holding else {
+                    return Ok(None);
+                };
+                let Some(index) = indexes.existing(&root) else {
+                    return Ok(None);
+                };
+                let rel = file.strip_prefix(&root).unwrap_or(file);
+                let rows = index.read().rows_of(rel).unwrap_or_default();
+                Ok(mean(rows.iter().map(|(_, vector)| vector.as_slice())))
+            }
+        }
+    }
+}
+
+/// The weaker of two coverages: the one that proves less, where one
+/// proves less; else the first, with the holes of both.
+fn weaker(a: Coverage, b: Coverage) -> Coverage {
+    match a.names.strength().cmp(&b.names.strength()) {
+        std::cmp::Ordering::Less => a,
+        std::cmp::Ordering::Greater => b,
+        std::cmp::Ordering::Equal => {
+            let mut a = a;
+            for hole in b.holes {
+                if !a.holes.contains(&hole) {
+                    a.holes.push(hole);
+                }
+            }
+            a
+        }
+    }
+}
+
+/// The mean of `vectors` made of unit length again, as the model makes
+/// every vector: `None` for none, or one of no length.
+fn mean<'a>(vectors: impl Iterator<Item = &'a [f32]>) -> Option<Vec<f32>> {
+    let mut sum: Vec<f32> = Vec::new();
+    for vector in vectors {
+        if sum.is_empty() {
+            sum = vec![0.0; vector.len()];
+        }
+        for (s, x) in sum.iter_mut().zip(vector) {
+            *s += x;
+        }
+    }
+    let norm = sum.iter().map(|x| x * x).sum::<f32>().sqrt();
+    (norm > 0.0 && norm.is_finite()).then(|| sum.iter().map(|x| x / norm).collect())
 }
 
 #[cfg(test)]

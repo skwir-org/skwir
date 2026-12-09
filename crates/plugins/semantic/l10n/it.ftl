@@ -1,6 +1,30 @@
 # Italian catalog of skwir-plugin-semantic, drafted by a model from en.ftl (ADR-139, docs/glossary-it.md): every message is a draft until reviewed.
 
 # draft
+semantic_contents = Indicizza anche ciò che dicono i testi
+
+# draft
+semantic_contents_all = Tutto, fino a { $size }
+
+# draft
+semantic_contents_description_first = Le ricerche semantiche trovano i documenti anche per ciò che dice il loro testo.
+
+# draft
+semantic_contents_description_more = Attivarlo rilegge tutti i documenti. Ciò che dice ciascuno è conservato nella cache, nello spazio concesso all’indice semantico.
+
+# draft
+semantic_contents_first = I primi { $size }
+
+# draft
+semantic_contents_kib = Testo letto di ogni documento
+
+# draft
+semantic_contents_kib_description_first = Quanta parte del testo di ogni documento leggono le ricerche semantiche.
+
+# draft
+semantic_contents_kib_description_more = Leggere di più trova ciò che un documento lungo dice più avanti, e occupa più spazio. Una modifica rilegge tutti i documenti.
+
+# draft
 semantic_fell_back = Non è stato possibile ottenere la copia di Skwir ({ $error }): l’originale del modello viene scaricato da { $server }
 
 # draft
@@ -104,6 +128,9 @@ semantic_room_mb_description_more = Oltre questo limite, non si legge più nulla
 
 # draft
 semantic_section = Indice semantico
+
+# draft
+semantic_similar_meaning = Per significato
 
 # draft
 semantic_source = Provenienza del modello

@@ -1,6 +1,30 @@
 # Simplified Chinese catalog of skwir-plugin-semantic, drafted by a model from en.ftl (ADR-139): every message is a draft until reviewed.
 
 # draft
+semantic_contents = 同时索引文本所说的内容
+
+# draft
+semantic_contents_all = 全部，最多 { $size }
+
+# draft
+semantic_contents_description_first = 语义搜索也会按文档文本所说的内容查找文档。
+
+# draft
+semantic_contents_description_more = 开启后会重新读取所有文档。每个文档所说的内容保存在缓存中，占用语义索引的可用空间。
+
+# draft
+semantic_contents_first = 前 { $size }
+
+# draft
+semantic_contents_kib = 每个文档读取的文本
+
+# draft
+semantic_contents_kib_description_first = 语义搜索读取每个文档文本的多少。
+
+# draft
+semantic_contents_kib_description_more = 读取越多，越能找到长文档后面所说的内容，也占用更多空间。更改后会重新读取所有文档。
+
+# draft
 semantic_fell_back = 无法获取 Skwir 的副本（{ $error }）：正在从 { $server } 下载原始模型
 
 # draft
@@ -104,6 +128,9 @@ semantic_room_mb_description_more = 超出后，在腾出空间之前不再为�
 
 # draft
 semantic_section = 语义索引
+
+# draft
+semantic_similar_meaning = 按含义
 
 # draft
 semantic_source = 模型来源

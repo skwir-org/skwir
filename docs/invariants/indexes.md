@@ -7,8 +7,9 @@ one asked to see. Binding, like `AGENTS.md`. Reasoning: ADR-089
 (lifetimes), ADR-090 (trigrams), ADR-091 (derived facts as fields),
 ADR-092 (scope and pace), ADR-094 (vectors); the design is
 `docs/indexing-and-ai.md`. Built on Linux 2026-12-01: the harvest, the
-text field and its readers, the index and fulltext plugins; not yet
-`semantic`. The rules bind what is built.
+text field and its readers, the index and fulltext plugins; `semantic`
+2026-12-08 and 2026-12-09 (names, then texts' passages). The rules bind
+what is built.
 
 ## Every index is an accelerator
 
@@ -39,7 +40,8 @@ text field and its readers, the index and fulltext plugins; not yet
   root a search considers what the index names and nothing else; under
   any other it hints and scans, or, for meaning, lists what it has and
   says what it leaves out: the coverage of the index that covers its
-  root, its holes counted as left out; where none covers it (an index of
+  root, its holes counted as left out (two indexes answering one search,
+  names and passages, the weaker of the two); where none covers it (an index of
   `~/Documents` asked of `~`), not covered (`Proof::NotCovered`), never
   an "as of" it cannot prove, and never an error while an index of
   meaning answers.
@@ -199,7 +201,13 @@ text field and its readers, the index and fulltext plugins; not yet
   `harvest::Rooted`, over the plugin's own index (`harvest::RootIndex`:
   open from a folder, write, clear, what it buffers and was told, what
   it does after a run). An index of roots takes it (the index of
-  contents, the index of meaning); none keeps a copy of its own.
+  contents, the index of meaning's names and passages, each its own);
+  none keeps a copy of its own. Two indexes one plugin keeps of the
+  same roots share its room (`room_left` says what both have left). An
+  index of passages reads the text field the harvest read once
+  (`keys::TEXT`), never the file again; how much of each text it reads
+  is in its fingerprint, so another amount is another index, every text
+  read again.
 - A file past `index.max_mb` (by default the previews' quick bound,
   `preview::WHOLE`; at most `preview::WHOLE_FULL`, as far as a search
   reads), a special file or a link's own entry is not read; a link's
@@ -325,9 +333,10 @@ text field and its readers, the index and fulltext plugins; not yet
 - Skwir's own plans tell the indexers what they changed
   (`Executor::observe`): renames and moves re-key where every indexer
   says it follows renames (the index of contents does, and the index of
-  meaning, which reads names alone: it keeps a move pending, with no
-  look at a file, and embeds the new names under the index's own lock
-  when next used; failing that, the index says it holds nothing), so an
+  meaning: its names' index keeps a move pending, with no look at a
+  file, and embeds the new names under the index's own lock when next
+  used, failing that saying it holds nothing; its passages' index moves
+  a file's rows as they are, its text unchanged), so an
   indexer that does not makes every index read a moved file again;
   trashing forgets, writes re-read. What the plans let go of (trashed, deleted,
   moved out) is kept per root, 4096 paths at most (past them every file
@@ -353,13 +362,20 @@ text field and its readers, the index and fulltext plugins; not yet
   written damages its segment: its files are named, never fewer, and
   the index is built again. Not memory-mapped (no mmap dependency, no
   unsafe).
-- Vector segments: per root and model; a file table, a chunk table with
-  byte ranges into the text field, int8 vectors with a scale each,
+- Vector segments: per root, model and tier (names; texts' passages and
+  how much of each text is read), the store's layout (`store::LAYOUT`)
+  in the folder's name, so another opens a folder of its own and the
+  one before is removed; each row a file's own (its name's vector) or a
+  passage of its text (its file, its byte range in the text field, its
+  vector), named so that a file's rows are one run in name order, whose
+  first rows a bit table marks; int8 vectors with a scale each,
   tombstones; the model's id, version and dimension in the header, so
   another model's vectors never pass for these; the rows hashed by
-  blocks, so a search checks each block it reads. A search is exact, by
-  brute force: its rows cut in slices the calling thread and the idle
-  workers take in turn (`scheduler::share`), each keeping its best, then
+  blocks, so a search checks each block it reads. A file's rows are
+  added, forgotten and moved together. A search is exact, by brute
+  force: its rows cut in slices the calling thread and the idle workers
+  take in turn (`scheduler::share`), each keeping its best files, each
+  at its best row and scored by the slice where its run begins, then
   merged in a total order (score, segment, row), so the answer is the
   same whoever read which slice. `int8` rows are scored by one portable
   code compiled a second time for AVX2 where the processor has it

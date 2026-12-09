@@ -866,3 +866,196 @@ fn a_folder_left_out_says_why_it_is_not_covered() {
     assert_eq!(proof(&hints, &private), left_out);
     assert_eq!(proof(&hints, &private.join("deeper")), left_out);
 }
+
+/// The names of what `key` ranks near `value` under `root`.
+fn near(hints: &Meaning, key: &str, value: &Path, root: &Path, limit: usize) -> Vec<String> {
+    hints
+        .scored(
+            key,
+            &value.to_string_lossy(),
+            root,
+            limit,
+            &CancelToken::new(),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// A file whose name says nothing of what its text says, and another
+/// saying it in the other language, in folders of their own.
+fn texts(root: &Path) {
+    for (rel, text) in [
+        (
+            "misc/x1.txt",
+            "Le montant de la facture. La facture est due.",
+        ),
+        ("other/y2.txt", "Invoice due. Please pay the invoice."),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+/// Turned on, each file's text is cut into passages, each kept as a
+/// vector: a search by meaning finds a file by what its text says, its
+/// name saying nothing of it, and rests on both indexes (not read until
+/// the passages caught up). Another length read is another index, every
+/// text handed to it again; turned off, the passages are neither fed nor
+/// asked.
+#[test]
+fn texts_are_found_by_what_they_say_while_turned_on() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    texts(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    // The texts' reader, and an index of contents beside, which had them
+    // read before the passages were turned on: their texts are the field's,
+    // read once.
+    let _content = with_content(&app);
+    let hints = meaning(&plugin, &app);
+    indexed(&app, std::slice::from_ref(&root));
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let names_only = ranked(&hints, "invoice", &root, 3).unwrap();
+    assert!(!names_only.contains(&"x1.txt".to_owned()), "{names_only:?}");
+    assert!(!app.harvest.ids().contains(&CONTENTS_ID));
+
+    plugin.state.set_contents(Some(64));
+    assert!(app.harvest.ids().contains(&CONTENTS_ID));
+    assert_eq!(proof(&hints, &root), UNREAD);
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    let with_texts = ranked(&hints, "invoice", &root, 3).unwrap();
+    assert!(
+        with_texts.contains(&"x1.txt".to_owned()) && with_texts.contains(&"y2.txt".to_owned()),
+        "{with_texts:?}"
+    );
+    assert!(
+        matches!(proof(&hints, &root), Some(Proof::Checked { .. })),
+        "{:?}",
+        proof(&hints, &root)
+    );
+    let passages = plugin.in_use().unwrap().passages().unwrap();
+    assert_eq!(passages.kib, 64);
+    assert!(passages.indexes.holds(&root));
+
+    // Another length: another index, caught up by reading every text again.
+    plugin.state.set_contents(Some(16));
+    assert_eq!(plugin.in_use().unwrap().passages().unwrap().kib, 16);
+    assert_eq!(proof(&hints, &root), UNREAD);
+    assert!(
+        !plugin
+            .in_use()
+            .unwrap()
+            .passages()
+            .unwrap()
+            .indexes
+            .holds(&root)
+    );
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+    assert!(
+        plugin
+            .in_use()
+            .unwrap()
+            .passages()
+            .unwrap()
+            .indexes
+            .holds(&root)
+    );
+    let again = ranked(&hints, "invoice", &root, 3).unwrap();
+    assert!(again.contains(&"x1.txt".to_owned()), "{again:?}");
+
+    // Off: no longer fed nor asked; the names still answer.
+    plugin.state.set_contents(None);
+    assert!(!app.harvest.ids().contains(&CONTENTS_ID));
+    assert!(plugin.in_use().unwrap().passages().is_none());
+    let names_again = ranked(&hints, "invoice", &root, 3).unwrap();
+    assert!(
+        !names_again.contains(&"x1.txt".to_owned()),
+        "{names_again:?}"
+    );
+    assert!(matches!(proof(&hints, &root), Some(Proof::Checked { .. })));
+}
+
+/// `like:` ranks the files nearest a file in meaning, never the file
+/// itself: by its name (made as its row was, below the folder indexed),
+/// and, while texts are kept, by its passages, so a file is found like
+/// another whose text says the same in the other language, their names
+/// and folders saying nothing alike.
+#[test]
+fn like_finds_what_is_near_a_file_and_never_the_file() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    texts(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let _content = with_content(&app);
+    let hints = meaning(&plugin, &app);
+    indexed(&app, std::slice::from_ref(&root));
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+
+    // By names alone (every file of `tree` holds the same text).
+    let bill = root.join("Factures/2024/facture eau mars.pdf");
+    let by_name = near(&hints, LIKE, &bill, &root, 3);
+    assert!(by_name.contains(&"invoice.txt".to_owned()), "{by_name:?}");
+    assert!(
+        !by_name.contains(&"facture eau mars.pdf".to_owned()),
+        "{by_name:?}"
+    );
+    assert_eq!(by_name.len(), 3);
+
+    plugin.state.set_contents(Some(64));
+    assert!(run(&app, std::slice::from_ref(&root)).whole);
+
+    let x1 = root.join("misc/x1.txt");
+    let by_text = near(&hints, LIKE, &x1, &root, 3);
+    assert_eq!(
+        by_text.first().map(String::as_str),
+        Some("y2.txt"),
+        "{by_text:?}"
+    );
+    assert!(!by_text.contains(&"x1.txt".to_owned()), "{by_text:?}");
+    // Only `about:` and `like:` are answered.
+    assert_eq!(
+        hints.scored("other", "x", &root, 3, &CancelToken::new()),
+        None
+    );
+}
+
+/// Find Similar › By Meaning is the plugin's, in the submenu core owns
+/// that the query plugin's items fill too: there while it is on, gone
+/// with it (the user's choice, 2026-12-09), and back once on again.
+#[test]
+fn by_meaning_is_offered_only_while_on() {
+    let tmp = base();
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let by_meaning = |app: &App| {
+        app.registry
+            .menus
+            .all()
+            .into_iter()
+            .filter(|item| {
+                &*item.command.name == "query.similar"
+                    && item.command.args == serde_json::json!({ "by": "meaning" })
+            })
+            .map(|item| {
+                assert_eq!(item.menu, "context");
+                assert_eq!(
+                    item.submenu.as_ref().map(|submenu| &*submenu.id),
+                    Some("find_similar")
+                );
+                item.when.clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(by_meaning(&app), [Some("single !place".to_owned())]);
+    app.plugins.set_enabled(ID, false, &app);
+    assert!(by_meaning(&app).is_empty());
+    app.plugins.set_enabled(ID, true, &app);
+    assert_eq!(by_meaning(&app).len(), 1);
+}

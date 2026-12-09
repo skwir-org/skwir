@@ -1,6 +1,30 @@
 # French catalog of skwir-plugin-semantic, drafted by a model from en.ftl (ADR-139, step G): every message is a draft until reviewed.
 
 # draft
+semantic_contents = Indexer aussi ce que disent les textes
+
+# draft
+semantic_contents_all = Tout, jusqu’à { $size }
+
+# draft
+semantic_contents_description_first = Les recherches sémantiques trouvent aussi les documents par ce que dit leur texte.
+
+# draft
+semantic_contents_description_more = L’activer relit tous les documents. Ce que dit chacun est gardé dans le cache, dans la place laissée à l’index sémantique.
+
+# draft
+semantic_contents_first = Les premiers { $size }
+
+# draft
+semantic_contents_kib = Texte lu de chaque document
+
+# draft
+semantic_contents_kib_description_first = Quelle part du texte de chaque document les recherches sémantiques lisent.
+
+# draft
+semantic_contents_kib_description_more = Lire plus trouve ce qu’un long document dit plus loin, et prend plus de place. Un changement relit tous les documents.
+
+# draft
 semantic_fell_back = La copie de Skwir n’a pas pu être obtenue ({ $error }) : l’original du modèle est téléchargé depuis { $server }
 
 # draft
@@ -104,6 +128,9 @@ semantic_room_mb_description_more = Au-delà, plus rien n’est lu pour l’inde
 
 # draft
 semantic_section = Index sémantique
+
+# draft
+semantic_similar_meaning = Par le sens
 
 # draft
 semantic_source = Provenance du modèle

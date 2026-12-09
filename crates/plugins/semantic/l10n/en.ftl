@@ -1,5 +1,29 @@
 # Made from the code by `just words` (tools/words/extract.py): never edit by hand.
 
+# A setting's title on the Index page, under the index of meaning: whether searches by meaning (about:) also find files by what their text says, not only by their names.
+semantic_contents = Also index what texts say
+
+# A choice of how much of each document's text the index of meaning reads: all that Skwir keeps of a text. size: that most, as a size (2 MiB).
+semantic_contents_all = All of it, up to { $size }
+
+# What the Index page says of the switch of the index of what texts say.
+semantic_contents_description_first = Searches by meaning also find documents by what their text says.
+
+# What a setting's description says after its first sentence, in its tooltip.
+semantic_contents_description_more = Turning it on reads every document again. What each says is kept in the cache, within the room the index of meaning may take.
+
+# A choice of how much of each document's text the index of meaning reads: its beginning. size: how much, as a size (64 KiB).
+semantic_contents_first = The first { $size }
+
+# A setting's title on the Index page, under the index of meaning: how much of each document's text is read to find it by what it says.
+semantic_contents_kib = Text read of each document
+
+# What the Index page says of the length of text the index of meaning reads.
+semantic_contents_kib_description_first = How much of each document's text searches by meaning read.
+
+# What a setting's description says after its first sentence, in its tooltip.
+semantic_contents_kib_description_more = More finds what a long document says further in, and takes more room. A change reads every document again.
+
 # Said while the model of searches by meaning is fetched: Skwir's copy failed, so the authors' original is downloaded instead and made smaller here. error: what failed; server: the website read now, as written (huggingface.co).
 semantic_fell_back = Skwir's copy of the model could not be had ({ $error }): its original is read from { $server }
 
@@ -101,6 +125,9 @@ semantic_room_mb_description_more = Past it, nothing more is read for it until r
 
 # A heading of a section of the settings, on the Index page: the index of what files' names mean, which searches by meaning (about:) ask.
 semantic_section = Index of meaning
+
+# An item of the context menu's Find Similar: files whose names (and texts, where they are kept) mean what the selected file's do.
+semantic_similar_meaning = By Meaning
 
 # A setting's title on the Index page: which server the model of searches by meaning is fetched from.
 semantic_source = Where the model comes from
