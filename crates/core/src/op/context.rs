@@ -791,6 +791,10 @@ pub struct StepContext {
     /// way followed (`fs::reach::holding`), asked once a folder
     /// ([`Self::remote_of`]).
     holding: RefCell<HashMap<PathBuf, Option<Arc<crate::fs::reach::Remote>>>>,
+    /// The entries a copy written in place makes (`builtin::copy_in_place`,
+    /// ADR-083), and whether it made each yet ([`Self::made_here`]): what
+    /// its failure takes back, never what another put there meanwhile.
+    in_place: RefCell<HashMap<PathBuf, bool>>,
     /// How this plan's copies are written through to each volume of a
     /// drive the user can unplug (`pace::Pace`), by its device: one per
     /// volume, so the drive's queue runs on from one item to the next, and
@@ -1225,6 +1229,7 @@ impl StepContext {
             under_way: None,
             staged_in: RefCell::default(),
             holding: RefCell::default(),
+            in_place: RefCell::default(),
             paces: RefCell::default(),
             waiting: RefCell::default(),
             written_out: std::cell::Cell::new((None, Duration::ZERO)),
@@ -2004,6 +2009,32 @@ impl StepContext {
     pub fn writes_in_place(&self, dest_dir: &Path) -> bool {
         self.remote_of(dest_dir)
             .is_some_and(|remote| !remote.moves_between_folders())
+    }
+
+    /// A copy written in place is about to make `path`, free when it
+    /// looked: whether it does is noted as it is made ([`Self::made_here`])
+    /// and asked as it fails ([`Self::made_it`]).
+    pub(super) fn makes_in_place(&self, path: &Path) {
+        self.in_place.borrow_mut().insert(path.to_path_buf(), false);
+    }
+
+    /// `path` was just made by this step (a folder, a file, a link, a
+    /// pipe): noted where a copy written in place makes it
+    /// ([`Self::makes_in_place`]). Made where its name was free, never
+    /// where another had taken it since.
+    pub(super) fn made_here(&self, path: &Path) {
+        let mut in_place = self.in_place.borrow_mut();
+        if !in_place.is_empty()
+            && let Some(made) = in_place.get_mut(path)
+        {
+            *made = true;
+        }
+    }
+
+    /// Whether this step made `path`, which a copy written in place was to
+    /// make ([`Self::makes_in_place`]), forgotten as it is asked.
+    pub(super) fn made_it(&self, path: &Path) -> bool {
+        self.in_place.borrow_mut().remove(path).unwrap_or(false)
     }
 
     /// Whether something can be staged in `dest_dir` (`stage`) and moved

@@ -526,10 +526,15 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   amended for issue #37), asked of the remote holding the folder, a link
   on the way followed (`fs::reach::holding`): a copy there is written in
   place under its name, never over what is there, and taken back whole
-  when it fails, what it made and nothing else (`builtin::copy_in_place`:
-  a sidecar there before it stays); a batch there writes in place too,
-  by a transfer that does (`Transfer::writes_in_place`) or Skwir's own
-  (`transfer::batch_in_place`); anything else staged is refused there.
+  when it fails, what it made and nothing else, each entry noted as it
+  is made (`builtin::copy_in_place`, `StepContext::made_here`: a sidecar
+  there before it stays, and so does what another put at its name
+  between its look and its making); a batch there writes in place too,
+  by a transfer that does (`Transfer::writes_in_place`, which tells each
+  name it begins and makes whole) or Skwir's own
+  (`transfer::batch_in_place`), its steps told placed only what it made
+  whole and its failure taking back only what it made
+  (`transfer::MadeHere`); anything else staged is refused there.
 - **What was placed out of a staging folder is never removed through
   it.** A volume may list an entry moved out of a folder in that folder
   still, where removing it removes the entry moved (a phone through

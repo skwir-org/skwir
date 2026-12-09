@@ -137,7 +137,11 @@ pub trait Transfer: Send + Sync {
     /// destination itself, which moves nothing between its folders (a
     /// camera, a phone, ADR-083: `StepContext::writes_in_place`): it makes
     /// there only the trees of the names it is given, under those names,
-    /// never over what is there. Asked as [`Transfer::serves`] is.
+    /// never over what is there, and tells each it made whole
+    /// ([`Told::made`]) and each it begins ([`Told::writing`]): one it
+    /// never tells is not taken for its copy (another may have taken the
+    /// name since), and its step copies it. Asked as [`Transfer::serves`]
+    /// is.
     fn writes_in_place(&self, into: &Path) -> bool {
         let _ = into;
         false
@@ -235,6 +239,30 @@ pub struct Aside<'a> {
     /// Where [`Layout::made`] notes each file's source as it lays it out:
     /// what a retry checks a file cut short against.
     pub(crate) laid_out: Option<&'a LaidOut>,
+    /// Where the batch writes in place (ADR-083, `batch_in_place`): each
+    /// of its names noted as Skwir's own copy makes its entry there. A
+    /// name another took since the batch looked is neither laid out over
+    /// nor merged into ([`Layout::made`]), nor told made.
+    pub(crate) made_here: Option<&'a MadeHere>,
+}
+
+/// The names of a batch written in place (ADR-083) whose entries it made,
+/// each noted as it is made ([`Aside::made_here`]): what its failure takes
+/// back, and nothing else.
+#[derive(Debug, Default)]
+pub(crate) struct MadeHere(Mutex<HashSet<OsString>>);
+
+impl MadeHere {
+    fn note(&self, name: &OsStr) {
+        let mut made = self.0.lock();
+        if !made.contains(name) {
+            made.insert(name.to_owned());
+        }
+    }
+
+    fn holds(&self, name: &OsStr) -> bool {
+        self.0.lock().contains(name)
+    }
 }
 
 /// The files a run cut short was writing, kept to be gone on from, with
@@ -1175,6 +1203,7 @@ fn batch(from: &Path, dest: &Path, taken: &[Taken], ctx: &StepContext) -> Result
                 partial: &partial,
                 goes_on: &goes_on,
                 laid_out: Some(&laid_out),
+                made_here: None,
             };
             let steps = steps_of(&staged);
             let made = |name: &OsStr| {
@@ -1204,6 +1233,7 @@ fn batch(from: &Path, dest: &Path, taken: &[Taken], ctx: &StepContext) -> Result
                 partial: &partial,
                 goes_on: &none,
                 laid_out: None,
+                made_here: None,
             };
             let said: Mutex<std::collections::HashSet<OsString>> = Mutex::default();
             let steps = steps_of(&placed);
@@ -1321,8 +1351,10 @@ fn counted<'a>(told: &'a AtomicU64, advance: &'a (dyn Fn(u64) + Sync)) -> impl F
 
 /// [`batch`] into `dest`, which moves nothing between its folders (a
 /// camera, ADR-083): the copies `taken` whose names are free there made in
-/// place, each step told its copy is placed. Failed, what it made goes
-/// (the names were free), and each step copies its own, in place too.
+/// place, each step told its copy made whole is placed. Failed, what it
+/// made goes, and nothing else: a name another took since it looked is
+/// never laid out over nor taken back ([`Aside::made_here`]). Each step
+/// whose copy is not placed copies its own, in place too.
 fn batch_in_place(
     from: &Path,
     dest: &Path,
@@ -1352,15 +1384,20 @@ fn batch_in_place(
     };
     // No transfer that writes in place keeps a file it was cut short in.
     let none = GoesOn::default();
+    // What it began there (its own copy's entries made, a transfer's
+    // names begun), and what it made whole.
+    let (begun, whole) = (MadeHere::default(), MadeHere::default());
     let aside = Aside {
         temp: None,
         partial: dest,
         goes_on: &none,
         laid_out: None,
+        made_here: Some(&begun),
     };
     let steps = steps_of(&here);
     let finishing = ctx.finishing();
     let made = |name: &OsStr| {
+        whole.note(name);
         if let Some(&step) = steps.get(name) {
             finishing(step);
         }
@@ -1369,16 +1406,17 @@ fn batch_in_place(
         copied: &copied,
         placed: &made,
         made: &made,
-        writing: &|_, _| {},
+        writing: &|name, _| begun.note(name),
         untold: &|| {},
     };
     let ran = run(from, (&here, is_alone(taken)), dest, &aside, &told, ctx);
     let cancelled = ctx.cancel_token().is_cancelled();
     if ran.is_ok() && !cancelled {
-        // Each made, as the transfer said: its step takes it as placed,
-        // whatever can be read of it (left to its step, it would be
-        // copied, and counted, again).
-        for t in &here {
+        // Each made whole, as the transfer said: its step takes it as
+        // placed, whatever can be read of it (left to its step, it would
+        // be copied, and counted, again). One it did not tell (its name
+        // taken since it looked) is its step's.
+        for t in here.iter().filter(|t| whole.holds(&t.name)) {
             let target = dest.join(&t.name);
             let stamp = if t.folder {
                 Stamp::Folder
@@ -1389,7 +1427,11 @@ fn batch_in_place(
         }
         return Ok(());
     }
-    for t in &here {
+    // What it made goes, and nothing else.
+    for t in here
+        .iter()
+        .filter(|t| begun.holds(&t.name) || whole.holds(&t.name))
+    {
         let target = dest.join(&t.name);
         if std::fs::symlink_metadata(&target).is_ok()
             && let Err(error) = super::staging::remove_tree(&target)
@@ -1815,7 +1857,13 @@ pub(super) fn copy_at_once(
     let files = &layout.files;
     // Made in `into`: the files each of `names` has left to make.
     let left: HashMap<OsString, AtomicUsize> = if temp.is_none() {
-        let mut left: HashMap<OsString, usize> = names.iter().map(|n| (n.clone(), 0)).collect();
+        // A name taken since a batch written in place looked is none of
+        // its own: never told made.
+        let mut left: HashMap<OsString, usize> = names
+            .iter()
+            .filter(|n| !layout.taken.contains(*n))
+            .map(|n| (n.clone(), 0))
+            .collect();
         for (_, dst) in files {
             if let Some(n) = top_of(dst, into).and_then(|top| left.get_mut(top)) {
                 *n += 1;
@@ -1841,6 +1889,7 @@ pub(super) fn copy_at_once(
         AT_ONCE
     };
     let workers = at_once.min(files.len());
+    let made_here = aside.made_here;
     // A folder of this call's in `temp`, which other calls share, and one
     // in it for each worker.
     let asides = match temp {
@@ -1872,11 +1921,19 @@ pub(super) fn copy_at_once(
                         return;
                     };
                     let wrote = |n: u64| copied(total.fetch_add(n, Ordering::Relaxed) + n);
+                    // Written in place: its name noted as made.
+                    let noted = || {
+                        if let Some(made_here) = made_here
+                            && let Some(top) = top_of(dst, into)
+                        {
+                            made_here.note(top);
+                        }
+                    };
                     let made = match aside {
                         // Made aside, then placed, never over anything.
                         Some(aside) => {
                             let aside = aside.join(dst.file_name().unwrap_or_default());
-                            copy_one(src, &aside, None, &wrote, control).and_then(|()| {
+                            copy_one(src, &aside, None, &wrote, &|| {}, control).and_then(|()| {
                                 match place(&aside, dst) {
                                     // Taken meanwhile: left to its step.
                                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -1890,14 +1947,16 @@ pub(super) fn copy_at_once(
                                 }
                             })
                         }
-                        None => copy_one(src, dst, goes_on.from(dst), &wrote, control).map(|()| {
-                            if let Some((top, n)) =
-                                top_of(dst, into).and_then(|top| left.get_key_value(top))
-                                && n.fetch_sub(1, Ordering::Relaxed) == 1
-                            {
-                                made_whole(top);
-                            }
-                        }),
+                        None => copy_one(src, dst, goes_on.from(dst), &wrote, &noted, control).map(
+                            |()| {
+                                if let Some((top, n)) =
+                                    top_of(dst, into).and_then(|top| left.get_key_value(top))
+                                    && n.fetch_sub(1, Ordering::Relaxed) == 1
+                                {
+                                    made_whole(top);
+                                }
+                            },
+                        ),
                     };
                     if let Err(error) = made {
                         stop.store(true, Ordering::Relaxed);
@@ -1938,6 +1997,10 @@ pub struct Layout {
     pub files: Vec<(PathBuf, PathBuf)>,
     /// Each folder made, and the one it is a copy of, in order.
     folders: Vec<(PathBuf, PathBuf)>,
+    /// Of the names laid out where the batch writes in place
+    /// ([`Aside::made_here`]), those another took since it looked: left
+    /// out.
+    taken: HashSet<OsString>,
 }
 
 impl Layout {
@@ -1959,7 +2022,14 @@ impl Layout {
         let mut layout = Layout {
             files: Vec::new(),
             folders: Vec::new(),
+            taken: HashSet::new(),
         };
+        if let Some(made_here) = aside.made_here {
+            for name in names {
+                layout.lay_out_anew(name, from, into, made_here, aside)?;
+            }
+            return Ok(layout);
+        }
         // Looked at once: in a folder made now, nothing is there.
         let fresh = std::fs::read_dir(into)?.next().is_none();
         for name in names {
@@ -1977,7 +2047,47 @@ impl Layout {
                 .map(|name| (from.join(name), into.join(name)))
                 .collect(),
             folders: Vec::new(),
+            taken: HashSet::new(),
         }
+    }
+
+    /// Lay out `name` of `from` in `into`, where the batch writes in place
+    /// (ADR-083): its folder made, and noted so, or its file to be made,
+    /// where the name is free; taken (another made it since the batch
+    /// looked), it is left out, never merged into.
+    fn lay_out_anew(
+        &mut self,
+        name: &OsStr,
+        from: &Path,
+        into: &Path,
+        made_here: &MadeHere,
+        aside: &Aside<'_>,
+    ) -> anyhow::Result<()> {
+        let (src, dst) = (from.join(name), into.join(name));
+        let free = if std::fs::symlink_metadata(&src)?.is_dir() {
+            match std::fs::create_dir(&dst) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+                made => {
+                    made?;
+                    made_here.note(name);
+                    self.folders.push((src.clone(), dst.clone()));
+                    for entry in std::fs::read_dir(&src)? {
+                        let entry = entry?.file_name();
+                        self.lay_out(&src.join(&entry), &dst.join(&entry), true, aside)?;
+                    }
+                    true
+                }
+            }
+        } else if std::fs::symlink_metadata(&dst).is_ok() {
+            false
+        } else {
+            self.lay_out(&src, &dst, true, aside)?;
+            true
+        };
+        if !free {
+            self.taken.insert(name.to_owned());
+        }
+        Ok(())
     }
 
     /// Lay out `src` at `dst`; not `fresh`, `dst` may be there already.
@@ -2104,7 +2214,8 @@ pub fn place(made: &Path, dst: &Path) -> std::io::Result<()> {
 /// Copy the file or link `src` to `dst`, which is not there, or holds the
 /// first `from` bytes of `src` (a copy a run cut short, read back): its
 /// bytes told to `wrote` as they go, its mode where it was made
-/// otherwise, its time.
+/// otherwise, its time. `made` is told once it made `dst` (a file opened
+/// new, a link), never where its name was taken.
 ///
 /// It asks for a chunk at a time, about a quarter second's worth
 /// (`builtin::Chunk`), and between two waits while the plan is paused and
@@ -2116,6 +2227,7 @@ fn copy_one(
     dst: &Path,
     from: Option<u64>,
     wrote: &dyn Fn(u64),
+    made: &dyn Fn(),
     control: &Control,
 ) -> anyhow::Result<()> {
     use std::io::{Read, Seek, Write};
@@ -2124,6 +2236,7 @@ fn copy_one(
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(std::fs::read_link(src)?, dst)?;
+            made();
             return Ok(());
         }
         #[cfg(not(unix))]
@@ -2134,20 +2247,18 @@ fn copy_one(
         ));
     }
     let mut sf = crate::fs::file::open_regular(src)?;
-    let (mut df, mut copied) = match from {
-        Some(from) => {
-            let mut df = std::fs::OpenOptions::new().write(true).open(dst)?;
-            sf.seek(std::io::SeekFrom::Start(from))?;
-            df.seek(std::io::SeekFrom::Start(from))?;
-            (df, from)
-        }
-        None => (
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(dst)?,
-            0,
-        ),
+    let (mut df, mut copied) = if let Some(from) = from {
+        let mut df = std::fs::OpenOptions::new().write(true).open(dst)?;
+        sf.seek(std::io::SeekFrom::Start(from))?;
+        df.seek(std::io::SeekFrom::Start(from))?;
+        (df, from)
+    } else {
+        let df = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dst)?;
+        made();
+        (df, 0)
     };
     let made = df.metadata()?;
     let mut buf = vec![0; 1 << 20];
@@ -2498,6 +2609,69 @@ mod tests {
         assert!(names(&dest).is_empty(), "each step's undo takes its copy");
     }
 
+    /// A transfer writing in place as Skwir's own copy does, before which
+    /// another writer makes a file and a folder at two of its names, after
+    /// the batch looked; one that fails once it copied.
+    struct Raced {
+        fails: bool,
+    }
+
+    impl Transfer for Raced {
+        fn name(&self) -> &'static str {
+            "raced"
+        }
+        fn serves(&self, _: &Path, _: &Path) -> bool {
+            true
+        }
+        fn writes_in_place(&self, _: &Path) -> bool {
+            true
+        }
+        fn copy(
+            &self,
+            from: &Path,
+            names: &[OsString],
+            into: &Path,
+            aside: &Aside<'_>,
+            told: &Told<'_>,
+            control: &Control,
+        ) -> anyhow::Result<()> {
+            file(&into.join("kept.txt"), "theirs", 0o644);
+            std::fs::create_dir(into.join("sub folder"))?;
+            file(&into.join("sub folder/theirs.txt"), "theirs", 0o644);
+            copy_at_once(from, names, into, aside, told, control)?;
+            anyhow::ensure!(!self.fails, "the transfer failed");
+            Ok(())
+        }
+    }
+
+    /// A batch written in place onto a camera never takes for its own what
+    /// another writer made at its names after it looked (a file, a folder),
+    /// never copies into that folder, and, failed, takes back what it made
+    /// and nothing else: their steps meet the names taken.
+    #[test]
+    fn a_batch_in_place_leaves_what_another_made_meanwhile() {
+        for fails in [false, true] {
+            let tmp = home_tempdir();
+            let entries = served(tmp.path());
+            let dest = camera(tmp.path());
+            let transfers = Arc::new(Transfers::default());
+            transfers.register("test", Arc::new(Raced { fails }));
+            let executor = Executor::new(Scheduler::new(2));
+            executor.set_transfers(transfers);
+            let r = executor.execute_blocking(&copies(&entries, &dest), &CancelToken::new());
+            let error = r.error.expect("a step meets a name taken");
+            assert!(format!("{error:#}").contains("kept.txt"), "{error:#}");
+            assert_eq!(
+                std::fs::read(dest.join("kept.txt")).unwrap(),
+                b"theirs",
+                "{fails}"
+            );
+            assert_eq!(names(&dest.join("sub folder")), ["theirs.txt"], "{fails}");
+            same(&entries[0], &dest.join("it's a.txt"));
+            same(&entries[1], &dest.join("run.sh"));
+        }
+    }
+
     #[test]
     fn a_copy_onto_a_camera_that_fails_leaves_nothing_there() {
         let tmp = home_tempdir();
@@ -2717,7 +2891,7 @@ mod tests {
                     std::fs::write(dst, &bytes)?;
                     moved += at;
                 } else {
-                    copy_one(src, dst, None, &|_| {}, control)?;
+                    copy_one(src, dst, None, &|_| {}, &|| {}, control)?;
                     moved += std::fs::metadata(src)?.len();
                 }
                 (told.copied)(moved);
@@ -3214,6 +3388,7 @@ mod tests {
                 partial: into,
                 goes_on: &none,
                 laid_out: None,
+                made_here: None,
             };
             std::thread::scope(|s| {
                 let copying =
@@ -3269,6 +3444,7 @@ mod tests {
             partial: &into,
             goes_on: &none,
             laid_out: None,
+            made_here: None,
         };
         let made = |name: &OsStr| told.lock().push(("made", name.to_owned()));
         let placed = |name: &OsStr| told.lock().push(("placed", name.to_owned()));
@@ -3316,7 +3492,7 @@ mod tests {
             cancel.cancel();
         };
         let dst = tmp.path().join("copy.bin");
-        let copied = copy_one(&src, &dst, None, &wrote, &control);
+        let copied = copy_one(&src, &dst, None, &wrote, &|| {}, &control);
         assert!(copied.is_err(), "cancelled, it stops: {copied:?}");
         let moved = moved.load(Ordering::Relaxed);
         assert!(moved > 0 && moved <= 1 << 20, "one chunk at most: {moved}");

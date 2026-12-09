@@ -2398,11 +2398,21 @@ fn part_left(path: &Path, cleanup: &std::io::Error) -> Words {
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What a test has happen as a copy written in place has found its
+    /// name free, before it makes it: another writer taking the name
+    /// meanwhile.
+    pub(super) static MEANWHILE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// [`copy_staged`] where `dest_dir` moves nothing between its folders (a
 /// camera, ADR-083): the copy written at `target` itself, never over what
 /// is there (each file and folder made new), its companions beside it,
-/// all taken back where it fails: a retry makes it again. What it placed
-/// beside the copy is returned.
+/// taken back where it fails, what it made and nothing else: a name
+/// another took since it looked (`StepContext::made_here`) stays theirs.
+/// A retry makes it again. What it placed beside the copy is returned.
 fn copy_in_place(
     src: &Path,
     target: &Path,
@@ -2426,8 +2436,15 @@ fn copy_in_place(
             .map(|found| found.path)
     };
     let before: Vec<PathBuf> = holding().collect();
+    #[cfg(test)]
+    if let Some(meanwhile) = MEANWHILE.with_borrow_mut(Option::take) {
+        meanwhile();
+    }
     ctx.copy_begins();
-    let mut made = vec![target.to_path_buf()];
+    // Each entry it is to make, noted as it makes it: one another took
+    // since it looked is never its own to take back (ADR-083).
+    let mut makes = vec![target.to_path_buf()];
+    ctx.makes_in_place(target);
     let result = copy_recursive_with_attributes(src, target, preserve_attributes, pace, ctx)
         .and_then(|()| {
             for a in along_src.iter().filter(|a| !a.attributes) {
@@ -2435,16 +2452,22 @@ fn copy_in_place(
                     std::fs::symlink_metadata(&a.to).is_err(),
                     already_there(&a.to)
                 );
-                made.push(a.to.clone());
+                makes.push(a.to.clone());
+                ctx.makes_in_place(&a.to);
                 copy_recursive_with_attributes(&a.from, &a.to, true, pace, ctx)?;
             }
             Ok(())
         });
-    made.extend(holding().filter(|at| !before.contains(at)));
+    let mut made: Vec<PathBuf> = makes.iter().filter(|at| ctx.made_it(at)).cloned().collect();
+    let companions = holding().filter(|at| !before.contains(at));
     let Err(error) = result else {
-        return Ok(made.split_off(1));
+        return Ok(makes.into_iter().skip(1).chain(companions).collect());
     };
-    // What it made goes, and nothing else.
+    // What it made goes, and nothing else: the companions that came with
+    // it where it made it.
+    if made.first().is_some_and(|first| first == target) {
+        made.extend(companions);
+    }
     for path in made {
         if std::fs::symlink_metadata(&path).is_err() {
             continue;
@@ -2552,6 +2575,10 @@ fn copy_file(
         })
     };
     if let Some(copied) = whole {
+        // Made, whole or in part, but where its name was taken.
+        if !matches!(&copied, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
+            ctx.made_here(dst);
+        }
         // Stopped by Cancel, the copy is cancelled, not failed.
         if copied.is_err() {
             ctx.check_cancelled()?;
@@ -2626,15 +2653,16 @@ fn copy_file(
         Some(df) => goes_on_from(&sf, df, m.len(), in_flight)?,
         None => 0,
     };
-    let df = match resumed {
-        Some(df) => {
-            df.set_len(from)?;
-            df
-        }
-        None => std::fs::OpenOptions::new()
+    let df = if let Some(df) = resumed {
+        df.set_len(from)?;
+        df
+    } else {
+        let df = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(dst)?,
+            .open(dst)?;
+        ctx.made_here(dst);
+        df
     };
     // As it was made: on a remote, said by the server's answer to the
     // making, so asked of no one.
@@ -3013,6 +3041,7 @@ fn copy_recursive_with_attributes(
     if kind.is_symlink() {
         let target = std::fs::read_link(src)?;
         sys::symlink_like(&target, dst, kind)?;
+        ctx.made_here(dst);
     } else if kind.is_dir() {
         match &there {
             // Made by that run, its mode maybe given already.
@@ -3022,7 +3051,10 @@ fn copy_recursive_with_attributes(
                     sys::mode_kept(std::fs::set_permissions(dst, sys::opened_to_owner(&mode)))?;
                 }
             }
-            _ => std::fs::create_dir(dst)?,
+            _ => {
+                std::fs::create_dir(dst)?;
+                ctx.made_here(dst);
+            }
         }
         for e in std::fs::read_dir(src)? {
             let e = e?;
@@ -3045,7 +3077,9 @@ fn copy_recursive_with_attributes(
     } else if kind.is_file() {
         // A later name of a file of several names this plan copied is a
         // link to that copy (ADR-049).
-        if !ctx.link_copied(&m, dst) {
+        if ctx.link_copied(&m, dst) {
+            ctx.made_here(dst);
+        } else {
             copy_file(src, dst, preserve_attributes, pace, ctx)?;
             ctx.copied(&m, dst);
         }
@@ -3059,6 +3093,7 @@ fn copy_recursive_with_attributes(
                 note = "What a copy of a named pipe could not do: make a new pipe in its place; why follows."
             )
         })?;
+        ctx.made_here(dst);
     } else if sys::is_socket(kind) {
         anyhow::bail!(words!(
             op_socket_not_copied = "{ $name } is a socket, which cannot be copied",
@@ -6157,6 +6192,55 @@ mod tests {
             std::fs::read(camera.join(".notes/it’s a.jpg.note")).unwrap(),
             b"theirs"
         );
+    }
+
+    /// A copy written in place onto a camera whose name another takes
+    /// between the copy's look and its making (another program, the
+    /// camera itself) fails, and leaves what the other put there: a file,
+    /// or a folder and what it holds. Only what it made is taken back.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_copy_in_place_leaves_a_name_taken_meanwhile() {
+        let base = dirs::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let src = tmp.path().join("here");
+        std::fs::create_dir_all(src.join("it’s a folder")).unwrap();
+        std::fs::write(src.join("it’s a.jpg"), "picture").unwrap();
+        std::fs::write(src.join("it’s a folder/inside.jpg"), "mine").unwrap();
+        let camera = tmp.path().join("gphoto2:synthetic");
+        std::fs::create_dir(&camera).unwrap();
+        crate::fs::reach::pretend_camera(&camera);
+        let ctx = StepContext::detached();
+        let copy = |name: &str| Copy {
+            entry: EntryRef::from_path(src.join(name)).unwrap(),
+            dest_dir: camera.clone(),
+            new_name: None,
+            preserve_attributes: false,
+        };
+
+        let theirs = camera.join("it’s a.jpg");
+        let taking = theirs.clone();
+        MEANWHILE.set(Some(Box::new(move || {
+            std::fs::write(&taking, "theirs").unwrap();
+        })));
+        super::super::Effect::apply(&copy("it’s a.jpg"), &ctx).unwrap_err();
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"theirs");
+
+        let folder = camera.join("it’s a folder");
+        let taking = folder.clone();
+        MEANWHILE.set(Some(Box::new(move || {
+            std::fs::create_dir(&taking).unwrap();
+            std::fs::write(taking.join("theirs.jpg"), "theirs").unwrap();
+        })));
+        super::super::Effect::apply(&copy("it’s a folder"), &ctx).unwrap_err();
+        assert_eq!(std::fs::read(folder.join("theirs.jpg")).unwrap(), b"theirs");
+        assert!(!folder.join("inside.jpg").exists(), "nothing merged in");
+
+        // Its name free all along, the copy is made as before.
+        std::fs::remove_file(&theirs).unwrap();
+        super::super::Effect::apply(&copy("it’s a.jpg"), &ctx).unwrap();
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"picture");
     }
 
     /// Each copy step placing its staged copy looks at its own copies of

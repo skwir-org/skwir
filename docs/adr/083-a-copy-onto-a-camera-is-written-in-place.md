@@ -5,7 +5,8 @@ Status: accepted, 2026-10-22, the user's choice ("Write in place"), after
 up failed. Amends the staging rule (operations.md, "Staging"; ADR-078).
 Amended 2026-12-09 (a phone through GVfs written in place too; what was
 placed never removed through a staging folder; a link into a device
-followed; issue #37).
+followed; issue #37), and after that day's review (what a copy in place
+takes back is what it made).
 
 ## Context
 
@@ -125,3 +126,23 @@ followed; issue #37).
     also has is left with it. The plan's other questions asked by a
     path's text (its lane, a batch, the trash, sending later) still
     miss a link into a remote (`docs/PLAN.md`, What is left).
+
+- 2026-12-09, after review, **what a copy in place takes back is what
+  it made, each entry noted as it is made.** A name free when a copy
+  looked may be taken before it makes it (another program, the device
+  itself): a copy that failed then removed the other's file or folder,
+  and a batch merged into a folder made meanwhile, or took another's
+  file for its copy, a move then removing its source. Decision 2's "the
+  names were free" was the assumption that failed.
+  - Decided: `builtin::copy_in_place` notes each entry as it makes it
+    (`StepContext::made_here`); a batch notes each name its own copy
+    made (`transfer::MadeHere`: a top folder made by `Layout::made`, a
+    file made new by `copy_one`) or its transfer began or made whole
+    (`Told::writing`, `Told::made`). A failure removes those alone. A
+    step is told its copy placed only once it was made whole; a name
+    another took is neither laid out over nor merged into, and is left
+    to its step, which meets it as already there.
+  - Consequences: a transfer that writes in place and fails in a file it
+    never said it began (`gio`, followed by what it holds open, ADR-135,
+    may not have seen it) leaves that partial file there, as a crash
+    does, and its step then says the name is taken.
