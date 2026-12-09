@@ -29485,3 +29485,95 @@ D. Every commit local.
   nothing left of the staging folders.
 - **In a window** (the user, 2026-12-09): the question asked and the
   pack fetched as it says.
+
+## 2026-12-09: previews kept, Wine's hang read, a row said once (ADR-163)
+
+- **Texts running out of a row, said once** (3f92ef21): `elements::beside`
+  warned at every prepaint where its texts ran out of their row, so a
+  toast held on screen filled the log with one line a frame. A row is
+  now said once while it is laid the same (its size, where its texts
+  lie in it: a toast sliding in is one row), again where it is laid
+  otherwise; the memory of rows said is the window thread's, forgotten
+  whole past 64. Checked by a test; `a11y-check` fails on one such line
+  as on many. Not run again in a window.
+- **A slow search's hold, kept as it is** (no change): what streams
+  waits up to the hold (`tabs::HOLD`, 150 ms) for its first
+  `FIRST_ROWS` rows or its end. Fewer rows drawn sooner would draw
+  those arriving after without their icons, the flash c3c2d03a ended,
+  unless each row arriving waited for its icon: a change of design left
+  to the user (PLAN.md, What is left).
+- **The last four previews kept** (21bc25fe, ADR-163, 5, the user's
+  choice of 2026-12-06): a file left whole, as a switch is made or as
+  nothing is to be shown, is kept as it was drawn (`preview::Kept`: its
+  `Showing` and the `Back` that asked for it), four at most of any kind,
+  each a minute unseen, 128 MiB of what the window counts at most
+  (`kept_preview::Recent`). Kept, it rests: its pictures and pages out
+  of the atlas, their pixels kept; what was on its way given up (a
+  text's count, chunk and parse, its colors, a page, a search) and
+  taken up where it is shown again (`TextView::wake`); a film or a track
+  paused and its player let go (`MediaState::rest`), one opened again
+  where it stood; a document's helper idle. One timer that draws nothing
+  lets go of what is due. Coming back to it unchanged (Back, Forward,
+  the file selected again) shows it in the step's first frame, with the
+  files; changed since, a folder stood for otherwise or looked at
+  another way, it is read again (`Back::current`). Never kept: a
+  failure, a member gone into, the pinned track, a file on a volume
+  about to be let go of. It replaces ADR-146, 7's two pictures kept. A
+  step back within the hold now puts back what asked for a folder's
+  README, which was read again.
+  - Checked: skwir-ui's clippy and nextest (975 passed), with tests of
+    the four kept, their order, the minute on a clock given, the bound,
+    a volume let go of, a preview kept only as the file stands, a player
+    paused and let go. `frames-check` on the debug build, both passes,
+    green twice, with new steps for a text, a long text, Markdown, a
+    picture and a PDF selected again and for Back to a file kept, each
+    drawn in the step's first frame and read nowhere again; the build
+    before fails three of them.
+  - Measured on Xvfb with lavapipe, the builds before and after back to
+    back: idle own PSS 274.7 MiB before, 275.4 after (medians of three,
+    noise); four large
+    previews shown (a picture, a long text, code, a PDF), 1.0 to 2.4 MiB
+    more own PSS while kept, the same as before once let go 70 s later.
+- **A hold ended past its time goes on** (b3e086ed, ADR-163, 4
+  amended): the slow pass of `frames-check` (`--slow 20-60 --seed 1`)
+  found the folder gone to not read by the hold's end; the preview said
+  its wait then, as it should, but once the folder was known the switch
+  to it began a hold of its own, and its "Loading…" was drawn as a step
+  within a hold not past. A switch made at once (nothing drawn to keep)
+  now begins no hold: the wait stays said until the next file is whole,
+  and what it showed before comes back from the previews kept. A hold
+  whose parts all let go by their own time is now recorded as past
+  (`Shell::settle`; only what the frames record changes).
+  - Checked: skwir-ui's clippy and nextest (975 passed); that slow pass
+    on the release build, 1 failing run in 10 before, 0 in 12 after; on
+    debug builds before and after interleaved under one load, 9 in 10
+    before, 0 in 10 after; the default `frames-check` on the release
+    build, both passes, green twice.
+- **A test program under Wine that never ends** (24932a09): now and then
+  one printed libtest's result and never ended (3 in 1671 runs of
+  `viewer_offers`' program, 8 to 16 at once; a whole run held 34 minutes
+  on 2026-12-07). Read from a hung program's core (gdb cannot attach to
+  a Wine process: `kill -XCPU`, `coredumpctl dump`), it is Wine 11.0's:
+  ending a process, the wineserver kills the other threads with SIGQUIT,
+  which Wine's uninterrupted sections do not block; one died inside
+  `virtual_locked_server_call` holding `virtual_mutex`, another's
+  mount-manager ioctl (`GetDriveTypeW`, from reach's `drives()` and the
+  trash's `local_drives()`, about 15 a scan as the tests' prefix maps
+  the machine's disks) completed and was handed to the thread ending
+  the process, which then waited on that lock for good. Nothing of
+  Skwir's avoids it. `tools/cross/wine-test-runner`, nextest's runner
+  under Wine, ends a program 30 s after its summary was its last line,
+  with the result it said, and `test-windows-each.sh` lists those it
+  ended. 1400 runs through it: none stuck, one ended (it had said ok); a
+  program that ends does so at most 0.18 s after its summary (319
+  runs). The `schtasks` left over since 2026-11-26 never ran: Wine
+  leaves a child suspended when its parent's thread is killed while
+  starting it, before Skwir's job holds it (PLAN.md, What is left). Not
+  reported to Wine.
+  - The whole `just test-windows` through the runner: 4097 tests in 74
+    crates, 4081 passed, none ended by the runner; the 16 failures are
+    query's and semantic's new tests for the index of meaning (a
+    folder named with `"`, which Windows refuses; paths below listed in
+    another order), passed to their session.
+- **Not run:** `just release-check`; `idle-pss` on the session's display
+  (measured on Xvfb alone).

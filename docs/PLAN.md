@@ -1684,8 +1684,12 @@ prefers kept for the first frame (ADR-071 amended); each frame recorded
 `release-check` and the full workflow, on one processor too). Checked:
 `frames-check` on the release and the debug build, every step passing;
 the UI's, core's and platform's tests; clippy. Reviewed before 0.9.2
-(STATUS-LOG, 2026-12-07). Not built: the last four previews kept
-(ADR-163, 5, the user's choice), below.
+(STATUS-LOG, 2026-12-07). The last four previews kept, a minute
+unseen (ADR-163, 5, the user's choice), built 2026-12-09
+(`kept_preview`, `preview::Kept`): a file left whole rests as it was
+drawn and comes back in the step's first frame, read nowhere again. A
+switch from a wait said past the hold begins no hold of its own
+(ADR-163, 4 amended 2026-12-09, a race the slow pass found).
 
 ## The keyboard reaches every part (ADR-164, 2026-12-06)
 
@@ -1916,13 +1920,13 @@ its accent no fill both under white and a mark: its switches dark on
 blue while its chosen rows are white. Setting it apart darker would make
 them one.
 
-**A window changes in one frame** (ADR-163, 2026-12-06). Not built:
-the last four previews kept sixty seconds for Back and Forward (5, the
-user's choice): a text or code preview is read where it is shown (its
-text view, `held`), a document's keeps a helper and its pages, a film or
-a track a player, so its content alone, as a picture's is kept
-(`KeptPicture`), would come back without them; Back and Forward pass the
-frames check without it, the file left held until the next is whole. A
+**A window changes in one frame** (ADR-163, 2026-12-06). The previews
+kept (5) are bounded by count and by 128 MiB of what the window counts
+(pixels, pages, text, meshes); a document's helper, kept idle with its
+pages, and the GPU's copies are not counted, and Skwir has no hook for
+memory pressure. `frames-check` steps back to a text, a long text,
+Markdown, a picture and a PDF; a film or a track kept, whose player is
+opened again where it stood, is checked by a unit test alone. A
 tab shown and its preview change in two steps (the preview follows the
 tab drawn, `drawn_pane`): no frame of neither, but up to the hold apart.
 While the files hold, the footer counts the pane as it is: the folder
@@ -1934,11 +1938,25 @@ its steps (a tab switch is, its two steps allowed apart); nor are
 pictures' thumbnails, which arrive after their folder by design.
 `idle-pss` not measured (the window's hold adds no allocation kept; the
 folder left stays drawable up to 300 ms longer than before, its rows'
-marks one frame's). Why a test binary under Wine at times never ends
-after its tests passed is not known (nextest now ends it after fifteen
-minutes, 2026-12-07). What streams (a search, the Trash, Nearby) holds
-until its first `FIRST_ROWS` rows or its end, so a search finding few
-and slowly waits the whole hold before its first frame.
+marks one frame's). A test program under Wine that says its result
+and never ends is Wine's hang in ending a process (read from a core,
+2026-12-08: a thread killed holding Wine's lock of the process's
+memory, the thread ending it then waiting on that lock), not reported
+to Wine yet; `tools/cross/wine-test-runner` ends such a program half a
+minute after its result. The same killing leaves a program a test
+starts suspended for good under Wine (the `schtasks` left over since
+2026-11-26, which never ran): Skwir's job holds a child once it is
+started (`windows::Job::holding`), so one whose parent's thread dies
+meanwhile, on Windows too, is in none; holding it from its creation
+(`PROC_THREAD_ATTRIBUTE_JOB_LIST`) waits for std's process attributes
+to be stable. Core's `listing_streams_without_blocking_the_caller`
+takes two to five minutes under Wine before its result. What streams
+(a search, the Trash, Nearby) holds until its first `FIRST_ROWS` rows
+or its end, so a search finding few and slowly waits the whole hold
+before its first frame. Kept so (2026-12-08): the wait is the hold's
+at most; rows drawn sooner, fewer, would draw those arriving after
+without their icons (the flash c3c2d03a ended), unless each row
+arriving waited for its icon, a change of design left to the user.
 
 **The release gate, stamped and rehearsed** (ADR-053 amended
 2026-12-07): built, used for no release yet. Tested with fake `git`,
