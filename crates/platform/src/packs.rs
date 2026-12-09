@@ -551,12 +551,25 @@ fn hashed(path: &Path, cancel: &CancelToken) -> anyhow::Result<Hashing> {
     }
 }
 
-/// Removes `pack` from the user's folder `own` ([`own_folder`]): never a
-/// pack elsewhere.
+/// Removes `pack` from the user's folder `own` ([`own_folder`]), as
+/// [`begin_removal`] and [`Removal::remove`].
 ///
 /// # Errors
-/// A pack not the user's, or one that could not be removed.
+/// As those.
 pub fn remove(pack: &Pack, own: &Path) -> anyhow::Result<()> {
+    begin_removal(pack, own)?.remove()
+}
+
+/// The removal of `pack` from the user's folder `own` begun: never a pack
+/// elsewhere, nor one being fetched there (by this Skwir or another),
+/// which would put it back. The fetch's hold ([`hold`]) is taken until it
+/// ends, so that no fetch begins meanwhile: what uses the pack lets go of
+/// it in between (a file held open is not removed on Windows).
+///
+/// # Errors
+/// A pack not the user's, one being fetched, or a hold that could not be
+/// taken.
+pub fn begin_removal(pack: &Pack, own: &Path) -> anyhow::Result<Removal> {
     anyhow::ensure!(
         pack.is_own() && pack.dir.parent() == Some(own) && pack.dir.join(MANIFEST).is_file(),
         words!(
@@ -564,7 +577,44 @@ pub fn remove(pack: &Pack, own: &Path) -> anyhow::Result<()> {
             note = "Why a model is not removed: only one fetched into the user's own folder is."
         )
     );
-    std::fs::remove_dir_all(&pack.dir).with_context(|| pack.dir.display().to_string())
+    match take_hold(own, &pack.manifest.id)? {
+        Hold::Taken(held) => Ok(Removal {
+            dir: pack.dir.clone(),
+            aside: own.join(format!(".removing-{}", pack.manifest.id)),
+            _held: held,
+        }),
+        Hold::Busy => anyhow::bail!(words!(
+            packs_remove_fetching =
+                "the model is being fetched: remove it once its fetch has ended",
+            note = "Why a model is not removed: it is being downloaded now, by this Skwir or another on this computer."
+        )),
+    }
+}
+
+/// A pack's removal begun ([`begin_removal`]), the fetch's hold held.
+pub struct Removal {
+    dir: PathBuf,
+    /// Where it is put first, out of sight of what looks for packs.
+    aside: PathBuf,
+    _held: Option<std::fs::File>,
+}
+
+impl Removal {
+    /// Remove the pack: put aside under a name no pack has (a rename,
+    /// which a file held open refuses on Windows, leaving the pack whole),
+    /// then removed there; what a removal that ended midway left aside
+    /// removed first.
+    ///
+    /// # Errors
+    /// A pack that could not be put aside or removed.
+    pub fn remove(self) -> anyhow::Result<()> {
+        if self.aside.exists() {
+            std::fs::remove_dir_all(&self.aside)
+                .with_context(|| self.aside.display().to_string())?;
+        }
+        std::fs::rename(&self.dir, &self.aside).with_context(|| self.dir.display().to_string())?;
+        std::fs::remove_dir_all(&self.aside).with_context(|| self.aside.display().to_string())
+    }
 }
 
 /// A SHA-256 being made, and the bytes it was given.
@@ -819,11 +869,33 @@ pub async fn fetch(
 /// beside them, let go of when the file returned is dropped (or the
 /// process ends); the file stays, as one removed could be held by two.
 /// Where the folder's file system takes no lock, the fetch goes on unheld.
+/// A removal takes it too ([`remove`]).
 ///
 /// # Errors
 /// Another fetch of the pack under way; a file that could not be made.
 #[cfg(feature = "http")]
 fn hold(own: &Path, id: &str) -> anyhow::Result<Option<std::fs::File>> {
+    match take_hold(own, id)? {
+        Hold::Taken(file) => Ok(file),
+        Hold::Busy => Err(anyhow::anyhow!(words!(
+            packs_fetch_under_way = "the model is being fetched already",
+            note = "Why a fetch of a model did not begin: another fetch of the same model, by another Skwir on this computer, is under way."
+        ))),
+    }
+}
+
+/// What taking the hold of the pack `id`'s fetch found.
+enum Hold {
+    /// Held until the file is dropped; nothing where the folder takes no
+    /// lock.
+    Taken(Option<std::fs::File>),
+    /// Held by a fetch under way.
+    Busy,
+}
+
+/// The hold of the pack `id`'s fetch in `own`, taken where no fetch holds
+/// it ([`hold`]).
+fn take_hold(own: &Path, id: &str) -> anyhow::Result<Hold> {
     let path = own.join(format!(".fetching-{id}.lock"));
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -832,16 +904,13 @@ fn hold(own: &Path, id: &str) -> anyhow::Result<Option<std::fs::File>> {
         .open(&path)
         .with_context(|| path.display().to_string())?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(std::fs::TryLockError::WouldBlock) => Err(anyhow::anyhow!(words!(
-            packs_fetch_under_way = "the model is being fetched already",
-            note = "Why a fetch of a model did not begin: another fetch of the same model, by another Skwir on this computer, is under way."
-        ))),
+        Ok(()) => Ok(Hold::Taken(Some(file))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(Hold::Busy),
         Err(std::fs::TryLockError::Error(error))
             if error.kind() == std::io::ErrorKind::Unsupported =>
         {
             tracing::info!(path = %path.display(), "a model's fetch is not held: the folder takes no lock");
-            Ok(None)
+            Ok(Hold::Taken(None))
         }
         Err(std::fs::TryLockError::Error(error)) => {
             Err(anyhow::Error::new(error).context(path.display().to_string()))
@@ -1078,8 +1147,25 @@ mod tests {
         assert!(system.join("words").is_dir());
         put(&own, &manifest("words"));
         let own_pack = find_in(&folders, Some(&own), "words").unwrap();
+        // Being fetched (another Skwir holds the fetch): kept.
+        let fetching = std::fs::File::create(own.join(".fetching-words.lock")).unwrap();
+        fetching.lock().unwrap();
+        let said = skwir_core::words::Words::of_error(remove(&own_pack, &own).unwrap_err());
+        assert_eq!(
+            said.english(),
+            "the model is being fetched: remove it once its fetch has ended"
+        );
+        assert!(own.join("words").is_dir());
+        drop(fetching);
+        // What a removal that ended midway left aside: removed with it.
+        std::fs::create_dir_all(own.join(".removing-words/left")).unwrap();
         remove(&own_pack, &own).unwrap();
         assert!(!own.join("words").exists());
+        assert!(!own.join(".removing-words").exists());
+        assert_eq!(
+            find_in(&folders, Some(&own), "words").unwrap().place,
+            Place::System
+        );
     }
 
     /// Two packs of one manifest's files are one model; another file, or

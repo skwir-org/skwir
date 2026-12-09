@@ -34,6 +34,8 @@ pub const MODELS: &str = "semantic.models";
 /// the command answering it: the pack's id, which the window reads as
 /// this plugin's, so the page lists it nowhere else.
 pub const PACKS: &str = "semantic.packs";
+/// Its line's Remove, of the pack in the user's own folder.
+pub const REMOVE: &str = "semantic.remove";
 /// What a request says it is: no version, nothing of the user's.
 const USER_AGENT: &str = "skwir";
 

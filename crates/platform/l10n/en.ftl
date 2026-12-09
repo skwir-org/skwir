@@ -645,6 +645,9 @@ packs_not_own = this model was installed by the system or a package, not by you
 # Why a model could not be made from its authors' files: their matrix is not of the type or shape its description says.
 packs_original_not_static = the original model's matrix is not one Skwir can make smaller
 
+# Why a model is not removed: it is being downloaded now, by this Skwir or another on this computer.
+packs_remove_fetching = the model is being fetched: remove it once its fetch has ended
+
 # What a model does, on its line in Settings › AI: it turns words into numbers saying what they mean, for searches by meaning.
 packs_task_text_embedding = Reads what texts mean
 

@@ -742,6 +742,15 @@ impl RecordField {
     }
 }
 
+/// What a list's commands run with (`{ "id": <record id> }`,
+/// [`RecordSource`], [`RecordAction`]): the record, by its id. An owner's
+/// command takes it as it is, which every owner and the dialog agree on.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+pub struct RecordId {
+    /// A record of the list, by its `id` there.
+    pub id: String,
+}
+
 /// A button on each record that runs `command` with `{ "id": <record id> }`
 /// (a tile server's Test).
 #[derive(Clone, Debug, serde::Serialize)]

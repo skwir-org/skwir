@@ -12,8 +12,13 @@
 //! what was last read on the window's thread, read where they are asked
 //! anywhere else (an agent's call). The list is declared while it has a
 //! line.
+//!
+//! Remove (`models.remove`) removes a pack from the user's own folder,
+//! never one the system or a package put elsewhere (each such line says
+//! so, and has no Remove). One a plugin's line says is that line's to
+//! remove: its owner lets go of it first; the window hands it the id.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,9 +26,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::Mutex;
 use skwir_core::App;
+use skwir_core::app::NotifyLevel;
 use skwir_core::command::{Invocation, NoArgs, Outcome, Topic};
 use skwir_core::scheduler::Priority;
-use skwir_core::settings::{RecordField, RecordSource, SettingSpec, page, section};
+use skwir_core::settings::{RecordField, RecordId, RecordSource, SettingSpec, page, section};
 use skwir_core::words;
 use skwir_core::words::Words;
 use skwir_platform::packs::{Pack, Place};
@@ -33,6 +39,8 @@ pub(crate) const KEY: &str = "ui.models";
 /// The command listing them: the core answers it, not the window (`ui.*`
 /// the window carries out itself).
 const LIST: &str = "models.list";
+/// The command removing one of them.
+const REMOVE: &str = "models.remove";
 const OWNER: &str = "ui";
 
 /// Where packs are looked for, each with whose folder it is: the
@@ -57,7 +65,7 @@ pub(crate) fn register(app: &App) {
 /// The same, the packs looked for where `places` says.
 fn register_in(app: &App, places: Where) {
     let models = Arc::new(Models {
-        source: RecordSource::new(LIST, "", "", ""),
+        source: RecordSource::new(LIST, "", "", REMOVE),
         places,
         read: Mutex::default(),
         asking: AtomicBool::new(false),
@@ -87,6 +95,83 @@ fn register_in(app: &App, places: Where) {
             },
         )
         .data();
+    let removing = Arc::clone(&models);
+    // An agent's call asks the user first (`Effect::Acts`, the default).
+    app.commands.register::<RecordId, _>(
+        OWNER,
+        Topic::Skwir,
+        REMOVE,
+        words!(
+            commands_models_remove = "Remove a Model",
+            note = "An action's name, for agents and on Settings › AI as a model's Remove: delete a model from Skwir's data folder."
+        ),
+        words!(
+            commands_models_remove_description = "Delete a model from Skwir's data folder, by its id as `models.list` or a plugin's own list of Settings › AI lists it; the plugin using it lets go of it first. Never a model the system or a package installed, nor one being fetched",
+            note = "Read by agents. models.list is written as is."
+        ),
+        move |args: RecordId, app| {
+            if !skwir_core::scheduler::on_window_thread() {
+                remove(app, &removing, &args.id)?;
+                return Ok(Outcome::Done);
+            }
+            // From the window: removed on a worker, what failed said there.
+            let models = Arc::clone(&removing);
+            let weak = app.weak();
+            app.scheduler.spawn(
+                Priority::Normal,
+                REMOVE,
+                app.lifetime().child(),
+                move || {
+                    if let Some(app) = weak.upgrade()
+                        && let Err(error) = remove(&app, &models, &args.id)
+                    {
+                        app.notify(NotifyLevel::Error, Words::of_error(error));
+                    }
+                },
+            );
+            Ok(Outcome::Done)
+        },
+    );
+}
+
+/// Remove the pack `id`: by the plugin whose line says it, which lets go
+/// of it first, or here where none does; read again after, whatever came
+/// of it.
+fn remove(app: &App, models: &Models, id: &str) -> anyhow::Result<()> {
+    let removed = match claimed(app).remove(id) {
+        Some(owner) if !owner.is_empty() => app
+            .dispatch_args(&owner, RecordId { id: id.to_owned() })
+            .map(drop),
+        Some(_) => Err(anyhow::anyhow!(words!(
+            settings_models_kept = "This model is in use, and its plugin does not remove it",
+            note = "Why a model was not removed: a plugin turned on uses it, and offers no Remove on its line in Settings › AI."
+        ))),
+        None => remove_here(models, id),
+    };
+    read_now(app, models);
+    removed
+}
+
+/// Remove the pack `id`, which no plugin turned on uses, from the user's
+/// own folder.
+fn remove_here(models: &Models, id: &str) -> anyhow::Result<()> {
+    let places = (models.places)();
+    let pack = skwir_platform::packs::all_placed(&places)
+        .into_iter()
+        .find(|pack| pack.manifest.id == id)
+        .ok_or_else(|| {
+            anyhow::anyhow!(words!(
+                settings_models_unknown = "No model { $id } is on this computer",
+                id = id.to_owned(),
+                note = "Why a model was not removed: none of that id was found. id: the model's id, as written (asked by an agent or a script)."
+            ))
+        })?;
+    // Its folder, where it is the user's (else refused, as the system's).
+    let own = places
+        .iter()
+        .find(|(_, place)| *place == Place::Own)
+        .map_or_else(|| pack.dir.clone(), |(folder, _)| folder.clone());
+    skwir_platform::packs::remove(&pack, &own)
 }
 
 /// Read the packs again, from the window: what lists them answers from
@@ -158,25 +243,29 @@ fn read_now(app: &App, models: &Models) {
     }
 }
 
-/// The ids of the packs the other lists of the AI page say: theirs, each
-/// on its plugin's own line.
-fn claimed(app: &App) -> HashSet<String> {
+/// The ids of the packs the other lists of the AI page say, each with
+/// what removes it there (empty where nothing does): theirs, each on its
+/// plugin's own line.
+fn claimed(app: &App) -> HashMap<String, String> {
     app.settings
         .schema()
         .into_iter()
         .filter(|spec| spec.page == page::AI && spec.key != KEY)
-        .filter_map(|spec| spec.constraints.record_source.map(|source| source.list))
-        .filter_map(|list| match app.dispatch(&Invocation::new(list.as_str())) {
-            Ok(Outcome::Value(answer)) => Some(answer),
-            _ => None,
-        })
-        .flat_map(|answer| {
+        .filter_map(|spec| spec.constraints.record_source)
+        .filter_map(
+            |source| match app.dispatch(&Invocation::new(source.list.as_str())) {
+                Ok(Outcome::Value(answer)) => Some((answer, source.remove)),
+                _ => None,
+            },
+        )
+        .flat_map(|(answer, remove)| {
             answer
                 .get("records")
                 .and_then(serde_json::Value::as_array)
                 .into_iter()
                 .flatten()
                 .filter_map(|record| record.get("id")?.as_str().map(str::to_owned))
+                .map(|id| (id, remove.clone()))
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -190,7 +279,7 @@ fn unclaimed<'a>(app: &App, found: &'a [Pack]) -> Vec<&'a Pack> {
     let claimed = claimed(app);
     found
         .iter()
-        .filter(|pack| !claimed.contains(&pack.manifest.id))
+        .filter(|pack| !claimed.contains_key(&pack.manifest.id))
         .collect()
 }
 
@@ -206,7 +295,9 @@ fn answer(app: &App, found: &[Pack]) -> serde_json::Value {
                 "task": pack.manifest.task,
                 "size": pack.size(),
                 "place": pack.place.as_str(),
-                "fixed": true,
+                // Removed from the user's own folder alone: its line says
+                // whose another is.
+                "fixed": !pack.is_own(),
             })
         })
         .collect();

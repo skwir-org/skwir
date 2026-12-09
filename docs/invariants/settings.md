@@ -438,6 +438,17 @@ The key is the owner's; the page is the subject's (ADR-072).
   with `on`, the value it is to have; a command left empty is no button.
   One that adds folders (`RecordSource::adding_folders`) opens the
   system's chooser first. Nothing of this is the owner's to draw.
+  What its commands run with is `settings::RecordId` (`{ "id" }`), which
+  an owner's command takes as it is.
+- **The AI page lists every model found** (ADR-093 as amended
+  2026-12-09, `docs/invariants/models.md`): a plugin's own line for the
+  pack it uses, saying the pack's id, and the window's list of the
+  others (`ui.models`, `settings_packs.rs`), declared while it has a
+  line and read on a worker when the dialog opens, when the page is
+  shown, each time it is listed and when another list of the page moves
+  (`SettingsView::follow_models`). The window tells the lines apart by
+  the ids they say, never by which plugin says them, and hands a pack a
+  line says to that line's Remove.
 - **Data is written by its owning command, off the window's thread.**
   `settings.apply` takes no `data` setting; its command changes it
   through `Settings::set` and saves it on a worker when asked from the

@@ -145,6 +145,18 @@ semantic_question_original = Searches by meaning need a model, { $size } from { 
 # A button of the notice saying the model of searches by meaning is in place: read the folders indexed now.
 semantic_read_now = Read Them Now
 
+# An action's name, for agents and on Settings › AI as its line's Remove: delete the model that searches by meaning (about:) need from Skwir's data folder.
+semantic_remove = Remove the Model of Searches by Meaning
+
+# Read by agents. about:, semantic.packs and semantic.fetch are written as is.
+semantic_remove_description = Delete the model searches by meaning (about:) need from Skwir's data folder, by its id as `semantic.packs` lists it: it is let go of first, and searches by meaning find nothing until it is fetched again (`semantic.fetch`), when the vectors already made are used again. Never a model the system or a package installed, nor one being fetched
+
+# Why the model of searches by meaning was not removed: it is being downloaded now.
+semantic_remove_fetching = The model of searches by meaning is being fetched: remove it once its fetch has ended
+
+# Why a model was not removed: the model named is not the one searches by meaning found on this computer. id: the model's id, as written (asked by an agent or a script).
+semantic_remove_unknown = { $id } is not the model searches by meaning found
+
 # Under the setting of the room for the index of meaning, on the Index page, while its indexes have taken all of it: the files they have not been handed yet are not added to them.
 semantic_room_full = Full: files not indexed yet are left out, and searches by meaning look through their folders; raise the room to index them.
 

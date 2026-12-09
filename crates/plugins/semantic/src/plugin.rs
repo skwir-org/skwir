@@ -38,7 +38,7 @@ use skwir_core::hints::{HintProvider, LIKE, MEANING};
 use skwir_core::plugin::{Group, Plugin};
 use skwir_core::registry::{MenuItem, submenus};
 use skwir_core::scheduler::Priority;
-use skwir_core::settings::{RecordSource, SettingSpec, page};
+use skwir_core::settings::{RecordId, RecordSource, SettingSpec, page};
 use skwir_core::words;
 use skwir_core::words::Words;
 
@@ -272,7 +272,7 @@ impl State {
             fetcher: Mutex::new(fetcher),
             fetching: Fetching::default(),
             models: RecordSource::new(fetch::MODELS, "", "", ""),
-            packs: RecordSource::new(fetch::PACKS, "", "", ""),
+            packs: RecordSource::new(fetch::PACKS, "", "", fetch::REMOVE),
             found: Mutex::default(),
             asked: AtomicBool::new(false),
             contents: Mutex::default(),
@@ -666,12 +666,14 @@ impl State {
 
     /// The AI page's line of the model, from memory: its name, then where
     /// it is found what it does, what it takes and whose folder it is in;
-    /// elsewhere how it stands, Fetch where it is not there.
+    /// elsewhere how it stands, Fetch where it is not there. Remove where
+    /// it is in the user's own folder, unless it is being fetched.
     fn line(&self, app: &App) -> serde_json::Value {
         let found = self.found.lock().clone();
         let why = self.why.lock().clone();
         let failed = self.failed.lock().is_some();
-        let (state, fetch) = if self.fetching.is_under_way() {
+        let fetching = self.fetching.is_under_way();
+        let (state, fetch) = if fetching {
             (being_fetched(), false)
         } else if let (Some(why), true) = (why.clone(), failed) {
             (why, true)
@@ -690,8 +692,73 @@ impl State {
             record["name"] = Words::name_alone(pack.manifest.title.clone()).to_data();
             record["place"] = pack.place.as_str().into();
             record["size"] = pack.size().into();
+            record["fixed"] = (fetching || !pack.is_own()).into();
         }
         serde_json::json!({ "records": [record] })
+    }
+
+    /// The user's own folder of packs, where a fetch puts one: the first
+    /// of a test's folders.
+    fn own_folder(&self) -> Option<PathBuf> {
+        match &self.finding {
+            Finding::Packs(Some(folders)) => folders.first().cloned(),
+            Finding::Packs(None) => skwir_platform::packs::own_folder(),
+            Finding::Given(_) => None,
+        }
+    }
+
+    /// Remove the pack `id` from the user's folder, as the user asked: the
+    /// model let go of first (its indexes stopped, nothing more handed to
+    /// them, what is read of it let go of), the fetch's hold held from
+    /// before, then the pack removed and looked for again (one the system
+    /// put there used in its place). Its vectors stay, kept by its
+    /// fingerprint: fetched again, they are used again. Never one being
+    /// fetched, nor one the user did not put there; not asked to fetch it
+    /// again this start.
+    fn remove(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+        let pack = self
+            .found
+            .lock()
+            .clone()
+            .filter(|pack| pack.manifest.id == id);
+        let (Some(pack), Some(own)) = (pack, self.own_folder()) else {
+            anyhow::bail!(words!(
+                semantic_remove_unknown = "{ $id } is not the model searches by meaning found",
+                id = id.to_owned(),
+                note = "Why a model was not removed: the model named is not the one searches by meaning found on this computer. id: the model's id, as written (asked by an agent or a script)."
+            ));
+        };
+        let lifetime = self.lifetime.lock().clone();
+        let removal = {
+            let _installing = self.installing.lock();
+            anyhow::ensure!(
+                !self.fetching.is_under_way(),
+                words!(
+                    semantic_remove_fetching = "The model of searches by meaning is being fetched: remove it once its fetch has ended",
+                    note = "Why the model of searches by meaning was not removed: it is being downloaded now."
+                )
+            );
+            let removal = skwir_platform::packs::begin_removal(&pack, &own)?;
+            if let Some(before) = self.in_use.write().take() {
+                before.stop();
+                if let Some(harvest) = self.harvest.lock().upgrade() {
+                    harvest.unregister_owner(ID);
+                }
+            }
+            self.failed.lock().take();
+            self.asked.store(true, Ordering::Relaxed);
+            removal
+        };
+        let removed = removal.remove();
+        if let Err(error) = &removed {
+            tracing::warn!(error = %format!("{error:#}"), "the model of the index of meaning was not removed");
+        }
+        // Whatever came of it, looked for again: the model kept where it
+        // was not removed, another used where one is.
+        self.look(&lifetime);
+        self.say_room();
+        self.changed();
+        removed
     }
 }
 
@@ -1077,6 +1144,41 @@ impl SemanticPlugin {
                 note = "Read by agents and in F1's list of actions. semantic.source, skwir, original, about: and index.build are written as is; offered and original: websites, as written (github.com, huggingface.co)."
             ),
             move |_, app| state.fetch_asked(app),
+        );
+        let state = Arc::clone(&self.state);
+        // An agent's call asks the user first (`Effect::Acts`, the
+        // default).
+        app.commands.register::<RecordId, _>(
+            ID,
+            Topic::Find,
+            fetch::REMOVE,
+            words!(
+                semantic_remove = "Remove the Model of Searches by Meaning",
+                note = "An action's name, for agents and on Settings › AI as its line's Remove: delete the model that searches by meaning (about:) need from Skwir's data folder."
+            ),
+            words!(
+                semantic_remove_description = "Delete the model searches by meaning (about:) need from Skwir's data folder, by its id as `semantic.packs` lists it: it is let go of first, and searches by meaning find nothing until it is fetched again (`semantic.fetch`), when the vectors already made are used again. Never a model the system or a package installed, nor one being fetched",
+                note = "Read by agents. about:, semantic.packs and semantic.fetch are written as is."
+            ),
+            move |args: RecordId, app| {
+                if !skwir_core::scheduler::on_window_thread() {
+                    state.remove(&args.id)?;
+                    return Ok(Outcome::Done);
+                }
+                // From the window: let go of and removed on a worker, what
+                // failed said there.
+                let state = Arc::clone(&state);
+                let weak = app.weak();
+                let lifetime = state.lifetime.lock().clone();
+                app.scheduler.spawn(Priority::Normal, "semantic-remove", lifetime, move || {
+                    if let Err(error) = state.remove(&args.id)
+                        && let Some(app) = weak.upgrade()
+                    {
+                        app.notify_from(ID, NotifyLevel::Error, Words::of_error(error), Vec::new());
+                    }
+                });
+                Ok(Outcome::Done)
+            },
         );
     }
 }

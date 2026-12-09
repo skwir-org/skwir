@@ -1714,6 +1714,12 @@ commands_models_list = Models Not in Use
 # Read by agents. place, own, system and package are written as is.
 commands_models_list_description = The models on this computer that no plugin turned on uses, as Settings › AI lists them: each one's id, name, what it does, its size in bytes and whose folder it is in (`place`: own, system or package). A model a plugin turned on uses is on that plugin's own line there
 
+# An action's name, for agents and on Settings › AI as a model's Remove: delete a model from Skwir's data folder.
+commands_models_remove = Remove a Model
+
+# Read by agents. models.list is written as is.
+commands_models_remove_description = Delete a model from Skwir's data folder, by its id as `models.list` or a plugin's own list of Settings › AI lists it; the plugin using it lets go of it first. Never a model the system or a package installed, nor one being fetched
+
 commands_move_other = Move to the other pane
 
 commands_move_other_description = Move the selection to what the other pane shows
@@ -7375,8 +7381,14 @@ settings_models_description = Found on this computer, used by no plugin turned o
 # A field of a model's line on the AI page: what it does, what it takes and whose folder it is in.
 settings_models_detail = Where it is
 
+# Why a model was not removed: a plugin turned on uses it, and offers no Remove on its line in Settings › AI.
+settings_models_kept = This model is in use, and its plugin does not remove it
+
 # A field of a model's line on the AI page: its name.
 settings_models_name = Model
+
+# Why a model was not removed: none of that id was found. id: the model's id, as written (asked by an agent or a script).
+settings_models_unknown = No model { $id } is on this computer
 
 # The button raising a number in the settings by a step.
 settings_more = More

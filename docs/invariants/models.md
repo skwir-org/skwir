@@ -6,9 +6,10 @@ helper, model packs (`skwir_platform::packs`), the static model of
 searches by meaning (`skwir_platform::embed`), or anything that puts a
 file's name or content in a prompt. Binding, like `AGENTS.md`.
 Reasoning: ADR-093 (providers, the helper, and packs as amended
-2026-12-08), ADR-094 (the static model), ADR-095 (suggestions and
-plans); the design is `docs/indexing-and-ai.md`. Built: the cleaners
-(2026-12-01), packs and the static model (2026-12-08); the rules bind
+2026-12-08; the AI page, 2026-12-09), ADR-094 (the static model),
+ADR-095 (suggestions and plans); the design is
+`docs/indexing-and-ai.md`. Built: the cleaners (2026-12-01), packs and
+the static model (2026-12-08), the AI page (2026-12-09); the rules bind
 what is built.
 
 - The plugins that ask a model are the AI group's (`ai`, `suggest`,
@@ -71,7 +72,28 @@ what is built.
   of what was changed; it is made only from an original under a licence
   whose text Skwir carries. A pack changes what a model can answer,
   never what Skwir does. Skwir removes only a pack in the user's own
-  folder, never one the system or a package put elsewhere.
+  folder, never one the system or a package put elsewhere, nor one
+  being fetched (`packs::begin_removal` takes the fetch's hold until the
+  pack is gone; a pack is put aside, `.removing-<id>`, then removed, so
+  it goes whole or stays whole).
+- **Settings › AI lists every pack found** (ADR-093 as amended
+  2026-12-09), read on a worker, never on the window's thread: what it
+  does (`packs::task_words`), what it takes, and whose folder it is in
+  (`packs::Place`: the user's, the system's, what Skwir's package
+  carries; `Pack::line`). A plugin that uses a pack lists it on a line
+  of its own there (`semantic.packs`: its Fetch, how it stands), which
+  says the pack's id; the window lists the others (`models.list`,
+  "Models not in use"), by those ids alone, never by which plugin it
+  is: a pack whose plugin is off is still listed. Remove is a command
+  (`semantic.remove`, `models.remove`; an agent's call is asked first),
+  offered only on a pack in the user's own folder that is not being
+  fetched. A plugin removes the pack it uses itself, letting go of it
+  first (its model, its indexes, what the harvest hands them), then
+  looks for it again; the window hands such a pack's removal to the
+  line that says it. The vectors made with a pack stay, kept by its
+  fingerprint: fetched again, they are used again. A removal is no
+  plan and has no Undo (a pack is Skwir's data, as its fetch writes no
+  plan): the pack is fetched again.
 
 ## What leaves the machine
 

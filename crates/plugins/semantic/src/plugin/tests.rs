@@ -1426,3 +1426,64 @@ fn the_ai_page_says_where_the_model_found_is() {
     );
     assert_eq!(line["fixed"], true);
 }
+
+/// Removing the model from the user's folder lets go of it first (its
+/// indexes stopped, nothing handed them by the harvest), then removes
+/// it: its line offers Fetch again, and no Remove. One the system put
+/// there is not removed, and stays in use.
+#[test]
+fn removing_the_model_lets_go_of_it_and_offers_fetch_again() {
+    let tmp = base();
+    let (own, system) = (tmp.path().join("own"), tmp.path().join("system"));
+    put_offered(&own);
+    let plugin = Arc::new(SemanticPlugin::with_packs(vec![
+        own.clone(),
+        system.clone(),
+    ]));
+    let app = app_with(tmp.path(), &plugin);
+    let id = crate::pack::OFFERED;
+    let in_use = plugin.in_use().unwrap();
+    assert!(in_use.indexes.is_on());
+    assert!(app.harvest.ids().contains(&ID));
+    let before = line(&app);
+    assert_eq!(before["place"], "own");
+    assert_eq!(before["fixed"], false, "Remove is offered");
+    let at = app
+        .settings
+        .spec(fetch::PACKS)
+        .and_then(|spec| spec.constraints.record_source)
+        .unwrap();
+    assert_eq!(at.remove, fetch::REMOVE);
+
+    // As an agent or a script asks it, off the window's thread.
+    let remove = Invocation::with_args(fetch::REMOVE, &serde_json::json!({ "id": id }));
+    app.dispatch(&remove).unwrap();
+    assert!(!own.join(id).exists());
+    assert!(plugin.in_use().is_none());
+    assert!(!in_use.indexes.is_on(), "its indexes let go of");
+    assert!(!app.harvest.ids().contains(&ID), "nothing handed to them");
+    let after = line(&app);
+    assert_eq!(after["fixed"], true);
+    assert_eq!(after["actions"][0]["command"], fetch::FETCH);
+    assert!(after.get("place").is_none());
+    // Removed: nothing to remove again.
+    assert!(app.dispatch(&remove).is_err());
+
+    // The system's: refused, kept, still in use.
+    put_offered(&system);
+    plugin.on_looked_at(&app);
+    until("the system's model in use", || plugin.in_use().is_some());
+    until("its line says it", || line(&app)["place"] == "system");
+    let refused = app.dispatch(&remove).unwrap_err();
+    assert_eq!(
+        skwir_core::words::Words::of_error(refused).english(),
+        "this model was installed by the system or a package, not by you"
+    );
+    assert!(
+        system
+            .join(id)
+            .join(skwir_platform::packs::MANIFEST)
+            .is_file()
+    );
+    assert!(plugin.in_use().is_some());
+}

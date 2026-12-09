@@ -2,8 +2,8 @@
 
 Status: accepted, 2026-10-26, the user's choice
 (`docs/indexing-and-ai.md`). Packs built 2026-12-08 (found, verified,
-removed, fetched: `skwir_platform::packs`); the providers, the helper and
-the gate not built.
+removed, fetched: `skwir_platform::packs`), the AI page that lists them
+2026-12-09; the providers, the helper and the gate not built.
 Applies ADR-044 (model providers are code from outside: same rules) and
 amends ADR-020's rule that only `map-tiles` makes requests, for one act
 of the user's: fetching a model pack. Brought up to date 2026-12-01, the
@@ -12,8 +12,9 @@ since 2026-10-13), in a group of its own, AI (amends ADR-153); the core
 module keeps its name, `skwir_core::models`. Amended 2026-12-08, the
 user's choice: packs are the platform's, the core only glue, and each
 plugin offers the packs it needs; then, the same day, Skwir's own copy
-of a pack made smaller, its original a second server and the same bytes
-(below, "Amendments").
+of a pack made smaller, its original a second server and the same bytes;
+then, 2026-12-09, the AI page listing every pack, with Remove (below,
+"Amendments").
 
 ## Context
 
@@ -209,3 +210,41 @@ same bytes either way.
    the plugin does (`fetch::from_servers`), from the real servers into
    `fetched/` there, and fails where Skwir's copy fell back.
 
+### 2026-12-09: the AI page
+
+The user's choice, for the review since 0.9.2: the first amendment's
+point 3 promised that the AI page lists every pack found; until then no
+page did, and a pack once fetched could not be removed from the window.
+
+1. **A page of its own,** AI (`page::AI`, after Index), its first
+   section Models (`section::AI_MODELS`): what a model does, what it
+   takes and whose folder it is in (the user's, the system's, what
+   Skwir's package carries: `packs::Place`, `Pack::line`). Every pack
+   found is listed, read on a worker (when the dialog opens, when the
+   page is shown, each time it is listed, when another list of the page
+   moves), never on the window's thread; the Index page keeps its own
+   line of the model the index of meaning needs.
+2. **Each plugin lists the pack it uses,** on a line of its own
+   (`semantic.packs`: its Fetch where the pack is not there, how it
+   stands), which says the pack's id. The window lists the other packs
+   (`models.list`, "Models not in use") by those ids alone: it names no
+   plugin (`docs/invariants/shell.md`), and a pack whose plugin is off
+   is still listed. That list is declared while it has a line.
+3. **Remove is a command** (`semantic.remove`, `models.remove`; an
+   agent's call is asked first), offered only on a pack in the user's
+   own folder; one the system or a package put elsewhere says whose it
+   is and has none, and the command refuses it. Never one being
+   fetched, by this Skwir or another: the removal takes the fetch's
+   hold until the pack is gone (`packs::begin_removal`), and a pack is
+   put aside (`.removing-<id>`) before it is removed, so a file held
+   open (on Windows) leaves it whole.
+4. **The plugin using a pack removes it,** letting go of it first: its
+   model and what is read of it, its indexes, what the harvest hands
+   them. It then looks for it again (one the system put there is used in
+   its place); its line offers Fetch again, and it does not ask again
+   that start whether to fetch it. The window hands the removal of a
+   pack a plugin's line says to that line's Remove. The vectors made
+   with the pack stay, kept by its fingerprint: fetched again, they are
+   used again.
+5. **No plan, no undo:** a pack is Skwir's data, not the user's files,
+   as its fetch writes no plan; removed, it is fetched again.
