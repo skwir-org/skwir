@@ -253,7 +253,13 @@ packs_fetch_under_way = o modelo já está a ser transferido
 packs_file_altered = { $file } não é o ficheiro que o modelo indica
 
 # draft
+packs_line_system = { $task } · { $size } · instalado para todos os utilizadores deste computador
+
+# draft
 packs_not_own = este modelo foi instalado pelo sistema ou por um pacote, não por si
+
+# draft
+packs_remove_fetching = o modelo está a ser transferido: remova-o quando a transferência terminar
 
 # draft
 places_bitlocker_asks = O Windows pede a palavra-passe de uma unidade BitLocker por conta própria: abra a unidade

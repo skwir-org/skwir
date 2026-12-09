@@ -753,6 +753,12 @@ commands_model_perspective = Modelo: perspetiva
 commands_model_perspective_description = Desenhar modelos 3D em perspetiva, com as partes mais próximas maiores, ou não
 
 # draft
+commands_models_list_description = Os modelos neste computador que nenhum plugin ativado usa, como Definições › IA os lista: de cada um, o id, o nome, o que faz, o tamanho em bytes e de quem é a pasta em que está (`place`: own, system ou package). Um modelo que um plugin ativado usa aparece ali, na linha do próprio plugin
+
+# draft
+commands_models_remove_description = Eliminar um modelo da pasta de dados do Skwir, pelo id como `models.list` ou a lista própria de um plugin em Definições › IA o lista; o plugin que o usa liberta-o primeiro. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja a ser transferido
+
+# draft
 commands_new_file_prompt = Novo ficheiro…
 
 # draft
@@ -2608,6 +2614,9 @@ review_names_taken = { $count ->
     }
 
 # draft
+review_none_unsure = Nenhuma etapa que pode manter ou deixar de fora é incerta
+
+# draft
 review_room_asks = Nada é copiado até responder.
 
 # draft
@@ -2977,6 +2986,9 @@ settings_icon_theme_description_more = Automático segue a escolha do seu ambien
 
 # draft
 settings_in_memory = As definições são mantidas na memória nesta sessão.
+
+# draft
+settings_intro_ai = Os modelos que alguns plugins usam: o que cada um faz, quanto espaço ocupa e onde está. Um modelo só é transferido quando o pedir, e é executado neste computador: o que lê fica aqui.
 
 # draft
 settings_intro_changed = Todas as definições que diferem da predefinição e todos os plugins ligados ou desligados em relação a como o Skwir vem, cada um com o seu caminho de volta.
@@ -3415,6 +3427,12 @@ status_loading_items = A carregar… { $count ->
 
 # draft
 status_looking = { $items } · A procurar nas pastas…
+
+# draft
+status_more_may_match_tip = { $count ->
+        [one] Só { $count } ficheiro, o mais próximo pelo significado, foi examinado, e os ficheiros além dele também podem corresponder ao resto da pesquisa: pesquise numa pasta menor, ou descreva o que procura com outras palavras, para os encontrar.
+       *[other] Só os { $count } ficheiros mais próximos pelo significado foram examinados, e os ficheiros além deles também podem corresponder ao resto da pesquisa: pesquise numa pasta menor, ou descreva o que procura com outras palavras, para os encontrar.
+    }
 
 # draft
 status_open_setting = Abrir definição

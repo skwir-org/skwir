@@ -109,6 +109,27 @@ semantic_no_data_folder = Não há pasta de dados onde colocar o modelo
 semantic_no_model = Nenhum modelo para achar arquivos pelo significado: baixe-o
 
 # draft
+semantic_packs = Modelo do índice semântico
+
+# draft
+semantic_packs_description_first = As pesquisas semânticas precisam dele neste computador, onde ele lê o significado dos nomes e dos textos dos arquivos.
+
+# draft
+semantic_packs_description_more = Ele é baixado uma vez, quando você pede, para a sua pasta de dados: nada mais é enviado nem baixado.
+
+# draft
+semantic_packs_list = Modelo das pesquisas semânticas neste computador
+
+# draft
+semantic_packs_list_description = O modelo de que as pesquisas semânticas (about:) precisam, como Configurações › IA o lista, de memória: seu id e nome; se estiver neste computador, o que faz, seu tamanho em bytes e de quem é a pasta em que está (`place`: own, system ou package); senão, seu estado, e se Baixar é oferecido
+
+# draft
+semantic_packs_name = Modelo
+
+# draft
+semantic_packs_state = Onde está
+
+# draft
 semantic_plugin_description = Pesquisas semânticas (about:) acham arquivos pelo que seus nomes dizem, em muitas línguas: um índice do significado dos nomes, feito por um modelo baixado uma vez
 
 # draft
@@ -125,6 +146,21 @@ semantic_question_original = As pesquisas semânticas precisam de um modelo, { $
 
 # draft
 semantic_read_now = Ler agora
+
+# draft
+semantic_remove = Remover o modelo das pesquisas semânticas
+
+# draft
+semantic_remove_description = Excluir da pasta de dados do Skwir o modelo de que as pesquisas semânticas (about:) precisam, pelo id como `semantic.packs` o lista: ele é liberado primeiro, e as pesquisas semânticas não acham nada até ele ser baixado de novo (`semantic.fetch`), quando os vetores já feitos são usados de novo. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja sendo baixado
+
+# draft
+semantic_remove_fetching = O modelo das pesquisas semânticas está sendo baixado: remova-o quando o download terminar
+
+# draft
+semantic_remove_unknown = { $id } não é o modelo que as pesquisas semânticas encontraram
+
+# draft
+semantic_room_full = Espaço esgotado: os arquivos ainda não indexados ficam de fora, e as pesquisas semânticas percorrem as pastas deles; aumente o espaço para indexá-los.
 
 # draft
 semantic_room_mb = Espaço para o índice semântico

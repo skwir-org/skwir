@@ -1982,6 +1982,18 @@ commands_model_turn = 模型：旋转
 commands_model_turn_description = 按向右（dx）和向下（dy）的步数绕所显示的 3D 模型旋转
 
 # draft
+commands_models_list = 未使用的模型
+
+# draft
+commands_models_list_description = 本机上没有任何已启用插件使用的模型，与“设置 › AI”所列相同：每个模型的 ID、名称、用途、以字节计的大小，以及所在文件夹属于谁（`place`：own、system 或 package）。已启用插件所用的模型显示在该插件自己的那一行
+
+# draft
+commands_models_remove = 移除模型
+
+# draft
+commands_models_remove_description = 按 `models.list` 或“设置 › AI”中某个插件自己的列表所列的 ID，从 Skwir 的数据文件夹中删除模型；使用它的插件会先释放它。绝不删除系统或软件包安装的模型，也不删除正在下载的模型
+
+# draft
 commands_move_other = 移到另一窗格
 
 # draft
@@ -2330,10 +2342,10 @@ commands_review_toggle = 保留或略过此步骤
 commands_review_toggle_description = 在步骤带有标记的计划审阅中：保留或略过键盘所在的步骤；“应用”会应用保留的步骤
 
 # draft
-commands_review_unsure = 略过不确定的步骤
+commands_review_unsure_toggle = 保留或略过不确定的步骤
 
 # draft
-commands_review_unsure_description = 在步骤带有标记的计划审阅中：略过其制定者把握低于计划阈值的每个步骤
+commands_review_unsure_toggle_description = 在步骤带有标记的计划审阅中：略过其制定者把握低于计划阈值的每个步骤，或在一个都未保留时将它们全部保留；审阅中的按钮会说明执行哪一种
 
 # draft
 commands_search = 搜索…
@@ -7037,6 +7049,9 @@ review_discarded = 已放弃提议：{ $title }
 review_has_conflicts = 此提议存在冲突；请放弃它或解决冲突
 
 # draft
+review_keep_unsure = 保留不确定的步骤
+
+# draft
 review_kept = 已保留 { $kept } 个步骤（共 { $count } 个）
 
 # draft
@@ -7055,7 +7070,7 @@ review_marked_hint = 空格键保留或略过步骤，Enter 应用保留的步�
 review_names_taken = { $count } 个名称已被占用：应用时由您决定如何处理（此处显示为保留两者、合并文件夹）。
 
 # draft
-review_none_unsure = 保留的步骤中没有不确定的
+review_none_unsure = 可保留或略过的步骤中没有不确定的
 
 # draft
 review_note_then_names_taken = { $said }{ $asked }
@@ -7770,6 +7785,9 @@ settings_icon_theme_more = 已安装的图标主题
 settings_in_memory = 本次会话的设置保存在内存中。
 
 # draft
+settings_intro_ai = 部分插件使用的模型：每个模型的用途、占用的空间及其位置。模型仅在您要求时下载，并在本机上运行：它读取的内容不会离开本机。
+
+# draft
 settings_intro_appearance = Skwir 的外观。
 
 # draft
@@ -7885,6 +7903,24 @@ settings_model_smooth_description = 在 3D 模型的各个面上平滑着色，�
 
 # draft
 settings_model_smooth_description_more = 关闭后，每个面都平面着色，从而显示打印零件的棱面和边缘。
+
+# draft
+settings_models = 未使用的模型
+
+# draft
+settings_models_description = 在本机上找到，但没有已启用的插件使用。
+
+# draft
+settings_models_detail = 位置
+
+# draft
+settings_models_kept = 此模型正在使用中，其插件不会移除它
+
+# draft
+settings_models_name = 模型
+
+# draft
+settings_models_unknown = 本机上没有模型 { $id }
 
 # draft
 settings_more = 增加
@@ -8238,6 +8274,9 @@ settings_theme = 主题
 
 # draft
 settings_theme_description = 跟随桌面的浅色或深色偏好，或始终使用其中一种。
+
+# draft
+settings_title_ai = AI
 
 # draft
 settings_title_appearance = 外观
@@ -8637,6 +8676,12 @@ status_loading_items = 正在加载… { $count } 个项目
 
 # draft
 status_looking = { $items } · 正在查找文件夹…
+
+# draft
+status_more_may_match = 可能还有更多匹配
+
+# draft
+status_more_may_match_tip = 仅查看了按含义最接近的 { $count } 个文件，之后的文件也可能符合搜索的其余条件：要找到它们，请搜索更小的文件夹，或换一种说法描述您要找的内容。
 
 # draft
 status_no_index = 无索引

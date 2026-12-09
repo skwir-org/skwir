@@ -2049,6 +2049,18 @@ commands_model_turn = Modello: ruota
 commands_model_turn_description = Gira attorno al modello 3D mostrato, a passi verso destra (dx) e verso il basso (dy)
 
 # draft
+commands_models_list = Modelli non in uso
+
+# draft
+commands_models_list_description = I modelli su questo computer che nessun plugin attivo usa, come li elenca Impostazioni › IA: di ciascuno l’identificativo, il nome, che cosa fa, la dimensione in byte e di chi è la cartella in cui si trova (`place`: own, system o package). Un modello usato da un plugin attivo compare lì, sulla riga di quel plugin
+
+# draft
+commands_models_remove = Rimuovi un modello
+
+# draft
+commands_models_remove_description = Elimina un modello dalla cartella dei dati di Skwir, tramite il suo identificativo come lo elenca `models.list` o l’elenco proprio di un plugin in Impostazioni › IA; il plugin che lo usa prima lo rilascia. Mai un modello installato dal sistema o da un pacchetto, né uno in fase di download
+
+# draft
 commands_move_other = Sposta nell’altro riquadro
 
 # draft
@@ -2397,10 +2409,10 @@ commands_review_toggle = Mantieni o tralascia il passaggio
 commands_review_toggle_description = Nella revisione di un piano i cui passaggi hanno dei contrassegni: mantiene o tralascia il passaggio su cui si trova la tastiera; Applica applica i passaggi mantenuti
 
 # draft
-commands_review_unsure = Tralascia i passaggi incerti
+commands_review_unsure_toggle = Mantieni o tralascia gli incerti
 
 # draft
-commands_review_unsure_description = Nella revisione di un piano i cui passaggi hanno dei contrassegni: tralascia ogni passaggio di cui l’autore è meno sicuro della soglia del piano
+commands_review_unsure_toggle_description = Nella revisione di un piano i cui passaggi hanno dei contrassegni: tralascia ogni passaggio di cui l’autore è meno sicuro della soglia del piano, oppure li mantiene tutti una volta che nessuno è mantenuto; il pulsante della revisione dice quale delle due cose fa
 
 # draft
 commands_search = Cerca…
@@ -7305,6 +7317,9 @@ review_discarded = Proposta scartata: { $title }
 review_has_conflicts = Questa proposta ha conflitti; scartala o risolvili
 
 # draft
+review_keep_unsure = Mantieni gli incerti
+
+# draft
 review_kept = { $kept ->
         [one] { $kept } passaggio mantenuto
        *[other] { $kept } passaggi mantenuti
@@ -7332,7 +7347,7 @@ review_names_taken = { $count ->
     }
 
 # draft
-review_none_unsure = Nessun passaggio mantenuto è incerto
+review_none_unsure = Nessun passaggio che puoi mantenere o tralasciare è incerto
 
 # draft
 review_note_then_names_taken = { $said } { $asked }
@@ -8068,6 +8083,9 @@ settings_icon_theme_more = i temi di icone installati
 settings_in_memory = Le impostazioni sono tenute in memoria per questa sessione.
 
 # draft
+settings_intro_ai = I modelli che usano alcuni plugin: che cosa fa ciascuno, quanto spazio occupa e dove si trova. Un modello viene scaricato solo quando lo chiedi, e funziona su questo computer: ciò che legge resta qui.
+
+# draft
 settings_intro_appearance = Come appare Skwir.
 
 # draft
@@ -8183,6 +8201,24 @@ settings_model_smooth_description = Ombreggia i modelli 3D in modo morbido sulle
 
 # draft
 settings_model_smooth_description_more = Se disattivato, ogni faccia è ombreggiata in piano, così si vedono le sfaccettature e gli spigoli di un pezzo stampato.
+
+# draft
+settings_models = Modelli non in uso
+
+# draft
+settings_models_description = Trovati su questo computer, non usati da alcun plugin attivo.
+
+# draft
+settings_models_detail = Dove si trova
+
+# draft
+settings_models_kept = Questo modello è in uso, e il suo plugin non lo rimuove
+
+# draft
+settings_models_name = Modello
+
+# draft
+settings_models_unknown = Nessun modello { $id } su questo computer
 
 # draft
 settings_more = Più
@@ -8542,6 +8578,9 @@ settings_theme = Tema
 
 # draft
 settings_theme_description = Segui la preferenza chiaro o scuro del desktop, oppure usane sempre uno.
+
+# draft
+settings_title_ai = IA
 
 # draft
 settings_title_appearance = Aspetto
@@ -8964,6 +9003,15 @@ status_loading_items = Caricamento… { $count ->
 
 # draft
 status_looking = { $items } · Ricerca nelle cartelle…
+
+# draft
+status_more_may_match = altri potrebbero corrispondere
+
+# draft
+status_more_may_match_tip = { $count ->
+        [one] È stato esaminato solo { $count } file, il più vicino per significato, e i file oltre questo potrebbero corrispondere anch’essi al resto della ricerca: cerca in una cartella più piccola, o descrivi con altre parole ciò che cerchi, per trovarli.
+       *[other] Sono stati esaminati solo i { $count } file più vicini per significato, e i file oltre questi potrebbero corrispondere anch’essi al resto della ricerca: cerca in una cartella più piccola, o descrivi con altre parole ciò che cerchi, per trovarli.
+    }
 
 # draft
 status_no_index = senza indice

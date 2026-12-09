@@ -46,6 +46,15 @@ semantic_models_list_description = O modelo de que as pesquisas semânticas (abo
 semantic_no_model = Nenhum modelo para encontrar ficheiros pelo significado: transfira-o
 
 # draft
+semantic_packs_description_first = As pesquisas semânticas precisam dele neste computador, onde lê o significado dos nomes e dos textos dos ficheiros.
+
+# draft
+semantic_packs_description_more = É transferido uma só vez, quando o pedir, para a sua pasta de dados: nada mais é enviado nem transferido.
+
+# draft
+semantic_packs_list_description = O modelo de que as pesquisas semânticas (about:) precisam, como Definições › IA o lista, de memória: o seu id e nome; se estiver neste computador, o que faz, o seu tamanho em bytes e de quem é a pasta em que está (`place`: own, system ou package); caso contrário, o seu estado, e se Transferir é oferecido
+
+# draft
 semantic_plugin_description = As pesquisas semânticas (about:) encontram ficheiros pelo que os seus nomes dizem, em muitas línguas: um índice do significado dos nomes, feito por um modelo transferido uma vez
 
 # draft
@@ -56,6 +65,15 @@ semantic_question_alone = As pesquisas semânticas precisam de um modelo, { $siz
 
 # draft
 semantic_question_original = As pesquisas semânticas precisam de um modelo, { $size } de { $server }, reduzido aqui: transferi-lo agora?
+
+# draft
+semantic_remove_description = Eliminar da pasta de dados do Skwir o modelo de que as pesquisas semânticas (about:) precisam, pelo id como `semantic.packs` o lista: é libertado primeiro, e as pesquisas semânticas não encontram nada até ser transferido de novo (`semantic.fetch`), quando os vetores já feitos são usados de novo. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja a ser transferido
+
+# draft
+semantic_remove_fetching = O modelo das pesquisas semânticas está a ser transferido: remova-o quando a transferência terminar
+
+# draft
+semantic_room_full = Espaço esgotado: os ficheiros ainda não indexados ficam de fora, e as pesquisas semânticas percorrem as pastas deles; aumente o espaço para os indexar.
 
 # draft
 semantic_room_mb_description_first = Em megabytes, na cache.

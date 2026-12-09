@@ -2058,6 +2058,18 @@ commands_model_turn = Modelo: girar
 commands_model_turn_description = Girar em torno do modelo 3D mostrado, em passos para a direita (dx) e para baixo (dy)
 
 # draft
+commands_models_list = Modelos não usados
+
+# draft
+commands_models_list_description = Os modelos neste computador que nenhum plugin ativado usa, como Configurações › IA os lista: de cada um, o id, o nome, o que faz, o tamanho em bytes e de quem é a pasta em que está (`place`: own, system ou package). Um modelo que um plugin ativado usa aparece ali, na linha do próprio plugin
+
+# draft
+commands_models_remove = Remover um modelo
+
+# draft
+commands_models_remove_description = Excluir um modelo da pasta de dados do Skwir, pelo id como `models.list` ou a lista própria de um plugin em Configurações › IA o lista; o plugin que o usa o libera primeiro. Nunca um modelo que o sistema ou um pacote instalou, nem um que esteja sendo baixado
+
+# draft
 commands_move_other = Mover para o outro painel
 
 # draft
@@ -2406,10 +2418,10 @@ commands_review_toggle = Manter ou deixar de fora a etapa
 commands_review_toggle_description = Na revisão de um plano cujas etapas têm marcas: manter ou deixar de fora a etapa em que o teclado está; Aplicar aplica as etapas mantidas
 
 # draft
-commands_review_unsure = Deixar de fora as etapas incertas
+commands_review_unsure_toggle = Manter ou deixar de fora as incertas
 
 # draft
-commands_review_unsure_description = Na revisão de um plano cujas etapas têm marcas: deixar de fora cada etapa de que o autor dela tem menos certeza que o limite do plano
+commands_review_unsure_toggle_description = Na revisão de um plano cujas etapas têm marcas: deixar de fora cada etapa de que o autor dela tem menos certeza que o limite do plano, ou manter todas quando nenhuma estiver mantida; o botão da revisão diz qual das duas coisas faz
 
 # draft
 commands_search = Pesquisar…
@@ -7310,6 +7322,9 @@ review_discarded = Proposta descartada: { $title }
 review_has_conflicts = Esta proposta tem conflitos; descarte-a ou corrija-os
 
 # draft
+review_keep_unsure = Manter as incertas
+
+# draft
 review_kept = { $count ->
         [one] { $kept } de { $count } etapa mantida
        *[other] { $kept } de { $count } etapas mantidas
@@ -7337,7 +7352,7 @@ review_names_taken = { $count ->
     }
 
 # draft
-review_none_unsure = Nenhuma etapa mantida é incerta
+review_none_unsure = Nenhuma etapa que você pode manter ou deixar de fora é incerta
 
 # draft
 review_note_then_names_taken = { $said } { $asked }
@@ -8073,6 +8088,9 @@ settings_icon_theme_more = os temas de ícones instalados
 settings_in_memory = As configurações são mantidas na memória nesta sessão.
 
 # draft
+settings_intro_ai = Os modelos que alguns plugins usam: o que cada um faz, quanto espaço ocupa e onde está. Um modelo só é baixado quando você pede, e é executado neste computador: o que ele lê fica aqui.
+
+# draft
 settings_intro_appearance = Como o Skwir parece.
 
 # draft
@@ -8188,6 +8206,24 @@ settings_model_smooth_description = Sombrear modelos 3D suavemente por suas face
 
 # draft
 settings_model_smooth_description_more = Desligado, cada face é sombreada plana, para que as facetas e arestas de uma peça impressa apareçam.
+
+# draft
+settings_models = Modelos não usados
+
+# draft
+settings_models_description = Encontrados neste computador, não usados por nenhum plugin ativado.
+
+# draft
+settings_models_detail = Onde está
+
+# draft
+settings_models_kept = Este modelo está em uso, e o plugin que o usa não o remove
+
+# draft
+settings_models_name = Modelo
+
+# draft
+settings_models_unknown = Nenhum modelo { $id } está neste computador
 
 # draft
 settings_more = Mais
@@ -8544,6 +8580,9 @@ settings_theme = Tema
 
 # draft
 settings_theme_description = Seguir a preferência de claro ou escuro do ambiente, ou usar sempre uma.
+
+# draft
+settings_title_ai = IA
 
 # draft
 settings_title_appearance = Aparência
@@ -8965,6 +9004,15 @@ status_loading_items = Carregando… { $count ->
 
 # draft
 status_looking = { $items } · Procurando nas pastas…
+
+# draft
+status_more_may_match = outros podem corresponder
+
+# draft
+status_more_may_match_tip = { $count ->
+        [one] Só { $count } arquivo, o mais próximo pelo significado, foi examinado, e arquivos além dele também podem corresponder ao resto da pesquisa: pesquise em uma pasta menor, ou descreva o que procura com outras palavras, para encontrá-los.
+       *[other] Só os { $count } arquivos mais próximos pelo significado foram examinados, e arquivos além deles também podem corresponder ao resto da pesquisa: pesquise em uma pasta menor, ou descreva o que procura com outras palavras, para encontrá-los.
+    }
 
 # draft
 status_no_index = sem índice

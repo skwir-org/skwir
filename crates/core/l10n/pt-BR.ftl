@@ -496,7 +496,7 @@ app_destination_path = o destino deve ser um caminho
 app_entries = Listar itens
 
 # draft
-app_entries_description = O que um painel mostra, em sua ordem (ordenado, filtrado, com as pastas abertas no lugar), ou com `location` o que uma pasta contém, listado sem mostrá-la: o id, o nome, o caminho, o tipo, o tamanho e o horário de modificação de cada item (segundos desde 1970), e se está selecionado; a partir de `offset`, no máximo `limit`. `complete: false`: a listagem ainda estava chegando, pergunte de novo. `index`, quando presente: um índice deu a resposta (`by` diz qual; `proof` até onde está provado: `live`, os arquivos como estão, `checked`, comparado com suas pastas em `at`, ou `as_of`, a partir de `at`, então um arquivo criado, renomeado ou removido desde então não está nele; `at` em segundos desde 1970). `as_of`, quando presente: a resposta é de um índice a partir de sua última atualização (`by` diz qual, `updated` quando, em segundos desde 1970). `excluded`, quando presente: quantos arquivos e pastas abaixo da raiz a pesquisa deixou de fora (as pastas omitidas em Configurações › Exclusões, caches, lixeira, pastas de rede); `excluded:yes` na pesquisa também percorre essas pastas
+app_entries_description = O que um painel mostra, em sua ordem (ordenado, filtrado, com as pastas abertas no lugar), ou com `location` o que uma pasta contém, listado sem mostrá-la: o id, o nome, o caminho, o tipo, o tamanho e o horário de modificação de cada item (segundos desde 1970), e se está selecionado; a partir de `offset`, no máximo `limit`. `complete: false`: a listagem ainda estava chegando, pergunte de novo. `index`, quando presente: um índice deu a resposta (`by` diz qual; `proof` até onde está provado: `live`, os arquivos como estão, `checked`, comparado com suas pastas em `at`, ou `as_of`, a partir de `at`, então um arquivo criado, renomeado ou removido desde então não está nele; `at` em segundos desde 1970; `nearest`, quando presente: uma pesquisa semântica examinou só essa quantidade dos arquivos que seu índice classifica como mais próximos, e outros além deles podem corresponder, que uma pesquisa em uma pasta menor ou com outras palavras encontra). `as_of`, quando presente: a resposta é de um índice a partir de sua última atualização (`by` diz qual, `updated` quando, em segundos desde 1970). `excluded`, quando presente: quantos arquivos e pastas abaixo da raiz a pesquisa deixou de fora (as pastas omitidas em Configurações › Exclusões, caches, lixeira, pastas de rede); `excluded:yes` na pesquisa também percorre essas pastas
 
 # draft
 app_expand = Expandir pasta
@@ -2787,6 +2787,9 @@ settings_section_activity = Atividade
 
 # draft
 settings_section_address = Endereço
+
+# draft
+settings_section_ai_models = Modelos
 
 # draft
 settings_section_audio = Áudio

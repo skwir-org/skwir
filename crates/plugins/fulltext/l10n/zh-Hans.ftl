@@ -7,6 +7,9 @@ fulltext_plugin_description = 在已编入索引的文件夹中，按内容搜�
 fulltext_plugin_title = 内容索引
 
 # draft
+fulltext_room_full = 已满：尚未编入索引的文件会被略过，按内容搜索会遍历其所在的文件夹；请增加可用空间以将它们编入索引。
+
+# draft
 fulltext_room_mb = 内容索引的可用空间
 
 # draft

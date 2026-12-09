@@ -2035,6 +2035,18 @@ commands_model_turn = Modèle 3D : faire pivoter
 commands_model_turn_description = Tourner autour du modèle 3D affiché, par pas vers la droite (dx) et vers le bas (dy)
 
 # draft
+commands_models_list = Modèles inutilisés
+
+# draft
+commands_models_list_description = Les modèles présents sur cet ordinateur qu’aucun module activé n’utilise, tels que les liste Paramètres › IA : l’identifiant de chacun, son nom, ce qu’il fait, sa taille en octets et à qui appartient le dossier où il se trouve (`place` : own, system ou package). Un modèle qu’utilise un module activé y figure sur la ligne propre à ce module
+
+# draft
+commands_models_remove = Supprimer un modèle
+
+# draft
+commands_models_remove_description = Supprimer un modèle du dossier de données de Skwir, par son identifiant tel que le liste `models.list` ou la liste propre à un module dans Paramètres › IA ; le module qui l’utilise le libère d’abord. Jamais un modèle que le système ou un paquet a installé, ni un modèle en cours de téléchargement
+
+# draft
 commands_move_other = Déplacer vers l’autre panneau
 
 # draft
@@ -2383,10 +2395,10 @@ commands_review_toggle = Garder ou laisser de côté l’étape
 commands_review_toggle_description = Dans la revue d’un plan dont les étapes portent des marques : garder ou laisser de côté l’étape qui a le focus clavier ; Appliquer applique les étapes gardées
 
 # draft
-commands_review_unsure = Laisser de côté les étapes incertaines
+commands_review_unsure_toggle = Garder ou laisser de côté les incertaines
 
 # draft
-commands_review_unsure_description = Dans la revue d’un plan dont les étapes portent des marques : laisser de côté chaque étape dont l’auteur est moins sûr que le seuil du plan
+commands_review_unsure_toggle_description = Dans la revue d’un plan dont les étapes portent des marques : laisser de côté chaque étape dont l’auteur est moins sûr que le seuil du plan, ou les garder toutes une fois qu’aucune n’est gardée ; le bouton de la revue dit lequel des deux il fait
 
 # draft
 commands_search = Rechercher…
@@ -7295,6 +7307,9 @@ review_discarded = Proposition écartée : { $title }
 review_has_conflicts = Cette proposition comporte des conflits ; écartez-la ou résolvez-les
 
 # draft
+review_keep_unsure = Garder les incertaines
+
+# draft
 review_kept = { $kept ->
         [one] { $kept } étape gardée
        *[other] { $kept } étapes gardées
@@ -7322,7 +7337,7 @@ review_names_taken = { $count ->
     }
 
 # draft
-review_none_unsure = Aucune étape gardée n’est incertaine
+review_none_unsure = Aucune étape que vous pouvez garder ou laisser de côté n’est incertaine
 
 # draft
 review_note_then_names_taken = { $said } { $asked }
@@ -8058,6 +8073,9 @@ settings_icon_theme_more = les thèmes d’icônes installés
 settings_in_memory = Les paramètres sont gardés en mémoire pour cette session.
 
 # draft
+settings_intro_ai = Les modèles qu’utilisent certains modules : ce que fait chacun, la place qu’il prend et où il se trouve. Un modèle n’est téléchargé que si vous le demandez, et s’exécute sur cet ordinateur : ce qu’il lit reste ici.
+
+# draft
 settings_intro_appearance = L’apparence de Skwir.
 
 # draft
@@ -8173,6 +8191,24 @@ settings_model_smooth_description = Ombrer les modèles 3D en douceur d’une fa
 
 # draft
 settings_model_smooth_description_more = Désactivé, chaque face est ombrée à plat, si bien que les facettes et les arêtes d’une pièce imprimée se voient.
+
+# draft
+settings_models = Modèles inutilisés
+
+# draft
+settings_models_description = Trouvés sur cet ordinateur, et qu’aucun module activé n’utilise.
+
+# draft
+settings_models_detail = Où il se trouve
+
+# draft
+settings_models_kept = Ce modèle est utilisé, et son module ne le supprime pas
+
+# draft
+settings_models_name = Modèle
+
+# draft
+settings_models_unknown = Aucun modèle { $id } sur cet ordinateur
 
 # draft
 settings_more = Plus
@@ -8532,6 +8568,9 @@ settings_theme = Thème
 
 # draft
 settings_theme_description = Suivre la préférence claire ou sombre du bureau, ou toujours utiliser l’une des deux.
+
+# draft
+settings_title_ai = IA
 
 # draft
 settings_title_appearance = Apparence
@@ -8958,6 +8997,15 @@ status_loading_items = Chargement… { $count ->
 
 # draft
 status_looking = { $items } · Recherche dans les dossiers…
+
+# draft
+status_more_may_match = d’autres peuvent correspondre
+
+# draft
+status_more_may_match_tip = { $count ->
+        [one] Seul { $count } fichier, le plus proche par le sens, a été examiné, et des fichiers au-delà peuvent aussi correspondre au reste de la recherche : cherchez dans un dossier plus petit, ou décrivez ce que vous cherchez avec d’autres mots, pour les trouver.
+       *[other] Seuls les { $count } fichiers les plus proches par le sens ont été examinés, et des fichiers au-delà peuvent aussi correspondre au reste de la recherche : cherchez dans un dossier plus petit, ou décrivez ce que vous cherchez avec d’autres mots, pour les trouver.
+    }
 
 # draft
 status_no_index = sans index

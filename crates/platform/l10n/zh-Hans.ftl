@@ -619,6 +619,15 @@ packs_fetch_under_way = 模型已在下载中
 packs_file_altered = { $file } 不是模型所指定的文件
 
 # draft
+packs_line_carried = { $task } · { $size } · 随 Skwir 的软件包提供
+
+# draft
+packs_line_own = { $task } · { $size } · 位于您的数据文件夹
+
+# draft
+packs_line_system = { $task } · { $size } · 已为本机所有用户安装
+
+# draft
 packs_manifest_broken = 模型的描述有误
 
 # draft
@@ -626,6 +635,12 @@ packs_not_own = 此模型是由系统或软件包安装的，不是由您安装�
 
 # draft
 packs_original_not_static = Skwir 无法缩小原始模型的矩阵
+
+# draft
+packs_remove_fetching = 模型正在下载：请在下载结束后再移除
+
+# draft
+packs_task_text_embedding = 理解文本的含义
 
 # draft
 open_terminal_never_ran = 终端未运行该命令

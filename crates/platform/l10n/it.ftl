@@ -625,6 +625,15 @@ packs_fetch_under_way = il download del modello è già in corso
 packs_file_altered = { $file } non è il file indicato dal modello
 
 # draft
+packs_line_carried = { $task } · { $size } · fornito dal pacchetto di Skwir
+
+# draft
+packs_line_own = { $task } · { $size } · nella tua cartella dei dati
+
+# draft
+packs_line_system = { $task } · { $size } · installato per tutti gli utenti di questo computer
+
+# draft
 packs_manifest_broken = la descrizione del modello non è coerente
 
 # draft
@@ -632,6 +641,12 @@ packs_not_own = questo modello è stato installato dal sistema o da un pacchetto
 
 # draft
 packs_original_not_static = Skwir non sa ridurre la matrice del modello originale
+
+# draft
+packs_remove_fetching = il modello è in fase di download: rimuovilo quando il download sarà terminato
+
+# draft
+packs_task_text_embedding = Legge il significato dei testi
 
 # draft
 open_terminal_never_ran = il terminale non ha eseguito il comando

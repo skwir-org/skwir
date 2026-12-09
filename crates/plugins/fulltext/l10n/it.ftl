@@ -7,6 +7,9 @@ fulltext_plugin_description = Le ricerche per contenuto rispondono subito nelle 
 fulltext_plugin_title = Indice dei contenuti
 
 # draft
+fulltext_room_full = Spazio esaurito: i file non ancora indicizzati vengono lasciati fuori, e le ricerche per contenuto ne percorrono le cartelle; aumenta lo spazio per indicizzarli.
+
+# draft
 fulltext_room_mb = Spazio per l’indice dei contenuti
 
 # draft

@@ -7,6 +7,9 @@ fulltext_plugin_description = Pesquisas por conteúdo respondem na hora nas past
 fulltext_plugin_title = Índice de conteúdo
 
 # draft
+fulltext_room_full = Espaço esgotado: os arquivos ainda não indexados ficam de fora, e as pesquisas por conteúdo percorrem as pastas deles; aumente o espaço para indexá-los.
+
+# draft
 fulltext_room_mb = Espaço para o índice de conteúdo
 
 # draft

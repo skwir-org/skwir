@@ -628,6 +628,15 @@ packs_fetch_under_way = o modelo já está sendo baixado
 packs_file_altered = { $file } não é o arquivo que o modelo indica
 
 # draft
+packs_line_carried = { $task } · { $size } · incluído no pacote do Skwir
+
+# draft
+packs_line_own = { $task } · { $size } · na sua pasta de dados
+
+# draft
+packs_line_system = { $task } · { $size } · instalado para todos os usuários deste computador
+
+# draft
 packs_manifest_broken = a descrição do modelo não é coerente
 
 # draft
@@ -635,6 +644,12 @@ packs_not_own = este modelo foi instalado pelo sistema ou por um pacote, não po
 
 # draft
 packs_original_not_static = o Skwir não consegue reduzir a matriz do modelo original
+
+# draft
+packs_remove_fetching = o modelo está sendo baixado: remova-o quando o download terminar
+
+# draft
+packs_task_text_embedding = Lê o significado dos textos
 
 # draft
 places_bitlocker_asks = O Windows pede a senha de uma unidade BitLocker por conta própria: abra a unidade

@@ -109,6 +109,27 @@ semantic_no_data_folder = 没有可存放模型的数据文件夹
 semantic_no_model = 没有用于按含义查找文件的模型：请下载
 
 # draft
+semantic_packs = 语义索引的模型
+
+# draft
+semantic_packs_description_first = 语义搜索需要本机上有此模型，它在本机理解文件名和文本的含义。
+
+# draft
+semantic_packs_description_more = 仅在您要求时下载一次，存入您的数据文件夹：不会发送或下载其他任何内容。
+
+# draft
+semantic_packs_list = 本机上的语义搜索模型
+
+# draft
+semantic_packs_list_description = 语义搜索（about:）所需的模型，与“设置 › AI”所列相同，从内存中回答：其 ID 和名称；若在本机上，则为其用途、以字节计的大小，以及所在文件夹属于谁（`place`：own、system 或 package）；否则为其状态，以及是否提供“下载”
+
+# draft
+semantic_packs_name = 模型
+
+# draft
+semantic_packs_state = 位置
+
+# draft
 semantic_plugin_description = 语义搜索（about:）按文件名的含义查找文件，支持多种语言：文件名含义的索引，由一次性下载的模型生成
 
 # draft
@@ -125,6 +146,21 @@ semantic_question_original = 语义搜索需要一个模型，从 { $server } �
 
 # draft
 semantic_read_now = 立即读取
+
+# draft
+semantic_remove = 移除语义搜索模型
+
+# draft
+semantic_remove_description = 按 `semantic.packs` 所列的 ID，从 Skwir 的数据文件夹中删除语义搜索（about:）所需的模型：先释放它；在重新下载（`semantic.fetch`）之前，语义搜索什么也找不到，重新下载后会再次使用已生成的向量。绝不删除系统或软件包安装的模型，也不删除正在下载的模型
+
+# draft
+semantic_remove_fetching = 语义搜索模型正在下载：请在下载结束后再移除
+
+# draft
+semantic_remove_unknown = { $id } 不是语义搜索找到的模型
+
+# draft
+semantic_room_full = 已满：尚未编入索引的文件会被略过，语义搜索会遍历其所在的文件夹；请增加可用空间以将它们编入索引。
 
 # draft
 semantic_room_mb = 语义索引的可用空间

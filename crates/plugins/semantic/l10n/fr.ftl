@@ -109,6 +109,27 @@ semantic_no_data_folder = Aucun dossier de données où mettre le modèle
 semantic_no_model = Aucun modèle pour trouver des fichiers par leur sens : téléchargez-le
 
 # draft
+semantic_packs = Modèle de l’index sémantique
+
+# draft
+semantic_packs_description_first = Les recherches sémantiques en ont besoin sur cet ordinateur, où il lit le sens des noms et des textes des fichiers.
+
+# draft
+semantic_packs_description_more = Il est téléchargé une seule fois, quand vous le demandez, dans votre dossier de données : rien d’autre n’est envoyé ni téléchargé.
+
+# draft
+semantic_packs_list = Modèle des recherches sémantiques sur cet ordinateur
+
+# draft
+semantic_packs_list_description = Le modèle dont les recherches sémantiques (about:) ont besoin, tel que le liste Paramètres › IA, de mémoire : son identifiant et son nom ; s’il est sur cet ordinateur, ce qu’il fait, sa taille en octets et à qui appartient le dossier où il se trouve (`place` : own, system ou package) ; sinon, son état, et si Télécharger est proposé
+
+# draft
+semantic_packs_name = Modèle
+
+# draft
+semantic_packs_state = Où il se trouve
+
+# draft
 semantic_plugin_description = Les recherches sémantiques (about:) trouvent des fichiers d’après ce que disent leurs noms, dans de nombreuses langues : un index du sens de leurs noms, fait par un modèle téléchargé une fois
 
 # draft
@@ -125,6 +146,21 @@ semantic_question_original = Les recherches sémantiques ont besoin d’un modè
 
 # draft
 semantic_read_now = Les lire maintenant
+
+# draft
+semantic_remove = Supprimer le modèle des recherches sémantiques
+
+# draft
+semantic_remove_description = Supprimer du dossier de données de Skwir le modèle dont les recherches sémantiques (about:) ont besoin, par son identifiant tel que le liste `semantic.packs` : il est d’abord libéré, et les recherches sémantiques ne trouvent rien jusqu’à ce qu’il soit de nouveau téléchargé (`semantic.fetch`), les vecteurs déjà calculés étant alors réutilisés. Jamais un modèle que le système ou un paquet a installé, ni un modèle en cours de téléchargement
+
+# draft
+semantic_remove_fetching = Le modèle des recherches sémantiques est en cours de téléchargement : supprimez-le une fois son téléchargement terminé
+
+# draft
+semantic_remove_unknown = { $id } n’est pas le modèle que les recherches sémantiques ont trouvé
+
+# draft
+semantic_room_full = Plus de place : les fichiers pas encore indexés sont laissés de côté, et les recherches sémantiques parcourent leurs dossiers ; augmentez la place pour les indexer.
 
 # draft
 semantic_room_mb = Place pour l’index sémantique

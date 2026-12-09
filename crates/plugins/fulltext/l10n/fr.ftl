@@ -7,6 +7,9 @@ fulltext_plugin_description = Les recherches par contenu répondent aussitôt da
 fulltext_plugin_title = Index des contenus
 
 # draft
+fulltext_room_full = Plus de place : les fichiers pas encore indexés sont laissés de côté, et les recherches par contenu parcourent leurs dossiers ; augmentez la place pour les indexer.
+
+# draft
 fulltext_room_mb = Place pour l’index des contenus
 
 # draft

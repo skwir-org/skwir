@@ -109,6 +109,27 @@ semantic_no_data_folder = Non c’è una cartella dei dati in cui mettere il mod
 semantic_no_model = Nessun modello per trovare i file in base al significato: scaricalo
 
 # draft
+semantic_packs = Modello dell’indice semantico
+
+# draft
+semantic_packs_description_first = Le ricerche semantiche ne hanno bisogno su questo computer, dove legge il significato dei nomi e dei testi dei file.
+
+# draft
+semantic_packs_description_more = Viene scaricato una sola volta, quando lo chiedi, nella tua cartella dei dati: nient’altro viene inviato o scaricato.
+
+# draft
+semantic_packs_list = Modello delle ricerche semantiche su questo computer
+
+# draft
+semantic_packs_list_description = Il modello di cui le ricerche semantiche (about:) hanno bisogno, come lo elenca Impostazioni › IA, dalla memoria: il suo identificativo e il nome; se è su questo computer, che cosa fa, la sua dimensione in byte e di chi è la cartella in cui si trova (`place`: own, system o package); altrimenti il suo stato, e se Scarica è proposto
+
+# draft
+semantic_packs_name = Modello
+
+# draft
+semantic_packs_state = Dove si trova
+
+# draft
 semantic_plugin_description = Le ricerche semantiche (about:) trovano i file in base a ciò che dicono i loro nomi, in molte lingue: un indice del significato dei loro nomi, creato da un modello scaricato una sola volta
 
 # draft
@@ -125,6 +146,21 @@ semantic_question_original = Le ricerche semantiche hanno bisogno di un modello,
 
 # draft
 semantic_read_now = Leggile ora
+
+# draft
+semantic_remove = Rimuovi il modello delle ricerche semantiche
+
+# draft
+semantic_remove_description = Elimina dalla cartella dei dati di Skwir il modello di cui le ricerche semantiche (about:) hanno bisogno, tramite il suo identificativo come lo elenca `semantic.packs`: prima viene rilasciato, e le ricerche semantiche non trovano nulla finché non viene scaricato di nuovo (`semantic.fetch`), quando i vettori già calcolati vengono riutilizzati. Mai un modello installato dal sistema o da un pacchetto, né uno in fase di download
+
+# draft
+semantic_remove_fetching = Il modello delle ricerche semantiche è in fase di download: rimuovilo quando il download sarà terminato
+
+# draft
+semantic_remove_unknown = { $id } non è il modello trovato dalle ricerche semantiche
+
+# draft
+semantic_room_full = Spazio esaurito: i file non ancora indicizzati vengono lasciati fuori, e le ricerche semantiche ne percorrono le cartelle; aumenta lo spazio per indicizzarli.
 
 # draft
 semantic_room_mb = Spazio per l’indice semantico
