@@ -143,10 +143,22 @@ placed file took goes with it; a note's record cut short left out).
     step is told its copy placed only once it was made whole; a name
     another took is neither laid out over nor merged into, and is left
     to its step, which meets it as already there.
-  - Consequences: a transfer that writes in place and fails in a file it
-    never said it began (`gio`, followed by what it holds open, ADR-135,
-    may not have seen it) leaves that partial file there, as a crash
-    does, and its step then says the name is taken.
+  - `gio` says nothing of a file until its run ends, and what it holds
+    open (ADR-135) names a file it then finds taken as well (it opens
+    the source first) or, through GVfs's daemon, may name none: it is
+    told each name of a run as the run ends (`gio_copy`). A name it
+    asked of (`gio copy -i` asks of each name it finds taken, on its
+    output, and leaves it) is never its own; a run that ended well made
+    the others whole; one that failed began each of the others, whole or
+    in part (a part may look whole on a phone): told begun, taken back
+    if the batch fails, copied again by its retry. A top folder laid out
+    is told made once all is copied, unless `gio` found a name taken in
+    it.
+  - Consequences: a run cut short by a cancel cannot say how far it
+    came: of its names it did not ask of, one another made meanwhile,
+    before `gio` came to it, is taken back with what `gio` made. Skwir
+    itself ending mid-copy still leaves what was being written
+    (consequences above).
 
 - 2026-12-09, after review, **a staging folder's own entry under a name
   a placed file took goes with the folder; a note's record cut short is

@@ -60,18 +60,25 @@
 //!
 //! `gio` maps a path of the bridge to its mount's address itself. With
 //! `-i` and nothing on its input it never replaces a file: without it,
-//! `gio copy` and `gio move` do. Folders, which `gio copy` does not copy,
+//! `gio copy` and `gio move` do. It asks on its output of each name it
+//! finds taken, and goes on (`overwrite “…”?`, read by `asked_of`): such
+//! a name is never told its own. Folders, which `gio copy` does not copy,
 //! are made through the bridge first and given their times last
 //! (`transfer::Layout`). A server that refuses some files at once (an FTP
 //! server's few data ports) has what is missing copied again, by one
-//! `gio`.
+//! `gio`. A run that failed went on past the file it failed in, and may
+//! have left a part of it (`gio` does where a write is refused): each
+//! name of its own (not asked of) is copied again whatever is there, and,
+//! where a batch writes in place (a camera, a phone, ADR-083), told begun
+//! once all ended, for a failure to take it back.
 
-use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use parking_lot::Mutex;
 use skwir_core::op::transfer::{Aside, Control, Layout, NotServed, Told, Transfer};
 
 use crate::gvfs_spec::Spec;
@@ -163,7 +170,16 @@ pub struct GioCopy {
     made: AtomicUsize,
     /// The batches of moved originals it removed.
     removed: AtomicUsize,
+    /// The `gio` a test runs in place of the system's.
+    #[cfg(test)]
+    program: Option<PathBuf>,
 }
+
+/// A run of `gio`: the folder it copies into, and each file with its bytes.
+type GioRun = (PathBuf, Vec<(PathBuf, u64)>);
+
+/// What is told of each run of `gio` that began, as it ends.
+type GioEnds<'a> = &'a (dyn Fn(&GioRun, &crate::runs::Ended<'_>) + Sync);
 
 impl GioCopy {
     pub fn new(env: Vec<(OsString, OsString)>, runtime: Option<PathBuf>) -> Self {
@@ -172,6 +188,8 @@ impl GioCopy {
             runtime,
             made: AtomicUsize::new(0),
             removed: AtomicUsize::new(0),
+            #[cfg(test)]
+            program: None,
         }
     }
 
@@ -250,28 +268,38 @@ impl GioCopy {
     fn each(
         &self,
         words: &[&str],
-        runs: &[(PathBuf, Vec<(PathBuf, u64)>)],
+        runs: &[GioRun],
         ran: crate::runs::Ran<'_>,
         control: &Control,
     ) -> anyhow::Result<()> {
-        self.each_at(words, runs, AT_ONCE, (ran, None), None, control)
+        let ended = |_: &GioRun, ended: &crate::runs::Ended<'_>| {
+            if ended.well {
+                ran(ended.bytes, ended.makes);
+            }
+        };
+        self.each_at(words, runs, AT_ONCE, (&ended, None), None, control)
     }
 
-    /// [`GioCopy::each`], `at_once` at a time.
+    /// [`GioCopy::each`], `at_once` at a time, telling `ended` how each run
+    /// that began ended, with what it said.
     fn each_at(
         &self,
         words: &[&str],
-        runs: &[(PathBuf, Vec<(PathBuf, u64)>)],
+        runs: &[GioRun],
         at_once: usize,
-        (ran, following): (
-            crate::runs::Ran<'_>,
-            Option<&crate::following::Following<'_>>,
-        ),
+        (ended, following): (GioEnds<'_>, Option<&crate::following::Following<'_>>),
         makes_in: Option<&Path>,
         control: &Control,
     ) -> anyhow::Result<()> {
-        let gio = program()
-            .ok_or_else(|| anyhow::anyhow!(crate::connector::not_installed("gio (GLib)")))?;
+        #[cfg(test)]
+        let gio = self
+            .program
+            .as_deref()
+            .or_else(|| program().map(PathBuf::as_path));
+        #[cfg(not(test))]
+        let gio = program().map(PathBuf::as_path);
+        let gio =
+            gio.ok_or_else(|| anyhow::anyhow!(crate::connector::not_installed("gio (GLib)")))?;
         // What a run into `makes_in` makes whole: its files.
         let makes = |into: &Path, names: &[(PathBuf, u64)]| -> Vec<OsString> {
             if makes_in != Some(into) {
@@ -282,6 +310,7 @@ impl GioCopy {
                 .filter_map(|(path, _)| path.file_name().map(std::ffi::OsStr::to_os_string))
                 .collect()
         };
+        let given = runs;
         let runs = runs
             .iter()
             .map(|(into, names)| {
@@ -294,8 +323,51 @@ impl GioCopy {
                 }
             })
             .collect();
-        crate::runs::at_once_following("gio", runs, at_once, ran, following, control)
+        let ended = |end: &crate::runs::Ended<'_>| ended(&given[end.at], end);
+        crate::runs::at_once_ending("gio", runs, at_once, (&ended, true), following, control)
     }
+}
+
+/// The names `gio copy -i` said it found taken, and left: it asks on its
+/// output (`copy: overwrite “file:///…/it%E2%80%99s%20a.jpg”? `) and reads
+/// nothing on its input. Each address's last part, read back from its
+/// escapes. `None` where it said what is not that: none of what it was
+/// given is then known its own.
+fn asked_of(said: &[u8]) -> Option<HashSet<OsString>> {
+    const OPEN: &[u8] = "“".as_bytes();
+    const CLOSE: &[u8] = "”?".as_bytes();
+    let find = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
+    let mut asked = HashSet::new();
+    let mut rest = said;
+    while let Some(at) = find(rest, OPEN) {
+        let address = &rest[at + OPEN.len()..];
+        let end = find(address, CLOSE)?;
+        let last = address[..end].rsplit(|b| *b == b'/').next()?;
+        asked.insert(skwir_core::os_path::from_bytes(unescaped(last)?));
+        rest = &address[end + CLOSE.len()..];
+    }
+    (!asked.is_empty() || said.iter().all(u8::is_ascii_whitespace)).then_some(asked)
+}
+
+/// A part of an address read back from its `%` escapes; `None` where a
+/// `%` is no escape.
+fn unescaped(part: &[u8]) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(part.len());
+    let mut at = 0;
+    while at < part.len() {
+        if part[at] == b'%' {
+            let hex = part.get(at + 1..at + 3)?;
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            bytes.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+            at += 3;
+        } else {
+            bytes.push(part[at]);
+            at += 1;
+        }
+    }
+    Some(bytes)
 }
 
 /// What copies with `gio`: never over anything (`-i`, nothing on its
@@ -429,45 +501,116 @@ impl Transfer for GioCopy {
             })
             .collect();
         let total = AtomicU64::new(0);
-        let ran = |bytes: u64, made: &[OsString]| {
-            copied(total.fetch_add(bytes, Ordering::Relaxed) + bytes);
-            for name in made {
-                (told.made)(name);
+        let in_place = aside.writes_in_place();
+        // What runs that failed made of their own, whole or in part (one
+        // cut short may look whole on a phone): made again. Written in
+        // place, those names are told begun once all ended, for a failure
+        // to take them back, but one a later run found taken (another
+        // made it meanwhile).
+        let again_too: Mutex<Vec<(PathBuf, PathBuf, u64)>> = Mutex::default();
+        let begun: Mutex<HashSet<OsString>> = Mutex::default();
+        // The folders laid out here in which `gio` found a name taken
+        // (another's): never told made.
+        let asked_in: Mutex<HashSet<OsString>> = Mutex::default();
+        let ended = |(folder, given): &GioRun, end: &crate::runs::Ended<'_>| {
+            // What `gio` found taken, and left, is never its own; what it
+            // said, unread, leaves none of the run's known its own.
+            let names: HashSet<&OsStr> = given
+                .iter()
+                .filter_map(|(src, _)| src.file_name())
+                .collect();
+            let asked = asked_of(end.said)
+                .filter(|asked| asked.iter().all(|name| names.contains(name.as_os_str())));
+            let own = |name: &OsStr| asked.as_ref().is_some_and(|asked| !asked.contains(name));
+            if asked.as_ref().is_none_or(|asked| !asked.is_empty())
+                && let Some(top) = folder
+                    .strip_prefix(into)
+                    .ok()
+                    .and_then(|below| below.components().next())
+            {
+                asked_in.lock().insert(top.as_os_str().to_owned());
+            }
+            {
+                let mut begun = begun.lock();
+                for name in end.makes {
+                    if !own(name.as_os_str()) {
+                        begun.remove(name);
+                    } else if !end.well {
+                        begun.insert(name.clone());
+                    }
+                }
+            }
+            if end.well {
+                copied(total.fetch_add(end.bytes, Ordering::Relaxed) + end.bytes);
+                for name in end.makes.iter().filter(|name| own(name.as_os_str())) {
+                    (told.made)(name);
+                }
+            } else {
+                let mut again = again_too.lock();
+                for (src, bytes) in given {
+                    if src.file_name().is_some_and(own) {
+                        again.push((src.clone(), folder.clone(), *bytes));
+                    }
+                }
             }
         };
         // A file it copies into the folder copied into, or beside it into
         // `temp`, is whole as its run ends (its time kept): told made (said
-        // only); a folder is once laid out, last.
+        // only); a folder made in place once all is copied, last.
         let makes_in = Some(temp.unwrap_or(into));
         // `gio` says nothing of each until it ends: how far each name came
-        // is read from what it has open (ADR-135).
+        // is read from what it has open (ADR-135). Written in place, that
+        // tells nothing begun: `gio` opens the source of a name it then
+        // finds taken, and leaves it.
+        let quiet = |_: &OsStr, _: u64| {};
+        let followed = Told {
+            writing: if in_place { &quiet } else { told.writing },
+            ..*told
+        };
         let following = crate::following::Following::new(
             [Some(from), Some(into), temp]
                 .into_iter()
                 .flatten()
                 .map(Path::to_path_buf),
             names,
-            told,
+            &followed,
         );
-        if let Err(error) = self.each_at(
-            COPY,
-            &runs(files.clone()),
-            AT_ONCE,
-            (&ran, Some(&following)),
-            makes_in,
-            control,
-        ) {
+        let ran = || -> anyhow::Result<()> {
+            let Err(error) = self.each_at(
+                COPY,
+                &runs(files.clone()),
+                AT_ONCE,
+                (&ended, Some(&following)),
+                makes_in,
+                control,
+            ) else {
+                return Ok(());
+            };
             if control.is_cancelled() || !error.is::<crate::runs::Failed>() {
                 return Err(error);
+            }
+            // What a run that failed made, whole or in part, is made
+            // again: it is missing too.
+            let made_there = std::mem::take(&mut *again_too.lock());
+            for (src, folder, _) in made_there {
+                if let Some(name) = src.file_name() {
+                    match std::fs::remove_file(folder.join(name)) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                            return Err(e.into());
+                        }
+                        _ => {}
+                    }
+                }
             }
             // A server that refused some at once: what is missing, by one
             // `gio` a folder.
             let missing: Vec<(PathBuf, PathBuf, u64)> = files
-                .into_iter()
+                .iter()
                 .filter(|(src, folder, _)| {
                     src.file_name()
                         .is_none_or(|name| std::fs::symlink_metadata(folder.join(name)).is_err())
                 })
+                .cloned()
                 .collect();
             tracing::debug!(
                 missing = missing.len(),
@@ -477,10 +620,33 @@ impl Transfer for GioCopy {
             for (src, folder, bytes) in missing {
                 by_folder.entry(folder).or_default().push((src, bytes));
             }
-            let again: Vec<(PathBuf, Vec<(PathBuf, u64)>)> = by_folder.into_iter().collect();
-            self.each_at(COPY, &again, 1, (&ran, Some(&following)), makes_in, control)?;
+            let again: Vec<GioRun> = by_folder.into_iter().collect();
+            self.each_at(
+                COPY,
+                &again,
+                1,
+                (&ended, Some(&following)),
+                makes_in,
+                control,
+            )
+        };
+        let ran = ran();
+        if in_place {
+            for name in begun.into_inner() {
+                (told.writing)(&name, 0);
+            }
         }
+        ran?;
         layout.finish()?;
+        if temp.is_none() {
+            let asked_in = asked_in.into_inner();
+            for name in layout
+                .folders_in(into)
+                .filter(|name| !asked_in.contains(*name))
+            {
+                (told.made)(name);
+            }
+        }
         if let Some(temp) = temp {
             let made: Vec<(PathBuf, PathBuf)> = layout
                 .files
@@ -524,8 +690,6 @@ impl Transfer for GioCopy {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-
     use super::*;
 
     #[test]
@@ -577,5 +741,230 @@ mod tests {
             ["copy", "-i", "--", "-a file", "/b/"],
             "a name is never an option"
         );
+    }
+
+    /// What `gio copy -i` says of a name it finds taken, read back: the
+    /// name; nothing said, none; what is not that, unread.
+    #[test]
+    fn the_names_gio_finds_taken_are_read_from_what_it_asks() {
+        let said = "copy: overwrite “file:///tmp/a%20camera/it%E2%80%99s%20a.jpg”? \
+                    copy: overwrite “mtp://phone/Internal%20storage/100%25.jpg”? ";
+        let asked = asked_of(said.as_bytes()).unwrap();
+        let mut asked: Vec<_> = asked
+            .iter()
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        asked.sort();
+        assert_eq!(asked, ["100%.jpg", "it’s a.jpg"]);
+        assert_eq!(asked_of(b""), Some(HashSet::new()));
+        assert_eq!(asked_of(b"\n"), Some(HashSet::new()));
+        assert_eq!(asked_of(b"something else"), None);
+        assert_eq!(asked_of("overwrite “file:///a%2”? ".as_bytes()), None);
+        assert_eq!(asked_of("overwrite “file:///cut".as_bytes()), None);
+    }
+
+    /// A stand-in for `gio copy` (its words, `--`, the sources, the
+    /// folder): each source copied by the system's `gio`
+    /// (`SKWIR_TEST_GIO`), but one whose name says `theirs`, whose name
+    /// another writer takes first (the system's `gio` asks, and leaves
+    /// it), and one whose name says `fails`, of which a part is left and
+    /// it fails, as a phone pulled out leaves it, or a write refused (the
+    /// system's `gio` leaves a part then too, and goes on). Both put there
+    /// by a link (`SKWIR_TEST_THEIRS`, `SKWIR_TEST_PART`), no file held
+    /// open: what it has open says nothing of them. With
+    /// `SKWIR_TEST_ONCE`, the file it names made, it fails only once.
+    #[cfg(target_os = "linux")]
+    fn stand_in(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("gio");
+        std::fs::write(
+            &path,
+            r#"#!/bin/sh
+shift 5
+status=0
+for into; do :; done
+while [ $# -gt 1 ]; do
+  name=$(basename "$1")
+  case $name in *theirs*) ln "$SKWIR_TEST_THEIRS" "$into$name";; esac
+  case $name in
+    *fails*)
+      if [ -z "$SKWIR_TEST_ONCE" ] || [ ! -e "$SKWIR_TEST_ONCE" ]; then
+        if [ -n "$SKWIR_TEST_ONCE" ]; then : > "$SKWIR_TEST_ONCE"; fi
+        ln "$SKWIR_TEST_PART" "$into$name"; status=1
+      else
+        "$SKWIR_TEST_GIO" copy -i --preserve --no-dereference -- "$1" "$into" || status=1
+      fi;;
+    *) "$SKWIR_TEST_GIO" copy -i --preserve --no-dereference -- "$1" "$into" || status=1;;
+  esac
+  shift
+done
+exit $status
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// A batch written in place (a camera, a phone, ADR-083) by `gio`: a
+    /// file it copies whole, and a folder once all of it is, are told
+    /// made; a name another took before `gio` came to it (`gio` asks, and
+    /// leaves it) is told neither made nor begun. A run that fails within
+    /// a file, saying nothing of it, has each name of its own told begun,
+    /// the whole and the part alike, for the batch's failure to take back
+    /// what it wrote (a part may look whole on a phone), and is copied
+    /// again; the other's file is never among them. Seventeen files, three
+    /// to a run: the first run holds the three.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_gio_writes_in_place_is_told_its_own_and_nothing_else() {
+        use skwir_core::op::transfer::{GoesOn, MadeHere};
+        let Some(gio) = program() else {
+            eprintln!("gio is not installed: not tried");
+            return;
+        };
+        for fails in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let from = tmp.path().join("from");
+            std::fs::create_dir_all(from.join("a folder")).unwrap();
+            let third = if fails {
+                "it fails.jpg"
+            } else {
+                "it’s b.jpg"
+            };
+            let more: Vec<String> = (1..=13).map(|n| format!("more {n:02}.jpg")).collect();
+            let names: Vec<OsString> = ["it’s a.jpg", "it’s theirs.jpg", third, "a folder"]
+                .into_iter()
+                .map(OsString::from)
+                .chain(more.iter().map(OsString::from))
+                .collect();
+            for name in names.iter().filter(|name| *name != "a folder") {
+                std::fs::write(from.join(name), "whole").unwrap();
+            }
+            std::fs::write(from.join("a folder/inside.jpg"), "inside").unwrap();
+            let into = tmp.path().join("a camera");
+            std::fs::create_dir(&into).unwrap();
+            let (theirs, part) = (tmp.path().join("theirs"), tmp.path().join("part"));
+            std::fs::write(&theirs, "theirs").unwrap();
+            std::fs::write(&part, "part").unwrap();
+            let gio_copy = GioCopy {
+                program: Some(stand_in(tmp.path())),
+                ..GioCopy::new(
+                    vec![
+                        ("SKWIR_TEST_GIO".into(), gio.into()),
+                        ("SKWIR_TEST_THEIRS".into(), theirs.into()),
+                        ("SKWIR_TEST_PART".into(), part.into()),
+                        ("GIO_USE_VFS".into(), "local".into()),
+                    ],
+                    None,
+                )
+            };
+            let (made, begun) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+            let said = |list: &Mutex<Vec<String>>, name: &OsStr| {
+                list.lock().push(name.to_string_lossy().into_owned());
+            };
+            let told = Told {
+                copied: &|_| {},
+                placed: &|_| {},
+                made: &|name| said(&made, name),
+                writing: &|name, _| said(&begun, name),
+                untold: &|| {},
+            };
+            let (goes_on, made_here) = (GoesOn::default(), MadeHere::default());
+            let partial = tmp.path().join("partial");
+            let aside = Aside::in_place(&partial, &goes_on, &made_here);
+            let control = Control::unpaused(skwir_core::CancelToken::new());
+            let copied = gio_copy.copy(&from, &names, &into, &aside, &told, &control);
+            let (mut made, mut begun) = (made.into_inner(), begun.into_inner());
+            made.sort();
+            begun.sort();
+            begun.dedup();
+            assert_eq!(
+                std::fs::read(into.join("it’s theirs.jpg")).unwrap(),
+                b"theirs",
+                "{fails}"
+            );
+            if fails {
+                copied.unwrap_err();
+                assert_eq!(made, more, "the runs that ended well");
+                assert_eq!(begun, ["it fails.jpg", "it’s a.jpg"]);
+            } else {
+                copied.unwrap();
+                let mut ours: Vec<String> = names
+                    .iter()
+                    .filter(|name| *name != "it’s theirs.jpg")
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .collect();
+                ours.sort();
+                assert_eq!(made, ours, "all but the other's");
+                assert!(begun.is_empty(), "{begun:?}");
+                assert_eq!(
+                    std::fs::read(into.join("a folder/inside.jpg")).unwrap(),
+                    b"inside"
+                );
+            }
+        }
+    }
+
+    /// Into a folder of the batch's own (staged, ADR-078), a run that
+    /// failed within a file is copied again whole: the part `gio` left
+    /// there (it leaves one where a write is refused, and goes on) is
+    /// never taken for the copy, though the name is there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_part_a_failed_gio_left_is_copied_again() {
+        use skwir_core::op::transfer::GoesOn;
+        let Some(gio) = program() else {
+            eprintln!("gio is not installed: not tried");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let from = tmp.path().join("from");
+        std::fs::create_dir(&from).unwrap();
+        let names: Vec<OsString> = vec!["it’s a.jpg".into(), "it fails.jpg".into()];
+        for name in &names {
+            std::fs::write(from.join(name), "whole").unwrap();
+        }
+        let into = tmp.path().join("batch");
+        std::fs::create_dir(&into).unwrap();
+        let part = tmp.path().join("part");
+        std::fs::write(&part, "part").unwrap();
+        let gio_copy = GioCopy {
+            program: Some(stand_in(tmp.path())),
+            ..GioCopy::new(
+                vec![
+                    ("SKWIR_TEST_GIO".into(), gio.into()),
+                    ("SKWIR_TEST_PART".into(), part.into()),
+                    ("SKWIR_TEST_ONCE".into(), tmp.path().join("once").into()),
+                    ("GIO_USE_VFS".into(), "local".into()),
+                ],
+                None,
+            )
+        };
+        let made = Mutex::new(Vec::new());
+        let told = Told {
+            copied: &|_| {},
+            placed: &|_| {},
+            made: &|name| made.lock().push(name.to_owned()),
+            writing: &|_, _| {},
+            untold: &|| {},
+        };
+        let goes_on = GoesOn::default();
+        let partial = tmp.path().join("partial");
+        let aside = Aside::staged(&partial, &goes_on);
+        let control = Control::unpaused(skwir_core::CancelToken::new());
+        gio_copy
+            .copy(&from, &names, &into, &aside, &told, &control)
+            .unwrap();
+        for name in &names {
+            assert_eq!(
+                std::fs::read(into.join(name)).unwrap(),
+                b"whole",
+                "{name:?}"
+            );
+        }
+        let mut made = made.into_inner();
+        made.sort();
+        assert_eq!(made, ["it fails.jpg", "it’s a.jpg"]);
     }
 }

@@ -531,7 +531,8 @@ copies, volumes or the trash's operations. Binding, like `AGENTS.md`.
   there before it stays, and so does what another put at its name
   between its look and its making); a batch there writes in place too,
   by a transfer that does (`Transfer::writes_in_place`, which tells each
-  name it begins and makes whole) or Skwir's own
+  name it began, as its run ends at the latest, and each it made whole,
+  never one it found taken: `gio` asks of those) or Skwir's own
   (`transfer::batch_in_place`), its steps told placed only what it made
   whole and its failure taking back only what it made
   (`transfer::MadeHere`); anything else staged is refused there.

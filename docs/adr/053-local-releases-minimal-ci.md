@@ -105,8 +105,9 @@ The workflow and commands are described in [Releasing](../RELEASING.md).
      rehearse, fix and rehearse again until both are green, then
      `release-build`, which takes the stamp.
   4. **Nightly.** The full workflow also runs at night on main, when no
-     run of it finished on main's commit yet (a rehearsal's included),
-     on GitHub's hosted runners, free for a public repository: what
+     run of it checked main's commit yet (a rehearsal's included; one
+     whose checks ran: a night that found nothing to check, or that
+     GitHub did not answer, is none), on GitHub's hosted runners, free for a public repository: what
      moves outside the code (an advisory, a runner's or a system's
      tools) shows within a day, not on a release night.
   5. **Races lost here.** `frames-check` checks each step twice, the

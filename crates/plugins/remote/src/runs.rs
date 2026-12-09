@@ -25,6 +25,21 @@ pub(crate) struct Run {
 /// made whole ([`Run::makes`]).
 pub(crate) type Ran<'a> = &'a (dyn Fn(u64, &[OsString]) + Sync);
 
+/// How a run that began ended ([`at_once_ending`]): where it is among the
+/// runs given, whether it ended well (else it failed, or was stopped as it
+/// ran), its bytes, the names it was to make whole ([`Run::makes`]), and
+/// what it said on its output, where that was asked.
+pub(crate) struct Ended<'r> {
+    pub(crate) at: usize,
+    pub(crate) well: bool,
+    pub(crate) bytes: u64,
+    pub(crate) makes: &'r [OsString],
+    pub(crate) said: &'r [u8],
+}
+
+/// What is told of each run that began, as it ends ([`Ended`]).
+pub(crate) type Ends<'a> = &'a (dyn Fn(&Ended<'_>) + Sync);
+
 /// A run that ended badly: how, and what it said.
 #[derive(Debug)]
 pub(crate) struct Failed {
@@ -80,8 +95,34 @@ pub(crate) fn at_once_following(
     following: Option<&crate::following::Following<'_>>,
     control: &Control,
 ) -> anyhow::Result<()> {
+    let ended = |ended: &Ended<'_>| {
+        if ended.well {
+            ran(ended.bytes, ended.makes);
+        }
+    };
+    at_once_ending(tool, runs, at_once, (&ended, false), following, control)
+}
+
+/// [`at_once_following`], telling `ended` how each run that began ended,
+/// well or not, with what it said on its output where `said` (`gio copy
+/// -i` asks there of each name it finds taken).
+///
+/// # Errors
+/// As [`at_once`].
+pub(crate) fn at_once_ending(
+    tool: &'static str,
+    runs: Vec<Run>,
+    at_once: usize,
+    (ended, said): (Ends<'_>, bool),
+    following: Option<&crate::following::Following<'_>>,
+    control: &Control,
+) -> anyhow::Result<()> {
     let workers = at_once.min(runs.len());
-    let queue = Mutex::new(runs.into_iter().collect::<std::collections::VecDeque<_>>());
+    let queue = Mutex::new(
+        runs.into_iter()
+            .enumerate()
+            .collect::<std::collections::VecDeque<_>>(),
+    );
     let stop = AtomicBool::new(false);
     let failed: Mutex<Option<anyhow::Error>> = Mutex::new(None);
     std::thread::scope(|s| {
@@ -92,7 +133,7 @@ pub(crate) fn at_once_following(
                     if stop.load(Ordering::Relaxed) || control.is_cancelled() {
                         return;
                     }
-                    let Some(mut run) = queue.lock().pop_front() else {
+                    let Some((at, mut run)) = queue.lock().pop_front() else {
                         return;
                     };
                     let looked = std::sync::atomic::AtomicU32::new(0);
@@ -102,19 +143,26 @@ pub(crate) fn at_once_following(
                             following.look(pid);
                         }
                     };
+                    let mut output = Vec::new();
                     let ran_to_end = skwir_platform::process::run_looking(
                         &mut run.command,
                         run.input.as_deref(),
                         control.cancel(),
                         &|| control.is_paused(),
-                        &mut |_: &[u8]| {},
+                        &mut |bytes: &[u8]| {
+                            if said {
+                                output.extend_from_slice(bytes);
+                            }
+                        },
                         &look,
                     );
                     // What it had open last is done, as it ended.
                     if let Some(following) = following {
                         following.ended(looked.load(Ordering::Relaxed));
                     }
-                    let ended = ran_to_end.and_then(|finished| {
+                    // Begun: it ran to its end, or was looked at running.
+                    let began = ran_to_end.is_ok() || looked.load(Ordering::Relaxed) != 0;
+                    let outcome = ran_to_end.and_then(|finished| {
                         if finished.status.success() {
                             Ok(())
                         } else {
@@ -126,12 +174,18 @@ pub(crate) fn at_once_following(
                             .into())
                         }
                     });
-                    match ended {
-                        Ok(()) => ran(run.bytes, &run.makes),
-                        Err(error) => {
-                            stop.store(true, Ordering::Relaxed);
-                            failed.lock().get_or_insert(error);
-                        }
+                    if began {
+                        ended(&Ended {
+                            at,
+                            well: outcome.is_ok(),
+                            bytes: run.bytes,
+                            makes: &run.makes,
+                            said: &output,
+                        });
+                    }
+                    if let Err(error) = outcome {
+                        stop.store(true, Ordering::Relaxed);
+                        failed.lock().get_or_insert(error);
                     }
                 }
             });

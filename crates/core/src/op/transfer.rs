@@ -138,10 +138,11 @@ pub trait Transfer: Send + Sync {
     /// camera, a phone, ADR-083: `StepContext::writes_in_place`): it makes
     /// there only the trees of the names it is given, under those names,
     /// never over what is there, and tells each it made whole
-    /// ([`Told::made`]) and each it begins ([`Told::writing`]): one it
-    /// never tells is not taken for its copy (another may have taken the
-    /// name since), and its step copies it. Asked as [`Transfer::serves`]
-    /// is.
+    /// ([`Told::made`]) and each it began ([`Told::writing`], before it
+    /// returns at the latest), never one it found taken: one it never
+    /// tells made is not taken for its copy (another may have taken the
+    /// name since), and its step copies it; what it never tells is never
+    /// taken back. Asked as [`Transfer::serves`] is.
     fn writes_in_place(&self, into: &Path) -> bool {
         let _ = into;
         false
@@ -246,11 +247,51 @@ pub struct Aside<'a> {
     pub(crate) made_here: Option<&'a MadeHere>,
 }
 
+impl<'a> Aside<'a> {
+    /// Into the folder copied into itself, written in place (ADR-083), as
+    /// `batch_in_place` gives a transfer: nothing aside, the names its own
+    /// layout makes noted in `made_here`. What a transfer's own test gives
+    /// it.
+    #[must_use]
+    pub fn in_place(partial: &'a Path, goes_on: &'a GoesOn, made_here: &'a MadeHere) -> Self {
+        Aside {
+            temp: None,
+            partial,
+            goes_on,
+            laid_out: None,
+            made_here: Some(made_here),
+        }
+    }
+
+    /// Into a folder of the batch's own (in a staging folder), nothing
+    /// aside, as `batch` gives a transfer: what a transfer's own test gives
+    /// it.
+    #[must_use]
+    pub fn staged(partial: &'a Path, goes_on: &'a GoesOn) -> Self {
+        Aside {
+            temp: None,
+            partial,
+            goes_on,
+            laid_out: None,
+            made_here: None,
+        }
+    }
+
+    /// Whether the batch writes in the folder copied into in place
+    /// (ADR-083): only what the transfer tells it made whole is taken for
+    /// a copy, and only what it tells it began or made is taken back
+    /// ([`Transfer::writes_in_place`]).
+    #[must_use]
+    pub fn writes_in_place(&self) -> bool {
+        self.made_here.is_some()
+    }
+}
+
 /// The names of a batch written in place (ADR-083) whose entries it made,
 /// each noted as it is made ([`Aside::made_here`]): what its failure takes
 /// back, and nothing else.
 #[derive(Debug, Default)]
-pub(crate) struct MadeHere(Mutex<HashSet<OsString>>);
+pub struct MadeHere(Mutex<HashSet<OsString>>);
 
 impl MadeHere {
     fn note(&self, name: &OsStr) {
@@ -314,7 +355,8 @@ pub struct Told<'a> {
     /// folder it goes to shows of it as it comes (ADR-135). Said only; one
     /// it never tells is said copying with the rest of its batch. It moves
     /// no bar and wakes no window: a transfer that tells it tells what all
-    /// came in `copied` too.
+    /// came in `copied` too. Where the batch writes in place (ADR-083), a
+    /// name told so is the transfer's own, taken back if the batch fails.
     pub writing: &'a (dyn Fn(&OsStr, u64) + Sync),
     /// It cannot tell each name after all, though it said it would
     /// (`Transfer::tells_each`): a helper whose open files this system
@@ -333,6 +375,13 @@ pub struct Control {
 impl Control {
     pub(super) fn new(cancel: CancelToken, pause: Arc<Pause>) -> Self {
         Control { cancel, pause }
+    }
+
+    /// What a transfer heeds outside a plan, never paused: what its own
+    /// test gives it.
+    #[must_use]
+    pub fn unpaused(cancel: CancelToken) -> Self {
+        Control::new(cancel, Arc::default())
     }
 
     /// What cancels the plan.
@@ -2124,6 +2173,15 @@ impl Layout {
             self.files.push((src.to_path_buf(), dst.to_path_buf()));
         }
         Ok(())
+    }
+
+    /// The folders laid out right in `into`, by name: where the batch
+    /// writes in place, those it made (one taken is not laid out).
+    pub fn folders_in<'s>(&'s self, into: &'s Path) -> impl Iterator<Item = &'s OsStr> + 's {
+        self.folders
+            .iter()
+            .filter(move |(_, dst)| dst.parent() == Some(into))
+            .filter_map(|(_, dst)| dst.file_name())
     }
 
     /// Give the folders made their sources' modes and times, deepest
