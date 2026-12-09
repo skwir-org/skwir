@@ -124,6 +124,9 @@ semantic_question_original = Searches by meaning need a model, { $size } from { 
 # A button of the notice saying the model of searches by meaning is in place: read the folders indexed now.
 semantic_read_now = Read Them Now
 
+# Under the setting of the room for the index of meaning, on the Index page, while its indexes have taken all of it: the files they have not been handed yet are not added to them.
+semantic_room_full = Full: files not indexed yet are left out, and searches by meaning look through their folders; raise the room to index them.
+
 # A setting's title on the Index page: how many megabytes the index of what files' names mean may take in the cache.
 semantic_room_mb = Room for the index of meaning
 

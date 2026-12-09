@@ -441,6 +441,18 @@ fn whole_description(spec: &SettingSpec) -> String {
     }
 }
 
+/// What a screen reader hears a setting's control described as: its whole
+/// description, then what its owner warns of now, as the row reads under
+/// it (`SettingSpec::warning`).
+fn heard_description(spec: &SettingSpec) -> String {
+    let whole = whole_description(spec);
+    if spec.warning.is_empty() {
+        whole
+    } else {
+        format!("{whole}\n\n{}", spec.warning.say())
+    }
+}
+
 /// What the dialog's search found, kept for what it was found for
 /// (`SearchAsked`): the query, the words said (`words::revision`: a row is
 /// found by its words as the dialog says them, a plugin by its title), and
@@ -859,7 +871,7 @@ impl SettingsView {
         let el = el
             .aria_label(row.label.clone())
             .aria_disabled(!row.available);
-        let description = whole_description(&row.spec);
+        let description = heard_description(&row.spec);
         if description.is_empty() {
             el
         } else {
@@ -919,7 +931,7 @@ impl SettingsView {
                     return div().into_any_element();
                 };
                 let named = self.a11y.then(|| {
-                    let mut description = whole_description(&row.spec);
+                    let mut description = heard_description(&row.spec);
                     if let Some(detail) = kept_detail(&choice) {
                         description = format!("{description}\n\n{detail}");
                     }
@@ -1688,6 +1700,15 @@ impl SettingsView {
         }
         if let Some(error) = error {
             texts = texts.child(Self::error_line(error, theme));
+        }
+        // What its owner warns of now (an index past its room), as it
+        // says it.
+        if !row.spec.warning.is_empty() {
+            texts = texts.child(
+                controls::noted("warning", theme.warning, 13., row.spec.warning.say())
+                    .text_body()
+                    .text_color(theme.text_muted),
+            );
         }
         // A value that does nothing here (set in the file, by an agent, a
         // tool gone since) is kept, and says so.

@@ -103,7 +103,11 @@ what is built.
   from where it left, never past a file it was not handed: what the
   record says read after that is read for it alone. Every index past
   its room: the run ends there, full, as before. The Index page says
-  full only then; one index full among others is not said yet.
+  full only then; one index full, among others or alone, says so beside
+  its room's setting (`SettingSpec::warning`): its plugin knows it as
+  the harvest asks its room, and once the room changed or the plugin was
+  turned on (what its folder takes, read on a worker), and declares the
+  setting again only as that changes.
 - The proof an index's answers rest on is the root's only where that
   index holds every file: `Harvest::covering(id, path)` says nothing
   proved for an index catching up, so a search there walks.

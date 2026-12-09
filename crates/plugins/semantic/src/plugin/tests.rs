@@ -1304,3 +1304,37 @@ fn a_model_that_cannot_be_read_says_why_link_by_link() {
         "the system's error said in English: {pseudo}"
     );
 }
+
+/// The indexes past their room say so beside the room's setting once a
+/// run finds them full, and no longer once room is made (the room set
+/// larger), whatever the Index page says of every index.
+#[test]
+fn a_full_index_says_so_beside_its_room() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    // Two batches' files: the room is asked before each.
+    for i in 0..skwir_core::harvest::BATCH_FILES + 20 {
+        let path = root.join(format!("d{}/facture {i}.txt", i % 5));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"x").unwrap();
+    }
+    let plugin = Arc::new(SemanticPlugin::with_model(|| Some(words("words"))));
+    let app = app_with(tmp.path(), &plugin);
+    let warning = || {
+        app.settings
+            .spec(ROOM_MB)
+            .map(|spec| spec.warning.english())
+            .unwrap_or_default()
+    };
+    assert!(app.scheduler.wait_idle_here(Duration::from_secs(10)));
+    assert_eq!(warning(), "", "full before any run");
+
+    // Less room than one batch takes.
+    plugin.state.set_room(1);
+    run(&app, std::slice::from_ref(&root));
+    assert!(warning().starts_with("Full:"), "{}", warning());
+
+    // Room made: the setting's room, larger than what they hold.
+    plugin.on_settings_changed(&app, &[ROOM_MB.to_owned()]);
+    until("the warning taken back", || warning().is_empty());
+}

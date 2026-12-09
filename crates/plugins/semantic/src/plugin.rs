@@ -190,6 +190,11 @@ struct State {
     contents: Mutex<Option<u32>>,
     /// The fields' readers, which say what has a text (`keys::TEXT`).
     fields: Mutex<Option<Arc<Fields>>>,
+    /// The app, whose settings say whether the indexes are past their room.
+    app: Mutex<Weak<App>>,
+    /// What the room's setting says now (`SettingSpec::warning`): whether
+    /// the indexes are past their room; `None` until said.
+    room_full: Mutex<Option<bool>>,
 }
 
 /// The model in use and the indexes of its vectors.
@@ -264,6 +269,8 @@ impl State {
             asked: AtomicBool::new(false),
             contents: Mutex::default(),
             fields: Mutex::default(),
+            app: Mutex::new(Weak::new()),
+            room_full: Mutex::default(),
         }
     }
 
@@ -438,6 +445,8 @@ impl State {
         if let Some(harvest) = self.harvest.lock().upgrade() {
             harvest.unregister_owner(ID);
         }
+        // Nothing is handed to the indexes now: none is full.
+        self.note_room(false);
     }
 
     /// Off: nothing more looked for nor handed, the indexes let go of.
@@ -475,6 +484,36 @@ impl State {
                 passages.indexes.set_room(bytes);
             }
         }
+    }
+
+    /// Whether the indexes of the model in use are past their room, said
+    /// beside the room's setting: reads what they take on the disk, off
+    /// the window's thread. Not full where no model is in use, as nothing
+    /// is handed to them then.
+    fn say_room(&self) {
+        let room = *self.room.lock();
+        let full = self
+            .in_use()
+            .is_some_and(|in_use| in_use.room_left(room) == 0);
+        self.note_room(full);
+    }
+
+    /// The room's setting declared again where whether the indexes are
+    /// full changed (`SettingSpec::warning`): one index full among others
+    /// is handed nothing more and its searches look through the folders,
+    /// which the Index page says of no index while another has room.
+    /// Nothing once the plugin is off (its settings are not declared then).
+    fn note_room(&self, full: bool) {
+        let mut said = self.room_full.lock();
+        if *said == Some(full) {
+            return;
+        }
+        let Some(app) = self.app.lock().upgrade() else {
+            return;
+        };
+        *said = Some(full);
+        app.settings.declare(room_spec(full));
+        app.wake();
     }
 
     /// Fetch the model, as the user asked: from the window, on a thread
@@ -554,6 +593,7 @@ impl State {
         self.failed.lock().take();
         let lifetime = self.lifetime.lock().clone();
         self.look(&lifetime);
+        self.say_room();
         if self.in_use().is_none() {
             anyhow::bail!(self.why.lock().clone().unwrap_or_else(no_model));
         }
@@ -670,26 +710,9 @@ impl Plugin for SemanticPlugin {
     fn register(&self, app: &App) {
         fetch::declare(app, &self.state.models, (SECTION, section_title()));
         self.register_commands(app);
-        app.settings.declare(
-            SettingSpec::integer(
-                ROOM_MB,
-                words!(
-                    semantic_room_mb = "Room for the index of meaning",
-                    note = "A setting's title on the Index page: how many megabytes the index of what files' names mean may take in the cache."
-                ),
-                (
-                    words!(semantic_room_mb_description_first = "In megabytes, in the cache."),
-                    words!(
-                        semantic_room_mb_description_more = "Past it, nothing more is read for it until room is made.",
-                        note = "What a setting's description says after its first sentence, in its tooltip."
-                    ),
-                ),
-                256,
-                (16, 65_536),
-            )
-            .page(page::INDEX)
-            .section_of(SECTION, section_title()),
-        );
+        *self.state.app.lock() = app.weak();
+        self.state.room_full.lock().take();
+        app.settings.declare(room_spec(false));
         declare_contents(app);
         app.registry.menus.add(
             ID,
@@ -756,6 +779,8 @@ impl Plugin for SemanticPlugin {
         // refused, a merge under way let go of, the indexes let go of
         // unwritten, and the model let go of.
         self.state.stop();
+        // Nothing said beside a setting withdrawn.
+        *self.state.app.lock() = Weak::new();
     }
 }
 
@@ -848,6 +873,36 @@ fn contents_of(app: &App) -> Option<u32> {
     Some(kib)
 }
 
+/// The room the indexes may take, saying whether they are past it.
+fn room_spec(full: bool) -> SettingSpec {
+    let spec = SettingSpec::integer(
+        ROOM_MB,
+        words!(
+            semantic_room_mb = "Room for the index of meaning",
+            note = "A setting's title on the Index page: how many megabytes the index of what files' names mean may take in the cache."
+        ),
+        (
+            words!(semantic_room_mb_description_first = "In megabytes, in the cache."),
+            words!(
+                semantic_room_mb_description_more = "Past it, nothing more is read for it until room is made.",
+                note = "What a setting's description says after its first sentence, in its tooltip."
+            ),
+        ),
+        256,
+        (16, 65_536),
+    )
+    .page(page::INDEX)
+    .section_of(SECTION, section_title());
+    if full {
+        spec.warning(words!(
+            semantic_room_full = "Full: files not indexed yet are left out, and searches by meaning look through their folders; raise the room to index them.",
+            note = "Under the setting of the room for the index of meaning, on the Index page, while its indexes have taken all of it: the files they have not been handed yet are not added to them."
+        ))
+    } else {
+        spec
+    }
+}
+
 /// The heading of the plugin's settings on the Index page.
 fn section_title() -> Words {
     words!(
@@ -857,9 +912,18 @@ fn section_title() -> Words {
 }
 
 impl SemanticPlugin {
+    /// The room as the setting says, and whether the indexes are past it
+    /// said once known, on a worker.
     fn follow_room(&self, app: &App) {
         let mb = app.settings.get::<i64>(ROOM_MB).unwrap_or(256).max(16);
         self.state.set_room(u64::try_from(mb).unwrap_or(256) << 20);
+        let state = Arc::clone(&self.state);
+        app.scheduler.spawn(
+            Priority::Background,
+            "semantic-room",
+            self.state.lifetime.lock().clone(),
+            move || state.say_room(),
+        );
     }
 
     /// Look for the model on a worker (reading the folders of packs may
@@ -875,6 +939,8 @@ impl SemanticPlugin {
             lifetime.clone(),
             move || {
                 state.look(&token);
+                // The model found: what its indexes take, said.
+                state.say_room();
                 let Some(app) = weak.upgrade() else { return };
                 if state.in_use().is_some() {
                     // Found since it was asked (a package put it there).
@@ -1221,13 +1287,15 @@ impl Indexer for Feeder {
     }
 
     /// Every root's index counts, open or not, names and passages
-    /// together.
+    /// together; past it, said beside the room's setting.
     fn room_left(&self) -> u64 {
-        let room = self
-            .state
-            .upgrade()
-            .map_or(u64::MAX, |state| *state.room.lock());
-        self.in_use.room_left(room)
+        let Some(state) = self.state.upgrade() else {
+            return self.in_use.room_left(u64::MAX);
+        };
+        let room = *state.room.lock();
+        let left = self.in_use.room_left(room);
+        state.note_room(left == 0);
+        left
     }
 
     /// The renames told it made, saved, marked as holding what was read,

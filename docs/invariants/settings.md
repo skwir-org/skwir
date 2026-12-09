@@ -101,6 +101,15 @@ the reasoning.
   answer of `settings.apply` stays its save's id. Never probe to say it:
   only the dialog's probe and the owner's knowledge. A long list (fonts,
   icon themes) has none yet.
+- **What a setting's owner warns of now** (an index past its room:
+  `fulltext.mb`, `semantic.mb`) is its spec's warning
+  (`SettingSpec::warning`), one sentence that says what follows and what
+  to do: the dialog draws it under the row's description, marked as a
+  warning, a screen reader hears it after the description, and an agent
+  reads it with the setting. Its owner says it from what it knows (the
+  harvest asking its room before each batch, the room changed, the
+  plugin turned on, read on a worker), declared again only as it changes,
+  never probed for it; it is never saved, and goes with the setting.
 - **A choice of looks** (Colors from's palettes) gives each value a
   swatch (`SettingSpec::swatches`, the colors of a miniature window, as
   data): the dialog draws it in miniature before each value's name, in

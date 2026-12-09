@@ -14,10 +14,10 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use skwir_core::app::App;
 use skwir_core::cancel::CancelToken;
 use skwir_core::coverage::{Coverage, Proof};
@@ -52,6 +52,7 @@ const IDLE: Duration = Duration::from_secs(180);
 /// The plugin: the indexes of the roots, opened as needed.
 pub struct FulltextPlugin {
     indexes: Arc<Indexes>,
+    room: Arc<Room>,
 }
 
 /// The indexes of the roots the harvest reads.
@@ -61,7 +62,70 @@ impl Default for FulltextPlugin {
     fn default() -> Self {
         FulltextPlugin {
             indexes: Arc::new(Rooted::new(ID, IDLE)),
+            room: Arc::default(),
         }
+    }
+}
+
+/// Whether the index is past its room, said beside its setting
+/// (`SettingSpec::warning`) as that changes: one index full among others
+/// is handed nothing more and its searches look through the folders, which
+/// the Index page says of no index while another has room. Known where it
+/// is asked: by the harvest before each batch (`Indexer::room_left`), as
+/// the plugin is turned on and once the room is changed (on a worker: what
+/// the index takes is read from the disk).
+#[derive(Default)]
+struct Room {
+    app: Mutex<Weak<App>>,
+    /// What the setting says now: `None` until it is said.
+    full: Mutex<Option<bool>>,
+}
+
+impl Room {
+    /// The room's setting declared again where whether the index is full
+    /// changed; nothing once the plugin is off (its settings are not
+    /// declared then).
+    fn note(&self, full: bool) {
+        let mut said = self.full.lock();
+        if *said == Some(full) {
+            return;
+        }
+        let Some(app) = self.app.lock().upgrade() else {
+            return;
+        };
+        *said = Some(full);
+        app.settings.declare(room_spec(full));
+        app.wake();
+    }
+}
+
+/// The room's setting, saying whether the index is past it.
+fn room_spec(full: bool) -> SettingSpec {
+    let spec = SettingSpec::integer(
+        ROOM_MB,
+        words!(
+            fulltext_room_mb = "Room for the index of contents",
+            note = "A setting's title on the Index page: how many megabytes the index of the words files hold may take in the cache."
+        ),
+        (
+            words!(fulltext_room_mb_description_first = "In megabytes, in the cache."),
+            words!(
+                fulltext_room_mb_description_more = "Past it, nothing more is read for it until room is made.",
+                note = "What a setting's description says after its first sentence, in its tooltip."
+            ),
+        ),
+        256,
+        (16, 65_536),
+    )
+    .page(page::INDEX)
+    .section(section::CONTENTS_INDEX);
+    if full {
+        spec.warning(words!(
+            fulltext_room_full = "Full: files not indexed yet are left out, and searches by content look through their folders; raise the room to index them.",
+            note = "Under the setting of the room for the index of contents, on the Index page, while the index has taken all of it: the files it has not read yet are not added to it."
+        ))
+    } else {
+        spec
     }
 }
 
@@ -163,32 +227,16 @@ impl Plugin for FulltextPlugin {
             Arc::downgrade(&app.harvest),
             app.lifetime().child(),
         );
-        app.settings.declare(
-            SettingSpec::integer(
-                ROOM_MB,
-                words!(
-                    fulltext_room_mb = "Room for the index of contents",
-                    note = "A setting's title on the Index page: how many megabytes the index of the words files hold may take in the cache."
-                ),
-                (
-                    words!(fulltext_room_mb_description_first = "In megabytes, in the cache."),
-                    words!(
-                        fulltext_room_mb_description_more = "Past it, nothing more is read for it until room is made.",
-                        note = "What a setting's description says after its first sentence, in its tooltip."
-                    ),
-                ),
-                256,
-                (16, 65_536),
-            )
-            .page(page::INDEX)
-            .section(section::CONTENTS_INDEX),
-        );
+        *self.room.app.lock() = app.weak();
+        self.room.full.lock().take();
+        app.settings.declare(room_spec(false));
         self.follow_room(app);
         app.harvest.register(
             ID,
             Arc::new(Contents {
                 indexes: Arc::clone(&self.indexes),
                 fields: Arc::clone(&app.fields),
+                room: Arc::clone(&self.room),
             }),
         );
         app.hints.register(
@@ -210,14 +258,25 @@ impl Plugin for FulltextPlugin {
         // Nothing more opened, what the harvest hands it refused, a merge
         // under way let go of, and the indexes let go of unwritten.
         self.indexes.stop();
+        // Nothing said beside a setting withdrawn.
+        *self.room.app.lock() = Weak::new();
     }
 }
 
 impl FulltextPlugin {
+    /// The room as the setting says, and whether the index is past it said
+    /// once known, on a worker.
     fn follow_room(&self, app: &App) {
         let mb = app.settings.get::<i64>(ROOM_MB).unwrap_or(256).max(16);
         self.indexes
             .set_room(u64::try_from(mb).unwrap_or(256) << 20);
+        let (indexes, room) = (Arc::clone(&self.indexes), Arc::clone(&self.room));
+        app.scheduler.spawn(
+            skwir_core::scheduler::Priority::Background,
+            "fulltext-room",
+            app.lifetime().child(),
+            move || room.note(indexes.room_left() == 0),
+        );
     }
 }
 
@@ -240,6 +299,7 @@ impl skwir_core::harvest::TextSink for Sink {
 struct Contents {
     indexes: Arc<Indexes>,
     fields: Arc<Fields>,
+    room: Arc<Room>,
 }
 
 impl Indexer for Contents {
@@ -378,9 +438,12 @@ impl Indexer for Contents {
         }
     }
 
-    /// Every root's index counts, open or not.
+    /// Every root's index counts, open or not; past it, said beside the
+    /// room's setting.
     fn room_left(&self) -> u64 {
-        self.indexes.room_left()
+        let left = self.indexes.room_left();
+        self.room.note(left == 0);
+        left
     }
 
     /// Saved, marked as holding what was read, and merged where due.
@@ -740,6 +803,7 @@ mod tests {
         let contents = Contents {
             indexes: Arc::clone(&indexes),
             fields: Arc::new(Fields::new(cache.namespace("fields"))),
+            room: Arc::default(),
         };
         assert!(contents.follows_renames());
         fill(&indexes.of(&root).unwrap(), 0, 1);
@@ -786,6 +850,7 @@ mod tests {
             fields: Arc::new(Fields::new(
                 skwir_core::cache::Cache::new(tmp.join("fields")).namespace("fields"),
             )),
+            room: Arc::default(),
         }
     }
 
@@ -797,5 +862,76 @@ mod tests {
             contents(&indexes, tmp.path()).version(),
             crate::segment::LAYOUT
         );
+    }
+
+    /// The index past its room says so beside the room's setting once a
+    /// run finds it full, and no longer once room is made (the room set
+    /// larger), whatever the Index page says of every index.
+    #[test]
+    fn a_full_index_says_so_beside_its_room() {
+        use skwir_core::harvest::{Always, Run, Scope};
+        let base = std::env::home_dir().unwrap().join(".cache/skwir-tests");
+        std::fs::create_dir_all(&base).unwrap();
+        let tmp = tempfile::tempdir_in(base).unwrap();
+        let root = tmp.path().join("Notes");
+        for i in 0..5 {
+            let path = root.join(format!("d{i}/note {i}.txt"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("needle {i} in a synthetic text")).unwrap();
+        }
+        let app = skwir_core::app::App::new(skwir_core::app::AppConfig::ephemeral(
+            tmp.path().join("state"),
+        ))
+        .unwrap();
+        let plugin = Arc::new(FulltextPlugin::default());
+        app.plugins.add(
+            Arc::clone(&plugin) as Arc<dyn skwir_core::plugin::Plugin>,
+            &app,
+        );
+        assert!(app.plugins.is_enabled(ID));
+        let warning = || {
+            app.settings
+                .spec(ROOM_MB)
+                .map(|spec| spec.warning.english())
+                .unwrap_or_default()
+        };
+        let until = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "never: {what}");
+                std::thread::park_timeout(Duration::from_millis(10));
+            }
+        };
+        until("the room said", &|| {
+            app.scheduler.wait_idle_here(Duration::from_secs(1))
+        });
+        assert_eq!(warning(), "", "full before any run");
+
+        // What it holds already takes more than its room.
+        fill(&plugin.indexes.of(&root).unwrap(), 0, 1);
+        plugin.indexes.set_room(1);
+        let scope = Scope {
+            roots: vec![root.clone()],
+            hidden: false,
+            max_bytes: 1 << 20,
+            left_out: Arc::new(skwir_core::walks::LeftOut::none()),
+            privacy: skwir_core::permissions::Privacy::folders([]),
+        };
+        let slot = app.cache.namespace("index");
+        app.harvest.run(&Run {
+            scope: &scope,
+            fields: &app.fields,
+            slot: &slot,
+            pace: &Always,
+            cancel: &CancelToken::new(),
+            names: None,
+            only: None,
+        });
+        assert!(app.harvest.status(&root).full);
+        assert!(warning().starts_with("Full:"), "{}", warning());
+
+        // Room made: the setting's room, larger than what it holds.
+        plugin.on_settings_changed(&app, &[ROOM_MB.to_owned()]);
+        until("the warning taken back", &|| warning().is_empty());
     }
 }

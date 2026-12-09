@@ -969,6 +969,10 @@ pub struct SettingSpec {
     /// The unit a number is written in ("64 MB", "1 line"): its owner's
     /// words placing the number (`SettingSpec::unit`).
     pub unit: Option<Unit>,
+    /// What its owner warns of now (`SettingSpec::warning`): an index past
+    /// its room. Empty for nothing.
+    #[serde(skip_serializing_if = "Words::is_empty")]
+    pub warning: Words,
     pub default: toml::Value,
     pub kind: SettingKind,
     pub constraints: SettingConstraints,
@@ -1206,6 +1210,7 @@ impl SettingSpec {
             under: String::new(),
             under_values: Vec::new(),
             unit: None,
+            warning: Words::default(),
             default,
             kind,
             constraints: SettingConstraints {
@@ -1531,6 +1536,18 @@ impl SettingSpec {
     #[must_use]
     pub fn now(mut self, now: &str) -> Self {
         now.clone_into(&mut self.constraints.now);
+        self
+    }
+
+    /// What its owner warns of now, from what it knows (an index past its
+    /// room, which it is handed nothing more): the dialog says it under the
+    /// row's description, marked as a warning, and a screen reader hears it
+    /// with the description; an agent reads it with the setting. The owner
+    /// declares the setting again as it changes, never probing to say it;
+    /// it is never saved.
+    #[must_use]
+    pub fn warning(mut self, warning: Words) -> Self {
+        self.warning = warning;
         self
     }
 
