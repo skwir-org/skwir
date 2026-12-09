@@ -29530,8 +29530,8 @@ D. Every commit local.
     drawn in the step's first frame and read nowhere again; the build
     before fails three of them.
   - Measured on Xvfb with lavapipe, the builds before and after back to
-    back: idle own PSS 274.7 MiB before, 275.4 after (medians of three,
-    noise); four large
+    back (dev builds without debug info, not `dist`): idle own PSS
+    274.7 MiB before, 275.4 after (medians of three, noise); four large
     previews shown (a picture, a long text, code, a PDF), 1.0 to 2.4 MiB
     more own PSS while kept, the same as before once let go 70 s later.
 - **A hold ended past its time goes on** (b3e086ed, ADR-163, 4
