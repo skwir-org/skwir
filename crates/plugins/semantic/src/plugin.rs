@@ -44,7 +44,7 @@ use skwir_core::words::Words;
 
 use crate::chunk;
 use crate::fetch::{self, Fetcher, Fetching};
-use crate::model::{Embed, IDLE, Model, Unread, vector_of};
+use crate::model::{Embed, IDLE, Model, Shared, Unread, vector_of};
 use crate::vectors::{Tier, Vectors};
 
 /// The plugin's id.
@@ -83,8 +83,7 @@ impl Default for SemanticPlugin {
             state: Arc::new(State::new(
                 Finding::Packs(None),
                 Arc::new(|source, cancel, progress| {
-                    let own = skwir_platform::packs::own_folder()
-                        .ok_or_else(|| anyhow::anyhow!("no data folder to put the model in"))?;
+                    let own = skwir_platform::packs::own_folder().ok_or_else(no_data_folder)?;
                     fetch::from_servers(&own, source, cancel, progress).map(drop)
                 }),
             )),
@@ -101,9 +100,7 @@ impl SemanticPlugin {
             state: Arc::new(State::new(
                 Finding::Packs(Some(folders)),
                 Arc::new(move |source, cancel, progress| {
-                    let own = own
-                        .as_deref()
-                        .ok_or_else(|| anyhow::anyhow!("no folder to put the model in"))?;
+                    let own = own.as_deref().ok_or_else(no_data_folder)?;
                     fetch::from_servers(own, source, cancel, progress).map(drop)
                 }),
             )),
@@ -410,8 +407,9 @@ impl State {
     }
 
     /// The model of `in_use` could not be read: no longer used, its
-    /// indexes let go of and nothing more handed to them, and why said.
-    fn failed(&self, in_use: &Arc<InUse>, error: &anyhow::Error) {
+    /// indexes let go of and nothing more handed to them, and why said,
+    /// `error` link by link in the reader's language.
+    fn failed(&self, in_use: &Arc<InUse>, error: &Arc<anyhow::Error>) {
         let _installing = self.installing.lock();
         {
             let mut now = self.in_use.write();
@@ -421,11 +419,19 @@ impl State {
             now.take();
         }
         tracing::warn!(error = %format!("{error:#}"), model = %in_use.model.id, "the model of the index of meaning could not be read");
+        // What failed, link by link; the model's rows unread said as the
+        // sentence says it, by what failed reading them.
+        let from = usize::from(
+            error
+                .chain()
+                .next()
+                .is_some_and(<dyn std::error::Error>::is::<Unread>),
+        );
         in_use.stop();
         *self.failed.lock() = Some(in_use.model.shape.print.clone());
         *self.why.lock() = Some(words!(
             semantic_model_unread = "The model could not be read: { $error }",
-            error = Words::of_error(anyhow::anyhow!("{error:#}")),
+            error = Words::of_error_from(error, from),
             note = "Why searches by meaning find nothing: the model that makes the index of meaning is there but could not be read (damaged). error: what failed."
         ));
         self.models.changed();
@@ -620,6 +626,14 @@ fn no_model() -> Words {
         semantic_no_model = "No model to find files by meaning: fetch it",
         note = "Why searches by meaning find nothing: the model that makes the index of meaning is not on this computer yet. Fetching it is the plugin's command."
     )
+}
+
+/// Why a fetch of the model did not begin: no folder to put it in.
+fn no_data_folder() -> anyhow::Error {
+    anyhow::anyhow!(words!(
+        semantic_no_data_folder = "There is no data folder to put the model in",
+        note = "Why fetching the model of searches by meaning failed: Skwir found no folder of its own data on this computer (its data home is not set and has no default)."
+    ))
 }
 
 impl Plugin for SemanticPlugin {
@@ -996,7 +1010,7 @@ impl Feeder {
         let model = match self.in_use.model.embedder() {
             Ok(model) => model,
             Err(error) => {
-                self.failed(&error);
+                self.failed(error);
                 return;
             }
         };
@@ -1005,15 +1019,18 @@ impl Feeder {
         let followed = self.follow(root, &mut held, &*model);
         drop(held);
         if let Err(error) = followed {
-            self.failed(&error);
+            self.failed(error);
         }
     }
 
-    /// The model could not be read: said, none in use.
-    fn failed(&self, error: &anyhow::Error) {
+    /// The model could not be read: said, none in use; the same error
+    /// handed on to the harvest, which logs it.
+    fn failed(&self, error: anyhow::Error) -> anyhow::Error {
+        let error = Arc::new(error);
         if let Some(state) = self.state.upgrade() {
-            state.failed(&self.in_use, error);
+            state.failed(&self.in_use, &error);
         }
+        anyhow::Error::new(Shared(error))
     }
 
     /// The vectors of `batch`'s files under `root`, made before the index
@@ -1143,19 +1160,12 @@ impl Indexer for Feeder {
         })?;
         let model = match self.in_use.model.embedder() {
             Ok(model) => model,
-            Err(error) => {
-                self.failed(&error);
-                return Err(error);
-            }
+            Err(error) => return Err(self.failed(error)),
         };
         let made = match self.made(root, batch, &*model, cancel) {
             Ok(made) => made,
-            Err(error) => {
-                if error.is::<Unread>() {
-                    self.failed(&error);
-                }
-                return Err(error);
-            }
+            Err(error) if error.is::<Unread>() => return Err(self.failed(error)),
+            Err(error) => return Err(error),
         };
         let mut index = index.write();
         index.reopen_if_changed();
@@ -1168,7 +1178,7 @@ impl Indexer for Feeder {
             Made::Passages(files) => index.add_files(&files)?,
         }
         drop(index);
-        followed.inspect_err(|error| self.failed(error))
+        followed.map_err(|error| self.failed(error))
     }
 
     /// What it was handed, written, the renames told it made first: the
@@ -1390,7 +1400,7 @@ impl HintProvider for Meaning {
                     match in_use.model.embedder() {
                         Ok(read) => model = Some(read),
                         Err(error) => {
-                            self.state.failed(&in_use, &error);
+                            self.state.failed(&in_use, &Arc::new(error));
                             return self.nothing_ranked(root);
                         }
                     }
@@ -1405,7 +1415,7 @@ impl HintProvider for Meaning {
                         indexes.unmark(index_root);
                         drop(index);
                         if error.is::<Unread>() {
-                            self.state.failed(&in_use, &error);
+                            self.state.failed(&in_use, &Arc::new(error));
                             return self.nothing_ranked(root);
                         }
                         continue;
@@ -1415,7 +1425,7 @@ impl HintProvider for Meaning {
                     match self.query(*tier, like, value, embed, indexes) {
                         Ok(made) => query = Some(made),
                         Err(error) => {
-                            self.state.failed(&in_use, &error);
+                            self.state.failed(&in_use, &Arc::new(error));
                             return self.nothing_ranked(root);
                         }
                     }

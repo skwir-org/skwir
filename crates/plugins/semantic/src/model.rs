@@ -75,17 +75,49 @@ pub fn vector_of(
 
 /// A model's file that could not be read as a text's vector was made (its
 /// rows, read from the file as they are asked): the model failed, not the
-/// text.
+/// text. What failed is its source, said link by link where it is shown.
 #[derive(Debug)]
 pub struct Unread(pub anyhow::Error);
 
 impl std::fmt::Display for Unread {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
+        write!(
+            f,
+            "{}",
+            skwir_core::words!(
+                semantic_model_rows_unread = "its rows could not be read",
+                note = "Why the model that searches by meaning failed, said after what failed before it: the rows of its matrix could not be read from its file."
+            )
+        )
     }
 }
 
-impl std::error::Error for Unread {}
+impl std::error::Error for Unread {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(AsRef::<dyn std::error::Error>::as_ref(&self.0))
+    }
+}
+
+/// An error said in the window and handed on too (to the harvest, which
+/// logs it): the same error, shared, its links as they were, so that where
+/// it is said each says itself in the reader's language
+/// (`Words::of_error_from`).
+#[derive(Debug)]
+pub struct Shared(pub Arc<anyhow::Error>);
+
+impl std::fmt::Display for Shared {
+    /// Its first link, as an error's `Display` is; the others are its
+    /// sources.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl std::error::Error for Shared {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
 
 /// How a model is read: from its pack's files, as a test says.
 type Load = dyn Fn() -> anyhow::Result<Arc<dyn Embed>> + Send + Sync;
@@ -315,5 +347,33 @@ pub(crate) mod tests {
         }
         model.embedder().unwrap();
         assert_eq!(reads.load(Ordering::SeqCst), 2);
+    }
+
+    /// A model's rows unread say what failed link by link, each in the
+    /// reader's language (the pseudo-language here): never its English
+    /// flattened into one text; handed on shared, the same.
+    #[test]
+    fn a_model_unread_says_what_failed_link_by_link() {
+        use skwir_core::words::{PSEUDO, Words};
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let english = denied.to_string();
+        let unread = anyhow::Error::new(Unread(anyhow::Error::new(denied)));
+        assert_eq!(
+            format!("{unread:#}"),
+            format!("its rows could not be read: {english}")
+        );
+        let shared = Arc::new(unread);
+        for said in [
+            Words::of_error_from(&shared, 0),
+            Words::of_error(anyhow::Error::new(Shared(Arc::clone(&shared)))),
+        ] {
+            let pseudo = said.say_in(&[PSEUDO.to_owned()]);
+            assert!(!pseudo.contains(&english), "{pseudo}");
+            assert!(!pseudo.contains("its rows could not be read"), "{pseudo}");
+            assert_eq!(
+                said.english(),
+                format!("its rows could not be read: {english}")
+            );
+        }
     }
 }

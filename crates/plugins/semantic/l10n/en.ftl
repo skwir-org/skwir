@@ -75,6 +75,9 @@ semantic_model_in_place = On this computer
 # Why the model that searches by meaning could not be read, after "The model could not be read:": its folder was changed since Skwir found it (a package put another model there, or it was removed); it is looked for again when a window comes to the front. path: the model's folder.
 semantic_model_replaced = { $path } no longer holds the model Skwir found
 
+# Why the model that searches by meaning failed, said after what failed before it: the rows of its matrix could not be read from its file.
+semantic_model_rows_unread = its rows could not be read
+
 # Why searches by meaning find nothing: the model that makes the index of meaning is there but could not be read (damaged). error: what failed.
 semantic_model_unread = The model could not be read: { $error }
 
@@ -98,6 +101,9 @@ semantic_models_name = Model
 
 # A field of a line in the list of models: whether the model is on this computer, being fetched, or could not be read.
 semantic_models_state = State
+
+# Why fetching the model of searches by meaning failed: Skwir found no folder of its own data on this computer (its data home is not set and has no default).
+semantic_no_data_folder = There is no data folder to put the model in
 
 # Why searches by meaning find nothing: the model that makes the index of meaning is not on this computer yet. Fetching it is the plugin's command.
 semantic_no_model = No model to find files by meaning: fetch it

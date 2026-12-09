@@ -1266,3 +1266,41 @@ fn a_pack_other_than_the_one_found_is_never_read() {
         "{error:#}"
     );
 }
+
+/// A model that cannot be read says why on the Index page link by link,
+/// each in the reader's language (the pseudo-language here), never its
+/// English flattened into one text.
+#[test]
+fn a_model_that_cannot_be_read_says_why_link_by_link() {
+    let tmp = base();
+    let root = tmp.path().join("Documents");
+    tree(&root);
+    let plugin = Arc::new(SemanticPlugin::with_model(|| {
+        Some(Model::with(
+            "unread".to_owned(),
+            Shape::of("unread", 64),
+            None,
+            || {
+                Err(
+                    anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                        .context("opening model.safetensors"),
+                )
+            },
+        ))
+    }));
+    let app = app_with(tmp.path(), &plugin);
+    run(&app, std::slice::from_ref(&root));
+    assert!(plugin.in_use().is_none());
+    let why = plugin.why_none().expect("why the model is not used");
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied).to_string();
+    assert_eq!(
+        why.english(),
+        format!("The model could not be read: opening model.safetensors: {denied}")
+    );
+    let pseudo = why.say_in(&[skwir_core::words::PSEUDO.to_owned()]);
+    assert!(pseudo.contains("opening model.safetensors"), "{pseudo}");
+    assert!(
+        !pseudo.contains(&denied),
+        "the system's error said in English: {pseudo}"
+    );
+}
