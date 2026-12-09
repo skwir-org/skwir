@@ -1534,6 +1534,8 @@ impl Harvest {
                     fields,
                     streamed,
                 };
+                // Whether a reader declined it, its fallback asked.
+                let mut fell_back = false;
                 let state = if file_keys.is_empty() {
                     handing.read(harvested(Vec::new(), Vec::new()), &wanting, only_came);
                     handed.push(rel.clone());
@@ -1554,6 +1556,7 @@ impl Harvest {
                         run.cancel,
                     ) {
                         Ok(Some(read)) => {
+                            fell_back = read.fell_back;
                             handing.read(
                                 harvested(read.fields, read.streamed),
                                 &wanting,
@@ -1597,6 +1600,7 @@ impl Harvest {
                     Kept {
                         version: found.version(),
                         state,
+                        fell_back,
                     },
                 );
             }
@@ -2728,6 +2732,9 @@ struct Read {
     fields: Vec<(&'static str, Option<Value>)>,
     /// What each sink made of its text, where it was read as a stream.
     streamed: Vec<(&'static str, Arc<dyn Any + Send + Sync>)>,
+    /// Whether the reader of a key asked declined it, its fallback asked
+    /// ([`Kept::fell_back`]).
+    fell_back: bool,
 }
 
 /// Read the facts `keys` of one file: once, what was held handed to every
@@ -2753,8 +2760,16 @@ fn read_one(
     };
     let held = Arc::new(held);
     let Takers { mut sinks, whole } = takers;
+    let mut fell_back = Vec::new();
     if sinks.is_empty() || !keys.contains(&TEXT) {
-        let answers = fields.answer_all_held(keys, &held, identity, cancel);
+        let (answers, _) = fields.answer_held_noting_fallbacks(
+            keys,
+            &held,
+            identity,
+            None,
+            &mut fell_back,
+            cancel,
+        );
         let fields = keys
             .iter()
             .zip(answers)
@@ -2763,6 +2778,7 @@ fn read_one(
         return Ok(fields.map(|fields| Read {
             fields,
             streamed: Vec::new(),
+            fell_back: !fell_back.is_empty(),
         }));
     }
     // Why the pace ended the run within the file; the read stopped then.
@@ -2794,7 +2810,14 @@ fn read_one(
                 }
             }
         };
-        fields.answer_all_streamed(keys, &held, identity, TEXT, &mut text, &reading)
+        fields.answer_held_noting_fallbacks(
+            keys,
+            &held,
+            identity,
+            Some((TEXT, &mut text)),
+            &mut fell_back,
+            &reading,
+        )
     };
     if let Some(why) = ended {
         return Err(why);
@@ -2805,6 +2828,7 @@ fn read_one(
     let mut read = Read {
         fields: Vec::with_capacity(keys.len()),
         streamed: Vec::new(),
+        fell_back: !fell_back.is_empty(),
     };
     for (key, answer) in keys.iter().zip(answers) {
         match answer {
@@ -3089,8 +3113,11 @@ fn keys_of(indexers: &[Arc<dyn Indexer>]) -> Vec<&'static str> {
 /// so a provider's new version reads again only what it answers, never
 /// every file. A provider gone since leaves what it answered to the
 /// fallback, or to none: the files the fallback answers now, or none, are
-/// read again too. A record that does not say what its files were read
-/// with marks nothing: the run reads every file anew. How many it marked.
+/// read again too. A file whose reader declined it ([`Kept::fell_back`])
+/// was answered by the fallback: read again where the fallback answers
+/// otherwise, or any provider went. A record that does not say what its
+/// files were read with marks nothing: the run reads every file anew. How
+/// many it marked.
 fn stale_in(
     record: &mut Record,
     fields: &Fields,
@@ -3112,14 +3139,21 @@ fn stale_in(
         return 0;
     }
     let keys = keys_of(indexers);
-    record.files.mark_stale(|rel| {
+    record.files.mark_stale(|rel, kept| {
         let Some(name) = rel.file_name() else {
             return false;
+        };
+        let fell_back = || {
+            gone || keys.iter().any(|key| {
+                fields
+                    .fallback_answerer(key, name)
+                    .is_some_and(|fallback| moved.contains(fallback.id()))
+            })
         };
         keys.iter().any(|key| match fields.answerer(key, name) {
             Some(provider) => moved.contains(provider.id()) || (gone && provider.fallback(key)),
             None => gone,
-        })
+        }) || (kept.fell_back && fell_back())
     })
 }
 
@@ -3526,6 +3560,12 @@ impl State {
 struct Kept {
     version: (u64, u64),
     state: State,
+    /// Whether the reader its name chose declined it ([`NotMine`]) for a
+    /// key asked, and the fallback answered: read again once the fallback
+    /// answers otherwise ([`stale_in`]). Not said before layout 10.
+    ///
+    /// [`NotMine`]: crate::fields::NotMine
+    fell_back: bool,
 }
 
 impl Kept {
@@ -3620,12 +3660,12 @@ impl Files {
         self.changed = None;
     }
 
-    /// Mark [`State::Stale`] each file read that `stale` says of its path:
-    /// how many it marked.
-    fn mark_stale(&mut self, mut stale: impl FnMut(&Path) -> bool) -> usize {
+    /// Mark [`State::Stale`] each file read that `stale` says of its path
+    /// and what was kept of it: how many it marked.
+    fn mark_stale(&mut self, mut stale: impl FnMut(&Path, &Kept) -> bool) -> usize {
         let mut marked = Vec::new();
         for (rel, kept) in &mut self.map {
-            if kept.is_read() && stale(rel) {
+            if kept.is_read() && stale(rel, kept) {
                 kept.state = State::Stale;
                 marked.push(rel.clone());
             }
@@ -3732,7 +3772,9 @@ struct OnDisk {
 }
 
 /// The record's layout: read back only when it is this one, or one before
-/// ([`MAGIC_CATCHING`]: nothing appended; [`MAGIC_ROOTED`]: no `catching`
+/// ([`MAGIC_APPENDED`]: no file says its reader declined it, and it is
+/// written whole at the next save; [`MAGIC_CATCHING`]: nothing appended
+/// either; [`MAGIC_ROOTED`]: no `catching`
 /// either; [`MAGIC_PROVIDED`]: no `root` either; [`MAGIC_WALKED`]: no
 /// `providers` either, so every file is read again; [`MAGIC_FULL`]: no
 /// `walked` either, so the next run walks; [`MAGIC_MARKED`]: no `full`
@@ -3746,7 +3788,8 @@ struct OnDisk {
 /// first 8 bytes of the BLAKE3 hash of what the frame holds after its
 /// length. Read back, a frame that ends short or whose hash differs ends
 /// what is read (a save cut off): what came before stands.
-const MAGIC: &[u8; 8] = b"SKWHRV09";
+const MAGIC: &[u8; 8] = b"SKWHRV10";
+const MAGIC_APPENDED: &[u8; 8] = b"SKWHRV09";
 const MAGIC_CATCHING: &[u8; 8] = b"SKWHRV08";
 const MAGIC_ROOTED: &[u8; 8] = b"SKWHRV07";
 const MAGIC_PROVIDED: &[u8; 8] = b"SKWHRV06";
@@ -4001,7 +4044,7 @@ impl Record {
         let mut files = BTreeMap::new();
         for _ in 0..at.len()? {
             let rel = os_path(at.bytes()?);
-            files.insert(rel, take_kept(&mut at)?);
+            files.insert(rel, take_kept(&mut at, layout)?);
         }
         if layout < 9 {
             // Nothing appended in a layout before: written whole at the
@@ -4013,7 +4056,7 @@ impl Record {
         let root = record.root.clone();
         let mut appended = 0;
         while let Some(payload) = take_frame(&mut at) {
-            let Some((head, changed)) = Self::take_changes(payload) else {
+            let Some((head, changed)) = Self::take_changes(payload, layout) else {
                 break;
             };
             if let Some(head) = head {
@@ -4031,6 +4074,11 @@ impl Record {
             appended += payload.len() as u64 + 16;
         }
         record.files = Files::from(files);
+        // One of the layout before is written whole at the next save, in
+        // this one: nothing is appended to it.
+        if layout < 10 {
+            return Some(record);
+        }
         let mut head = Vec::new();
         record.put_head(&mut head);
         record.disk = Some(OnDisk {
@@ -4045,11 +4093,14 @@ impl Record {
     /// What a frame appended holds ([`MAGIC`]): the head, where it
     /// changed, and the files changed, each with what it is now (`None`:
     /// gone from the record); `None` where it cannot be read whole.
-    fn take_changes(payload: &[u8]) -> Option<(Option<Record>, Vec<(PathBuf, Option<Kept>)>)> {
+    fn take_changes(
+        payload: &[u8],
+        layout: u8,
+    ) -> Option<(Option<Record>, Vec<(PathBuf, Option<Kept>)>)> {
         let mut at = Reader { bytes: payload };
         let head = match at.u8()? {
             0 => None,
-            1 => Some(Self::take_head(&mut at, 9)?),
+            1 => Some(Self::take_head(&mut at, layout)?),
             _ => return None,
         };
         let mut changed = Vec::new();
@@ -4057,7 +4108,7 @@ impl Record {
             let rel = os_path(at.bytes()?);
             let kept = match at.u8()? {
                 0 => None,
-                1 => Some(take_kept(&mut at)?),
+                1 => Some(take_kept(&mut at, layout)?),
                 _ => return None,
             };
             changed.push((rel, kept));
@@ -4146,7 +4197,7 @@ impl Record {
         })
     }
 
-    /// A record's layout's number, 2 to 9 (`MAGIC_BEFORE` to `MAGIC`), and
+    /// A record's layout's number, 2 to 10 (`MAGIC_BEFORE` to `MAGIC`), and
     /// what follows its magic.
     fn layout(bytes: &[u8]) -> Option<(&[u8], u8)> {
         [
@@ -4157,6 +4208,7 @@ impl Record {
             MAGIC_PROVIDED,
             MAGIC_ROOTED,
             MAGIC_CATCHING,
+            MAGIC_APPENDED,
             MAGIC,
         ]
         .into_iter()
@@ -4291,21 +4343,33 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
-/// A file's version and state, as a record keeps them.
+/// Whether a file's reader declined it, beside its state's byte.
+const FELL_BACK: u8 = 0x80;
+
+/// A file's version and state, as a record keeps them: its state's byte
+/// says too whether its reader declined it ([`FELL_BACK`]).
 fn put_kept(out: &mut Vec<u8>, kept: &Kept) {
     out.extend_from_slice(&kept.version.0.to_le_bytes());
     out.extend_from_slice(&kept.version.1.to_le_bytes());
-    out.push(kept.state.byte());
+    let fell_back = if kept.fell_back { FELL_BACK } else { 0 };
+    out.push(kept.state.byte() | fell_back);
 }
 
-/// A file's version and state, as [`put_kept`] keeps them.
-fn take_kept(at: &mut Reader<'_>) -> Option<Kept> {
+/// A file's version and state, as [`put_kept`] keeps them in a record of
+/// `layout`.
+fn take_kept(at: &mut Reader<'_>, layout: u8) -> Option<Kept> {
     let size = at.u64()?;
     let modified = at.u64()?;
-    let state = State::of(at.u8()?)?;
+    let byte = at.u8()?;
+    let (byte, fell_back) = if layout >= 10 {
+        (byte & !FELL_BACK, byte & FELL_BACK != 0)
+    } else {
+        (byte, false)
+    };
     Some(Kept {
         version: (size, modified),
-        state,
+        state: State::of(byte)?,
+        fell_back,
     })
 }
 
@@ -6338,6 +6402,7 @@ mod tests {
             Kept {
                 version: (12, 34),
                 state: State::Read,
+                fell_back: true,
             },
         );
         record.files.insert(
@@ -6345,6 +6410,7 @@ mod tests {
             Kept {
                 version: (1 << 40, 5),
                 state: State::TooLarge,
+                fell_back: false,
             },
         );
         record.checked = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
@@ -6363,6 +6429,8 @@ mod tests {
         assert_eq!(back.holes, record.holes);
         assert_eq!(back.files.len(), 2);
         assert_eq!(back.files[Path::new("big.bin")].state, State::TooLarge);
+        assert!(back.files[Path::new("a/l'été.txt")].fell_back);
+        assert!(!back.files[Path::new("big.bin")].fell_back);
         assert!(back.full);
         assert_eq!(back.mark, record.mark);
         // Read back: full, and what was not read counted where it is.
@@ -6376,6 +6444,25 @@ mod tests {
         let mut other = bytes.clone();
         other[7] = b'Z';
         assert!(Record::decode(&other).is_none());
+        // The layout before says no file declined: read back so, written
+        // whole at the next save; a byte saying one is damage there.
+        let mut before = bytes.clone();
+        before[..8].copy_from_slice(MAGIC_APPENDED);
+        assert!(Record::decode(&before).is_none());
+        record.files.insert(
+            PathBuf::from("a/l'été.txt"),
+            Kept {
+                version: (12, 34),
+                state: State::Read,
+                fell_back: false,
+            },
+        );
+        let mut before = record.encode();
+        before[..8].copy_from_slice(MAGIC_APPENDED);
+        let back = Record::decode(&before).unwrap();
+        assert_eq!(back.files.len(), 2);
+        assert!(back.files.values().all(|kept| !kept.fell_back));
+        assert!(back.disk.is_none());
     }
 
     /// A cache slot of the test's own, and a record of `n` files read
@@ -6397,6 +6484,7 @@ mod tests {
                 Kept {
                     version: (i as u64, 7),
                     state: State::Read,
+                    fell_back: false,
                 },
             );
         }
@@ -6417,10 +6505,9 @@ mod tests {
         b.put_head(&mut y);
         x == y
             && a.files.len() == b.files.len()
-            && a.files
-                .iter()
-                .zip(b.files.iter())
-                .all(|((p, k), (q, l))| p == q && k.version == l.version && k.state == l.state)
+            && a.files.iter().zip(b.files.iter()).all(|((p, k), (q, l))| {
+                p == q && k.version == l.version && k.state == l.state && k.fell_back == l.fell_back
+            })
             && a.counts() == b.counts()
     }
 
@@ -6435,6 +6522,7 @@ mod tests {
             Kept {
                 version: (3, 4),
                 state: State::Read,
+                fell_back: true,
             },
         );
         record.files.remove(Path::new("d1/f000001.txt"));
@@ -6443,6 +6531,7 @@ mod tests {
             Kept {
                 version: (2, 9),
                 state: State::Failed,
+                fell_back: false,
             },
         );
         let wrote = record.save(&slot, KEY);
@@ -6484,6 +6573,7 @@ mod tests {
                     Kept {
                         version: (i as u64, 7),
                         state: State::Read,
+                        fell_back: false,
                     },
                 );
             }
@@ -6557,7 +6647,7 @@ mod tests {
     fn a_record_changed_whole_or_of_another_root_is_written_whole() {
         let (_tmp, slot, mut record) = kept_record(400);
         let whole = std::fs::metadata(Record::file(&slot, KEY)).unwrap().len();
-        assert_eq!(record.files.mark_stale(|_| true), 400);
+        assert_eq!(record.files.mark_stale(|_, _| true), 400);
         assert!(record.files.changed.is_none());
         assert_eq!(record.save(&slot, KEY), whole);
         assert!(same(&Record::load(&slot, KEY).unwrap(), &record));
@@ -6716,6 +6806,55 @@ mod tests {
             );
             Ok(crate::fields::text_of([std::fs::read_to_string(path)?]))
         }
+    }
+
+    /// A reader of `.pdb` names that declines what is no Palm book.
+    struct Palm;
+    impl FieldProvider for Palm {
+        fn id(&self) -> &'static str {
+            "palm"
+        }
+        fn keys(&self) -> &'static [&'static str] {
+            &[keys::TEXT]
+        }
+        fn accepts(&self, _: &str, name: &OsStr) -> bool {
+            name.to_string_lossy().ends_with(".pdb")
+        }
+        fn read(&self, _: &str, path: &Path, _: &CancelToken) -> anyhow::Result<Option<Value>> {
+            let bytes = std::fs::read(path)?;
+            anyhow::ensure!(bytes.starts_with(b"PALM"), crate::fields::NotMine);
+            Ok(crate::fields::text_of([String::from_utf8_lossy(
+                &bytes[4..],
+            )
+            .into_owned()]))
+        }
+    }
+
+    /// A file its reader declined, which the fallback answered, is read
+    /// again once the fallback answers in another version; one its reader
+    /// read is not.
+    #[test]
+    fn a_file_its_reader_declined_is_read_again_when_its_fallback_moves() {
+        let f = fixture();
+        f.fields.unregister_owner("test");
+        f.fields.register("palm", Arc::new(Palm));
+        let (all, all_version) = Reader::of("all", None);
+        f.fields.register("all", all);
+        let protein = f.root.join("protéine «1».pdb");
+        std::fs::write(&protein, "ATOM 1 N").unwrap();
+        let book = f.root.join("livre d'été.pdb");
+        std::fs::write(&book, "PALMa summer book").unwrap();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        assert!(run(&f, &h, &Always).whole);
+        assert_eq!(kept.texts.lock()[&protein], "ATOM 1 N");
+        assert_eq!(kept.texts.lock()[&book], "a summer book");
+        kept.texts.lock().clear();
+        all_version.store(2, Ordering::SeqCst);
+        assert!(run(&f, &h, &Always).whole);
+        let texts = kept.texts.lock();
+        assert_eq!(texts.get(&protein).map(String::as_str), Some("ATOM 1 N"));
+        assert!(!texts.contains_key(&book));
     }
 
     /// A provider of what the indexes ask answering in another version,

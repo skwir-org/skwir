@@ -221,6 +221,18 @@ struct Stream<'a> {
     streamed: bool,
 }
 
+/// What [`Fields::answer`] does with the keys whose reader declined the
+/// file ([`NotMine`]), each said by its place in the keys asked.
+enum Declined<'a> {
+    /// Asked of their fallback, as where no reader takes the file.
+    Fallback,
+    /// Asked of their fallback, and said in it: what the harvest reads
+    /// again once that fallback answers otherwise.
+    FallbackSaid(&'a mut Vec<usize>),
+    /// Said in it, no fallback asked: the caller reads the file itself.
+    Caller(&'a mut Vec<usize>),
+}
+
 /// How [`Fields::answer`] reads a file, and whether its answers are
 /// remembered in memory beside the disk.
 enum Reading<'a, 's> {
@@ -525,6 +537,27 @@ impl Fields {
         self.provider(key, name).map(|(_, provider)| provider)
     }
 
+    /// The fallback that answers `key` for a file named `name` whose reader
+    /// declined it ([`NotMine`]), as a read would choose it: what the
+    /// harvest asks of a file a fallback answered so.
+    pub(crate) fn fallback_answerer(
+        &self,
+        key: &str,
+        name: &OsStr,
+    ) -> Option<Arc<dyn FieldProvider>> {
+        self.fallback_for(key, name).map(|(_, provider)| provider)
+    }
+
+    /// [`Fields::fallback_answerer`], with the registry's generation
+    /// snapshot under the same lock.
+    fn fallback_for(&self, key: &str, name: &OsStr) -> Option<(u64, Arc<dyn FieldProvider>)> {
+        let providers = self.providers.read();
+        providers
+            .iter()
+            .find(|(_, p)| p.keys().contains(&key) && p.fallback(key) && p.accepts(key, name))
+            .map(|(_, p)| (self.revision(), Arc::clone(p)))
+    }
+
     /// The value of `key` for the file at `path`: remembered, kept in the
     /// cache, or read now. On a worker, in `path`'s lane
     /// (`fs::reach::lane`, ADR-077): it may stat and read the file, which
@@ -547,7 +580,7 @@ impl Fields {
                 path,
                 None,
                 Reading::Asked,
-                Some(&mut declined),
+                Declined::Caller(&mut declined),
                 cancel,
             )
             .pop()
@@ -595,7 +628,14 @@ impl Fields {
         known: Option<Identity>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
-        self.answer(keys, path, known, Reading::Asked, None, cancel)
+        self.answer(
+            keys,
+            path,
+            known,
+            Reading::Asked,
+            Declined::Fallback,
+            cancel,
+        )
     }
 
     /// [`Fields::answer_all`] for a read in bulk, of every file below a
@@ -614,7 +654,14 @@ impl Fields {
         known: Option<Identity>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
-        self.answer(keys, path, known, Reading::InBulk, None, cancel)
+        self.answer(
+            keys,
+            path,
+            known,
+            Reading::InBulk,
+            Declined::Fallback,
+            cancel,
+        )
     }
 
     /// [`Fields::get_all`] for a file read once into `held`, whose
@@ -650,7 +697,7 @@ impl Fields {
             &held.whereabouts().now(),
             Some(identity),
             Reading::Held(held, None),
-            None,
+            Declined::Fallback,
             cancel,
         )
     }
@@ -684,10 +731,42 @@ impl Fields {
             &held.whereabouts().now(),
             Some(identity),
             Reading::Held(held, Some(&mut stream)),
-            None,
+            Declined::Fallback,
             cancel,
         );
         (answers, stream.streamed)
+    }
+
+    /// The harvest's read of a file held: [`Fields::answer_all_held`], or
+    /// [`Fields::answer_all_streamed`] where `stream` names the key whose
+    /// text is handed piece by piece, saying in `fell_back` the keys (their
+    /// places in `keys`) whose reader declined the file, answered by their
+    /// fallback (or by none): what its record reads again once that
+    /// fallback answers otherwise ([`Fields::fallback_answerer`]).
+    #[allow(clippy::option_option)]
+    pub(crate) fn answer_held_noting_fallbacks(
+        &self,
+        keys: &[&str],
+        held: &Arc<Held>,
+        identity: Identity,
+        stream: Option<(&str, &mut dyn FnMut(&str))>,
+        fell_back: &mut Vec<usize>,
+        cancel: &CancelToken,
+    ) -> (Vec<Option<Option<Value>>>, bool) {
+        let mut stream = stream.map(|(key, text)| Stream {
+            key,
+            text,
+            streamed: false,
+        });
+        let answers = self.answer(
+            keys,
+            &held.whereabouts().now(),
+            Some(identity),
+            Reading::Held(held, stream.as_mut()),
+            Declined::FallbackSaid(fell_back),
+            cancel,
+        );
+        (answers, stream.is_some_and(|s| s.streamed))
     }
 
     /// Keep `value` as the answer for `key` of the file at `path` (what is
@@ -745,8 +824,8 @@ impl Fields {
     // An answer told from none, as `answer_all` says them (public, where
     // the lint keeps to what would break callers).
     #[allow(clippy::option_option)]
-    // `declining`: where a caller takes a declined file back itself
-    // (`get_read`), the keys whose reader declined it, no fallback asked.
+    // `declining`: what is done with the keys whose reader declined the
+    // file ([`Declined`]).
     // `reading`: by its path, as asked or in bulk, or what was read of the
     // file, with the key whose text the caller takes piece by piece
     // (`answer_all_streamed`).
@@ -756,7 +835,7 @@ impl Fields {
         path: &Path,
         known: Option<Identity>,
         reading: Reading<'_, '_>,
-        declining: Option<&mut Vec<usize>>,
+        declining: Declined<'_>,
         cancel: &CancelToken,
     ) -> Vec<Option<Option<Value>>> {
         let (held, mut stream, bulk) = match reading {
@@ -856,20 +935,19 @@ impl Fields {
                 answers[i] = Some(value);
             }
         }
-        if let Some(declining) = declining {
-            declining.extend(declined);
-            return answers;
+        match declining {
+            Declined::Caller(said) => {
+                said.extend(declined);
+                return answers;
+            }
+            Declined::FallbackSaid(said) => said.extend(declined.iter().copied()),
+            Declined::Fallback => {}
         }
         // Each answered by its fallback, as where no reader takes the file;
         // where there is none, the file says nothing of it.
         for i in declined {
             let key = keys[i];
-            let fallback = self
-                .providers
-                .read()
-                .iter()
-                .find(|(_, p)| p.keys().contains(&key) && p.fallback(key) && p.accepts(key, name))
-                .map(|(_, p)| (self.revision(), Arc::clone(p)));
+            let fallback = self.fallback_for(key, name);
             let Some((generation, provider)) = fallback else {
                 answers[i] = Some(None);
                 continue;
