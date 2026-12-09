@@ -142,11 +142,14 @@ impl Header {
             end >= begin && values.and_then(|n| u64::try_from(n).ok()) == Some(end - begin),
             "tensor {name}'s bytes are not its shape's"
         );
-        let at = self.data + begin;
-        ensure!(
-            self.file_len >= at + (end - begin),
-            "tensor {name} runs past the file"
-        );
+        // Offsets the file says, as large as it likes: checked, never
+        // wrapped round to bytes elsewhere in it.
+        let Some(at) = self.data.checked_add(begin).filter(|at| {
+            at.checked_add(end - begin)
+                .is_some_and(|past| past <= self.file_len)
+        }) else {
+            bail!("tensor {name} runs past the file");
+        };
         Ok(Tensor {
             dtype: dtype.to_owned(),
             shape,
@@ -253,5 +256,33 @@ mod tests {
         assert!(header_of(&[("embeddings", "I8", &[3, 4]), ("scales", "F32", &[3])]).is_err());
         assert!(header_of(&[("a\"b", "F32", &[3])]).is_err());
         assert!(header_of(&[("a", "F16", &[3])]).is_err());
+    }
+
+    /// Offsets past what a file can hold (a damaged file's, or a made one's)
+    /// are refused, never wrapped round to bytes elsewhere in the file.
+    #[test]
+    fn offsets_past_any_file_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.safetensors");
+        let json = |begin: u64| {
+            format!(
+                r#"{{"scales":{{"dtype":"F32","shape":[2],"data_offsets":[{begin},{}]}}}}"#,
+                begin + 8
+            )
+        };
+        // Where the tensors' bytes start, for offsets of twenty digits.
+        let data = 8 + json(u64::MAX - 8).len() as u64;
+        // The start past the largest offset; the start within it, the end
+        // past it; both within it, past the file.
+        for begin in [u64::MAX - 8, u64::MAX - data - 4, u64::MAX / 2] {
+            let json = json(begin);
+            let mut bytes = (json.len() as u64).to_le_bytes().to_vec();
+            bytes.extend_from_slice(json.as_bytes());
+            bytes.extend_from_slice(&[0; 64]);
+            std::fs::write(&path, &bytes).unwrap();
+            let read = Header::read(&mut File::open(&path).unwrap()).unwrap();
+            let said = read.tensor("scales").unwrap_err().to_string();
+            assert_eq!(said, "tensor scales runs past the file", "{begin}");
+        }
     }
 }
