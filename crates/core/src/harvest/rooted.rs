@@ -198,17 +198,33 @@ impl<I: RootIndex> Rooted<I> {
 
     /// Off: nothing more opened, what the harvest hands refused, what an
     /// index does after a run stopped, and every index let go of
-    /// unwritten. What a run buffered is not yet in its record (its
-    /// checkpoints write first), and what plans changed outside a run the
-    /// next run finds again: written here, outside the user's lock, it
-    /// could write over what another Skwir's run wrote. The scope is told
-    /// again by the next run once it is back on.
+    /// unwritten: written here, outside the user's lock, it could write
+    /// over what another Skwir's run wrote. What a run buffered is not yet
+    /// in its record (its checkpoints write first); what plans told an
+    /// index outside a run is kept, given back as it opens once on again,
+    /// as when it is let go of unused (the harvest's record may follow a
+    /// rename it was told). The scope is told again by the next run once
+    /// it is back on.
     pub fn stop(&self) {
         self.on.store(false, Ordering::Release);
         // Before the indexes are let go of: what is handed back after
         // would be the old index's.
         self.lifetime.lock().cancel();
-        self.drop_open();
+        let open = std::mem::take(&mut *self.open.lock());
+        for (_, open) in open {
+            // One a run still holds keeps nothing: the harvest reads again
+            // what it was told for an index registered anew.
+            if let Some(mut index) = open.index.try_write() {
+                let unwritten = index.take_unwritten();
+                if !unwritten.is_empty() {
+                    self.kept
+                        .lock()
+                        .entry(open.folder.clone())
+                        .or_default()
+                        .extend(unwritten);
+                }
+            }
+        }
         self.scope.lock().take();
     }
 

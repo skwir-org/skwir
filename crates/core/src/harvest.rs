@@ -962,6 +962,7 @@ impl Harvest {
         let roots: Vec<PathBuf> = self.status.read().keys().cloned().collect();
         let under = |path: &Path| roots.iter().find(|root| path.starts_with(root)).cloned();
         let indexers = self.indexers.all();
+        let told: ToldTo = indexers.iter().map(Arc::downgrade).collect();
         for change in changes {
             match change {
                 Change::Rename { from, to } | Change::Move { from, to } => {
@@ -982,18 +983,18 @@ impl Harvest {
                             if let (Ok(from), Ok(to)) = (from.strip_prefix(&a), to.strip_prefix(&a))
                                 && !from.as_os_str().is_empty()
                             {
-                                self.plans
-                                    .lock()
-                                    .entry(a)
-                                    .or_default()
-                                    .moved(from.to_owned(), to.to_owned());
+                                self.plans.lock().entry(a).or_default().moved(
+                                    from.to_owned(),
+                                    to.to_owned(),
+                                    Arc::clone(&told),
+                                );
                             }
                         }
                         (Some(a), _) => {
                             for indexer in &indexers {
                                 indexer.forget(&a, std::slice::from_ref(from));
                             }
-                            self.forgotten_by_plan(&a, from);
+                            self.forgotten_by_plan(&a, from, &told);
                         }
                         _ => {}
                     }
@@ -1003,7 +1004,7 @@ impl Harvest {
                         for indexer in &indexers {
                             indexer.forget(&root, std::slice::from_ref(path));
                         }
-                        self.forgotten_by_plan(&root, path);
+                        self.forgotten_by_plan(&root, path, &told);
                     }
                 }
                 // Two files that took each other's names: what was read of
@@ -1016,7 +1017,7 @@ impl Harvest {
                             for indexer in &indexers {
                                 indexer.forget(&root, std::slice::from_ref(path));
                             }
-                            self.forgotten_by_plan(&root, path);
+                            self.forgotten_by_plan(&root, path, &told);
                         }
                     }
                 }
@@ -1157,9 +1158,9 @@ impl Harvest {
         all.insert(root.to_owned(), plans);
     }
 
-    /// Note that the indexes forgot `path` under `root` for one of Skwir's
-    /// plans ([`Harvest::plans`]).
-    fn forgotten_by_plan(&self, root: &Path, path: &Path) {
+    /// Note that the indexes `told` forgot `path` under `root` for one of
+    /// Skwir's plans ([`Harvest::plans`]).
+    fn forgotten_by_plan(&self, root: &Path, path: &Path, told: &ToldTo) {
         let Ok(rel) = path.strip_prefix(root) else {
             return;
         };
@@ -1167,7 +1168,7 @@ impl Harvest {
             .lock()
             .entry(root.to_owned())
             .or_default()
-            .forgot(rel.to_owned());
+            .forgot(rel.to_owned(), Arc::clone(told));
     }
 
     /// Whether `root` is read no more in this run: a drive withdrawn
@@ -1228,7 +1229,7 @@ impl Harvest {
         // is read again); one let go of is not said read, so what is there
         // again (an Undo, the same file) is read again. Kept again where
         // this run writes no record.
-        let planned = plans.apply(&mut record, indexers.iter().all(|i| i.follows_renames()));
+        let planned = plans.apply(&mut record, indexers);
         // Every file read again for every index where the record does not
         // say what its files were read with (a layout before).
         let mut ids: Vec<String> = indexers.iter().map(|i| i.id().to_owned()).collect();
@@ -1393,6 +1394,18 @@ impl Harvest {
         // Forgets handed to the indexes: made durable before a record that
         // no longer names those files is saved.
         let mut forgot = !gone.is_empty();
+        // An index that came with nothing to go on from, though it holds
+        // what runs handed it before (its plugin turned on again, or absent
+        // from a run since: what went meanwhile was never told it), is
+        // handed every file: what it holds of the root goes first, so that
+        // nothing gone stays in it.
+        for indexer in indexers {
+            let id = indexer.id();
+            if held.contains(&id) && came.iter().any(|(by, from)| *by == id && from.is_none()) {
+                indexer.forget(root, std::slice::from_ref(&root.to_path_buf()));
+                forgot = true;
+            }
+        }
         // What is to read: new, changed, or not read before, for every
         // index; and what the others hold, for the indexes that came alone.
         let mut to_read: Vec<(&PathBuf, &Found, bool)> = walked
@@ -2058,14 +2071,24 @@ struct Plans {
     beyond: BTreeSet<PathBuf>,
 }
 
-/// A change of one of Skwir's plans under a root, its paths under it.
+/// The indexes a change was told to ([`Harvest::observe`]): those
+/// registered then. One registered anew since (its plugin turned off and
+/// on, what it held open unwritten let go of) is none of them.
+type ToldTo = Arc<[std::sync::Weak<dyn Indexer>]>;
+
+/// A change of one of Skwir's plans under a root, its paths under it, and
+/// the indexes it was told to.
 #[derive(Debug)]
 enum Planned {
-    /// Renamed or moved within the root, told to every index.
-    Moved { from: PathBuf, to: PathBuf },
-    /// Let go of by every index: trashed, deleted, moved out of the root,
+    /// Renamed or moved within the root.
+    Moved {
+        from: PathBuf,
+        to: PathBuf,
+        told: ToldTo,
+    },
+    /// Let go of by the indexes: trashed, deleted, moved out of the root,
     /// one of two swapped.
-    Forgot(PathBuf),
+    Forgot { path: PathBuf, told: ToldTo },
 }
 
 impl Plans {
@@ -2075,20 +2098,20 @@ impl Plans {
         self.in_order.len() < TOLD_KEPT && self.beyond.is_empty()
     }
 
-    /// `from` renamed or moved to `to`.
-    fn moved(&mut self, from: PathBuf, to: PathBuf) {
+    /// `from` renamed or moved to `to`, told to `told`.
+    fn moved(&mut self, from: PathBuf, to: PathBuf, told: ToldTo) {
         if self.in_order() {
-            self.in_order.push(Planned::Moved { from, to });
+            self.in_order.push(Planned::Moved { from, to, told });
         } else {
             self.beyond(from);
             self.beyond(to);
         }
     }
 
-    /// `path` let go of.
-    fn forgot(&mut self, path: PathBuf) {
+    /// `path` let go of by `told`.
+    fn forgot(&mut self, path: PathBuf, told: ToldTo) {
         if self.in_order() {
-            self.in_order.push(Planned::Forgot(path));
+            self.in_order.push(Planned::Forgot { path, told });
         } else {
             self.beyond(path);
         }
@@ -2155,8 +2178,8 @@ impl Plans {
     fn then(&mut self, later: Plans) {
         for planned in later.in_order {
             match planned {
-                Planned::Moved { from, to } => self.moved(from, to),
-                Planned::Forgot(path) => self.forgot(path),
+                Planned::Moved { from, to, told } => self.moved(from, to, told),
+                Planned::Forgot { path, told } => self.forgot(path, told),
             }
         }
         for path in later.beyond {
@@ -2164,25 +2187,48 @@ impl Plans {
         }
     }
 
-    /// Do them to `record`, in order: a move followed where `follows` (every
-    /// index of the run keeps what it holds of a file at its new name),
-    /// else both its paths let go of; what was let go of no longer said
-    /// read, so what is there again (an Undo, the same file) is read again;
-    /// what changed past them marked to read again, what went of it told
-    /// gone to the indexes as the run finds it gone. How many files it
-    /// marked.
-    fn apply(&self, record: &mut Record, follows: bool) -> usize {
+    /// Do them to `record`, in order, for the run's `indexers`: a move told
+    /// to every one of them followed where each follows renames (keeps
+    /// what it holds of a file at its new name), else both its paths let
+    /// go of; what was let go of no longer said read, so what is there
+    /// again (an Undo, the same file) is read again. A change one of them
+    /// was not told (registered anew since, or not then: what it holds
+    /// there is as before), and what changed past those kept, marked to
+    /// read again: what went of it is told gone to the indexes as the run
+    /// finds it gone. How many files it marked.
+    fn apply(&self, record: &mut Record, indexers: &[Arc<dyn Indexer>]) -> usize {
+        let follows = indexers.iter().all(|i| i.follows_renames());
+        let run: Vec<std::sync::Weak<dyn Indexer>> = indexers.iter().map(Arc::downgrade).collect();
+        let to_all = |told: &ToldTo| {
+            run.iter()
+                .all(|i| told.iter().any(|t| std::sync::Weak::ptr_eq(t, i)))
+        };
+        let mut marked = 0;
         for planned in &self.in_order {
             match planned {
-                Planned::Moved { from, to } if follows => follow_move(record, from, to),
-                Planned::Moved { from, to } => {
-                    forget_in_record(record, from);
-                    forget_in_record(record, to);
+                Planned::Moved { from, to, told } if to_all(told) => {
+                    if follows {
+                        follow_move(record, from, to);
+                    } else {
+                        forget_in_record(record, from);
+                        forget_in_record(record, to);
+                    }
                 }
-                Planned::Forgot(path) => forget_in_record(record, path),
+                Planned::Forgot { path, told } if to_all(told) => forget_in_record(record, path),
+                Planned::Moved { from, to, .. } => {
+                    marked += record
+                        .files
+                        .mark_stale_below([from.as_path(), to.as_path()]);
+                }
+                Planned::Forgot { path, .. } => {
+                    marked += record.files.mark_stale_below([path.as_path()]);
+                }
             }
         }
-        record.files.mark_stale_below(&self.beyond)
+        marked
+            + record
+                .files
+                .mark_stale_below(self.beyond.iter().map(PathBuf::as_path))
     }
 }
 
@@ -3592,15 +3638,14 @@ impl Files {
     }
 
     /// Mark [`State::Stale`] each file read at or below one of `paths`
-    /// (none below another; the empty path, every file): how many it
-    /// marked.
-    fn mark_stale_below(&mut self, paths: &BTreeSet<PathBuf>) -> usize {
+    /// (the empty path: every file): how many it marked.
+    fn mark_stale_below<'a>(&mut self, paths: impl IntoIterator<Item = &'a Path>) -> usize {
         use std::ops::Bound;
         let mut marked = Vec::new();
         for path in paths {
             let under = self
                 .map
-                .range_mut::<Path, _>((Bound::Included(path.as_path()), Bound::Unbounded))
+                .range_mut::<Path, _>((Bound::Included(path), Bound::Unbounded))
                 .take_while(|(rel, _)| rel.starts_with(path));
             for (rel, kept) in under {
                 if kept.is_read() {
@@ -5541,6 +5586,67 @@ mod tests {
         );
     }
 
+    /// An index off (unregistered) while a plan renamed a file, then on
+    /// again before any run: never told the rename, it is handed the file
+    /// at its new name and lets go of the old.
+    #[test]
+    fn a_rename_an_index_was_not_told_is_read_again() {
+        use crate::op::Change;
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        assert!(run(&f, &h, &Always).whole);
+        h.unregister_owner("test");
+        let (notes, renamed) = (f.root.join(NOTES), f.root.join("renamed.txt"));
+        std::fs::rename(&notes, &renamed).unwrap();
+        h.observe(&[Change::Rename {
+            from: notes.clone(),
+            to: renamed.clone(),
+        }]);
+        h.register("test", Arc::clone(&kept) as Arc<dyn Indexer>);
+        assert!(run(&f, &h, &Always).whole);
+        let texts = kept.texts.lock();
+        assert!(!texts.contains_key(&notes));
+        assert_eq!(
+            texts.get(&renamed).cloned(),
+            Some("a summer note".to_owned())
+        );
+    }
+
+    /// An index absent from a run (its plugin off) while a plan renamed a
+    /// file and another went unseen: back, handed every file, it keeps
+    /// nothing at either old name.
+    #[test]
+    fn an_index_absent_from_a_run_keeps_nothing_that_went_meanwhile() {
+        use crate::op::Change;
+        let f = fixture();
+        let kept = Arc::new(Index::default());
+        let h = harvest(&kept);
+        let other = Arc::new(Index::default());
+        let follows = || Arc::new(Follows(Arc::clone(&other))) as Arc<dyn Indexer>;
+        h.register("other", follows());
+        assert!(run(&f, &h, &Always).whole);
+        h.unregister_owner("other");
+        let (notes, renamed) = (f.root.join(NOTES), f.root.join("renamed.txt"));
+        std::fs::rename(&notes, &renamed).unwrap();
+        h.observe(&[Change::Rename {
+            from: notes.clone(),
+            to: renamed.clone(),
+        }]);
+        let plan = f.root.join("sub/deeper/plan.md");
+        std::fs::remove_file(&plan).unwrap();
+        assert!(run(&f, &h, &Always).whole);
+        h.register("other", follows());
+        assert!(run(&f, &h, &Always).whole);
+        let texts = other.texts.lock();
+        assert!(!texts.contains_key(&notes));
+        assert!(!texts.contains_key(&plan));
+        assert_eq!(
+            texts.get(&renamed).cloned(),
+            Some("a summer note".to_owned())
+        );
+    }
+
     /// Past what is kept in order, a change's paths are kept to read again,
     /// one below another in it; past as many paths, the deepest stand for
     /// their folders, up to the root's own. Changes kept again come before
@@ -5548,34 +5654,35 @@ mod tests {
     #[test]
     fn changes_past_what_is_kept_stand_for_their_folders() {
         let path = |path: &str| PathBuf::from(path);
+        let none = || ToldTo::from(Vec::new());
         let mut plans = Plans::default();
         for n in 0..TOLD_KEPT {
-            plans.forgot(path(&format!("gone {n}")));
+            plans.forgot(path(&format!("gone {n}")), none());
         }
-        plans.moved(path("a/b"), path("a/c"));
+        plans.moved(path("a/b"), path("a/c"), none());
         assert_eq!(plans.in_order.len(), TOLD_KEPT);
         assert_eq!(plans.beyond, BTreeSet::from([path("a/b"), path("a/c")]));
-        plans.forgot(path("a/b/d"));
+        plans.forgot(path("a/b/d"), none());
         assert_eq!(plans.beyond.len(), 2);
-        plans.forgot(path("a"));
+        plans.forgot(path("a"), none());
         assert_eq!(plans.beyond, BTreeSet::from([path("a")]));
         for n in 0..=TOLD_KEPT {
-            plans.forgot(path(&format!("big/{n}")));
+            plans.forgot(path(&format!("big/{n}")), none());
         }
         assert_eq!(plans.beyond, BTreeSet::from([path("a"), path("big")]));
         for n in 0..=TOLD_KEPT {
-            plans.forgot(path(&format!("f{n}/x")));
+            plans.forgot(path(&format!("f{n}/x")), none());
         }
         assert_eq!(plans.beyond, BTreeSet::from([path("")]));
         // Kept again, then what was told since: in their order.
         let mut first = Plans::default();
-        first.forgot(path("x"));
+        first.forgot(path("x"), none());
         let mut since = Plans::default();
-        since.moved(path("x"), path("y"));
+        since.moved(path("x"), path("y"), none());
         first.then(since);
         assert!(matches!(
             first.in_order.as_slice(),
-            [Planned::Forgot(x), Planned::Moved { from, to }]
+            [Planned::Forgot { path: x, .. }, Planned::Moved { from, to, .. }]
                 if x == &path("x") && from == &path("x") && to == &path("y")
         ));
     }
@@ -7778,10 +7885,15 @@ mod tests {
         assert!(stale_in(&mut record, &newer, &indexers, &now) > 0);
         assert_eq!(record.counts(), recount(&record));
         let mut plans = Plans::default();
-        plans.moved(PathBuf::from("sub"), PathBuf::from("sous l'arbre"));
-        plans.forgot(PathBuf::from("d'été 080.txt"));
+        let told: ToldTo = indexers.iter().map(Arc::downgrade).collect();
+        plans.moved(
+            PathBuf::from("sub"),
+            PathBuf::from("sous l'arbre"),
+            Arc::clone(&told),
+        );
+        plans.forgot(PathBuf::from("d'été 080.txt"), told);
         plans.beyond(PathBuf::from("d'été 090.txt"));
-        plans.apply(&mut record, true);
+        plans.apply(&mut record, &indexers);
         assert_eq!(record.counts(), recount(&record));
         record.files.clear();
         assert_eq!(record.counts(), (0, 0));

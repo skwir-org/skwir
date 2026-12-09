@@ -368,6 +368,33 @@ fn an_index_told_outside_a_run_is_let_go_of_and_told_again() {
     assert_eq!(index.len(), 10);
 }
 
+/// An index told of a plan's rename outside a run, then turned off before
+/// it wrote it: told again as it is opened once on again, as the harvest's
+/// record follows the rename.
+#[test]
+fn an_index_turned_off_is_told_again_what_it_did_not_write() {
+    let (tmp, indexes, root) = indexes();
+    fill(&indexes.of(&root).unwrap(), 0, 1);
+    indexes
+        .of(&root)
+        .unwrap()
+        .write()
+        .rename("d0/f000.txt", "moved.txt");
+    indexes.stop();
+    assert!(indexes.open.lock().is_empty());
+    indexes.start(
+        tmp.path().join("cache"),
+        (),
+        Weak::new(),
+        CancelToken::new(),
+    );
+    let index = indexes.of(&root).unwrap();
+    let index = index.read();
+    assert!(index.has("moved.txt"));
+    assert!(!index.has("d0/f000.txt"));
+    assert_eq!(index.len(), 10);
+}
+
 /// One unused but held (a run, a search) is asked again an idle period
 /// later, never every second.
 #[test]
