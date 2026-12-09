@@ -104,7 +104,16 @@ pub struct Handlers {
 struct System {
     ask: fn(&str) -> Handlers,
     by_path: HashMap<PathBuf, usize>,
-    answers: parking_lot::Mutex<HashMap<String, Answer>>,
+    answers: parking_lot::Mutex<Answers>,
+}
+
+/// What the system answered, by type, since they were last forgotten.
+#[derive(Debug, Default)]
+struct Answers {
+    by_type: HashMap<String, Answer>,
+    /// Moved each time they are forgotten ([`Catalog::forget_answers`]):
+    /// an answer asked before is given, never kept.
+    generation: u64,
 }
 
 /// What the system answered for a type, as the catalog's applications.
@@ -119,9 +128,13 @@ impl System {
     /// window's thread. `by_id` finds an application the system names by
     /// a path it is not listed at.
     fn answer(&self, by_id: &HashMap<String, usize>, mime: &str) -> Option<Answer> {
-        if let Some(known) = self.answers.lock().get(mime) {
-            return Some(known.clone());
-        }
+        let generation = {
+            let answers = self.answers.lock();
+            if let Some(known) = answers.by_type.get(mime) {
+                return Some(known.clone());
+            }
+            answers.generation
+        };
         if skwir_core::scheduler::on_window_thread() {
             return None;
         }
@@ -143,7 +156,12 @@ impl System {
                 .collect(),
             default: handlers.default.as_ref().and_then(find),
         };
-        self.answers.lock().insert(mime.to_owned(), answer.clone());
+        // Forgotten meanwhile (a default changed as it was asked): the
+        // answer may say the old one, so the type is asked again.
+        let mut answers = self.answers.lock();
+        if answers.generation == generation {
+            answers.by_type.insert(mime.to_owned(), answer.clone());
+        }
         Some(answer)
     }
 }
@@ -322,13 +340,16 @@ impl Catalog {
     pub fn knows(&self, mime: &str) -> bool {
         self.system
             .as_ref()
-            .is_none_or(|system| system.answers.lock().contains_key(mime))
+            .is_none_or(|system| system.answers.lock().by_type.contains_key(mime))
     }
 
-    /// Forget what the system answered, once a default changed.
+    /// Forget what the system answered, once a default changed, and
+    /// what is being asked of it now.
     pub fn forget_answers(&self) {
         if let Some(system) = &self.system {
-            system.answers.lock().clear();
+            let mut answers = system.answers.lock();
+            answers.by_type.clear();
+            answers.generation += 1;
         }
     }
 
@@ -1743,5 +1764,61 @@ mod tests {
         assert_eq!(asked(), 3);
         // The desktop's entries and lists are known without asking.
         assert!(Catalog::default().knows("image/png"));
+    }
+
+    /// A default changed while the system was asked of a type: what it
+    /// answered then is given to its asker, never kept, so the next
+    /// asker hears the new default.
+    #[test]
+    fn an_answer_asked_as_a_default_changes_is_not_kept() {
+        use std::sync::Barrier;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static CHANGED: AtomicBool = AtomicBool::new(false);
+        static MEANWHILE: Barrier = Barrier::new(2);
+        fn ask(_: &str) -> Handlers {
+            let changed = CHANGED.load(Ordering::SeqCst);
+            if !changed {
+                // Asked; the default changes before the answer is back.
+                MEANWHILE.wait();
+                MEANWHILE.wait();
+            }
+            let path = if changed {
+                "/Applications/New.app"
+            } else {
+                "/Applications/Old.app"
+            };
+            Handlers {
+                apps: Vec::new(),
+                default: Some(Handler {
+                    path: path.into(),
+                    id: None,
+                }),
+            }
+        }
+        let bundle = |id: &str| Application {
+            id: format!("org.example.{id}"),
+            name: id.into(),
+            generic_name: None,
+            icon: None,
+            exec: String::new(),
+            terminal: false,
+            working_dir: None,
+            mime_types: Vec::new(),
+            shown: true,
+            source: format!("/Applications/{id}.app").into(),
+            package: true,
+        };
+        let catalog = Catalog::from_system(vec![bundle("Old"), bundle("New")], ask);
+        let default = || catalog.default_for("image/png").map(|app| app.name.clone());
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(default);
+            MEANWHILE.wait();
+            CHANGED.store(true, Ordering::SeqCst);
+            catalog.forget_answers();
+            MEANWHILE.wait();
+            assert_eq!(asked.join().unwrap().as_deref(), Some("Old"));
+        });
+        assert!(!catalog.knows("image/png"), "the old answer not kept");
+        assert_eq!(default().as_deref(), Some("New"));
     }
 }
