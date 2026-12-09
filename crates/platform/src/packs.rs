@@ -139,8 +139,32 @@ pub struct Pack {
     /// Its folder.
     pub dir: PathBuf,
     pub manifest: Manifest,
-    /// Whether it is in the user's data folder: the user's to remove.
-    pub own: bool,
+    /// Whose folder it is in: the user's alone are the user's to remove.
+    pub place: Place,
+}
+
+/// Whose folder a pack is in ([`placed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The user's data folder ([`own_folder`]): fetched there, the user's
+    /// to remove.
+    Own,
+    /// A data folder of the system's: put there by the system, a package
+    /// or whoever looks after the computer.
+    System,
+    /// What a package carries beside the program.
+    Carried,
+}
+
+impl Place {
+    /// How it is told to agents and scripts: `own`, `system`, `package`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Place::Own => "own",
+            Place::System => "system",
+            Place::Carried => "package",
+        }
+    }
 }
 
 /// Whether `id` names a pack: lowercase letters, digits, `.`, `-` and `_`,
@@ -272,6 +296,45 @@ impl Pack {
         joined(&self.dir, path)
     }
 
+    /// Whether it is in the user's data folder: the user's to remove.
+    pub fn is_own(&self) -> bool {
+        self.place == Place::Own
+    }
+
+    /// What it takes on disk: its files, each found at the size its
+    /// manifest says.
+    pub fn size(&self) -> u64 {
+        self.manifest.files.iter().map(|file| file.size).sum()
+    }
+
+    /// What its line in Settings › AI says under its name: what it does,
+    /// what it takes, and whose folder it is in.
+    pub fn line(&self) -> skwir_core::words::Words {
+        let task = task_words(&self.manifest.task);
+        let size = skwir_core::words::Size(self.size());
+        match self.place {
+            Place::Own => words!(
+                packs_line_own = "{ $task } · { $size } · in your data folder",
+                task = task,
+                size = size,
+                note = "Under a model's name in Settings › AI: what it does (task: a phrase of its own, such as Reads what texts mean), what it takes on disk, and where it is: in the user's own data folder, where it was fetched, so the user may remove it."
+            ),
+            Place::System => words!(
+                packs_line_system =
+                    "{ $task } · { $size } · installed for every user of this computer",
+                task = task,
+                size = size,
+                note = "Under a model's name in Settings › AI: what it does (task: a phrase of its own, such as Reads what texts mean), what it takes on disk, and where it is: in a data folder of the system's, put there by the system, a package or whoever looks after the computer; only they remove it."
+            ),
+            Place::Carried => words!(
+                packs_line_carried = "{ $task } · { $size } · carried by Skwir's package",
+                task = task,
+                size = size,
+                note = "Under a model's name in Settings › AI: what it does (task: a phrase of its own, such as Reads what texts mean), what it takes on disk, and where it is: beside the program, in the package Skwir was installed from; removed with it."
+            ),
+        }
+    }
+
     /// What tells this pack's vectors apart from another's: its id, its
     /// dimension and its files' hashes, in 16 hexadecimal digits. An index
     /// of vectors keeps it, so another model's never pass for its own.
@@ -310,42 +373,82 @@ pub fn own_folder() -> Option<PathBuf> {
 /// Where packs are looked for, in order: the user's data folder, the
 /// system's, then what a package carries beside the program.
 pub fn folders() -> Vec<PathBuf> {
+    placed().into_iter().map(|(folder, _)| folder).collect()
+}
+
+/// [`folders`], each with whose it is.
+pub fn placed() -> Vec<(PathBuf, Place)> {
+    let own = own_folder();
     let carried = skwir_core::folders::program()
         .and_then(|bin| crate::carried::beside(bin, "models", Path::is_dir));
     skwir_core::xdg::data_search()
         .into_iter()
-        .map(|dir| dir.join("skwir").join("models"))
-        .chain(carried)
+        .map(|dir| {
+            let folder = dir.join("skwir").join("models");
+            let place = if own.as_ref() == Some(&folder) {
+                Place::Own
+            } else {
+                Place::System
+            };
+            (folder, place)
+        })
+        .chain(carried.map(|folder| (folder, Place::Carried)))
         .collect()
 }
 
 /// The pack `id`, the first found in [`folders`]: reads them, off the
 /// window's thread.
 pub fn find(id: &str) -> Option<Pack> {
-    find_in(&folders(), own_folder().as_deref(), id)
+    find_placed(&placed(), id)
 }
 
-/// Every pack found in [`folders`], the first of each id, by id.
+/// Every pack found in [`folders`], the first of each id, by id: reads
+/// them, off the window's thread.
 pub fn all() -> Vec<Pack> {
-    all_in(&folders(), own_folder().as_deref())
+    all_placed(&placed())
+}
+
+/// `folders`, `own` the user's among them, the others the system's.
+fn placed_in(folders: &[PathBuf], own: Option<&Path>) -> Vec<(PathBuf, Place)> {
+    folders
+        .iter()
+        .map(|folder| {
+            let place = if own == Some(folder.as_path()) {
+                Place::Own
+            } else {
+                Place::System
+            };
+            (folder.clone(), place)
+        })
+        .collect()
 }
 
 /// The pack `id` in `folders`, the first whose manifest holds together,
 /// names it, and whose files are there at their sizes (their hashes are
 /// [`verify`]'s); `own` is the user's folder.
 pub fn find_in(folders: &[PathBuf], own: Option<&Path>, id: &str) -> Option<Pack> {
+    find_placed(&placed_in(folders, own), id)
+}
+
+/// The pack `id` in `placed`'s folders, as [`find_in`].
+pub fn find_placed(placed: &[(PathBuf, Place)], id: &str) -> Option<Pack> {
     if !check_id(id) {
         return None;
     }
-    folders
+    placed
         .iter()
-        .find_map(|folder| read(&folder.join(id), own == Some(folder.as_path())))
+        .find_map(|(folder, place)| read(&folder.join(id), *place))
 }
 
 /// Every pack in `folders`, the first of each id, by id.
 pub fn all_in(folders: &[PathBuf], own: Option<&Path>) -> Vec<Pack> {
+    all_placed(&placed_in(folders, own))
+}
+
+/// Every pack in `placed`'s folders, as [`all_in`].
+pub fn all_placed(placed: &[(PathBuf, Place)]) -> Vec<Pack> {
     let mut found: std::collections::BTreeMap<String, Pack> = std::collections::BTreeMap::new();
-    for folder in folders {
+    for (folder, place) in placed {
         let Ok(entries) = std::fs::read_dir(folder) else {
             continue;
         };
@@ -355,7 +458,7 @@ pub fn all_in(folders: &[PathBuf], own: Option<&Path>) -> Vec<Pack> {
             .collect();
         names.sort_unstable();
         for name in names {
-            if let Some(pack) = read(&folder.join(&name), own == Some(folder.as_path())) {
+            if let Some(pack) = read(&folder.join(&name), *place) {
                 found.insert(name, pack);
             }
         }
@@ -363,8 +466,20 @@ pub fn all_in(folders: &[PathBuf], own: Option<&Path>) -> Vec<Pack> {
     found.into_values().collect()
 }
 
+/// What a pack's task says it does, as its line says it: a task this
+/// Skwir knows by words of its own, another as its manifest writes it.
+pub fn task_words(task: &str) -> skwir_core::words::Words {
+    match task {
+        "text-embedding" => words!(
+            packs_task_text_embedding = "Reads what texts mean",
+            note = "What a model does, on its line in Settings › AI: it turns words into numbers saying what they mean, for searches by meaning."
+        ),
+        other => skwir_core::words::Words::as_written(other.to_owned()),
+    }
+}
+
 /// The pack in `dir`, where it holds together.
-fn read(dir: &Path, own: bool) -> Option<Pack> {
+fn read(dir: &Path, place: Place) -> Option<Pack> {
     let text = std::fs::read_to_string(dir.join(MANIFEST)).ok()?;
     let manifest: Manifest = match toml::from_str(&text) {
         Ok(manifest) => manifest,
@@ -384,7 +499,7 @@ fn read(dir: &Path, own: bool) -> Option<Pack> {
     let pack = Pack {
         dir: dir.to_owned(),
         manifest,
-        own,
+        place,
     };
     let whole = pack.manifest.files.iter().all(|file| {
         std::fs::metadata(pack.path(&file.path))
@@ -443,7 +558,7 @@ fn hashed(path: &Path, cancel: &CancelToken) -> anyhow::Result<Hashing> {
 /// A pack not the user's, or one that could not be removed.
 pub fn remove(pack: &Pack, own: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(
-        pack.own && pack.dir.parent() == Some(own) && pack.dir.join(MANIFEST).is_file(),
+        pack.is_own() && pack.dir.parent() == Some(own) && pack.dir.join(MANIFEST).is_file(),
         words!(
             packs_not_own = "this model was installed by the system or a package, not by you",
             note = "Why a model is not removed: only one fetched into the user's own folder is."
@@ -609,7 +724,7 @@ pub async fn fetch(
         let staged = Pack {
             dir: staging.clone(),
             manifest: offer.clone(),
-            own: true,
+            place: Place::Own,
         };
         let mut fell_back = None;
         let read_offered = if original_only {
@@ -634,7 +749,7 @@ pub async fn fetch(
             let original = Pack {
                 dir: original_dir.clone(),
                 manifest: (*made.from).clone(),
-                own: true,
+                place: Place::Own,
             };
             read_files(
                 http,
@@ -686,7 +801,7 @@ pub async fn fetch(
         anyhow::Ok(Pack {
             dir: target,
             manifest,
-            own: true,
+            place: Place::Own,
         })
     }
     .await;
@@ -854,6 +969,66 @@ mod tests {
         dir
     }
 
+    /// Every pack found says whose folder it is in, what it takes and
+    /// what it does, a task this Skwir does not know as its manifest
+    /// writes it.
+    #[test]
+    fn every_pack_says_where_it_is_and_what_it_takes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = |name: &str| tmp.path().join(name);
+        let placed = [
+            (folder("own"), Place::Own),
+            (folder("system"), Place::System),
+            (folder("carried"), Place::Carried),
+        ];
+        put(&folder("own"), &manifest("words"));
+        put(&folder("system"), &manifest("words"));
+        put(&folder("system"), &manifest("names"));
+        let mut other = manifest("pictures");
+        other.task = "image-embedding".into();
+        put(&folder("carried"), &other);
+        let found = all_placed(&placed);
+        let said: Vec<(&str, Place, u64, String)> = found
+            .iter()
+            .map(|pack| {
+                (
+                    pack.manifest.id.as_str(),
+                    pack.place,
+                    pack.size(),
+                    pack.line().english(),
+                )
+            })
+            .collect();
+        let size = 2 * TEXT.len() as u64;
+        let said_size = skwir_core::fs::size_words(size).english();
+        assert_eq!(
+            said,
+            [
+                (
+                    "names",
+                    Place::System,
+                    size,
+                    format!(
+                        "Reads what texts mean · {said_size} · installed for every user of this computer"
+                    )
+                ),
+                (
+                    "pictures",
+                    Place::Carried,
+                    size,
+                    format!("image-embedding · {said_size} · carried by Skwir's package")
+                ),
+                (
+                    "words",
+                    Place::Own,
+                    size,
+                    format!("Reads what texts mean · {said_size} · in your data folder")
+                ),
+            ]
+        );
+        assert_eq!(find_placed(&placed, "words").unwrap().place, Place::Own);
+    }
+
     /// A pack is found in the first folder that holds it whole, the
     /// user's first; one whose file is missing, or whose manifest names
     /// another id or a path out of the pack, is not; the user's alone is
@@ -865,14 +1040,14 @@ mod tests {
         let folders = [own.clone(), system.clone()];
         put(&system, &manifest("words"));
         let found = find_in(&folders, Some(&own), "words").unwrap();
-        assert!(!found.own);
+        assert!(!found.is_own());
         assert_eq!(
             found.path("matrix/model.safetensors"),
             system.join("words/matrix/model.safetensors")
         );
         put(&own, &manifest("words"));
         let found = find_in(&folders, Some(&own), "words").unwrap();
-        assert!(found.own);
+        assert!(found.is_own());
         assert_eq!(all_in(&folders, Some(&own)), std::slice::from_ref(&found));
         verify(&found, &CancelToken::new()).unwrap();
 
@@ -887,7 +1062,7 @@ mod tests {
         );
         // A file missing: the system's is found.
         std::fs::remove_file(own.join("words/tokenizer.json")).unwrap();
-        assert!(!find_in(&folders, Some(&own), "words").unwrap().own);
+        assert!(!find_in(&folders, Some(&own), "words").unwrap().is_own());
 
         // Another id than its folder's, a path out of it, an id not one.
         let mut other = manifest("other");
@@ -914,7 +1089,7 @@ mod tests {
         let pack = |manifest: Manifest| Pack {
             dir: PathBuf::new(),
             manifest,
-            own: false,
+            place: Place::System,
         };
         let one = pack(manifest("words")).fingerprint();
         assert_eq!(one.len(), 16);
@@ -1021,7 +1196,7 @@ mod tests {
         Pack {
             dir: dir.to_owned(),
             manifest: original(dir, address),
-            own: false,
+            place: Place::System,
         }
     }
 

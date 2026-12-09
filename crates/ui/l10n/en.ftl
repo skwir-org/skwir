@@ -1708,6 +1708,12 @@ commands_model_turn = Model: turn
 
 commands_model_turn_description = Go round the 3D model shown, by steps right (dx) and down (dy)
 
+# An action's title, for agents: the models on this computer that no plugin turned on uses, as Settings › AI lists them.
+commands_models_list = Models Not in Use
+
+# Read by agents. place, own, system and package are written as is.
+commands_models_list_description = The models on this computer that no plugin turned on uses, as Settings › AI lists them: each one's id, name, what it does, its size in bytes and whose folder it is in (`place`: own, system or package). A model a plugin turned on uses is on that plugin's own line there
+
 commands_move_other = Move to the other pane
 
 commands_move_other_description = Move the selection to what the other pane shows
@@ -7248,6 +7254,9 @@ settings_icon_theme_more = the icon themes installed
 # Said where the settings file would be named, when there is none.
 settings_in_memory = Settings are kept in memory for this session.
 
+# What a page of the settings window says under its title: the AI page, listing the models plugins use (one finds files by meaning).
+settings_intro_ai = The models some plugins use: what each does, what it takes and where it is. A model is fetched only when you ask, and runs on this computer: what it reads stays here.
+
 # What a page of the settings window says under its title.
 settings_intro_appearance = How Skwir looks.
 
@@ -7356,6 +7365,18 @@ settings_model_smooth_description = Shade 3D models smoothly across their faces,
 
 # What a setting's description says after its first sentence, in its tooltip.
 settings_model_smooth_description_more = Off, each face is shaded flat, so a printed part's facets and edges show.
+
+# A setting's title on the AI page of the settings: the models found on this computer that no plugin turned on uses.
+settings_models = Models not in use
+
+# What the AI page of the settings says of the models no plugin uses.
+settings_models_description = Found on this computer, used by no plugin turned on.
+
+# A field of a model's line on the AI page: what it does, what it takes and whose folder it is in.
+settings_models_detail = Where it is
+
+# A field of a model's line on the AI page: its name.
+settings_models_name = Model
 
 # The button raising a number in the settings by a step.
 settings_more = More
@@ -7676,6 +7697,9 @@ settings_text_size_preview_buttons = The preview's own size buttons still change
 settings_theme = Theme
 
 settings_theme_description = Follow the desktop's light or dark preference, or always use one.
+
+# A page of the settings window, as its list and its header name it: the models plugins use on this computer (artificial intelligence).
+settings_title_ai = AI
 
 # A page of the settings window, as its list and its header name it.
 settings_title_appearance = Appearance

@@ -183,6 +183,12 @@ struct State {
     /// The Index page's list of the plugin's models: told when how the
     /// model stands changes.
     models: RecordSource,
+    /// Its line on the AI page, told with `models` and when the pack found
+    /// changes.
+    packs: RecordSource,
+    /// The pack found when last looked for: its folder, whose it is and
+    /// what it takes, which the AI page says.
+    found: Mutex<Option<skwir_platform::packs::Pack>>,
     /// Whether this start asked to fetch the model (`ask_quietly`).
     asked: AtomicBool,
     /// How much of each file's text its passages are made of, in KiB,
@@ -266,6 +272,8 @@ impl State {
             fetcher: Mutex::new(fetcher),
             fetching: Fetching::default(),
             models: RecordSource::new(fetch::MODELS, "", "", ""),
+            packs: RecordSource::new(fetch::PACKS, "", "", ""),
+            found: Mutex::default(),
             asked: AtomicBool::new(false),
             contents: Mutex::default(),
             fields: Mutex::default(),
@@ -278,6 +286,12 @@ impl State {
         self.in_use.read().clone()
     }
 
+    /// How the model stands changed: the lists that say it are told.
+    fn changed(&self) {
+        self.models.changed();
+        self.packs.changed();
+    }
+
     /// Look for the model and use it where found: reads the folders of
     /// packs, on a worker.
     fn look(self: &Arc<Self>, lifetime: &CancelToken) {
@@ -285,16 +299,31 @@ impl State {
             Finding::Given(model) => model(),
             Finding::Packs(folders) => {
                 let id = crate::pack::OFFERED;
+                // The first of a test's folders is its user's own.
                 let pack = match folders {
-                    Some(folders) => skwir_platform::packs::find_in(folders, None, id),
+                    Some(folders) => skwir_platform::packs::find_in(
+                        folders,
+                        folders.first().map(PathBuf::as_path),
+                        id,
+                    ),
                     None => skwir_platform::packs::find(id),
                 };
-                pack.as_ref().and_then(Model::of_pack)
+                let model = pack.as_ref().and_then(Model::of_pack);
+                let moved = {
+                    let mut found = self.found.lock();
+                    let moved = *found != pack;
+                    *found = pack;
+                    moved
+                };
+                if moved {
+                    self.packs.changed();
+                }
+                model
             }
         };
         let Some(model) = model else {
             if !lifetime.is_cancelled() && self.why.lock().replace(no_model()).is_none() {
-                self.models.changed();
+                self.changed();
             }
             return;
         };
@@ -343,7 +372,7 @@ impl State {
             before.stop();
         }
         *self.why.lock() = None;
-        self.models.changed();
+        self.changed();
         self.install_passages(&new, &harvest, lifetime);
     }
 
@@ -441,7 +470,7 @@ impl State {
             error = Words::of_error_from(error, from),
             note = "Why searches by meaning find nothing: the model that makes the index of meaning is there but could not be read (damaged). error: what failed."
         ));
-        self.models.changed();
+        self.changed();
         if let Some(harvest) = self.harvest.lock().upgrade() {
             harvest.unregister_owner(ID);
         }
@@ -531,7 +560,7 @@ impl State {
                 note = "Said where fetching the model of searches by meaning is asked again while it is under way."
             ));
         };
-        self.models.changed();
+        self.changed();
         let source = fetch::source_of(app);
         if !(skwir_core::scheduler::on_window_thread() || skwir_core::app::asking_pane().is_some())
         {
@@ -556,7 +585,7 @@ impl State {
             });
         if let Err(error) = spawned {
             self.fetching.end(&ours);
-            self.models.changed();
+            self.changed();
             return Err(error.into());
         }
         Ok(Outcome::Done)
@@ -581,7 +610,7 @@ impl State {
             put_in_place(source, cancel, &|told| shown.tell(told))
         };
         drop(ending);
-        self.models.changed();
+        self.changed();
         if cancel.is_cancelled() {
             anyhow::bail!(words!(
                 semantic_fetch_stopped = "Fetching the model of searches by meaning was stopped",
@@ -621,21 +650,9 @@ impl State {
     fn list(&self, app: &App) -> serde_json::Value {
         let fetching = self.fetching.is_under_way();
         let (state, fetch) = if fetching {
-            (
-                words!(
-                    semantic_model_fetching = "Being fetched: Activity shows how far",
-                    note = "How the model of searches by meaning stands, on its line in Settings › Index: it is being downloaded, which Activity shows."
-                ),
-                false,
-            )
+            (being_fetched(), false)
         } else if self.in_use().is_some() {
-            (
-                words!(
-                    semantic_model_in_place = "On this computer",
-                    note = "How the model of searches by meaning stands, on its line in Settings › Index: it is there and in use."
-                ),
-                false,
-            )
+            (in_place(), false)
         } else {
             match self.why.lock().clone() {
                 Some(why) if self.failed.lock().is_some() => (why, true),
@@ -646,6 +663,52 @@ impl State {
         };
         serde_json::json!({ "records": [fetch::record(&state, fetch)] })
     }
+
+    /// The AI page's line of the model, from memory: its name, then where
+    /// it is found what it does, what it takes and whose folder it is in;
+    /// elsewhere how it stands, Fetch where it is not there.
+    fn line(&self, app: &App) -> serde_json::Value {
+        let found = self.found.lock().clone();
+        let why = self.why.lock().clone();
+        let failed = self.failed.lock().is_some();
+        let (state, fetch) = if self.fetching.is_under_way() {
+            (being_fetched(), false)
+        } else if let (Some(why), true) = (why.clone(), failed) {
+            (why, true)
+        } else if let Some(pack) = &found {
+            (pack.line(), false)
+        } else if self.in_use().is_some() {
+            (in_place(), false)
+        } else if why.is_some() {
+            (fetch::absent(fetch::source_of(app)), true)
+        } else {
+            // Not looked for yet: said once it is.
+            (Words::default(), false)
+        };
+        let mut record = fetch::record(&state, fetch);
+        if let Some(pack) = &found {
+            record["name"] = Words::name_alone(pack.manifest.title.clone()).to_data();
+            record["place"] = pack.place.as_str().into();
+            record["size"] = pack.size().into();
+        }
+        serde_json::json!({ "records": [record] })
+    }
+}
+
+/// How the model stands while it is fetched.
+fn being_fetched() -> Words {
+    words!(
+        semantic_model_fetching = "Being fetched: Activity shows how far",
+        note = "How the model of searches by meaning stands, on its line in Settings › Index and › AI: it is being downloaded, which Activity shows."
+    )
+}
+
+/// How the model stands while it is in use.
+fn in_place() -> Words {
+    words!(
+        semantic_model_in_place = "On this computer",
+        note = "How the model of searches by meaning stands, on its line in Settings › Index: it is there and in use."
+    )
 }
 
 /// The question's button fetching the model.
@@ -709,6 +772,7 @@ impl Plugin for SemanticPlugin {
 
     fn register(&self, app: &App) {
         fetch::declare(app, &self.state.models, (SECTION, section_title()));
+        fetch::declare_line(app, &self.state.packs);
         self.register_commands(app);
         *self.state.app.lock() = app.weak();
         self.state.room_full.lock().take();
@@ -752,7 +816,7 @@ impl Plugin for SemanticPlugin {
         }
         // What fetching reads, which the list of models says.
         if keys.iter().any(|key| key == fetch::SOURCE) {
-            self.state.models.changed();
+            self.state.changed();
         }
         if keys
             .iter()
@@ -971,6 +1035,23 @@ impl SemanticPlugin {
                     note = "Read by agents and in F1's list of actions. about: is written as is (the search's word); Fetch: the button's name, as the Index page shows it."
                 ),
                 move |_, app| Ok(Outcome::Value(state.list(app))),
+            )
+            .data();
+        let state = Arc::clone(&self.state);
+        app.commands
+            .register::<NoArgs, _>(
+                ID,
+                Topic::Find,
+                fetch::PACKS,
+                words!(
+                    semantic_packs_list = "Model of Searches by Meaning on This Computer",
+                    note = "An action's title, for agents: what Settings › AI lists of the model that searches by meaning (about:) need."
+                ),
+                words!(
+                    semantic_packs_list_description = "The model searches by meaning (about:) need, as Settings › AI lists it, from memory: its id and name; where it is on this computer, what it does, its size in bytes and whose folder it is in (`place`: own, system or package); elsewhere how it stands, and whether Fetch is offered",
+                    note = "Read by agents. about:, place, own, system and package are written as is; Fetch: the button's name, as Settings shows it."
+                ),
+                move |_, app| Ok(Outcome::Value(state.line(app))),
             )
             .data();
         let state = Arc::clone(&self.state);

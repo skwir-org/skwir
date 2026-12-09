@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use parking_lot::Mutex;
 use skwir_core::app::{App, NotifyLevel};
 use skwir_core::cancel::CancelToken;
-use skwir_core::settings::{RecordField, RecordSource, SettingSpec, page};
+use skwir_core::settings::{RecordField, RecordSource, SettingSpec, page, section};
 use skwir_core::task::Task;
 use skwir_core::words;
 use skwir_core::words::Words;
@@ -30,6 +30,10 @@ pub const FETCH: &str = "semantic.fetch";
 /// The list of the plugin's models on the Index page, and the command
 /// answering it.
 pub const MODELS: &str = "semantic.models";
+/// The model's line on the AI page (ADR-093 as amended 2026-12-09), and
+/// the command answering it: the pack's id, which the window reads as
+/// this plugin's, so the page lists it nowhere else.
+pub const PACKS: &str = "semantic.packs";
 /// What a request says it is: no version, nothing of the user's.
 const USER_AGENT: &str = "skwir";
 
@@ -191,6 +195,55 @@ pub fn declare(app: &App, models: &RecordSource, section: (&str, Words)) {
         )
         .page(page::INDEX)
         .section_of(section.0, section.1),
+    );
+}
+
+/// The model's line on the AI page: its name, then what it does, what it
+/// takes and whose folder it is in, or how it stands; what `packs`
+/// lists (`State::line`).
+pub fn declare_line(app: &App, packs: &RecordSource) {
+    app.settings.declare(
+        SettingSpec::records(
+            PACKS,
+            words!(
+                semantic_packs = "Model of the index of meaning",
+                note = "A setting's title on the AI page of the settings: the model that makes the index of meaning, with what it does, what it takes on disk and where it is."
+            ),
+            (
+                words!(
+                    semantic_packs_description_first = "Searches by meaning need it on this computer, where it reads what files' names and texts mean.",
+                    note = "What the AI page of the settings says of the model of searches by meaning."
+                ),
+                words!(
+                    semantic_packs_description_more = "It is fetched once, when you ask, into your data folder: nothing else is sent or fetched.",
+                    note = "What a setting's description says after its first sentence, in its tooltip."
+                ),
+            ),
+            Words::default(),
+            vec![
+                RecordField::text(
+                    "name",
+                    words!(
+                        semantic_packs_name = "Model",
+                        note = "A field of the model's line on the AI page: its name."
+                    ),
+                    Words::default(),
+                    Words::default(),
+                ),
+                RecordField::text(
+                    "state",
+                    words!(
+                        semantic_packs_state = "Where it is",
+                        note = "A field of the model's line on the AI page: what it does, what it takes and whose folder it is in, or that it is not on this computer."
+                    ),
+                    Words::default(),
+                    Words::default(),
+                ),
+            ],
+        )
+        .records_kept_by(packs.clone())
+        .page(page::AI)
+        .section(section::AI_MODELS),
     );
 }
 

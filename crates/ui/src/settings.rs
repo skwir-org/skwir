@@ -3149,6 +3149,9 @@ pub enum Page {
     /// What makes searches fast (ADR-150, 8): the indexes' settings, under
     /// the way to Exclusions.
     Index,
+    /// The models on this computer and the plugins that use them (ADR-093
+    /// as amended 2026-12-09).
+    Ai,
     Plugins,
     /// The user's own programs in the menus (ADR-152), listed while its
     /// plugin is on.
@@ -3274,7 +3277,7 @@ impl Builtin {
 
 /// The dialog's own pages, by subject, in the sidebar's order; plugins'
 /// follow.
-static BUILTIN: [Builtin; 15] = [
+static BUILTIN: [Builtin; 16] = [
     Builtin {
         page: Page::General,
         name: page::GENERAL,
@@ -3529,6 +3532,27 @@ static BUILTIN: [Builtin; 15] = [
         // the index plugin).
         when_used: true,
         sections: &[section::NAMES_INDEX, section::CONTENTS_INDEX],
+    },
+    Builtin {
+        page: Page::Ai,
+        name: page::AI,
+        owner: None,
+        title: || {
+            words!(
+                settings_title_ai = "AI",
+                note = "A page of the settings window, as its list and its header name it: the models plugins use on this computer (artificial intelligence)."
+            )
+        },
+        icon: "sparkles",
+        intro: || {
+            words!(
+                settings_intro_ai = "The models some plugins use: what each does, what it takes and where it is. A model is fetched only when you ask, and runs on this computer: what it reads stays here.",
+                note = "What a page of the settings window says under its title: the AI page, listing the models plugins use (one finds files by meaning)."
+            )
+        },
+        // Listed while a model is found or a plugin that uses one is on.
+        when_used: true,
+        sections: &[section::AI_MODELS],
     },
     Builtin {
         page: Page::Plugins,
@@ -3975,6 +3999,10 @@ pub struct SettingsView {
     /// (`words::revision`) listed at, and the records' JSON, their words
     /// said (`settings_records::said_answer`).
     pub(crate) sourced: HashMap<String, ((u64, u64), String)>,
+    /// What the AI page's lists but the window's own stood at when the
+    /// models were last read (`settings_packs::others_at`): read again as
+    /// it moves, a plugin's list moving what the window's leaves out.
+    models_seen: Option<u64>,
     /// What each owner said of its list beside its records, by key: its
     /// groups and a note under it (`settings_records::Shape`).
     pub(crate) sourced_shapes: HashMap<String, crate::settings_records::Shape>,
@@ -4188,6 +4216,7 @@ impl SettingsView {
             listed: 0,
             search_found: crate::settings_view::SearchFound::default(),
             sourced: HashMap::new(),
+            models_seen: None,
             sourced_shapes: HashMap::new(),
             read_only: app.settings.read_only(),
             keys,
@@ -4249,6 +4278,7 @@ impl SettingsView {
         list_icon_themes(&view.app);
         list_code_themes(&view.app);
         list_fonts(&view.app, cx.text_system().clone());
+        crate::settings_packs::look(&view.app);
         window.focus(&view.nav, cx);
         view.open_target(target, window, cx);
         view
@@ -4382,6 +4412,17 @@ impl SettingsView {
             changed = true;
         }
         changed
+    }
+
+    /// The models read again where a list of the AI page other than the
+    /// window's own moved, came or went: a fetch ended, a pack removed, a
+    /// plugin turned on or off.
+    fn follow_models(&mut self) {
+        let now = crate::settings_packs::others_at(self.rows.iter().map(|row| &row.spec));
+        if now != self.models_seen {
+            self.models_seen = now;
+            crate::settings_packs::look(&self.app);
+        }
     }
 
     pub(crate) fn pending(&self, key: &str) -> bool {
@@ -4579,6 +4620,7 @@ impl SettingsView {
             changed = true;
         }
         changed |= self.exclusions_sync();
+        self.follow_models();
         changed |= self.list_sourced();
         if let Some(found) = self.probe.lock().ok().and_then(|mut slot| slot.take()) {
             self.found = found
@@ -5156,6 +5198,10 @@ impl SettingsView {
 
     pub(crate) fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.search.update(cx, |input, cx| input.set_text("", cx));
+        // The models read again as their page is shown.
+        if page == Page::Ai {
+            crate::settings_packs::look(&self.app);
+        }
         self.page = page;
         self.close_lists();
         self.reset_armed = false;
@@ -6270,6 +6316,7 @@ mod tests {
             page::PRIVACY,
             page::EXCLUSIONS,
             page::INDEX,
+            page::AI,
             page::CUSTOM_ACTIONS,
             page::KEYBOARD,
         ] {

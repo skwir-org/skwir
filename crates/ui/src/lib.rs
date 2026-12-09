@@ -106,6 +106,7 @@ mod settings_exclusions_view;
 mod settings_keys;
 mod settings_keys_new;
 mod settings_keys_view;
+mod settings_packs;
 mod settings_records;
 mod settings_view;
 pub mod shell;
@@ -265,6 +266,9 @@ fn run_as(
         #[cfg(target_os = "linux")]
         dialogs_setting::register(&app);
         suggestions::register(&app);
+        // The models no plugin uses, on Settings › AI (ADR-093 as amended
+        // 2026-12-09).
+        settings_packs::register(&app);
     }
     // Started by the bus without a window: what takes requests over is up
     // before the window system, which starts once one comes; asked nothing,

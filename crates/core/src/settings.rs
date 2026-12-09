@@ -67,6 +67,10 @@ pub mod page {
     /// which folders they keep current, and whether Skwir starts them;
     /// Phase 7's indexes join it.
     pub const INDEX: &str = "index";
+    /// The models on this computer and the plugins that use them: each
+    /// pack found, whose folder it is in, and what fetches or removes it
+    /// (ADR-093 as amended 2026-12-09).
+    pub const AI: &str = "ai";
     /// The user's own programs in the menus, and those other file managers
     /// keep (ADR-152).
     pub const CUSTOM_ACTIONS: &str = "custom_actions";
@@ -316,6 +320,13 @@ pub mod section {
         crate::words!(
             settings_section_contents_index = "Index of contents",
             note = "A heading of a section of the settings: the index of what files hold, which searches by content ask (ADR-089)."
+        )
+    });
+    // AI.
+    pub const AI_MODELS: Section = Section::new("ai_models", || {
+        crate::words!(
+            settings_section_ai_models = "Models",
+            note = "A heading of a section of the settings, on the AI page: the models on this computer that plugins use (to find files by meaning), each with what it does and where it is."
         )
     });
     pub const SERVERS: Section = Section::new("servers", || {

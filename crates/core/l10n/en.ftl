@@ -2592,6 +2592,9 @@ settings_section_activity = Activity
 # A heading of a section of the settings.
 settings_section_address = Address
 
+# A heading of a section of the settings, on the AI page: the models on this computer that plugins use (to find files by meaning), each with what it does and where it is.
+settings_section_ai_models = Models
+
 # A heading of a section of the settings.
 settings_section_audio = Audio
 

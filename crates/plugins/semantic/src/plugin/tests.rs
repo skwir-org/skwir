@@ -1338,3 +1338,91 @@ fn a_full_index_says_so_beside_its_room() {
     plugin.on_settings_changed(&app, &[ROOM_MB.to_owned()]);
     until("the warning taken back", || warning().is_empty());
 }
+
+/// Writes a pack of the offered id in `folder`, whole as a pack is found
+/// (its manifest, its files at their sizes), though no model: never read
+/// here.
+fn put_offered(folder: &Path) {
+    let id = crate::pack::OFFERED;
+    let dir = folder.join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = b"synthetic";
+    for name in ["tokenizer.json", "model.safetensors"] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let size = text.len();
+    let hash = "0".repeat(64);
+    std::fs::write(
+        dir.join(skwir_platform::packs::MANIFEST),
+        format!(
+            r#"id = "{id}"
+title = "A synthetic model"
+task = "text-embedding"
+format = "static"
+dimension = 4
+licence = "MIT"
+source = "https://example.org/a-synthetic-model"
+layout = 1
+
+[static]
+tokenizer = "tokenizer.json"
+matrix = "model.safetensors"
+tensor = "embeddings"
+
+[[files]]
+path = "tokenizer.json"
+size = {size}
+sha256 = "{hash}"
+
+[[files]]
+path = "model.safetensors"
+size = {size}
+sha256 = "{hash}"
+"#
+        ),
+    )
+    .unwrap();
+}
+
+/// The model's line on the AI page, as the dialog lists it.
+fn line(app: &App) -> serde_json::Value {
+    let Ok(Outcome::Value(answer)) = app.dispatch(&Invocation::new(fetch::PACKS)) else {
+        panic!("{} answers a value", fetch::PACKS);
+    };
+    answer["records"][0].clone()
+}
+
+/// What a line says, in English.
+fn said(value: &serde_json::Value) -> String {
+    serde_json::from_value::<skwir_core::words::Words>(value.clone())
+        .unwrap()
+        .english()
+}
+
+/// The AI page lists the model the plugin found on a line of its own,
+/// by its pack's id (so the window lists it nowhere else): its name,
+/// what it does, what it takes and whose folder it is in; one the system
+/// put there is not the user's to remove.
+#[test]
+fn the_ai_page_says_where_the_model_found_is() {
+    let tmp = base();
+    let (own, system) = (tmp.path().join("own"), tmp.path().join("system"));
+    put_offered(&system);
+    let plugin = Arc::new(SemanticPlugin::with_packs(vec![own, system]));
+    let app = app_with(tmp.path(), &plugin);
+    let spec = app
+        .settings
+        .spec(fetch::PACKS)
+        .expect("its line is declared");
+    assert_eq!(spec.page, skwir_core::settings::page::AI);
+    let line = line(&app);
+    assert_eq!(line["id"], crate::pack::OFFERED);
+    assert_eq!(said(&line["name"]), "A synthetic model");
+    assert_eq!(line["place"], "system");
+    let size = skwir_core::fs::size_words(18).english();
+    assert_eq!(
+        said(&line["state"]),
+        format!("Reads what texts mean · {size} · installed for every user of this computer")
+    );
+    assert_eq!(line["fixed"], true);
+}

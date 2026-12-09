@@ -627,6 +627,15 @@ packs_fetch_under_way = the model is being fetched already
 # Why a model is not used, or a fetch failed: one of its files is not of the size or hash its description says. file: the file's path in the model.
 packs_file_altered = { $file } is not the file the model names
 
+# Under a model's name in Settings › AI: what it does (task: a phrase of its own, such as Reads what texts mean), what it takes on disk, and where it is: beside the program, in the package Skwir was installed from; removed with it.
+packs_line_carried = { $task } · { $size } · carried by Skwir's package
+
+# Under a model's name in Settings › AI: what it does (task: a phrase of its own, such as Reads what texts mean), what it takes on disk, and where it is: in the user's own data folder, where it was fetched, so the user may remove it.
+packs_line_own = { $task } · { $size } · in your data folder
+
+# Under a model's name in Settings › AI: what it does (task: a phrase of its own, such as Reads what texts mean), what it takes on disk, and where it is: in a data folder of the system's, put there by the system, a package or whoever looks after the computer; only they remove it.
+packs_line_system = { $task } · { $size } · installed for every user of this computer
+
 # Why a model is not used: its model.toml names an id, a layout, a file or a hash Skwir cannot take.
 packs_manifest_broken = the model's description does not hold together
 
@@ -635,6 +644,9 @@ packs_not_own = this model was installed by the system or a package, not by you
 
 # Why a model could not be made from its authors' files: their matrix is not of the type or shape its description says.
 packs_original_not_static = the original model's matrix is not one Skwir can make smaller
+
+# What a model does, on its line in Settings › AI: it turns words into numbers saying what they mean, for searches by meaning.
+packs_task_text_embedding = Reads what texts mean
 
 # BitLocker is Windows' encryption of drives (a name).
 places_bitlocker_asks = Windows asks for a BitLocker drive's password itself: open the drive

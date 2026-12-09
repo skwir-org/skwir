@@ -66,7 +66,7 @@ semantic_model_absent_alone = Not on this computer: { $size } from { $server }
 # How the model of searches by meaning stands, on its line in Settings › Index, beside its Fetch button: not fetched yet. It comes from its authors' original, made smaller on this computer, as the setting chooses. size: what it downloads; server: the website, as written (huggingface.co).
 semantic_model_absent_original = Not on this computer: { $size } from { $server }, made smaller here
 
-# How the model of searches by meaning stands, on its line in Settings › Index: it is being downloaded, which Activity shows.
+# How the model of searches by meaning stands, on its line in Settings › Index and › AI: it is being downloaded, which Activity shows.
 semantic_model_fetching = Being fetched: Activity shows how far
 
 # How the model of searches by meaning stands, on its line in Settings › Index: it is there and in use.
@@ -107,6 +107,27 @@ semantic_no_data_folder = There is no data folder to put the model in
 
 # Why searches by meaning find nothing: the model that makes the index of meaning is not on this computer yet. Fetching it is the plugin's command.
 semantic_no_model = No model to find files by meaning: fetch it
+
+# A setting's title on the AI page of the settings: the model that makes the index of meaning, with what it does, what it takes on disk and where it is.
+semantic_packs = Model of the index of meaning
+
+# What the AI page of the settings says of the model of searches by meaning.
+semantic_packs_description_first = Searches by meaning need it on this computer, where it reads what files' names and texts mean.
+
+# What a setting's description says after its first sentence, in its tooltip.
+semantic_packs_description_more = It is fetched once, when you ask, into your data folder: nothing else is sent or fetched.
+
+# An action's title, for agents: what Settings › AI lists of the model that searches by meaning (about:) need.
+semantic_packs_list = Model of Searches by Meaning on This Computer
+
+# Read by agents. about:, place, own, system and package are written as is; Fetch: the button's name, as Settings shows it.
+semantic_packs_list_description = The model searches by meaning (about:) need, as Settings › AI lists it, from memory: its id and name; where it is on this computer, what it does, its size in bytes and whose folder it is in (`place`: own, system or package); elsewhere how it stands, and whether Fetch is offered
+
+# A field of the model's line on the AI page: its name.
+semantic_packs_name = Model
+
+# A field of the model's line on the AI page: what it does, what it takes and whose folder it is in, or that it is not on this computer.
+semantic_packs_state = Where it is
 
 semantic_plugin_description = Searches by meaning (about:) find files by what their names say, in any of many languages: an index of their names' meaning, made by a model fetched once
 

@@ -28,7 +28,8 @@ unicode-segmentation.workspace = true
 jiff.workspace = true
 schemars.workspace = true
 toml.workspace = true
-skwir-platform.workspace = true
+# The model packs Settings › AI lists (`packs`, ADR-093).
+skwir-platform = { workspace = true, features = ["packs"] }
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
 smallvec = "1"
 
