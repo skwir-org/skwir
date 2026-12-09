@@ -20,6 +20,7 @@
 //! (`--existing --ignore-existing`). 100 files of 16 KiB moved down from a
 //! server 20 ms away: their removal took 1.9 s through the mount.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -197,27 +198,64 @@ const PLACED: &str = "skwir-placed:";
 /// What rsync is asked to say as it copies, read by `copied_of`, `made_of`
 /// and `placed_of`: its bytes in all on a progress line as it goes, in
 /// digits, and names as they are, not escaped past ASCII (what it made is
-/// told by its name). A test holds the rsync installed to it
+/// told by its name), but for what it escapes whatever it is asked, read
+/// back (`unescaped`). A test holds the rsync installed to it
 /// (`what_the_installed_rsync_says_is_read`).
 const SAYS: [&str; 3] = ["--no-human-readable", "--info=progress2", "--8-bit-output"];
 
 /// The path a line of rsync's names as made (`PLACED`), after its bytes.
-fn made_of(line: &[u8]) -> Option<&[u8]> {
+fn made_of(line: &[u8]) -> Option<Cow<'_, [u8]>> {
     let rest = line.strip_prefix(PLACED.as_bytes())?;
     let at = rest.iter().position(|&b| b == b':')?;
     rest[..at]
         .iter()
         .all(u8::is_ascii_digit)
-        .then(|| &rest[at + 1..])
+        .then(|| unescaped(&rest[at + 1..]))
 }
 
 /// The bytes and the path of a line of rsync's naming what it made
 /// (`PLACED`).
-fn placed_of(line: &[u8]) -> Option<(u64, &[u8])> {
+fn placed_of(line: &[u8]) -> Option<(u64, Cow<'_, [u8]>)> {
     let rest = line.strip_prefix(PLACED.as_bytes())?;
     let at = rest.iter().position(|&b| b == b':')?;
     let bytes = std::str::from_utf8(&rest[..at]).ok()?.parse().ok()?;
-    Some((bytes, &rest[at + 1..]))
+    Some((bytes, unescaped(&rest[at + 1..])))
+}
+
+/// A path as rsync said it, read back to its bytes: whatever
+/// `--8-bit-output` asks, rsync writes each control character but a tab
+/// (a new line, as `\#012`) as `\#` and its byte in three octal digits,
+/// and so a backslash that comes before `#` and three digits (rsync's
+/// `filtered_fwrite`), so a name it says cannot be another's.
+fn unescaped(said: &[u8]) -> Cow<'_, [u8]> {
+    const MARK: &[u8] = b"\\#";
+    let byte = |digits: &[u8]| -> Option<u8> {
+        digits
+            .iter()
+            .try_fold(0u16, |n, &d| {
+                (b'0'..=b'7')
+                    .contains(&d)
+                    .then(|| n * 8 + u16::from(d - b'0'))
+            })
+            .and_then(|n| u8::try_from(n).ok())
+    };
+    if !said.windows(MARK.len()).any(|w| w == MARK) {
+        return Cow::Borrowed(said);
+    }
+    let mut path = Vec::with_capacity(said.len());
+    let mut at = 0;
+    while at < said.len() {
+        if said[at..].starts_with(MARK)
+            && let Some(b) = said.get(at + 2..at + 5).and_then(byte)
+        {
+            path.push(b);
+            at += 5;
+        } else {
+            path.push(said[at]);
+            at += 1;
+        }
+    }
+    Cow::Owned(path)
 }
 
 /// How far rsync has come with each name it was given (ADR-135), from what
@@ -722,7 +760,7 @@ impl Transfer for Rsync {
                 for &b in bytes {
                     if b == b'\r' || b == b'\n' {
                         if let Some((bytes, path)) = placed_of(&line)
-                            && let Some((name, so_far)) = writing.placed(bytes, path)
+                            && let Some((name, so_far)) = writing.placed(bytes, &path)
                         {
                             (told.writing)(&name, so_far);
                         }
@@ -731,8 +769,8 @@ impl Transfer for Rsync {
                             // placed. In a folder of its own, the files
                             // given alone; a folder once its run returns.
                             if temp.is_some() {
-                                placed(&skwir_core::os_path::from_bytes_ref(path));
-                            } else if let Some(entry) = whole_entry(path) {
+                                placed(&skwir_core::os_path::from_bytes_ref(&path));
+                            } else if let Some(entry) = whole_entry(&path) {
                                 made(&skwir_core::os_path::from_bytes_ref(entry));
                             }
                         } else if let Some(n) = copied_of(&line) {
@@ -884,7 +922,7 @@ mod tests {
     #[test]
     fn what_rsync_made_is_told_by_its_entry_once_whole() {
         assert_eq!(
-            made_of(b"skwir-placed:41948199:it's a: name.bin"),
+            made_of(b"skwir-placed:41948199:it's a: name.bin").as_deref(),
             Some(&b"it's a: name.bin"[..])
         );
         assert_eq!(made_of(b"skwir-placed:x:y"), None);
@@ -897,6 +935,37 @@ mod tests {
         assert_eq!(whole_entry(b"tree/y.bin"), None);
         assert_eq!(whole_entry(b"tree/sub/"), None);
         assert_eq!(whole_entry(b""), None);
+    }
+
+    /// rsync escapes a control character in a name (but a tab) whatever
+    /// `--8-bit-output` says, and a backslash that looks like its escape:
+    /// each read back, so a name with a new line is found among those
+    /// given, and told made.
+    #[test]
+    fn a_name_rsync_escapes_is_read_back() {
+        let line = b"skwir-placed:5:a new\\#012line.bin";
+        assert_eq!(made_of(line).as_deref(), Some(&b"a new\nline.bin"[..]));
+        let names = [OsString::from("a new\nline.bin"), OsString::from("z.bin")];
+        let mut writing = Writing::new(&names);
+        let (bytes, path) = placed_of(line).unwrap();
+        assert_eq!(
+            writing.placed(bytes, &path),
+            Some((names[0].clone(), 5)),
+            "found among those given"
+        );
+        for (said, name) in [
+            (&b"lit\\#134#012eral"[..], &b"lit\\#012eral"[..]),
+            (&b"c\\#001\t\\#177"[..], &b"c\x01\t\x7f"[..]),
+            (&b"in\\#012/side/"[..], &b"in\n/side/"[..]),
+            // Never said by rsync: kept as it is.
+            (&b"a\\#01"[..], &b"a\\#01"[..]),
+            (&b"a\\#400"[..], &b"a\\#400"[..]),
+            (&b"a\\#08x"[..], &b"a\\#08x"[..]),
+            ("é ü".as_bytes(), "é ü".as_bytes()),
+        ] {
+            assert_eq!(&*unescaped(said), name, "{}", String::from_utf8_lossy(said));
+        }
+        assert!(matches!(unescaped(b"plain/name"), Cow::Borrowed(_)));
     }
 
     #[test]
@@ -1063,7 +1132,9 @@ mod tests {
 
     /// What each rsync installed says as it copies, asked what `copy`
     /// asks (`SAYS`, its lines of what it made), is read where it is taken:
-    /// its bytes in all as it goes, each file once whole with its bytes.
+    /// its bytes in all as it goes, each file once whole with its bytes,
+    /// by its name, which rsync escapes where it holds a control
+    /// character or what looks like its escape (`unescaped`).
     /// rsync 3.5.2 gave its count a unit, which went unread: no bar moved,
     /// and a batch cut short kept nothing to go on from. One not taken does
     /// not copy as asked: a Mac's own, openrsync, refuses `--protect-args`.
@@ -1080,7 +1151,12 @@ mod tests {
             let bench = Bench::new();
             let from = bench.path("from");
             std::fs::create_dir(from.join("it's a folder")).unwrap();
-            let files = [("a first.bin", 3 << 20), ("it's a folder/b é.bin", 70_001)];
+            let files = [
+                ("a first.bin", 3 << 20),
+                ("it's a folder/b é.bin", 70_001),
+                ("a new\nline.bin", 5),
+                ("it's a folder/c\u{1}\t\\#012.bin", 7),
+            ];
             for (name, len) in files {
                 let bytes: Vec<u8> = (0..len).map(|at: u32| (at % 251) as u8).collect();
                 std::fs::write(from.join(name), bytes).unwrap();
@@ -1088,7 +1164,7 @@ mod tests {
             let taken = bench.found(std::slice::from_ref(rsync), rsync, Use::Up);
             let finished = skwir_platform::process::run_to_exit(
                 &mut bench.served(bench.copying(true).command(rsync, false), rsync),
-                Some(&b"a first.bin\0it's a folder\0"[..]),
+                Some(&b"a first.bin\0it's a folder\0a new\nline.bin\0"[..]),
                 &CancelToken::new(),
                 std::time::Duration::from_secs(60),
             )
@@ -1106,8 +1182,8 @@ mod tests {
             let (mut counts, mut placed) = (Vec::new(), HashMap::new());
             for line in finished.stdout.split(|&b| b == b'\r' || b == b'\n') {
                 if let Some((bytes, path)) = placed_of(line) {
-                    assert_eq!(made_of(line), Some(path));
-                    placed.insert(String::from_utf8_lossy(path).into_owned(), bytes);
+                    assert_eq!(made_of(line).as_deref(), Some(&*path));
+                    placed.insert(String::from_utf8_lossy(&path).into_owned(), bytes);
                 } else if let Some(n) = copied_of(line) {
                     counts.push(n);
                 }
