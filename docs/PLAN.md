@@ -1780,7 +1780,11 @@ cannot say how far a run cut short by Cancel came, so a name another
 made meanwhile that gio never reached is taken back with it, and GVfs's
 MTP and gPhoto2 are assumed to answer a taken name as there (not tried
 on a device); a hand-written plan as data whose step's `seen` names only
-the kept file is not held to its own file.
+the kept file is not held to its own file. `frames-check`'s "a search,
+nothing selected" (plain pass) waits for the hold's end now and then
+(about 1 run in 10, before these fixes too): the search of four files is
+not complete within 150 ms, so the window holds what it drew until the
+hold is due; why it is late those times is not known.
 
 **Phase 7 after the review before 0.9.0** (2026-12-04, at the freeze,
 9c66e764; Phase 7's own status says what was built). The index: texts already kept in the fields' cache for files of a folder made

@@ -29875,8 +29875,19 @@ against it).
   1,515; the query plugin's, 203; the remote plugin's, 186; core's
   operations, 257; semantic's, 74; the binary's searches and similar
   pictures, 45; control and cleaners, 46), each on the tree as the
-  other fixers left it. The full gate, run on all of it once
-  committed, is below.
+  other fixers left it. Then on all of it (d4dfb790): `just lint-all`
+  (clippy with warnings as errors, Windows' and a Mac's included) green;
+  `just test-all`, 5,266 of 5,272 passed, the six others
+  `plugin_groups`' tests, each waiting more than 10 s for a settings
+  file synced to disk (`sync_all`, the file and its folder) while the
+  extension modules were built beside them, all 20 passing alone from
+  the same build in 0.5 s; `just frames-check` green but one step of the
+  plain pass, "a search, nothing selected", waiting for the hold's end
+  (150 ms) now and then: 3 runs in 22 of this build, 1 in 15 of the
+  build before the fixes (e55005c6, alternated with it, on one processor
+  too), so a race older than them (PLAN). Not run: `test-windows`,
+  `bench-check`, `a11y-check`, `release-check` (before the next
+  release).
 - **Not run:** a window for any of it (the footer's reasons, Find
   Similar › By Meaning after a change, a plugin turned off and on, a
   review of similar pictures given back as data); a real pack fetched
