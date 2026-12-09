@@ -26,11 +26,14 @@ env:
 
 jobs:
   # Whether to check: always when asked by hand; at night only when no
-  # run of this workflow finished on main's commit yet (a night's, or one
+  # run of this workflow checked main's commit yet (a night's, or one
   # asked by hand, as a release's rehearsal on a check branch), so a
-  # quiet week costs one short job a night. A run cancelled (no runner
-  # taken, as GitHub's macOS ones at times) is no check: the next night
-  # checks that commit again.
+  # quiet week costs one short job a night. A run checked it when it
+  # ended passed or failed and a job of its checks ran to its end: not
+  # one cancelled (no runner taken, as GitHub's macOS ones at times), nor
+  # one whose checks were left out (a night that found the commit checked
+  # already, or one whose question here failed). Where GitHub cannot be
+  # asked, the night checks.
   changed:
     runs-on: ubuntu-latest
     permissions:
@@ -47,18 +50,31 @@ jobs:
           REPO: ${{ github.repository }}
           RUN: ${{ github.run_id }}
         run: |
-          if [ "$EVENT" != schedule ]; then
+          check() {
+            echo "$1"
             echo run=true >> "$GITHUB_OUTPUT"
             exit 0
+          }
+          if [ "$EVENT" != schedule ]; then
+            check "asked by hand: checking"
           fi
-          checked=$(gh api "repos/$REPO/actions/workflows/full.yml/runs?head_sha=$SHA&status=completed&per_page=50" \
-            --jq "[.workflow_runs[] | select(.id != $RUN and (.conclusion == \"success\" or .conclusion == \"failure\"))] | length")
+          runs=$(gh api "repos/$REPO/actions/workflows/full.yml/runs?head_sha=$SHA&status=completed&per_page=50" \
+            --jq ".workflow_runs[] | select(.id != $RUN and (.conclusion == \"success\" or .conclusion == \"failure\")) | .id") ||
+            check "main is $SHA; its runs could not be asked: checking"
+          checked=0
+          for id in $runs; do
+            ran=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name != "changed" and (.conclusion == "success" or .conclusion == "failure"))] | length') ||
+              check "main is $SHA; the jobs of run $id could not be asked: checking"
+            if [ "$ran" -gt 0 ]; then
+              checked=$((checked + 1))
+            fi
+          done
           if [ "$checked" -gt 0 ]; then
             echo "main is $SHA, already checked by $checked run(s): nothing to check"
             echo run=false >> "$GITHUB_OUTPUT"
           else
-            echo "main is $SHA, never checked: checking"
-            echo run=true >> "$GITHUB_OUTPUT"
+            check "main is $SHA, never checked: checking"
           fi
 
   # What `just lint-all`, `just test-all`, `just smoke` and the rest check
