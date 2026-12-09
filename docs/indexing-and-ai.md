@@ -788,8 +788,9 @@ indexes' plugins and the AI group's on and idle equal to the baseline.
   tooltip and the preview's header show the matching snippet.
 - **Quick filters:** "Groups" when asked, from `organize.propose`.
 - **The review:** marked steps show a reason and a confidence bar and a
-  checkbox; "Leave out the unsure" unchecks those under the threshold;
-  Apply applies the kept.
+  checkbox; "Leave out the unsure" unchecks those under the threshold,
+  and "Keep the unsure" checks them all again once none is kept (Alt+U
+  for either); Apply applies the kept.
 - **The toolbar indicator** while a provider leaves the machine.
 
 ## Measuring first

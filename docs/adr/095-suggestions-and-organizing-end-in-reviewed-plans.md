@@ -187,3 +187,18 @@ its step is kept, and Apply applies `Plan::keeping`: the plan proposed,
 its id, its kept steps, one undo entry. A step left out so is no failure,
 and nothing of it is undone. Each line of the review knows the step it
 comes from through unfolding and settling (`Plan::reviewed`'s `origins`).
+
+### 2026-12-09: Alt+U keeps the unsure once none is kept (the user's choice)
+
+A review of similar pictures starts with every step unsure, so every
+step left out, and nothing kept them all again but Space on each. Alt+U
+and the review's button now toggle: "Leave out the unsure" while any
+unsure step with a box is kept, "Keep the unsure" once none is, which
+keeps them all. What it does is read from the boxes as they stand,
+never from the last press, so a few ticked by hand are left out with
+the rest. A step shown left out because what it acts on changed since
+(the 12-04 amendment above) is never kept by it. The command
+keeps its id (`ui.review_unsure`) and is named for both, "Keep or leave
+out the unsure", as Space's "Keep or leave out the step" is; the button
+says what a press does now (`crates/ui/src/review.rs`,
+`Checked::keeps_unsure`).
